@@ -337,7 +337,11 @@ export function createCatalogRouter(deps) {
       res.status(400).json({ error: 'A reason of 10–500 characters is required for clone credential disposition.' });
       return;
     }
-    const result = catalog.cloneSystem(req.params.id, { ...(req.body ?? {}), provisioningOperationKey: req.get('Idempotency-Key') || null }, req.catalogUser.username);
+    const result = catalog.cloneSystem(req.params.id, {
+      ...(req.body ?? {}),
+      actorId: String(req.catalogUser.id),
+      provisioningOperationKey: req.get('Idempotency-Key') || null,
+    }, req.catalogUser.username);
     catalog.recordCatalogAuditEvent({
       actorId: String(req.catalogUser.id),
       actor: `catalog-admin:${req.catalogUser.username}`,
@@ -525,7 +529,13 @@ export function createCatalogRouter(deps) {
       }
       const result = catalog.restoreSystemFromZip(
         req.body,
-        { operation, nameOverride, overwriteSystemId, provisioningOperationKey: req.get('Idempotency-Key') || null },
+        {
+          operation,
+          nameOverride,
+          overwriteSystemId,
+          actorId: String(req.catalogUser.id),
+          provisioningOperationKey: req.get('Idempotency-Key') || null,
+        },
         req.catalogUser.username
       );
       catalog.recordCatalogAuditEvent({
