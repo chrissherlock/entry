@@ -58,7 +58,12 @@ test('ERP and module identity values and registry rows cannot be changed or dele
     assert.throws(() => db.prepare('DELETE FROM catalog_erp_identities').run(), /cannot be deleted/);
     assert.throws(() => db.prepare('DELETE FROM catalog_module_identities').run(), /cannot be deleted/);
     assert.throws(() => db.prepare('UPDATE catalog_erp_identities SET erp_guid = ?').run('22222222-2222-4222-8222-222222222222'), /immutable/);
+    assert.throws(() => db.prepare("UPDATE catalog_erp_identities SET created_at = 'later'").run(), /immutable/);
+    assert.throws(() => db.prepare('UPDATE catalog_erp_identities SET origin_system_id = 2').run(), /immutable/);
+    assert.throws(() => db.prepare('UPDATE catalog_module_identities SET module_guid = ?').run('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), /immutable/);
+    assert.throws(() => db.prepare('UPDATE catalog_module_identities SET erp_guid = ?').run('22222222-2222-4222-8222-222222222222'), /immutable/);
     assert.throws(() => db.prepare('UPDATE catalog_module_identities SET module_type = ?').run('payroll'), /immutable/);
+    assert.throws(() => db.prepare("UPDATE catalog_module_identities SET created_at = 'later'").run(), /immutable/);
   } finally {
     db.close();
   }
@@ -147,11 +152,17 @@ test('registry constraints enforce case-insensitive GUID uniqueness and lifecycl
       DROP TRIGGER trg_catalog_module_identity_insert_once;
     `);
 
+    const mixedCaseErp = 'abcdefab-cdef-4abc-8def-abcdefabcdef';
+    db.prepare(`
+      INSERT INTO catalog_erp_identities
+        (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id)
+      VALUES (?, 'now', 'ACTIVE', NULL, 2)
+    `).run(mixedCaseErp);
     assert.throws(() => db.prepare(`
       INSERT INTO catalog_erp_identities
         (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id)
-      VALUES (?, 'later', 'ACTIVE', NULL, 2)
-    `).run(ERP.toUpperCase()), /UNIQUE constraint failed/i);
+      VALUES (?, 'later', 'ACTIVE', NULL, 3)
+    `).run(mixedCaseErp.toUpperCase()), /UNIQUE constraint failed/i);
 
     assert.throws(() => db.prepare(`
       INSERT INTO catalog_module_identities
