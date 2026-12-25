@@ -1194,3 +1194,90 @@ test('#661: a failure on the second tutorial target rolls back the entire deleti
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('#661: concurrent duplicate deletion requests commit one operation and one cleanup job', async () => {
+  const dataDir = makeTempDir('entry-delete-concurrent-replay-');
+  let catalog = null;
+  const workers = [];
+  try {
+    catalog = createCatalogForDeletionFixture(dataDir, { skipAutoSeed: true });
+    const system = catalog.createSystem({
+      name: 'Concurrent Deletion Corp',
+      provisionModulesNow: false,
+    }, 'admin');
+    catalog.getSystemContext(system.slug);
+    applyIdentityMigration(catalog);
+    const actor = catalogAdminActor();
+    const catalogUrl = new URL('../../../src/models/catalog/catalog.js', import.meta.url).href;
+    const source = `
+      const { parentPort, workerData } = require('node:worker_threads');
+      parentPort.postMessage({ type: 'ready' });
+      parentPort.once('message', async () => {
+        let catalog = null;
+        let result;
+        try {
+          const { createCatalog } = await import(workerData.catalogUrl);
+          catalog = createCatalog(workerData.dataDir, { skipAutoSeed: true });
+          const value = catalog.deleteSystem(workerData.systemId, 'admin', {
+            actor: workerData.actor,
+            idempotencyKey: workerData.idempotencyKey,
+          });
+          result = { type: 'result', ok: true, value };
+        } catch (error) {
+          result = {
+            type: 'result',
+            ok: false,
+            error: { message: String(error?.message || error), code: error?.code || null },
+          };
+        } finally {
+          await catalog?.closeAll();
+        }
+        parentPort.postMessage(result);
+      });
+    `;
+    const { Worker } = await import('node:worker_threads');
+    for (let index = 0; index < 2; index += 1) {
+      workers.push(new Worker(source, {
+        eval: true,
+        workerData: {
+          catalogUrl,
+          dataDir,
+          systemId: system.id,
+          actor,
+          idempotencyKey: 'concurrent-delete-same-key',
+        },
+      }));
+    }
+    await Promise.all(workers.map((worker) => new Promise((resolve, reject) => {
+      worker.once('message', resolve);
+      worker.once('error', reject);
+    })));
+    const outcomes = workers.map((worker) => new Promise((resolve, reject) => {
+      worker.once('message', resolve);
+      worker.once('error', reject);
+    }));
+    for (const worker of workers) worker.postMessage({ type: 'start' });
+    const results = await Promise.all(outcomes);
+    assert.ok(results.every((result) => result.ok), JSON.stringify(results));
+    assert.equal(new Set(results.map((result) => result.value.operationId)).size, 1);
+    assert.deepEqual(
+      results.map((result) => result.value.operationAlreadyCommitted).sort(),
+      [false, true]
+    );
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_deletion_operations'
+    ).get().count), 1);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_cleanup_jobs'
+    ).get().count), 1);
+    assert.equal(catalog.getSystemById(system.id), null);
+    assert.equal(catalog.pathReservations.read({
+      generationId: system.pathGenerationId,
+      erpGuid: system.erpGuid,
+    }).lifecycleState, 'cleanup_pending');
+  } finally {
+    await Promise.all(workers.map((worker) => worker.terminate().catch(() => {})));
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
