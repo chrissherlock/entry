@@ -1281,3 +1281,63 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('#661: post-commit listener and worker-wake failures remain observable without losing PENDING work', async () => {
+  const dataDir = makeTempDir('entry-delete-post-commit-failures-');
+  let catalog = null;
+  const warnings = [];
+  const originalWarn = console.warn;
+  let listenerCalled = false;
+  let listenerObservedClosedContext = false;
+  let wakeCalled = false;
+  try {
+    catalog = createCatalogForDeletionFixture(dataDir, {
+      skipAutoSeed: true,
+      onCleanupJobsAvailable({ operationId, cleanupJobIds }) {
+        wakeCalled = true;
+        assert.equal(Number(catalog.catalogDb.prepare(
+          'SELECT COUNT(*) AS count FROM catalog_deletion_operations WHERE operation_id = ?'
+        ).get(operationId).count), 1, 'worker wake must occur after operation commit');
+        assert.equal(Number(catalog.catalogDb.prepare(
+          "SELECT COUNT(*) AS count FROM catalog_cleanup_jobs WHERE operation_id = ? AND status = 'PENDING'"
+        ).get(operationId).count), cleanupJobIds.length, 'worker wake must see durable PENDING jobs');
+        throw new Error('simulated cleanup worker wake failure');
+      },
+    });
+    const system = catalog.createSystem({
+      name: 'Post Commit Failure Corp',
+      provisionModulesNow: false,
+    }, 'admin');
+    const context = catalog.getSystemContext(system.slug);
+    applyIdentityMigration(catalog);
+    catalog.onSystemDeleted(() => {
+      listenerCalled = true;
+      try {
+        context.db.prepare('SELECT 1 AS alive').get();
+      } catch {
+        listenerObservedClosedContext = true;
+      }
+      throw new Error('simulated compatibility listener failure');
+    });
+    console.warn = (...args) => warnings.push(args);
+    const result = catalog.deleteSystem(system.id, 'admin', {
+      actor: catalogAdminActor(),
+      idempotencyKey: 'post-commit-failure-key',
+    });
+    assert.equal(result.operationAlreadyCommitted, false);
+    assert.equal(listenerCalled, true);
+    assert.equal(listenerObservedClosedContext, true, 'cached tenant context must close before listener notification');
+    assert.equal(wakeCalled, true);
+    assert.equal(catalog.getSystemById(system.id), null);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      "SELECT COUNT(*) AS count FROM catalog_cleanup_jobs WHERE status = 'PENDING'"
+    ).get().count), 1);
+    assert.ok(warnings.some((args) => String(args[0]).includes('post-commit listener failures')));
+    assert.ok(warnings.some((args) => String(args[0]).includes('cleanup worker wake-up failed')));
+    assert.throws(() => catalog.getSystemContext(system.slug), /not found/i);
+  } finally {
+    console.warn = originalWarn;
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
