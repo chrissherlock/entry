@@ -9,6 +9,10 @@ import { DatabaseSync } from 'node:sqlite';
  * preflight and legacy-conflict review.
  */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const CANONICAL_MODULE_TYPES = new Set([
+  'books', 'leases', 'loans', 'stock', 'payroll', 'treasury',
+  'payables', 'receivables', 'tax', 'assets', 'projects', 'investments',
+]);
 
 function clean(value) {
   return String(value ?? '').trim();
@@ -108,9 +112,18 @@ export function inspectCatalogErpIdentityIntegrity(catalogDb) {
       addFinding(findings, 'MODULE_GUID_INVALID', 'critical',
         'Module GUID is not a canonical UUID.', [{ moduleRecordId: module.id, moduleType: module.moduleType }]);
     }
+    if (!CANONICAL_MODULE_TYPES.has(clean(module.moduleType).toLowerCase())) {
+      addFinding(findings, 'MODULE_TYPE_INVALID', 'critical',
+        'Module record uses a module type outside the canonical module catalogue.',
+        [{ moduleRecordId: module.id, moduleType: module.moduleType }]);
+    }
     if (!clean(module.erpGuid)) {
       addFinding(findings, 'MODULE_ERP_GUID_MISSING', 'critical',
         'Module record has no owning ERP GUID.', [{ moduleRecordId: module.id, moduleType: module.moduleType }]);
+    } else if (!UUID_PATTERN.test(clean(module.erpGuid))) {
+      addFinding(findings, 'MODULE_ERP_GUID_INVALID', 'critical',
+        'Module owning ERP GUID is not a canonical UUID.',
+        [{ moduleRecordId: module.id, moduleType: module.moduleType, erpGuid: clean(module.erpGuid) }]);
     } else if (!systemByGuid.has(clean(module.erpGuid).toLowerCase())) {
       addFinding(findings, 'MODULE_ERP_GUID_ORPHAN', 'critical',
         'Module record references no Catalog system ERP GUID.',
