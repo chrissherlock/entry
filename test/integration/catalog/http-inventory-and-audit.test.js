@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog } from '../../helpers/catalog-identity.js';
 import { createApp } from '../../../src/app.js';
 
 test('catalog inventory HTTP boundary allows only catalog administrators and read-scoped tokens', async (t) => {
@@ -204,5 +205,106 @@ test('Catalog Admin audit API records reads, supports filters, exports all event
 
   const events = catalog.listCatalogAuditEvents({ limit: 500 });
   assert.ok(events.events.some((event) => event.requestId === 'audit-http-req-1'));
+  assert.equal(catalog.verifyCatalogAuditChain().valid, true);
+});
+
+
+test('Catalog clone and restore credential dispositions require an operator reason and append attributable audit events', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-credential-audit-'));
+  let catalog = null;
+  let app = null;
+  let server = null;
+  t.after(async () => {
+    server?.closeAllConnections?.();
+    if (server?.listening) await new Promise((resolve) => server.close(resolve));
+    await app?.closeAll?.();
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+  const password = 'A-strong-test-password-123';
+  catalog.createCatalogAdmin({
+    username: 'credential-admin',
+    displayName: 'Credential Admin',
+    password,
+  }, 'test');
+  const session = catalog.loginCatalogAdmin({ username: 'credential-admin', password }).token;
+  const source = catalog.createSystem({
+    name: 'Credential Audit Source',
+    provisionModulesNow: false,
+  }, 'credential-admin');
+
+  app = createApp(catalog);
+  server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  const baseURL = `http://127.0.0.1:${server.address().port}`;
+  const cookie = `entry_session=${encodeURIComponent(`catalog.${session}`)}`;
+  const request = (route, options = {}) => fetch(new URL(route, baseURL), options);
+
+  const missingCloneReason = await request(`/api/v1/catalog/systems/${source.id}/clone`, {
+    method: 'POST',
+    headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Credential Audit Clone',
+      cloneMode: 'structure_only',
+      devPassword: 'FreshClonePassword123',
+    }),
+  });
+  assert.equal(missingCloneReason.status, 400);
+
+  const cloneResponse = await request(`/api/v1/catalog/systems/${source.id}/clone`, {
+    method: 'POST',
+    headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Credential Audit Clone',
+      cloneMode: 'structure_only',
+      devPassword: 'FreshClonePassword123',
+      reason: 'Create isolated clone for credential policy verification',
+    }),
+  });
+  assert.equal(cloneResponse.status, 201);
+  const clone = await cloneResponse.json();
+  const cloneAudit = catalog.listCatalogAuditEvents({ limit: 100 }).events.find(
+    (event) => event.action === 'catalog.clone_credential_disposition'
+  );
+  assert.ok(cloneAudit);
+  assert.equal(cloneAudit.actor, 'catalog-admin:credential-admin');
+  assert.equal(cloneAudit.targetId, String(clone.system.id));
+  assert.equal(cloneAudit.details.reason, 'Create isolated clone for credential policy verification');
+  assert.equal(cloneAudit.details.operation, 'clone_as_new');
+  assert.ok(Array.isArray(cloneAudit.details.credentialActions));
+
+  const backup = catalog.backupSystemDatabase(source.id, 'credential-admin');
+  const missingRestoreReason = await request('/api/v1/catalog/systems/restore?operation=restore_as_new', {
+    method: 'POST',
+    headers: { Cookie: cookie, 'Content-Type': 'application/zip' },
+    body: backup.buffer,
+  });
+  assert.equal(missingRestoreReason.status, 400);
+
+  const restoreResponse = await request('/api/v1/catalog/systems/restore?operation=restore_as_new', {
+    method: 'POST',
+    headers: {
+      Cookie: cookie,
+      'Content-Type': 'application/zip',
+      'X-Operation-Reason': 'Recover isolated tenant after credential review',
+    },
+    body: backup.buffer,
+  });
+  assert.equal(restoreResponse.status, 201);
+  const restored = await restoreResponse.json();
+  const restoreAudit = catalog.listCatalogAuditEvents({ limit: 100 }).events.find(
+    (event) => event.action === 'catalog.restore_credential_disposition'
+  );
+  assert.ok(restoreAudit);
+  assert.equal(restoreAudit.actor, 'catalog-admin:credential-admin');
+  assert.equal(restoreAudit.targetId, String(restored.system.id));
+  assert.equal(restoreAudit.details.reason, 'Recover isolated tenant after credential review');
+  assert.equal(restoreAudit.details.operation, 'restore_as_new');
+  assert.ok(Array.isArray(restoreAudit.details.credentialActions));
   assert.equal(catalog.verifyCatalogAuditChain().valid, true);
 });
