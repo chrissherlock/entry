@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import {
   applyCatalogErpIdentityMigrationV1,
@@ -15,8 +20,8 @@ const BOOKS_UNUSED = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const LEASES = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const CREATED = '2026-12-20T00:00:00.000Z';
 
-function makeDb() {
-  const db = new DatabaseSync(':memory:');
+function makeDb(databasePath = ':memory:') {
+  const db = new DatabaseSync(databasePath);
   db.exec('PRAGMA foreign_keys = ON');
   db.exec(`
     CREATE TABLE systems (
@@ -376,6 +381,68 @@ test('identity migration aborts on ambiguous legacy ownership without mutating s
     assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'catalog_erp_identities'").get(), undefined);
   } finally {
     db.close();
+  }
+});
+
+test('migration CLI defaults to read-only dry-run and apply requires a verified external backup', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-identity-cli-'));
+  const catalogDirectory = path.join(root, 'catalog');
+  const catalogPath = path.join(catalogDirectory, 'catalog.db');
+  const backupPath = path.join(root, 'backups', 'catalog-before-identity.db');
+  const scriptPath = fileURLToPath(new URL('../../../scripts/migrate-catalog-erp-identities.mjs', import.meta.url));
+  fs.mkdirSync(catalogDirectory, { recursive: true, mode: 0o700 });
+  const fixture = makeDb(catalogPath);
+  fixture.close();
+
+  try {
+    const originalBytes = fs.readFileSync(catalogPath);
+    const dryRun = spawnSync(process.execPath, [scriptPath, '--catalog', catalogPath], {
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    assert.equal(dryRun.status, 0, dryRun.stderr);
+    const dryRunResult = JSON.parse(dryRun.stdout);
+    assert.equal(dryRunResult.mode, 'dry-run');
+    assert.equal(dryRunResult.plan.healthy, true);
+    assert.equal(dryRunResult.plan.counts.systems, 1);
+    assert.deepEqual(fs.readFileSync(catalogPath), originalBytes, 'dry-run must not change the Catalog file');
+
+    const unconfirmed = spawnSync(process.execPath, [
+      scriptPath, '--catalog', catalogPath, '--apply', '--backup', backupPath,
+    ], { encoding: 'utf8', timeout: 30000 });
+    assert.equal(unconfirmed.status, 1);
+    assert.match(unconfirmed.stderr, /requires --confirm-catalog-identity-migration/);
+    assert.equal(fs.existsSync(backupPath), false);
+    assert.deepEqual(fs.readFileSync(catalogPath), originalBytes, 'unconfirmed apply must not change the Catalog file');
+
+    const applied = spawnSync(process.execPath, [
+      scriptPath,
+      '--catalog', catalogPath,
+      '--apply',
+      '--confirm-catalog-identity-migration',
+      '--backup', backupPath,
+    ], { encoding: 'utf8', timeout: 30000 });
+    assert.equal(applied.status, 0, applied.stderr);
+    const appliedResult = JSON.parse(applied.stdout);
+    assert.equal(appliedResult.mode, 'apply');
+    assert.equal(appliedResult.migration.applied, true);
+    assert.equal(appliedResult.backup.integrity, 'ok');
+    assert.equal(appliedResult.backup.foreignKeyViolations, 0);
+    assert.match(appliedResult.backup.sha256, /^[a-f0-9]{64}$/);
+    assert.equal(fs.statSync(backupPath).mode & 0o777, 0o600);
+
+    const backupDb = new DatabaseSync(backupPath, { readOnly: true });
+    const migratedDb = new DatabaseSync(catalogPath, { readOnly: true });
+    try {
+      assert.equal(backupDb.prepare("SELECT 1 FROM sqlite_master WHERE name = 'catalog_erp_identities'").get(), undefined);
+      assert.ok(migratedDb.prepare("SELECT 1 FROM sqlite_master WHERE name = 'catalog_erp_identities'").get());
+      assert.equal(migratedDb.prepare('PRAGMA foreign_key_check').all().length, 0);
+    } finally {
+      backupDb.close();
+      migratedDb.close();
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
