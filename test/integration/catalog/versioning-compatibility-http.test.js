@@ -72,7 +72,7 @@ test('Compatibility Matrix, Catalog Diagnostics API, and Backup Restore Version 
       { name: 'manifest.json', data: Buffer.from(JSON.stringify(futureManifest), 'utf8') },
     ]);
     assert.throws(
-      () => catalog.restoreSystemFromZip(futureZip, { operation: 'restore_as_new', nameOverride: 'Future Restore' }, 'sysadmin'),
+      () => catalog.restoreSystemFromZip(futureZip, { operation: 'restore_as_new', nameOverride: 'Future Restore', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!' }, 'sysadmin'),
       /newer version of Entry\.ERP/i
     );
   } finally {
