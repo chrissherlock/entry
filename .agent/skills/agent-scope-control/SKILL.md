@@ -50,6 +50,19 @@ At the start of each work item, establish what this session can actually access 
 
 Keep *implemented*, *reviewed*, *executed* and *verified* as distinct states. Code and tests being present is not proof that they ran.
 
+## 3.2 Make acceptance gates execution-ready and batch efficiently
+
+For issues with granular acceptance gates, the agent must:
+- Ensure each gate has a clear objective, bounded scope, dependencies, verification method and required evidence. State shared details once at the parent group when appropriate.
+- Choose meaningful granularity: split materially independent outcomes; keep coherent invariants together. Do not create artificial per-file/per-test gates or inflate progress.
+- Establish a brief execution plan before implementation, covering inspection, likely change boundary, existing/missing coverage, dependencies, actual execution capability and required evidence.
+- Inspect and plan coherent consecutive gates together; batch related implementation and focused verification when safe. Preserve authored order and record evidence/status independently for every gate.
+- Complete all work available to the agent before requesting user execution. Request only genuinely unavailable local/platform/device actions and make the handoff minimal and exact.
+- Distinguish implemented, reviewed, executed and verified. Do not mark a gate VERIFIED without its required evidence.
+- Update acceptance wording and progress together when scope or granularity changes.
+
+The canonical requirements are in devdocs/development/issue-tracking-and-ai-workflow.md under Execution-ready acceptance gates and efficient verification.
+
 ## 4. Handle discoveries safely
 
 When an adjacent issue is discovered:
