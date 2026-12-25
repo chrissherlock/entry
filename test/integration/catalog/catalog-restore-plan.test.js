@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createImmutableRestorePlan } from '../../../src/models/catalog/restore-plan.js';
-import { createRestoreStagePlan } from '../../../src/models/catalog/restore-stage.js';
+import { createRestoreStagePlan, writeRestoreStagePayloads } from '../../../src/models/catalog/restore-stage.js';
 
 function database(id, moduleType, targetRole, targetPath) {
   return {
@@ -224,4 +227,36 @@ test('restore stage plan rejects roots and target paths outside canonical DATA_D
     dataDir: '/data/systems/acme',
     stageRoot: '/data/systems/acme/.restore-staging/op',
   }), /outside the canonical Catalog DATA_DIR/);
+});
+
+
+test('restore stage materialiser writes payloads exclusively and preserves alias files', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-stage-test-'));
+  const stageRoot = path.join(tmpDir, 'stage');
+  fs.mkdirSync(stageRoot, { mode: 0o700 });
+  try {
+    const targetPlan = createImmutableRestorePlan(fixture());
+    const stage = createRestoreStagePlan(targetPlan, { dataDir: '/', stageRoot });
+    const payloads = {
+      booksDbBytes: Buffer.from('books-db'),
+      erpDbBytes: Buffer.from('erp-db'),
+      appDbEntries: [
+        { appDir: 'leasing', data: Buffer.from('canonical-leases-db') },
+        { appDir: 'leases', data: Buffer.from('legacy-leases-db') },
+      ],
+      attachmentFiles: [{ relPath: 'receipts/receipt.bin', data: Buffer.from('receipt') }],
+    };
+    const result = writeRestoreStagePayloads(stage, payloads);
+    assert.equal(result.createdFiles.length, 5);
+    assert.equal(fs.readFileSync(stage.booksDbPath, 'utf8'), 'books-db');
+    assert.equal(fs.readFileSync(stage.erpDbPath, 'utf8'), 'erp-db');
+    assert.equal(fs.readFileSync(stage.appTargets[0].destPath, 'utf8'), 'canonical-leases-db');
+    assert.equal(fs.readFileSync(stage.appTargets[1].destPath, 'utf8'), 'legacy-leases-db');
+    assert.equal(fs.readFileSync(stage.attachmentPaths[0], 'utf8'), 'receipt');
+    assert.equal(fs.statSync(stage.booksDbPath).mode & 0o777, 0o600);
+    assert.throws(() => writeRestoreStagePayloads(stage, payloads), /pre-existing, unowned/);
+    assert.equal(fs.readFileSync(stage.booksDbPath, 'utf8'), 'books-db');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
