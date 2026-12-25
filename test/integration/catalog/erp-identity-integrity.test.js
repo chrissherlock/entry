@@ -224,3 +224,18 @@ test('an existing but incomplete Catalog fails closed; an absent Catalog is firs
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test('rejects non-canonical module types and malformed owning ERP GUIDs', () => {
+  const db = makeDb();
+  try {
+    insertSystem(db, 1, A);
+    insertModule(db, 1, M1, 'not-a-guid', 'books');
+    insertModule(db, 2, M2, A, 'unknown-module');
+    const codes = inspectCatalogErpIdentityIntegrity(db).findings.map((finding) => finding.code);
+    assert.ok(codes.includes('MODULE_ERP_GUID_INVALID'));
+    assert.ok(codes.includes('MODULE_TYPE_INVALID'));
+  } finally {
+    db.close();
+  }
+});
