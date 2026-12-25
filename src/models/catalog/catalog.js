@@ -7560,33 +7560,38 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw error;
     }
 
-    targetModuleGuidByType = new Map(
-      ERP_MODULE_TYPES.map((moduleType) => [
-        moduleType,
-        String(provisioningReservation.moduleGuidsByType?.[moduleType] || '').trim().toLowerCase(),
-      ])
-    );
-    if (targetModuleGuidByType.size !== ERP_MODULE_TYPES.length ||
-        [...targetModuleGuidByType.values()].some((guid) => !ERP_GUID_PATTERN.test(guid)) ||
-        new Set(targetModuleGuidByType.values()).size !== ERP_MODULE_TYPES.length) {
-      throw new LedgerError('The reserved restore generation has an incomplete or ambiguous module identity map.', 409, 'RESTORE_TARGET_IDENTITY_MAP_INVALID');
-    }
-    erpDbBytes = transformSqliteIdentityBytes(erpDbBytes, {
-      expectedErpGuid: sourceErpGuid,
-      targetErpGuid: erpGuid,
-      rebind: true,
-      label: 'ERP',
-    });
-    for (const entry of appDbEntries) {
-      const moduleType = sourceModuleForAppDir(entry.appDir);
-      entry.data = transformSqliteIdentityBytes(entry.data, {
+    try {
+      targetModuleGuidByType = new Map(
+        ERP_MODULE_TYPES.map((moduleType) => [
+          moduleType,
+          String(provisioningReservation.moduleGuidsByType?.[moduleType] || '').trim().toLowerCase(),
+        ])
+      );
+      if (targetModuleGuidByType.size !== ERP_MODULE_TYPES.length ||
+          [...targetModuleGuidByType.values()].some((guid) => !ERP_GUID_PATTERN.test(guid)) ||
+          new Set(targetModuleGuidByType.values()).size !== ERP_MODULE_TYPES.length) {
+        throw new LedgerError('The reserved restore generation has an incomplete or ambiguous module identity map.', 409, 'RESTORE_TARGET_IDENTITY_MAP_INVALID');
+      }
+      erpDbBytes = transformSqliteIdentityBytes(erpDbBytes, {
         expectedErpGuid: sourceErpGuid,
         targetErpGuid: erpGuid,
-        expectedModuleGuid: sourceModuleGuidByType.get(moduleType),
-        targetModuleGuid: targetModuleGuidByType.get(moduleType),
         rebind: true,
-        label: moduleType,
+        label: 'ERP',
       });
+      for (const entry of appDbEntries) {
+        const moduleType = sourceModuleForAppDir(entry.appDir);
+        entry.data = transformSqliteIdentityBytes(entry.data, {
+          expectedErpGuid: sourceErpGuid,
+          targetErpGuid: erpGuid,
+          expectedModuleGuid: sourceModuleGuidByType.get(moduleType),
+          targetModuleGuid: targetModuleGuidByType.get(moduleType),
+          rebind: true,
+          label: moduleType,
+        });
+      }
+    } catch (error) {
+      cleanupProvisioningGeneration(provisioningReservation);
+      throw error;
     }
 
     const createdRestoreDirectories = [];
