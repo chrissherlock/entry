@@ -2924,9 +2924,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       cleanupSafe = false;
     }
 
-    const rowsRemain = Number(catalogDb.prepare(
-      'SELECT (SELECT COUNT(*) FROM systems WHERE path_generation_id = ?) + (SELECT COUNT(*) FROM erp_modules WHERE path_generation_id = ?) AS count'
-    ).get(reservation.generationId, reservation.generationId).count) > 0;
+    let rowsRemain = true;
+    try {
+      rowsRemain = Number(catalogDb.prepare(
+        'SELECT (SELECT COUNT(*) FROM systems WHERE path_generation_id = ?) + (SELECT COUNT(*) FROM erp_modules WHERE path_generation_id = ?) AS count'
+      ).get(reservation.generationId, reservation.generationId).count) > 0;
+    } catch {
+      // If operational-row absence cannot be proven, never release the claims.
+      cleanupSafe = false;
+    }
     const targetsAbsent = Boolean(generation) && generation.claims.every((claim) => {
       try {
         return !lstatPathIfExists(resolveCatalogStoragePath(resolvedDataDir, claim.relativePath));
