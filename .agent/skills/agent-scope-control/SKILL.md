@@ -37,6 +37,32 @@ A change is not "necessary" merely because it is beneficial, prudent, nearby or 
 
 Agents should batch related work, follow dependencies depth-first, run relevant tests, make coherent changes and maintain existing progress records without asking for permission at every step. Scope control is not a requirement to stop after each acceptance criterion.
 
+### 3.1 Allocate execution by actual capability
+
+At the start of each work item, establish what this session can actually access and execute. Do not equate repository access with shell execution, or assume capabilities carry over from another session.
+
+- The agent owns work it can perform directly with available tools, including source inspection/editing, tests authored, GitHub issue/PR/file maintenance, code review and analysis of supplied output.
+- The user owns actions that genuinely require an unavailable local or platform-specific environment, such as commands in their checkout, local-only data/services, or machine/device/OS verification.
+- Shared actions require the agent to prepare a minimal, exact command/action and explain the capability gap and why the user's environment matters. The user returns execution output; the agent interprets it and completes all follow-up work it can perform.
+- Never delegate repository inspection, edits or administrative updates that the agent can perform. Never claim execution or verification without actual results.
+- For every handoff, identify the branch/commit, prerequisites, exact command/action and required output. Ask for the smallest evidence set that resolves the current blocker.
+- Resume agent ownership immediately after receiving the evidence; do not leave issue/PR updates, acceptance assessment or other available work to the user.
+
+Keep *implemented*, *reviewed*, *executed* and *verified* as distinct states. Code and tests being present is not proof that they ran.
+
+## 3.2 Make acceptance gates execution-ready and batch efficiently
+
+For issues with granular acceptance gates, the agent must:
+- Ensure each gate has a clear objective, bounded scope, dependencies, verification method and required evidence. State shared details once at the parent group when appropriate.
+- Choose meaningful granularity: split materially independent outcomes; keep coherent invariants together. Do not create artificial per-file/per-test gates or inflate progress.
+- Establish a brief execution plan before implementation, covering inspection, likely change boundary, existing/missing coverage, dependencies, actual execution capability and required evidence.
+- Inspect and plan coherent consecutive gates together; batch related implementation and focused verification when safe. Preserve authored order and record evidence/status independently for every gate.
+- Complete all work available to the agent before requesting user execution. Request only genuinely unavailable local/platform/device actions and make the handoff minimal and exact.
+- Distinguish implemented, reviewed, executed and verified. Do not mark a gate VERIFIED without its required evidence.
+- Update acceptance wording and progress together when scope or granularity changes.
+
+The canonical requirements are in devdocs/development/issue-tracking-and-ai-workflow.md under Execution-ready acceptance gates and efficient verification.
+
 ## 4. Handle discoveries safely
 
 When an adjacent issue is discovered:
