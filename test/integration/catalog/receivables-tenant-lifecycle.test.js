@@ -9,9 +9,7 @@ import { applyCatalogErpIdentityMigrationV1 } from '../../../src/models/catalog/
 import { createApp } from '../../../src/app.js';
 
 function createCatalogWithIdentitySchema(dataDir, options = {}) {
-  const catalog = createCatalog(dataDir, options);
-  applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
-  return catalog;
+  return createCatalog(dataDir, options);
 }
 
 async function loginAsTenantOwner(base, system) {
@@ -50,6 +48,7 @@ test('Receivables tenant isolation, module toggling, deletion/recreation and per
   assert.match(normalizedCollision.slug, /^[a-z0-9-]+$/, 'tenant slug must be path-safe');
   catalog.setSystemModules(tenantA.id, enabledModules);
   catalog.setSystemModules(tenantB.id, enabledModules);
+  applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
 
   const ownerA = { username: 'owner.a', password: 'TenantA-Password123!', slug: tenantA.slug };
   const ownerB = { username: 'owner.b', password: 'TenantB-Password123!', slug: tenantB.slug };
