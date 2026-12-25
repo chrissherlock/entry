@@ -5,7 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { openReceivablesDatabase } from '../../../apps/receivables/db.js';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { applyCatalogErpIdentityMigrationV1 } from '../../../src/models/catalog/erp-identity-migration.js';
 import { createApp } from '../../../src/app.js';
+
+function createCatalogWithIdentitySchema(dataDir, options = {}) {
+  const catalog = createCatalog(dataDir, options);
+  applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
+  return catalog;
+}
 
 async function loginAsTenantOwner(base, system) {
   const response = await fetch(`${base}/api/v1/auth/login`, {
@@ -31,7 +38,7 @@ async function postJson(url, cookie, body, idempotencyKey = null) {
 
 test('Receivables tenant isolation, module toggling, deletion/recreation and per-tenant outboxes', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-receivables-tenants-'));
-  const catalog = createCatalog(dataDir, {
+  const catalog = createCatalogWithIdentitySchema(dataDir, {
     initialAdmin: { username: 'catalog.admin', password: 'CatalogPassword123!' },
     disableTraceStore: true,
   });
