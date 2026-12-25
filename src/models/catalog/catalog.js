@@ -3067,6 +3067,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const enabledModulesJson = JSON.stringify([...enabledModuleSet]);
 
     const newId = runInTransaction(catalogDb, () => {
+      // Re-read the complete provisioning reservation inside the same Catalog
+      // transaction as registration. A stale restore owner must not publish
+      // identity/system rows after its generation has left provisioning.
+      const currentGeneration = assertProvisioningReservation(provisioningReservation);
+      if (currentGeneration.generationId !== generation.generationId) {
+        throw new LedgerError('Restore-as-new generation changed before Catalog registration.', 409, 'STALE_RESTORE_GENERATION');
+      }
       const registryTables = ['catalog_erp_identities', 'catalog_module_identities'].filter((table) =>
         catalogDb.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
       );
@@ -8679,17 +8686,45 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw error;
     }
 
+    // Provisioning generations are the #660 authority for restore-as-new.
+    // Hold a Catalog write transaction across each synchronous filesystem
+    // mutation, and revalidate the exact reserved generation/claim inventory
+    // while that lock is held. A concurrent cleanup/manual-repair transition
+    // therefore either wins before the mutation (which is rejected) or waits
+    // until the mutation commits; no stale owner can write between a state
+    // check and its filesystem operation.
+    const fencedProvisioningMutation = (mutation) => withCatalogTransaction(() => {
+      if (typeof mutation !== 'function' || mutation.constructor?.name === 'AsyncFunction') {
+        throw new TypeError('A synchronous restore-as-new mutation is required.');
+      }
+      const current = assertProvisioningReservation(provisioningReservation);
+      const expectedClaimIds = restorePlan.targetClaims.map((claim) => claim.claimId).sort();
+      const currentClaimIds = current.claims.map((claim) => claim.claimId).sort();
+      if (expectedClaimIds.length !== currentClaimIds.length
+        || expectedClaimIds.some((claimId, index) => claimId !== currentClaimIds[index])) {
+        throw new LedgerError('Restore-as-new target claims no longer match the immutable restore plan.', 409, 'STALE_RESTORE_GENERATION');
+      }
+      const result = mutation(Object.freeze({
+        generationId: current.generationId,
+        erpGuid: current.erpGuid,
+      }));
+      if (result && typeof result.then === 'function') {
+        throw new TypeError('Restore-as-new fenced mutations must be synchronous.');
+      }
+      return result;
+    });
     const createdRestoreDirectories = [];
     const createdRestoreFiles = [];
     try {
-      ensureRestoreDirectory(newSystemDir, verifiedDirectories, createdRestoreDirectories);
-      fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' });
+      ensureRestoreDirectory(newSystemDir, verifiedDirectories, createdRestoreDirectories, fencedProvisioningMutation);
+      fencedProvisioningMutation(() => fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' }));
       createdRestoreFiles.push(restorePlan.booksDbPath);
       writeAttachments(restorePlan, {
         replaceExisting: false,
         verifiedDirectories,
         createdDirectories: createdRestoreDirectories,
         createdFiles: createdRestoreFiles,
+        fencedMutation: fencedProvisioningMutation,
       });
 
       // Books migrations, ledger naming and bootstrap credentials were completed
@@ -8701,6 +8736,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         verifiedDirectories,
         createdDirectories: createdRestoreDirectories,
         createdFiles: createdRestoreFiles,
+        fencedMutation: fencedProvisioningMutation,
       });
       restoreStage.cleanup();
 
@@ -8723,15 +8759,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         provisioningReservation,
       });
 
-      getSystemContext(registered.slug);
-      recordCatalogEvent(actorUsername, 'system.restore', registered.slug, registered.name, {
-        attachmentsRestored: attachmentFiles.length,
-        erpRestored: Boolean(erpDbBytes),
-        appDbsRestored: appDbEntries.map((a) => a.appDir),
-        sourceName: manifest?.system?.name || validatedLedgerMeta.name,
-        pathGenerationId: registered.pathGenerationId,
+      fencedProvisioningMutation(() => {
+        getSystemContext(registered.slug);
+        recordCatalogEvent(actorUsername, 'system.restore', registered.slug, registered.name, {
+          attachmentsRestored: attachmentFiles.length,
+          erpRestored: Boolean(erpDbBytes),
+          appDbsRestored: appDbEntries.map((a) => a.appDir),
+          sourceName: manifest?.system?.name || validatedLedgerMeta.name,
+          pathGenerationId: registered.pathGenerationId,
+        });
       });
-      const completedSystem = getSystemById(registered.id);
+      const completedSystem = fencedProvisioningMutation(() => getSystemById(registered.id));
+      // #660's activate transition is the atomic publication/activation
+      // boundary: it succeeds only from this exact still-provisioning
+      // generation with every reserved claim still in the reserved state.
       pathReservations.transition({
         generationId: provisioningReservation.generationId,
         erpGuid: provisioningReservation.erpGuid,
