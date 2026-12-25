@@ -277,3 +277,102 @@ export function verifyRestoreRecoverySnapshot(snapshot) {
   walk(snapshot.rootPath);
   return Object.freeze({ verified: true, manifestSha256: manifestDigest, recordCount: snapshot.manifest.records.length });
 }
+
+
+/**
+ * Restore every overwrite target from a previously verified recovery snapshot.
+ * Each target mutation is delegated to the caller's generation-fenced executor.
+ * A failed rollback is intentionally surfaced; callers must retain manual repair.
+ */
+export function restoreRestoreRecoverySnapshot(snapshot, {
+  mutate = (callback) => callback(),
+  restoreMetadata = () => {},
+} = {}) {
+  verifyRestoreRecoverySnapshot(snapshot);
+  if (typeof mutate !== 'function' || typeof restoreMetadata !== 'function') {
+    throw new TypeError('Restore recovery requires mutation and metadata restoration callbacks.');
+  }
+
+  const assertSafeTarget = (targetPath) => {
+    const stat = lstatOrAbsent(targetPath);
+    if (stat?.isSymbolicLink()) {
+      throw new Error('Restore rollback target became a symbolic link: ' + targetPath);
+    }
+    return stat;
+  };
+
+  const ensureSafeParent = (targetPath) => {
+    const parentPath = path.dirname(targetPath);
+    const relative = path.relative(path.parse(parentPath).root, parentPath);
+    let current = path.parse(parentPath).root;
+    for (const component of relative.split(path.sep).filter(Boolean)) {
+      current = path.join(current, component);
+      const stat = lstatOrAbsent(current);
+      if (stat && (stat.isSymbolicLink() || !stat.isDirectory())) {
+        throw new Error('Restore rollback parent is not a real directory: ' + current);
+      }
+      if (!stat) mutate(() => fs.mkdirSync(current, { mode: 0o700 }));
+    }
+  };
+
+  for (const record of snapshot.manifest.records) {
+    if (record.kind === 'metadata') {
+      if (record.state !== 'present') throw new Error('Restore metadata recovery record is absent.');
+      const metadataBytes = fs.readFileSync(record.recoveryPath);
+      const metadata = JSON.parse(metadataBytes.toString('utf8'));
+      mutate(() => restoreMetadata(metadata));
+      continue;
+    }
+
+    const current = assertSafeTarget(record.targetPath);
+    if (record.state === 'absent') {
+      if (current) {
+        mutate(() => fs.rmSync(record.targetPath, { recursive: current.isDirectory(), force: true }));
+      }
+      continue;
+    }
+
+    if (record.kind === 'file') {
+      ensureSafeParent(record.targetPath);
+      if (current && !current.isFile()) {
+        throw new Error('Restore rollback file target has an unexpected filesystem type: ' + record.targetPath);
+      }
+      const temporaryPath = record.targetPath + '.restore-recovery-' + crypto.randomUUID();
+      mutate(() => fs.copyFileSync(record.recoveryPath, temporaryPath, fs.constants.COPYFILE_EXCL));
+      try {
+        mutate(() => fs.renameSync(temporaryPath, record.targetPath));
+      } catch (error) {
+        try { fs.rmSync(temporaryPath, { force: true }); } catch { /* preserve rename failure */ }
+        throw error;
+      }
+      continue;
+    }
+
+    if (record.kind === 'directory') {
+      if (current && !current.isDirectory()) {
+        throw new Error('Restore rollback directory target has an unexpected filesystem type: ' + record.targetPath);
+      }
+      if (current) mutate(() => fs.rmSync(record.targetPath, { recursive: true, force: true }));
+      ensureSafeParent(record.targetPath);
+      mutate(() => copyDirectory(record.recoveryPath, record.targetPath));
+      continue;
+    }
+    throw new Error('Restore recovery snapshot contains an unsupported rollback record.');
+  }
+
+  for (const record of snapshot.manifest.records) {
+    if (record.kind === 'metadata') continue;
+    const stat = assertSafeTarget(record.targetPath);
+    if (record.state === 'absent') {
+      if (stat) throw new Error('Restore rollback did not remove an originally absent target: ' + record.targetPath);
+    } else if (record.kind === 'file') {
+      if (!stat?.isFile() || stat.size !== record.size || sha256(record.targetPath) !== record.sha256) {
+        throw new Error('Restore rollback file verification failed: ' + record.targetPath);
+      }
+    } else if (!stat?.isDirectory()
+      || stableJson(inventoryDirectory(record.targetPath)) !== stableJson(record.entries)) {
+      throw new Error('Restore rollback directory verification failed: ' + record.targetPath);
+    }
+  }
+  return Object.freeze({ verified: true, recordCount: snapshot.manifest.records.length });
+}
