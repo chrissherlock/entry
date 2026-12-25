@@ -102,7 +102,11 @@ function fixture(operation = 'overwrite_same_tenant') {
     rollbackTargets: operation === 'restore_as_new' ? claimInventory.map((claim) => claim.absolutePath) : [],
     claimInventory,
     targetClaims: claimInventory,
-    directoryTargets: [{ targetRole: 'attachments-directory', targetPath: attachments.rootPath }],
+    directoryTargets: [
+      { targetRole: 'system-directory', targetPath: '/data/systems/acme' },
+      { targetRole: 'attachments-directory', targetPath: attachments.rootPath },
+      { targetRole: 'erp-directory', targetPath: '/data/erps/erp-guid' },
+    ],
     booksDbPath: books.targetPath,
     booksSidecars: books.sidecars.map((item) => item.targetPath),
     preRestoreBackupPath: null,
