@@ -550,28 +550,22 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
       const beforeSystemIds = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
       const beforeSystemFiles = fs.readdirSync(catalog.systemsDir).sort();
       const beforeErpDirectories = fs.readdirSync(path.join(tmpDir, 'erps')).sort();
-      const originalTransition = catalog.pathReservations.transition;
-      let injected = false;
-      catalog.pathReservations.transition = function (args) {
-        if (!injected && args?.action === 'activate') {
-          injected = true;
-          throw new Error(`INJECTED_${mode.toUpperCase()}_ACTIVATION_FAILURE`);
-        }
-        return originalTransition.call(this, args);
-      };
-      try {
-        assert.throws(
-          () => catalog.cloneSystem(source.id, {
-            name: `Rollback Target ${mode}`,
-            cloneMode: mode,
-            devPassword: 'RollbackTargetPassword123',
-          }),
-          new RegExp(`INJECTED_${mode.toUpperCase()}_ACTIVATION_FAILURE`)
-        );
-      } finally {
-        catalog.pathReservations.transition = originalTransition;
-      }
-      assert.equal(injected, true);
+      catalog.catalogDb.exec(`
+        CREATE TRIGGER test_inject_clone_activation_failure
+        BEFORE UPDATE OF lifecycle_state ON catalog_path_generations
+        WHEN NEW.lifecycle_state = 'active'
+        BEGIN
+          SELECT RAISE(ABORT, 'INJECTED_${mode.toUpperCase()}_ACTIVATION_FAILURE');
+        END;
+      `);
+      assert.throws(
+        () => catalog.cloneSystem(source.id, {
+          name: `Rollback Target ${mode}`,
+          cloneMode: mode,
+          devPassword: 'RollbackTargetPassword123',
+        }),
+        new RegExp(`INJECTED_${mode.toUpperCase()}_ACTIVATION_FAILURE`)
+      );
       assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(), beforeSystemIds);
       assert.deepEqual(fs.readFileSync(sourceBooksPath), sourceBooksBefore);
       assert.deepEqual(
