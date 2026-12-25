@@ -138,6 +138,14 @@ test('operational system and module rows must reference matching active identiti
       () => db.prepare('INSERT INTO erp_modules (id, module_guid, erp_guid, module_type) VALUES (2, ?, ?, ?)').run(MODULE, secondErp, 'books'),
       /missing, mismatched or tombstoned/
     );
+    assert.throws(
+      () => db.prepare('INSERT INTO erp_modules (id, module_guid, erp_guid, module_type) VALUES (2, ?, ?, ?)').run('cccccccc-cccc-4ccc-8ccc-cccccccccccc', ERP, 'books'),
+      /missing, mismatched or tombstoned/
+    );
+    assert.throws(
+      () => db.prepare('UPDATE erp_modules SET module_guid = ? WHERE id = 1').run('cccccccc-cccc-4ccc-8ccc-cccccccccccc'),
+      /missing, mismatched or tombstoned/
+    );
 
     db.prepare("UPDATE catalog_module_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = 'later' WHERE module_guid = ?").run(secondModule);
     db.prepare("UPDATE catalog_erp_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = 'later' WHERE erp_guid = ?").run(secondErp);
@@ -252,6 +260,11 @@ test('registry constraints enforce case-insensitive GUID uniqueness and lifecycl
         (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id)
       VALUES ('22222222-2222-4222-8222-222222222222', 'later', 'ACTIVE', 'later', 2)
     `).run(), /CHECK constraint failed/i);
+    assert.throws(() => db.prepare(`
+      INSERT INTO catalog_erp_identities
+        (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id)
+      VALUES ('33333333-3333-4333-8333-333333333333', 'later', 'RETIRED', NULL, 3)
+    `).run(), /CHECK constraint failed/i);
 
     assert.throws(() => db.prepare(`
       INSERT INTO catalog_module_identities
@@ -263,6 +276,11 @@ test('registry constraints enforce case-insensitive GUID uniqueness and lifecycl
       INSERT INTO catalog_module_identities
         (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
       VALUES ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', ?, 'leases', 'later', 'TOMBSTONED', NULL)
+    `).run(ERP), /CHECK constraint failed/i);
+    assert.throws(() => db.prepare(`
+      INSERT INTO catalog_module_identities
+        (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
+      VALUES ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', ?, 'leases', 'later', 'RETIRED', NULL)
     `).run(ERP), /CHECK constraint failed/i);
   } finally {
     db.close();
