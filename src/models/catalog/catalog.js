@@ -7726,6 +7726,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           const canonicalDest = catalogDatabasePath(canonicalRelative, 'Reserved restored module database path');
           ensureRestoreDirectory(path.dirname(canonicalDest), verifiedDirectories, createdDirectories, fencedMutation);
           const canonicalData = appDbEntries.find((entry) => entry.appDir === canonicalTarget.appDir)?.data;
+          if (!Buffer.isBuffer(canonicalData)) {
+            throw new LedgerError('A restored module has no staged payload bytes.', 409);
+          }
           mutate(() => fs.writeFileSync(canonicalDest, canonicalData, { flag: 'wx' }));
           createdFiles.push(canonicalDest);
           if (moduleType === 'leases' && targets.length > 1) {
@@ -7735,7 +7738,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
               generation, 'module-database-legacy-alias', aliasRelative, moduleGuid, moduleType
             );
             ensureRestoreDirectory(path.dirname(aliasTarget.destPath), verifiedDirectories, createdDirectories, fencedMutation);
-            const aliasData = appDbEntries.find((entry) => entry.appDir === aliasTarget.appDir)?.data ?? aliasTarget.data;
+            const aliasData = appDbEntries.find((entry) => entry.appDir === aliasTarget.appDir)?.data;
+            if (!Buffer.isBuffer(aliasData)) {
+              throw new LedgerError('A restored legacy module alias has no staged payload bytes.', 409);
+            }
             mutate(() => fs.writeFileSync(aliasTarget.destPath, aliasData, { flag: 'wx' }));
             createdFiles.push(aliasTarget.destPath);
           }
