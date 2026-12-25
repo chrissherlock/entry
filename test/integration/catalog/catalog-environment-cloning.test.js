@@ -18,7 +18,7 @@ function reservedGenerationTargetPath(catalog, dataDir, targetRole) {
   });
   const claim = generation?.claims.find((entry) => entry.targetRole === targetRole);
   assert.ok(claim, `clone generation must reserve the ${targetRole} path`);
-  return path.resolve(dataDir, ...claim.relativePath.split('/'));
+  return path.resolve(fs.realpathSync(dataDir), ...claim.relativePath.split('/'));
 }
 
 function assertFreshRegisteredIdentity(catalog, source, target) {
@@ -975,7 +975,6 @@ test('clone-as-new completes generation cleanup when an owned-file unlink initia
     const beforeErpDirectories = fs.readdirSync(path.join(tmpDir, 'erps')).sort();
     const targetName = 'Unlink Failure Clone Target';
     const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    const targetBooksPath = reservedGenerationTargetPath(catalog, tmpDir, 'books-database');
 
     catalog.catalogDb.exec(`
       CREATE TRIGGER test_inject_clone_unlink_activation_failure
@@ -989,7 +988,7 @@ test('clone-as-new completes generation cleanup when an owned-file unlink initia
     const originalRm = fs.rmSync;
     let unlinkInjected = false;
     fs.rmSync = function (targetPath, options) {
-      if (!unlinkInjected && path.resolve(String(targetPath)) === targetBooksPath) {
+      if (!unlinkInjected && path.resolve(String(targetPath)) === reservedGenerationTargetPath(catalog, tmpDir, 'books-database')) {
         unlinkInjected = true;
         throw new Error('INJECTED_OWNED_FILE_UNLINK_FAILURE');
       }
@@ -1052,8 +1051,7 @@ test('structure-only clone retains manual repair when an owned system directory 
     const beforeSystemIds = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
     const targetName = 'Module Directory Rollback Target';
     const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    const systemDirectory = reservedGenerationTargetPath(catalog, tmpDir, 'system-directory');
-    const unownedPath = path.join(systemDirectory, 'unowned-after-preflight.txt');
+    let unownedPath = null;
 
     catalog.catalogDb.exec(`
       CREATE TRIGGER test_inject_structure_clone_activation_failure
@@ -1067,8 +1065,9 @@ test('structure-only clone retains manual repair when an owned system directory 
     const originalRmdir = fs.rmdirSync;
     let unownedContentInjected = false;
     fs.rmdirSync = function (targetPath) {
-      if (!unownedContentInjected && path.resolve(String(targetPath)) === systemDirectory) {
+      if (!unownedContentInjected && path.resolve(String(targetPath)) === reservedGenerationTargetPath(catalog, tmpDir, 'system-directory')) {
         unownedContentInjected = true;
+        unownedPath = path.join(String(targetPath), 'unowned-after-preflight.txt');
         fs.writeFileSync(unownedPath, 'DO_NOT_DELETE');
       }
       return originalRmdir.call(this, targetPath);
