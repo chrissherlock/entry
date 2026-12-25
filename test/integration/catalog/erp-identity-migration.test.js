@@ -389,6 +389,73 @@ test('migration rollback restores source schema and rows when guard installation
   }
 });
 
+
+test('migration failure at each schema, backfill, rebuild, guard, marker and verification boundary rolls back', () => {
+  const failurePoints = [
+    { name: 'registry DDL', match: ({ kind, sql }) => kind === 'exec' && sql.includes('CREATE TABLE catalog_erp_identities') },
+    { name: 'ERP backfill', match: ({ kind, sql }) => kind === 'run' && sql.includes('INSERT INTO catalog_erp_identities') },
+    { name: 'systems rebuild copy', match: ({ kind, sql }) => kind === 'exec' && sql.includes('INSERT INTO "__entry_identity_v1_systems"') },
+    { name: 'module rebuild copy', match: ({ kind, sql }) => kind === 'exec' && sql.includes('INSERT INTO "__entry_identity_v1_erp_modules"') },
+    { name: 'guard installation', match: ({ kind, sql }) => kind === 'exec' && sql.includes('CREATE TRIGGER trg_catalog_erp_identity_insert_once') },
+    { name: 'migration marker', match: ({ kind, sql }) => kind === 'run' && sql.includes('INSERT INTO catalog_identity_schema_migrations') },
+    { name: 'post-migration integrity verification', match: ({ kind, sql }) => kind === 'all' && sql.trim() === 'PRAGMA integrity_check' },
+  ];
+
+  for (const point of failurePoints) {
+    const db = makeDb();
+    try {
+      const before = snapshot(db);
+      let injected = false;
+      const failingDb = new Proxy(db, {
+        get(target, property) {
+          if (property === 'exec') {
+            return (sql) => {
+              if (!injected && point.match({ kind: 'exec', sql })) {
+                injected = true;
+                throw new Error(`injected failure at ${point.name}`);
+              }
+              return target.exec(sql);
+            };
+          }
+          if (property === 'prepare') {
+            return (sql) => {
+              const statement = target.prepare(sql);
+              return new Proxy(statement, {
+                get(statementTarget, statementProperty) {
+                  if (['run', 'get', 'all'].includes(statementProperty)) {
+                    return (...args) => {
+                      if (!injected && point.match({ kind: statementProperty, sql, args })) {
+                        injected = true;
+                        throw new Error(`injected failure at ${point.name}`);
+                      }
+                      return statementTarget[statementProperty](...args);
+                    };
+                  }
+                  const value = Reflect.get(statementTarget, statementProperty, statementTarget);
+                  return typeof value === 'function' ? value.bind(statementTarget) : value;
+                },
+              });
+            };
+          }
+          const value = Reflect.get(target, property, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+
+      assert.throws(
+        () => applyCatalogErpIdentityMigrationV1(failingDb, { now: '2026-12-25T12:00:00.000Z' }),
+        new RegExp(`injected failure at ${point.name}`),
+        point.name,
+      );
+      assert.equal(injected, true, `fault injector reached ${point.name}`);
+      assert.equal(Number(db.prepare('PRAGMA foreign_keys').get().foreign_keys), 1);
+      assert.deepEqual(snapshot(db), before, `${point.name} must leave the source schema and rows unchanged`);
+    } finally {
+      db.close();
+    }
+  }
+});
+
 test('identity migration aborts on ambiguous legacy ownership without mutating source tables', () => {
   const db = makeDb();
   try {
