@@ -906,3 +906,73 @@ test('AC-03.01: restore-overwrite retains manual-repair fencing when rollback it
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('AC-03.01: restore-overwrite recovers each publication boundary before acknowledgement', async () => {
+  const failurePoints = [
+    'after_books_database_switch',
+    'after_attachments_switch',
+    'after_database_switches',
+    'before_restore_acknowledgement',
+  ];
+  for (const failurePoint of failurePoints) {
+    const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-switch-boundary-')));
+    let cat = null;
+    const previousUmask = process.umask();
+    const injected = new Error('injected restore boundary failure: ' + failurePoint);
+    try {
+      cat = createCatalog(dataDir, {
+        requireStorageTrust: true,
+        storageTrustAuditor: {
+          dataDir,
+          auditTargets(targets, { optionalTargets = [] } = {}) {
+            return auditCatalogStorageTargets({
+              dataDir,
+              targets,
+              optionalTargets,
+              inspectObject: () => Object.freeze({ verified: true }),
+            });
+          },
+        },
+        restoreFaultInjector(point) {
+          if (point === failurePoint) throw injected;
+        },
+      });
+      const target = cat.createSystem({ name: 'Boundary Restore Target', provisionModulesNow: false }, 'admin');
+      const attachmentsDir = path.join(cat.systemsDir, target.attachmentsDirname);
+      fs.mkdirSync(attachmentsDir, { recursive: true });
+      fs.writeFileSync(path.join(attachmentsDir, 'archive.txt'), 'archive state');
+      const backup = cat.backupSystemDatabase(target.id, 'admin');
+      const sentinel = path.join(attachmentsDir, 'pre-restore-sentinel.txt');
+      fs.writeFileSync(sentinel, 'prior attachment state');
+      const booksPath = path.join(cat.systemsDir, target.dbFilename);
+      const booksBefore = fs.readFileSync(booksPath);
+      cat.catalogDb.prepare('UPDATE systems SET description = ? WHERE id = ?')
+        .run('pre-restore metadata: ' + failurePoint, target.id);
+      installTestCatalogIdentityRegistry(cat);
+
+      assert.throws(
+        () => cat.restoreSystemFromZip(
+          backup.buffer,
+          { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
+          'admin'
+        ),
+        (error) => error === injected,
+        'the requested deterministic publication boundary must be reached: ' + failurePoint
+      );
+      assert.deepEqual(fs.readFileSync(booksPath), booksBefore, 'Books target must match its pre-restore bytes');
+      assert.equal(fs.readFileSync(sentinel, 'utf8'), 'prior attachment state', 'prior attachment tree must be restored');
+      assert.equal(
+        cat.getSystemById(target.id).description,
+        'pre-restore metadata: ' + failurePoint,
+        'pre-restore Catalog metadata must be restored'
+      );
+      const generation = cat.pathReservations.read({ generationId: target.pathGenerationId, erpGuid: target.erpGuid });
+      assert.equal(generation.lifecycleState, 'active', 'verified rollback must leave the generation active');
+    } finally {
+      await cat?.closeAll();
+      process.umask(previousUmask);
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  }
+});
