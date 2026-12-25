@@ -4108,7 +4108,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const bgBase = {
         email: String(bg.email || '').trim(),
         title: String(bg.title || '').trim(),
-        givenName: String(bg.givenName || '').trim() || bgUsername,
+        givenName: String(bg.givenName || '').trim() || String(bg.username || '').trim(),
         middleNames: String(bg.middleNames || '').trim(),
         familyName: String(bg.familyName || '').trim(),
         suffix: String(bg.suffix || '').trim(),
