@@ -118,7 +118,7 @@ After the metadata table, use the following section order. This sequence is norm
 5. **Parent / hierarchy** — parent link, issue role, ownership boundary and reason for the hierarchy. Keep this distinct from blocking dependencies.
 6. **Acceptance criteria** — stable outcome groups and independently verifiable granular gates where the work warrants them. Keep the acceptance contract here; do not mix mutable gate status/evidence tables into the criteria themselves.
 7. **Acceptance execution order** — mandatory for every issue with acceptance criteria. Define and follow the sequential order for groups and granular gates; keep the next action at the earliest incomplete, unblocked gate and record any justified exception.
-8. **Live granular acceptance-gate progress** — required for substantial issues with hierarchical/multiple granular gates. This first-class issue-description section contains the live meter, group summary, per-gate statuses, exact evidence, blockers, approved N/A/deferred dispositions and concise update history. It must immediately follow Acceptance criteria and precede Current status. Do not put this dashboard in a comment.
+8. **Live granular acceptance-gate progress** — required for substantial issues with hierarchical/multiple granular gates. This first-class issue-description section contains the live meter, group summary, per-gate statuses, exact evidence, blockers, approved N/A/deferred dispositions and concise update history. It must immediately follow Acceptance execution order and precede Current status. Do not put this dashboard in a comment.
 9. **Current status** — concise current snapshot separating implementation from verification, blockers and next action.
 10. **Work plan / next actions** — ordered, actionable next steps; do not turn this into a speculative diary.
 11. **PR / commit register** — relevant linked PRs/commits, their contribution and current state/evidence. Omit only when genuinely inapplicable.
@@ -551,7 +551,7 @@ Update this standard when workflow, agent capabilities or repository conventions
 
 For a substantial issue with hierarchical or multiple granular acceptance gates, the **live progress dashboard is a first-class section in the main issue description**, not a GitHub comment.
 
-- Place `## Live granular acceptance-gate progress` immediately after `## Acceptance criteria` and before `## Current status`. This placement is mandatory in the canonical issue-section order.
+- Place `## Live granular acceptance-gate progress` immediately after `## Acceptance execution order` and before `## Current status`. This placement is mandatory in the canonical issue-section order.
 - Keep stable group/sub-gate IDs, wording and pass conditions in Acceptance criteria. Keep mutable execution state in this progress section: every gate's current status, exact evidence or remaining action, blockers, approved N/A/deferred dispositions, overall meter, accepted-group count, per-group totals and concise dated update history.
 - Update this section in place as implementation, review, tests, CI, platform evidence and dependencies progress. Do not append repeated snapshots or create a separate progress comment for the same information.
 - Use stable status vocabulary: Not started, In progress, Implemented / unverified, Verification pending, Verified, Blocked, and N/A (approved).
