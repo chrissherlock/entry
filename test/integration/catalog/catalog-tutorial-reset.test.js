@@ -6,10 +6,12 @@ import path from 'node:path';
 import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { applyCatalogErpIdentityMigrationV1 } from '../../../src/models/catalog/erp-identity-migration.js';
 
-function createCatalogWithIdentitySchema(tmpDir, options = {}) {
-  const catalog = createCatalog(tmpDir, options);
-  applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
-  return catalog;
+function createCatalogForDeletionFixture(tmpDir, options = {}) {
+  return createCatalog(tmpDir, options);
+}
+
+function applyIdentityMigration(catalog) {
+  return applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
 }
 
 function catalogAdminActor(username = 'admin', id = 1) {
@@ -37,7 +39,7 @@ test('#661: Catalog reset retires only selected tutorial registrations and leave
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-reset-'));
   let catalog = null;
   try {
-    catalog = createCatalogWithIdentitySchema(tmpDir);
+    catalog = createCatalogForDeletionFixture(tmpDir);
     const realSys = catalog.createSystem({
       name: 'My Real Business',
       currency: 'AUD',
@@ -60,6 +62,7 @@ test('#661: Catalog reset retires only selected tutorial registrations and leave
     const unmarked = catalog.setSystemTutorial(realSys.id, false, 'admin');
     assert.equal(unmarked.isTutorial, false);
 
+    applyIdentityMigration(catalog);
     const res = catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', allTutorials: true, actor: catalogAdminActor() });
     assert.equal(res.ok, true);
     assert.equal(res.deletedCount, 1);
@@ -83,9 +86,10 @@ test('tutorial self-service reset is limited to the exact active marked tutorial
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-self-service-'));
   let catalog = null;
   try {
-    catalog = createCatalogWithIdentitySchema(tmpDir);
+    catalog = createCatalogForDeletionFixture(tmpDir);
     const first = catalog.createSystem({ name: 'Tutorial One', isTutorial: true, provisionModulesNow: false });
     const second = catalog.createSystem({ name: 'Tutorial Two', isTutorial: true, provisionModulesNow: false });
+    applyIdentityMigration(catalog);
     const result = catalog.resetTutorialSystems('tutorial-user', {
       authority: 'tutorial-self-service',
       activeSystemId: first.id,
@@ -105,9 +109,10 @@ test('tutorial self-service rejects missing, mismatched, missing-row and non-tut
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-self-deny-'));
   let catalog = null;
   try {
-    catalog = createCatalogWithIdentitySchema(tmpDir);
+    catalog = createCatalogForDeletionFixture(tmpDir);
     const tutorial = catalog.createSystem({ name: 'Marked Tutorial', isTutorial: true, provisionModulesNow: false });
     const business = catalog.createSystem({ name: 'Ordinary Business', provisionModulesNow: false });
+    applyIdentityMigration(catalog);
     const attempt = (activeSystemId, systemId) => catalog.resetTutorialSystems('tutorial-user', {
       authority: 'tutorial-self-service',
       activeSystemId,
@@ -130,7 +135,7 @@ test('tutorial self-service rejects archived and legacy-name-only tutorial candi
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-self-legacy-'));
   let catalog = null;
   try {
-    catalog = createCatalogWithIdentitySchema(tmpDir);
+    catalog = createCatalogForDeletionFixture(tmpDir);
     // Keep an ordinary active bookkeeping system so the Catalog's archive
     // invariant is satisfied while exercising the archived-tutorial guard.
     catalog.createSystem({ name: 'Ordinary Business', provisionModulesNow: false });
@@ -141,16 +146,19 @@ test('tutorial self-service rejects archived and legacy-name-only tutorial candi
     assert.equal(legacy.isTutorial, false, 'a Mazo Resells name must not set tutorial authority');
     assert.equal(legacyPrefix.isTutorial, false, 'a Tutorial: prefix must not set tutorial authority');
     // Names are descriptive only; tutorial authority comes from the explicit marker.
+    applyIdentityMigration(catalog);
     assert.throws(() => catalog.resetTutorialSystems('tutorial-user', {
       authority: 'tutorial-self-service',
       activeSystemId: archived.id,
       actor: tutorialActor(archived.id),
     }), /not an eligible Tutorial System/i);
+    applyIdentityMigration(catalog);
     assert.throws(() => catalog.resetTutorialSystems('tutorial-user', {
       authority: 'tutorial-self-service',
       activeSystemId: legacy.id,
       actor: tutorialActor(legacy.id),
     }), /not an eligible Tutorial System/i);
+    applyIdentityMigration(catalog);
     assert.throws(() => catalog.resetTutorialSystems('tutorial-user', {
       authority: 'tutorial-self-service',
       activeSystemId: legacyPrefix.id,
@@ -170,7 +178,7 @@ test('tutorial reset rejects empty, whitespace-only and non-string trusted audit
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-invalid-actor-'));
   let catalog = null;
   try {
-    catalog = createCatalogWithIdentitySchema(tmpDir);
+    catalog = createCatalogForDeletionFixture(tmpDir);
     const tutorial = catalog.createSystem({
       name: 'Actor Validation Tutorial',
       isTutorial: true,
@@ -179,6 +187,7 @@ test('tutorial reset rejects empty, whitespace-only and non-string trusted audit
 
     for (const actor of ['', '   ', null, 42]) {
       assert.throws(
+    applyIdentityMigration(catalog);
         () => catalog.resetTutorialSystems(actor, {
           authority: 'catalog-admin',
           systemId: tutorial.id,
@@ -201,11 +210,14 @@ test('tutorial reset requires explicit authority and Catalog admin batch confirm
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-explicit-authority-'));
   let catalog = null;
   try {
-    catalog = createCatalogWithIdentitySchema(tmpDir);
+    catalog = createCatalogForDeletionFixture(tmpDir);
     const tutorial = catalog.createSystem({ name: 'Admin Tutorial', isTutorial: true, provisionModulesNow: false });
+    applyIdentityMigration(catalog);
     assert.throws(() => catalog.resetTutorialSystems('admin'), /explicit tutorial reset authority/i);
+    applyIdentityMigration(catalog);
     assert.throws(() => catalog.resetTutorialSystems('admin', { authority: 'catalog-admin', actor: catalogAdminActor() }), /explicit system ID or allTutorials confirmation/i);
     assert.ok(catalog.getSystemById(tutorial.id));
+    applyIdentityMigration(catalog);
     const result = catalog.resetTutorialSystems('admin', {
       authority: 'catalog-admin',
       allTutorials: true,
@@ -223,11 +235,12 @@ test('Catalog Administrator must explicitly opt in before resetting archived tut
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-tut-reset-archived-'));
   let catalog = null;
   try {
-    catalog = createCatalogWithIdentitySchema(tmpDir);
+    catalog = createCatalogForDeletionFixture(tmpDir);
     const active = catalog.createSystem({ name: 'Active Tutorial', isTutorial: true, provisionModulesNow: false });
     const archived = catalog.createSystem({ name: 'Archived Tutorial', isTutorial: true, provisionModulesNow: false });
     catalog.setSystemArchived(archived.id, true, 'admin');
 
+    applyIdentityMigration(catalog);
     const defaultBatch = catalog.resetTutorialSystems('admin', {
       authority: 'catalog-admin',
       allTutorials: true,
@@ -237,6 +250,7 @@ test('Catalog Administrator must explicitly opt in before resetting archived tut
     assert.equal(catalog.getSystemById(active.id), null);
     assert.ok(catalog.getSystemById(archived.id), 'archived tutorial must be excluded by default');
 
+    applyIdentityMigration(catalog);
     const optedInBatch = catalog.resetTutorialSystems('admin', {
       authority: 'catalog-admin',
       allTutorials: true,
