@@ -1111,3 +1111,71 @@ test('structure-only clone retains manual repair when an owned system directory 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+
+test('AC-06.01: every clone mode starts without copied source sessions', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-session-boundary-')));
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({
+      name: 'Session Boundary Clone Source',
+      provisionModulesNow: false,
+      initialAdmin: {
+        username: 'session-admin',
+        givenName: 'Session',
+        familyName: 'Administrator',
+        password: 'SessionBoundaryPassword123',
+        adminRole: 'admin',
+      },
+    }, 'admin');
+    const sourceContext = catalog.getSystemContext(source.slug);
+    const sourceAdmin = sourceContext.auth.listUsers().find((user) => user.username === 'session-admin');
+    assert.ok(sourceAdmin, 'the fixture must contain its explicit administrator');
+    const sourceSession = sourceContext.auth.createSession(sourceAdmin.id, 'operator');
+    assert.ok(sourceContext.auth.getSessionUser(sourceSession.token), 'source session must be valid before cloning');
+
+    const cloneCases = [
+      {
+        name: 'Session Boundary Deidentified Clone',
+        environment: 'dev',
+        cloneMode: 'deidentified',
+        devPassword: 'DeidentifiedClonePassword123',
+      },
+      {
+        name: 'Session Boundary Full Clone',
+        environment: 'test',
+        cloneMode: 'full_unmasked',
+        confirmUnmaskedData: true,
+      },
+      {
+        name: 'Session Boundary Structure Clone',
+        environment: 'prod',
+        cloneMode: 'structure_only',
+        devPassword: 'StructureClonePassword123',
+      },
+    ];
+
+    for (const cloneCase of cloneCases) {
+      const cloned = catalog.cloneSystem(source.id, cloneCase, 'admin');
+      const targetContext = catalog.getSystemContext(cloned.system.slug);
+      assert.equal(
+        targetContext.auth.getSessionUser(sourceSession.token),
+        null,
+        `${cloneCase.cloneMode} clone must not copy a source session`,
+      );
+      assert.equal(
+        targetContext.db.prepare('SELECT COUNT(*) AS count FROM sessions').get().count,
+        0,
+        `${cloneCase.cloneMode} clone must start with an empty sessions table`,
+      );
+      assert.ok(
+        sourceContext.auth.getSessionUser(sourceSession.token),
+        'cloning must not invalidate the source tenant session',
+      );
+    }
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
