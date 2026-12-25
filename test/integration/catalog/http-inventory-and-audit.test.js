@@ -19,7 +19,7 @@ test('catalog inventory HTTP boundary allows only catalog administrators and rea
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
-  catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
   const adminPassword = 'A-strong-test-password-123';
   catalog.createCatalogAdmin({
     username: 'catalog-admin',
