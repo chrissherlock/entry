@@ -536,7 +536,7 @@ test('clone preserves a disabled optional module identity without enabling it', 
 test('clone-as-new rolls back owned targets and tombstones published identities after late failure', async (t) => {
   for (const mode of ['structure_only', 'deidentified']) {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `entry-clone-rollback-${mode}-`));
-    const catalog = createCatalog(tmpDir, { skipAutoSeed: true });
+    const catalog = createCatalog(tmpDir, { skipAutoSeed: true, disableTraceStore: true });
     try {
       const source = catalog.createSystem({ name: `Rollback Source ${mode}`, provisionModulesNow: false });
       const sourceBooksPath = path.join(tmpDir, 'systems', source.dbFilename);
