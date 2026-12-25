@@ -7556,12 +7556,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           moduleGuidsByType: Object.fromEntries(sourceModuleGuidByType),
           archiveFormat: manifest?.format || '',
           identitySnapshotVersion: Number(manifest?.identitySnapshotVersion || 0),
+          databaseSchemaVersions: manifest?.databases || {},
+          includedAppDbs: [...includedAppDbs],
+          enabledModules: [...restoreEnabledModules],
+          exportedAt: manifest?.exportedAt || null,
         },
         target: {
           systemId: targetSystemId,
           slug: targetSlug,
           erpGuid: String(targetErpGuid || '').toLowerCase(),
           generationId: targetGenerationId || null,
+          moduleGuidsByType: Object.fromEntries(claimInventory
+            .filter((claim) => claim.moduleType && ['books-database', 'module-database'].includes(claim.targetRole))
+            .map((claim) => [claim.moduleType, claim.moduleGuid])),
         },
         targetIdentity: {
           systemId: targetSystemId,
