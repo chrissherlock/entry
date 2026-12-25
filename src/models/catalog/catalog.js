@@ -8489,8 +8489,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           generationId: targetGenerationPlan.generationId,
         }));
         restoreOperationJournal.advance(restorePlan.operationId, 'verified');
-        restoreOperationJournal.advance(restorePlan.operationId, 'succeeded', { disposition: 'published_and_verified' });
         pathReservations.releaseMutationClaim(mutationClaim);
+        restoreOperationJournal.advance(restorePlan.operationId, 'succeeded', { disposition: 'published_and_verified' });
         return {
           system: updated,
           attachmentsRestored: attachmentFiles.length,
@@ -8532,8 +8532,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             });
             if (!rollback?.verified) throw new Error('Restore rollback did not produce verified prior target state.');
             fencedMutation(() => getSystemContext(restorePlan.targetIdentity.slug));
-            restoreOperationJournal.advance(restorePlan.operationId, 'rolled_back', { disposition: 'prior_state_restored_and_verified' });
             pathReservations.releaseMutationClaim(mutationClaim);
+            restoreOperationJournal.advance(restorePlan.operationId, 'rolled_back', { disposition: 'prior_state_restored_and_verified' });
           } catch (rollbackError) {
             try {
               markMutationManualRepairWithRecovery(mutationClaim, 'RESTORE_OVERWRITE_ROLLBACK_FAILED');
@@ -8831,16 +8831,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     });
     const createdRestoreDirectories = [];
     const createdRestoreFiles = [];
-    restoreOperationJournal.create({
-      operationId: restorePlan.operationId,
-      mode: 'restore_as_new',
-      generationId: provisioningReservation.generationId,
-      erpGuid: provisioningReservation.erpGuid,
-      archiveSha256,
-      plan: restorePlan,
-    });
-    restoreOperationJournal.advance(restorePlan.operationId, 'publishing');
+    let restoreJournalCreated = false;
     try {
+      restoreOperationJournal.create({
+        operationId: restorePlan.operationId,
+        mode: 'restore_as_new',
+        generationId: provisioningReservation.generationId,
+        erpGuid: provisioningReservation.erpGuid,
+        archiveSha256,
+        plan: restorePlan,
+      });
+      restoreJournalCreated = true;
+      restoreOperationJournal.advance(restorePlan.operationId, 'publishing');
       ensureRestoreDirectory(newSystemDir, verifiedDirectories, createdRestoreDirectories, fencedProvisioningMutation);
       fencedProvisioningMutation(() => fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' }));
       createdRestoreFiles.push(restorePlan.booksDbPath);
@@ -8966,11 +8968,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         createdFiles: createdRestoreFiles,
         createdDirectories: createdRestoreDirectories,
       });
-      restoreOperationJournal.advance(
-        restorePlan.operationId,
-        cleanupVerified ? 'rolled_back' : 'manual_repair',
-        { disposition: cleanupVerified ? 'owned_targets_removed_and_generation_retired' : 'cleanup_incomplete_or_unverified_manual_repair' },
-      );
+      if (restoreJournalCreated) {
+        restoreOperationJournal.advance(
+          restorePlan.operationId,
+          cleanupVerified ? 'rolled_back' : 'manual_repair',
+          { disposition: cleanupVerified ? 'owned_targets_removed_and_generation_retired' : 'cleanup_incomplete_or_unverified_manual_repair' },
+        );
+      }
       throw err;
     }
   }
