@@ -126,7 +126,7 @@ test('module identities enforce permanent uniqueness of ERP and module type', ()
       INSERT INTO catalog_module_identities
         (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
       VALUES (?, ?, 'payroll', 'now', 'ACTIVE', NULL)
-    `).run(MODULE, ERP), /UNIQUE constraint failed/);
+    `).run(MODULE, ERP), /Module identity must be new/);
   } finally {
     db.close();
   }
