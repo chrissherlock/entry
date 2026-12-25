@@ -72,6 +72,11 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
       name: 'New Venture Pty Ltd',
       currency: 'AUD',
       accountingMethod: 'accrual',
+      breakGlassAdmin: {
+        username: 'scratch-owner-profile',
+        givenName: 'Scratch',
+        familyName: 'Owner',
+      },
       bootstrapAdmins: {
         dev: { username: 'scratch-dev-admin', password: 'ScratchDevPassword123!' },
         test: { username: 'scratch-test-admin', password: 'ScratchTestPassword123!' },
@@ -83,6 +88,17 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
     assert.equal(res2.pipeline.stages.test.environment, 'test');
     assert.equal(res2.pipeline.stages.prod.environment, 'prod');
     assert.equal(res2.createdSystems.length, 3);
+    const scratchCredentials = {
+      dev: { username: 'scratch-dev-admin', password: 'ScratchDevPassword123!' },
+      test: { username: 'scratch-test-admin', password: 'ScratchTestPassword123!' },
+      prod: { username: 'scratch-prod-admin', password: 'ScratchProdPassword123!' },
+    };
+    for (const stage of res2.createdSystems) {
+      const stageContext = catalog.getSystemContext(stage.slug);
+      const credentials = scratchCredentials[stage.environment];
+      const login = stageContext.auth.login(credentials);
+      assert.equal(login.user.username, credentials.username);
+    }
   } finally {
     await catalog?.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
