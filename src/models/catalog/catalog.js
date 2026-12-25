@@ -5814,7 +5814,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function validateDeletionActor(actor, authority) {
     if (!actor || typeof actor !== 'object' || Array.isArray(actor)) {
-      throw new LedgerError('A trusted authenticated deletion principal is required.', 403, 'DELETION_ACTOR_REQUIRED');
+      throw new LedgerError('A trusted audit actor and authenticated deletion principal are required.', 403, 'DELETION_ACTOR_REQUIRED');
     }
     const expectedKind = authority === 'catalog-admin' ? 'catalog_admin' : 'tutorial_user';
     const principalId = String(actor.principalId || '').trim();
