@@ -227,7 +227,7 @@ test('identity migration preserves all operational rows, child references, index
     const nextSystem = db.prepare(`
       INSERT INTO systems (slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename, created_at)
       VALUES ('next-system', 'Next System', 'next.db', 'next', ?, 'erps/next/erp.db', ?)
-    `).run('33333333-3333-4333-8333-333333333333', CREATED);
+    `).run(ERP, CREATED);
     assert.equal(Number(nextSystem.lastInsertRowid), 41);
   } finally {
     db.close();
