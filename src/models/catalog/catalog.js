@@ -3179,12 +3179,32 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const cleanEnv = normalizeEnvironment(environment);
     const cleanPipelineId = pipelineId ? Number(pipelineId) : null;
     const newId = runInTransaction(catalogDb, () => {
+      const registryTables = ['catalog_erp_identities', 'catalog_module_identities'].filter((table) =>
+        catalogDb.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
+      );
+      if (registryTables.length !== 2) {
+        throw new LedgerError('Catalog ERP identity migration #648 must be applied before legacy system registration.', 409, 'RESTORE_IDENTITY_REGISTRY_UNAVAILABLE');
+      }
+
+      // The identity row must precede the systems row because #648's INSERT
+      // guard rejects an operational system without an ACTIVE immutable identity.
+      const sequence = catalogDb.prepare(
+        "SELECT seq FROM sqlite_sequence WHERE name = 'systems'"
+      ).get();
+      const maximum = catalogDb.prepare('SELECT COALESCE(MAX(id), 0) AS maximum FROM systems').get();
+      const expectedSystemId = Math.max(Number(sequence?.seq || 0), Number(maximum?.maximum || 0)) + 1;
+      const erpGuid = crypto.randomUUID();
+      const erpDbFilename = `erps/${erpGuid}/erp.db`;
+      catalogDb.prepare(
+        "INSERT INTO catalog_erp_identities (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id) VALUES (?, ?, 'ACTIVE', NULL, ?)"
+      ).run(erpGuid, utcNowIso(), expectedSystemId);
+
       const info = catalogDb.prepare(
         `INSERT INTO systems (
           slug, name, db_filename, attachments_dirname, currency, accounting_method,
           fiscal_year_start, fiscal_year_end, description, is_archived, is_tutorial,
-          environment, pipeline_id, created_at, path_generation_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')`
+          environment, pipeline_id, created_at, erp_guid, erp_db_filename, path_generation_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')`
       ).run(
         cleanSlug,
         name,
@@ -3199,13 +3219,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         isTutorial ? 1 : 0,
         cleanEnv,
         cleanPipelineId,
-        utcNowIso()
+        utcNowIso(),
+        erpGuid,
+        erpDbFilename
       );
       const id = Number(info.lastInsertRowid);
+      if (id !== expectedSystemId) {
+        throw new LedgerError('Legacy system identity registration sequence changed during import.', 409, 'LEGACY_SYSTEM_ID_SEQUENCE_CHANGED');
+      }
       const sysRow = catalogDb.prepare('SELECT * FROM systems WHERE id = ?').get(id);
       ensureLegacySystemErpRegistration(sysRow);
       return id;
-    });
+    });;
     return getSystemById(newId);
   }
 
