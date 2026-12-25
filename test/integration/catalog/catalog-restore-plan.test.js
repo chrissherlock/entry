@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import net from 'node:net';
 import { createImmutableRestorePlan } from '../../../src/models/catalog/restore-plan.js';
 import { createRestoreStagePlan, verifyRestoreStageInventory, writeRestoreStagePayloads } from '../../../src/models/catalog/restore-stage.js';
 
@@ -292,6 +293,66 @@ test('restore stage materialiser writes payloads exclusively and preserves alias
     assert.throws(() => writeRestoreStagePayloads(stage, payloads), /pre-existing, unowned/);
     assert.equal(fs.readFileSync(stage.booksDbPath, 'utf8'), 'books-db');
   } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('restore stage verifier rejects symlinks, special files, missing objects and unexpected descendants', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-stage-inventory-test-'));
+  const stageRoot = path.join(tmpDir, 'stage');
+  let socketServer = null;
+  try {
+    fs.mkdirSync(stageRoot, { mode: 0o700 });
+    const targetPlan = createImmutableRestorePlan(fixture());
+    const stage = createRestoreStagePlan(targetPlan, { dataDir: '/', stageRoot });
+    writeRestoreStagePayloads(stage, {
+      booksDbBytes: Buffer.from('books-db'),
+      erpDbBytes: Buffer.from('erp-db'),
+      appDbEntries: [
+        { appDir: 'leasing', data: Buffer.from('canonical-leases-db') },
+        { appDir: 'leases', data: Buffer.from('legacy-leases-db') },
+      ],
+      attachmentFiles: [{ relPath: 'receipts/receipt.bin', data: Buffer.from('receipt') }],
+    });
+    const verify = () => verifyRestoreStageInventory(stage, { verifyDatabase: () => true });
+
+    const symlinkPath = path.join(stageRoot, 'unexpected-link');
+    fs.symlinkSync(stage.booksDbPath, symlinkPath);
+    assert.throws(verify, /symbolic link/);
+    fs.unlinkSync(symlinkPath);
+
+    const unexpectedFile = path.join(stageRoot, 'unexpected.bin');
+    fs.writeFileSync(unexpectedFile, 'unplanned');
+    assert.throws(verify, /file inventory does not match/);
+    fs.unlinkSync(unexpectedFile);
+
+    const unexpectedDirectory = path.join(stageRoot, 'unexpected-directory');
+    fs.mkdirSync(unexpectedDirectory, { mode: 0o700 });
+    assert.throws(verify, /directory inventory does not match/);
+    fs.rmdirSync(unexpectedDirectory);
+
+    const missingAttachment = stage.attachmentPaths[0];
+    fs.unlinkSync(missingAttachment);
+    assert.throws(verify, /file inventory does not match/);
+    fs.writeFileSync(missingAttachment, 'receipt', { mode: 0o600 });
+
+    // A Unix-domain socket is a special filesystem object, not a publishable
+    // regular file or directory. Node's server creates one without shell tools.
+    const socketPath = path.join(stageRoot, 'unexpected.sock');
+    socketServer = net.createServer();
+    await new Promise((resolve, reject) => {
+      socketServer.once('error', reject);
+      socketServer.listen(socketPath, resolve);
+    });
+    assert.throws(verify, /non-regular filesystem object/);
+    await new Promise((resolve) => socketServer.close(resolve));
+    socketServer = null;
+    if (fs.existsSync(socketPath)) fs.unlinkSync(socketPath);
+  } finally {
+    if (socketServer) {
+      await new Promise((resolve) => socketServer.close(resolve));
+    }
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
