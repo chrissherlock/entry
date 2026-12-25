@@ -1,10 +1,9 @@
 /**
- * Deterministic PII scrubbing and sandbox credential reset for cloned
- * system databases, pseudonymising contacts, employees, users, and free
- * text while stripping attachments and preserving ledger invariants.
+ * Deterministic PII scrubbing for cloned system databases, pseudonymising
+ * contacts, employees, users, and free text while stripping attachments
+ * and preserving ledger invariants. Copied user credentials are discarded.
  */
 
-import { hashPassword } from '../auth/password.js';
 import { utcNowIso } from '../ledger/db.js';
 
 function escapeRegExp(str) {
@@ -93,12 +92,10 @@ export function deidentifySystemDatabase(
   db,
   {
     sourceName = 'Production',
-    devPassword = 'dev-sandbox-password',
     actorUsername = 'admin',
   } = {}
 ) {
   const nowIso = utcNowIso();
-  const devPasswordHash = hashPassword(devPassword);
 
   const summary = {
     contactsScrubbed: 0,
@@ -186,7 +183,7 @@ export function deidentifySystemDatabase(
       summary.employeesScrubbed += 1;
     }
 
-    // 5. Pseudonymise Users & reset all credentials to the chosen sandbox password
+    // 5. Pseudonymise users and discard copied credentials before the target can activate.
     const users = db
       .prepare(
         `SELECT id, username, given_name AS givenName, family_name AS familyName,
@@ -204,9 +201,12 @@ export function deidentifySystemDatabase(
            suffix = '',
            full_name = ?,
            display_name = ?,
-           password_hash = ?,
-           admin_password_hash = CASE WHEN admin_role IS NOT NULL AND admin_role != '' THEN ? ELSE admin_password_hash END,
-           has_default_password = 0
+           password_hash = '',
+           admin_password_hash = '',
+           has_default_password = 0,
+           must_change_password = 1,
+           is_disabled = 1,
+           pending_admin_confirmation = 0
        WHERE id = ?`
     );
     users.forEach((u, idx) => {
@@ -221,8 +221,6 @@ export function deidentifySystemDatabase(
         pseudoFamily,
         pseudoFull,
         pseudoFull,
-        devPasswordHash,
-        devPasswordHash,
         u.id
       );
       summary.usersScrubbed += 1;
