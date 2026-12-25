@@ -241,6 +241,9 @@ function renameCreateTableSql(sql, tableName, replacementName) {
  */
 export function ensureCatalogErpModulesCompatibilityV1(db) {
   if (!db || typeof db.prepare !== 'function') throw new TypeError('A Catalog SQLite database connection is required.');
+  if (!db.isTransaction) {
+    throw new Error('Catalog erp_modules compatibility rebuild must run inside the Catalog schema transaction.');
+  }
   const table = db.prepare(
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'erp_modules'"
   ).get();
@@ -306,6 +309,12 @@ export function ensureCatalogErpModulesCompatibilityV1(db) {
     "SELECT type, name, sql FROM sqlite_master WHERE tbl_name = 'erp_modules' AND type IN ('index', 'trigger') AND sql IS NOT NULL ORDER BY CASE type WHEN 'index' THEN 0 ELSE 1 END, name"
   ).all();
   const sequence = readSequence(db, 'erp_modules', table.sql);
+  const dependentRegistryGuard = identityInstalled
+    ? db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_catalog_module_identity_retire_operational_first'").get()
+    : null;
+  if (identityInstalled && !dependentRegistryGuard?.sql) {
+    throw new Error('Catalog identity schema is missing the module-retirement guard required for a safe compatibility rebuild.');
+  }
 
   let newSql = renameCreateTableSql(table.sql, 'erp_modules', temporaryName);
   newSql = expandCanonicalModuleTypeCheck(newSql);
@@ -318,9 +327,13 @@ export function ensureCatalogErpModulesCompatibilityV1(db) {
   db.exec(newSql);
   const columnList = columns.map(quoteIdentifier).join(', ');
   db.exec(`INSERT INTO ${quoteIdentifier(temporaryName)} (${columnList}) SELECT ${columnList} FROM erp_modules`);
+  if (dependentRegistryGuard?.sql) {
+    db.exec('DROP TRIGGER trg_catalog_module_identity_retire_operational_first');
+  }
   db.exec('DROP TABLE erp_modules');
   db.exec(`ALTER TABLE ${quoteIdentifier(temporaryName)} RENAME TO erp_modules`);
   for (const object of objects) db.exec(object.sql);
+  if (dependentRegistryGuard?.sql) db.exec(dependentRegistryGuard.sql);
   restoreSequence(db, 'erp_modules', sequence);
   return true;
 }
