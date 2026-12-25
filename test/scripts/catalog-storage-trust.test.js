@@ -102,6 +102,21 @@ test('rejects targets outside DATA_DIR and symlinked target ancestors', (t) => {
 });
 
 
+test('records an explicitly optional missing directory ancestor before its planned descendants', (t) => {
+  const dataDir = fixture(t);
+  const optionalDirectory = path.join(dataDir, 'apps');
+  const optionalDatabase = path.join(optionalDirectory, 'module.db');
+  const result = auditCatalogStorageTargets({
+    dataDir,
+    targets: [optionalDatabase, optionalDirectory],
+    optionalTargets: [optionalDatabase, optionalDirectory],
+    inspectObject: accept,
+  });
+  assert.deepEqual(result.missingTargets, [optionalDirectory, optionalDatabase].sort());
+  assert.deepEqual(result.targetPaths, [optionalDatabase, optionalDirectory].sort());
+  assert.ok(Object.isFrozen(result.missingTargets));
+});
+
 test('rejects a missing intermediate directory instead of treating it as an absent leaf', (t) => {
   const dataDir = fixture(t);
   const missingParent = path.join(dataDir, 'systems', 'not-created');
