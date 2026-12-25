@@ -328,8 +328,9 @@ test('identity migration preserves all operational rows, child references, index
       db.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'index' AND name = 'idx_catalog_module_identities_erp'").get().count,
       1,
     );
+    const migrationMarker = db.prepare('SELECT version, name FROM catalog_identity_schema_migrations').get();
     assert.deepEqual(
-      db.prepare('SELECT version, name FROM catalog_identity_schema_migrations').get(),
+      { version: migrationMarker.version, name: migrationMarker.name },
       { version: 1, name: 'catalog-erp-module-identity-registry-v1' },
     );
 
