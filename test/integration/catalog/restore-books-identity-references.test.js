@@ -44,6 +44,22 @@ function rewriteDatabaseEntry(archiveBuffer, entryName, mutate) {
   }
 }
 
+
+function createLegacyV2Archive(archiveBuffer) {
+  const entries = [...parseZipBuffer(archiveBuffer).entries()];
+  const manifestEntry = entries.find(([name]) => name === 'manifest.json');
+  assert.ok(manifestEntry, 'backup must contain manifest.json');
+  const manifest = JSON.parse(manifestEntry[1].toString('utf8'));
+  manifest.format = 'entry-system-backup-v2';
+  manifest.archiveFormatVersion = 2;
+  delete manifest.identityOperation;
+  delete manifest.identitySnapshotVersion;
+  delete manifest.identity;
+  delete manifest.integrity;
+  manifestEntry[1] = Buffer.from(JSON.stringify(manifest), 'utf8');
+  return createZipBuffer(entries.map(([name, data]) => ({ name, data })));
+}
+
 function createBooksIdentityProbe(db, erpGuid, moduleGuid) {
   db.exec(`
     CREATE TABLE restore_identity_probe (
@@ -209,6 +225,53 @@ test('restore-overwrite rejects mismatched Books identity references before targ
       'identity rejection must precede creation of the pre-restore backup'
     );
     assert.ok(catalog.getSystemById(target.id));
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('legacy v2 archives without an identity map are rejected before restore or overwrite mutation', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-v2-rejected-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Legacy V2 Source', provisionModulesNow: false }, 'admin');
+    const target = catalog.createSystem({ name: 'Legacy V2 Overwrite Target', provisionModulesNow: false }, 'admin');
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    const legacyV2Archive = createLegacyV2Archive(backup.buffer);
+    installTestCatalogIdentityRegistry(catalog);
+
+    const beforeCount = catalog.listSystems({ includeArchived: true }).length;
+    assert.throws(
+      () => catalog.restoreSystemFromZip(
+        legacyV2Archive,
+        { operation: 'restore_as_new', nameOverride: 'Legacy V2 Restore Rejected' },
+        'admin'
+      ),
+      (error) => error.code === 'BACKUP_IDENTITY_MANIFEST_REQUIRED'
+    );
+    assert.equal(catalog.listSystems({ includeArchived: true }).length, beforeCount);
+    assert.equal(catalog.getSystemBySlug('legacy-v2-restore-rejected'), null);
+
+    const targetBooksPath = path.join(dataDir, 'systems', target.dbFilename);
+    const originalTargetBytes = fs.readFileSync(targetBooksPath);
+    assert.throws(
+      () => catalog.restoreSystemFromZip(
+        legacyV2Archive,
+        { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
+        'admin'
+      ),
+      (error) => error.code === 'BACKUP_IDENTITY_MANIFEST_REQUIRED'
+    );
+    assert.deepEqual(fs.readFileSync(targetBooksPath), originalTargetBytes);
+    assert.equal(catalog.getSystemById(target.id)?.erpGuid, target.erpGuid);
+    assert.equal(
+      fs.readdirSync(catalog.systemsDir).some((name) => name.startsWith(target.dbFilename + '.pre-restore-')),
+      false,
+      'legacy v2 rejection must precede creation of the pre-restore backup'
+    );
   } finally {
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
