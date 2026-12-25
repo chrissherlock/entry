@@ -4238,7 +4238,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         : null;
       const username = String(credentials?.username || '').trim();
       const password = String(credentials?.password || '');
-      if (username.length < 3 || username.length > 80 || /\\s/.test(username)) {
+      if (username.length < 3 || username.length > 80 || /\s/.test(username)) {
         throw new LedgerError(`A named ${targetEnv.toUpperCase()} bootstrap administrator username is required (3–80 characters, no spaces).`, 400, 'BOOTSTRAP_ADMIN_USERNAME_INVALID');
       }
       const minPasswordLength = getEffectiveMinPasswordLength(8);
