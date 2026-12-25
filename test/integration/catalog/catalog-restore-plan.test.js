@@ -102,7 +102,7 @@ test('restore plan is detached, complete and deeply immutable', () => {
   assert.equal(plan.version, 1);
   assert.equal(plan.databases.length, 3);
   assert.equal(plan.databases[0].sidecars.length, 3);
-  assert.equal(plan.recoveryDestinations.length, 11);
+  assert.equal(plan.recoveryDestinations.length, 14);
   assert.ok(Object.isFrozen(plan));
   assert.ok(Object.isFrozen(plan.databases));
   assert.ok(Object.isFrozen(plan.databases[0]));
