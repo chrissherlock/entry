@@ -276,7 +276,8 @@ test('Catalog clone and restore credential dispositions require an operator reas
   assert.equal(cloneAudit.targetId, String(clone.system.id));
   assert.equal(cloneAudit.details.reason, 'Create isolated clone for credential policy verification');
   assert.equal(cloneAudit.details.operation, 'clone_as_new');
-  assert.ok(Array.isArray(cloneAudit.details.identitySecurityActions));
+  assert.equal(cloneAudit.details.credentialDispositionStatus, 'pending');
+  assert.ok(Array.isArray(cloneAudit.details.requiredCredentialActions));
 
   const backup = catalog.backupSystemDatabase(source.id, 'credential-admin');
   const missingRestoreReason = await request('/api/v1/catalog/systems/restore?operation=restore_as_new', {
@@ -305,7 +306,8 @@ test('Catalog clone and restore credential dispositions require an operator reas
   assert.equal(restoreAudit.targetId, String(restored.system.id));
   assert.equal(restoreAudit.details.reason, 'Recover isolated tenant after credential review');
   assert.equal(restoreAudit.details.operation, 'restore_as_new');
-  assert.ok(Array.isArray(restoreAudit.details.identitySecurityActions));
+  assert.equal(restoreAudit.details.credentialDispositionStatus, 'pending');
+  assert.ok(Array.isArray(restoreAudit.details.requiredCredentialActions));
 
   const overwriteResponse = await request(
     `/api/v1/catalog/systems/restore?operation=overwrite_same_tenant&overwriteSystemId=${source.id}`,
@@ -331,11 +333,12 @@ test('Catalog clone and restore credential dispositions require an operator reas
   assert.equal(overwriteAudit.actor, 'catalog-admin:credential-admin');
   assert.equal(overwriteAudit.details.reason, 'Restore same-tenant backup after verified recovery rehearsal');
   assert.equal(overwriteAudit.details.operation, 'overwrite_same_tenant');
-  assert.ok(overwriteAudit.details.identitySecurityActions.includes(
+  assert.equal(overwriteAudit.details.credentialDispositionStatus, 'pending');
+  assert.ok(overwriteAudit.details.requiredCredentialActions.includes(
     'invalidate target sessions and refresh-token state at the restore boundary'
   ));
-  assert.ok(overwriteAudit.details.identitySecurityActions.includes(
-    'retain target-side credential authority and revoke or rotate affected bearer credentials'
+  assert.ok(overwriteAudit.details.requiredCredentialActions.includes(
+    'exclude archived API/service bearer credentials and retain target-side credential authority'
   ));
   assert.equal(catalog.verifyCatalogAuditChain().valid, true);
 });
