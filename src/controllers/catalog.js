@@ -351,12 +351,13 @@ export function createCatalogRouter(deps) {
         reason,
         operation: 'clone_as_new',
         cloneMode: result.cloneMode,
-        securityDisposition: 'new-tenant credential policy applied; source credential authority is not transferred',
-        identitySecurityActions: [
-          'source sessions and refresh-token state are not carried into the new tenant',
-          'copied API/service bearer credentials are not restored as usable credentials',
-          'copied password hashes are discarded and copied accounts remain disabled pending fresh bootstrap provisioning',
-          'integration and webhook secrets remain disabled pending fresh provisioning and verification',
+        credentialDispositionStatus: 'pending',
+        securityDisposition: 'credential sanitisation and fresh bootstrap provisioning remain pending; copied credential material is not authorised for use',
+        requiredCredentialActions: [
+          'ensure copied sessions and refresh-token state cannot authenticate',
+          'invalidate copied API/service bearer credentials before activation',
+          'discard copied password hashes and keep copied accounts disabled until fresh bootstrap provisioning',
+          'keep integration and webhook secrets disabled until freshly provisioned and verified',
         ],
         userMigrationSummary: result.userMigrationSummary || null,
       },
@@ -540,21 +541,22 @@ export function createCatalogRouter(deps) {
           reason,
           operation,
           mode: result.mode,
+          credentialDispositionStatus: 'pending',
           securityDisposition: operation === 'overwrite_same_tenant'
-            ? 'preserve target credential authority; archived credentials are not authorised for use'
-            : 'new-tenant credential policy applied; archived credentials are not authorised for use',
-          identitySecurityActions: operation === 'overwrite_same_tenant'
+            ? 'target credential/session invalidation and archived credential exclusion remain pending; restore is not yet credential-safe'
+            : 'copied credential sanitisation and fresh bootstrap provisioning remain pending; archived credential material is not authorised for use',
+          requiredCredentialActions: operation === 'overwrite_same_tenant'
             ? [
                 'invalidate target sessions and refresh-token state at the restore boundary',
-                'do not import archived API/service bearer credentials',
-                'retain target-side credential authority and revoke or rotate affected bearer credentials',
+                'exclude archived API/service bearer credentials and retain target-side credential authority',
+                'revoke or rotate affected target bearer credentials',
                 'keep integrations and webhook secrets disabled pending fresh provisioning and verification',
               ]
             : [
-                'do not restore archived sessions or refresh-token state',
-                'do not restore archived API/service bearer credentials as usable credentials',
-                'discard copied password hashes and keep copied accounts disabled pending fresh bootstrap provisioning',
-                'keep integrations and webhook secrets disabled pending fresh provisioning and verification',
+                'ensure copied sessions and refresh-token state cannot authenticate',
+                'invalidate copied API/service bearer credentials before activation',
+                'discard copied password hashes and keep copied accounts disabled until fresh bootstrap provisioning',
+                'keep integration and webhook secrets disabled until freshly provisioned and verified',
               ],
           operationAlreadyCompleted: Boolean(result.operationAlreadyCompleted),
         },
