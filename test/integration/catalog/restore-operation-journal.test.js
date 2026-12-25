@@ -116,51 +116,85 @@ test('restore operation journal does not reconcile a verified terminal operation
 });
 
 
-test('hard process termination after a persisted publication boundary is quarantined on restart', () => {
-  const fixture = createFixture();
-  fixture.db.close();
-  const targetPath = path.join(fixture.directory, 'partially-published-target.db');
-  const modulePath = path.resolve('src/models/catalog/restore-operation-journal.js');
-  const childSource = `
-    import fs from 'node:fs';
-    import { pathToFileURL } from 'node:url';
-    import { DatabaseSync } from 'node:sqlite';
-    const { createCatalogRestoreOperationJournal } = await import(pathToFileURL(process.argv[1]).href);
-    const db = new DatabaseSync(process.argv[2]);
-    const journal = createCatalogRestoreOperationJournal(db);
-    journal.create({
-      operationId: '00000000-0000-4000-8000-000000000001',
-      mode: 'overwrite_same_tenant',
-      generationId: 'generation-1',
-      erpGuid: 'erp-guid-1',
-      archiveSha256: '${'a'.repeat(64)}',
-      plan: { operationId: '00000000-0000-4000-8000-000000000001' },
-    });
-    journal.advance('00000000-0000-4000-8000-000000000001', 'publishing');
-    fs.writeFileSync(process.argv[3], 'partially-published');
-    journal.advance('00000000-0000-4000-8000-000000000001', 'books_published');
-    process.kill(process.pid, 'SIGKILL');
-  `;
-  const child = spawnSync(process.execPath, [
-    '--input-type=module',
-    '-e',
-    childSource,
-    modulePath,
-    fixture.databasePath,
-    targetPath,
-  ], { encoding: 'utf8' });
-  assert.equal(child.signal, 'SIGKILL', child.stderr || child.stdout);
-  assert.equal(fs.readFileSync(targetPath, 'utf8'), 'partially-published');
+test('hard process termination at every durable restore boundary quarantines both restore modes', async (t) => {
+  const boundaries = [
+    'prepared',
+    'publishing',
+    'books_published',
+    'attachments_published',
+    'databases_published',
+    'registered',
+    'activated',
+  ];
+  for (const mode of ['restore_as_new', 'overwrite_same_tenant']) {
+    for (const phase of boundaries) {
+      await t.test(`${mode} / ${phase}`, () => {
+        const fixture = createFixture();
+        if (mode === 'restore_as_new') {
+          fixture.db.prepare(
+            "UPDATE catalog_path_generations SET lifecycle_state = 'provisioning' WHERE generation_id = ?"
+          ).run('generation-1');
+          fixture.db.prepare(
+            "UPDATE catalog_path_claims SET claim_state = 'reserved' WHERE generation_id = ?"
+          ).run('generation-1');
+        }
+        fixture.db.close();
 
-  const restartedDb = new DatabaseSync(fixture.databasePath);
-  const restartedJournal = createCatalogRestoreOperationJournal(restartedDb);
-  const reconciled = restartedJournal.reconcileIncomplete();
-  assert.equal(reconciled.length, 1);
-  assert.equal(reconciled[0].previousPhase, 'books_published');
-  assert.equal(reconciled[0].disposition, 'generation_fenced_manual_repair');
-  assert.equal(restartedDb.prepare(
-    'SELECT lifecycle_state FROM catalog_path_generations WHERE generation_id = ?'
-  ).get('generation-1').lifecycle_state, 'manual_repair');
-  assert.equal(fs.readFileSync(targetPath, 'utf8'), 'partially-published');
-  restartedDb.close();
+        const targetPath = path.join(fixture.directory, 'partially-published-target.db');
+        const modulePath = path.resolve('src/models/catalog/restore-operation-journal.js');
+        const childSource = `
+          import fs from 'node:fs';
+          import { pathToFileURL } from 'node:url';
+          import { DatabaseSync } from 'node:sqlite';
+          const { createCatalogRestoreOperationJournal } = await import(pathToFileURL(process.argv[1]).href);
+          const db = new DatabaseSync(process.argv[2]);
+          const journal = createCatalogRestoreOperationJournal(db);
+          const mode = process.argv[4];
+          const phase = process.argv[5];
+          journal.create({
+            operationId: '00000000-0000-4000-8000-000000000001',
+            mode,
+            generationId: 'generation-1',
+            erpGuid: 'erp-guid-1',
+            archiveSha256: '${'a'.repeat(64)}',
+            plan: { operationId: '00000000-0000-4000-8000-000000000001', mode },
+          });
+          if (phase !== 'prepared') {
+            journal.advance('00000000-0000-4000-8000-000000000001', 'publishing');
+            fs.writeFileSync(process.argv[3], 'partially-published:' + phase);
+            journal.advance('00000000-0000-4000-8000-000000000001', phase);
+          }
+          process.kill(process.pid, 'SIGKILL');
+        `;
+        const child = spawnSync(process.execPath, [
+          '--input-type=module', '-e', childSource,
+          modulePath, fixture.databasePath, targetPath, mode, phase,
+        ], { encoding: 'utf8' });
+        assert.equal(child.signal, 'SIGKILL', child.stderr || child.stdout);
+
+        const restartedDb = new DatabaseSync(fixture.databasePath);
+        const restartedJournal = createCatalogRestoreOperationJournal(restartedDb);
+        const reconciled = restartedJournal.reconcileIncomplete();
+        assert.equal(reconciled.length, 1);
+        assert.equal(reconciled[0].previousPhase, phase);
+        assert.equal(reconciled[0].disposition, 'generation_fenced_manual_repair');
+        assert.equal(restartedDb.prepare(
+          'SELECT lifecycle_state FROM catalog_path_generations WHERE generation_id = ?'
+        ).get('generation-1').lifecycle_state, 'manual_repair');
+        assert.deepEqual(
+          restartedDb.prepare(
+            'SELECT claim_state FROM catalog_path_claims WHERE generation_id = ? ORDER BY claim_id'
+          ).all('generation-1').map((row) => row.claim_state),
+          ['manual_repair', 'manual_repair'],
+        );
+        if (phase === 'prepared') {
+          assert.equal(fs.existsSync(targetPath), false);
+        } else {
+          assert.equal(fs.readFileSync(targetPath, 'utf8'), `partially-published:${phase}`);
+        }
+        assert.equal(restartedJournal.listIncomplete().length, 0);
+        restartedDb.close();
+      });
+    }
+  }
 });
