@@ -46,6 +46,49 @@ export function scrubPiiText(text, replacements = []) {
  * Deterministically de-identifies PII, credentials, sessions, and attachments inside
  * a cloned SQLite system database while preserving 100% of double-entry balance invariants.
  */
+/**
+ * Disable copied external principals and webhook endpoints before a cloned or
+ * restored Books database can be activated. Secret material is discarded, not
+ * merely hidden behind an inactive flag.
+ */
+export function invalidateExternalIntegrationState(db) {
+  const tables = new Set(db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+  ).all().map((row) => row.name));
+  const nowIso = utcNowIso();
+  const result = { integrationsDisabled: 0, webhookSubscriptionsDisabled: 0, webhookSecretsCleared: 0 };
+
+  if (tables.has('integrations')) {
+    const columns = new Set(db.prepare('PRAGMA table_info("integrations")').all().map((row) => row.name));
+    if (columns.has('is_disabled')) {
+      const updated = columns.has('updated_at')
+        ? db.prepare('UPDATE integrations SET is_disabled = 1, updated_at = ? WHERE is_disabled != 1').run(nowIso)
+        : db.prepare('UPDATE integrations SET is_disabled = 1 WHERE is_disabled != 1').run();
+      result.integrationsDisabled = Number(updated.changes || 0);
+    }
+  }
+
+  if (tables.has('webhook_subscriptions')) {
+    const columns = new Set(db.prepare('PRAGMA table_info("webhook_subscriptions")').all().map((row) => row.name));
+    const assignments = [];
+    if (columns.has('is_active')) assignments.push('is_active = 0');
+    if (columns.has('signing_secret')) assignments.push("signing_secret = ''");
+    if (columns.has('previous_signing_secret')) assignments.push("previous_signing_secret = ''");
+    if (columns.has('updated_at')) assignments.push('updated_at = ?');
+    if (assignments.length) {
+      const params = assignments.includes('updated_at = ?') ? [nowIso] : [];
+      const updated = db.prepare(`UPDATE webhook_subscriptions SET ${assignments.join(', ')} WHERE ${[
+        columns.has('is_active') ? 'is_active != 0' : null,
+        columns.has('signing_secret') ? "signing_secret != ''" : null,
+        columns.has('previous_signing_secret') ? "previous_signing_secret != ''" : null,
+      ].filter(Boolean).join(' OR ') || '1 = 0'}`).run(...params);
+      result.webhookSubscriptionsDisabled = columns.has('is_active') ? Number(updated.changes || 0) : 0;
+      result.webhookSecretsCleared = Number(updated.changes || 0);
+    }
+  }
+  return result;
+}
+
 export function deidentifySystemDatabase(
   db,
   {
@@ -64,6 +107,9 @@ export function deidentifySystemDatabase(
     attachmentsStripped: 0,
     sessionsWiped: 0,
     apiTokensWiped: 0,
+    integrationsDisabled: 0,
+    webhookSubscriptionsDisabled: 0,
+    webhookSecretsCleared: 0,
     textRecordsScrubbed: 0,
   };
 
@@ -86,6 +132,8 @@ export function deidentifySystemDatabase(
     } catch {
       // Older Books schemas may not yet contain service-token storage.
     }
+
+    Object.assign(summary, invalidateExternalIntegrationState(db));
 
     // 2. Strip all receipt / PDF attachment metadata (binary directory is never copied)
     const attInfo = db.prepare('DELETE FROM entry_attachments').run();
