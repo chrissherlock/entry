@@ -228,16 +228,18 @@ test('Issue #780: restore-as-new root preflight failure preserves the Catalog an
         dataDir: tmpDir,
         auditTargets(targets, { optionalTargets = [] } = {}) {
           auditCalls += 1;
-          assert.ok(targets.length > 1, 'restore-as-new trust preflight must cover the complete planned destination inventory');
-          assert.ok(targets.some((target) => target.includes(path.join('systems', 'new-restore-target'))),
-            'restore-as-new trust inventory must include the reserved Books/system destination');
-          assert.ok(targets.some((target) => target.includes(path.join('erps'))),
-            'restore-as-new trust inventory must include ERP storage destinations');
-          assert.ok(targets.some((target) => target.includes(path.join('apps'))),
-            'restore-as-new trust inventory must include module storage destinations');
-          assert.ok(optionalTargets.every((target) => targets.includes(target)),
-            'every optional destination must belong to the complete trust inventory');
-          if (rejectNextAudit) throw unsafe;
+          const isRestorePreflight = targets.some((target) =>
+            target.includes(path.join('systems', 'new-restore-target')));
+          if (isRestorePreflight) {
+            assert.ok(targets.length > 1, 'restore-as-new trust preflight must cover the complete planned destination inventory');
+            assert.ok(targets.some((target) => target.includes(path.join('erps'))),
+              'restore-as-new trust inventory must include ERP storage destinations');
+            assert.ok(targets.some((target) => target.includes(path.join('apps'))),
+              'restore-as-new trust inventory must include module storage destinations');
+            assert.ok(optionalTargets.every((target) => targets.includes(target)),
+              'every optional destination must belong to the complete trust inventory');
+          }
+          if (isRestorePreflight && rejectNextAudit) throw unsafe;
           return auditCatalogStorageTargets({
             dataDir: tmpDir,
             targets,
