@@ -10,6 +10,7 @@ const ERP = '11111111-1111-4111-8111-111111111111';
 const ERP_UNUSED = '22222222-2222-4222-8222-222222222222';
 const BOOKS = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const BOOKS_UNUSED = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const LEASES = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const CREATED = '2026-12-20T00:00:00.000Z';
 
 function makeDb() {
@@ -92,6 +93,12 @@ function makeDb() {
        db_filename, created_at, updated_at)
     VALUES (1, ?, ?, 'books', 'Books', 'active', 'archived-a.db', ?, ?)
   `).run(BOOKS, ERP, CREATED, CREATED);
+  db.prepare(`
+    INSERT INTO erp_modules
+      (id, module_guid, erp_guid, module_type, display_name, status,
+       db_filename, created_at, updated_at)
+    VALUES (2, ?, ?, 'leases', 'Leases', 'disabled', 'apps/leasing/archived-a.db', ?, ?)
+  `).run(LEASES, ERP, CREATED, CREATED);
   db.prepare('INSERT INTO change_packages (id, source_system_id, payload) VALUES (1, 1, ?)').run('package');
   db.prepare('INSERT INTO promotion_history (id, target_system_id, detail) VALUES (1, 1, ?)').run('promotion');
 
@@ -138,9 +145,9 @@ test('dry-run identity migration is read-only and reports archived records and F
     assert.deepEqual(plan.counts, {
       systems: 1,
       archivedSystems: 1,
-      modules: 1,
+      modules: 2,
       erpIdentitiesToInsert: 1,
-      moduleIdentitiesToInsert: 1,
+      moduleIdentitiesToInsert: 2,
     });
     assert.deepEqual(
       plan.dependencies.map((item) => [item.childTable, item.parentTable, item.from, item.to, item.onDelete]),
@@ -192,8 +199,13 @@ test('identity migration preserves all operational rows, child references, index
       1,
     );
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count, 1);
-    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count, 2);
     assert.equal(db.prepare('SELECT origin_system_id FROM catalog_erp_identities').get().origin_system_id, 1);
+    assert.equal(
+      db.prepare('SELECT lifecycle_state FROM catalog_module_identities WHERE module_guid = ?').get(LEASES).lifecycle_state,
+      'ACTIVE',
+      'a disabled operational module remains an active permanent identity',
+    );
     db.prepare('UPDATE systems SET name = ? WHERE id = 1').run('Archived A updated');
     db.prepare("UPDATE erp_modules SET status = 'disabled' WHERE id = 1").run();
     assert.deepEqual(db.prepare('SELECT kind FROM trigger_events ORDER BY rowid').all().map((row) => row.kind), ['system', 'module']);
@@ -267,16 +279,16 @@ test('migration is idempotent after success and retains tombstones after operati
   const db = makeDb();
   try {
     applyCatalogErpIdentityMigrationV1(db, { now: '2026-12-25T12:00:00.000Z' });
-    db.prepare('DELETE FROM erp_modules WHERE module_guid = ?').run(BOOKS);
+    db.prepare('DELETE FROM erp_modules WHERE erp_guid = ?').run(ERP);
     db.prepare('DELETE FROM systems WHERE erp_guid = ?').run(ERP);
-    db.prepare("UPDATE catalog_module_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = ? WHERE module_guid = ?").run(CREATED, BOOKS);
+    db.prepare("UPDATE catalog_module_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = ? WHERE erp_guid = ?").run(CREATED, ERP);
     db.prepare("UPDATE catalog_erp_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = ? WHERE erp_guid = ?").run(CREATED, ERP);
     const result = applyCatalogErpIdentityMigrationV1(db);
     assert.equal(result.alreadyApplied, true);
     assert.equal(result.verification.systems, 0);
     assert.equal(result.verification.modules, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count, 1);
-    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count, 2);
   } finally {
     db.close();
   }
