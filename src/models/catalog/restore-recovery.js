@@ -1,0 +1,261 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const HASH = /^[a-f0-9]{64}$/;
+
+function sha256(filePath) {
+  const hash = crypto.createHash('sha256');
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    let bytesRead;
+    while ((bytesRead = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
+      hash.update(buffer.subarray(0, bytesRead));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest('hex');
+}
+
+function lstatOrAbsent(targetPath) {
+  try {
+    return fs.lstatSync(targetPath);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+function assertPrivateDirectory(directoryPath) {
+  const stat = fs.lstatSync(directoryPath);
+  if (stat.isSymbolicLink() || !stat.isDirectory() || (stat.mode & 0o077) !== 0) {
+    throw new Error('Restore recovery directory is not a private, real directory: ' + directoryPath);
+  }
+}
+
+function assertContained(rootPath, candidatePath) {
+  const relative = path.relative(rootPath, candidatePath);
+  if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+    throw new Error('Restore recovery destination escapes or aliases its private root.');
+  }
+}
+
+function inventoryDirectory(rootPath) {
+  const entries = [];
+  const visit = (directoryPath, relativePath) => {
+    const names = fs.readdirSync(directoryPath).sort();
+    for (const name of names) {
+      const absolutePath = path.join(directoryPath, name);
+      const relative = relativePath ? path.join(relativePath, name) : name;
+      const stat = fs.lstatSync(absolutePath);
+      if (stat.isSymbolicLink()) throw new Error('Restore recovery source contains a symbolic link: ' + absolutePath);
+      if (stat.isDirectory()) {
+        entries.push({ kind: 'directory', relativePath: relative.split(path.sep).join('/') });
+        visit(absolutePath, relative);
+      } else if (stat.isFile()) {
+        entries.push({
+          kind: 'file',
+          relativePath: relative.split(path.sep).join('/'),
+          size: stat.size,
+          sha256: sha256(absolutePath),
+        });
+      } else {
+        throw new Error('Restore recovery source contains a non-regular filesystem object: ' + absolutePath);
+      }
+    }
+  };
+  visit(rootPath, '');
+  return entries;
+}
+
+function copyDirectory(sourcePath, destinationPath) {
+  fs.mkdirSync(destinationPath, { mode: 0o700 });
+  const copy = (source, destination) => {
+    for (const name of fs.readdirSync(source).sort()) {
+      const sourceChild = path.join(source, name);
+      const destinationChild = path.join(destination, name);
+      const stat = fs.lstatSync(sourceChild);
+      if (stat.isSymbolicLink()) throw new Error('Restore recovery source contains a symbolic link: ' + sourceChild);
+      if (stat.isDirectory()) {
+        fs.mkdirSync(destinationChild, { mode: 0o700 });
+        copy(sourceChild, destinationChild);
+      } else if (stat.isFile()) {
+        fs.copyFileSync(sourceChild, destinationChild, fs.constants.COPYFILE_EXCL);
+        fs.chmodSync(destinationChild, 0o600);
+      } else {
+        throw new Error('Restore recovery source contains a non-regular filesystem object: ' + sourceChild);
+      }
+    }
+  };
+  copy(sourcePath, destinationPath);
+}
+
+function inventorySnapshotDirectory(rootPath) {
+  return inventoryDirectory(rootPath);
+}
+
+function stableJson(value) {
+  if (Array.isArray(value)) return '[' + value.map(stableJson).join(',') + ']';
+  if (value && typeof value === 'object') {
+    return '{' + Object.keys(value).sort().map((key) =>
+      JSON.stringify(key) + ':' + stableJson(value[key])
+    ).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Create an operation-owned, private snapshot for every overwrite target.
+ * Absent optional files/directories are represented explicitly in the manifest.
+ */
+export function createAndVerifyRestoreRecoverySnapshot({ plan, metadata = plan?.metadata?.before } = {}) {
+  if (!plan || plan.operation !== 'overwrite_same_tenant' || !plan.recovery?.rootPath
+    || !Array.isArray(plan.recoveryDestinations) || !metadata) {
+    throw new TypeError('A complete overwrite restore plan and pre-restore metadata are required.');
+  }
+  const rootPath = path.resolve(plan.recovery.rootPath);
+  const parentPath = path.dirname(rootPath);
+  const existingRoot = lstatOrAbsent(rootPath);
+  if (existingRoot) throw new Error('Restore recovery root already exists; refusing to adopt or overwrite it.');
+  fs.mkdirSync(parentPath, { recursive: true, mode: 0o700 });
+  const parentStat = fs.lstatSync(parentPath);
+  if (parentStat.isSymbolicLink() || !parentStat.isDirectory()) {
+    throw new Error('Restore recovery parent is not a real directory.');
+  }
+
+  const ownedRoot = fs.mkdirSync(rootPath, { mode: 0o700 });
+  void ownedRoot;
+  try {
+    assertPrivateDirectory(rootPath);
+    const seenTargets = new Set();
+    const records = [];
+    for (const destination of plan.recoveryDestinations) {
+      if (!destination || !['file', 'directory', 'metadata'].includes(destination.kind)) {
+        throw new Error('Restore recovery inventory contains an unsupported target kind.');
+      }
+      const recoveryPath = path.resolve(destination.recoveryPath);
+      assertContained(rootPath, recoveryPath);
+      if (seenTargets.has(destination.targetPath) || records.some((item) => item.recoveryPath === recoveryPath)) {
+        throw new Error('Restore recovery inventory contains duplicate targets or destinations.');
+      }
+      seenTargets.add(destination.targetPath);
+      const record = {
+        kind: destination.kind,
+        targetPath: destination.targetPath,
+        recoveryPath,
+        optional: destination.optional === true,
+        state: 'absent',
+        entries: [],
+      };
+      if (destination.kind === 'metadata') {
+        const bytes = Buffer.from(stableJson(metadata), 'utf8');
+        fs.mkdirSync(path.dirname(recoveryPath), { recursive: true, mode: 0o700 });
+        fs.writeFileSync(recoveryPath, bytes, { flag: 'wx', mode: 0o600 });
+        record.state = 'present';
+        record.size = bytes.length;
+        record.sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+      } else {
+        const sourceStat = lstatOrAbsent(destination.targetPath);
+        if (!sourceStat) {
+          if (!destination.optional) throw new Error('Required restore recovery target is absent: ' + destination.targetPath);
+        } else if (sourceStat.isSymbolicLink()) {
+          throw new Error('Restore recovery target is a symbolic link: ' + destination.targetPath);
+        } else if (destination.kind === 'file') {
+          if (!sourceStat.isFile()) throw new Error('Restore recovery file target is not a regular file: ' + destination.targetPath);
+          fs.mkdirSync(path.dirname(recoveryPath), { recursive: true, mode: 0o700 });
+          fs.copyFileSync(destination.targetPath, recoveryPath, fs.constants.COPYFILE_EXCL);
+          fs.chmodSync(recoveryPath, 0o600);
+          record.state = 'present';
+          record.size = fs.statSync(recoveryPath).size;
+          record.sha256 = sha256(recoveryPath);
+        } else {
+          if (!sourceStat.isDirectory()) throw new Error('Restore recovery directory target is not a directory: ' + destination.targetPath);
+          fs.mkdirSync(path.dirname(recoveryPath), { recursive: true, mode: 0o700 });
+          copyDirectory(destination.targetPath, recoveryPath);
+          record.state = 'present';
+          record.entries = inventoryDirectory(destination.targetPath);
+        }
+      }
+      records.push(record);
+    }
+
+    const manifest = {
+      schemaVersion: 1,
+      operationId: plan.operationId,
+      generationId: plan.target.generationId,
+      erpGuid: plan.target.erpGuid,
+      createdAt: new Date().toISOString(),
+      records,
+    };
+    const manifestBytes = Buffer.from(stableJson(manifest), 'utf8');
+    const manifestPath = path.join(rootPath, 'manifest.json');
+    fs.writeFileSync(manifestPath, manifestBytes, { flag: 'wx', mode: 0o600 });
+    const snapshot = Object.freeze({
+      rootPath,
+      manifestPath,
+      manifestSha256: crypto.createHash('sha256').update(manifestBytes).digest('hex'),
+      manifest,
+    });
+    verifyRestoreRecoverySnapshot(snapshot);
+    return snapshot;
+  } catch (error) {
+    // This root was created by this invocation; never remove a pre-existing root.
+    fs.rmSync(rootPath, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+/** Recheck the exact manifest, absence records, directory tree and all file digests. */
+export function verifyRestoreRecoverySnapshot(snapshot) {
+  if (!snapshot?.rootPath || !snapshot?.manifestPath || !snapshot?.manifest
+    || snapshot.manifest.schemaVersion !== 1 || !Array.isArray(snapshot.manifest.records)) {
+    throw new TypeError('A versioned restore recovery snapshot is required.');
+  }
+  assertPrivateDirectory(snapshot.rootPath);
+  const manifestBytes = fs.readFileSync(snapshot.manifestPath);
+  const manifestDigest = crypto.createHash('sha256').update(manifestBytes).digest('hex');
+  if (!HASH.test(snapshot.manifestSha256 || '') || manifestDigest !== snapshot.manifestSha256
+    || manifestBytes.toString('utf8') !== stableJson(snapshot.manifest)) {
+    throw new Error('Restore recovery manifest integrity verification failed.');
+  }
+  for (const record of snapshot.manifest.records) {
+    if (record.state === 'absent') {
+      if (lstatOrAbsent(record.recoveryPath)) throw new Error('Restore recovery snapshot contains an unexpected object.');
+      continue;
+    }
+    const stat = lstatOrAbsent(record.recoveryPath);
+    if (!stat || stat.isSymbolicLink()) throw new Error('Restore recovery snapshot is missing an expected object.');
+    if (record.kind === 'file' || record.kind === 'metadata') {
+      if (!stat.isFile() || stat.size !== record.size || sha256(record.recoveryPath) !== record.sha256) {
+        throw new Error('Restore recovery snapshot file digest or size mismatch.');
+      }
+    } else if (record.kind === 'directory') {
+      if (!stat.isDirectory()) throw new Error('Restore recovery snapshot directory is missing or has an unsafe type.');
+      const actual = inventorySnapshotDirectory(record.recoveryPath);
+      if (stableJson(actual) !== stableJson(record.entries)) {
+        throw new Error('Restore recovery snapshot directory inventory or digest mismatch.');
+      }
+    } else {
+      throw new Error('Restore recovery snapshot contains an unsupported manifest record.');
+    }
+  }
+  const expectedPaths = new Set([
+    snapshot.manifestPath,
+    ...snapshot.manifest.records.filter((record) => record.state === 'present').map((record) => record.recoveryPath),
+  ]);
+  const walk = (directoryPath) => {
+    for (const name of fs.readdirSync(directoryPath)) {
+      const child = path.join(directoryPath, name);
+      const stat = fs.lstatSync(child);
+      if (stat.isSymbolicLink()) throw new Error('Restore recovery snapshot contains a symbolic link.');
+      if (stat.isDirectory()) walk(child);
+      else if (stat.isFile()) {
+        if (!expectedPaths.has(child)) throw new Error('Restore recovery snapshot contains an unexpected object.');
+      } else throw new Error('Restore recovery snapshot contains a non-regular filesystem object.');
+    }
+  };
+  walk(snapshot.rootPath);
+  return Object.freeze({ verified: true, manifestSha256: manifestDigest, recordCount: snapshot.manifest.records.length });
+}
