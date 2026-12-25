@@ -91,7 +91,9 @@ test('restore-as-new verifies and rebinds Books ERP and owner-module identity re
     catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
     const source = catalog.createSystem({ name: 'Books Identity Source', provisionModulesNow: false }, 'admin');
     const sourceBooksModule = source.modules.find((module) => module.moduleType === 'books');
+    const sourceLeasesModule = source.modules.find((module) => module.moduleType === 'leases');
     assert.ok(sourceBooksModule?.moduleGuid);
+    assert.ok(sourceLeasesModule?.moduleGuid);
     const sourceErpRegistration = catalog.catalogDb.prepare(
       'SELECT erp_guid, lifecycle_state, origin_system_id FROM catalog_erp_identities WHERE erp_guid = ?'
     ).get(source.erpGuid);
@@ -109,6 +111,12 @@ test('restore-as-new verifies and rebinds Books ERP and owner-module identity re
 
     const archiveWithBooksProbe = rewriteDatabaseEntry(backup.buffer, source.dbFilename, (db) => {
       createBooksIdentityProbe(db, source.erpGuid, sourceBooksModule.moduleGuid);
+      const ownerUpdate = db.prepare(
+        `UPDATE accounts
+         SET is_control_account = 1, owner_module_key = 'entry.lease', owner_module_guid = ?
+         WHERE id = (SELECT MIN(id) FROM accounts)`
+      ).run(sourceLeasesModule.moduleGuid);
+      assert.equal(ownerUpdate.changes, 1, 'Books fixture must contain an account for cross-module owner identity');
     });
     const archive = rewriteDatabaseEntry(archiveWithBooksProbe, 'erp/erp.db', (db) => {
       db.prepare(
@@ -155,6 +163,13 @@ test('restore-as-new verifies and rebinds Books ERP and owner-module identity re
       assert.equal(identity.erp_guid, restored.system.erpGuid);
       assert.equal(identity.module_guid, restoredBooksModule.moduleGuid);
       assert.equal(identity.owner_module_guid, restoredBooksModule.moduleGuid);
+      const restoredLeasesModule = restored.system.modules.find((module) => module.moduleType === 'leases');
+      const restoredOwner = restoredBooks.prepare(
+        `SELECT owner_module_key, owner_module_guid FROM accounts WHERE id = (SELECT MIN(id) FROM accounts)`
+      ).get();
+      assert.equal(restoredOwner.owner_module_key, 'entry.lease');
+      assert.equal(restoredOwner.owner_module_guid, restoredLeasesModule.moduleGuid);
+      assert.notEqual(restoredOwner.owner_module_guid, sourceLeasesModule.moduleGuid);
       assert.notEqual(restored.system.erpGuid, source.erpGuid);
       assert.notEqual(restoredBooksModule.moduleGuid, sourceBooksModule.moduleGuid);
       assert.deepEqual(
@@ -306,6 +321,57 @@ test('restore-as-new rejects an ERP user-module grant with a mismatched module G
   }
 });
 
+test('restore-as-new rebinds ERP and module references in a satellite database', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-satellite-positive-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Satellite Identity Positive Source', provisionModulesNow: false }, 'admin');
+    catalog.provisionErpModules(source.id, ['leases'], 'admin');
+    const sourceLeasesModule = source.modules.find((module) => module.moduleType === 'leases');
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+
+    const archive = rewriteDatabaseEntry(backup.buffer, 'apps/leasing.db', (db) => {
+      db.exec(`
+        CREATE TABLE restore_identity_probe (
+          id INTEGER PRIMARY KEY,
+          erp_guid TEXT NOT NULL,
+          module_guid TEXT NOT NULL,
+          owner_module_guid TEXT NOT NULL
+        )
+      `);
+      db.prepare(
+        'INSERT INTO restore_identity_probe (erp_guid, module_guid, owner_module_guid) VALUES (?, ?, ?)'
+      ).run(source.erpGuid, sourceLeasesModule.moduleGuid, sourceLeasesModule.moduleGuid);
+    });
+    const restored = catalog.restoreSystemFromZip(
+      archive,
+      { operation: 'restore_as_new', nameOverride: 'Satellite Identity Restored' },
+      'admin'
+    );
+    const restoredLeasesModule = restored.system.modules.find((module) => module.moduleType === 'leases');
+    const restoredPath = path.join(dataDir, 'systems', restoredLeasesModule.dbFilename);
+    assert.equal(fs.existsSync(restoredPath), true, 'restored satellite database must be published');
+    const restoredDb = new DatabaseSync(restoredPath);
+    try {
+      const identity = restoredDb.prepare(
+        'SELECT erp_guid, module_guid, owner_module_guid FROM restore_identity_probe WHERE id = 1'
+      ).get();
+      assert.equal(identity.erp_guid, restored.system.erpGuid);
+      assert.equal(identity.module_guid, restoredLeasesModule.moduleGuid);
+      assert.equal(identity.owner_module_guid, restoredLeasesModule.moduleGuid);
+      assert.notEqual(identity.erp_guid, source.erpGuid);
+      assert.notEqual(identity.module_guid, sourceLeasesModule.moduleGuid);
+    } finally {
+      restoredDb.close();
+    }
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
 test('restore-as-new rejects a satellite database module GUID that disagrees with the manifest', async () => {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-module-mismatch-')));
   let catalog = null;
@@ -340,6 +406,75 @@ test('restore-as-new rejects a satellite database module GUID that disagrees wit
     );
     assert.equal(catalog.listSystems({ includeArchived: true }).length, beforeCount);
     assert.equal(catalog.getSystemBySlug('satellite-identity-rejected'), null);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('restore-as-new rejects a mismatched Books ERP reference before target publication', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-books-erp-mismatch-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Books ERP Mismatch Source', provisionModulesNow: false }, 'admin');
+    const sourceBooksModule = source.modules.find((module) => module.moduleType === 'books');
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+    const archive = rewriteDatabaseEntry(backup.buffer, source.dbFilename, (db) => {
+      createBooksIdentityProbe(db, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', sourceBooksModule.moduleGuid);
+    });
+    const beforeSystems = catalog.listSystems({ includeArchived: true }).map((system) => system.id);
+    const beforeFiles = fs.readdirSync(catalog.systemsDir).sort();
+
+    assert.throws(
+      () => catalog.restoreSystemFromZip(
+        archive,
+        { operation: 'restore_as_new', nameOverride: 'Books ERP Mismatch Rejected' },
+        'admin'
+      ),
+      (error) => error.code === 'RESTORE_IDENTITY_REFERENCE_MISMATCH'
+    );
+    assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id), beforeSystems);
+    assert.equal(catalog.getSystemBySlug('books-erp-mismatch-rejected'), null);
+    assert.deepEqual(fs.readdirSync(catalog.systemsDir).sort(), beforeFiles);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('restore-as-new rejects a Books owner GUID that disagrees with its owner module key', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-owner-mismatch-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Books Owner Mismatch Source', provisionModulesNow: false }, 'admin');
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+    const archive = rewriteDatabaseEntry(backup.buffer, source.dbFilename, (db) => {
+      const ownerUpdate = db.prepare(
+        `UPDATE accounts
+         SET is_control_account = 1, owner_module_key = 'entry.lease',
+             owner_module_guid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+         WHERE id = (SELECT MIN(id) FROM accounts)`
+      ).run();
+      assert.equal(ownerUpdate.changes, 1, 'Books fixture must contain an account for owner identity validation');
+    });
+    const beforeSystems = catalog.listSystems({ includeArchived: true }).map((system) => system.id);
+    const beforeFiles = fs.readdirSync(catalog.systemsDir).sort();
+
+    assert.throws(
+      () => catalog.restoreSystemFromZip(
+        archive,
+        { operation: 'restore_as_new', nameOverride: 'Books Owner Mismatch Rejected' },
+        'admin'
+      ),
+      (error) => error.code === 'RESTORE_IDENTITY_REFERENCE_MISMATCH'
+    );
+    assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id), beforeSystems);
+    assert.equal(catalog.getSystemBySlug('books-owner-mismatch-rejected'), null);
+    assert.deepEqual(fs.readdirSync(catalog.systemsDir).sort(), beforeFiles);
   } finally {
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
