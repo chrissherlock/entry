@@ -2749,6 +2749,7 @@ async function handleFactoryResetTutorialDb() {
   try {
     const res = await api('/api/v1/catalog/tutorial/reset', {
       method: 'POST',
+      headers: { 'Idempotency-Key': crypto.randomUUID() },
       body: JSON.stringify({ signOut: true }),
     });
     // Belt-and-suspenders: explicitly call /api/auth/logout so session state is guaranteed cleared
@@ -2774,7 +2775,7 @@ async function handleFactoryResetTutorialDb() {
     await refreshAuthAndTutorial();
     const deletedInfo =
       res.deletedCount > 0
-        ? `Deleted ${res.deletedCount} tutorial database${res.deletedCount === 1 ? '' : 's'} (${(res.deletedNames || []).join(', ')}) and reset to Step 0.1!`
+        ? `Reset intent for ${res.deletedCount} tutorial system${res.deletedCount === 1 ? '' : 's'} committed; storage cleanup continues in the background.`
         : 'Tutorial reset to Step 0.1! Sign in as Catalog Admin on the right to begin.';
     showToast(deletedInfo, 'ok');
   } catch (err) {
