@@ -973,8 +973,13 @@ els.restoreForm?.addEventListener('submit', async (e) => {
   }
 
   const params = new URLSearchParams();
-  if (overwriteId) params.set('overwriteSystemId', overwriteId);
-  else if (nameOverride) params.set('name', nameOverride);
+  if (overwriteId) {
+    params.set('operation', 'overwrite_same_tenant');
+    params.set('overwriteSystemId', overwriteId);
+  } else {
+    params.set('operation', 'restore_as_new');
+    if (nameOverride) params.set('name', nameOverride);
+  }
 
   if (els.restoreBtn) {
     els.restoreBtn.disabled = true;
