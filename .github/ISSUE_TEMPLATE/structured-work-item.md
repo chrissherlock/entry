@@ -63,7 +63,7 @@ labels: []
 <!-- Closure gate: before marking complete/closing, reconcile every Acceptance criteria checkbox against verified progress evidence. Tick verified and accepted gates/groups; leave incomplete or deferred criteria unchecked with explanations. A VERIFIED progress row with an unchecked matching AC checkbox is a defect. Reconcile the parent Child issues checklist separately, then re-fetch and inspect the final issue Markdown. -->
 
 ## Live granular acceptance-gate progress
-<!-- For substantial issues, this is the one live dashboard in the main issue description. Keep it immediately after Acceptance criteria and before Current status. Do not create a separate progress comment. Update this section in place. -->
+<!-- For substantial issues, this is the one live dashboard in the main issue description. Keep it immediately after Acceptance execution order and before Current status. Do not create a separate progress comment. Update this section in place. -->
 **[VERIFIED] / [eligible total] · [percentage to one decimal place]**
 
 `[20-cell Unicode completion bar]`
