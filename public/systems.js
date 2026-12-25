@@ -1575,7 +1575,6 @@ function syncFromExistingPipelineLabels() {
   if (els.pwCloneMode && !els.pwCloneMode.dataset.userTouched) {
     els.pwCloneMode.value = env === 'prod' ? 'deidentified' : 'structure_only';
   }
-  const cloneMode = els.pwCloneMode?.value || 'deidentified';
   const pwWrap = document.getElementById('pw-sandbox-pass-wrap');
   const needsPassword = selectedTargets.length > 0;
 
