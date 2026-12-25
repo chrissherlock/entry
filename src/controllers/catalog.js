@@ -352,6 +352,12 @@ export function createCatalogRouter(deps) {
         operation: 'clone_as_new',
         cloneMode: result.cloneMode,
         credentialPolicy: 'new-tenant credential policy applied; source credential authority is not transferred',
+        credentialActions: [
+          'source sessions and refresh-token state are not carried into the new tenant',
+          'copied API/service bearer credentials are not restored as usable credentials',
+          'copied password hashes are discarded and copied accounts remain disabled pending fresh bootstrap provisioning',
+          'integration and webhook secrets remain disabled pending fresh provisioning and verification',
+        ],
         userMigrationSummary: result.userMigrationSummary || null,
       },
     });
@@ -511,7 +517,7 @@ export function createCatalogRouter(deps) {
         typeof req.query.overwriteSystemId === 'string' && req.query.overwriteSystemId.trim()
           ? Number(req.query.overwriteSystemId)
           : null;
-      const reason = String(req.query.reason || req.headers['x-operation-reason'] || '').trim();
+      const reason = String(req.headers['x-operation-reason'] || '').trim();
       if (reason.length < 10 || reason.length > 500) {
         res.status(400).json({ error: 'A reason of 10–500 characters is required for restore credential disposition.' });
         return;
@@ -537,6 +543,19 @@ export function createCatalogRouter(deps) {
           credentialPolicy: operation === 'overwrite_same_tenant'
             ? 'preserve target credential authority; archived credentials are not authorised for use'
             : 'new-tenant credential policy applied; archived credentials are not authorised for use',
+          credentialActions: operation === 'overwrite_same_tenant'
+            ? [
+                'invalidate target sessions and refresh-token state at the restore boundary',
+                'do not import archived API/service bearer credentials',
+                'retain target-side credential authority and revoke or rotate affected bearer credentials',
+                'keep integrations and webhook secrets disabled pending fresh provisioning and verification',
+              ]
+            : [
+                'do not restore archived sessions or refresh-token state',
+                'do not restore archived API/service bearer credentials as usable credentials',
+                'discard copied password hashes and keep copied accounts disabled pending fresh bootstrap provisioning',
+                'keep integrations and webhook secrets disabled pending fresh provisioning and verification',
+              ],
           operationAlreadyCompleted: Boolean(result.operationAlreadyCompleted),
         },
       });
