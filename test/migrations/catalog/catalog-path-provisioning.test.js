@@ -192,6 +192,7 @@ test('clone Idempotency-Key binds source, mode and selected-user policy', async 
     name: 'Idempotent Clone',
     cloneMode: 'structure_only',
     selectedUserIds: [sourceUser.id],
+    devAdminUsername: 'path-provisioning-operator',
     devPassword: 'StructureClonePass123!',
     provisioningOperationKey: 'clone-request-key',
   };
