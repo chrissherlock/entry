@@ -703,15 +703,46 @@
               </div>
               <p class="field-hint" style="margin-top: 10px;">Selected copied accounts remain disabled with both password hashes discarded. A separate bootstrap administrator is provisioned for each new stage.</p>
             </div>
-            <div class="field">
-              <label for="pw-bootstrap-admin-user">New Bootstrap Administrator Username</label>
-              <input id="pw-bootstrap-admin-user" type="text" minlength="3" maxlength="80" pattern="\S+" placeholder="Enter a named individual username" required autocomplete="off" />
+            <div class="system-access-box hidden" id="pw-bootstrap-dev-wrap">
+              <strong>DEV Bootstrap Administrator</strong>
+              <div class="form-row">
+                <div class="field field-grow">
+                  <label for="pw-bootstrap-dev-username">Named Username</label>
+                  <input id="pw-bootstrap-dev-username" type="text" minlength="3" maxlength="80" pattern="\S+" placeholder="DEV operator username" autocomplete="off" />
+                </div>
+                <div class="field field-grow">
+                  <label for="pw-bootstrap-dev-password">Fresh Password</label>
+                  <input id="pw-bootstrap-dev-password" type="password" minlength="8" maxlength="128" placeholder="Unique DEV password" autocomplete="new-password" />
+                </div>
+              </div>
             </div>
-            <div class="field" id="pw-sandbox-pass-wrap">
-              <label for="pw-sandbox-pass" id="pw-sandbox-pass-label">New Bootstrap Administrator Password (8–128 characters)</label>
-              <input id="pw-sandbox-pass" type="password" minlength="8" maxlength="128" placeholder="Enter fresh bootstrap password" required autocomplete="new-password" />
-              <span class="field-hint" id="pw-sandbox-pass-hint">Copied accounts remain disabled; only the new bootstrap administrator can initially sign in.</span>
+            <div class="system-access-box hidden" id="pw-bootstrap-test-wrap">
+              <strong>TEST Bootstrap Administrator</strong>
+              <div class="form-row">
+                <div class="field field-grow">
+                  <label for="pw-bootstrap-test-username">Named Username</label>
+                  <input id="pw-bootstrap-test-username" type="text" minlength="3" maxlength="80" pattern="\S+" placeholder="TEST operator username" autocomplete="off" />
+                </div>
+                <div class="field field-grow">
+                  <label for="pw-bootstrap-test-password">Fresh Password</label>
+                  <input id="pw-bootstrap-test-password" type="password" minlength="8" maxlength="128" placeholder="Unique TEST password" autocomplete="new-password" />
+                </div>
+              </div>
             </div>
+            <div class="system-access-box hidden" id="pw-bootstrap-prod-wrap">
+              <strong>PROD Bootstrap Administrator</strong>
+              <div class="form-row">
+                <div class="field field-grow">
+                  <label for="pw-bootstrap-prod-username">Named Username</label>
+                  <input id="pw-bootstrap-prod-username" type="text" minlength="3" maxlength="80" pattern="\S+" placeholder="PROD operator username" autocomplete="off" />
+                </div>
+                <div class="field field-grow">
+                  <label for="pw-bootstrap-prod-password">Fresh Password</label>
+                  <input id="pw-bootstrap-prod-password" type="password" minlength="8" maxlength="128" placeholder="Unique PROD password" autocomplete="new-password" />
+                </div>
+              </div>
+            </div>
+            <p class="field-hint">Use a different named username and password for each new environment. Copied accounts remain disabled with blank password hashes.</p>
           </div>
 
           <!-- Mode 2: Brand-new DEV + TEST + PROD from scratch -->
