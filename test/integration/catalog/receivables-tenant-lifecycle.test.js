@@ -8,7 +8,7 @@ import { createCatalog } from '../../../src/models/catalog/catalog.js';
 import { applyCatalogErpIdentityMigrationV1 } from '../../../src/models/catalog/erp-identity-migration.js';
 import { createApp } from '../../../src/app.js';
 
-function createCatalogWithIdentitySchema(dataDir, options = {}) {
+function createCatalogForDeletionFixture(dataDir, options = {}) {
   return createCatalog(dataDir, options);
 }
 
@@ -36,7 +36,7 @@ async function postJson(url, cookie, body, idempotencyKey = null) {
 
 test('Receivables tenant isolation, module toggling, asynchronous deletion and per-tenant outboxes', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-receivables-tenants-'));
-  const catalog = createCatalogWithIdentitySchema(dataDir, {
+  const catalog = createCatalogForDeletionFixture(dataDir, {
     initialAdmin: { username: 'catalog.admin', password: 'CatalogPassword123!' },
     disableTraceStore: true,
   });
