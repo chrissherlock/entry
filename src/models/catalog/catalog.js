@@ -7555,7 +7555,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       // Restore may need to recreate absent apps/, erps/ or recovery subdirectories.
       // Include each absent ancestor as an explicit optional trust target so its
       // absence is recorded and revalidated rather than silently inferred.
-      const optionalRestoreAncestors = new Set();
+      // Seed the ancestor set with existing optional targets so an absent
+      // ancestor that is already a planned optional leaf is not inserted twice.
+      const optionalRestoreAncestors = new Set(optionalTrustTargets);
       for (const optionalTarget of optionalTrustTargets) {
         const relative = path.relative(canonicalDataDir, optionalTarget);
         const root = relative.split(path.sep)[0];
