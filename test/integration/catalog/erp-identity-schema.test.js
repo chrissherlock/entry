@@ -133,6 +133,60 @@ test('module identities enforce permanent uniqueness of ERP and module type', ()
 });
 
 
+
+test('registry constraints enforce case-insensitive GUID uniqueness and lifecycle/module-type checks', () => {
+  const db = makeDb();
+  try {
+    installCatalogIdentityRegistrySchemaV1(db);
+    seed(db);
+
+    // Remove the application-level INSERT guards so these assertions exercise
+    // the underlying PRIMARY KEY, UNIQUE and CHECK constraints directly.
+    db.exec(`
+      DROP TRIGGER trg_catalog_erp_identity_insert_once;
+      DROP TRIGGER trg_catalog_module_identity_insert_once;
+    `);
+
+    assert.throws(() => db.prepare(`
+      INSERT INTO catalog_erp_identities
+        (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id)
+      VALUES (?, 'later', 'ACTIVE', NULL, 2)
+    `).run(ERP.toUpperCase()), /UNIQUE constraint failed/i);
+
+    assert.throws(() => db.prepare(`
+      INSERT INTO catalog_module_identities
+        (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
+      VALUES (?, ?, 'payroll', 'later', 'ACTIVE', NULL)
+    `).run(MODULE.toUpperCase(), ERP), /UNIQUE constraint failed/i);
+
+    assert.throws(() => db.prepare(`
+      INSERT INTO catalog_module_identities
+        (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
+      VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', ?, 'books', 'later', 'ACTIVE', NULL)
+    `).run(ERP), /UNIQUE constraint failed/i);
+
+    assert.throws(() => db.prepare(`
+      INSERT INTO catalog_erp_identities
+        (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id)
+      VALUES ('22222222-2222-4222-8222-222222222222', 'later', 'ACTIVE', 'later', 2)
+    `).run(), /CHECK constraint failed/i);
+
+    assert.throws(() => db.prepare(`
+      INSERT INTO catalog_module_identities
+        (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
+      VALUES ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', ?, 'not-a-module', 'later', 'ACTIVE', NULL)
+    `).run(ERP), /CHECK constraint failed/i);
+
+    assert.throws(() => db.prepare(`
+      INSERT INTO catalog_module_identities
+        (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
+      VALUES ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', ?, 'leases', 'later', 'TOMBSTONED', NULL)
+    `).run(ERP), /CHECK constraint failed/i);
+  } finally {
+    db.close();
+  }
+});
+
 test('registry inserts cannot replace history or create initially tombstoned identities', () => {
   const db = makeDb();
   try {
