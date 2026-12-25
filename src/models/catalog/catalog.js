@@ -99,7 +99,7 @@ import { openAssetsDatabase } from '../../../apps/assets/db.js';
 import { openProjectsDatabase } from '../../../apps/projects/db.js';
 import { openInvestmentsDatabase } from '../../../apps/investments/db.js';
 import { deidentifySystemDatabase } from './deidentify.js';
-import { inspectCatalogErpIdentityIntegrity } from './erp-identity-integrity.js';
+import { inspectCatalogErpIdentityIntegrity, inspectExistingCatalogBeforeWritableOpen } from './erp-identity-integrity.js';
 import { assertSafeZipEntry } from '../../security/file-hardening.js';
 import { resolveCatalogStoragePath } from '../../security/catalog-paths.js';
 import {
@@ -510,6 +510,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   const factoryCreatedDirectories = [];
   ensureNewCatalogDirectory(systemsDir, factoryVerifiedDirectories, factoryCreatedDirectories);
   ensureNewCatalogDirectory(backupsDir, factoryVerifiedDirectories, factoryCreatedDirectories);
+
+  // Existing Catalogs must pass a SELECT-only identity audit before opening the
+  // writable connection below (which enables WAL and runs schema/backfill work).
+  // A genuinely absent database is the only first-provisioning bypass.
+  inspectExistingCatalogBeforeWritableOpen(catalogDbPath);
+
   let traceStore = null;
   const traceConfig = resolveTraceConfig(options.traceConfig);
   // Keep durable diagnostics optional for focused fixtures that do not test persistence.
