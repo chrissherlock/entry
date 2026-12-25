@@ -286,7 +286,8 @@ export function ensureCatalogErpModulesCompatibilityV1(db) {
     throw new Error('Catalog erp_modules has an incompatible identity foreign key.');
   }
 
-  const hasCanonicalCheck = /CHECK\s*\(\s*module_type\s+IN\s*\([^)]*'receivables'[^)]*\)\s*\)/i.test(table.sql);
+  const hasCanonicalCheck = /CHECK\s*\(\s*module_type\s+IN\s*\([^)]*\)\s*\)/i.test(table.sql)
+    && CATALOG_IDENTITY_SCHEMA_V1_MODULE_TYPES.every((value) => table.sql.includes(\`'\${value}'\`));
   if (hasCanonicalCheck && (!identityInstalled || moduleFkPresent)) return false;
 
   const dependants = readForeignKeyDependencies(db)
