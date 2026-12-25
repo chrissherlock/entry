@@ -561,6 +561,80 @@ test('identity migration aborts on ambiguous legacy ownership without mutating s
   }
 });
 
+test('migration conflict classes abort before any Catalog mutation', () => {
+  const cases = [
+    {
+      name: 'missing ERP GUID',
+      mutate(db) { db.prepare("UPDATE systems SET erp_guid = '' WHERE id = 1").run(); },
+    },
+    {
+      name: 'malformed ERP GUID',
+      mutate(db) { db.prepare("UPDATE systems SET erp_guid = 'not-a-guid' WHERE id = 1").run(); },
+    },
+    {
+      name: 'duplicate ERP GUID',
+      mutate(db) {
+        db.prepare(`
+          INSERT INTO systems
+            (slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename, created_at)
+          VALUES ('duplicate', 'Duplicate', 'duplicate.db', 'duplicate', ?, 'erps/duplicate/erp.db', ?)
+        `).run(ERP, CREATED);
+      },
+    },
+    {
+      name: 'missing module GUID',
+      mutate(db) { db.prepare("UPDATE erp_modules SET module_guid = '' WHERE id = 1").run(); },
+    },
+    {
+      name: 'malformed module GUID',
+      mutate(db) { db.prepare("UPDATE erp_modules SET module_guid = 'not-a-guid' WHERE id = 1").run(); },
+    },
+    {
+      name: 'case-insensitive duplicate module GUID',
+      mutate(db) { db.prepare('UPDATE erp_modules SET module_guid = ? WHERE id = 2').run(BOOKS.toUpperCase()); },
+    },
+    {
+      name: 'orphan module owner',
+      mutate(db) { db.prepare('UPDATE erp_modules SET erp_guid = ? WHERE id = 2').run(ERP_UNUSED); },
+    },
+    {
+      name: 'duplicate module type',
+      mutate(db) {
+        db.prepare(`
+          INSERT INTO erp_modules
+            (id, module_guid, erp_guid, module_type, display_name, status, db_filename, created_at, updated_at)
+          VALUES (3, ?, ?, 'books', 'Duplicate Books', 'active', 'duplicate-books.db', ?, ?)
+        `).run('dddddddd-dddd-4ddd-8ddd-dddddddddddd', ERP, CREATED, CREATED);
+      },
+    },
+    {
+      name: 'missing Books module',
+      mutate(db) { db.prepare("DELETE FROM erp_modules WHERE id = 1").run(); },
+    },
+  ];
+
+  for (const item of cases) {
+    const db = makeDb();
+    try {
+      item.mutate(db);
+      const before = snapshot(db);
+      assert.throws(
+        () => applyCatalogErpIdentityMigrationV1(db),
+        /preflight has conflicts|identity backfill cannot preserve/,
+        item.name,
+      );
+      assert.deepEqual(snapshot(db), before, `${item.name} must leave the Catalog unchanged`);
+      assert.equal(
+        db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'catalog_erp_identities'").get(),
+        undefined,
+        `${item.name} must not create identity registry tables`,
+      );
+    } finally {
+      db.close();
+    }
+  }
+});
+
 test('migration CLI defaults to read-only dry-run and apply requires a verified external backup', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-identity-cli-'));
   const catalogDirectory = path.join(root, 'catalog');
