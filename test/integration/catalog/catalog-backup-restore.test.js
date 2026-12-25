@@ -91,6 +91,15 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     );
     assert.equal(replayedRestore.system.id, restoredNew.system.id);
     assert.equal(replayedRestore.operationAlreadyCompleted, true);
+    assert.throws(
+      () => cat.restoreSystemFromZip(
+        backup.buffer,
+        { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'DifferentRestorePassword123!', provisioningOperationKey: restoreKey },
+        'admin'
+      ),
+      (error) => error.code === 'IDEMPOTENCY_CREDENTIAL_MISMATCH',
+      'restore replay must not accept a different bootstrap password',
+    );
 
     assert.throws(
       () => cat.restoreSystemFromZip(
