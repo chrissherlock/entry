@@ -69,10 +69,18 @@ test('identity lifecycle allows only ACTIVE to TOMBSTONED and ERP waits for modu
   try {
     installCatalogIdentityRegistrySchemaV1(db);
     seed(db);
+    db.prepare('INSERT INTO systems (id, erp_guid) VALUES (1, ?)').run(ERP);
+    db.prepare('INSERT INTO erp_modules (id, module_guid, erp_guid, module_type) VALUES (1, ?, ?, ?)').run(MODULE, ERP, 'books');
+    assert.throws(
+      () => db.prepare("UPDATE catalog_module_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = 'now'").run(),
+      /Operational module row must be retired/
+    );
     assert.throws(
       () => db.prepare("UPDATE catalog_erp_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = 'now'").run(),
-      /modules must be tombstoned/
+      /Operational system and module rows must be retired/
     );
+    db.prepare('DELETE FROM erp_modules WHERE id = 1').run();
+    db.prepare('DELETE FROM systems WHERE id = 1').run();
     db.prepare("UPDATE catalog_module_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = 'now'").run();
     db.prepare("UPDATE catalog_erp_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = 'now'").run();
     assert.throws(
