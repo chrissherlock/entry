@@ -539,3 +539,76 @@ test('Catalog backup restore preserves only the explicit tutorial marker, never 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+
+test('AC-06.01: restore-as-new and same-tenant overwrite never retain archived or pre-existing sessions', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-session-boundary-')));
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({
+      name: 'Session Boundary Restore Source',
+      provisionModulesNow: false,
+      initialAdmin: {
+        username: 'session-admin',
+        givenName: 'Session',
+        familyName: 'Administrator',
+        password: 'SessionBoundaryPassword123',
+        adminRole: 'admin',
+      },
+    }, 'admin');
+    const sourceContext = catalog.getSystemContext(source.slug);
+    const sourceAdmin = sourceContext.auth.listUsers().find((user) => user.username === 'session-admin');
+    assert.ok(sourceAdmin, 'the fixture must contain its explicit administrator');
+
+    const archivedSession = sourceContext.auth.createSession(sourceAdmin.id, 'operator');
+    assert.ok(sourceContext.auth.getSessionUser(archivedSession.token), 'source session must be valid before backup');
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+
+    const restored = catalog.restoreSystemFromZip(
+      backup.buffer,
+      { operation: 'restore_as_new', nameOverride: 'Session Boundary Restored' },
+      'admin'
+    );
+    const restoredContext = catalog.getSystemContext(restored.system.slug);
+    assert.equal(
+      restoredContext.auth.getSessionUser(archivedSession.token),
+      null,
+      'restore-as-new must not publish a session copied from the archive',
+    );
+    assert.equal(
+      restoredContext.db.prepare('SELECT COUNT(*) AS count FROM sessions').get().count,
+      0,
+      'restore-as-new target must start with no copied sessions',
+    );
+
+    const liveTargetSession = sourceContext.auth.createSession(sourceAdmin.id, 'operator');
+    assert.ok(sourceContext.auth.getSessionUser(liveTargetSession.token), 'target session must be valid before overwrite');
+
+    const overwritten = catalog.restoreSystemFromZip(
+      backup.buffer,
+      { operation: 'overwrite_same_tenant', overwriteSystemId: source.id },
+      'admin'
+    );
+    assert.equal(overwritten.mode, 'overwrite');
+    const overwrittenContext = catalog.getSystemContext(source.slug);
+    assert.equal(
+      overwrittenContext.auth.getSessionUser(archivedSession.token),
+      null,
+      'overwrite must not import an archived session from the backup',
+    );
+    assert.equal(
+      overwrittenContext.auth.getSessionUser(liveTargetSession.token),
+      null,
+      'overwrite must invalidate sessions that were active on the target before replacement',
+    );
+    assert.equal(
+      overwrittenContext.db.prepare('SELECT COUNT(*) AS count FROM sessions').get().count,
+      0,
+      'overwritten target must have no surviving sessions',
+    );
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
