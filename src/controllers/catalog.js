@@ -447,7 +447,17 @@ export function createCatalogRouter(deps) {
   });
 
   router.delete('/catalog/systems/:id', requireCatalogAuth, (req, res) => {
-    const deleted = catalog.deleteSystem(req.params.id, req.catalogUser.username);
+    const deleted = catalog.deleteSystem(req.params.id, req.catalogUser.username, {
+      actor: {
+        kind: 'catalog_admin',
+        principalId: 'catalog-admin:' + req.catalogUser.id,
+        catalogUserId: req.catalogUser.id,
+        username: req.catalogUser.username,
+        authMethod: 'catalog-session',
+      },
+      idempotencyKey: req.get('Idempotency-Key') || null,
+      confirmArchived: req.body?.confirmArchived === true,
+    });
     res.json({
       ...deleted,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
@@ -640,6 +650,23 @@ export function createCatalogRouter(deps) {
     const actorName = isCatAdmin ? req.catalogUser.username : req.user.username;
     const result = catalog.resetTutorialSystems(actorName, {
       authority: isCatAdmin ? 'catalog-admin' : 'tutorial-self-service',
+      actor: isCatAdmin
+        ? {
+            kind: 'catalog_admin',
+            principalId: 'catalog-admin:' + req.catalogUser.id,
+            catalogUserId: req.catalogUser.id,
+            username: actorName,
+            authMethod: 'catalog-session',
+          }
+        : {
+            kind: 'tutorial_user',
+            principalId: 'tutorial-user:' + activeSys.id + ':' + req.user.id,
+            userId: req.user.id,
+            activeSystemId: activeSys.id,
+            username: actorName,
+            authMethod: 'system-session',
+          },
+      idempotencyKey: req.get('Idempotency-Key') || null,
       ...(isCatAdmin
         ? {
             systemId: req.body?.systemId ?? null,
