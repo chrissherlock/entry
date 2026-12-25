@@ -971,7 +971,6 @@ test('clone-as-new completes generation cleanup when an owned-file unlink initia
     const beforeSystemFiles = fs.readdirSync(catalog.systemsDir).sort();
     const beforeErpDirectories = fs.readdirSync(path.join(tmpDir, 'erps')).sort();
     const targetName = 'Unlink Failure Clone Target';
-    const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
     catalog.catalogDb.exec(`
       CREATE TRIGGER test_inject_clone_unlink_activation_failure
@@ -1047,7 +1046,6 @@ test('structure-only clone retains manual repair when an owned system directory 
     const unrelatedBefore = captureUnrelatedTenantState(catalog, tmpDir, unrelated);
     const beforeSystemIds = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
     const targetName = 'Module Directory Rollback Target';
-    const targetSlug = targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     let unownedPath = null;
 
     catalog.catalogDb.exec(`
