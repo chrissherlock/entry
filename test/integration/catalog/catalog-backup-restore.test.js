@@ -228,7 +228,15 @@ test('Issue #780: restore-as-new root preflight failure preserves the Catalog an
         dataDir: tmpDir,
         auditTargets(targets, { optionalTargets = [] } = {}) {
           auditCalls += 1;
-          assert.deepEqual(targets, [tmpDir]);
+          assert.ok(targets.length > 1, 'restore-as-new trust preflight must cover the complete planned destination inventory');
+          assert.ok(targets.some((target) => target.includes(path.join('systems', 'new-restore-target'))),
+            'restore-as-new trust inventory must include the reserved Books/system destination');
+          assert.ok(targets.some((target) => target.includes(path.join('erps'))),
+            'restore-as-new trust inventory must include ERP storage destinations');
+          assert.ok(targets.some((target) => target.includes(path.join('apps'))),
+            'restore-as-new trust inventory must include module storage destinations');
+          assert.ok(optionalTargets.every((target) => targets.includes(target)),
+            'every optional destination must belong to the complete trust inventory');
           if (rejectNextAudit) throw unsafe;
           return auditCatalogStorageTargets({
             dataDir: tmpDir,
@@ -251,7 +259,7 @@ test('Issue #780: restore-as-new root preflight failure preserves the Catalog an
       () => cat.restoreSystemFromZip(backup.buffer, { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', nameOverride: 'New Restore Target' }, 'admin'),
       (error) => error === unsafe
     );
-    assert.equal(auditCalls, callsBeforeRestore + 1, 'restore-as-new must run its root preflight before mutation');
+    assert.equal(auditCalls, callsBeforeRestore + 1, 'restore-as-new must run complete destination trust preflight before target mutation');
     assert.equal(cat.listSystems({ includeArchived: true }).length, beforeCount);
     assert.deepEqual(fs.readdirSync(cat.systemsDir).sort(), beforeSystems);
   } finally {
