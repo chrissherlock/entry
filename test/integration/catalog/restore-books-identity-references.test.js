@@ -211,12 +211,10 @@ test('restore-as-new rejects an ERP user-module grant for an unknown module befo
     const backup = catalog.backupSystemDatabase(source.id, 'admin');
     installTestCatalogIdentityRegistry(catalog);
 
-    const archive = rewriteDatabaseEntry(backup.buffer, 'erp/erp.db', (db) => {
-      db.prepare(
-        `INSERT OR REPLACE INTO user_module_grants
-          (user_id, module_type, module_guid, operational_role, is_module_admin)
-         VALUES (1, 'unknown-module', ?, 'owner', 1)`
-      ).run('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    const archive = rewriteManifest(backup.buffer, (manifest) => {
+      manifest.identity.modules = manifest.identity.modules.filter(
+        (module) => module.moduleType !== 'books'
+      );
     });
     const beforeSystems = catalog.listSystems({ includeArchived: true });
     const beforeSystemIds = beforeSystems.map((system) => system.id);
