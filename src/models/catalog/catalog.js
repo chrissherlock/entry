@@ -5888,8 +5888,41 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError('The stored deletion operation target/result binding is corrupt.', 500, 'DELETION_OPERATION_CORRUPT');
     }
     if (!Array.isArray(targets) || targets.length < 1 || !result ||
-        typeof result !== 'object' || result.operationId !== existing.operationId) {
-      throw new LedgerError('The stored deletion operation has no valid target/result binding.', 500, 'DELETION_OPERATION_CORRUPT');
+        typeof result !== 'object' || result.operationId !== existing.operationId ||
+        deletionHash(stableDeletionJson({ operationKind, targets })) !== existing.requestFingerprint) {
+      throw new LedgerError('The stored deletion operation has no valid target/result/fingerprint binding.', 500, 'DELETION_OPERATION_CORRUPT');
+    }
+    const targetIds = targets.map((target) => Number(target?.systemId));
+    if (targetIds.some((id) => !Number.isSafeInteger(id) || id <= 0) ||
+        new Set(targetIds).size !== targetIds.length) {
+      throw new LedgerError('The stored deletion operation contains invalid or duplicate target identities.', 500, 'DELETION_OPERATION_CORRUPT');
+    }
+    if (selector.type === 'system' &&
+        (targets.length !== 1 || targetIds[0] !== selector.systemId)) {
+      throw new LedgerError('The stored deletion operation does not match its system selector.', 500, 'DELETION_OPERATION_CORRUPT');
+    }
+    if (selector.type === 'tutorial-self-service' &&
+        (targets.length !== 1 || targetIds[0] !== selector.activeSystemId)) {
+      throw new LedgerError('The stored deletion operation does not match its tutorial principal.', 500, 'DELETION_OPERATION_CORRUPT');
+    }
+    if (selector.type === 'tutorial-single' &&
+        (targets.length !== 1 || targetIds[0] !== selector.systemId)) {
+      throw new LedgerError('The stored deletion operation does not match its tutorial selector.', 500, 'DELETION_OPERATION_CORRUPT');
+    }
+    if (selector.type === 'tutorial-all') {
+      // The original batch targets have been retired, so they are no longer
+      // present in the live systems table. A replay remains exact only while
+      // no additional eligible tutorial has appeared since that batch.
+      const newlyEligibleIds = listSystems({ includeArchived: selector.includeArchived === true })
+        .filter((system) => system.isTutorial === true)
+        .map((system) => Number(system.id))
+        .sort((a, b) => a - b);
+      if (newlyEligibleIds.length) {
+        throw new LedgerError(
+          'This Idempotency-Key is already bound to a different tutorial target set.',
+          409, 'IDEMPOTENCY_KEY_REUSED'
+        );
+      }
     }
     return { operationId: existing.operationId, targets, result, requestFingerprint: existing.requestFingerprint };
   }
