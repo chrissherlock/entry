@@ -19,6 +19,7 @@ test('restore overwrite preflights every attachment destination before replacing
     fs.writeFileSync(existingAttachment, 'must-survive-invalid-restore');
 
     const backup = catalog.backupSystemDatabase(target.id);
+    installTestCatalogIdentityRegistry(catalog);
     const beforeDb = fs.readFileSync(path.join(dataDir, 'systems', target.dbFilename));
     const entries = [...parseZipBuffer(backup.buffer).entries()];
     entries.push(['attachments/invalid:name.txt', Buffer.from('invalid')]);
@@ -45,6 +46,7 @@ test('restore overwrite preflights module DB and sidecar paths before replacing 
     const target = catalog.createSystem({ name: 'Restore Module Target', provisionModulesNow: false });
     catalog.provisionErpModules(target.id, ['leases']);
     const backup = catalog.backupSystemDatabase(target.id);
+    installTestCatalogIdentityRegistry(catalog);
     const moduleDbPath = path.join(dataDir, 'apps', 'leasing', target.slug + '.db');
     const outsideFile = path.join(outsideDir, 'module-sentinel.db');
     fs.writeFileSync(outsideFile, 'outside-module-sentinel');
@@ -74,6 +76,7 @@ test('restore as new preflights every attachment destination before creating the
     catalog = createCatalog(dataDir, { skipAutoSeed: true });
     const source = catalog.createSystem({ name: 'Restore New Preflight Source', provisionModulesNow: false });
     const backup = catalog.backupSystemDatabase(source.id);
+    installTestCatalogIdentityRegistry(catalog);
     const entries = [...parseZipBuffer(backup.buffer).entries()];
     entries.push(['attachments/late:invalid.txt', Buffer.from('invalid')]);
     const maliciousArchive = createZipBuffer(entries.map(([name, data]) => ({ name, data })));
@@ -100,6 +103,7 @@ test('restore overwrite preflights module DB sidecars before replacing the Books
     const target = catalog.createSystem({ name: 'Restore Sidecar Target', provisionModulesNow: false });
     catalog.provisionErpModules(target.id, ['leases']);
     const backup = catalog.backupSystemDatabase(target.id);
+    installTestCatalogIdentityRegistry(catalog);
     const moduleDbPath = path.join(dataDir, 'apps', 'leasing', target.slug + '.db');
     const outsideFile = path.join(outsideDir, 'module-sidecar-sentinel');
     fs.writeFileSync(outsideFile, 'outside-module-sidecar-sentinel');
