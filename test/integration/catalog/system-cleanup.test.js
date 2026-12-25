@@ -1388,3 +1388,98 @@ test('#661: post-commit listener and worker-wake failures remain observable with
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('#661: every deletion-intent persistence boundary rolls back without notification', async () => {
+  const dataDir = makeTempDir('entry-delete-boundary-rollback-');
+  let catalog = null;
+  let listenerCalls = 0;
+  let wakeCalls = 0;
+  try {
+    catalog = createCatalogForDeletionFixture(dataDir, {
+      skipAutoSeed: true,
+      onCleanupJobsAvailable() { wakeCalls += 1; },
+    });
+    const system = catalog.createSystem({
+      name: 'Persistence Boundary Rollback Corp',
+      provisionModulesNow: false,
+    }, 'admin');
+    applyIdentityMigration(catalog);
+    catalog.onSystemDeleted(() => { listenerCalls += 1; });
+    const boundaries = [
+      { table: 'catalog_deletion_operations', event: 'INSERT' },
+      { table: 'catalog_settings', event: 'UPDATE', when: 'NEW.default_system_id IS NULL' },
+      { table: 'catalog_path_generations', event: 'UPDATE', when: "NEW.lifecycle_state = 'cleanup_pending'" },
+      { table: 'catalog_path_claims', event: 'UPDATE', when: "NEW.claim_state = 'cleanup_pending'" },
+      { table: 'erp_modules', event: 'DELETE' },
+      { table: 'systems', event: 'DELETE' },
+      { table: 'catalog_module_identities', event: 'UPDATE', when: "NEW.lifecycle_state = 'TOMBSTONED'" },
+      { table: 'catalog_erp_identities', event: 'UPDATE', when: "NEW.lifecycle_state = 'TOMBSTONED'" },
+      { table: 'catalog_audit_events', event: 'INSERT' },
+      { table: 'catalog_cleanup_jobs', event: 'INSERT' },
+      { table: 'catalog_cleanup_manifests', event: 'INSERT' },
+      { table: 'catalog_cleanup_manifest_entries', event: 'INSERT' },
+      { table: 'catalog_cleanup_progress', event: 'INSERT' },
+    ];
+    for (const [index, boundary] of boundaries.entries()) {
+      const trigger = 'fail_deletion_boundary_' + index;
+      const message = 'simulated failure at ' + boundary.table;
+      catalog.catalogDb.prepare(
+        'UPDATE catalog_settings SET default_system_id = ? WHERE id = 1'
+      ).run(system.id);
+      catalog.catalogDb.exec(`
+        CREATE TRIGGER ${trigger}
+        BEFORE ${boundary.event} ON ${boundary.table}
+        ${boundary.when ? 'WHEN ' + boundary.when : ''}
+        BEGIN
+          SELECT RAISE(ABORT, '${message}');
+        END;
+      `);
+      assert.throws(
+        () => catalog.deleteSystem(system.id, 'admin', {
+          actor: catalogAdminActor(),
+          idempotencyKey: 'all-persistence-boundaries-key',
+        }),
+        new RegExp(message)
+      );
+      catalog.catalogDb.exec(`DROP TRIGGER ${trigger}`);
+
+      assert.ok(catalog.getSystemById(system.id), boundary.table + ': system registration must roll back');
+      assert.equal(Number(catalog.catalogDb.prepare(
+        'SELECT default_system_id FROM catalog_settings WHERE id = 1'
+      ).get().default_system_id), system.id, boundary.table + ': default pointer must roll back');
+      assert.equal(Number(catalog.catalogDb.prepare(
+        'SELECT COUNT(*) AS count FROM erp_modules WHERE erp_guid = ?'
+      ).get(system.erpGuid).count), system.modules.length, boundary.table + ': module registrations must roll back');
+      assert.equal(catalog.catalogDb.prepare(
+        'SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?'
+      ).get(system.erpGuid).lifecycle_state, 'ACTIVE', boundary.table + ': ERP identity must remain ACTIVE');
+      assert.equal(Number(catalog.catalogDb.prepare(
+        "SELECT COUNT(*) AS count FROM catalog_module_identities WHERE erp_guid = ? AND lifecycle_state = 'ACTIVE'"
+      ).get(system.erpGuid).count), system.modules.length, boundary.table + ': module identities must remain ACTIVE');
+      const generation = catalog.pathReservations.read({
+        generationId: system.pathGenerationId,
+        erpGuid: system.erpGuid,
+      });
+      assert.equal(generation.lifecycleState, 'active', boundary.table + ': generation must roll back');
+      assert.ok(generation.claims.every((claim) => claim.state === 'active'), boundary.table + ': every claim must roll back');
+      for (const table of [
+        'catalog_deletion_operations',
+        'catalog_cleanup_jobs',
+        'catalog_cleanup_manifests',
+        'catalog_cleanup_manifest_entries',
+        'catalog_cleanup_progress',
+      ]) {
+        assert.equal(Number(catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM ' + table).get().count), 0, boundary.table + ': ' + table + ' must roll back');
+      }
+      assert.equal(Number(catalog.catalogDb.prepare(
+        "SELECT COUNT(*) AS count FROM catalog_audit_events WHERE action = 'system.delete'"
+      ).get().count), 0, boundary.table + ': operation audit must roll back');
+      assert.ok(fs.existsSync(path.join(dataDir, 'systems', system.dbFilename)), boundary.table + ': tenant database must remain');
+      assert.equal(listenerCalls, 0, boundary.table + ': no listener may run before commit');
+      assert.equal(wakeCalls, 0, boundary.table + ': worker must not be woken before commit');
+    }
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
