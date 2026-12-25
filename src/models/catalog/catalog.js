@@ -7224,6 +7224,34 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (target.isArchived) {
         throw new LedgerError('Same-tenant overwrite is permitted only for an ACTIVE Catalog identity.', 409, 'RESTORE_TARGET_NOT_ACTIVE');
       }
+      let registryErpIdentity;
+      let registryModuleIdentities;
+      try {
+        registryErpIdentity = catalogDb.prepare(
+          'SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?'
+        ).get(target.erpGuid);
+        registryModuleIdentities = catalogDb.prepare(
+          'SELECT module_type, module_guid, lifecycle_state FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type'
+        ).all(target.erpGuid);
+      } catch {
+        throw new LedgerError('The permanent Catalog identity registry is unavailable; same-tenant restore is blocked.', 409, 'RESTORE_IDENTITY_REGISTRY_UNAVAILABLE');
+      }
+      if (registryErpIdentity?.lifecycle_state !== 'ACTIVE' ||
+          !Array.isArray(registryModuleIdentities) ||
+          registryModuleIdentities.length !== ERP_MODULE_TYPES.length ||
+          registryModuleIdentities.some((row) => row.lifecycle_state !== 'ACTIVE')) {
+        throw new LedgerError('Same-tenant overwrite requires a complete ACTIVE ERP and module identity registry.', 409, 'RESTORE_TARGET_NOT_ACTIVE');
+      }
+      const registryModuleGuidByType = new Map(
+        registryModuleIdentities.map((row) => [String(row.module_type).toLowerCase(), String(row.module_guid).toLowerCase()])
+      );
+      if (registryModuleGuidByType.size !== ERP_MODULE_TYPES.length ||
+          ERP_MODULE_TYPES.some((moduleType) =>
+            !registryModuleGuidByType.has(moduleType) ||
+            registryModuleGuidByType.get(moduleType) !== String((target.modules || []).find((module) => module.moduleType === moduleType)?.moduleGuid || '').toLowerCase()
+          )) {
+        throw new LedgerError('The ACTIVE Catalog identity registry does not match the target system module map.', 409, 'RESTORE_TARGET_IDENTITY_MAP_INVALID');
+      }
       const activeTargetGeneration = readSystemPathGeneration(target, {
         required: true,
         allowedStates: ['active'],
