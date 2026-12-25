@@ -534,11 +534,35 @@ test('clone preserves a disabled optional module identity without enabling it', 
 
 
 test('clone-as-new rolls back owned targets and tombstones published identities after late failure', async (t) => {
+  const diagnosticsEnabled = process.env.ENTRY_CATALOG_CLONE_TEST_TRACE === '1';
+  const testStartedAt = process.hrtime.bigint();
+  const elapsedMs = () => Number(process.hrtime.bigint() - testStartedAt) / 1e6;
+  const trace = (mode, stage, details = {}) => {
+    if (!diagnosticsEnabled) return;
+    console.log('[catalog-clone-test-trace]', JSON.stringify({
+      test: 'clone-as-new-rolls-back-owned-targets',
+      mode,
+      stage,
+      elapsedMs: Number(elapsedMs().toFixed(2)),
+      ...details,
+    }));
+  };
+
+  trace('all', 'test-start', { modes: ['structure_only', 'deidentified'] });
   for (const mode of ['structure_only', 'deidentified']) {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `entry-clone-rollback-${mode}-`));
-    const catalog = createCatalog(tmpDir, { skipAutoSeed: true, disableTraceStore: true });
+    const modeStartedAt = process.hrtime.bigint();
+    const modeElapsedMs = () => Number(process.hrtime.bigint() - modeStartedAt) / 1e6;
+    let tmpDir;
+    let catalog;
+    trace(mode, 'setup-start');
     try {
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `entry-clone-rollback-${mode}-`));
+      trace(mode, 'temporary-directory-created');
+      catalog = createCatalog(tmpDir, { skipAutoSeed: true, disableTraceStore: true });
+      trace(mode, 'catalog-created', { traceStoreEnabled: Boolean(catalog.traceStore) });
+
       const source = catalog.createSystem({ name: `Rollback Source ${mode}`, provisionModulesNow: false });
+      trace(mode, 'source-system-created', { sourceSystemId: source.id });
       const sourceBooksPath = path.join(tmpDir, 'systems', source.dbFilename);
       const sourceBooksBefore = fs.readFileSync(sourceBooksPath);
       const sourceErpIdentityBefore = catalog.catalogDb.prepare(
@@ -550,6 +574,13 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
       const beforeSystemIds = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
       const beforeSystemFiles = fs.readdirSync(catalog.systemsDir).sort();
       const beforeErpDirectories = fs.readdirSync(path.join(tmpDir, 'erps')).sort();
+      trace(mode, 'baseline-captured', {
+        sourceBooksBytes: sourceBooksBefore.length,
+        systemFileCount: beforeSystemFiles.length,
+        erpDirectoryCount: beforeErpDirectories.length,
+        moduleIdentityCount: sourceModuleIdentitiesBefore.length,
+      });
+
       catalog.catalogDb.exec(`
         CREATE TRIGGER test_inject_clone_activation_failure
         BEFORE UPDATE OF lifecycle_state ON catalog_path_generations
@@ -558,25 +589,47 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
           SELECT RAISE(ABORT, 'INJECTED_${mode.toUpperCase()}_ACTIVATION_FAILURE');
         END;
       `);
-      assert.throws(
-        () => catalog.cloneSystem(source.id, {
-          name: `Rollback Target ${mode}`,
-          cloneMode: mode,
-          devPassword: 'RollbackTargetPassword123',
-        }),
-        new RegExp(`INJECTED_${mode.toUpperCase()}_ACTIVATION_FAILURE`)
-      );
+      trace(mode, 'failure-trigger-installed');
+
+      const cloneStartedAt = process.hrtime.bigint();
+      try {
+        assert.throws(
+          () => catalog.cloneSystem(source.id, {
+            name: `Rollback Target ${mode}`,
+            cloneMode: mode,
+            devPassword: 'RollbackTargetPassword123',
+          }),
+          new RegExp(`INJECTED_${mode.toUpperCase()}_ACTIVATION_FAILURE`)
+        );
+        trace(mode, 'clone-failed-as-injected', {
+          cloneDurationMs: Number((Number(process.hrtime.bigint() - cloneStartedAt) / 1e6).toFixed(2)),
+        });
+      } catch (error) {
+        trace(mode, 'clone-assertion-failed', {
+          cloneDurationMs: Number((Number(process.hrtime.bigint() - cloneStartedAt) / 1e6).toFixed(2)),
+          errorName: error?.name,
+          errorCode: error?.code,
+          errorMessage: error?.message,
+        });
+        throw error;
+      }
+
+      trace(mode, 'assert-system-list-start');
       assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(), beforeSystemIds);
+      trace(mode, 'assert-source-books-start');
       assert.deepEqual(fs.readFileSync(sourceBooksPath), sourceBooksBefore);
+      trace(mode, 'assert-source-erp-identity-start');
       assert.deepEqual(
         { ...catalog.catalogDb.prepare('SELECT * FROM catalog_erp_identities WHERE erp_guid = ?').get(source.erpGuid) },
         { ...sourceErpIdentityBefore }
       );
+      trace(mode, 'assert-source-module-identities-start');
       assert.deepEqual(
         catalog.catalogDb.prepare('SELECT * FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type')
           .all(source.erpGuid).map((row) => ({ ...row })),
         sourceModuleIdentitiesBefore
       );
+      trace(mode, 'assert-tombstoned-identities-start');
       const failedIdentity = catalog.catalogDb.prepare(
         "SELECT erp_guid, lifecycle_state FROM catalog_erp_identities WHERE lifecycle_state = 'TOMBSTONED' ORDER BY rowid DESC LIMIT 1"
       ).get();
@@ -588,14 +641,55 @@ test('clone-as-new rolls back owned targets and tombstones published identities 
         0,
         'all failed target module identities must be tombstoned'
       );
+      trace(mode, 'assert-filesystem-rollback-start');
       assert.deepEqual(fs.readdirSync(catalog.systemsDir).sort(), beforeSystemFiles);
       assert.deepEqual(fs.readdirSync(path.join(tmpDir, 'erps')).sort(), beforeErpDirectories);
       assert.equal(fs.existsSync(path.join(tmpDir, 'erps', failedIdentity.erp_guid)), false);
+      trace(mode, 'assertions-complete', { modeDurationMs: Number(modeElapsedMs().toFixed(2)) });
+    } catch (error) {
+      trace(mode, 'mode-failed', {
+        modeDurationMs: Number(modeElapsedMs().toFixed(2)),
+        errorName: error?.name,
+        errorCode: error?.code,
+        errorMessage: error?.message,
+      });
+      throw error;
     } finally {
-      await catalog.closeAll();
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+      if (catalog) {
+        trace(mode, 'catalog-close-start');
+        const closeStartedAt = process.hrtime.bigint();
+        const closeHeartbeat = diagnosticsEnabled ? setInterval(() => {
+          trace(mode, 'catalog-close-still-pending', {
+            closeElapsedMs: Number((Number(process.hrtime.bigint() - closeStartedAt) / 1e6).toFixed(2)),
+          });
+        }, 5000) : null;
+        closeHeartbeat?.unref();
+        try {
+          await catalog.closeAll();
+          trace(mode, 'catalog-close-complete', {
+            closeDurationMs: Number((Number(process.hrtime.bigint() - closeStartedAt) / 1e6).toFixed(2)),
+          });
+        } catch (error) {
+          trace(mode, 'catalog-close-failed', {
+            errorName: error?.name,
+            errorCode: error?.code,
+            errorMessage: error?.message,
+          });
+          throw error;
+        } finally {
+          if (closeHeartbeat) clearInterval(closeHeartbeat);
+        }
+      }
+      if (tmpDir) {
+        trace(mode, 'temporary-directory-cleanup-start');
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+        trace(mode, 'temporary-directory-cleanup-complete', {
+          modeDurationMs: Number(modeElapsedMs().toFixed(2)),
+        });
+      }
     }
   }
+  trace('all', 'test-complete');
 });
 
 test('clone-as-new preserves an unowned file and marks manual repair when attachment rollback is unsafe', async (t) => {
