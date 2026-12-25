@@ -9,6 +9,7 @@ import { performance } from 'node:perf_hooks';
 import { createCatalogAuditEvents } from './audit-events.js';
 import { ensureCatalogPathClaimsSchema } from './path-claims-schema.js';
 import { createCatalogPathReservations, ensureCatalogPathReservationApiSchema } from './path-reservations.js';
+import { createImmutableRestorePlan } from './restore-plan.js';
 import { createCatalogLegacyPathPlanner, ensureCatalogPathLegacySchema } from './legacy-path-claims.js';
 import { ensureCatalogPathProvisioningSchema } from './path-provisioning.js';
 import { ensureCatalogDeletionIntentSchema } from './deletion-intent-schema.js';
@@ -6888,6 +6889,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
     }
     const entries = parseZipBuffer(zipBuffer);
+    const archiveSha256 = crypto.createHash('sha256').update(zipBuffer).digest('hex');
+    const restoreOperationId = crypto.randomUUID();
 
     // Separate primary Books .db file from optional erp/erp.db and apps/<mod>.db files
     const dbEntryList = [...entries.entries()].filter(
@@ -6903,7 +6906,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (dbEntryList.length > 1) {
       throw new LedgerError('Backup .zip contains multiple .db files — expected a single system database.', 400);
     }
-    let [, dbBytes] = dbEntryList[0];
+    let [booksArchiveEntryName, dbBytes] = dbEntryList[0];
     const SQLITE_MAGIC = Buffer.from('SQLite format 3\0', 'ascii');
     if (dbBytes.length < 100 || !dbBytes.subarray(0, 16).equals(SQLITE_MAGIC)) {
       throw new LedgerError('The .db file inside the backup is not a valid SQLite 3 database.', 400);
@@ -7308,6 +7311,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       targetErpDbPath,
       targetClaims = null,
       preRestoreBackupPath = null,
+      operation,
+      operationId,
+      sourceModuleGuidByType,
+      metadataTarget,
+      recoveryRootPath = null,
+      rollbackTargets = [],
     }) => {
       const findTargetClaim = (role, relativePath, moduleGuid = null, moduleType = null) => {
         const claim = targetClaims?.find((candidate) =>
@@ -7380,18 +7389,194 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           moduleType,
           moduleGuid: moduleClaim?.moduleGuid || null,
           targetRole,
-          data,
           destDir: catalogStoragePath(`apps/${appDir}`, 'Module storage directory'),
           destPath,
           sidecars: Object.freeze(moduleSidecars),
         });
       }));
-      return Object.freeze({
-        targetIdentity: Object.freeze({
+      const claimForPath = (targetPath, role, moduleGuid = null, moduleType = null) => targetClaims?.find((claim) =>
+        claim.absolutePath === targetPath && claim.targetRole === role
+        && (claim.moduleGuid || null) === (moduleGuid || null)
+        && (claim.moduleType || null) === (moduleType || null)
+      ) || null;
+      const makeSidecarInventory = (resourceId, basePath, role, moduleGuid = null, moduleType = null) =>
+        ['-wal', '-shm', '-journal'].map((suffix, index) => {
+          const targetPath = (role === 'books-database' ? booksSidecars : role === 'erp-database' ? erpSidecars : null)?.[index]
+            || (role !== 'books-database' && role !== 'erp-database' ? appTargets.find((item) => item.targetRole === role && item.moduleType === moduleType)?.sidecars[index] : null);
+          const resolvedPath = targetPath || (basePath + suffix);
+          const claim = claimForPath(resolvedPath, role + suffix, moduleGuid, moduleType);
+          return {
+            resourceId: resourceId + suffix,
+            suffix,
+            targetRole: role + suffix,
+            targetPath: resolvedPath,
+            relativePath: claim?.relativePath || path.relative(canonicalDataDir, resolvedPath).split(path.sep).join('/'),
+            claimId: claim?.claimId || null,
+            optional: true,
+          };
+        });
+      const makeDatabaseInventory = ({ id, moduleType, targetRole, targetPath, sourceEntryName, bytes, moduleGuid = null }) => {
+        const claim = claimForPath(targetPath, targetRole, moduleGuid, moduleType);
+        const relativePath = claim?.relativePath || path.relative(canonicalDataDir, targetPath).split(path.sep).join('/');
+        return {
+          id,
+          moduleType,
+          targetRole,
+          targetPath,
+          relativePath,
+          claimId: claim?.claimId || null,
+          sourceEntryName,
+          byteLength: bytes.length,
+          sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+          sidecars: makeSidecarInventory(id, targetPath, targetRole, moduleGuid, moduleType),
+        };
+      };
+      const databaseTargets = [
+        makeDatabaseInventory({
+          id: 'books',
+          moduleType: 'books',
+          targetRole: 'books-database',
+          targetPath: resolvedBooksDbPath,
+          sourceEntryName: booksArchiveEntryName,
+          bytes: dbBytes,
+          moduleGuid: booksClaim?.moduleGuid || null,
+        }),
+        makeDatabaseInventory({
+          id: 'erp',
+          moduleType: 'erp',
+          targetRole: 'erp-database',
+          targetPath: resolvedErpDbPath,
+          sourceEntryName: 'erp/erp.db',
+          bytes: erpDbBytes,
+        }),
+        ...appTargets.map((target) => {
+          const entry = appDbEntries.find((candidate) => candidate.appDir === target.appDir);
+          if (!entry) throw new LedgerError('A restore plan module target has no matching archive payload.', 409);
+          return makeDatabaseInventory({
+            id: 'module-' + target.moduleType + '-' + target.appDir,
+            moduleType: target.moduleType,
+            targetRole: target.targetRole,
+            targetPath: target.destPath,
+            sourceEntryName: 'apps/' + target.appDir + '.db',
+            bytes: entry.data,
+            moduleGuid: target.moduleGuid,
+          });
+        }),
+      ];
+      const attachmentInventory = {
+        rootPath: resolvedAttachmentsDir,
+        relativeRoot: attachmentRootRelative,
+        files: attachmentFiles.map((attachment) => ({
+          relativePath: attachment.relPath,
+          targetPath: catalogStoragePath(attachmentRootRelative + '/' + attachment.relPath, 'Restored attachment path'),
+          sourceEntryName: 'attachments/' + attachment.relPath,
+          byteLength: attachment.data.length,
+          sha256: crypto.createHash('sha256').update(attachment.data).digest('hex'),
+        })),
+      };
+      const claimInventory = targetClaims ? [...targetClaims] : [];
+      const recoveryDestinations = [];
+      if (operation === 'overwrite_same_tenant') {
+        for (const claim of claimInventory) {
+          if (['system-directory', 'attachments-directory', 'erp-directory'].includes(claim.targetRole)) continue;
+          const recoveryName = crypto.createHash('sha256').update(String(claim.claimId)).digest('hex');
+          recoveryDestinations.push({
+            kind: 'file',
+            claimId: claim.claimId,
+            targetPath: claim.absolutePath,
+            recoveryPath: path.join(recoveryRootPath, 'claims', recoveryName),
+            optional: true,
+          });
+        }
+        recoveryDestinations.push({
+          kind: 'directory',
+          targetPath: resolvedAttachmentsDir,
+          recoveryPath: path.join(recoveryRootPath, 'attachments'),
+          optional: true,
+        });
+        recoveryDestinations.push({
+          kind: 'metadata',
+          targetPath: 'catalog-system:' + String(targetSystemId || ''),
+          recoveryPath: path.join(recoveryRootPath, 'catalog-system-metadata.json'),
+          optional: false,
+        });
+        if (preRestoreBackupPath) {
+          recoveryDestinations.push({
+            kind: 'legacy-books-safety-copy',
+            targetPath: resolvedBooksDbPath,
+            recoveryPath: preRestoreBackupPath,
+            optional: true,
+          });
+        }
+      }
+      const directoryTargets = claimInventory
+        .filter((claim) => ['system-directory', 'attachments-directory', 'erp-directory'].includes(claim.targetRole))
+        .map((claim) => ({ targetRole: claim.targetRole, targetPath: claim.absolutePath, relativePath: claim.relativePath, claimId: claim.claimId }));
+      for (const target of appTargets) {
+        if (!directoryTargets.some((item) => item.targetPath === target.destDir)) {
+          directoryTargets.push({ targetRole: 'module-directory', targetPath: target.destDir, relativePath: path.relative(canonicalDataDir, target.destDir).split(path.sep).join('/'), claimId: null });
+        }
+      }
+      const recoveryDestinationsForTrust = recoveryDestinations.map((item) => item.recoveryPath);
+      const optionalTrustTargets = [
+        ...booksSidecars,
+        ...(preRestoreBackupPath ? [preRestoreBackupPath] : []),
+        resolvedAttachmentsDir,
+        ...(resolvedErpDbPath ? [path.dirname(resolvedErpDbPath)] : []),
+        ...appTargets.map((target) => target.destDir),
+        ...(recoveryRootPath ? [recoveryRootPath] : []),
+        ...recoveryDestinationsForTrust,
+      ];
+      const trustTargets = [
+        resolvedBooksDbPath,
+        ...booksSidecars,
+        ...(preRestoreBackupPath ? [preRestoreBackupPath] : []),
+        resolvedAttachmentsDir,
+        ...(resolvedErpDbPath ? [resolvedErpDbPath, ...erpSidecars] : []),
+        ...appTargets.flatMap((target) => [target.destPath, ...target.sidecars, target.destDir]),
+        ...(recoveryRootPath ? [recoveryRootPath] : []),
+        ...recoveryDestinationsForTrust,
+      ];
+      const recovery = {
+        rootPath: recoveryRootPath,
+        destinations: recoveryDestinations,
+      };
+      const immutablePlan = createImmutableRestorePlan({
+        version: 1,
+        operation,
+        operationId,
+        source: {
+          archiveSha256,
+          erpGuid: String(sourceErpGuid || '').toLowerCase(),
+          moduleGuidsByType: Object.fromEntries(sourceModuleGuidByType),
+          archiveFormat: manifest?.format || '',
+          identitySnapshotVersion: Number(manifest?.identitySnapshotVersion || 0),
+        },
+        target: {
+          systemId: targetSystemId,
+          slug: targetSlug,
+          erpGuid: String(targetErpGuid || '').toLowerCase(),
+          generationId: claimInventory.find((claim) => claim.targetRole === 'system-directory')?.generationId || null,
+        },
+        targetIdentity: {
           systemId: targetSystemId,
           slug: targetSlug,
           erpGuid: targetErpGuid,
-        }),
+        },
+        databases: databaseTargets,
+        attachments: attachmentInventory,
+        metadata: {
+          sourceLedger: validatedLedgerMeta,
+          sourceManifestSystem: manifest?.system || {},
+          target: metadataTarget,
+          recoveryPath: recoveryRootPath ? path.join(recoveryRootPath, 'catalog-system-metadata.json') : null,
+        },
+        recovery,
+        recoveryDestinations,
+        rollbackTargets,
+        claimInventory,
+        targetClaims: claimInventory,
+        directoryTargets,
         booksDbPath: resolvedBooksDbPath,
         booksSidecars,
         preRestoreBackupPath,
@@ -7400,25 +7585,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         erpDbPath: resolvedErpDbPath,
         erpSidecars,
         appTargets,
-        targetClaims: targetClaims ? Object.freeze([...targetClaims]) : null,
-        optionalTrustTargets: Object.freeze([
-          ...booksSidecars,
-          ...(preRestoreBackupPath ? [preRestoreBackupPath] : []),
-          resolvedAttachmentsDir,
-          ...(resolvedErpDbPath ? [path.dirname(resolvedErpDbPath)] : []),
-          ...appTargets.map((target) => target.destDir),
-        ]),
+        trustTargets,
+        optionalTrustTargets,
       });
+      return immutablePlan;
     };
 
-    const buildRestoreTrustTargets = (plan) => Object.freeze([
-      plan.booksDbPath,
-      ...plan.booksSidecars,
-      ...(plan.preRestoreBackupPath ? [plan.preRestoreBackupPath] : []),
-      plan.attachmentsDir,
-      ...(plan.erpDbPath ? [path.dirname(plan.erpDbPath)] : []),
-      ...plan.appTargets.map((target) => target.destDir),
-    ]);
+    const buildRestoreTrustTargets = (plan) => plan.trustTargets;
 
     const ensureRestoreDirectory = (target, verifiedDirectories, createdDirectories, fencedMutation = null) => {
       const relative = path.relative(canonicalDataDir, target);
@@ -7535,7 +7708,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           );
           const canonicalDest = catalogDatabasePath(canonicalRelative, 'Reserved restored module database path');
           ensureRestoreDirectory(path.dirname(canonicalDest), verifiedDirectories, createdDirectories, fencedMutation);
-          const canonicalData = appDbEntries.find((entry) => entry.appDir === canonicalTarget.appDir)?.data ?? canonicalTarget.data;
+          const canonicalData = appDbEntries.find((entry) => entry.appDir === canonicalTarget.appDir)?.data;
           mutate(() => fs.writeFileSync(canonicalDest, canonicalData, { flag: 'wx' }));
           createdFiles.push(canonicalDest);
           if (moduleType === 'leases' && targets.length > 1) {
@@ -7583,14 +7756,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           }
           mutate(() => fs.rmSync(sidecar, { force: true }));
         }
+        const modulePayload = appDbEntries.find((entry) => entry.appDir === target.appDir)?.data;
+        if (!Buffer.isBuffer(modulePayload)) {
+          throw new LedgerError('A restore module target has no staged payload bytes.', 409);
+        }
         if (catalogPathExists(target.destPath)) {
           const stat = fs.lstatSync(target.destPath);
           if (stat.isSymbolicLink() || !stat.isFile()) {
             throw new LedgerError('Satellite restore destination changed to an unsafe filesystem object: ' + target.destPath, 409);
           }
-          mutate(() => fs.writeFileSync(target.destPath, target.data));
+          mutate(() => fs.writeFileSync(target.destPath, modulePayload));
         } else {
-          mutate(() => fs.writeFileSync(target.destPath, target.data, { flag: 'wx' }));
+          mutate(() => fs.writeFileSync(target.destPath, modulePayload, { flag: 'wx' }));
         }
       }
     };
