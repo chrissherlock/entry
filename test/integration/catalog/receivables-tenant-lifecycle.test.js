@@ -214,8 +214,14 @@ test('Receivables tenant isolation, module toggling, asynchronous deletion and p
       },
       idempotencyKey: 'receivables-tenant-a-delete',
     });
-    for (const suffix of ['', '-wal', '-shm']) {
-      assert.equal(fs.existsSync(dbPathA + suffix), true, 'tenant A files remain until the durable cleanup worker runs');
+    // Closing the cached SQLite context is a required post-commit action.
+    // SQLite may checkpoint and remove transient WAL/SHM sidecars during close;
+    // the primary tenant database must remain for the #656 cleanup worker.
+    assert.equal(fs.existsSync(dbPathA), true, 'tenant A primary database remains until the durable cleanup worker runs');
+    for (const suffix of ['-wal', '-shm']) {
+      if (fs.existsSync(dbPathA + suffix)) {
+        assert.ok(fs.lstatSync(dbPathA + suffix).isFile(), 'any remaining SQLite sidecar must be a regular file');
+      }
     }
     assert.equal(catalog.getSystemById(tenantA.id), null, 'tenant A Catalog registration is retired');
     assert.equal(catalog.catalogDb.prepare(
