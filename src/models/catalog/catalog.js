@@ -7525,7 +7525,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         resolvedAttachmentsDir,
         ...(resolvedErpDbPath ? [path.dirname(resolvedErpDbPath), ...erpSidecars] : []),
         ...appTargets.flatMap((target) => [target.destPath, ...target.sidecars, target.destDir]),
-        ...claimInventory.map((claim) => claim.absolutePath),
+        ...claimInventory
+          .filter((claim) => !['system-directory', 'books-database', 'erp-database'].includes(claim.targetRole))
+          .map((claim) => claim.absolutePath),
         ...(recoveryRootPath ? [recoveryRootPath] : []),
         ...recoveryDestinationsForTrust,
       ])];
