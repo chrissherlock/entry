@@ -28,7 +28,7 @@ test('restore overwrite preflights every attachment destination before replacing
     const maliciousArchive = createZipBuffer(entries.map(([name, data]) => ({ name, data })));
 
     assert.throws(
-      () => catalog.restoreSystemFromZip(maliciousArchive, { overwriteSystemId: target.id }),
+      () => catalog.restoreSystemFromZip(maliciousArchive, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }),
       /unsafe path component/i
     );
     assert.deepEqual(fs.readFileSync(path.join(dataDir, 'systems', target.dbFilename)), beforeDb);
@@ -57,7 +57,7 @@ test('restore overwrite preflights module DB and sidecar paths before replacing 
     const booksDbPath = path.join(dataDir, 'systems', target.dbFilename);
     const beforeBooks = fs.readFileSync(booksDbPath);
     assert.throws(
-      () => catalog.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }),
+      () => catalog.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }),
       /symbolic link/i
     );
     assert.deepEqual(fs.readFileSync(booksDbPath), beforeBooks);
@@ -82,7 +82,7 @@ test('restore as new preflights every attachment destination before creating the
     const maliciousArchive = createZipBuffer(entries.map(([name, data]) => ({ name, data })));
 
     assert.throws(
-      () => catalog.restoreSystemFromZip(maliciousArchive, { nameOverride: 'Restore New Invalid Target' }),
+      () => catalog.restoreSystemFromZip(maliciousArchive, { operation: 'restore_as_new', nameOverride: 'Restore New Invalid Target' }),
       /unsafe path component/i
     );
     assert.equal(catalog.getSystemBySlug('restore-new-invalid-target'), null);
@@ -112,7 +112,7 @@ test('restore overwrite preflights module DB sidecars before replacing the Books
     const booksDbPath = path.join(dataDir, 'systems', target.dbFilename);
     const beforeBooks = fs.readFileSync(booksDbPath);
     assert.throws(
-      () => catalog.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }),
+      () => catalog.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }),
       /symbolic link/i
     );
     assert.deepEqual(fs.readFileSync(booksDbPath), beforeBooks);
