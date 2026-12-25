@@ -6941,6 +6941,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           try { stagedDb.exec('ROLLBACK;'); } catch {}
           throw error;
         }
+        if (label === 'ERP' && rebind) {
+          // Verify the fully rebound staged ERP database against its allocated
+          // target identity before any target files are published or context opens.
+          stagedDb.close();
+          stagedDb = null;
+          stagedDb = openErpDatabase(stagePath, { erpGuid: targetErpGuid });
+        }
         const integrity = stagedDb.prepare('PRAGMA integrity_check').get();
         if (String(integrity?.integrity_check || '').toLowerCase() !== 'ok') {
           throw new LedgerError('A staged restore database failed SQLite integrity verification.', 409, 'RESTORE_DATABASE_INTEGRITY_FAILED');
