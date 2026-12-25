@@ -938,6 +938,8 @@ test('restore-as-new rolls back published target and tombstones its fresh identi
   try {
     catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
     const source = catalog.createSystem({ name: 'Restore Rollback Source', provisionModulesNow: false }, 'admin');
+    const unrelated = catalog.createSystem({ name: 'Unrelated Restore Rollback Tenant', provisionModulesNow: false }, 'admin');
+    const unrelatedBefore = captureUnrelatedTenantState(catalog, dataDir, unrelated);
     installTestCatalogIdentityRegistry(catalog);
     const sourceAttachments = path.join(dataDir, 'systems', source.attachmentsDirname);
     fs.mkdirSync(sourceAttachments, { recursive: true });
@@ -987,6 +989,7 @@ test('restore-as-new rolls back published target and tombstones its fresh identi
       "SELECT erp_guid, lifecycle_state FROM catalog_erp_identities WHERE lifecycle_state = 'TOMBSTONED' ORDER BY rowid DESC LIMIT 1"
     ).get();
     assert.equal(failedIdentity?.lifecycle_state, 'TOMBSTONED');
+    assertUnrelatedTenantUnchanged(catalog, dataDir, unrelated, unrelatedBefore);
     assert.equal(
       catalog.catalogDb.prepare(
         "SELECT COUNT(*) AS count FROM catalog_module_identities WHERE erp_guid = ? AND lifecycle_state = 'ACTIVE'"
@@ -1005,6 +1008,8 @@ test('restore-as-new preserves unowned attachment content and requires manual re
   try {
     catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
     const source = catalog.createSystem({ name: 'Restore Unowned Source', provisionModulesNow: false }, 'admin');
+    const unrelated = catalog.createSystem({ name: 'Unrelated Restore Unowned Tenant', provisionModulesNow: false }, 'admin');
+    const unrelatedBefore = captureUnrelatedTenantState(catalog, dataDir, unrelated);
     installTestCatalogIdentityRegistry(catalog);
     const sourceAttachments = path.join(dataDir, 'systems', source.attachmentsDirname);
     fs.mkdirSync(sourceAttachments, { recursive: true });
@@ -1045,6 +1050,7 @@ test('restore-as-new preserves unowned attachment content and requires manual re
       "SELECT lifecycle_state FROM catalog_path_generations WHERE lifecycle_state = 'manual_repair' ORDER BY rowid DESC LIMIT 1"
     ).get();
     assert.equal(repairGeneration?.lifecycle_state, 'manual_repair');
+    assertUnrelatedTenantUnchanged(catalog, dataDir, unrelated, unrelatedBefore);
   } finally {
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -1059,6 +1065,8 @@ test('restore-as-new cleans target-allocation and Books-publication failures bef
     try {
       catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
       const source = catalog.createSystem({ name: `Restore Early Source ${failurePoint}`, provisionModulesNow: false }, 'admin');
+      const unrelated = catalog.createSystem({ name: `Restore Early Unrelated ${failurePoint}`, provisionModulesNow: false }, 'admin');
+      const unrelatedBefore = captureUnrelatedTenantState(catalog, dataDir, unrelated);
       installTestCatalogIdentityRegistry(catalog);
       const backup = catalog.backupSystemDatabase(source.id, 'admin');
       const targetName = `Restore Early Failure ${failurePoint}`;
@@ -1111,6 +1119,7 @@ test('restore-as-new cleans target-allocation and Books-publication failures bef
         erp: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count,
         modules: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count,
       }, beforeIdentityCounts);
+      assertUnrelatedTenantUnchanged(catalog, dataDir, unrelated, unrelatedBefore);
     } finally {
       await catalog?.closeAll();
       fs.rmSync(dataDir, { recursive: true, force: true });
