@@ -181,6 +181,7 @@ test('mandatory-trust full-data clone creates a new isolated target successfully
       environment: 'test',
       cloneMode: 'full_unmasked',
       confirmUnmaskedData: true,
+      devPassword: 'FreshTrustedBootstrapPassword123!',
     });
     assert.equal(fullClone.cloneMode, 'full_unmasked');
     assert.equal(fs.statSync(path.join(dataDir, fullClone.system.erpDbFilename)).isFile(), true,
