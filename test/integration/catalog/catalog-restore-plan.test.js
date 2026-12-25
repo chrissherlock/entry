@@ -204,6 +204,7 @@ test('restore stage plan remaps the complete file inventory without changing tar
   assert.equal(stage.databases[0].sidecars[0].finalTargetPath, targetPlan.databases[0].sidecars[0].targetPath);
   assert.equal(stage.appTargets[0].destPath, '/data/.restore-staging/restore-operation-1/apps/leasing/acme.db');
   assert.equal(stage.appTargets[1].destPath, '/data/.restore-staging/restore-operation-1/apps/leases/acme.db');
+  assert.ok(stage.trustTargets.includes(path.dirname(stage.stageRoot)));
   assert.ok(stage.trustTargets.includes(stage.stageRoot));
   assert.ok(stage.trustTargets.includes(stage.appTargets[1].sidecars[0]));
   assert.ok(!stage.trustTargets.some((target) => target.includes('/backups/')));
