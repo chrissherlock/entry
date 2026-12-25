@@ -351,8 +351,8 @@ export function createCatalogRouter(deps) {
         reason,
         operation: 'clone_as_new',
         cloneMode: result.cloneMode,
-        credentialPolicy: 'new-tenant credential policy applied; source credential authority is not transferred',
-        credentialActions: [
+        securityDisposition: 'new-tenant credential policy applied; source credential authority is not transferred',
+        identitySecurityActions: [
           'source sessions and refresh-token state are not carried into the new tenant',
           'copied API/service bearer credentials are not restored as usable credentials',
           'copied password hashes are discarded and copied accounts remain disabled pending fresh bootstrap provisioning',
@@ -540,10 +540,10 @@ export function createCatalogRouter(deps) {
           reason,
           operation,
           mode: result.mode,
-          credentialPolicy: operation === 'overwrite_same_tenant'
+          securityDisposition: operation === 'overwrite_same_tenant'
             ? 'preserve target credential authority; archived credentials are not authorised for use'
             : 'new-tenant credential policy applied; archived credentials are not authorised for use',
-          credentialActions: operation === 'overwrite_same_tenant'
+          identitySecurityActions: operation === 'overwrite_same_tenant'
             ? [
                 'invalidate target sessions and refresh-token state at the restore boundary',
                 'do not import archived API/service bearer credentials',
