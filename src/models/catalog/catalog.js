@@ -7496,7 +7496,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
     }
 
-    // Mode B: Restore as a brand-new isolated bookkeeping system (default, safest)
+    // Mode B: Restore as a brand-new isolated bookkeeping system.
+    const restoreIdentityRegistryTables = ['catalog_erp_identities', 'catalog_module_identities'].filter((table) =>
+      catalogDb.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
+    );
+    if (restoreIdentityRegistryTables.length !== 2) {
+      throw new LedgerError('Catalog ERP identity migration #648 must be applied before restore-as-new.', 409, 'RESTORE_IDENTITY_REGISTRY_UNAVAILABLE');
+    }
     const rawDesiredName =
       String(nameOverride || '').trim() ||
       String(manifest?.system?.name || '').trim() ||
