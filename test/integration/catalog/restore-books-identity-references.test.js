@@ -426,6 +426,7 @@ test('restore-as-new rejects a mismatched Books ERP reference before target publ
     });
     const beforeSystems = catalog.listSystems({ includeArchived: true }).map((system) => system.id);
     const beforeFiles = fs.readdirSync(catalog.systemsDir).sort();
+    const beforeErpDirectories = fs.readdirSync(path.join(dataDir, 'erps')).sort();
 
     assert.throws(
       () => catalog.restoreSystemFromZip(
@@ -438,6 +439,11 @@ test('restore-as-new rejects a mismatched Books ERP reference before target publ
     assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id), beforeSystems);
     assert.equal(catalog.getSystemBySlug('books-erp-mismatch-rejected'), null);
     assert.deepEqual(fs.readdirSync(catalog.systemsDir).sort(), beforeFiles);
+    assert.deepEqual(
+      fs.readdirSync(path.join(dataDir, 'erps')).sort(),
+      beforeErpDirectories,
+      'identity rejection must remove the reserved target ERP directory',
+    );
   } finally {
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -463,6 +469,7 @@ test('restore-as-new rejects a Books owner GUID that disagrees with its owner mo
     });
     const beforeSystems = catalog.listSystems({ includeArchived: true }).map((system) => system.id);
     const beforeFiles = fs.readdirSync(catalog.systemsDir).sort();
+    const beforeErpDirectories = fs.readdirSync(path.join(dataDir, 'erps')).sort();
 
     assert.throws(
       () => catalog.restoreSystemFromZip(
@@ -475,6 +482,11 @@ test('restore-as-new rejects a Books owner GUID that disagrees with its owner mo
     assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id), beforeSystems);
     assert.equal(catalog.getSystemBySlug('books-owner-mismatch-rejected'), null);
     assert.deepEqual(fs.readdirSync(catalog.systemsDir).sort(), beforeFiles);
+    assert.deepEqual(
+      fs.readdirSync(path.join(dataDir, 'erps')).sort(),
+      beforeErpDirectories,
+      'identity rejection must remove the reserved target ERP directory',
+    );
   } finally {
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
