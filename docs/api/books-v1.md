@@ -291,7 +291,7 @@ All report endpoints require `ledger.view`:
 - `GET/POST /api/v1/catalog/admins`, `PATCH /api/v1/catalog/admins/:id`, `POST /api/v1/catalog/me/password`
 - `GET /api/v1/catalog/defaults`, `PATCH /api/v1/catalog/settings`, `GET /api/v1/catalog/diagnostics`
 
-**Clone and restore-as-new credential requirements:** The clone request body must include `devAdminUsername` and `devPassword`. Restore-as-new accepts the operator-entered bootstrap credentials in the `X-Bootstrap-Username` and `X-Bootstrap-Password` request headers (not query parameters). Both operations disable copied user accounts and clear `password_hash` and `admin_password_hash` before activation, then create a separate bootstrap administrator. The bootstrap password is never included in URLs, request fingerprints, or audit details. Same-tenant overwrite retains its separately defined restore policy.
+**Clone and restore-as-new credential requirements:** A clone request body must include `devAdminUsername` and `devPassword`; `POST /api/v1/catalog/pipelines/provision` from an existing system uses `prodAdminUsername` and `sandboxPassword` for each newly created stage. Restore-as-new accepts the operator-entered bootstrap credentials in the `X-Bootstrap-Username` and `X-Bootstrap-Password` request headers (not query parameters). These operations disable copied user accounts and clear `password_hash` and `admin_password_hash` before activation, then create a separate bootstrap administrator. Bootstrap passwords are never included in URLs, request fingerprints, or audit details. Same-tenant overwrite retains its separately defined restore policy.
 
 ---
 
