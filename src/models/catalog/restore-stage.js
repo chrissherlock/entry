@@ -100,6 +100,12 @@ export function createRestoreStagePlan(plan, { dataDir, stageRoot } = {}) {
   const mappedBooks = remap(plan.booksDbPath, 'Books database');
   const mappedErp = remap(plan.erpDbPath, 'ERP database');
   const mappedAttachmentFiles = attachmentFiles.map((file) => file.targetPath);
+  const directoryTargets = plan.directoryTargets.map((target, index) => ({
+    ...target,
+    finalTargetPath: target.targetPath,
+    targetPath: remap(target.targetPath, 'directory target[' + index + ']').path,
+    claimId: null,
+  }));
   const trustTargets = [...new Set([
     root,
     ...databases.flatMap((database) => [
@@ -107,6 +113,7 @@ export function createRestoreStagePlan(plan, { dataDir, stageRoot } = {}) {
       ...database.sidecars.map((sidecar) => sidecar.targetPath),
     ]),
     ...attachmentFiles.map((file) => file.targetPath),
+    ...directoryTargets.map((target) => target.targetPath),
     ...appTargets.flatMap((target) => [target.destDir, target.destPath, ...target.sidecars]),
     ...[mappedBooks.path, ...mapList(plan.booksSidecars, 'Books sidecar').map((item) => item.path)],
     ...[mappedErp.path, ...mapList(plan.erpSidecars, 'ERP sidecar').map((item) => item.path)],
@@ -130,10 +137,7 @@ export function createRestoreStagePlan(plan, { dataDir, stageRoot } = {}) {
     finalErpSidecars: [...plan.erpSidecars],
     appTargets,
     databases,
-    directoryTargets: plan.directoryTargets.map((target, index) => ({
-      ...target,
-      targetPath: remap(target.targetPath, 'directory target[' + index + ']').path,
-    })),
+    directoryTargets,
     trustTargets,
     optionalTrustTargets: [
       ...databases.flatMap((database) => database.sidecars.map((sidecar) => sidecar.targetPath)),
