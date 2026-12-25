@@ -10,7 +10,7 @@ import { createCatalogAuditEvents } from './audit-events.js';
 import { ensureCatalogPathClaimsSchema } from './path-claims-schema.js';
 import { createCatalogPathReservations, ensureCatalogPathReservationApiSchema } from './path-reservations.js';
 import { createImmutableRestorePlan } from './restore-plan.js';
-import { createAndVerifyRestoreRecoverySnapshot } from './restore-recovery.js';
+import { createAndVerifyRestoreRecoverySnapshot, restoreRestoreRecoverySnapshot } from './restore-recovery.js';
 import { createRestoreStagePlan, writeRestoreStagePayloads, verifyRestoreStageInventory } from './restore-stage.js';
 import { createCatalogLegacyPathPlanner, ensureCatalogPathLegacySchema } from './legacy-path-claims.js';
 import { ensureCatalogPathProvisioningSchema } from './path-provisioning.js';
@@ -8318,6 +8318,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw error;
       }
       let restoreMutationStarted = false;
+      let recoverySnapshot = null;
       const fencedMutation = (mutation) => {
         restoreMutationStarted = true;
         return pathReservations.runFencedMutation(mutationClaim, mutation);
@@ -8338,7 +8339,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         // Capture and independently verify every pre-restore target object only
         // after the context is closed and the final trust audit succeeds, but
         // before the first database, sidecar or attachment target is changed.
-        const recoverySnapshot = createAndVerifyRestoreRecoverySnapshot({
+        recoverySnapshot = createAndVerifyRestoreRecoverySnapshot({
           plan: restorePlan,
           metadata: restorePlan.metadata.before,
         });
@@ -8374,17 +8375,29 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         } else {
           fencedMutation(() => fs.writeFileSync(restorePlan.booksDbPath, dbBytes, { flag: 'wx' }));
         }
+        options.restoreFaultInjector?.('after_books_database_switch', Object.freeze({
+          operationId: restorePlan.operationId,
+          generationId: targetGenerationPlan.generationId,
+        }));
         writeAttachments(restorePlan, {
           verifiedDirectories: verifiedRestoreDirectories,
           createdDirectories: restoreCreatedDirectories,
           fencedMutation,
         });
+        options.restoreFaultInjector?.('after_attachments_switch', Object.freeze({
+          operationId: restorePlan.operationId,
+          generationId: targetGenerationPlan.generationId,
+        }));
         writeErpAndAppDbs(restorePlan, {
           verifiedDirectories: verifiedRestoreDirectories,
           createdDirectories: restoreCreatedDirectories,
           fencedMutation,
           notify: false,
         });
+        options.restoreFaultInjector?.('after_database_switches', Object.freeze({
+          operationId: restorePlan.operationId,
+          generationId: targetGenerationPlan.generationId,
+        }));
         restoreStage.cleanup();
 
         // Re-open under the current fencing token, then commit metadata and
@@ -8421,6 +8434,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           return current;
         });
 
+        options.restoreFaultInjector?.('before_restore_acknowledgement', Object.freeze({
+          operationId: restorePlan.operationId,
+          generationId: targetGenerationPlan.generationId,
+        }));
         pathReservations.releaseMutationClaim(mutationClaim);
         return {
           system: updated,
@@ -8430,15 +8447,59 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           mode: 'overwrite',
         };
       } catch (error) {
-        try { restoreStage.cleanup(); } catch { /* preserve the publication failure; manual repair remains fenced */ }
-        try {
-          if (restoreMutationStarted) {
-            markMutationManualRepairWithRecovery(mutationClaim, 'RESTORE_OVERWRITE_PARTIAL_OR_AMBIGUOUS');
-          } else {
+        try { restoreStage.cleanup(); } catch (cleanupError) {
+          error = new AggregateError([error, cleanupError], 'Restore publication failed and its staging workspace could not be safely removed.');
+        }
+        if (restoreMutationStarted && recoverySnapshot) {
+          try {
+            const rollback = restoreRestoreRecoverySnapshot(recoverySnapshot, {
+              mutate: (callback) => pathReservations.runFencedMutation(mutationClaim, callback),
+              restoreMetadata: (metadata) => {
+                catalogDb.exec('BEGIN IMMEDIATE;');
+                try {
+                  catalogDb.prepare(
+                    `UPDATE systems
+                     SET currency = ?, accounting_method = ?, fiscal_year_start = ?, fiscal_year_end = ?,
+                         description = ?, is_archived = ?
+                     WHERE id = ? AND path_generation_id = ?`
+                  ).run(
+                    metadata.currency,
+                    metadata.accountingMethod,
+                    metadata.fiscalYearStart,
+                    metadata.fiscalYearEnd,
+                    metadata.description,
+                    metadata.isArchived === true ? 1 : 0,
+                    target.id,
+                    targetGenerationPlan.generationId
+                  );
+                  catalogDb.exec('COMMIT;');
+                } catch (metadataError) {
+                  catalogDb.exec('ROLLBACK;');
+                  throw metadataError;
+                }
+              },
+            });
+            if (!rollback?.verified) throw new Error('Restore rollback did not produce verified prior target state.');
+            fencedMutation(() => getSystemContext(restorePlan.targetIdentity.slug));
             pathReservations.releaseMutationClaim(mutationClaim);
+          } catch (rollbackError) {
+            try {
+              markMutationManualRepairWithRecovery(mutationClaim, 'RESTORE_OVERWRITE_ROLLBACK_FAILED');
+            } catch {
+              // A replacement fencing token wins; the stale owner cannot alter it.
+            }
+            error = new AggregateError([error, rollbackError], 'Restore publication failed and rollback could not be verified; the target remains fenced for manual repair.');
           }
-        } catch {
-          // A replacement fencing token wins; the stale owner cannot alter it.
+        } else {
+          try {
+            if (restoreMutationStarted) {
+              markMutationManualRepairWithRecovery(mutationClaim, 'RESTORE_OVERWRITE_PARTIAL_OR_AMBIGUOUS');
+            } else {
+              pathReservations.releaseMutationClaim(mutationClaim);
+            }
+          } catch {
+            // A replacement fencing token wins; the stale owner cannot alter it.
+          }
         }
         throw error;
       }
