@@ -895,3 +895,129 @@ test('restore-as-new retains a disabled module payload without enabling the modu
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('restore-as-new rolls back published target and tombstones its fresh identities after late failure', async (t) => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-rollback-late-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Restore Rollback Source', provisionModulesNow: false }, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+    const sourceAttachments = path.join(dataDir, 'systems', source.attachmentsDirname);
+    fs.mkdirSync(sourceAttachments, { recursive: true });
+    fs.writeFileSync(path.join(sourceAttachments, 'restore-rollback-attachment.bin'), 'SOURCE_ATTACHMENT');
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    const sourceBooksPath = path.join(dataDir, 'systems', source.dbFilename);
+    const sourceBooksBefore = fs.readFileSync(sourceBooksPath);
+    const sourceErpIdentityBefore = { ...catalog.catalogDb.prepare(
+      'SELECT * FROM catalog_erp_identities WHERE erp_guid = ?'
+    ).get(source.erpGuid) };
+    const sourceModuleIdentitiesBefore = catalog.catalogDb.prepare(
+      'SELECT * FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type'
+    ).all(source.erpGuid).map((row) => ({ ...row }));
+    const beforeSystemIds = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
+    const beforeSystemFiles = fs.readdirSync(catalog.systemsDir).sort();
+    const beforeErpDirectories = fs.readdirSync(path.join(dataDir, 'erps')).sort();
+    const originalTransition = catalog.pathReservations.transition;
+    let injected = false;
+    catalog.pathReservations.transition = function (args) {
+      if (!injected && args?.action === 'activate') {
+        injected = true;
+        throw new Error('INJECTED_RESTORE_ACTIVATION_FAILURE');
+      }
+      return originalTransition.call(this, args);
+    };
+    try {
+      assert.throws(
+        () => catalog.restoreSystemFromZip(
+          backup.buffer,
+          { operation: 'restore_as_new', nameOverride: 'Restore Rollback Target' },
+          'admin'
+        ),
+        /INJECTED_RESTORE_ACTIVATION_FAILURE/
+      );
+    } finally {
+      catalog.pathReservations.transition = originalTransition;
+    }
+    assert.equal(injected, true);
+    assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(), beforeSystemIds);
+    assert.deepEqual(fs.readdirSync(catalog.systemsDir).sort(), beforeSystemFiles);
+    assert.deepEqual(fs.readdirSync(path.join(dataDir, 'erps')).sort(), beforeErpDirectories);
+    assert.deepEqual(fs.readFileSync(sourceBooksPath), sourceBooksBefore);
+    assert.deepEqual(
+      { ...catalog.catalogDb.prepare('SELECT * FROM catalog_erp_identities WHERE erp_guid = ?').get(source.erpGuid) },
+      sourceErpIdentityBefore
+    );
+    assert.deepEqual(
+      catalog.catalogDb.prepare('SELECT * FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type')
+        .all(source.erpGuid).map((row) => ({ ...row })),
+      sourceModuleIdentitiesBefore
+    );
+    const failedIdentity = catalog.catalogDb.prepare(
+      "SELECT erp_guid, lifecycle_state FROM catalog_erp_identities WHERE origin_system_id NOT IN (SELECT id FROM systems) ORDER BY rowid DESC LIMIT 1"
+    ).get();
+    assert.equal(failedIdentity?.lifecycle_state, 'TOMBSTONED');
+    assert.equal(
+      catalog.catalogDb.prepare(
+        "SELECT COUNT(*) AS count FROM catalog_module_identities WHERE erp_guid = ? AND lifecycle_state = 'ACTIVE'"
+      ).get(failedIdentity.erp_guid).count,
+      0
+    );
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('restore-as-new preserves unowned attachment content and requires manual repair after unsafe rollback', async (t) => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-rollback-unowned-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Restore Unowned Source', provisionModulesNow: false }, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+    const sourceAttachments = path.join(dataDir, 'systems', source.attachmentsDirname);
+    fs.mkdirSync(sourceAttachments, { recursive: true });
+    fs.writeFileSync(path.join(sourceAttachments, 'restore-unowned-attachment.bin'), 'SOURCE_ATTACHMENT');
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    const sourceBooksPath = path.join(dataDir, 'systems', source.dbFilename);
+    const sourceBooksBefore = fs.readFileSync(sourceBooksPath);
+    const beforeSystemIds = catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort();
+    const originalWrite = fs.writeFileSync;
+    let injected = false;
+    let unownedPath = '';
+    fs.writeFileSync = function (targetPath, data, options) {
+      if (!injected && String(targetPath).endsWith('restore-unowned-attachment.bin')) {
+        injected = true;
+        unownedPath = path.join(path.dirname(targetPath), 'unowned-after-preflight.txt');
+        originalWrite.call(this, unownedPath, 'DO_NOT_DELETE');
+        throw new Error('INJECTED_RESTORE_ATTACHMENT_PUBLICATION_FAILURE');
+      }
+      return originalWrite.call(this, targetPath, data, options);
+    };
+    try {
+      assert.throws(
+        () => catalog.restoreSystemFromZip(
+          backup.buffer,
+          { operation: 'restore_as_new', nameOverride: 'Restore Unowned Target' },
+          'admin'
+        ),
+        /INJECTED_RESTORE_ATTACHMENT_PUBLICATION_FAILURE/
+      );
+    } finally {
+      fs.writeFileSync = originalWrite;
+    }
+    assert.equal(injected, true);
+    assert.equal(fs.readFileSync(unownedPath, 'utf8'), 'DO_NOT_DELETE');
+    assert.deepEqual(fs.readFileSync(sourceBooksPath), sourceBooksBefore);
+    assert.deepEqual(catalog.listSystems({ includeArchived: true }).map((system) => system.id).sort(), beforeSystemIds);
+    const repairGeneration = catalog.catalogDb.prepare(
+      "SELECT lifecycle_state FROM catalog_path_generations WHERE lifecycle_state = 'manual_repair' ORDER BY rowid DESC LIMIT 1"
+    ).get();
+    assert.equal(repairGeneration?.lifecycle_state, 'manual_repair');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
