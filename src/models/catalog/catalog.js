@@ -4352,11 +4352,42 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       devPassword = '',
       devAdminUsername = 'admin',
       provisioningOperationKey = null,
+      actorId = null,
     } = {},
     actorUsername = 'admin'
   ) {
     const source = getSystemById(sourceId);
     if (!source) throw new LedgerError('Source bookkeeping system not found.', 404);
+    if (source.isArchived) {
+      throw new LedgerError('Clone-as-new requires an existing, non-archived source system.', 409, 'CLONE_SOURCE_NOT_ACTIVE');
+    }
+    const sourceErpIdentity = catalogDb.prepare(
+      'SELECT lifecycle_state FROM catalog_erp_identities WHERE erp_guid = ?'
+    ).get(source.erpGuid);
+    const sourceModuleIdentities = catalogDb.prepare(
+      'SELECT module_type, module_guid, lifecycle_state FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type'
+    ).all(source.erpGuid);
+    const sourceModuleGuidByType = new Map(
+      sourceModuleIdentities.map((row) => [
+        String(row.module_type || '').trim().toLowerCase(),
+        String(row.module_guid || '').trim().toLowerCase(),
+      ])
+    );
+    if (sourceErpIdentity?.lifecycle_state !== 'ACTIVE' ||
+        sourceModuleGuidByType.size !== ERP_MODULE_TYPES.length ||
+        sourceModuleIdentities.length !== ERP_MODULE_TYPES.length ||
+        sourceModuleIdentities.some((row) => row.lifecycle_state !== 'ACTIVE') ||
+        ERP_MODULE_TYPES.some((moduleType) =>
+          sourceModuleGuidByType.get(moduleType) !== String(
+            (source.modules || []).find((module) => module.moduleType === moduleType)?.moduleGuid || ''
+          ).toLowerCase()
+        )) {
+      throw new LedgerError('Clone-as-new requires a complete ACTIVE source ERP/module identity map.', 409, 'CLONE_SOURCE_IDENTITY_NOT_ACTIVE');
+    }
+    const sourceGeneration = readSystemPathGeneration(source, {
+      required: true,
+      allowedStates: ['active'],
+    });
 
     const cleanEnv = normalizeEnvironment(environment);
     const cleanMode =
@@ -4403,8 +4434,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       pipelineId !== undefined ? (pipelineId ? Number(pipelineId) : null) : source.pipelineId;
     const scopedOperationKey = scopeProvisioningOperationKey('clone', provisioningOperationKey);
     const requestFingerprint = {
-      operation: 'clone',
+      operation: 'clone_as_new',
+      actorId: String(actorId || actorUsername || '').trim(),
+      sourceSystemId: Number(source.id),
       sourceErpGuid: source.erpGuid,
+      sourcePathGenerationId: sourceGeneration.generationId,
+      sourceModuleIdentityMap: ERP_MODULE_TYPES.map((moduleType) => ({
+        moduleType,
+        moduleGuid: sourceModuleGuidByType.get(moduleType),
+      })),
       cloneMode: cleanMode,
       environment: cleanEnv,
       name: cleanName,
@@ -4436,6 +4474,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError('This idempotency key is already bound to a different completed clone.', 409, 'IDEMPOTENCY_KEY_REUSED');
       }
       const existingClone = getSystemById(existingOperationSystem.id);
+      if (!existingClone || existingClone.isArchived ||
+          existingClone.pathGenerationId !== existingOperation.generationId ||
+          existingClone.erpGuid !== existingOperation.erpGuid) {
+        throw new LedgerError('This completed clone idempotency key is bound to a target that has since changed state or identity.', 409, 'IDEMPOTENCY_TARGET_CHANGED');
+      }
       getSystemContext(existingClone.slug);
       return {
         system: { ...existingClone, provisioningOperationReplayed: true },
@@ -6648,7 +6691,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function restoreSystemFromZip(
     zipBuffer,
-    { operation = '', nameOverride = '', overwriteSystemId = null, provisioningOperationKey = null } = {},
+    { operation = '', nameOverride = '', overwriteSystemId = null, provisioningOperationKey = null, actorId = null } = {},
     actorUsername = 'admin'
   ) {
     const requestedOperation = String(operation || '').trim().toLowerCase();
@@ -7513,7 +7556,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       ? scopeProvisioningOperationKey('restore', provisioningOperationKey)
       : null;
     const requestFingerprint = {
-      operation: 'restore-as-new',
+      operation: 'restore_as_new',
+      actorId: String(actorId || actorUsername || '').trim(),
       archiveSha256: crypto.createHash('sha256').update(zipBuffer).digest('hex'),
       nameOverride: String(nameOverride || '').trim(),
       archiveSystemName: String(manifest?.system?.name || '').trim(),
@@ -7530,6 +7574,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         throw new LedgerError('The completed restore operation has no matching Catalog system row.', 500, 'PROVISIONING_RESULT_MISSING');
       }
       const existingSystem = getSystemById(existingRow.id);
+      if (!existingSystem || existingSystem.isArchived ||
+          existingSystem.pathGenerationId !== existingOperation.generationId ||
+          existingSystem.erpGuid !== existingOperation.erpGuid) {
+        throw new LedgerError('This completed restore idempotency key is bound to a target that has since changed state or identity.', 409, 'IDEMPOTENCY_TARGET_CHANGED');
+      }
       getSystemContext(existingSystem.slug);
       return {
         system: { ...existingSystem, provisioningOperationReplayed: true },
