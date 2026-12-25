@@ -2856,7 +2856,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             cleanupSafe = false;
             continue;
           }
-          fs.rmSync(absolutePath, { recursive: true, force: false });
+          // Only remove an operation-created directory when it is empty.
+          // Recursive deletion could erase an unrelated file introduced after
+          // preflight, so a non-empty directory is retained for manual repair.
+          fs.rmdirSync(absolutePath);
         } else {
           if (!stat.isFile() || !ownedFiles.has(path.resolve(absolutePath))) {
             cleanupSafe = false;
@@ -2873,6 +2876,27 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       runInTransaction(catalogDb, () => {
         catalogDb.prepare('DELETE FROM erp_modules WHERE path_generation_id = ?').run(reservation.generationId);
         catalogDb.prepare('DELETE FROM systems WHERE path_generation_id = ?').run(reservation.generationId);
+
+        // Permanent identity records are never deleted or reactivated. If this
+        // operation had published them before failing, retire its now-unreferenced
+        // identities in the registry's required operational-first order.
+        const hasModuleIdentityRegistry = Boolean(catalogDb.prepare(
+          "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'catalog_module_identities'"
+        ).get());
+        const hasErpIdentityRegistry = Boolean(catalogDb.prepare(
+          "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'catalog_erp_identities'"
+        ).get());
+        const tombstonedAt = new Date().toISOString();
+        if (hasModuleIdentityRegistry) {
+          catalogDb.prepare(
+            "UPDATE catalog_module_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = ? WHERE erp_guid = ? AND lifecycle_state = 'ACTIVE'"
+          ).run(tombstonedAt, reservation.erpGuid);
+        }
+        if (hasErpIdentityRegistry) {
+          catalogDb.prepare(
+            "UPDATE catalog_erp_identities SET lifecycle_state = 'TOMBSTONED', tombstoned_at = ? WHERE erp_guid = ? AND lifecycle_state = 'ACTIVE'"
+          ).run(tombstonedAt, reservation.erpGuid);
+        }
       });
     } catch {
       cleanupSafe = false;
@@ -3576,6 +3600,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         });
       }
 
+      if (internalOptions?.provisioningOwnership && typeof internalOptions.provisioningOwnership === 'object') {
+        internalOptions.provisioningOwnership.createdFiles = [...createPlan.createdFiles];
+        internalOptions.provisioningOwnership.createdDirectories = [...createPlan.createdDirectories];
+      }
       return completedSystem;
     } catch (err) {
       if (contextCache.get(slug)?.ctx === ctx) contextCache.delete(slug);
@@ -4542,6 +4570,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const srcCtx = getSystemContext(source.slug);
       const snapshot = extractConfigSnapshot(srcCtx.db, { includeOpeningBalances: false });
       const bootstrapUser = String(devAdminUsername || 'admin').trim() || 'admin';
+      const provisioningOwnership = { createdFiles: [], createdDirectories: [] };
       const created = createSystem(
         {
           name: cleanName,
@@ -4563,7 +4592,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           provisioningOperationKey: scopedOperationKey,
         },
         actorUsername,
-        { deferPathGenerationActivation: true, preScopedOperationKey: true, preScopedRequestFingerprint: requestFingerprint }
+        {
+          deferPathGenerationActivation: true,
+          preScopedOperationKey: true,
+          preScopedRequestFingerprint: requestFingerprint,
+          provisioningOwnership,
+        }
       );
       if (created.provisioningOperationReplayed) {
         return {
@@ -4611,15 +4645,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           userMigrationSummary,
         };
       } catch (error) {
-        try {
-          pathReservations.transition({
-            generationId: created.pathGenerationId,
-            erpGuid: created.erpGuid,
-            action: 'manual_repair',
-          });
-        } catch {
-          // The generation remains reserved if the diagnostic transition fails.
-        }
+        closeSystemContext(created.slug);
+        rollbackNewCatalogPaths(
+          provisioningOwnership.createdFiles,
+          provisioningOwnership.createdDirectories
+        );
+        cleanupProvisioningGeneration({
+          generationId: created.pathGenerationId,
+          erpGuid: created.erpGuid,
+        }, provisioningOwnership);
         throw error;
       }
     }
