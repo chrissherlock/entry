@@ -1059,3 +1059,48 @@ test('#661: failure after audit, job and manifest writes rolls back the complete
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('#661: an idempotent replay reauthorizes a Catalog Administrator under the write lock', async () => {
+  const dataDir = makeTempDir('entry-delete-replay-reauthorize-');
+  let catalog = null;
+  try {
+    catalog = createCatalogForDeletionFixture(dataDir, {
+      initialAdmin: {
+        username: 'replay.admin',
+        password: 'ReplayAdminPassword#2026!',
+      },
+    });
+    const principal = catalog.catalogDb.prepare(
+      'SELECT id, username FROM catalog_users WHERE username = ?'
+    ).get('replay.admin');
+    assert.ok(principal);
+    const actor = catalogAdminActor(principal.username, principal.id);
+    const system = catalog.createSystem({ name: 'Replay Reauthorization Corp' }, principal.username);
+    applyIdentityMigration(catalog);
+    const first = catalog.deleteSystem(system.id, principal.username, {
+      actor,
+      idempotencyKey: 'replay-reauthorization-key',
+    });
+    assert.equal(first.operationAlreadyCommitted, false);
+
+    catalog.catalogDb.prepare(
+      'UPDATE catalog_users SET is_disabled = 1 WHERE id = ?'
+    ).run(principal.id);
+    assert.throws(
+      () => catalog.deleteSystem(system.id, principal.username, {
+        actor,
+        idempotencyKey: 'replay-reauthorization-key',
+      }),
+      (error) => error.code === 'DELETION_ACTOR_REVOKED'
+    );
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_deletion_operations'
+    ).get().count), 1);
+    assert.equal(Number(catalog.catalogDb.prepare(
+      'SELECT COUNT(*) AS count FROM catalog_cleanup_jobs'
+    ).get().count), 1);
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
