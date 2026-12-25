@@ -207,7 +207,7 @@ test('Catalog startup quarantines a hard-interrupted restore before tenant conte
   const journalModulePath = path.resolve('src/models/catalog/restore-operation-journal.js');
   const prepareSource = `
     import { pathToFileURL } from 'node:url';
-    import { createCatalog } from await import(pathToFileURL(process.argv[1]).href);
+    const { createCatalog } = await import(pathToFileURL(process.argv[1]).href);
     const { createCatalogRestoreOperationJournal } = await import(pathToFileURL(process.argv[2]).href);
     const dataDir = process.argv[3];
     const catalog = createCatalog(dataDir, { skipAutoSeed: true });
