@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 
 function requireAbsolutePath(value, label) {
@@ -155,5 +156,107 @@ export function createRestoreStagePlan(plan, { dataDir, stageRoot } = {}) {
     recoveryDestinations: [],
     recovery: { rootPath: null, destinations: [] },
     preRestoreBackupPath: null,
+  });
+}
+
+
+function assertStagePath(stageRoot, target, label) {
+  const resolved = requireAbsolutePath(target, label);
+  if (!isWithin(stageRoot, resolved)) {
+    throw new TypeError('Restore stage write escapes its operation root: ' + label + '.');
+  }
+  return resolved;
+}
+
+function ensureStageDirectory(stageRoot, target, createdDirectories) {
+  const resolved = assertStagePath(stageRoot, target, 'staging directory');
+  const relative = path.relative(stageRoot, resolved);
+  let current = stageRoot;
+  for (const component of relative.split(path.sep).filter(Boolean)) {
+    current = path.join(current, component);
+    let stat = null;
+    try {
+      stat = fs.lstatSync(current);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    if (stat) {
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        throw new TypeError('Restore staging directory is not a real directory.');
+      }
+      continue;
+    }
+    fs.mkdirSync(current, { mode: 0o700 });
+    createdDirectories.push(current);
+  }
+}
+
+function requireBuffer(value, label) {
+  if (!Buffer.isBuffer(value)) {
+    throw new TypeError('Restore staging requires validated bytes for ' + label + '.');
+  }
+}
+
+/**
+ * Exclusively materialise validated restore payloads beneath an already
+ * exclusively-created and trust-audited stage root. This function never
+ * accesses target claims, Catalog rows, active contexts or final target paths.
+ */
+export function writeRestoreStagePayloads(stagePlan, {
+  booksDbBytes,
+  erpDbBytes = null,
+  appDbEntries = [],
+  attachmentFiles = [],
+} = {}) {
+  if (!stagePlan || typeof stagePlan !== 'object' || !Array.isArray(stagePlan.appTargets)
+    || !Array.isArray(stagePlan.attachmentPaths)) {
+    throw new TypeError('A restore staging path plan is required.');
+  }
+  const stageRoot = requireAbsolutePath(stagePlan.stageRoot, 'staging root');
+  const rootStat = fs.lstatSync(stageRoot);
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
+    throw new TypeError('Restore staging root must already exist as a real directory.');
+  }
+  requireBuffer(booksDbBytes, 'the Books database');
+
+  const createdDirectories = [];
+  const createdFiles = [];
+  const destinations = [];
+  const addFile = (target, bytes, label) => {
+    const resolved = assertStagePath(stageRoot, target, label);
+    requireBuffer(bytes, label);
+    destinations.push({ path: resolved, bytes, label });
+  };
+
+  addFile(stagePlan.booksDbPath, booksDbBytes, 'Books database');
+  if (erpDbBytes !== null && stagePlan.erpDbPath) {
+    addFile(stagePlan.erpDbPath, erpDbBytes, 'ERP database');
+  }
+  for (const target of stagePlan.appTargets) {
+    const entry = appDbEntries.find((item) => item.appDir === target.appDir);
+    if (!entry) throw new TypeError('Restore staging is missing a satellite payload: ' + target.appDir + '.');
+    addFile(target.destPath, entry.data, 'satellite database ' + target.appDir);
+  }
+  if (attachmentFiles.length !== stagePlan.attachmentPaths.length) {
+    throw new TypeError('Restore staging attachment payload count does not match its immutable plan.');
+  }
+  for (let index = 0; index < attachmentFiles.length; index += 1) {
+    addFile(stagePlan.attachmentPaths[index], attachmentFiles[index].data, 'attachment ' + index);
+  }
+  const uniqueDestinations = new Set(destinations.map((item) => item.path));
+  if (uniqueDestinations.size !== destinations.length) {
+    throw new TypeError('Restore staging plan contains duplicate materialisation paths.');
+  }
+
+  for (const item of destinations) {
+    ensureStageDirectory(stageRoot, path.dirname(item.path), createdDirectories);
+    fs.writeFileSync(item.path, item.bytes, { flag: 'wx', mode: 0o600 });
+    createdFiles.push(item.path);
+  }
+
+  return Object.freeze({
+    stageRoot,
+    createdFiles: Object.freeze([...createdFiles]),
+    createdDirectories: Object.freeze([...createdDirectories]),
   });
 }
