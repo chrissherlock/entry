@@ -64,7 +64,9 @@ function hasForeignKey(db, table, parent, fromColumns, toColumns) {
     .sort((a, b) => a.seq - b.seq);
   const from = rows.map((row) => row.from);
   const to = rows.map((row) => row.to);
+  const constraintIds = new Set(rows.map((row) => Number(row.id)));
   return from.length === fromColumns.length
+    && constraintIds.size === 1
     && from.every((column, index) => column === fromColumns[index])
     && to.every((column, index) => column === toColumns[index])
     && rows.every((row) => row.on_delete === 'RESTRICT' && row.on_update === 'RESTRICT');
@@ -167,7 +169,7 @@ function restoreSequence(db, tableName, savedSequence) {
   const next = Math.max(savedSequence, current ? Number(current.seq) : 0);
   if (current) {
     db.prepare('UPDATE sqlite_sequence SET seq = ? WHERE name = ?').run(next, tableName);
-  } else {
+  } else if (savedSequence > 0) {
     db.prepare('INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)').run(tableName, next);
   }
 }
@@ -191,7 +193,10 @@ function rebuildOperationalTableWithForeignKey(db, tableName, foreignKeyClause) 
     "SELECT type, name, sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL ORDER BY CASE type WHEN 'index' THEN 0 ELSE 1 END, name"
   ).all(tableName);
   const sequence = readSequence(db, tableName, table.sql);
-  const newSql = addForeignKeyToCreateTableSql(table.sql, tableName, temporaryName, foreignKeyClause);
+  let newSql = addForeignKeyToCreateTableSql(table.sql, tableName, temporaryName, foreignKeyClause);
+  if (tableName === 'erp_modules') {
+    newSql = expandCanonicalModuleTypeCheck(newSql);
+  }
   db.exec(newSql);
 
   const columnList = columns.map(quoteIdentifier).join(', ');
@@ -201,6 +206,136 @@ function rebuildOperationalTableWithForeignKey(db, tableName, foreignKeyClause) 
 
   for (const object of objects) db.exec(object.sql);
   restoreSequence(db, tableName, sequence);
+}
+
+function expandCanonicalModuleTypeCheck(sql) {
+  const moduleTypeSql = CATALOG_IDENTITY_SCHEMA_V1_MODULE_TYPES.map((value) => `'${value}'`).join(', ');
+  const columnCheck = /module_type\\s+TEXT\\s+NOT\\s+NULL\\s+CHECK\\s*\\(\\s*module_type\\s+IN\\s*\\([^)]*\\)\\s*\\)/i;
+  const canonical = `module_type TEXT NOT NULL CHECK (module_type IN (${moduleTypeSql}))`;
+  if (columnCheck.test(sql)) return sql.replace(columnCheck, canonical);
+  return appendTableConstraint(sql, `CHECK (module_type IN (${moduleTypeSql}))`);
+}
+
+function appendTableConstraint(sql, clause) {
+  const close = sql.lastIndexOf(')');
+  if (close < 0) throw new Error('Cannot safely update Catalog table definition: closing delimiter is missing.');
+  return sql.slice(0, close) + ',\\n  ' + clause + '\\n' + sql.slice(close);
+}
+
+function renameCreateTableSql(sql, tableName, replacementName) {
+  const prefix = new RegExp(
+    '^(\\\\s*CREATE\\\\s+TABLE\\\\s+(?:IF\\\\s+NOT\\\\s+EXISTS\\\\s+)?)(?:"' + tableName +
+      '"|\\\\x60' + tableName + '\\\\x60|\\\\[' + tableName + '\\\\]|' + tableName + ')(\\\\s*\\\\()',
+    'i',
+  );
+  if (!prefix.test(sql)) throw new Error(`Cannot safely rebuild ${tableName}: unsupported CREATE TABLE SQL.`);
+  return sql.replace(prefix, `$1${replacementName}$2`);
+}
+
+/**
+ * Preserve the legacy module-table compatibility upgrade after identity schema
+ * v1 is installed. The upgrade expands the canonical CHECK without dropping
+ * path-generation columns, identity FKs, explicit indexes or triggers.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db
+ */
+export function ensureCatalogErpModulesCompatibilityV1(db) {
+  if (!db || typeof db.prepare !== 'function') throw new TypeError('A Catalog SQLite database connection is required.');
+  const table = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'erp_modules'"
+  ).get();
+  if (!table?.sql) return false;
+
+  const names = tableNames(db);
+  const hasAnyIdentityObject = REGISTRY_TABLES.some((name) => names.has(name))
+    || names.has('catalog_identity_schema_migrations');
+  let identityInstalled = false;
+  let moduleFkPresent = false;
+  if (hasAnyIdentityObject) {
+    if (!REGISTRY_TABLES.every((name) => names.has(name)) || !names.has('catalog_identity_schema_migrations')) {
+      throw new Error('Catalog contains partial ERP identity schema state; refusing compatibility rebuild.');
+    }
+    const marker = db.prepare(
+      'SELECT version, name FROM catalog_identity_schema_migrations WHERE version = ?'
+    ).get(MIGRATION_VERSION);
+    if (!marker || marker.name !== MIGRATION_NAME) {
+      throw new Error('Catalog ERP identity migration marker is missing or incompatible.');
+    }
+    if (!hasForeignKey(db, 'systems', 'catalog_erp_identities', ['erp_guid'], ['erp_guid'])) {
+      throw new Error('Catalog ERP identity schema is missing the systems ERP identity foreign key.');
+    }
+    const systemIndex = db.prepare("PRAGMA index_list('systems')").all()
+      .find((row) => row.name === 'idx_systems_erp_guid_unique' && Number(row.unique) === 1);
+    if (!systemIndex) throw new Error('Catalog ERP identity schema is missing unique systems ERP GUID enforcement.');
+    moduleFkPresent = hasForeignKey(
+      db,
+      'erp_modules',
+      'catalog_module_identities',
+      ['module_guid', 'erp_guid', 'module_type'],
+      ['module_guid', 'erp_guid', 'module_type'],
+    );
+    identityInstalled = true;
+  }
+
+  const hasModuleFk = db.prepare("PRAGMA foreign_key_list('erp_modules')").all()
+    .some((row) => row.table === 'catalog_module_identities');
+  if (hasModuleFk && !identityInstalled) {
+    throw new Error('Catalog erp_modules has an identity foreign key without a complete identity registry.');
+  }
+  if (identityInstalled && hasModuleFk && !moduleFkPresent) {
+    throw new Error('Catalog erp_modules has an incompatible identity foreign key.');
+  }
+
+  const hasCanonicalCheck = /CHECK\\s*\\(\\s*module_type\\s+IN\\s*\\([^)]*'receivables'[^)]*\\)\\s*\\)/i.test(table.sql);
+  if (hasCanonicalCheck && (!identityInstalled || moduleFkPresent)) return false;
+
+  const dependants = readForeignKeyDependencies(db)
+    .filter((dependency) => dependency.parentTable === 'erp_modules');
+  if (dependants.length) {
+    throw new Error(`Catalog erp_modules compatibility rebuild has dependent tables and needs a dedicated rebuild: ${JSON.stringify(dependants)}`);
+  }
+
+  const temporaryName = '__entry_catalog_erp_modules_compat';
+  if (names.has(temporaryName)) throw new Error('Catalog has an unexpected erp_modules compatibility temporary table.');
+  const columns = db.prepare('PRAGMA table_xinfo("erp_modules")').all()
+    .filter((column) => Number(column.hidden || 0) === 0)
+    .map((column) => column.name);
+  if (!columns.length) throw new Error('Catalog erp_modules columns cannot be inspected.');
+  const objects = db.prepare(
+    "SELECT type, name, sql FROM sqlite_master WHERE tbl_name = 'erp_modules' AND type IN ('index', 'trigger') AND sql IS NOT NULL ORDER BY CASE type WHEN 'index' THEN 0 ELSE 1 END, name"
+  ).all();
+  const sequence = readSequence(db, 'erp_modules', table.sql);
+
+  let newSql = renameCreateTableSql(table.sql, 'erp_modules', temporaryName);
+  newSql = expandCanonicalModuleTypeCheck(newSql);
+  if (identityInstalled && !moduleFkPresent) {
+    newSql = appendTableConstraint(
+      newSql,
+      'FOREIGN KEY (module_guid, erp_guid, module_type) REFERENCES catalog_module_identities(module_guid, erp_guid, module_type) ON DELETE RESTRICT ON UPDATE RESTRICT',
+    );
+  }
+  db.exec(newSql);
+  const columnList = columns.map(quoteIdentifier).join(', ');
+  db.exec(`INSERT INTO ${quoteIdentifier(temporaryName)} (${columnList}) SELECT ${columnList} FROM erp_modules`);
+  db.exec('DROP TABLE erp_modules');
+  db.exec(`ALTER TABLE ${quoteIdentifier(temporaryName)} RENAME TO erp_modules`);
+  for (const object of objects) db.exec(object.sql);
+  restoreSequence(db, 'erp_modules', sequence);
+  return true;
+}
+
+/**
+ * Verify that an installed migration marker is backed by the full schema.
+ * Returns false when no identity migration has been applied.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db
+ */
+export function assertCatalogIdentitySchemaV1(db) {
+  const names = tableNames(db);
+  const hasAny = REGISTRY_TABLES.some((name) => names.has(name))
+    || names.has('catalog_identity_schema_migrations');
+  if (!hasAny) return false;
+  return verifyApplied(db);
 }
 
 function readBackfillRows(db) {
