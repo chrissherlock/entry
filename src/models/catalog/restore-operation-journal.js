@@ -31,11 +31,11 @@ function transaction(db, callback) {
 function stableJson(value) {
   if (Array.isArray(value)) return '[' + value.map(stableJson).join(',') + ']';
   if (value && typeof value === 'object') {
-    return '{' + Object.keys(value).sort().map((key) =>
+    return '{' + Object.keys(value).filter((key) => value[key] !== undefined).sort().map((key) =>
       JSON.stringify(key) + ':' + stableJson(value[key])
     ).join(',') + '}';
   }
-  return JSON.stringify(value);
+  return JSON.stringify(value === undefined ? null : value);
 }
 
 function validateRecord(record) {
@@ -188,9 +188,21 @@ export function createCatalogRestoreOperationJournal(db) {
           }
           disposition = 'generation_fenced_manual_repair';
         } else if (generation?.lifecycleState === 'manual_repair') {
+          const now = new Date().toISOString();
+          db.prepare(`
+            UPDATE catalog_path_claims
+            SET claim_state = 'manual_repair', updated_at = ?
+            WHERE generation_id = ? AND claim_state IN ('reserved', 'active', 'cleanup_pending')
+          `).run(now, operation.generationId);
+          const states = db.prepare(
+            'SELECT claim_state FROM catalog_path_claims WHERE generation_id = ?'
+          ).all(operation.generationId);
+          if (states.length === 0 || states.some((claim) => claim.claim_state !== 'manual_repair')) {
+            throw new Error('An interrupted restore generation is already marked manual_repair but its complete claim set is not fenced.');
+          }
           disposition = 'generation_already_manual_repair';
-        } else if (generation?.lifecycleState === 'retired') {
-          disposition = 'generation_retired_incomplete_journal';
+        } else if (!generation || generation.lifecycleState === 'retired') {
+          throw new Error('An incomplete restore journal has no recoverable generation; refusing Catalog startup.');
         }
         const now = new Date().toISOString();
         db.prepare(`
