@@ -996,6 +996,9 @@ test('AC-03.01: restore-overwrite recovers each publication boundary before ackn
       const sentinel = path.join(attachmentsDir, 'pre-restore-sentinel.txt');
       fs.writeFileSync(sentinel, 'prior attachment state');
       const booksPath = path.join(cat.systemsDir, target.dbFilename);
+      // Match the restore recovery boundary: checkpoint and close SQLite
+      // before recording the exact on-disk bytes expected after rollback.
+      cat.closeSystemContext(target.slug);
       const booksBefore = fs.readFileSync(booksPath);
       cat.catalogDb.prepare('UPDATE systems SET description = ? WHERE id = ?')
         .run('pre-restore metadata: ' + failurePoint, target.id);
