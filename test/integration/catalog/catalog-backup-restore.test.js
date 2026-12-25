@@ -728,3 +728,70 @@ test('AC-06.01/06.02/06.03/06.04: restore-as-new discards copied credentials and
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('restore-as-new rejects a superseded provisioning generation before the first target mutation', async () => {
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-generation-fence-')));
+  let cat = null;
+  let injected = false;
+  let superseded = null;
+  try {
+    cat = createCatalog(tmpDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir: tmpDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          if (!injected && targets.some((target) =>
+            target.includes(path.join('systems', 'new-restore-target')))) {
+            const row = cat.catalogDb.prepare(
+              "SELECT generation_id AS generationId, erp_guid AS erpGuid FROM catalog_path_generations WHERE lifecycle_state = 'provisioning' ORDER BY created_at DESC LIMIT 1"
+            ).get();
+            assert.ok(row, 'restore preflight must already own its provisioning generation');
+            cat.pathReservations.transition({
+              generationId: row.generationId,
+              erpGuid: row.erpGuid,
+              action: 'manual_repair',
+            });
+            superseded = row;
+            injected = true;
+          }
+          return auditCatalogStorageTargets({
+            dataDir: tmpDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const source = cat.createSystem({ name: 'Restore Fence Source', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(backup.buffer, {
+        operation: 'restore_as_new',
+        nameOverride: 'New Restore Target',
+        bootstrapAdminUsername: 'restore-fence-admin',
+        bootstrapAdminPassword: 'RestoreFencePassword123!',
+        provisioningOperationKey: 'restore-generation-fence-key',
+      }, 'admin'),
+      /not in the provisioning state|target claims no longer match/i,
+    );
+    assert.equal(injected, true, 'the fault injector must supersede the reserved generation during preflight');
+    const generation = cat.pathReservations.read(superseded);
+    assert.equal(generation.lifecycleState, 'manual_repair');
+    for (const claim of generation.claims) {
+      const target = path.resolve(tmpDir, claim.relativePath);
+      assert.equal(fs.existsSync(target), false, 'a stale restore owner must not create or publish any reserved target');
+    }
+    assert.equal(
+      cat.catalogDb.prepare('SELECT COUNT(*) AS count FROM systems WHERE path_generation_id = ?')
+        .get(superseded.generationId).count,
+      0,
+      'a superseded restore must not register or activate a Catalog system',
+    );
+  } finally {
+    await cat?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
