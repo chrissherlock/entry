@@ -1581,8 +1581,6 @@ function syncFromExistingPipelineLabels() {
   }
   const cloneMode = els.pwCloneMode?.value || 'deidentified';
   const pwWrap = document.getElementById('pw-sandbox-pass-wrap');
-  const selectedIds = getSelectedMigrationUserIds(document.getElementById('pw-users-list'));
-  const createsProd = selectedTargets.includes('prod');
   const needsPassword = selectedTargets.length > 0;
 
   pwWrap?.classList.toggle('hidden', !needsPassword);
