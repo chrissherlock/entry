@@ -5869,7 +5869,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function readDeletionReplay(actor, operationKind, selector, keyHash) {
     const existing = catalogDb.prepare(
-      'SELECT operation_id AS operationId, operation_kind AS operationKind, selector_json AS selectorJson, target_set_json AS targetSetJson, request_fingerprint AS requestFingerprint FROM catalog_deletion_operations WHERE actor_kind = ? AND principal_id = ? AND idempotency_key_hash = ?'
+      'SELECT operation_id AS operationId, operation_kind AS operationKind, selector_json AS selectorJson, target_set_json AS targetSetJson, result_json AS resultJson, request_fingerprint AS requestFingerprint FROM catalog_deletion_operations WHERE actor_kind = ? AND principal_id = ? AND idempotency_key_hash = ?'
     ).get(actor.kind, actor.principalId, keyHash);
     if (!existing) return null;
     if (existing.operationKind !== operationKind ||
@@ -5880,12 +5880,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       );
     }
     let targets;
-    try { targets = JSON.parse(existing.targetSetJson); }
-    catch { throw new LedgerError('The stored deletion operation target binding is corrupt.', 500, 'DELETION_OPERATION_CORRUPT'); }
-    if (!Array.isArray(targets) || targets.length < 1) {
-      throw new LedgerError('The stored deletion operation has no valid target binding.', 500, 'DELETION_OPERATION_CORRUPT');
+    let result;
+    try {
+      targets = JSON.parse(existing.targetSetJson);
+      result = JSON.parse(existing.resultJson);
+    } catch {
+      throw new LedgerError('The stored deletion operation target/result binding is corrupt.', 500, 'DELETION_OPERATION_CORRUPT');
     }
-    return { operationId: existing.operationId, targets, requestFingerprint: existing.requestFingerprint };
+    if (!Array.isArray(targets) || targets.length < 1 || !result ||
+        typeof result !== 'object' || result.operationId !== existing.operationId) {
+      throw new LedgerError('The stored deletion operation has no valid target/result binding.', 500, 'DELETION_OPERATION_CORRUPT');
+    }
+    return { operationId: existing.operationId, targets, result, requestFingerprint: existing.requestFingerprint };
   }
 
   function makeDeletionTargetSnapshot(sys, plan) {
@@ -6058,8 +6064,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const requestFingerprint = deletionHash(stableDeletionJson({ operationKind, targets: targetSet }));
     const targetSetJson = stableDeletionJson(targetSet);
     const selectorJson = stableDeletionJson(selector);
-    const jobIds = [];
+    const jobIds = targets.map(() => crypto.randomUUID());
     let concurrentReplay = null;
+    let committedTargets = targets;
+    let operationResult = null;
 
     withCatalogTransaction(() => {
       concurrentReplay = readDeletionReplay(actor, operationKind, selector, idempotencyKeyHash);
@@ -6094,11 +6102,36 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
       }
 
+      committedTargets = verified.map(({ target, current }) => ({
+        ...target,
+        slug: current.slug,
+        name: current.name,
+      }));
+      operationResult = operationKind === 'system.delete'
+        ? {
+            deletedId: committedTargets[0].systemId,
+            deletedSlug: committedTargets[0].slug,
+            deletedName: committedTargets[0].name,
+            operationId,
+            cleanupJobId: jobIds[0],
+            cleanupStatus: 'PENDING',
+          }
+        : {
+            ok: true,
+            deletedCount: committedTargets.length,
+            deletedNames: committedTargets.map((target) => target.name),
+            deletedIds: committedTargets.map((target) => target.systemId),
+            operationId,
+            cleanupJobIds: jobIds,
+            cleanupStatus: 'PENDING',
+          };
+      const resultJson = stableDeletionJson(operationResult);
       catalogDb.prepare(
-        'INSERT INTO catalog_deletion_operations (operation_id, idempotency_key_hash, actor_kind, principal_id, operation_kind, request_fingerprint, selector_json, target_set_json, created_at, committed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO catalog_deletion_operations (operation_id, idempotency_key_hash, actor_kind, principal_id, operation_kind, request_fingerprint, selector_json, target_set_json, result_json, created_at, committed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       ).run(
         operationId, idempotencyKeyHash, actor.kind, actor.principalId,
-        operationKind, requestFingerprint, selectorJson, targetSetJson, createdAt, createdAt
+        operationKind, requestFingerprint, selectorJson, targetSetJson, resultJson,
+        createdAt, createdAt
       );
 
       const selectedIds = verified.map(({ target }) => target.systemId);
@@ -6107,7 +6140,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         'UPDATE catalog_settings SET default_system_id = NULL, updated_at = ? WHERE id = 1 AND default_system_id IN (' + placeholders + ')'
       ).run(createdAt, ...selectedIds);
 
-      for (const { target, current, plan } of verified) {
+      for (const [targetIndex, { target, current, plan }] of verified.entries()) {
         pathReservations.transitionInTransaction({
           generationId: target.pathGenerationId,
           erpGuid: target.erpGuid,
@@ -6138,7 +6171,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           throw new LedgerError('The ACTIVE ERP identity could not be tombstoned.', 409, 'DELETION_ERP_TOMBSTONE_INCOMPLETE');
         }
 
-        const cleanupJobId = crypto.randomUUID();
+        const cleanupJobId = jobIds[targetIndex];
         const audit = recordCatalogAuditEvent({
           actorId: actor.actorId,
           actor: actor.username,
@@ -6165,8 +6198,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           cleanupJobId, operationId, target.erpGuid, sourceAuditEventId,
           operationKind, target.pathGenerationId, createdAt, createdAt
         );
-        jobIds.push(cleanupJobId);
-
         const entries = readDeletionManifestClaims(plan, target);
         const projection = entries.map((entry) => ({
           claim_id: entry.claimId,
@@ -6201,7 +6232,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     });
 
     if (concurrentReplay) return { replay: concurrentReplay };
-    return { operationId, jobIds, targets, requestFingerprint, createdAt };
+    return {
+      operationId, jobIds, targets: committedTargets,
+      requestFingerprint, createdAt, result: operationResult,
+    };
   }
 
   function notifyCommittedDeletion(targets, operationId, jobIds) {
@@ -6226,19 +6260,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
   }
 
-  function replayDeletionResult(replay, operationKind) {
-    const deletedIds = replay.targets.map((target) => Number(target.systemId));
-    if (operationKind === 'system.delete') {
-      return {
-        deletedId: deletedIds[0], operationId: replay.operationId,
-        operationAlreadyCommitted: true, cleanupStatus: 'PENDING',
-      };
-    }
-    return {
-      ok: true, deletedCount: deletedIds.length, deletedIds,
-      operationId: replay.operationId, operationAlreadyCommitted: true,
-      cleanupStatus: 'PENDING',
-    };
+  function replayDeletionResult(replay) {
+    return { ...replay.result, operationAlreadyCommitted: true };
   }
 
   function deleteSystem(id, actorUsername = 'admin', requestContext = {}) {
@@ -6252,7 +6275,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const idempotencyKey = normaliseDeletionIdempotencyKey(requestContext.idempotencyKey);
     const keyHash = deletionHash(idempotencyKey);
     const replay = readDeletionReplay(actor, 'system.delete', selector, keyHash);
-    if (replay) return replayDeletionResult(replay, 'system.delete');
+    if (replay) return replayDeletionResult(replay);
 
     const sys = getSystemById(targetId);
     if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
@@ -6269,13 +6292,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       operationKind: 'system.delete', actor,
       selector, targets: [target], idempotencyKeyHash: keyHash,
     });
-    if (committed.replay) return replayDeletionResult(committed.replay, 'system.delete');
-    notifyCommittedDeletion([{ ...target, slug: sys.slug }], committed.operationId, committed.jobIds);
-    return {
-      deletedId: sys.id, deletedSlug: sys.slug, deletedName: sys.name,
-      operationId: committed.operationId, cleanupJobId: committed.jobIds[0],
-      cleanupStatus: 'PENDING',
-    };
+    if (committed.replay) return replayDeletionResult(committed.replay);
+    notifyCommittedDeletion(committed.targets, committed.operationId, committed.jobIds);
+    return { ...committed.result, operationAlreadyCommitted: false };
   }
 
   function resetTutorialSystems(actorUsername, optionsForReset = {}) {
@@ -6328,7 +6347,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const idempotencyKey = normaliseDeletionIdempotencyKey(rawIdempotencyKey);
     const keyHash = deletionHash(idempotencyKey);
     const replay = readDeletionReplay(actor, 'tutorial.factory_reset', selector, keyHash);
-    if (replay) return replayDeletionResult(replay, 'tutorial.factory_reset');
+    if (replay) return replayDeletionResult(replay);
 
     let tutorials = [];
     if (authority === 'tutorial-self-service') {
@@ -6364,19 +6383,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       operationKind: 'tutorial.factory_reset', actor,
       selector, targets, idempotencyKeyHash: keyHash,
     });
-    if (committed.replay) return replayDeletionResult(committed.replay, 'tutorial.factory_reset');
-    notifyCommittedDeletion(
-      tutorials.map((sys, index) => ({ ...targets[index], slug: sys.slug })),
-      committed.operationId, committed.jobIds
-    );
-    return {
-      ok: true, deletedCount: tutorials.length,
-      deletedNames: tutorials.map((sys) => sys.name),
-      deletedIds: tutorials.map((sys) => sys.id),
-      operationId: committed.operationId,
-      cleanupJobIds: committed.jobIds,
-      cleanupStatus: 'PENDING',
-    };
+    if (committed.replay) return replayDeletionResult(committed.replay);
+    notifyCommittedDeletion(committed.targets, committed.operationId, committed.jobIds);
+    return { ...committed.result, operationAlreadyCommitted: false };
   }
 
   function backupSystemDatabase(id, actorUsername = 'admin') {
