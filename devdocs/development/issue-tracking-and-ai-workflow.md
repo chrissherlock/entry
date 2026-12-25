@@ -525,6 +525,27 @@ Do not append a multi-page checkpoint after every tool call. Update the relevant
 9. **Review before closure:** Compare every criterion with code, docs and evidence. Resolve/disposition children and dependencies. Do not close on implementation alone.
 10. **Report:** State what changed, what actually passed, what remains, links/SHAs and next action. Do not narrate tool calls or claim failed actions succeeded.
 
+### Execution ownership and environment boundary
+
+Before asking the user to perform work, establish that the required action cannot be completed with the capabilities actually available in the current agent session. Repository read/write access does not imply a local execution environment; access to source code does not imply access to the user's filesystem, databases, devices or operating-system-specific behaviour. Reassess capabilities in each session rather than relying on previous sessions.
+
+Classify each action before proceeding:
+
+- **Assistant-owned:** Perform directly when tools permit: inspect repository files and history; search and edit source, tests and documentation; review diffs; create or update branches, commits, issues and PRs; analyse logs and test output; maintain progress/evidence records.
+- **User-owned:** Request user action only when it requires an unavailable capability or environment: execute commands in the user's local checkout; access local-only files/databases/services; reproduce a condition on the user's machine; or verify platform/device behaviour that the agent cannot exercise.
+- **Shared:** The agent prepares the exact, minimal command/action and identifies its required branch/commit and prerequisites; the user executes it and returns the result; the agent analyses the evidence and completes all follow-up work available through its tools.
+
+A user handoff must state why the agent cannot perform the action, why the user's environment is material, exactly what to run/do, the expected branch or commit, and what output to return. Do not ask the user to read or modify repository content the agent can access directly. Prefer direct agent execution whenever a suitable execution environment exists. Never imply that authored tests were run or that a platform-specific result was established without execution evidence.
+
+After receiving user output, the agent owns interpretation, acceptance-gate assessment, repository updates, issue/PR maintenance and the next available steps. Do not transfer administrative follow-through to the user. Keep these states distinct in reports:
+
+- **Implemented:** the change has been made.
+- **Reviewed:** the relevant change has been inspected.
+- **Executed:** the command/check actually ran, with its environment and result known.
+- **Verified:** the required acceptance condition is supported by the execution evidence.
+
+Implementation or review alone must not be described as execution or verification.
+
 ### Agent progress report
 - **Completed:** deliverable and paths/PR/commit.
 - **Verified:** exact tests/commands/environment and result.
