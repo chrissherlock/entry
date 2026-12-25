@@ -136,6 +136,9 @@ function downgradeModuleTypeCheck(db, legacyTypes = ['books', 'leases', 'loans',
     "SELECT sql FROM sqlite_master WHERE tbl_name = 'erp_modules' AND type IN ('index', 'trigger') AND sql IS NOT NULL ORDER BY CASE type WHEN 'index' THEN 0 ELSE 1 END, name"
   ).all();
   const sequence = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'erp_modules'").get()?.seq || 0;
+  const dependentRegistryGuard = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_catalog_module_identity_retire_operational_first'"
+  ).get();
   const legacyCheck = `CHECK (module_type IN (${legacyTypes.map((value) => `'${value}'`).join(', ')}))`;
   const createAt = table.sql.indexOf('CREATE TABLE');
   const openParen = table.sql.indexOf('(', createAt);
@@ -156,9 +159,13 @@ function downgradeModuleTypeCheck(db, legacyTypes = ['books', 'leases', 'loans',
     db.exec(legacySql);
     const columnList = columns.map((column) => '"' + column.replaceAll('"', '""') + '"').join(', ');
     db.exec(`INSERT INTO erp_modules_legacy (${columnList}) SELECT ${columnList} FROM erp_modules`);
+    if (dependentRegistryGuard?.sql) {
+      db.exec('DROP TRIGGER trg_catalog_module_identity_retire_operational_first');
+    }
     db.exec('DROP TABLE erp_modules');
     db.exec('ALTER TABLE erp_modules_legacy RENAME TO erp_modules');
     for (const object of objects) db.exec(object.sql);
+    if (dependentRegistryGuard?.sql) db.exec(dependentRegistryGuard.sql);
     const currentSequence = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'erp_modules'").get()?.seq || 0;
     const nextSequence = Math.max(Number(sequence), Number(currentSequence));
     if (nextSequence > 0) {
@@ -295,7 +302,10 @@ test('module compatibility rebuild expands legacy CHECK without losing path colu
     db.prepare('UPDATE erp_modules SET path_generation_id = ? WHERE id = 1').run('legacy-module-generation');
     const beforeRows = db.prepare('SELECT * FROM erp_modules ORDER BY id').all();
     downgradeModuleTypeCheck(db);
-    assert.equal(ensureCatalogErpModulesCompatibilityV1(db), true);
+    db.exec('BEGIN IMMEDIATE');
+    const compatibilityRebuilt = ensureCatalogErpModulesCompatibilityV1(db);
+    db.exec('COMMIT');
+    assert.equal(compatibilityRebuilt, true);
     const afterRows = db.prepare('SELECT * FROM erp_modules ORDER BY id').all();
     assert.deepEqual(afterRows, beforeRows);
     assert.ok(db.prepare('PRAGMA table_info("erp_modules")').all().some((column) => column.name === 'path_generation_id'));
@@ -327,8 +337,11 @@ test('module compatibility rebuild preserves installed identity FK and operation
     applyCatalogErpIdentityMigrationV1(db, { now: '2026-12-25T12:00:00.000Z' });
     db.prepare('UPDATE erp_modules SET path_generation_id = ? WHERE id = 1').run('identity-module-generation');
     downgradeModuleTypeCheck(db);
-    assert.equal(ensureCatalogErpModulesCompatibilityV1(db), true);
+    db.exec('BEGIN IMMEDIATE');
+    const compatibilityRebuilt = ensureCatalogErpModulesCompatibilityV1(db);
     const verification = assertCatalogIdentitySchemaV1(db);
+    db.exec('COMMIT');
+    assert.equal(compatibilityRebuilt, true);
     assert.equal(verification.modules, 2);
     assert.equal(db.prepare('SELECT path_generation_id FROM erp_modules WHERE id = 1').get().path_generation_id, 'identity-module-generation');
     assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0);
