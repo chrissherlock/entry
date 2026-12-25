@@ -253,7 +253,7 @@ test('Catalog startup quarantines a hard-interrupted restore before tenant conte
       contextOpened: contextError === null,
       contextError,
     }));
-    catalog.closeAll();
+    await catalog.closeAll();
   `;
   const restarted = spawnSync(process.execPath, [
     '--input-type=module', '-e', restartSource,
