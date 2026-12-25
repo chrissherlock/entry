@@ -4304,7 +4304,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   function applyFreshBootstrapCredentialDisposition(db, { username, password }) {
     const cleanUsername = String(username || '').trim();
     const cleanPassword = String(password || '');
-    if (cleanUsername.length < 3 || cleanUsername.length > 80 || /\\s/.test(cleanUsername)) {
+    if (cleanUsername.length < 3 || cleanUsername.length > 80 || /\s/.test(cleanUsername)) {
       throw new LedgerError('Bootstrap administrator username must be 3–80 characters with no spaces.', 400, 'BOOTSTRAP_ADMIN_USERNAME_INVALID');
     }
     const minPasswordLength = getEffectiveMinPasswordLength(8);
@@ -6848,7 +6848,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (requestedOperation === 'restore_as_new') {
       const cleanBootstrapUsername = String(bootstrapAdminUsername || '').trim();
       const cleanBootstrapPassword = String(bootstrapAdminPassword || '');
-      if (cleanBootstrapUsername.length < 3 || cleanBootstrapUsername.length > 80 || /\\s/.test(cleanBootstrapUsername)) {
+      if (cleanBootstrapUsername.length < 3 || cleanBootstrapUsername.length > 80 || /\s/.test(cleanBootstrapUsername)) {
         throw new LedgerError('Bootstrap administrator username must be 3–80 characters with no spaces.', 400, 'BOOTSTRAP_ADMIN_USERNAME_INVALID');
       }
       const minBootstrapPasswordLength = getEffectiveMinPasswordLength(8);
