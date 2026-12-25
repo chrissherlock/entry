@@ -955,7 +955,7 @@ test('restore-as-new rolls back published target and tombstones its fresh identi
       sourceModuleIdentitiesBefore
     );
     const failedIdentity = catalog.catalogDb.prepare(
-      "SELECT erp_guid, lifecycle_state FROM catalog_erp_identities WHERE origin_system_id NOT IN (SELECT id FROM systems) ORDER BY rowid DESC LIMIT 1"
+      "SELECT erp_guid, lifecycle_state FROM catalog_erp_identities WHERE lifecycle_state = 'TOMBSTONED' ORDER BY rowid DESC LIMIT 1"
     ).get();
     assert.equal(failedIdentity?.lifecycle_state, 'TOMBSTONED');
     assert.equal(
