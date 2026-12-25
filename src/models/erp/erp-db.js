@@ -77,16 +77,237 @@ export function normalizeAppKeyToModuleType(appKey) {
   return null;
 }
 
-export function openErpDatabase(erpDbPath) {
-  if (erpDbPath !== ':memory:') {
-    fs.mkdirSync(path.dirname(erpDbPath), { recursive: true });
+const ERP_GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const erpCreationCapabilities = new WeakMap();
+
+function erpIdentityError(code, message) {
+  return new LedgerError(message, 409, code);
+}
+
+function normalizeExpectedErpGuid(value) {
+  const guid = String(value ?? '').trim().toLowerCase();
+  if (!ERP_GUID_PATTERN.test(guid)) {
+    throw erpIdentityError(
+      'ERP_IDENTITY_EXPECTED_INVALID',
+      'The selected Catalog system does not provide a valid canonical ERP identity.'
+    );
   }
-  const db = new DatabaseSync(erpDbPath);
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec('PRAGMA busy_timeout = 5000;');
-  if (erpDbPath !== ':memory:') {
-    db.exec('PRAGMA journal_mode = WAL;');
+  return guid;
+}
+
+function assertErpDatabaseIdentity(db, expectedGuid) {
+  const metadataTable = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'erp_metadata'"
+  ).get();
+  if (!metadataTable) {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MISSING',
+      'The existing ERP database has no tenant identity metadata; normal open is blocked.'
+    );
   }
+
+  let columns;
+  try {
+    columns = new Set(db.prepare('PRAGMA table_info(erp_metadata)').all().map((column) => column.name));
+  } catch {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MALFORMED',
+      'The existing ERP database tenant identity metadata cannot be inspected safely.'
+    );
+  }
+  for (const column of ['id', 'erp_guid', 'slug', 'name', 'created_at', 'updated_at']) {
+    if (!columns.has(column)) {
+      throw erpIdentityError(
+        'ERP_IDENTITY_MALFORMED',
+        'The existing ERP database tenant identity metadata is incomplete or malformed.'
+      );
+    }
+  }
+
+  let row;
+  try {
+    row = db.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get();
+  } catch {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MALFORMED',
+      'The existing ERP database tenant identity metadata cannot be read safely.'
+    );
+  }
+  if (!row) {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MISSING',
+      'The existing ERP database has no tenant identity row; normal open is blocked.'
+    );
+  }
+
+  const storedGuid = String(row.erp_guid ?? '').trim().toLowerCase();
+  if (!ERP_GUID_PATTERN.test(storedGuid)) {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MALFORMED',
+      'The existing ERP database tenant identity is empty or malformed.'
+    );
+  }
+  if (storedGuid !== expectedGuid) {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MISMATCH',
+      'The ERP database belongs to a different Catalog identity; normal open is blocked.'
+    );
+  }
+}
+
+function sameFileIdentity(left, right) {
+  return Boolean(left && right && left.dev === right.dev && left.ino === right.ino);
+}
+
+function statRegularErpFile(erpDbPath, expectedStat = null) {
+  let stat;
+  try {
+    stat = fs.lstatSync(erpDbPath);
+  } catch {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MISSING',
+      'The ERP database file is missing; normal open cannot create or adopt a replacement.'
+    );
+  }
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw erpIdentityError(
+      'ERP_DATABASE_UNSAFE',
+      'The ERP database path is not a regular file; normal open is blocked.'
+    );
+  }
+  if (expectedStat && !sameFileIdentity(stat, expectedStat)) {
+    throw erpIdentityError(
+      'ERP_DATABASE_CHANGED_DURING_OPEN',
+      'The ERP database file changed during identity verification; normal open is blocked.'
+    );
+  }
+  return stat;
+}
+
+/**
+ * Exclusively reserves a genuinely new ERP database file and returns a
+ * one-use in-process capability proving that this call created the file.
+ * The capability is bound to the resolved path and filesystem object.
+ */
+export function reserveNewErpDatabase(erpDbPath, createdFiles = []) {
+  if (typeof erpDbPath !== 'string' || !erpDbPath.trim() || erpDbPath === ':memory:') {
+    throw new TypeError('A disk ERP database path is required for exclusive reservation.');
+  }
+  const resolvedPath = path.resolve(erpDbPath);
+  const fd = fs.openSync(resolvedPath, 'wx', 0o600);
+  let stat;
+  try {
+    stat = fs.fstatSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (!stat.isFile() || stat.size !== 0) {
+    fs.rmSync(resolvedPath, { force: true });
+    throw erpIdentityError(
+      'ERP_NEW_STORE_PROVENANCE_INVALID',
+      'The exclusively reserved ERP database is not a new empty regular file.'
+    );
+  }
+  createdFiles.push(resolvedPath);
+  const capability = Object.freeze({});
+  erpCreationCapabilities.set(capability, {
+    path: resolvedPath,
+    dev: stat.dev,
+    ino: stat.ino,
+  });
+  return capability;
+}
+
+export function openErpDatabase(
+  erpDbPath,
+  {
+    erpGuid = '',
+    systemSlug = '',
+    systemName = '',
+    creationCapability = null,
+  } = {}
+) {
+  const expectedGuid = normalizeExpectedErpGuid(erpGuid);
+  const isMemoryDatabase = erpDbPath === ':memory:';
+  let isNewStore = isMemoryDatabase;
+  let expectedFileStat = null;
+
+  if (!isMemoryDatabase) {
+    if (creationCapability) {
+      const proof = erpCreationCapabilities.get(creationCapability);
+      const resolvedPath = path.resolve(erpDbPath);
+      if (!proof || proof.path !== resolvedPath) {
+        throw erpIdentityError(
+          'ERP_NEW_STORE_PROVENANCE_INVALID',
+          'The ERP database creation capability is invalid or belongs to another path.'
+        );
+      }
+      expectedFileStat = statRegularErpFile(resolvedPath);
+      if (expectedFileStat.dev !== proof.dev || expectedFileStat.ino !== proof.ino || expectedFileStat.size !== 0) {
+        throw erpIdentityError(
+          'ERP_NEW_STORE_PROVENANCE_INVALID',
+          'The exclusively reserved ERP database changed before initialisation.'
+        );
+      }
+      erpCreationCapabilities.delete(creationCapability);
+      isNewStore = true;
+    } else {
+      expectedFileStat = statRegularErpFile(erpDbPath);
+      let inspectionDb = null;
+      try {
+        inspectionDb = new DatabaseSync(erpDbPath, { readOnly: true });
+        assertErpDatabaseIdentity(inspectionDb, expectedGuid);
+      } catch (error) {
+        if (error?.code?.startsWith('ERP_IDENTITY_') || error?.code === 'ERP_DATABASE_UNSAFE'
+          || error?.code === 'ERP_DATABASE_CHANGED_DURING_OPEN') {
+          throw error;
+        }
+        throw erpIdentityError(
+          'ERP_IDENTITY_INSPECTION_FAILED',
+          'The existing ERP database identity could not be inspected safely.'
+        );
+      } finally {
+        try {
+          inspectionDb?.close();
+        } catch {
+          // Preserve the original identity-inspection failure.
+        }
+      }
+      statRegularErpFile(erpDbPath, expectedFileStat);
+    }
+  }
+
+  let db = null;
+  try {
+    db = new DatabaseSync(erpDbPath);
+    if (!isNewStore) {
+      statRegularErpFile(erpDbPath, expectedFileStat);
+      // Revalidate on the writable connection before WAL activation or any DDL.
+      assertErpDatabaseIdentity(db, expectedGuid);
+    } else if (!isMemoryDatabase) {
+      const currentStat = statRegularErpFile(erpDbPath, expectedFileStat);
+      if (currentStat.size !== 0) {
+        throw erpIdentityError(
+          'ERP_NEW_STORE_PROVENANCE_INVALID',
+          'The reserved ERP database is no longer empty at initialisation.'
+        );
+      }
+      const existingObjects = db.prepare(
+        "SELECT name FROM sqlite_master WHERE type IN ('table', 'index', 'view', 'trigger') AND name NOT LIKE 'sqlite_%'"
+      ).all();
+      if (existingObjects.length > 0) {
+        throw erpIdentityError(
+          'ERP_NEW_STORE_PROVENANCE_INVALID',
+          'The reserved ERP database already contains schema objects; initialisation is blocked.'
+        );
+      }
+    }
+
+    db.exec('PRAGMA foreign_keys = ON;');
+    db.exec('PRAGMA busy_timeout = 5000;');
+    if (!isMemoryDatabase) {
+      db.exec('PRAGMA journal_mode = WAL;');
+    }
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS erp_metadata (
@@ -216,7 +437,21 @@ export function openErpDatabase(erpDbPath) {
     }
   }
 
-  return db;
+    if (isNewStore) {
+      const now = utcNowIso();
+      db.prepare(
+        'INSERT INTO erp_metadata (id, erp_guid, slug, name, created_at, updated_at) VALUES (1, ?, ?, ?, ?, ?)'
+      ).run(expectedGuid, String(systemSlug || ''), String(systemName || ''), now, now);
+    }
+    return db;
+  } catch (error) {
+    try {
+      db?.close();
+    } catch {
+      // Preserve the original ERP database open/initialisation failure.
+    }
+    throw error;
+  }
 }
 
 export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemName = '', booksDb = null, modules = [] } = {}) {
@@ -227,14 +462,18 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     }
   }
 
+  const canonicalErpGuid = normalizeExpectedErpGuid(erpGuid);
+  assertErpDatabaseIdentity(erpDb, canonicalErpGuid);
   const now = utcNowIso();
-  erpDb
-    .prepare(
-      `INSERT INTO erp_metadata (id, erp_guid, slug, name, created_at, updated_at)
-       VALUES (1, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET erp_guid = excluded.erp_guid, slug = excluded.slug, name = excluded.name, updated_at = excluded.updated_at`
-    )
-    .run(erpGuid || '', systemSlug || '', systemName || '', now, now);
+  const metadataUpdate = erpDb.prepare(
+    'UPDATE erp_metadata SET slug = ?, name = ?, updated_at = ? WHERE id = 1 AND lower(erp_guid) = ?'
+  ).run(systemSlug || '', systemName || '', now, canonicalErpGuid);
+  if (Number(metadataUpdate.changes) !== 1) {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MISMATCH',
+      'The ERP database identity changed before descriptive metadata could be updated.'
+    );
+  }
 
   erpDb
     .prepare(
