@@ -1,0 +1,367 @@
+import {
+  CATALOG_IDENTITY_SCHEMA_V1_MODULE_TYPES,
+  createCatalogIdentityRegistryTablesV1,
+  installCatalogIdentityRegistryGuardsV1,
+} from './erp-identity-schema.js';
+import { inspectCatalogErpIdentityIntegrity } from './erp-identity-integrity.js';
+
+const MIGRATION_VERSION = 1;
+const MIGRATION_NAME = 'catalog-erp-module-identity-registry-v1';
+const REGISTRY_TABLES = ['catalog_erp_identities', 'catalog_module_identities'];
+const REQUIRED_GUARDS = [
+  'trg_catalog_erp_identity_insert_once',
+  'trg_catalog_module_identity_insert_once',
+  'trg_catalog_erp_identity_no_delete',
+  'trg_catalog_erp_identity_immutable',
+  'trg_catalog_erp_identity_lifecycle',
+  'trg_catalog_erp_identity_tombstone_modules',
+  'trg_catalog_module_identity_no_delete',
+  'trg_catalog_module_identity_immutable',
+  'trg_catalog_module_identity_lifecycle',
+  'trg_catalog_module_identity_retire_operational_first',
+  'trg_catalog_system_identity_insert',
+  'trg_catalog_system_identity_update',
+  'trg_catalog_module_identity_insert',
+  'trg_catalog_module_identity_update',
+];
+
+function quoteIdentifier(value) {
+  return '"' + String(value).replaceAll('"', '""') + '"';
+}
+
+function tableNames(db) {
+  return new Set(db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table'"
+  ).all().map((row) => row.name));
+}
+
+function readForeignKeyDependencies(db) {
+  const tables = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+  ).all().map((row) => row.name);
+  const dependencies = [];
+  for (const table of tables) {
+    const rows = db.prepare(`PRAGMA foreign_key_list(${quoteIdentifier(table)})`).all();
+    for (const row of rows) {
+      if (row.table === 'systems' || row.table === 'erp_modules') {
+        dependencies.push({
+          childTable: table,
+          parentTable: row.table,
+          from: row.from,
+          to: row.to,
+          onDelete: row.on_delete,
+          onUpdate: row.on_update,
+        });
+      }
+    }
+  }
+  return dependencies;
+}
+
+function hasForeignKey(db, table, parent, fromColumns, toColumns) {
+  const rows = db.prepare(`PRAGMA foreign_key_list(${quoteIdentifier(table)})`).all()
+    .filter((row) => row.table === parent)
+    .sort((a, b) => a.seq - b.seq);
+  const from = rows.map((row) => row.from);
+  const to = rows.map((row) => row.to);
+  return from.length === fromColumns.length
+    && from.every((column, index) => column === fromColumns[index])
+    && to.every((column, index) => column === toColumns[index])
+    && rows.every((row) => row.on_delete === 'RESTRICT' && row.on_update === 'RESTRICT');
+}
+
+function verifyApplied(db) {
+  const names = tableNames(db);
+  if (!REGISTRY_TABLES.every((name) => names.has(name)) ||
+      !names.has('catalog_identity_schema_migrations')) {
+    throw new Error('Catalog identity schema marker exists without its complete registry tables.');
+  }
+  const marker = db.prepare(
+    'SELECT version, name FROM catalog_identity_schema_migrations WHERE version = ?'
+  ).get(MIGRATION_VERSION);
+  if (!marker || marker.name !== MIGRATION_NAME) {
+    throw new Error('Catalog identity schema marker is missing or incompatible.');
+  }
+  if (!hasForeignKey(db, 'systems', 'catalog_erp_identities', ['erp_guid'], ['erp_guid'])) {
+    throw new Error('Catalog identity migration marker exists but systems.erp_guid foreign key is missing or incompatible.');
+  }
+  if (!hasForeignKey(
+    db,
+    'erp_modules',
+    'catalog_module_identities',
+    ['module_guid', 'erp_guid', 'module_type'],
+    ['module_guid', 'erp_guid', 'module_type'],
+  )) {
+    throw new Error('Catalog identity migration marker exists but erp_modules composite foreign key is missing or incompatible.');
+  }
+  const triggers = new Set(db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'trigger'"
+  ).all().map((row) => row.name));
+  const missingGuards = REQUIRED_GUARDS.filter((name) => !triggers.has(name));
+  if (missingGuards.length) {
+    throw new Error(`Catalog identity migration is missing required guards: ${missingGuards.join(', ')}`);
+  }
+  const systems = Number(db.prepare('SELECT COUNT(*) AS count FROM systems').get().count);
+  const modules = Number(db.prepare('SELECT COUNT(*) AS count FROM erp_modules').get().count);
+  const erpIdentities = Number(db.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count);
+  const moduleIdentities = Number(db.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count);
+  if (systems !== erpIdentities || modules !== moduleIdentities) {
+    throw new Error('Catalog identity registry counts do not match operational system/module rows.');
+  }
+  const mismatchedSystems = Number(db.prepare(`
+    SELECT COUNT(*) AS count
+    FROM systems system
+    LEFT JOIN catalog_erp_identities identity
+      ON identity.erp_guid = system.erp_guid
+    WHERE identity.erp_guid IS NULL OR identity.lifecycle_state <> 'ACTIVE'
+  `).get().count);
+  const mismatchedModules = Number(db.prepare(`
+    SELECT COUNT(*) AS count
+    FROM erp_modules module
+    LEFT JOIN catalog_module_identities identity
+      ON identity.module_guid = module.module_guid
+     AND identity.erp_guid = module.erp_guid
+     AND identity.module_type = module.module_type
+    WHERE identity.module_guid IS NULL OR identity.lifecycle_state <> 'ACTIVE'
+  `).get().count);
+  if (mismatchedSystems || mismatchedModules) {
+    throw new Error('Catalog operational rows do not exactly match active permanent identity records.');
+  }
+  const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
+  if (fkViolations.length) {
+    throw new Error(`Catalog identity migration has foreign-key violations: ${JSON.stringify(fkViolations)}`);
+  }
+  return { systems, modules, erpIdentities, moduleIdentities };
+}
+
+function addForeignKeyToCreateTableSql(sql, tableName, replacementName, foreignKeyClause) {
+  const prefix = new RegExp(
+    '^(\\s*CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?)(?:"' + tableName +
+      '"|\\x60' + tableName + '\\x60|\\[' + tableName + '\\]|' + tableName + ')(\\s*\\()',
+    'i',
+  );
+  if (!prefix.test(sql)) {
+    throw new Error(`Cannot safely rebuild ${tableName}: unsupported CREATE TABLE SQL.`);
+  }
+  const renamed = sql.replace(prefix, `$1${replacementName}$2`);
+  const close = renamed.lastIndexOf(')');
+  if (close < 0) throw new Error(`Cannot safely rebuild ${tableName}: closing table delimiter is missing.`);
+  return renamed.slice(0, close) + ',\n  ' + foreignKeyClause + '\n' + renamed.slice(close);
+}
+
+function readSequence(db, tableName, createSql) {
+  if (!/AUTOINCREMENT/i.test(createSql)) return null;
+  const row = db.prepare('SELECT seq FROM sqlite_sequence WHERE name = ?').get(tableName);
+  return row ? Number(row.seq) : 0;
+}
+
+function restoreSequence(db, tableName, savedSequence) {
+  if (savedSequence === null) return;
+  const current = db.prepare('SELECT seq FROM sqlite_sequence WHERE name = ?').get(tableName);
+  const next = Math.max(savedSequence, current ? Number(current.seq) : 0);
+  if (current) {
+    db.prepare('UPDATE sqlite_sequence SET seq = ? WHERE name = ?').run(next, tableName);
+  } else {
+    db.prepare('INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)').run(tableName, next);
+  }
+}
+
+function rebuildOperationalTableWithForeignKey(db, tableName, foreignKeyClause) {
+  const temporaryName = `__entry_identity_v1_${tableName}`;
+  if (tableNames(db).has(temporaryName)) {
+    throw new Error(`Catalog identity migration found an unexpected temporary table: ${temporaryName}`);
+  }
+  const table = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?"
+  ).get(tableName);
+  if (!table?.sql) throw new Error(`Catalog identity migration cannot find the ${tableName} table definition.`);
+
+  const columns = db.prepare(`PRAGMA table_xinfo(${quoteIdentifier(tableName)})`).all()
+    .filter((column) => Number(column.hidden || 0) === 0)
+    .map((column) => column.name);
+  if (!columns.length) throw new Error(`Catalog identity migration cannot inspect ${tableName} columns.`);
+
+  const objects = db.prepare(
+    "SELECT type, name, sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL ORDER BY CASE type WHEN 'index' THEN 0 ELSE 1 END, name"
+  ).all(tableName);
+  const sequence = readSequence(db, tableName, table.sql);
+  const newSql = addForeignKeyToCreateTableSql(table.sql, tableName, temporaryName, foreignKeyClause);
+  db.exec(newSql);
+
+  const columnList = columns.map(quoteIdentifier).join(', ');
+  db.exec(`INSERT INTO ${quoteIdentifier(temporaryName)} (${columnList}) SELECT ${columnList} FROM ${quoteIdentifier(tableName)}`);
+  db.exec(`DROP TABLE ${quoteIdentifier(tableName)}`);
+  db.exec(`ALTER TABLE ${quoteIdentifier(temporaryName)} RENAME TO ${quoteIdentifier(tableName)}`);
+
+  for (const object of objects) db.exec(object.sql);
+  restoreSequence(db, tableName, sequence);
+}
+
+function readBackfillRows(db) {
+  const systems = db.prepare(
+    'SELECT id, erp_guid, created_at FROM systems ORDER BY id'
+  ).all();
+  const modules = db.prepare(
+    'SELECT module_guid, erp_guid, module_type, created_at FROM erp_modules ORDER BY id'
+  ).all();
+  const invalid = [];
+  for (const row of systems) {
+    if (typeof row.created_at !== 'string' || !row.created_at.trim()) {
+      invalid.push({ kind: 'system', id: Number(row.id), code: 'SYSTEM_CREATED_AT_MISSING' });
+    }
+  }
+  for (const row of modules) {
+    if (typeof row.created_at !== 'string' || !row.created_at.trim()) {
+      invalid.push({ kind: 'module', moduleGuid: row.module_guid, code: 'MODULE_CREATED_AT_MISSING' });
+    }
+    if (!CATALOG_IDENTITY_SCHEMA_V1_MODULE_TYPES.includes(row.module_type)) {
+      invalid.push({ kind: 'module', moduleGuid: row.module_guid, code: 'MODULE_TYPE_NOT_CANONICAL' });
+    }
+  }
+  if (invalid.length) {
+    throw new Error(`Catalog identity backfill cannot preserve required source metadata: ${JSON.stringify(invalid)}`);
+  }
+  return { systems, modules };
+}
+
+/**
+ * Produce a read-only migration plan. No DDL, DML, journal-mode changes or
+ * filesystem operations are performed.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db
+ */
+export function planCatalogErpIdentityMigrationV1(db) {
+  if (!db || typeof db.prepare !== 'function') throw new TypeError('A Catalog SQLite database connection is required.');
+  const names = tableNames(db);
+  const hasRegistry = REGISTRY_TABLES.some((name) => names.has(name));
+  const hasMarker = names.has('catalog_identity_schema_migrations');
+  if (hasRegistry || hasMarker) {
+    if (!REGISTRY_TABLES.every((name) => names.has(name)) || !hasMarker) {
+      throw new Error('Catalog identity migration found partial registry state without a complete schema marker.');
+    }
+    return {
+      healthy: true,
+      alreadyApplied: true,
+      verification: verifyApplied(db),
+      dependencies: readForeignKeyDependencies(db),
+    };
+  }
+
+  const report = inspectCatalogErpIdentityIntegrity(db);
+  const { systems, modules } = readBackfillRows(db);
+  const dependencies = readForeignKeyDependencies(db);
+  return {
+    healthy: report.healthy,
+    alreadyApplied: false,
+    report,
+    counts: {
+      systems: systems.length,
+      archivedSystems: systems.filter((row) => Number(db.prepare('SELECT is_archived FROM systems WHERE id = ?').get(row.id)?.is_archived || 0) === 1).length,
+      modules: modules.length,
+      erpIdentitiesToInsert: systems.length,
+      moduleIdentitiesToInsert: modules.length,
+    },
+    dependencies,
+    plannedForeignKeys: [
+      { table: 'systems', from: ['erp_guid'], parent: 'catalog_erp_identities', to: ['erp_guid'], onDelete: 'RESTRICT', onUpdate: 'RESTRICT' },
+      { table: 'erp_modules', from: ['module_guid', 'erp_guid', 'module_type'], parent: 'catalog_module_identities', to: ['module_guid', 'erp_guid', 'module_type'], onDelete: 'RESTRICT', onUpdate: 'RESTRICT' },
+    ],
+  };
+}
+
+/**
+ * Apply schema-v1 registry backfill and operational FK rebuild atomically.
+ * Requires an idle connection with foreign-key enforcement enabled. This is
+ * never called by createCatalog(); an explicit migration runner owns backup,
+ * operator approval and target selection.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {{now?:string}} options
+ */
+export function applyCatalogErpIdentityMigrationV1(db, { now = new Date().toISOString() } = {}) {
+  if (!db || typeof db.exec !== 'function') throw new TypeError('A Catalog SQLite database connection is required.');
+  if (db.isTransaction) throw new Error('Catalog identity migration requires an idle SQLite connection.');
+  const fkState = Number(db.prepare('PRAGMA foreign_keys').get().foreign_keys);
+  if (fkState !== 1) throw new Error('Catalog identity migration requires PRAGMA foreign_keys = ON before it begins.');
+
+  const initialPlan = planCatalogErpIdentityMigrationV1(db);
+  if (initialPlan.alreadyApplied) return initialPlan;
+  if (!initialPlan.healthy) {
+    throw new Error(`Catalog identity migration preflight has conflicts; no changes were applied. Summary: ${JSON.stringify(initialPlan.report.summary)}. Findings: ${JSON.stringify(initialPlan.report.findings)}`);
+  }
+
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    const lockedPlan = planCatalogErpIdentityMigrationV1(db);
+    if (lockedPlan.alreadyApplied) {
+      db.exec('COMMIT');
+      return lockedPlan;
+    }
+    if (!lockedPlan.healthy) {
+      throw new Error(`Catalog identity migration preflight changed before apply. Summary: ${JSON.stringify(lockedPlan.report.summary)}. Findings: ${JSON.stringify(lockedPlan.report.findings)}`);
+    }
+
+    const { systems, modules } = readBackfillRows(db);
+    createCatalogIdentityRegistryTablesV1(db);
+
+    const insertErp = db.prepare(`
+      INSERT INTO catalog_erp_identities
+        (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id)
+      VALUES (?, ?, 'ACTIVE', NULL, ?)
+    `);
+    for (const row of systems) {
+      insertErp.run(row.erp_guid, row.created_at, Number(row.id));
+    }
+
+    const insertModule = db.prepare(`
+      INSERT INTO catalog_module_identities
+        (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at)
+      VALUES (?, ?, ?, ?, 'ACTIVE', NULL)
+    `);
+    for (const row of modules) {
+      insertModule.run(row.module_guid, row.erp_guid, row.module_type, row.created_at);
+    }
+
+    rebuildOperationalTableWithForeignKey(
+      db,
+      'systems',
+      'FOREIGN KEY (erp_guid) REFERENCES catalog_erp_identities(erp_guid) ON DELETE RESTRICT ON UPDATE RESTRICT',
+    );
+    rebuildOperationalTableWithForeignKey(
+      db,
+      'erp_modules',
+      'FOREIGN KEY (module_guid, erp_guid, module_type) REFERENCES catalog_module_identities(module_guid, erp_guid, module_type) ON DELETE RESTRICT ON UPDATE RESTRICT',
+    );
+
+    installCatalogIdentityRegistryGuardsV1(db);
+    db.prepare(
+      'INSERT INTO catalog_identity_schema_migrations (version, name, applied_at) VALUES (?, ?, ?)'
+    ).run(MIGRATION_VERSION, MIGRATION_NAME, now);
+
+    const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
+    if (fkViolations.length) {
+      throw new Error(`Catalog identity migration foreign_key_check failed: ${JSON.stringify(fkViolations)}`);
+    }
+    const verification = verifyApplied(db);
+    db.exec('COMMIT');
+    db.exec('PRAGMA foreign_keys = ON');
+    const finalViolations = db.prepare('PRAGMA foreign_key_check').all();
+    if (finalViolations.length) {
+      throw new Error(`Catalog identity migration post-commit foreign_key_check failed: ${JSON.stringify(finalViolations)}`);
+    }
+    return {
+      healthy: true,
+      alreadyApplied: false,
+      applied: true,
+      verification,
+      dependencies: readForeignKeyDependencies(db),
+    };
+  } catch (error) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw error;
+  } finally {
+    const currentFkState = Number(db.prepare('PRAGMA foreign_keys').get().foreign_keys);
+    if (currentFkState !== 1) db.exec('PRAGMA foreign_keys = ON');
+  }
+}
