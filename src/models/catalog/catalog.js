@@ -4463,8 +4463,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       cloneMode = 'deidentified',
       confirmUnmaskedData = false,
       selectedUserIds = null,
-      userPasswordMode = 'preserve_force_change',
-      disableMigratedUntilConfirmed = false,
       pipelineId = undefined,
       devPassword = '',
       devAdminUsername = 'bootstrap-admin',
@@ -4576,10 +4574,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       );
     }
     const cleanMode = cloneMode;
-    const cleanPwMode =
-      userPasswordMode === 'temp_password_force_change'
-        ? 'temp_password_force_change'
-        : 'preserve_force_change';
     if (cleanMode === 'full_unmasked' && confirmUnmaskedData !== true) {
       throw new LedgerError(
         'Explicit confirmation is required to clone unmasked data without de-identification.',
@@ -4627,8 +4621,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       selectedUserIds: hasSelectedUsers
         ? [...new Set(selectedUserIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))].sort((a, b) => a - b)
         : null,
-      userPasswordMode: cleanPwMode,
-      disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
       pipelineId: effectivePipelineId,
       bootstrapAdminUsername: String(devAdminUsername || 'bootstrap-admin').trim() || 'bootstrap-admin',
     };
@@ -4732,8 +4724,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           sourceSlug: source.slug,
           cloneMode: 'structure_only',
           environment: cleanEnv,
-          userPasswordMode: cleanPwMode,
-          disableMigratedUntilConfirmed: Boolean(disableMigratedUntilConfirmed),
+          copiedAccountsDisabled: true,
           ...userMigrationSummary,
         });
         const completedSystem = getSystemById(created.id);
@@ -4937,8 +4928,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             cloneMode: 'full_unmasked',
             deidentified: false,
             confirmUnmaskedData: true,
-            userPasswordMode: cleanPwMode,
-            disableMigratedUntilConfirmed: true,
+            copiedAccountsDisabled: true,
             copiedAccountsDisabled: credentialDisposition.disabledCopiedAccountCount,
             bootstrapAdminUsername: credentialDisposition.bootstrapAdminUsername,
             attachmentsCopied,
