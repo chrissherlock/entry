@@ -5927,6 +5927,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return { operationId: existing.operationId, targets, result, requestFingerprint: existing.requestFingerprint };
   }
 
+  function readDeletionReplayAuthorized(actor, authority, operationKind, selector, keyHash) {
+    return withCatalogTransaction(() => {
+      const transactionActor = validateDeletionActor(actor, authority);
+      return readDeletionReplay(transactionActor, operationKind, selector, keyHash);
+    });
+  }
+
   function makeDeletionTargetSnapshot(sys, plan) {
     const modules = (sys.modules || []).map((module) => ({
       moduleGuid: String(module.moduleGuid || '').trim(),
@@ -6103,13 +6110,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let operationResult = null;
 
     withCatalogTransaction(() => {
-      concurrentReplay = readDeletionReplay(actor, operationKind, selector, idempotencyKeyHash);
-      if (concurrentReplay) return;
-
       const transactionActor = validateDeletionActor(
         actor,
         actor.kind === 'catalog_admin' ? 'catalog-admin' : 'tutorial-self-service'
       );
+      concurrentReplay = readDeletionReplay(transactionActor, operationKind, selector, idempotencyKeyHash);
+      if (concurrentReplay) return;
+
       const verified = targets.map((target) => {
         const current = getSystemById(target.systemId);
         if (!current) throw new LedgerError('A selected Catalog system no longer exists.', 409, 'DELETION_TARGET_STALE');
@@ -6314,6 +6321,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function deleteSystem(id, actorUsername = 'admin', requestContext = {}) {
     const actor = validateDeletionActor(requestContext.actor, 'catalog-admin');
+    if (typeof actorUsername !== 'string' || !actorUsername.trim() ||
+        actorUsername.toLowerCase() !== actor.username.toLowerCase()) {
+      throw new LedgerError('The audit actor does not match the authenticated principal.', 403, 'DELETION_ACTOR_MISMATCH');
+    }
     const targetId = Number(id);
     if (!Number.isSafeInteger(targetId) || targetId <= 0) {
       throw new LedgerError('A valid Catalog system ID is required.', 400, 'DELETION_TARGET_INVALID');
@@ -6322,17 +6333,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const selector = { type: 'system', systemId: targetId, confirmArchived };
     const idempotencyKey = normaliseDeletionIdempotencyKey(requestContext.idempotencyKey);
     const keyHash = deletionHash(idempotencyKey);
-    const replay = readDeletionReplay(actor, 'system.delete', selector, keyHash);
+    const replay = readDeletionReplayAuthorized(actor, 'catalog-admin', 'system.delete', selector, keyHash);
     if (replay) return replayDeletionResult(replay);
 
     const sys = getSystemById(targetId);
     if (!sys) throw new LedgerError('Bookkeeping system not found.', 404);
     if (sys.isArchived && !confirmArchived) {
       throw new LedgerError('Deleting an archived system requires explicit archived-state confirmation.', 409, 'ARCHIVED_DELETION_CONFIRMATION_REQUIRED');
-    }
-    if (typeof actorUsername !== 'string' || !actorUsername.trim() ||
-        actorUsername.toLowerCase() !== actor.username.toLowerCase()) {
-      throw new LedgerError('The audit actor does not match the authenticated principal.', 403, 'DELETION_ACTOR_MISMATCH');
     }
     const plan = buildSystemCleanupPlan(sys);
     const target = makeDeletionTargetSnapshot(sys, plan);
@@ -6394,7 +6401,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     const idempotencyKey = normaliseDeletionIdempotencyKey(rawIdempotencyKey);
     const keyHash = deletionHash(idempotencyKey);
-    const replay = readDeletionReplay(actor, 'tutorial.factory_reset', selector, keyHash);
+    const replay = readDeletionReplayAuthorized(
+      actor, authority, 'tutorial.factory_reset', selector, keyHash
+    );
     if (replay) return replayDeletionResult(replay);
 
     let tutorials = [];
