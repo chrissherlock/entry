@@ -282,4 +282,19 @@ test('ERP identity failures remain explicit through tenant session and service-t
     assert.equal(rejection.code, 'ERP_IDENTITY_MISMATCH');
     assert.equal(JSON.stringify(trace).includes(conflictingGuid), false);
   }
+
+  // A failed lazy attachment must not leave a poisoned cached context or open
+  // handle that prevents a later, correctly identified open.
+  const repair = new DatabaseSync(f.tenantAErpPath);
+  try {
+    repair.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1')
+      .run('11111111-1111-4111-8111-111111111111');
+  } finally {
+    repair.close();
+  }
+  const recovered = await fetch(`${f.baseUrl}/api/v1/auth/me`, {
+    headers: { Cookie: f.tenantACookie },
+  });
+  assert.equal(recovered.status, 200);
+  assert.equal((await recovered.json()).authenticated, true);
 });
