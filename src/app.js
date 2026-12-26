@@ -1292,6 +1292,7 @@ export function createApp(dbOrCatalog, options = {}) {
   app.use('/api/v1/auth/me/password', authRateLimiter);
   app.use('/api/v1/catalog/me/password', authRateLimiter);
   const apiV1Router = createApiV1Router(apiV1Deps);
+  app.locals.coreDataDir = apiV1Deps.dataDir;
   app.use(
     '/api/v1',
     apiReadRateLimiter,
