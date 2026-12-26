@@ -8,6 +8,7 @@ import { openCoreDatabase, createEntryCoreService } from '../../../src/models/co
 import { createCoreGovernanceService } from '../../../src/models/core/governance.js';
 import { createCoreRouter } from '../../../src/controllers/core.js';
 import { createTrustedIdentityContext } from '../../../packages/shared-identity/index.js';
+import { createRequestTracing } from '../../../src/middleware/request-tracing.js';
 
 const TENANT_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const TENANT_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -25,10 +26,14 @@ async function withCoreServer({
   allSystemsAccess = false,
   trustedIdentity = true,
   genericServiceToken = false,
+  missingIdentityContext = false,
+  identityContextOverride = undefined,
+  traceDiagnostics = false,
 } = {}, fn) {
   const db = openCoreDatabase(':memory:');
   const coreService = createEntryCoreService(db);
   const app = express();
+  const tracer = traceDiagnostics ? createRequestTracing() : null;
   app.use(express.json());
   app.use((req, _res, next) => {
     req.requestId = 'req-core-route-auth';
@@ -62,17 +67,22 @@ async function withCoreServer({
       };
     }
     const identity = { tenantErpGuid: identityTenantErpGuid, principalType, principalId: identityPrincipalId };
-    req.identityContext = trustedIdentity ? createTrustedIdentityContext(identity) : identity;
+    if (!missingIdentityContext) {
+      req.identityContext = identityContextOverride !== undefined
+        ? identityContextOverride
+        : trustedIdentity ? createTrustedIdentityContext(identity) : identity;
+    }
     if (systemErpGuid) req.system = { erpGuid: systemErpGuid };
     next();
   });
+  if (tracer) app.use(tracer.middleware);
   app.use('/api/v1', createCoreRouter({ express, coreService }));
   const server = await new Promise((resolve) => {
     const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
   });
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   try {
-    await fn({ baseUrl, db, coreService });
+    await fn({ baseUrl, db, coreService, tracer });
   } finally {
     await new Promise((resolve) => server.close(resolve));
     db.close();
@@ -140,6 +150,14 @@ async function reqJson(baseUrl, method, path, { body = null, headers = {} } = {}
     headers: response.headers,
     json: await response.json().catch(() => ({})),
   };
+}
+
+function assertSameDenialContract(actual, expected) {
+  assert.equal(actual.status, expected.status);
+  assert.deepEqual(actual.json, expected.json);
+  for (const header of ['content-type', 'cache-control', 'vary', 'www-authenticate', 'idempotent-replayed']) {
+    assert.equal(actual.headers.get(header), expected.headers.get(header), `header ${header}`);
+  }
 }
 
 const partyPayload = {
@@ -226,10 +244,10 @@ test('Core party and evidence reads require active membership in the exact tenan
     const inactiveParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-inactive');
     const ambiguousParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-ambiguous');
     assert.equal(deniedParties.status, 404);
-    assert.deepEqual(deniedParties.json, crossTenantParties.json);
-    assert.deepEqual(deniedParties.json, missingParties.json);
-    assert.deepEqual(deniedParties.json, inactiveParties.json);
-    assert.deepEqual(deniedParties.json, ambiguousParties.json);
+    assertSameDenialContract(deniedParties, crossTenantParties);
+    assertSameDenialContract(deniedParties, missingParties);
+    assertSameDenialContract(deniedParties, inactiveParties);
+    assertSameDenialContract(deniedParties, ambiguousParties);
 
     const allowedEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-a');
     assert.equal(allowedEvidence.status, 200);
@@ -242,11 +260,67 @@ test('Core party and evidence reads require active membership in the exact tenan
     const inactiveEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-inactive');
     const ambiguousEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-ambiguous');
     assert.equal(deniedEvidence.status, 404);
-    assert.deepEqual(deniedEvidence.json, crossTenantEvidence.json);
-    assert.deepEqual(deniedEvidence.json, missingEvidence.json);
-    assert.deepEqual(deniedEvidence.json, inactiveEvidence.json);
-    assert.deepEqual(deniedEvidence.json, ambiguousEvidence.json);
+    assertSameDenialContract(deniedEvidence, crossTenantEvidence);
+    assertSameDenialContract(deniedEvidence, missingEvidence);
+    assertSameDenialContract(deniedEvidence, inactiveEvidence);
+    assertSameDenialContract(deniedEvidence, ambiguousEvidence);
+
+    const deniedPartyPost = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
+      body: { ...partyPayload, book_id: 'book-b' },
+      headers: { 'Idempotency-Key': 'non-enumeration-denied-party' },
+    });
+    const missingPartyPost = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
+      body: { ...partyPayload, book_id: 'missing-book' },
+      headers: { 'Idempotency-Key': 'non-enumeration-missing-party' },
+    });
+    assertSameDenialContract(deniedPartyPost, missingPartyPost);
+
+    const deniedEvidencePost = await reqJson(baseUrl, 'POST', '/api/v1/core/evidence', {
+      body: { ...evidencePayload, book_id: 'book-b' },
+      headers: { 'Idempotency-Key': 'non-enumeration-denied-evidence' },
+    });
+    const missingEvidencePost = await reqJson(baseUrl, 'POST', '/api/v1/core/evidence', {
+      body: { ...evidencePayload, book_id: 'missing-book' },
+      headers: { 'Idempotency-Key': 'non-enumeration-missing-evidence' },
+    });
+    assertSameDenialContract(deniedEvidencePost, missingEvidencePost);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM evidence_documents').get().count, 0);
   });
+
+  await withCoreServer({ principalType: 'integration', principalId: '7' }, async ({ baseUrl, db }) => {
+    createBook(db, {
+      bookId: 'book-a',
+      principalType: 'integration',
+      principalId: '7',
+      roleKey: 'VIEWER',
+      canPrepare: false,
+      canApprove: false,
+      canReleaseFunds: false,
+    });
+    const deniedPartyPost = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
+      body: partyPayload,
+      headers: { 'Idempotency-Key': 'non-enumeration-viewer-party' },
+    });
+    const missingPartyPost = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
+      body: { ...partyPayload, book_id: 'missing-book' },
+      headers: { 'Idempotency-Key': 'non-enumeration-viewer-party-missing' },
+    });
+    assertSameDenialContract(deniedPartyPost, missingPartyPost);
+
+    const deniedEvidencePost = await reqJson(baseUrl, 'POST', '/api/v1/core/evidence', {
+      body: evidencePayload,
+      headers: { 'Idempotency-Key': 'non-enumeration-viewer-evidence' },
+    });
+    const missingEvidencePost = await reqJson(baseUrl, 'POST', '/api/v1/core/evidence', {
+      body: { ...evidencePayload, book_id: 'missing-book' },
+      headers: { 'Idempotency-Key': 'non-enumeration-viewer-evidence-missing' },
+    });
+    assertSameDenialContract(deniedEvidencePost, missingEvidencePost);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM evidence_documents').get().count, 0);
+  });
+
 });
 
 
@@ -406,6 +480,35 @@ test('untrusted, disabled, generic-token and legacy-unresolved principals fail c
     });
   });
 
+
+  await withCoreServer({ principalType: 'service_account', trustedIdentity: false }, async ({ baseUrl, db, coreService }) => {
+    createBook(db, { bookId: 'book-a' });
+    let reads = 0;
+    const listParties = coreService.parties.listParties;
+    coreService.parties.listParties = (...args) => {
+      reads += 1;
+      return listParties(...args);
+    };
+    const response = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    assert.equal(response.status, 404);
+    assert.equal(response.json.code, 'CORE_BOOK_NOT_FOUND');
+    assert.equal(reads, 0);
+  });
+
+  await withCoreServer({ missingIdentityContext: true }, async ({ baseUrl, db }) => {
+    createBook(db, { bookId: 'book-a' });
+    const response = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    assert.equal(response.status, 404);
+    assert.equal(response.json.code, 'CORE_BOOK_NOT_FOUND');
+  });
+
+  await withCoreServer({ trustedIdentity: false, identityTenantErpGuid: 'not-a-tenant-guid' }, async ({ baseUrl, db }) => {
+    createBook(db, { bookId: 'book-a' });
+    const response = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    assert.equal(response.status, 404);
+    assert.equal(response.json.code, 'CORE_BOOK_NOT_FOUND');
+  });
+
   await withCoreServer({ genericServiceToken: true }, async ({ baseUrl, db, coreService }) => {
     createBook(db, { bookId: 'book-a' });
     let reads = 0;
@@ -418,6 +521,30 @@ test('untrusted, disabled, generic-token and legacy-unresolved principals fail c
     assert.equal(response.status, 403);
     assert.equal(response.json.code, 'CORE_PRINCIPAL_REQUIRED');
     assert.equal(reads, 0);
+  });
+});
+
+
+test('authorization denials retain safe request-correlated trace diagnostics', async () => {
+  await withCoreServer({ traceDiagnostics: true }, async ({ baseUrl, db, tracer }) => {
+    createBook(db, { bookId: 'book-a', membership: false });
+    const response = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    assert.equal(response.status, 404);
+    assert.equal(response.json.code, 'CORE_BOOK_NOT_FOUND');
+    const traceId = response.headers.get('x-trace-id');
+    assert.ok(traceId);
+    const trace = tracer.getTrace(traceId);
+    assert.ok(trace);
+    assert.equal(trace.requestId, 'req-core-route-auth');
+    const denial = trace.events.find((event) => event.event === 'core.authorization.denied');
+    assert.ok(denial);
+    assert.equal(denial.reasonCode, 'CORE_MEMBERSHIP_NOT_ACTIVE');
+    assert.equal(denial.method, 'GET');
+    assert.equal(denial.route, '/core/parties');
+    assert.equal(Object.hasOwn(denial, 'bookId'), false);
+    assert.equal(Object.hasOwn(denial, 'tenantErpGuid'), false);
+    assert.equal(Object.hasOwn(denial, 'principalId'), false);
+    assert.equal(JSON.stringify(response.json).includes('book-a'), false);
   });
 });
 
@@ -474,6 +601,99 @@ test('party and evidence idempotent replays re-authorize current membership befo
   });
 });
 
+
+
+test('loss of prepare capability is effective on the next request', async () => {
+  await withCoreServer({}, async ({ baseUrl, db, coreService }) => {
+    createBook(db, { bookId: 'book-a' });
+    const calls = { party: 0, evidence: 0 };
+    const upsertParty = coreService.parties.upsertParty.bind(coreService.parties);
+    const registerEvidence = coreService.referenceData.registerEvidenceDocument.bind(coreService.referenceData);
+    coreService.parties.upsertParty = (...args) => { calls.party += 1; return upsertParty(...args); };
+    coreService.referenceData.registerEvidenceDocument = (...args) => { calls.evidence += 1; return registerEvidence(...args); };
+    const firstParty = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
+      body: partyPayload,
+      headers: { 'Idempotency-Key': 'party-capability-loss' },
+    });
+    assert.equal(firstParty.status, 201);
+    const firstEvidence = await reqJson(baseUrl, 'POST', '/api/v1/core/evidence', {
+      body: evidencePayload,
+      headers: { 'Idempotency-Key': 'evidence-capability-loss' },
+    });
+    assert.equal(firstEvidence.status, 201);
+
+    db.prepare(`
+      UPDATE book_memberships
+      SET can_prepare = 0, membership_version = membership_version + 1
+      WHERE membership_id = ?
+    `).run('mem-book-a-human-1');
+
+    const deniedPartyWrite = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
+      body: partyPayload,
+      headers: { 'Idempotency-Key': 'party-capability-loss-new-key' },
+    });
+    const deniedEvidenceWrite = await reqJson(baseUrl, 'POST', '/api/v1/core/evidence', {
+      body: evidencePayload,
+      headers: { 'Idempotency-Key': 'evidence-capability-loss-new-key' },
+    });
+    assert.equal(deniedPartyWrite.status, 404);
+    assert.equal(deniedEvidenceWrite.status, 404);
+
+    const partyRead = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    const evidenceRead = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-a');
+    assert.equal(partyRead.status, 200);
+    assert.equal(evidenceRead.status, 200);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM evidence_documents').get().count, 1);
+    assert.deepEqual(calls, { party: 1, evidence: 1 });
+  });
+});
+
+
+test('party and evidence replays are denied after prepare capability loss', async () => {
+  await withCoreServer({}, async ({ baseUrl, db, coreService }) => {
+    createBook(db, { bookId: 'book-a' });
+    const calls = { party: 0, evidence: 0 };
+    const upsertParty = coreService.parties.upsertParty.bind(coreService.parties);
+    const registerEvidence = coreService.referenceData.registerEvidenceDocument.bind(coreService.referenceData);
+    coreService.parties.upsertParty = (...args) => { calls.party += 1; return upsertParty(...args); };
+    coreService.referenceData.registerEvidenceDocument = (...args) => { calls.evidence += 1; return registerEvidence(...args); };
+    const firstParty = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
+      body: partyPayload,
+      headers: { 'Idempotency-Key': 'party-capability-replay' },
+    });
+    assert.equal(firstParty.status, 201);
+    const firstEvidence = await reqJson(baseUrl, 'POST', '/api/v1/core/evidence', {
+      body: evidencePayload,
+      headers: { 'Idempotency-Key': 'evidence-capability-replay' },
+    });
+    assert.equal(firstEvidence.status, 201);
+
+    db.prepare(`
+      UPDATE book_memberships
+      SET can_prepare = 0, membership_version = membership_version + 1
+      WHERE membership_id = ?
+    `).run('mem-book-a-human-1');
+
+    const partyReplay = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
+      body: partyPayload,
+      headers: { 'Idempotency-Key': 'party-capability-replay' },
+    });
+    const evidenceReplay = await reqJson(baseUrl, 'POST', '/api/v1/core/evidence', {
+      body: evidencePayload,
+      headers: { 'Idempotency-Key': 'evidence-capability-replay' },
+    });
+    assert.equal(partyReplay.status, 404);
+    assert.equal(evidenceReplay.status, 404);
+    assert.equal(partyReplay.json.code, 'CORE_BOOK_NOT_FOUND');
+    assert.equal(evidenceReplay.json.code, 'CORE_BOOK_NOT_FOUND');
+    assert.equal(partyReplay.headers.get('idempotent-replayed'), null);
+    assert.equal(evidenceReplay.headers.get('idempotent-replayed'), null);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM evidence_documents').get().count, 1);
+    assert.deepEqual(calls, { party: 1, evidence: 1 });
+  });
+});
 
 test('configured Core data directory persists book membership across router instances', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-core-route-persistence-'));

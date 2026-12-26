@@ -11,6 +11,7 @@ import { withTransaction } from '../models/ledger/db.js';
 import { formatCentsToDecimal } from '../models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../models/auth/permissions.js';
 import { ERP_MODULE_TYPES } from '../models/erp/erp-db.js';
+import { recordCurrentTraceEvent } from '../middleware/request-tracing.js';
 
 export function createCoreRouter({
   express,
@@ -56,6 +57,11 @@ export function createCoreRouter({
       const isGenericServiceToken =
         req.user?.isServiceToken === true && req.user?.isIntegration !== true;
       if (isGenericServiceToken) {
+        recordCurrentTraceEvent('core.authorization.denied', {
+          method: req.method,
+          route: req.route?.path || req.path,
+          reasonCode: 'CORE_PRINCIPAL_REQUIRED',
+        }, 'warn');
         return res.status(403).json({
           error: 'Generic service tokens do not have a durable Entry.Core principal.',
           code: 'CORE_PRINCIPAL_REQUIRED',
@@ -106,8 +112,16 @@ export function createCoreRouter({
 
   function assertCoreBookMembership(req, svc, candidateBookId, { requirePrepare = false } = {}) {
     const bookId = String(candidateBookId ?? '').trim();
-    const inaccessible = () => new CoreError('Core book not found.', 404, 'CORE_BOOK_NOT_FOUND');
-    if (!bookId) throw inaccessible();
+    const inaccessible = (reasonCode = 'CORE_BOOK_NOT_FOUND') => {
+      recordCurrentTraceEvent('core.authorization.denied', {
+        method: req.method,
+        route: req.route?.path || req.path,
+        reasonCode,
+        requiredCapability: requirePrepare ? 'canPrepare' : 'read',
+      }, 'warn');
+      return new CoreError('Core book not found.', 404, 'CORE_BOOK_NOT_FOUND');
+    };
+    if (!bookId) throw inaccessible('CORE_BOOK_REQUIRED');
 
     const identityContext = req.identityContext;
     const lookup = createCoreMembershipLookup(svc.db, {
@@ -159,10 +173,10 @@ export function createCoreRouter({
     });
 
     const decision = lookup.lookupMembership({ bookId, identityContext });
-    if (
-      !decision.authorized ||
-      (requirePrepare && decision.capabilities?.canPrepare !== true)
-    ) throw inaccessible();
+    if (!decision.authorized) throw inaccessible(decision.reasonCode || 'CORE_MEMBERSHIP_DENIED');
+    if (requirePrepare && decision.capabilities?.canPrepare !== true) {
+      throw inaccessible('CORE_PREPARE_CAPABILITY_REQUIRED');
+    }
 
     return bookId;
   }
