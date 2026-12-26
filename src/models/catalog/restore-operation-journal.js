@@ -263,5 +263,39 @@ export function createCatalogRestoreOperationJournal(db) {
     });
   }
 
-  return Object.freeze({ create, advance, listIncomplete, reconcileIncomplete });
+  function listStatuses({ limit = 50 } = {}) {
+    const requestedLimit = Number(limit);
+    if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 100) {
+      throw new TypeError('Restore operation status limit must be an integer between 1 and 100.');
+    }
+    const rows = db.prepare(`
+      SELECT operation_id AS operationId, mode, generation_id AS generationId,
+             erp_guid AS erpGuid, phase, disposition,
+             created_at AS createdAt, updated_at AS updatedAt
+      FROM catalog_restore_operations
+      ORDER BY created_at DESC, operation_id DESC
+      LIMIT ?
+    `).all(requestedLimit);
+    return Object.freeze(rows.map((row) => {
+      const status = row.phase === 'prepared' ? 'staged' :
+        row.phase === 'succeeded' ? 'published' :
+          row.phase === 'rolled_back' ? 'rolled_back' :
+            row.phase === 'manual_repair' ? 'manual_repair_required' :
+              row.phase;
+      return Object.freeze({
+        operationId: row.operationId,
+        mode: row.mode,
+        generationId: row.generationId,
+        erpGuid: row.erpGuid,
+        status,
+        phase: row.phase,
+        disposition: row.disposition,
+        terminal: TERMINAL_STATES.has(row.phase),
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      });
+    }));
+  }
+
+  return Object.freeze({ create, advance, listIncomplete, listStatuses, reconcileIncomplete });
 }
