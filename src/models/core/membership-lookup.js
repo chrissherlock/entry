@@ -63,8 +63,14 @@ function isEffective(row, nowMs) {
   return true;
 }
 
-function validCapabilityRow(row) {
-  return row.capabilityPolicyVersion === SUPPORTED_POLICY_VERSION &&
+function validPersistedActiveRow(row) {
+  const validEffectiveFrom = row.effectiveFrom === null || row.effectiveFrom === undefined ||
+    Number.isFinite(Date.parse(row.effectiveFrom));
+  const validEffectiveUntil = row.effectiveUntil === null || row.effectiveUntil === undefined ||
+    Number.isFinite(Date.parse(row.effectiveUntil));
+  return row.isActive === 1 &&
+    validEffectiveFrom && validEffectiveUntil &&
+    row.capabilityPolicyVersion === SUPPORTED_POLICY_VERSION &&
     CAPABILITY_FIELDS.every((field) => row[field] === 0 || row[field] === 1);
 }
 
@@ -142,8 +148,7 @@ export function createCoreMembershipLookup(db, {
 
       // An ACTIVE row with contradictory active state or unsupported policy is
       // corruption/unknown authority, not a reason to fall back to another row.
-      if (rows.some((row) => row.membershipStatus === 'ACTIVE' &&
-          (row.isActive !== 1 || !validCapabilityRow(row)))) {
+      if (rows.some((row) => row.membershipStatus === 'ACTIVE' && !validPersistedActiveRow(row))) {
         return denied('CORE_MEMBERSHIP_STATE_INVALID');
       }
 
