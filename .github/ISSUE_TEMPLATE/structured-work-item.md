@@ -43,6 +43,13 @@ labels: []
 - **Issue role:** Standalone / Parent / Child
 - **Why this shape:** 
 
+## Documentation impact and required updates
+- **Canonical documents to create/update:** [Exact repository paths or None — reason]
+- **Expected substantive changes:** [What each document must say/define/illustrate, or None — reason]
+- **Owning workstream:** [Issue/AC owner or None]
+
+<!-- Mandatory issue-level inventory. List every affected canonical specification, ADR, API/event contract, operational/security guide, user manual, test inventory or plan. Do not write only “update docs as needed”. Every acceptance criterion also has point 6: Required documentation updates. -->
+
 <!-- Existing-issue fixing follows the parent-first, depth-first workflow in the standard. -->
 
 ## Acceptance criteria
@@ -54,6 +61,7 @@ labels: []
     3. **Dependencies:** [Blocking prerequisite(s), or None.]
     4. **Verification:** [Checks and explicit pass/fail conditions.]
     5. **Required evidence:** [Exact results and artefacts to retain.]
+    6. **Required documentation updates:** [Exact canonical document(s) and expected change, or None — reason.]
 - [ ] **AC-02 — [Outcome group]**
   - [ ] AC-02.1 — [Independently verifiable outcome]
     1. **Objective:** [Observable result or invariant.]
@@ -136,4 +144,4 @@ labels: []
 |---|---|---|
 | YYYY-MM-DD | Issue created / material update | — |
 
-<!-- Every independently actionable criterion/sub-gate must use the five numbered points: Objective, Bounded scope, Dependencies, Verification, Required evidence. Keep each concise; use None with a reason when inapplicable. Shared dependencies/ownership may be stated once under the parent group and referenced by AC ID, but retain all five points on every gate. See sections 4 and 14 of the canonical issue standard. -->\n<!-- The five standard points are a minimum, not a maximum. Add further numbered or clearly labelled points whenever needed to clarify requirements, constraints, expected behaviour, edge cases, sequencing, exclusions or ownership boundaries. Preserve all five standard points in order; clarity and completeness take priority over an exact five-point limit. -->
+<!-- Every independently actionable criterion/sub-gate must use the six numbered points: Objective, Bounded scope, Dependencies, Verification, Required evidence, Required documentation updates. Keep each concise; use None — reason where inapplicable. Shared dependencies/ownership may be stated once under the parent group and referenced by AC ID, but retain all six points on every gate. See sections 4 and 14 of the canonical issue standard. -->\n<!-- The six points are mandatory, not a maximum. Add further numbered or clearly labelled points whenever needed to clarify requirements, constraints, expected behaviour, edge cases, sequencing, exclusions or ownership boundaries. Preserve all six standard points in order; clarity and completeness take priority over an exact six-point limit. -->
