@@ -287,16 +287,25 @@ test('ERP identity failures remain explicit through tenant and service-token aut
     assert.equal(JSON.stringify(trace).includes(conflictingGuid), false);
   }
 
-  async function restoreAndProveRecovery(f, conflictingGuid) {
+  async function proveHandleClosureAndRestoreFixture(f, conflictingGuid) {
     const repair = new DatabaseSync(f.tenantBErpPath);
     try {
+      assert.equal(
+        repair.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get()?.erp_guid,
+        conflictingGuid,
+        'the rejected identity must remain present after the failed open'
+      );
+      repair.exec('BEGIN IMMEDIATE; ROLLBACK;');
       repair.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1')
         .run(f.tenantBExpectedGuid);
     } finally {
       repair.close();
     }
-    const recovered = f.catalog.getSystemContext(f.tenantBSlug);
-    assert.ok(recovered.erpStore, 'a later correctly identified open must recover after the failed attempt');
+    assert.throws(
+      () => f.catalog.getSystemContext(f.tenantBSlug),
+      /system path generation is missing or is not in an allowed lifecycle state/,
+      'identity rejection must leave the Catalog path-generation manual-repair fence in force'
+    );
   }
 
   // Each entry point gets an independent temporary Catalog. A failed
@@ -333,7 +342,7 @@ test('ERP identity failures remain explicit through tenant and service-token aut
       assert.equal(JSON.stringify(capturedLogs).includes(conflictingGuid), false,
         'application logs must not contain the conflicting tenant GUID');
       await assertOperatorTrace(f, result, conflictingGuid);
-      await restoreAndProveRecovery(f, conflictingGuid);
+      await proveHandleClosureAndRestoreFixture(f, conflictingGuid);
     } finally {
       console.log = originalLog;
       console.error = originalError;
