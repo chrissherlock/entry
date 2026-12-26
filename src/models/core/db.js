@@ -88,9 +88,9 @@ function migrateTypedCoreMembershipSchema(db) {
       capability_policy_version TEXT NULL,
       created_at              TEXT NOT NULL,
       updated_at              TEXT NULL,
-      FOREIGN KEY (book_id) REFERENCES books(book_id) ON DELETE CASCADE,
+      FOREIGN KEY (book_id) REFERENCES books(book_id) ON DELETE RESTRICT,
       FOREIGN KEY (book_id, tenant_erp_guid)
-        REFERENCES books(book_id, tenant_erp_guid) ON DELETE CASCADE,
+        REFERENCES books(book_id, tenant_erp_guid) ON DELETE RESTRICT,
       CHECK (
         effective_until IS NULL
         OR (effective_from IS NOT NULL AND effective_until > effective_from)
@@ -145,6 +145,61 @@ function migrateTypedCoreMembershipSchema(db) {
 
     CREATE INDEX idx_core_memberships_book_status
       ON book_memberships(book_id, membership_status, role_key);
+
+    CREATE TRIGGER trg_core_membership_subject_immutable
+    BEFORE UPDATE OF membership_id, book_id, actor_id, tenant_erp_guid,
+                     principal_type, principal_id, role_key
+    ON book_memberships
+    WHEN NEW.membership_id IS NOT OLD.membership_id
+      OR NEW.book_id IS NOT OLD.book_id
+      OR NEW.actor_id IS NOT OLD.actor_id
+      OR NEW.tenant_erp_guid IS NOT OLD.tenant_erp_guid
+      OR NEW.principal_type IS NOT OLD.principal_type
+      OR NEW.principal_id IS NOT OLD.principal_id
+      OR NEW.role_key IS NOT OLD.role_key
+    BEGIN
+      SELECT RAISE(ABORT, 'Core membership subject and role are immutable; create a new grant.');
+    END;
+
+    CREATE TRIGGER trg_core_membership_terminal_immutable
+    BEFORE UPDATE ON book_memberships
+    WHEN OLD.tenant_erp_guid IS NOT NULL
+      AND OLD.membership_status IN ('REVOKED', 'EXPIRED')
+    BEGIN
+      SELECT RAISE(ABORT, 'Terminal Core memberships are immutable.');
+    END;
+
+    CREATE TRIGGER trg_core_membership_version_required
+    BEFORE UPDATE ON book_memberships
+    WHEN OLD.tenant_erp_guid IS NOT NULL
+      AND OLD.membership_status NOT IN ('REVOKED', 'EXPIRED')
+      AND (
+        NEW.can_prepare IS NOT OLD.can_prepare
+        OR NEW.can_approve IS NOT OLD.can_approve
+        OR NEW.can_release_funds IS NOT OLD.can_release_funds
+        OR NEW.membership_status IS NOT OLD.membership_status
+        OR NEW.effective_from IS NOT OLD.effective_from
+        OR NEW.effective_until IS NOT OLD.effective_until
+        OR NEW.capability_policy_version IS NOT OLD.capability_policy_version
+      )
+      AND NEW.membership_version <> OLD.membership_version + 1
+    BEGIN
+      SELECT RAISE(ABORT, 'Core membership changes require the next membership_version.');
+    END;
+
+    CREATE TRIGGER trg_core_membership_version_monotonic
+    BEFORE UPDATE OF membership_version ON book_memberships
+    WHEN OLD.tenant_erp_guid IS NOT NULL
+      AND NEW.membership_version <> OLD.membership_version + 1
+    BEGIN
+      SELECT RAISE(ABORT, 'Core membership_version must advance by exactly one.');
+    END;
+
+    CREATE TRIGGER trg_core_membership_no_delete
+    BEFORE DELETE ON book_memberships
+    BEGIN
+      SELECT RAISE(ABORT, 'Core membership history is immutable and cannot be deleted.');
+    END;
   `);
 }
 
