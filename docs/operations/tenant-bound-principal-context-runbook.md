@@ -38,7 +38,7 @@ Run from the repository root, substituting the absolute path and operator detail
 npm run identity:bootstrap-local -- --database "/absolute/path/to/books.db" --actor "operator identifier" --reason "Explicit initialisation of this single-database installation" --confirm
 ```
 
-The --confirm flag is mandatory. --database, --actor and --reason are mandatory. The command rejects unknown or repeated arguments, in-memory databases, missing/non-regular files, Catalog databases, Catalog-managed Books paths, and databases without the required Books tables.
+The --confirm flag is mandatory. --database, --actor and --reason are mandatory. The database path must be absolute. The command rejects unknown or repeated arguments, in-memory databases, missing/non-regular files, Catalog databases, Catalog-managed Books paths, and databases without the required Books tables.
 
 The command:
 
