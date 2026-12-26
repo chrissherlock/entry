@@ -1,6 +1,6 @@
 # ADR-0024: Catalog ERP Identity Repair Operator Interfaces
 
-- **Status:** Accepted & Implementing
+- **Status:** Accepted; external operator interfaces deferred to follow-on implementation
 - **Date:** 2026-12-26
 - **Tracks:** [Issue #646](https://github.com/chrissherlock/entry/issues/646)
 - **Extends:** [ADR-0001](0001-financial-system-of-record-architecture.md), [ADR-0021](0021-catalog-database-inventory-and-read-api.md), [ADR-0022](0022-durable-catalog-security-audit-events.md), [ADR-0023](0023-erp-tenant-identity-verification-and-exceptional-repair.md)
@@ -8,7 +8,7 @@
 
 ## Context
 
-The Catalog-owned ERP identity repair service is implemented internally, but operators and external automation cannot invoke it through a supported interface. A service function alone is not an operational interface. Operators need a controlled way to inspect a mismatch, submit an explicitly authorised repair request, and verify the durable result without opening SQLite files or calling internal modules.
+The Catalog-owned ERP identity repair service is implemented internally and its isolated alpha mechanism verification is complete, but operators and external automation cannot invoke it through a supported interface. A service function alone is not an operational interface. Operators need a controlled way to inspect a mismatch, submit an explicitly authorised repair request, and verify the durable result without opening SQLite files or calling internal modules.
 
 The project already distinguishes Catalog Administrator sessions from narrow read-only inventory credentials. A credential that can enumerate Catalog systems must not become a general Catalog mutation credential. Repair is especially sensitive because it can change the identity field of a tenant database and must satisfy ADR-0023's independent evidence, mutation-fencing, receipt and audit requirements.
 
@@ -73,8 +73,8 @@ Scripts must be safe to run repeatedly, validate required arguments before netwo
 
 ### 5. Delivery sequencing and production gate
 
-- The HTTP endpoint, CLI and helper scripts are subsequent implementation work after #646 AC-05.5 is resolved and accepted.
-- Until then, the internal service remains an internal implementation component and no operator-facing invocation is supported.
+- The HTTP endpoint, CLI and helper scripts are subsequent implementation work after #646 AC-05.5 is resolved and accepted. AC-05.5 mechanism verification is now complete; external interface delivery remains separately scoped.
+- The internal service remains an internal implementation component and no operator-facing invocation is supported.
 - The interface implementation must include OpenAPI request/response/error schemas, Catalog Admin authorization tests, tenant/inventory credential denial tests, redaction/non-disclosure tests, idempotency and timeout/reconciliation tests, and end-to-end tests through the public API.
 - The CLI/scripts must have usage documentation, safe examples, exit-code behaviour, secret-handling rules and tests.
 - Even after API/CLI implementation, real-database repair remains disabled until the post-release qualification of real-world Level A/Level B evidence sources required by ADR-0023 is complete.
@@ -99,12 +99,12 @@ Scripts must be safe to run repeatedly, validate required arguments before netwo
 | Capability | Status |
 |---|---|
 | Catalog-owned internal repair service | Implemented in PR #899 |
-| Synthetic-fixture mechanism tests | Implemented; AC-05.5 acceptance still in progress |
+| Synthetic-fixture mechanism tests | Implemented and verified for isolated alpha mechanism behaviour |
 | Catalog Admin HTTP repair endpoint | Designed; not implemented |
 | CLI repair command | Designed; not implemented |
 | Read-only diagnostic/verification scripts | Proposed; not implemented |
 | Real-world evidence source qualification | Deferred until after release |
-| Real-database repair | Disabled; must fail closed |
+| Real-database repair | Disabled; must fail closed until post-release real-world Level A/Level B evidence qualification |
 
 ## References
 
