@@ -102,7 +102,7 @@ The implementation contract is:
 - The explicit one-time command is `npm run identity:bootstrap-local -- --database "/absolute/path/to/books.db" --actor "operator" --reason "reason" --confirm`. It requires an existing eligible Books database, rejects Catalog-managed targets, generates the UUID internally and atomically commits the identity and operator audit rows.
 - Repeat bootstrap is refused. If identity/audit insertion fails, both rows roll back. The schema-only tables may remain; an empty, consistent schema can be bootstrapped explicitly after the failure is understood.
 
-The implementation is on branch `feat/643-single-db-tenant-identity`. Do not treat these source changes as verified until exact-head focused/full CI passes and the implementation is merged. The operator runbook is `docs/operations/tenant-bound-principal-context-runbook.md`.
+The single-database identity implementation was merged in [PR #938](https://github.com/chrissherlock/entry/pull/938) as commit `ac27e4bbc10f2a16e21ae5d5c5fe3bf7645fae4a`; exact-head CI [run 51930944839](https://github.com/chrissherlock/entry/actions/runs/51930944839) passed. The operator runbook is `docs/operations/tenant-bound-principal-context-runbook.md`.
 
 ### 1.9 Single supported signed context-token contract — #939
 
