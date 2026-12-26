@@ -1,6 +1,6 @@
 # Tenant-bound principal context
 
-**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). Catalog tenant binding (AC-02.1), human principal resolution (AC-02.2) and integration principal binding (AC-02.3) are verified and merged. Generic service-token denial at the Entry.Core boundary (AC-02.4) is implemented on `feat/643-deny-generic-core-tokens`; exact-head CI and merge are pending. Token-versioning, single-database identity and receiver-enforcement gates remain incomplete.
+**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). Catalog tenant binding (AC-02.1), human principal resolution (AC-02.2), integration principal binding (AC-02.3) and generic service-token denial at the Entry.Core boundary (AC-02.4) are verified and merged. AC-02.4 merged in [PR #914](https://github.com/chrissherlock/entry/pull/914), main commit `5d536ca0ead01b4904d92c2a5446c9bf9d1ad25b`; exact-head required CI [run 51920992754](https://github.com/chrissherlock/entry/actions/runs/51920992754) passed. Token-versioning, single-database identity and receiver-enforcement gates remain incomplete.
 
 ## 1. Authority model
 
