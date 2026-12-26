@@ -6,7 +6,7 @@
  * identity envelope `{ tenantErpGuid, principalType, principalId }` alongside
  * descriptive session/context claims so `erp.books` and standalone Express
  * satellite services (such as `erp.leasing`) share one consistent
- * share one consistent authentication and entity/ledger scoping boundary.
+ * authentication and entity/ledger scoping boundary.
  */
 
 import crypto from 'node:crypto';
@@ -158,7 +158,7 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
   }
 
   function verifyContextToken(token) {
-    if (typeof token !== 'string') return null;
+    if (typeof token !== 'string' || token.length > 16_384) return null;
     const parts = token.split('.');
     if (parts.length !== 3 || parts[0] !== 'erp2') return null;
     const [, encoded, sig] = parts;
