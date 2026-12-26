@@ -136,7 +136,7 @@ test('untrusted, malformed and unsupported principal contexts fail closed before
     insertGrant(f.db);
     for (const identityContext of [
       { tenantErpGuid: TENANT_A, principalType: 'human', principalId: '42' },
-      identity('service_account', '42'),
+      createTrustedIdentityContext({ tenantErpGuid: TENANT_A }),
       identity('human', '0'),
       identity('human', '042'),
       identity('human', 'alice'),
