@@ -9,9 +9,7 @@
 
 ## 1. Important current limitation
 
-<aside>
 **Do not attempt a real-database identity repair.** The internal Catalog repair service exists, but the supported HTTP endpoint, CLI command and operator scripts do not. AC-05.5 runtime acceptance is still in progress. Real-world Level A/Level B evidence-source qualification is deferred until after release, and any repair against a real ERP database must remain disabled and fail closed until that qualification is complete.
-</aside>
 
 This document records the safe operator workflow and the requirements for the future interface. It is not a set of executable repair instructions. Do not call internal JavaScript modules, edit SQLite files, or use ad hoc SQL to change `erp_metadata.erp_guid`.
 
