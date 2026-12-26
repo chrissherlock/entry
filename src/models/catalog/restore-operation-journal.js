@@ -13,6 +13,12 @@ const SAFE_DISPOSITIONS = new Set([
   'owned_targets_removed_and_generation_retired',
   'cleanup_incomplete_or_unverified_manual_repair',
 ]);
+const INTERRUPTED_DISPOSITIONS = new Set([
+  'generation_fenced_manual_repair',
+  'generation_already_manual_repair',
+  'generation_missing_manual_review',
+  'cleanup_verified_before_journal_terminal',
+]);
 const STATUS_BY_PHASE = Object.freeze({
   prepared: 'staged',
   publishing: 'publishing',
@@ -313,6 +319,7 @@ export function createCatalogRestoreOperationJournal(db) {
         phase: row.phase,
         disposition: SAFE_DISPOSITIONS.has(row.disposition) ? row.disposition : null,
         terminal: TERMINAL_STATES.has(row.phase),
+        interrupted: INTERRUPTED_DISPOSITIONS.has(row.disposition),
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       });
