@@ -6,7 +6,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import test from 'node:test';
 
-import { ERP_MODULE_TYPES } from '../../../src/erp/erp-db.js';
+import { ERP_MODULE_TYPES } from '../../../src/models/erp/erp-db.js';
 import { createTestCatalog } from '../../helpers/catalog-identity.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
