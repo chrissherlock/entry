@@ -508,6 +508,7 @@ export function createApp(dbOrCatalog, options = {}) {
             res.status(401).json({ error: 'Invalid, expired, or revoked service token.' });
             return;
           }
+          // External actor is attribution metadata only; it never participates in principal binding.
           const extActor = String(req.headers['x-external-actor'] || '').trim().slice(0, 120);
           if (extActor) tokenUser.externalActor = extActor;
           tokenUser.requestId = req.requestId || null;
@@ -537,6 +538,7 @@ export function createApp(dbOrCatalog, options = {}) {
         res.status(401).json({ error: 'Invalid, expired, or revoked service token.' });
         return;
       }
+      // External actor is attribution metadata only; it never participates in principal binding.
       const extActor = String(req.headers['x-external-actor'] || '').trim().slice(0, 120);
       if (extActor) tokenUser.externalActor = extActor;
       tokenUser.requestId = req.requestId || null;
@@ -736,6 +738,18 @@ export function createApp(dbOrCatalog, options = {}) {
       Number(req.user.integrationId) > 0 &&
       req.user?.integrationIsDisabled === false
     );
+    // Catalog Admin authentication is a separate authority plane. Its req.catalogUser
+    // must never be promoted into a tenant ERP/Core principal.
+    if (isMultiDb && req.catalogUser && !req.user) {
+      requestTracing.record('auth.request.rejected', {
+        reason: 'catalog_admin_not_tenant_principal',
+      }, 'warn');
+      res.status(401).json({
+        error: 'Catalog Admin authentication is not a tenant ERP/Core principal.',
+        code: 'CATALOG_ADMIN_NOT_TENANT_PRINCIPAL',
+      });
+      return;
+    }
     if (isMultiDb && req.user && !hasTrustedTenantIdentity) {
       requestTracing.record('auth.request.rejected', {
         reason: 'missing_or_mismatched_tenant_identity_context',
