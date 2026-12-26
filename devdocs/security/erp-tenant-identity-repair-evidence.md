@@ -233,7 +233,7 @@ The service MUST:
 6. Perform only the narrowly authorised identity repair in a transaction; it MUST NOT alter business data or unrelated metadata.
 7. Record the attempt and outcome under the append-only Catalog audit contract.
 
-The detailed actor/reason/evidence/approval fields, audit transaction semantics and rollback proof are specified in AC-05.3–AC-05.5. The internal Catalog-owned service and its isolated mechanism tests are implemented; the HTTP route remains a proposed contract and is not implemented.
+The detailed actor/reason/evidence/approval fields, audit transaction semantics and rollback proof are specified in AC-05.3–AC-05.5. The internal Catalog-owned service and its isolated mechanism tests are implemented and AC-05.5 is accepted; all 14 repair-specific tests passed with exact-head and post-merge CI. The HTTP route remains a proposed contract and is not implemented; external invocation work is tracked in #903.
 
 **Failure and response boundary**
 Authentication failure, inactive or changed target, evidence rejection, source conflict, stale content, generation change or unavailable verification MUST fail closed. A rejected request MUST leave the ERP database byte-for-byte unchanged and MUST NOT create a writable tenant context as a side effect.
