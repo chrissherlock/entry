@@ -16,7 +16,10 @@ const POLICY = 'core-membership-policy-v1';
 async function withCoreServer({
   principalType = 'human',
   principalId = '1',
+  identityPrincipalId = principalId,
   tenantErpGuid = TENANT_A,
+  identityTenantErpGuid = tenantErpGuid,
+  systemErpGuid = null,
   isDisabled = false,
   userRole = 'owner',
   allSystemsAccess = false,
@@ -58,8 +61,9 @@ async function withCoreServer({
         integrationIsDisabled: false,
       };
     }
-    const identity = { tenantErpGuid, principalType, principalId };
+    const identity = { tenantErpGuid: identityTenantErpGuid, principalType, principalId: identityPrincipalId };
     req.identityContext = trustedIdentity ? createTrustedIdentityContext(identity) : identity;
+    if (systemErpGuid) req.system = { erpGuid: systemErpGuid };
     next();
   });
   app.use('/api/v1', createCoreRouter({ express, coreService }));
@@ -228,6 +232,35 @@ test('Core party and evidence reads require active membership in the exact tenan
     assert.deepEqual(deniedEvidence.json, missingEvidence.json);
     assert.deepEqual(deniedEvidence.json, inactiveEvidence.json);
     assert.deepEqual(deniedEvidence.json, ambiguousEvidence.json);
+  });
+});
+
+
+test('trusted principal must match the authenticated request and Catalog tenant', async () => {
+  await withCoreServer({ principalId: '2', identityPrincipalId: '1' }, async ({ baseUrl, db, coreService }) => {
+    createBook(db, { bookId: 'book-a', principalId: '1' });
+    let reads = 0;
+    const listParties = coreService.parties.listParties;
+    coreService.parties.listParties = (...args) => {
+      reads += 1;
+      return listParties(...args);
+    };
+    const response = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    assert.equal(response.status, 404);
+    assert.equal(reads, 0);
+  });
+
+  await withCoreServer({ systemErpGuid: TENANT_B }, async ({ baseUrl, db, coreService }) => {
+    createBook(db, { bookId: 'book-a', tenantErpGuid: TENANT_A });
+    let reads = 0;
+    const listParties = coreService.parties.listParties;
+    coreService.parties.listParties = (...args) => {
+      reads += 1;
+      return listParties(...args);
+    };
+    const response = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    assert.equal(response.status, 404);
+    assert.equal(reads, 0);
   });
 });
 
