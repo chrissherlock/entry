@@ -76,6 +76,9 @@ test('restore operation status API is Catalog-admin-only, read-only and redacts 
   const anonymous = await request('/api/v1/catalog/restore-operations');
   assert.equal(anonymous.status, 401);
 
+  const journalCountBeforeRead = catalog.catalogDb.prepare(
+    'SELECT COUNT(*) AS count FROM catalog_restore_operations'
+  ).get().count;
   const response = await request('/api/v1/catalog/restore-operations?limit=10', {
     headers: { Cookie: cookie },
   });
@@ -83,6 +86,10 @@ test('restore operation status API is Catalog-admin-only, read-only and redacts 
   assert.match(response.headers.get('cache-control') || '', /no-store/i);
   const payload = await response.json();
   assert.equal(payload.operations.length, 1);
+  const journalCountAfterRead = catalog.catalogDb.prepare(
+    'SELECT COUNT(*) AS count FROM catalog_restore_operations'
+  ).get().count;
+  assert.equal(journalCountAfterRead, journalCountBeforeRead);
   assert.deepEqual(payload.operations[0], {
     operationId,
     mode: 'overwrite_same_tenant',
@@ -180,6 +187,11 @@ test('restore operation status API is Catalog-admin-only, read-only and redacts 
   assert.equal(successfulEvent.details.targetGenerationId, successfulPayload.system.pathGenerationId);
   assert.equal(successfulEvent.details.targetErpGuid, successfulPayload.system.erpGuid);
   assert.doesNotMatch(JSON.stringify(successfulEvent), new RegExp(bootstrapPassword));
+  const integrityResponse = await request('/api/v1/catalog/audit-events/integrity', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(integrityResponse.status, 200);
+  assert.equal((await integrityResponse.json()).valid, true);
 
   const refreshedStatuses = await request('/api/v1/catalog/restore-operations?limit=10', {
     headers: { Cookie: cookie },
