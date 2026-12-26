@@ -222,6 +222,7 @@ export function writeRestoreStagePayloads(stagePlan, {
   erpDbBytes = null,
   appDbEntries = [],
   attachmentFiles = [],
+  onFileWritten = null,
 } = {}) {
   if (!stagePlan || typeof stagePlan !== 'object' || !Array.isArray(stagePlan.appTargets)
     || !Array.isArray(stagePlan.attachmentPaths)) {
@@ -229,6 +230,9 @@ export function writeRestoreStagePayloads(stagePlan, {
   }
   const stageRoot = requireAbsolutePath(stagePlan.stageRoot, 'staging root');
   assertPrivateStageObject(stageRoot, 'directory');
+  if (onFileWritten !== null && typeof onFileWritten !== 'function') {
+    throw new TypeError('Restore staging file-write observer must be a function.');
+  }
   requireBuffer(booksDbBytes, 'the Books database');
 
   const createdDirectories = [];
@@ -282,6 +286,11 @@ export function writeRestoreStagePayloads(stagePlan, {
       } finally {
         fs.closeSync(descriptor);
       }
+      onFileWritten?.(Object.freeze({
+        path: item.path,
+        label: item.label,
+        fileCount: createdFiles.length,
+      }));
     }
   } catch (error) {
     for (const file of [...createdFiles].reverse()) {

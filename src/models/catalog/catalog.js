@@ -7850,6 +7850,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           erpDbBytes,
           appDbEntries,
           attachmentFiles,
+          onFileWritten: ({ path: stagedPath, label, fileCount }) => {
+            options.restoreFaultInjector?.('after_stage_file_write', Object.freeze({
+              operationId: plan.operationId,
+              stageRoot,
+              stagedPath,
+              label,
+              fileCount,
+            }));
+          },
         });
 
         // Migrations and restore-specific credential disposition operate only
