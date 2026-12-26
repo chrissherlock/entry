@@ -275,9 +275,16 @@ export function bootstrapLocalErpIdentity(db, { actor, reason } = {}) {
     const identityCount = Number(db.prepare('SELECT COUNT(*) AS count FROM erp_metadata').get()?.count || 0);
     const auditCount = Number(db.prepare('SELECT COUNT(*) AS count FROM erp_identity_bootstrap_audit').get()?.count || 0);
     if (identityCount !== 0 || auditCount !== 0) {
+      if (identityCount === 1 && auditCount === 1) {
+        resolveLocalErpIdentity(db);
+        throw identityError(
+          'ERP_IDENTITY_ALREADY_INITIALIZED',
+          'The local ERP identity is already initialised; it was not replaced.'
+        );
+      }
       throw identityError(
-        identityCount === 1 && auditCount === 1 ? 'ERP_IDENTITY_ALREADY_INITIALIZED' : 'ERP_IDENTITY_CONFLICT',
-        'The local ERP identity is already initialised or contains conflicting bootstrap evidence; no changes were made.'
+        'ERP_IDENTITY_CONFLICT',
+        'The local ERP identity contains partial or conflicting bootstrap evidence; no changes were made.'
       );
     }
     const erpGuid = randomUUID().toLowerCase();
@@ -288,9 +295,10 @@ export function bootstrapLocalErpIdentity(db, { actor, reason } = {}) {
     db.prepare(
       'INSERT INTO erp_identity_bootstrap_audit (id, event_type, erp_guid, actor, reason, created_at) VALUES (1, ?, ?, ?, ?, ?)'
     ).run(BOOTSTRAP_EVENT, erpGuid, cleanActor, cleanReason, createdAt);
+    const identity = resolveLocalErpIdentity(db);
     db.exec('COMMIT');
     transactionOpen = false;
-    return resolveLocalErpIdentity(db);
+    return identity;
   } catch (error) {
     if (transactionOpen) {
       try {
