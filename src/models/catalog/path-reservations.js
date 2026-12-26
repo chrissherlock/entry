@@ -232,8 +232,23 @@ export function ensureCatalogPathReservationApiSchema(db) {
   }
 
   const currentVersion = Number(db.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get()?.version || 0);
-  if (currentVersion > 7) {
+  if (currentVersion > 6) {
     throw new Error('Catalog path-reservation schema version ' + currentVersion + ' is newer than this application supports.');
+  }
+
+  // Keep this constraint migration separate from the shared path-schema
+  // ledger, whose version ceiling is consumed by sibling schema modules.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS catalog_path_mutation_claim_schema_migrations (
+      version INTEGER PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    );
+  `);
+  const mutationClaimVersion = Number(db.prepare(
+    'SELECT MAX(version) AS version FROM catalog_path_mutation_claim_schema_migrations'
+  ).get()?.version || 0);
+  if (mutationClaimVersion > 1) {
+    throw new Error('Catalog path mutation-claim schema version ' + mutationClaimVersion + ' is newer than this application supports.');
   }
 
   db.exec(`
@@ -257,7 +272,7 @@ export function ensureCatalogPathReservationApiSchema(db) {
       ON catalog_path_mutation_claims(lease_expires_at);
   `);
 
-  // Version 7 adds a distinct repair fence without changing existing claim
+  // The first mutation-claim schema version adds a distinct repair fence without changing existing claim
   // rows, generation identities, fencing tokens, leases or timestamps.
   // Rebuild the CHECK-constrained table inside createCatalog()'s startup
   // transaction; SQLite cannot widen this CHECK constraint with ALTER TABLE.
@@ -265,12 +280,12 @@ export function ensureCatalogPathReservationApiSchema(db) {
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'catalog_path_mutation_claims'"
   ).get()?.sql || '';
   if (!mutationClaimsSql.includes("'erp_identity_repair'")) {
-    if (currentVersion >= 7) {
-      throw new Error('Catalog path-reservation schema version 7 is recorded but the repair mutation fence constraint is missing.');
+    if (mutationClaimVersion >= 1) {
+      throw new Error('Catalog path mutation-claim schema version 1 is recorded but the repair mutation fence constraint is missing.');
     }
     db.exec(`
       DROP INDEX IF EXISTS idx_catalog_path_mutation_claims_lease;
-      CREATE TABLE catalog_path_mutation_claims_v7 (
+      CREATE TABLE catalog_path_mutation_claims_v1 (
         generation_id TEXT PRIMARY KEY
           REFERENCES catalog_path_generations(generation_id) ON DELETE RESTRICT,
         erp_guid TEXT NOT NULL,
@@ -318,7 +333,7 @@ export function ensureCatalogPathReservationApiSchema(db) {
   db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (2, ?)').run(new Date().toISOString());
   db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (5, ?)').run(new Date().toISOString());
   db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (6, ?)').run(new Date().toISOString());
-  db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (7, ?)').run(new Date().toISOString());
+  db.prepare('INSERT OR IGNORE INTO catalog_path_mutation_claim_schema_migrations (version, applied_at) VALUES (1, ?)').run(new Date().toISOString());
 }
 
 export function createCatalogPathReservations({ catalogDb, withCatalogTransaction }) {
