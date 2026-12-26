@@ -227,3 +227,15 @@ The verifier accepts only a three-part compact `erp2` token with canonical base6
 
 The Leasing receiver returns HTTP 401 `INVALID_IDENTITY_TOKEN` for invalid signed-context tokens over both `X-Entry-Identity` and Bearer transports, before tenant or route authorisation. A correctly signed token for another independently resolved tenant is separately rejected with HTTP 401 `TENANT_IDENTITY_MISMATCH`. The retired, correctly signed `erp1` fixture is rejected over both transports. The executable cases are in `test/integration/cross-module/master-plan-unification.test.js`; this is cross-module HTTP integration evidence, not merely direct verifier testing.
 
+
+
+## 11. Actor spoofing, tenant replay and identity stability — #643 AC-05.2
+
+The AC-05.2 regression matrix binds identity only to server-authenticated tenant and principal records:
+
+- **Caller-controlled actor metadata:** `test/integration/catalog/request-tracing-auth.test.js` sends body fields (`actor_id`, `userId`, `principalId`, username/email/display name, slug, token name, credential/integration IDs and `externalActor`) and identity headers (`X-User-Id`, `X-Principal-Id`, `X-External-Actor`). Core actor resolution remains the authenticated tenant-B user. The identity endpoint asserts the exact envelope `{ tenantErpGuid: tenantBExpectedGuid, principalType: 'human', principalId: String(tenantBAdminUserId) }`; external-actor metadata is not promoted into that envelope.
+- **Cross-tenant replay:** `test/integration/cross-module/master-plan-unification.test.js` verifies a real signed tenant-A `erp2` token against a separately configured receiver resolving tenant B. The fixture asserts the receiver GUID differs from the token's tenant GUID and the receiver returns HTTP 401 `TENANT_IDENTITY_MISMATCH`.
+- **Descriptive slug change:** the same cross-module suite changes `activeSystemSlug` through the shared-identity context switch and asserts the descriptive claim changes while `tenantErpGuid`, `principalType` and `principalId` remain exactly equal. This is a descriptive context-slug change only. The Catalog `systems.slug` is a routing/storage key; no Catalog storage-slug rename operation is claimed or exercised.
+- **Credential rotation:** the Catalog integration HTTP test rotates the credential, proves the new credential/token ID differs and the old credential is rejected, then asserts the exact identity envelope still contains the original tenant GUID and stable integration-record principal ID.
+
+These tests establish exact expected-versus-actual identity values at the relevant boundaries. They use disposable test fixtures and do not rename live Catalog systems or mutate live tenant identity.
