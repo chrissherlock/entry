@@ -1237,3 +1237,11 @@ The current live tree contains the following restore-specific suites. These are 
 | `test/migrations/backup-restore/system-multidb-backup-restore.test.js` | Migration/recovery integration | Multi-database backup and restore | Preserves primary ERP and enabled satellite database content across archive/restore. | Catalog backup/restore and Receivables satellite DB opener. | Does not replace identity-operation, restore HTTP, or journal recovery suites. |
 
 The inventory snapshot was reconciled against the recursive `main` Git tree on 26 December 2026: **314 Node.js `.test.js` files** and **4 Playwright browser/support files**. These are file counts, not test-case or assertion totals. CI run summaries used for AC-08 did not expose aggregate test totals, so this inventory does not infer them.
+
+### #643 single-database tenant identity and explicit bootstrap — 26 December 2026
+
+| Suite | Test layer | Domain / invariant | Production enforcement point(s) | Coverage and limits |
+|---|---|---|---|---|
+| `test/integration/books/local-erp-identity.test.js` | Books SQLite + HTTP + subprocess/CLI integration | Single-database local tenant identity authority, inert schema creation, fail-closed missing identity, human principal binding, immutable identity/audit, unexpected GUID change detection, atomic bootstrap rollback, explicit CLI confirmation, repeat refusal and Catalog-managed path rejection. | `src/models/auth/local-erp-identity.js`; `src/app.js` single-database `requireAuth` and `/api/v1/identity/context`; `scripts/bootstrap-local-erp-identity.mjs`. | Disposable databases only. It does not bootstrap a live Books database or verify production operator execution. Included in `npm run test:erp-identity`. |
+
+The local identity suite is deliberately separate from Catalog ERP metadata verification: Catalog `systems.erp_guid` remains authoritative in multi-database mode, while this suite exercises the persisted same-database local authority. Schema-only setup is not counted as identity bootstrap evidence.
