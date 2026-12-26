@@ -345,7 +345,7 @@ export function createCoreMembershipProvisioner(db, {
     const book = getBook(cleanBookId);
     assertBoundBookTenant(book, tenantErpGuid);
     const currentTime = now();
-    const authorityRole = assertGrantorAuthority(cleanBookId, actor, currentTime);
+    assertGrantorAuthority(cleanBookId, actor, currentTime);
 
     const target = canonicalTargetPrincipal(
       tenantErpGuid,
