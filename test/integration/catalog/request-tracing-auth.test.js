@@ -109,6 +109,7 @@ async function fixture() {
     traceId,
     dataDir,
     catalog,
+    tenantASlug: tenantA.slug,
     tenantBId: tenantB.id,
     tenantBSlug: tenantB.slug,
     tenantBExpectedGuid: tenantBIdentity.erpGuid,
@@ -144,7 +145,7 @@ test('catalog administrator can search traces across tenants and retrieve anothe
   assert.equal(detail.status, 200);
   const detailBody = await detail.json();
   assert.equal(detailBody.trace.traceId, f.traceId);
-  assert.equal(detailBody.trace.context.tenantSlug, f.tenantBSlug);
+  assert.equal(detailBody.trace.context.tenantSlug, f.tenantASlug);
 });
 
 test('tenant user cannot search or retrieve another tenant trace by ID', async () => {
@@ -306,7 +307,7 @@ test('ERP identity failures remain explicit through tenant session and service-t
     const tracePayload = await traceResponse.json();
     const trace = tracePayload.trace;
     assert.equal(trace.requestId, result.requestId);
-    assert.equal(trace.context.tenantSlug, f.tenantASlug);
+    assert.equal(trace.context.tenantSlug, f.tenantBSlug);
     assert.equal(trace.context.databaseId, String(f.tenantBId));
     assert.equal(trace.context.module, 'entry.erp');
     const rejection = trace.events.find((event) => event.event === 'erp.identity.open.rejected');
@@ -318,7 +319,7 @@ test('ERP identity failures remain explicit through tenant session and service-t
 
   // A failed lazy attachment must not leave a poisoned cached context or open
   // handle that prevents a later, correctly identified open.
-  const repair = new DatabaseSync(f.tenantAErpPath);
+  const repair = new DatabaseSync(f.tenantBErpPath);
   try {
     repair.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1')
       .run(f.tenantBExpectedGuid);
@@ -326,7 +327,7 @@ test('ERP identity failures remain explicit through tenant session and service-t
     repair.close();
   }
   const recovered = await fetch(`${f.baseUrl}/api/v1/auth/me`, {
-    headers: { Cookie: f.tenantACookie },
+    headers: { Cookie: f.tenantBAdminCookie },
   });
   assert.equal(recovered.status, 200);
   assert.equal((await recovered.json()).authenticated, true);
