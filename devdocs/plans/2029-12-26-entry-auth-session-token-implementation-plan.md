@@ -1,6 +1,11 @@
 # Entry.ERP Auth, Session & Token Subsystem — Implementation Plan
 
-**Status:** Proposed Execution Plan\
+<!-- lifecycle-metadata -->
+> **Status:** `Proposed`
+> **Owner:** entry.erp
+> **Updated:** 2026-12-26
+> **Roadmap Stage:** Auth, Session & Token Security
+
 **Target Path:** `devdocs/plans/2026-12-26-entry-auth-session-token-plan.md`\
 **Strategy:** Strangler-Fig (zero big-bang cutover; dual-accept transition with measurable exit gates)
 
