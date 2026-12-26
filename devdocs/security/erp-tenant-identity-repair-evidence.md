@@ -1,0 +1,169 @@
+# ERP Tenant Identity Repair Evidence Policy
+
+**Status:** Normative design policy; implementation and qualifying evidence-source discovery remain open.
+**Owner:** ERP / Catalog identity architecture
+**Tracking:** [#646 — Verify ERP database tenant identity before opening or updating metadata](https://github.com/chrissherlock/entry/issues/646), under [#642 — Enforce canonical ERP tenant identity integrity across Catalog, ERP metadata and clone/restore](https://github.com/chrissherlock/entry/issues/642).
+**Related contract:** [#645 — Define explicit ERP clone, backup and restore identity modes](https://github.com/chrissherlock/entry/issues/645).
+**Global security programme:** [Entry application-wide security hardening programme](security-hardening-program.md).
+
+> This document defines the evidence and authority policy for exceptional repair of an ERP database's tenant identity. It is a design contract, not evidence that a qualifying source, verifier or repair implementation exists. A documented policy does not authorise a production repair.
+
+## 1. Purpose and scope
+
+An ERP database may contain an absent, corrupt or conflicting tenant identity. Replacing that identity is a privileged, security-sensitive operation: assigning the wrong Catalog identity can cause one tenant's data to be treated as another tenant's data.
+
+Ordinary ERP open, provisioning, clone and restore operations MUST NOT repair, adopt or overwrite an existing database identity. This policy applies only to a distinct, explicitly invoked Catalog Admin repair operation, authenticated by a Catalog Administrator session and governed by the separate authority contract in #646.
+
+The server MUST independently establish that the actual database being repaired belongs to the exact intended Catalog tenant. The disputed database field, operator assertion, path or archive metadata is not sufficient proof.
+
+## 2. Normative principles
+
+The terms **MUST**, **MUST NOT**, **SHOULD** and **MAY** are requirements terms.
+
+1. **No implicit repair:** ordinary open, provisioning, clone and restore flows MUST NOT repair or adopt an existing identity.
+2. **Explicit authority:** repair MUST be a distinct Catalog Admin operation, authenticated and authorised independently of ordinary ERP access.
+3. **Tiered assurance:** a digital signature and external trust anchor are preferred, but are not universally mandatory. Evidence MUST be classified as Level A, B or C under §3.
+4. **No false equivalence:** Level B is weaker than Level A and MUST NOT be called cryptographically attested or represented as equivalent assurance.
+5. **Exact subject and current contents:** every admissible Level A or B package MUST bind the exact intended Catalog tenant and the actual current ERP database contents. A content hash alone proves content equality to a reference; it does not prove tenant ownership.
+6. **Independent corroboration:** Level B MUST use multiple genuinely independent sources. Repeated copies or derivatives of the same untrusted archive, database or operator assertion do not become independent evidence.
+7. **Fail closed:** conflicts, gaps, ambiguity, unverifiable source origin, stale content or lifecycle mismatch MUST result in rejection without writable open or mutation.
+8. **No resurrection:** only the exact same ACTIVE Catalog tenant and identity generation may be considered. TOMBSTONED, missing, superseded or ambiguous identities are ineligible.
+9. **Auditable decision:** every attempt, including rejection, MUST be recorded in the append-only Catalog audit stream with the assurance level, evidence references, limitations, actor, reason and outcome.
+10. **Separate production approval:** this policy and its design acceptance do not authorise a live repair, Catalog migration, tombstone reactivation, restore overwrite or other destructive/production data operation.
+
+## 3. Evidence assurance levels
+
+### 3.1 Level A — Independently attested
+
+**Highest assurance; preferred.**
+
+A server-controlled or otherwise independently trusted provenance authority issues a digitally signed attestation. The signing key/trust anchor is held outside the ERP database and evidence artifact. The verifier validates issuer, signature, key identity, validity and applicable revocation/rotation status.
+
+The attestation binds:
+- immutable Catalog system record ID;
+- canonical ERP GUID;
+- non-reusable identity/path generation or equivalent lifecycle epoch;
+- tenant lifecycle state at issuance;
+- source operation and immutable provenance reference; and
+- a cryptographic digest of a transactionally consistent database image, or the head of a complete signed state chain.
+
+The trusted signing process MUST have established tenant identity through a trusted creation or identity-verification boundary. It MUST NOT merely sign an operator's assertion.
+
+### 3.2 Level B — Independently corroborated
+
+**Weaker assurance; conditionally admissible. A digital signature from an external trust anchor is not mandatory.**
+
+The evidence package MUST contain multiple genuinely independent, contemporaneous or historically reliable sources that corroborate the same immutable Catalog system ID and canonical ERP GUID as the original tenant identity, and establish a defensible provenance chain from that identity to the database being repaired.
+
+- At least one source MUST be external to both the disputed ERP database and the evidence archive.
+- Each source MUST have a demonstrable origin and integrity appropriate to its nature.
+- Sources MUST NOT be copied from, generated by, or merely repeat the same unsigned archive/database/operator assertion.
+- The current database contents MUST still be bound to the evidence by a fresh transactionally consistent digest/snapshot or a complete, explainable chain of state changes from a corroborated known-good snapshot.
+- The package MUST identify gaps, assumptions, source dependencies and residual uncertainty.
+
+Level B is not cryptographic attestation. The UI, API, audit event and documentation MUST explicitly identify it as weaker assurance.
+
+**Additional Level B controls:**
+- Repair MUST require an explicit Catalog Admin acknowledgement that the evidence is weaker.
+- A separately recorded elevated approval under the repair policy MUST be required.
+- The operator MUST provide a reason and identify the evidence sources.
+- The server MUST independently retrieve or validate sources where possible.
+- The audit record MUST include source provenance, integrity checks, limitations, conflicts checked, assurance level, acknowledgement and approving actor.
+- If independent corroboration cannot establish the intended tenant with defensible confidence, the package is Level C and MUST be rejected.
+
+### 3.3 Level C — Unsubstantiated
+
+**Inadmissible for identity repair.**
+
+Level C includes evidence consisting only of:
+- operator assertion or free-form evidence reference;
+- disputed/current database `erp_guid` or another database-local token;
+- filesystem path, slug, display name, inode, ACL or owner metadata;
+- screenshot, email or manually prepared export without independent provenance;
+- unsigned manifest or archive hash supplied alongside the same untrusted archive; or
+- conflicting, incomplete, unverifiable or materially ambiguous material.
+
+Such material MAY assist investigation but MUST NOT authorise identity repair.
+
+## 4. Mandatory binding and validation rules for Levels A and B
+
+### 4.1 Exact tenant subject
+
+Evidence MUST identify the immutable Catalog system record ID, canonical ERP GUID and applicable identity/path generation or equivalent non-reusable lifecycle epoch. The server independently resolves the intended target from Catalog and requires an exact match.
+
+Mutable slug, display name, path, inode, caller-provided tenant ID and the disputed ERP metadata value are never tenant authority. If older evidence cannot record the immutable system ID or generation, Level B MUST explain and independently corroborate the historical mapping; unresolved ambiguity means rejection.
+
+### 4.2 Actual current database contents
+
+Evidence MUST identify the ERP database instance and bind the actual contents being repaired. Use a transactionally consistent image of the complete relevant ERP database state, including committed SQLite WAL content where applicable, with a documented canonical snapshot/digest format. Alternatively, provide a complete, verifiable chain from a corroborated known-good snapshot to the exact current state.
+
+A stale snapshot, metadata-row-only digest, unexplained change interval or digest not checked against the current database is insufficient. A digest establishes content equality to the referenced snapshot; it does not by itself establish tenant ownership.
+
+### 4.3 Provenance and operation semantics
+
+Record evidence schema/version, source/issuer identity, source creation time, operation, immutable provenance reference, database identity, content digest or state-chain head, and Catalog tenant identity/generation.
+
+Evidence MUST predate the disputed identity failure or be created by a separately trusted/corroborated process that does not rely on the disputed field. `backup_snapshot` may preserve source provenance; `restore_as_new` and `clone_as_new` attest source provenance only and cannot prove that the resulting new target is the source tenant.
+
+### 4.4 Current lifecycle
+
+The verifier MUST prove that the evidence digest matches a fresh consistent read-only snapshot, or that a complete evidenced state chain terminates at that snapshot. The intended Catalog record MUST still be the same ACTIVE tenant and generation. TOMBSTONED, missing, superseded, ambiguous or generation-mismatched targets are ineligible. Repair MUST NOT reactivate or resurrect them.
+
+## 5. Existing evidence assessment
+
+### #645 v3 backup manifest
+
+The v3 manifest records `identitySnapshotVersion`, `sourceErpGuid`, the canonical module identity map, `identityOperation: backup_snapshot`, schema versions and per-entry SHA-256 payload integrity.
+
+These are useful provenance descriptors and tamper-detection inputs. The manifest alone is not Level A and does not establish Level B: its origin and tenant ownership are not independently corroborated, and its payload digest is not necessarily a digest of the exact current live database.
+
+It MAY be one component of a Level B package only when independent external records corroborate its origin and tenant mapping and the current database content is bound to it under §4.2.
+
+### Catalog audit stream
+
+The existing hash-chained Catalog audit stream records events and supports accountability. It is not, by itself, a database-content attestation or independent corroboration of an operator assertion. It may record the evidence references, validation, approval and outcome.
+
+### Current disposition
+
+The current source assessment has not established either:
+- a Level A signer/attestation binding the exact current ERP database contents to the immutable Catalog identity and generation; or
+- a concrete Level B package of genuinely independent external records corroborating the same tenant identity and a defensible provenance chain to the exact current database contents.
+
+Therefore no qualifying evidence package is currently established. The repair implementation remains blocked pending identification and verification of Level A or Level B evidence.
+
+## 6. Authority, mutation and audit contract
+
+The separately invoked repair operation MUST:
+1. authenticate a Catalog Administrator session and independently authorise the repair capability;
+2. resolve the intended Catalog target and verify that it is the exact ACTIVE identity/generation;
+3. retrieve and validate the evidence package and classify it as Level A, B or C;
+4. for Level B, obtain and record explicit weaker-assurance acknowledgement and elevated approval;
+5. establish a fresh read-only current-content binding before any writable database open;
+6. reject Level C, conflicts, gaps or any failed validation without changing any byte;
+7. perform a successful repair transactionally, with before/after identity values and outcome recorded; and
+8. append an audit event for every attempt, recording actor identity, reason, evidence references, assurance level, source limitations, validation result, before/after identity values and outcome.
+
+The audit stream is append-only. A successful repair is separately audited. Failed attempts MUST leave the ERP database byte-for-byte unchanged.
+
+This section does not define an implementation API or authorise production use. The implementation issue must supply concrete positive and negative tests, including proof of no writable open/mutation on rejection.
+
+## 7. Implementation and verification gates
+
+The policy is currently a design requirement, not an implemented assurance mechanism.
+
+Before repair implementation can be accepted, #646 MUST identify and verify a concrete Level A or Level B evidence source/package and demonstrate:
+- exact immutable tenant/generation binding;
+- current database-content binding, including SQLite WAL consistency where applicable;
+- independent source provenance and conflict detection;
+- ACTIVE lifecycle enforcement;
+- Level B acknowledgement and elevated approval, where applicable;
+- explicit Level C rejection;
+- byte-for-byte non-mutation on every rejected attempt;
+- transactional success and append-only audit evidence; and
+- no ordinary open/provision/clone/restore path can invoke or fall back to repair.
+
+No production ERP database repair, Catalog migration, tombstone reactivation or live restore/overwrite is authorised by this policy.
+
+## 8. Change history
+
+- **2026-12-26:** Established the tiered assurance policy in response to #646 AC-05.1 review: Level A independently attested; Level B independently corroborated without mandatory digital signature but with explicit weaker-assurance acknowledgement and elevated approval; Level C unsubstantiated and rejected. Exact tenant and current-content binding remain mandatory for both admissible levels. No qualifying Level A or Level B source package is yet established.
