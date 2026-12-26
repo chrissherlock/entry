@@ -471,6 +471,8 @@ test('restore operation status API survives Catalog restart, is read-only and re
   assert.ok(restoreDebugText.includes('[restore-pipeline]'));
   assert.doesNotMatch(
     restoreDebugText,
-    /A-different-strong-bootstrap-password-123|Another-strong-bootstrap-password-456|private-tenant-target|restore-recovery|planJson|recoveryManifestSha256/,
+    /A-different-strong-bootstrap-password-123|Another-strong-bootstrap-password-456|NEVER-RETURN-THIS-SECRET|private-tenant-target|restore-recovery|planJson|recoveryManifestSha256/,
   );
+  assert.doesNotMatch(restoreDebugText, new RegExp(archiveSha256));
+  assert.doesNotMatch(restoreDebugText, new RegExp(recoveryManifestSha256));
 });
