@@ -26,7 +26,7 @@ The route resolver independently checks that the typed tuple still matches the a
 - Human: `req.user.id` is a positive safe integer, equals the trusted `principalId`, and `req.user.isDisabled === false`.
 - Integration: the authenticated credential is marked as an integration service token, its `integrationId` equals the trusted `principalId`, and `integrationIsDisabled === false`.
 - Generic service tokens and unsupported principal classes do not receive a Core membership decision.
-- Body, query, header, actor, username, credential and role values cannot select or replace the authorising principal.
+- Body, query, header, actor, username, credential and role values cannot select or replace the authorising principal. Evidence uploader attribution is also derived from the authenticated request user; the body-supplied `uploaded_by_actor_id` is ignored.
 
 The trusted tenant GUID must match the authenticated Catalog system GUID when `req.system` is present. The book-tenant resolver reads the target Core book's persisted `books.tenant_erp_guid`; the lookup then independently checks the persisted book row and compares its tenant binding with the trusted identity.
 
