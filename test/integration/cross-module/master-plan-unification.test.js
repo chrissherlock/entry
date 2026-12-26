@@ -106,6 +106,24 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     /trusted tenant-bound principal identity context/
   );
 
+  // A descriptive active-system slug can change without changing the
+  // canonical tenant or typed principal identity carried by the token.
+  const slugBefore = standaloneIdentity.verifyContextToken(authResult.contextToken);
+  assert.equal(slugBefore.activeSystemSlug, 'default');
+  const renamedSlugContext = standaloneIdentity.switchContext(authResult.sessionToken, {
+    activeSystemSlug: 'renamed-descriptive-system',
+    identityContext: {
+      tenantErpGuid: localTenantGuid,
+      principalType: 'human',
+      principalId: String(shUser.userId),
+    },
+  });
+  const slugAfter = standaloneIdentity.verifyContextToken(renamedSlugContext.contextToken);
+  assert.equal(slugAfter.activeSystemSlug, 'renamed-descriptive-system');
+  assert.equal(slugAfter.tenantErpGuid, slugBefore.tenantErpGuid);
+  assert.equal(slugAfter.principalType, slugBefore.principalType);
+  assert.equal(slugAfter.principalId, slugBefore.principalId);
+
   const integrationContextToken = standaloneIdentity.issueContextToken({
     userId: null,
     username: 'integration.billing',
@@ -247,6 +265,27 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     assert.equal(contextClaims.tenantErpGuid, ctxBody.context.erpGuid);
     assert.equal(contextClaims.principalType, 'human');
     assert.equal(contextClaims.principalId, String(ctxBody.context.userId));
+
+    // Replay this correctly signed tenant-A token against a separate
+    // configured receiver that independently resolves tenant B.
+    const otherTenantGuid = '22222222-2222-4222-8222-222222222222';
+    const crossTenantReceiver = createStandaloneLeasingApp({
+      inMemory: true,
+      verifyContextToken: (token) => erpBooksApp.erpApps.sharedIdentity.verifyContextToken(token),
+      resolveTenantErpGuid: () => otherTenantGuid,
+    });
+    const crossTenantReceiverServer = crossTenantReceiver.listen(0);
+    try {
+      const replay = await fetch(
+        `http://127.0.0.1:${crossTenantReceiverServer.address().port}/api/v1/contracts`,
+        { headers: { 'X-Entry-Identity': ctxBody.contextToken } }
+      );
+      assert.equal(replay.status, 401);
+      assert.equal((await replay.json()).code, 'TENANT_IDENTITY_MISMATCH');
+    } finally {
+      crossTenantReceiverServer.close();
+      crossTenantReceiver.closeAll?.();
+    }
 
     const getCtxRes = await fetch(`${erpBooksBase}/api/v1/identity/context`, {
       headers: { Cookie: cookie },
