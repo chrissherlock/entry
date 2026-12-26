@@ -1222,3 +1222,77 @@ test('ERP identity repair mutation claims require an active generation and a cur
     (error) => error.code === 'INVALID_ARGUMENT',
   );
 });
+
+
+test('ERP identity repair can exclusively clear only the manual-repair quarantine after durable receipt and audit proof', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  const generation = api.acquire({
+    operationKey: 'repair-quarantine-completion',
+    erpGuid: 'erp-repair-quarantine-completion',
+    targets: targets('systems/repair-quarantine-completion/books.db'),
+  });
+  api.transition({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    action: 'activate',
+  });
+  const quarantined = api.transition({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    action: 'manual_repair',
+  });
+  assert.equal(quarantined.lifecycleState, 'manual_repair');
+  assert.ok(quarantined.claims.every((claim) => claim.state === 'manual_repair'));
+
+  const claim = api.acquireMutationClaim({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    ownerId: 'identity-repair-quarantine-owner',
+    mutationKind: 'erp_identity_repair',
+  });
+  assert.equal(claim.mutationKind, 'erp_identity_repair');
+  assert.equal(
+    api.runFencedMutation(claim, ({ generation: current }) => current.lifecycleState),
+    'manual_repair',
+  );
+  assert.throws(
+    () => api.acquireMutationClaim({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      ownerId: 'competing-repair-owner',
+      mutationKind: 'erp_identity_repair',
+    }),
+    (error) => error.code === 'MUTATION_CLAIM_BUSY',
+  );
+  assert.throws(
+    () => api.completeErpIdentityRepairMutationClaim(claim, {
+      operationId: 'not-an-operation-id',
+      receiptDigest: 'a'.repeat(64),
+      auditEventId: 1,
+      auditEventHash: 'b'.repeat(64),
+    }),
+    (error) => error.code === 'REPAIR_COMPLETION_PROOF_INVALID',
+  );
+
+  const completed = api.completeErpIdentityRepairMutationClaim(claim, {
+    operationId: '123e4567-e89b-42d3-a456-426614174000',
+    receiptDigest: 'a'.repeat(64),
+    auditEventId: 17,
+    auditEventHash: 'b'.repeat(64),
+  });
+  assert.equal(completed.lifecycleState, 'active');
+  assert.ok(completed.claims.every((item) => item.state === 'active'));
+  assert.equal(api.readMutationClaim({ generationId: generation.generationId }).ownerId, null);
+  assert.throws(
+    () => api.runFencedMutation(claim, () => 'stale-owner-ran'),
+    (error) => error.code === 'STALE_MUTATION_CLAIM',
+  );
+});
