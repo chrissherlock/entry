@@ -1,9 +1,15 @@
 # Core party and evidence route authorisation inventory
 
 **Issue:** [#635 — Enforce server-side book authorization on Core party and evidence APIs](https://github.com/chrissherlock/entry/issues/635)  
-**Implementation baseline:** `main` at `b92c3253e410d13ad3d425efaff1b0557b8d7339` (2026-12-27)  
-**Source scope:** `src/controllers/core.js`, the typed lookup in `src/models/core/membership-lookup.js`, trusted identity binding in `src/app.js`, and the Core integration tests.  
-**Status:** Runtime enforcement implemented on this branch; merge and exact-head CI evidence are pending.
+**Implementation baseline:** `main` at `d722b920dae5f657730f622b4e5ef8cca65b42ca` (2026-12-27)  
+**Source scope:** `src/app.js`, `src/controllers/index.js`, `src/controllers/core.js`, the typed lookup in `src/models/core/membership-lookup.js`, trusted identity binding in `src/app.js`, and the Core integration tests.  
+**Status:** Runtime route enforcement merged in PR #966; exact PR-head CI [run 51963198710](https://github.com/chrissherlock/entry/actions/runs/51963198710) passed. Production app wiring to the durable shared Core database is corrected in PR #971; verify that PR's exact-head CI before accepting #967.
+
+## Durable Core database wiring
+
+In Catalog-backed production mode, `createApp` passes the verified `catalog.dataDir` into the API dependency bundle; `createApiV1Router` passes it to `createCoreRouter`. The Core router therefore opens the shared `core.db` at `DATA_DIR/core.db`, rather than falling back to a process-local `:memory:` database. Direct single-database app callers may provide `coreDataDir`; an omitted directory retains the in-memory fallback for isolated/test use. The API router exposes an owned-storage shutdown hook and `app.closeAll()` closes the Core database before Catalog shutdown.
+
+The production wiring regression is `test/integration/core/core-app-database-wiring.test.js`; router persistence across instances is covered by `test/integration/core/core-route-authorization.test.js`. These tests use isolated temporary directories and do not open or migrate a user's real DATA_DIR.
 
 ## Route-to-operation authority matrix
 
@@ -52,7 +58,7 @@ For both POST routes, the exact-book membership and capability decision runs bef
 - read-only integration membership read access and write denial;
 - party and evidence replay denial after membership revocation, before stored responses are returned.
 
-This route suite complements, but does not replace, `core-membership-lookup.test.js` (typed membership data contract) and `core-membership-provisioning.test.js` (trusted bootstrap and bounded grant writer).
+This route suite complements, but does not replace, `core-membership-lookup.test.js` (typed membership data contract) and `core-membership-provisioning.test.js` (trusted bootstrap and bounded grant writer). Production DATA_DIR wiring and durable storage lifecycle are additionally exercised by `core-app-database-wiring.test.js` and the configured-directory persistence test.
 
 ## Explicit exclusions
 
