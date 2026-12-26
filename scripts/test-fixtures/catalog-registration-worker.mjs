@@ -1,33 +1,35 @@
-import { parentPort, workerData } from 'node:worker_threads';
 import { createTestCatalog } from '../../test/helpers/catalog-identity.js';
 
+const [dataDir, name] = process.argv.slice(2);
 let catalog;
 try {
-  catalog = createTestCatalog(workerData.dataDir, { skipAutoSeed: true, disableTraceStore: true });
-  parentPort.postMessage({ type: 'ready' });
+  catalog = createTestCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  process.send({ type: 'ready' });
 } catch (error) {
-  parentPort.postMessage({ type: 'startup-error', message: error?.message || String(error) });
-  parentPort.close();
+  process.send({ type: 'startup-error', message: error?.message || String(error) });
+  process.disconnect();
 }
 
-parentPort.on('message', async (message) => {
+process.on('message', async (message) => {
   if (message?.type !== 'start' || !catalog) return;
+  let result;
   try {
     const system = catalog.createSystem({
-      name: workerData.name,
+      name,
       enabledModules: ['leases', 'payroll'],
       provisionModulesNow: false,
     }, 'admin');
-    parentPort.postMessage({ type: 'result', ok: true, id: system.id });
+    result = { type: 'result', ok: true, id: system.id };
   } catch (error) {
-    parentPort.postMessage({
+    result = {
       type: 'result',
       ok: false,
       code: error?.code || null,
       message: error?.message || String(error),
-    });
+    };
   } finally {
     await catalog.closeAll();
-    parentPort.close();
+    process.send(result);
+    process.disconnect();
   }
 });

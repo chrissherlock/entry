@@ -3,7 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Worker } from 'node:worker_threads';
+import { fork } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import { ERP_MODULE_TYPES } from '../../../src/models/erp/erp-db.js';
@@ -60,11 +61,9 @@ test('new system registration atomically creates canonical ERP/module identities
   const erpIdentity = catalog.catalogDb.prepare(
     'SELECT erp_guid, lifecycle_state, origin_system_id FROM catalog_erp_identities WHERE erp_guid = ?'
   ).get(system.erp_guid);
-  assert.deepEqual(erpIdentity, {
-    erp_guid: system.erp_guid,
-    lifecycle_state: 'ACTIVE',
-    origin_system_id: system.id,
-  });
+  assert.equal(erpIdentity.erp_guid, system.erp_guid);
+  assert.equal(erpIdentity.lifecycle_state, 'ACTIVE');
+  assert.equal(erpIdentity.origin_system_id, system.id);
 
   const identities = catalog.catalogDb.prepare(
     'SELECT module_guid, erp_guid, module_type, lifecycle_state FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type'
@@ -247,8 +246,9 @@ test('a module-identity insert failure rolls back the entire Catalog registratio
 });
 
 function spawnRegistrationWorker(dataDir) {
-  const worker = new Worker(new URL('../../../scripts/test-fixtures/catalog-registration-worker.mjs', import.meta.url), {
-    workerData: { dataDir, name: 'Issue 649 Concurrent Registration' },
+  const scriptPath = fileURLToPath(new URL('../../../scripts/test-fixtures/catalog-registration-worker.mjs', import.meta.url));
+  const child = fork(scriptPath, [dataDir, 'Issue 649 Concurrent Registration'], {
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   });
   let readyResolve;
   let readyReject;
@@ -256,7 +256,7 @@ function spawnRegistrationWorker(dataDir) {
   let resultReject;
   const ready = new Promise((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
   const result = new Promise((resolve, reject) => { resultResolve = resolve; resultReject = reject; });
-  worker.on('message', (message) => {
+  child.on('message', (message) => {
     if (message.type === 'ready') readyResolve();
     else if (message.type === 'startup-error') {
       const error = new Error(message.message);
@@ -264,18 +264,18 @@ function spawnRegistrationWorker(dataDir) {
       resultReject(error);
     } else if (message.type === 'result') resultResolve(message);
   });
-  worker.on('error', (error) => {
+  child.on('error', (error) => {
     readyReject(error);
     resultReject(error);
   });
-  worker.on('exit', (code) => {
+  child.on('exit', (code) => {
     if (code !== 0) {
-      const error = new Error(`Catalog registration worker exited with code ${code}.`);
+      const error = new Error(`Catalog registration child exited with code ${code}.`);
       readyReject(error);
       resultReject(error);
     }
   });
-  return { worker, ready, result, start: () => worker.postMessage({ type: 'start' }) };
+  return { child, ready, result, start: () => child.send({ type: 'start' }) };
 }
 
 test('concurrent attempts to register the same ERP name cannot publish duplicate identities', async (t) => {
@@ -287,8 +287,13 @@ test('concurrent attempts to register the same ERP name cannot publish duplicate
   let catalog = null;
   t.after(async () => {
     await catalog?.closeAll();
-    await Promise.all(workers.map(async ({ worker }) => {
-      if (worker.threadId !== -1) await worker.terminate();
+    await Promise.all(workers.map(async ({ child }) => {
+      if (child.exitCode === null && child.signalCode === null) {
+        await new Promise((resolve) => {
+          child.once('exit', resolve);
+          child.kill();
+        });
+      }
     }));
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
