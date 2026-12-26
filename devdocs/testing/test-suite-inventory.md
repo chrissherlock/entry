@@ -1320,3 +1320,16 @@ Together these tests verify the foundation's legacy, principal-class, tenant/boo
 No governed membership administration HTTP suite currently exists. Existing `test/integration/core/core-governance.test.js` covers the current basic MULTI_USER_SOD self-approval, SOLE_TRADER self-attestation and PERSONAL_BOOK behaviour; the PERSONAL_BOOK case currently asserts authorization without creating a membership. `test/integration/core/core-audit.test.js` covers the append-only hash-chain service independently, not atomic coupling to membership mutations.
 
 After separately approved implementation, add service/database and Core HTTP tests for canonical typed-principal binding, invitation acceptance, server-derived role capabilities, maker-checker, owner succession/last-owner protection, personal-book membership enforcement, archive freeze, immediate revocation, audit rollback, concurrency and idempotent replay. These are planned requirements in [the #641 contract](../security/core-book-membership-governance-contract.md), not existing test coverage.
+
+
+## Core exact-book party and evidence route authorization — #635 AC-03/AC-04
+
+`test/integration/core/core-route-authorization.test.js` exercises the HTTP authorization boundary in `src/controllers/core.js` using an isolated Core SQLite database and trusted identity contexts.
+
+The suite verifies:
+- exact-book membership permits party and evidence collection reads, while another book, a cross-tenant book and a nonexistent book all receive the same non-enumerating 404 response;
+- a request-supplied `actor_id` cannot select a different membership principal, and denied party/evidence writes leave the respective tables unchanged;
+- a supported integration principal with an active read-only VIEWER membership can read but cannot create parties or evidence;
+- both party and evidence idempotent POST paths re-check current membership before replay lookup, so an active-to-REVOKED transition denies an identical replay and does not repeat the mutation.
+
+The route guard uses `createCoreMembershipLookup()` on each request. Read routes require an active exact-book membership; write routes require persisted `canPrepare`. The tests complement `core-membership-lookup.test.js` and `core-membership-provisioning.test.js`; they do not claim service-account support, membership lifecycle administration, legacy actor reconciliation or cross-book disclosure. Exact-head execution evidence is recorded in #635 after CI completes.
