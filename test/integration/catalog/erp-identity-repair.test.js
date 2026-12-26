@@ -127,6 +127,17 @@ function createReceiptSchema(db) {
 }
 
 function captureFiles(dbPath) {
+  // Stabilise SQLite's WAL shared-memory sidecars before comparing physical
+  // bytes. A read-only WAL open may create an empty coordination sidecar even
+  // though it cannot change committed database contents.
+  const snapshot = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    snapshot.exec('PRAGMA query_only = ON; BEGIN;');
+    snapshot.prepare('SELECT COUNT(*) AS count FROM sqlite_master').get();
+    snapshot.exec('COMMIT;');
+  } finally {
+    snapshot.close();
+  }
   const result = {};
   for (const suffix of ['', '-wal', '-shm']) {
     const file = dbPath + suffix;
