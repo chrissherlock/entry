@@ -80,7 +80,7 @@ Do not delete an audit record, manually insert a replacement GUID, or retry afte
 
 ## 6. Clone and restore boundary
 
-Clone-as-new and restore-as-new must receive a fresh local tenant GUID and must not import usable source credentials, sessions or bearer tokens. Same-tenant recovery is permitted only under the exact identity/generation checks defined by the accepted #642 contract. Tombstoned identities are never reactivated.
+Any future single-database clone-as-new or restore-as-new workflow must receive a fresh local tenant GUID and must not import usable source credentials, sessions or bearer tokens. Same-tenant recovery is permitted only under the exact identity/generation checks defined by the accepted #642 contract. Tombstoned identities are never reactivated.
 
 This runbook does not authorise a clone, restore, overwrite, Catalog migration, production mutation or identity repair.
 
