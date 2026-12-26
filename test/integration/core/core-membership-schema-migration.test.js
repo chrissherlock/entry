@@ -357,3 +357,38 @@ test('Core membership schema migration rolls back schema changes when legacy ref
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test('Core opener rejects a newer schema before baseline initialization mutates the database', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-core-newer-schema-'));
+  const dbPath = path.join(directory, 'core.db');
+  const newer = new DatabaseSync(dbPath);
+  try {
+    newer.exec('PRAGMA user_version = 2;');
+  } finally {
+    newer.close();
+  }
+
+  assert.throws(
+    () => openCoreDatabase(dbPath),
+    (error) => error.code === 'SCHEMA_NEWER_THAN_APP'
+  );
+
+  const unchanged = new DatabaseSync(dbPath);
+  try {
+    assert.equal(unchanged.prepare('PRAGMA user_version').get().user_version, 2);
+    assert.equal(
+      unchanged.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = 'books'").get().count,
+      0,
+      'newer Core database must not receive baseline tables from this older binary'
+    );
+    assert.equal(
+      unchanged.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get().count,
+      0,
+      'dry-run preflight must not create a migration ledger'
+    );
+  } finally {
+    unchanged.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
