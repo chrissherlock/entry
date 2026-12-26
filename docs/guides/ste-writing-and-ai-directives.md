@@ -1,0 +1,88 @@
+# STE Writing and AI Directive Governance
+
+## Purpose
+
+Entry uses an 80% ASD-STE100-informed writing target. This target improves clarity for users and technical teams. It does not mean official ASD-STE100 certification.
+
+## Scope
+
+Apply the standard to all user-facing UI text, error messages and inline help. Apply it to prose in `/manual/`, `docs/` and `devdocs/`. Apply it to other user-facing text when you edit that text.
+
+Do not rewrite old documents outside the task scope. Preserve technical source text.
+
+## Writing rules
+
+### Sentence and paragraph length
+
+- Keep each procedure step to 20 words or fewer.
+- Use one action in each sentence unless both actions occur at the same time.
+- Keep each descriptive sentence to 25 words or fewer.
+- Keep each paragraph to six sentences or fewer.
+
+### Voice and grammar
+
+- Use the imperative mood for procedures.
+- Use active voice.
+- Use passive voice in descriptions only when the actor is unknown.
+- Use infinitive, imperative, simple present, simple past or simple future verb forms.
+- Avoid progressive verb forms.
+- State hard rules directly. Do not use vague modal verbs for hard rules.
+- Use no more than three consecutive nouns in a noun group.
+- Use one term for each concept.
+- Keep articles where grammar requires them.
+
+### Hazards
+
+Put the command or condition first. State the risk after it. This order helps readers act before they meet the risk.
+
+### Prohibited forms
+
+Do not use semicolons in prose. Do not use em-dashes in UI text. Do not add marketing language or conversational filler. Use plain, direct wording.
+
+## Vocabulary
+
+The file `.ste-dictionary.yaml` is the controlled vocabulary source. It lists approved accounting nouns and verbs. It also lists replacement terms and words that do not belong in user copy.
+
+Before you add a term, search the existing dictionary. Reuse an approved term when it has the required meaning. Add a new term only when the current list cannot express the concept.
+
+Keep each entry in the correct YAML section. Use the canonical spelling and case. Review every use before you add a replacement. A replacement must preserve the original meaning and its conditions.
+
+Do not change identifiers, API paths, CLI commands, SQL, version strings or quoted error text. Do not edit code blocks. Keep facts and qualifiers. Preserve uncertainty.
+
+## AI instruction governance
+
+`AGENTS.md` is the single source of truth for repository agent rules. Its marked STE section contains the complete writing requirements. Do not copy those rules into another instruction file.
+
+Seven thin pointer files connect other AI tools to the source:
+
+1. `CLAUDE.md` points to `AGENTS.md`.
+2. `GEMINI.md` points to `AGENTS.md`.
+3. `.github/copilot-instructions.md` points to `AGENTS.md` and `.ste-dictionary.yaml`.
+4. `.cursor/rules/00-agents.mdc` applies the same source to every Cursor task.
+5. `.windsurfrules` points to both source files.
+6. `.clinerules` points to both source files.
+7. `.agent/rules/rules.md` points to both source files.
+
+Keep each pointer short. Put all policy text in `AGENTS.md`. Keep vocabulary data in `.ste-dictionary.yaml`.
+
+## Checks
+
+Run both checks after edits to documentation, user-facing text or AI directives.
+
+1. Run `npm run lint:ste` to scan the documentation directories.
+2. Run `npm run lint:ai-directives` to check the source section, dictionary, scripts and pointers.
+3. Run `node scripts/check-ai-directives.js --fix` to repair missing or changed pointer files, the STE section, dictionary and package scripts.
+
+The direct checker command can scan one file:
+
+```sh
+node scripts/check-ste.js docs/guides/ste-writing-and-ai-directives.md
+```
+
+The check reports each finding with a file and line. Fix findings in changed content. Record existing findings as baseline results. Do not rewrite unrelated historical files without approval.
+
+## CI and maintenance
+
+CI runs both checks on each pull request and push that uses the repository CI workflow. Keep the checks free of external packages.
+
+Update this guide when the governance process changes. Update the actual rules only in `AGENTS.md`. Update vocabulary only in `.ste-dictionary.yaml`.
