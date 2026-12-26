@@ -234,6 +234,9 @@ test('restore operation status API survives Catalog restart, is read-only and re
   assert.equal(rejectedEvent.details.reason, 'Verify rejected restore attempts are auditable');
   assert.equal(rejectedEvent.details.targetGenerationId, null);
   assert.equal(rejectedEvent.details.targetErpGuid, null);
+  assert.equal(rejectedEvent.details.journalPhase, null);
+  assert.equal(rejectedEvent.details.journalDisposition, null);
+  assert.equal(rejectedEvent.details.credentialDispositionStatus, 'not_started');
   assert.doesNotMatch(JSON.stringify(rejectedEvent), new RegExp(bootstrapPassword));
 
   const successReason = 'Verify successful restore audit correlation';
