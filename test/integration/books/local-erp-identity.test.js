@@ -1,0 +1,212 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createApp } from '../../../src/app.js';
+import {
+  bootstrapLocalErpIdentity,
+  ensureLocalErpIdentitySchema,
+  resolveLocalErpIdentity,
+  LOCAL_ERP_IDENTITY_BOOTSTRAP_EVENT,
+} from '../../../src/models/auth/local-erp-identity.js';
+import { startHttpServer } from '../../helpers/http.js';
+
+const SCRIPT_PATH = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../../../scripts/bootstrap-local-erp-identity.mjs'
+);
+
+function createDb() {
+  return createDatabase(':memory:', { seedDefaultAdmin: true });
+}
+
+async function login(baseUrl) {
+  const response = await fetch(`${baseUrl}/api/v1/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+    body: JSON.stringify({ username: 'admin', password: 'admin' }),
+  });
+  assert.equal(response.status, 200);
+  return (response.headers.get('set-cookie') || '').split(';')[0];
+}
+
+test('single-database app creates only inert local identity schema and denies authenticated context until explicit bootstrap', async () => {
+  const db = createDb();
+  const app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
+  const server = await startHttpServer(app);
+  try {
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM erp_metadata').get().count), 0);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM erp_identity_bootstrap_audit').get().count), 0);
+    const cookie = await login(server.baseUrl);
+    const response = await fetch(`${server.baseUrl}/api/v1/identity/context`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(response.status, 409);
+    const body = await response.json();
+    assert.equal(body.code, 'ERP_IDENTITY_MISSING');
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM erp_metadata').get().count), 0);
+  } finally {
+    await server.close();
+    db.close();
+  }
+});
+
+test('explicit local bootstrap binds the persisted tenant GUID and authenticated human principal', async () => {
+  const db = createDb();
+  try {
+    const identity = bootstrapLocalErpIdentity(db, {
+      actor: 'test-operator',
+      reason: 'Initialise an isolated single-database identity test fixture.',
+    });
+    assert.match(identity.erpGuid, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    assert.deepEqual(resolveLocalErpIdentity(db), identity);
+    const audit = db.prepare(
+      'SELECT event_type AS eventType, erp_guid AS erpGuid, actor, reason FROM erp_identity_bootstrap_audit'
+    ).get();
+    assert.equal(audit.eventType, LOCAL_ERP_IDENTITY_BOOTSTRAP_EVENT);
+    assert.equal(audit.erpGuid, identity.erpGuid);
+    assert.equal(audit.actor, 'test-operator');
+    assert.equal(audit.reason, 'Initialise an isolated single-database identity test fixture.');
+    assert.throws(
+      () => bootstrapLocalErpIdentity(db, { actor: 'second-operator', reason: 'Must not replace identity.' }),
+      (error) => error.code === 'ERP_IDENTITY_ALREADY_INITIALIZED'
+    );
+
+    const app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
+    const server = await startHttpServer(app);
+    try {
+      const cookie = await login(server.baseUrl);
+      const response = await fetch(`${server.baseUrl}/api/v1/identity/context`, {
+        headers: { Cookie: cookie, 'X-ERP-Id': '00000000-0000-4000-8000-000000000001' },
+      });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('x-erp-id'), identity.erpGuid);
+      const body = await response.json();
+      assert.equal(body.context.erpGuid, identity.erpGuid);
+      assert.deepEqual(body.identityContext, {
+        tenantErpGuid: identity.erpGuid,
+        principalType: 'human',
+        principalId: '1',
+      });
+    } finally {
+      await server.close();
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test('local identity and bootstrap audit are immutable; an unexpected GUID change fails closed', () => {
+  const db = createDb();
+  try {
+    const identity = bootstrapLocalErpIdentity(db, {
+      actor: 'test-operator',
+      reason: 'Verify immutable local identity.',
+    });
+    assert.throws(
+      () => db.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1').run('00000000-0000-4000-8000-000000000002'),
+      /Local ERP identity is immutable/
+    );
+    assert.throws(
+      () => db.prepare('DELETE FROM erp_metadata WHERE id = 1').run(),
+      /Local ERP identity cannot be deleted/
+    );
+    assert.throws(
+      () => db.prepare('UPDATE erp_identity_bootstrap_audit SET reason = ? WHERE id = 1').run('rewritten'),
+      /bootstrap audit is immutable/
+    );
+
+    db.exec('DROP TRIGGER trg_local_erp_metadata_no_update;');
+    db.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1')
+      .run('00000000-0000-4000-8000-000000000002');
+    db.exec(`
+      CREATE TRIGGER trg_local_erp_metadata_no_update
+      BEFORE UPDATE ON erp_metadata
+      BEGIN
+        SELECT RAISE(ABORT, 'Local ERP identity is immutable');
+      END;
+    `);
+    assert.throws(
+      () => resolveLocalErpIdentity(db),
+      (error) => error.code === 'ERP_IDENTITY_CONFLICT'
+    );
+    assert.notEqual(resolveLocalErpIdentitySafe(db), identity.erpGuid);
+  } finally {
+    db.close();
+  }
+});
+
+function resolveLocalErpIdentitySafe(db) {
+  try {
+    return resolveLocalErpIdentity(db).erpGuid;
+  } catch (error) {
+    return error.code;
+  }
+}
+
+test('failed local bootstrap rolls back both identity and audit rows', () => {
+  const db = createDb();
+  try {
+    ensureLocalErpIdentitySchema(db);
+    db.exec(`
+      CREATE TRIGGER test_reject_local_identity_audit
+      BEFORE INSERT ON erp_identity_bootstrap_audit
+      BEGIN
+        SELECT RAISE(ABORT, 'injected audit persistence failure');
+      END;
+    `);
+    assert.throws(
+      () => bootstrapLocalErpIdentity(db, {
+        actor: 'test-operator',
+        reason: 'Exercise atomic bootstrap rollback.',
+      }),
+      /injected audit persistence failure/
+    );
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM erp_metadata').get().count), 0);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM erp_identity_bootstrap_audit').get().count), 0);
+  } finally {
+    db.close();
+  }
+});
+
+test('local bootstrap CLI requires explicit operator confirmation and refuses repeat bootstrap', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-local-identity-'));
+  const databasePath = path.join(directory, 'books.db');
+  const db = createDatabase(databasePath, { seedDefaultAdmin: true });
+  db.close();
+  const baseArgs = [
+    SCRIPT_PATH,
+    '--database', databasePath,
+    '--actor', 'cli-test-operator',
+    '--reason', 'Initialise a disposable test Books database.',
+  ];
+  try {
+    const refused = spawnSync(process.execPath, baseArgs, { encoding: 'utf8' });
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /explicit --confirm are required/);
+
+    const bootstrapped = spawnSync(process.execPath, [...baseArgs, '--confirm'], { encoding: 'utf8' });
+    assert.equal(bootstrapped.status, 0, bootstrapped.stderr);
+    assert.match(bootstrapped.stdout, /Local ERP identity bootstrapped successfully/);
+
+    const repeated = spawnSync(process.execPath, [...baseArgs, '--confirm'], { encoding: 'utf8' });
+    assert.equal(repeated.status, 1);
+    assert.match(repeated.stderr, /already initialised/);
+
+    const verifyDb = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      const identity = resolveLocalErpIdentity(verifyDb);
+      assert.match(identity.erpGuid, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+      assert.equal(Number(verifyDb.prepare('SELECT COUNT(*) AS count FROM erp_identity_bootstrap_audit').get().count), 1);
+    } finally {
+      verifyDb.close();
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
