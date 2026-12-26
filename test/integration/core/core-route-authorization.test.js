@@ -287,7 +287,6 @@ test('Core party and evidence reads require active membership in the exact tenan
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 1);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM evidence_documents').get().count, 0);
   });
-  });
 
   await withCoreServer({ principalType: 'integration', principalId: '7' }, async ({ baseUrl, db }) => {
     createBook(db, {
