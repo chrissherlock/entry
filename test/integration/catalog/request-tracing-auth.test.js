@@ -191,7 +191,7 @@ test('integration principal remains stable across credential rotation and disabl
   assert.equal(initial.tokenId, f.tenantBIntegrationCredentialId);
 
   const rotateResponse = await fetch(
-    `${f.baseUrl}/integrations/${f.tenantBIntegrationId}/rotate`,
+    `${f.baseUrl}/api/v1/integrations/${f.tenantBIntegrationId}/rotate`,
     {
       method: 'POST',
       headers: {
@@ -228,7 +228,7 @@ test('integration principal remains stable across credential rotation and disabl
   assert.equal(rotatedPayload.identityContext.principalId, String(f.tenantBIntegrationId));
 
   const revokeResponse = await fetch(
-    `${f.baseUrl}/integrations/${f.tenantBIntegrationId}/revoke`,
+    `${f.baseUrl}/api/v1/integrations/${f.tenantBIntegrationId}/revoke`,
     {
       method: 'POST',
       headers: {
@@ -248,7 +248,7 @@ test('integration principal remains stable across credential rotation and disabl
 
 test('missing and cross-tenant integration records cannot establish an integration principal', async () => {
   const f = sharedFixture;
-  const createResponse = await fetch(`${f.baseUrl}/integrations`, {
+  const createResponse = await fetch(`${f.baseUrl}/api/v1/integrations`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
