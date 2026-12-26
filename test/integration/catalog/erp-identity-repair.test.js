@@ -286,6 +286,19 @@ test('Level B synthetic corroboration requires distinct-principal approval and r
   assert.equal(f.catalog.verifyCatalogAuditChain().valid, true);
 });
 
+test('repair requires a live Catalog Administrator session and does not disclose tenant identity', async (t) => {
+  const f = await fixture(t);
+  const before = captureFiles(f.erpDbPath);
+  const result = f.catalog.repairErpIdentity({
+    ...repairArgs(f),
+    catalogSessionToken: 'not-a-valid-session-token',
+  });
+  assert.equal(result.status, 'rejected');
+  assert.equal(result.code, 'CATALOG_ADMIN_SESSION_REQUIRED');
+  assert.equal(JSON.stringify(result).includes(WRONG_GUID), false);
+  assertFilesEqual(captureFiles(f.erpDbPath), before);
+});
+
 test('Level B self-approval and Level C evidence are rejected before ERP mutation', async (t) => {
   const selfApproved = await fixture(t, { evidenceLevel: 'B', approverId: 1 });
   const beforeSelf = captureFiles(selfApproved.erpDbPath);
