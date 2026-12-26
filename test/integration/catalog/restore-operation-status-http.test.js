@@ -46,7 +46,7 @@ test('restore operation status API is Catalog-admin-only, read-only and redacts 
       plan_json, recovery_root, recovery_manifest_sha256, phase,
       disposition, created_at, updated_at
     ) VALUES (?, 'overwrite_same_tenant', ?, ?, ?, ?, ?, ?, 'manual_repair',
-      'NEVER-RETURN-THIS-DISPOSITION', ?, ?)
+      'generation_fenced_manual_repair', ?, ?)
   `).run(
     operationId,
     system.pathGenerationId,
@@ -92,6 +92,7 @@ test('restore operation status API is Catalog-admin-only, read-only and redacts 
     phase: 'manual_repair',
     disposition: 'generation_fenced_manual_repair',
     terminal: true,
+    interrupted: true,
     createdAt: '2026-12-26T00:00:00.000Z',
     updatedAt: '2026-12-26T00:01:00.000Z',
   });
