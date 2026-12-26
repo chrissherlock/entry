@@ -154,8 +154,24 @@ const evidencePayload = {
 };
 
 test('Core party and evidence reads require active membership in the exact tenant-bound book', async () => {
-  await withCoreServer({}, async ({ baseUrl, db }) => {
+  await withCoreServer({}, async ({ baseUrl, db, coreService }) => {
     createBook(db, { bookId: 'book-a' });
+    const seededParty = coreService.parties.upsertParty({
+      bookId: 'book-a',
+      partyType: 'BANK_OR_LENDER',
+      legalName: 'Example Bank Pty Ltd',
+      displayName: 'Example Bank',
+      roles: ['LENDER'],
+    });
+    coreService.parties.addPartyPaymentRail({
+      bookId: 'book-a',
+      partyId: seededParty.partyId,
+      railType: 'AU_BSB_ACCT',
+      accountHolderName: 'Example Bank Pty Ltd',
+      routingOrBsbCode: '000-000',
+      accountNumberMasked: '••••1234',
+      isDefault: true,
+    });
     createBook(db, { bookId: 'book-b', principalId: '2' });
     createBook(db, { bookId: 'book-cross-tenant', tenantErpGuid: TENANT_B });
     createBook(db, { bookId: 'book-inactive' });
@@ -177,7 +193,9 @@ test('Core party and evidence reads require active membership in the exact tenan
 
     const allowedParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
     assert.equal(allowedParties.status, 200);
-    assert.deepEqual(allowedParties.json, { parties: [] });
+    assert.equal(allowedParties.json.parties.length, 1);
+    assert.deepEqual(allowedParties.json.parties[0].roles.map((role) => role.roleType), ['LENDER']);
+    assert.equal(allowedParties.json.parties[0].paymentRails.length, 1);
 
     const deniedParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-b');
     const crossTenantParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-cross-tenant');
@@ -210,6 +228,20 @@ test('Core party and evidence reads require active membership in the exact tenan
 test('caller-supplied actor IDs cannot select another principal or mutate party/evidence without membership', async () => {
   await withCoreServer({ principalId: '2' }, async ({ baseUrl, db, coreService }) => {
     createBook(db, { bookId: 'book-a', principalId: '1' });
+    const seededParty = coreService.parties.upsertParty({
+      bookId: 'book-a',
+      partyType: 'BANK_OR_LENDER',
+      legalName: 'Private Bank Pty Ltd',
+      roles: ['LENDER'],
+    });
+    coreService.parties.addPartyPaymentRail({
+      bookId: 'book-a',
+      partyId: seededParty.partyId,
+      railType: 'AU_BSB_ACCT',
+      accountHolderName: 'Private Bank Pty Ltd',
+      routingOrBsbCode: '111-111',
+      accountNumberMasked: '••••5678',
+    });
     let partyReadCalls = 0;
     let evidenceReadCalls = 0;
     const listParties = coreService.parties.listParties;
@@ -241,7 +273,9 @@ test('caller-supplied actor IDs cannot select another principal or mutate party/
 
     assert.equal(party.status, 404);
     assert.equal(evidence.status, 404);
-    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM party_roles').get().count, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM party_payment_rails').get().count, 1);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM evidence_documents').get().count, 0);
   });
 });
