@@ -452,6 +452,7 @@ test('post-commit interruption is non-successful and reconciles from the immutab
   const repeated = f.catalog.reconcileErpIdentityRepair({
     systemId: f.system.id,
     operationId: pending.operationId,
+    catalogSessionToken: f.sessionToken,
   });
   assert.equal(repeated.status, 'completed');
   assert.equal(f.catalog.listCatalogAuditEvents({ action: 'catalog.erp_identity_repair.completed', limit: 20 }).events.length, 1);
