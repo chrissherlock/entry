@@ -363,6 +363,7 @@ test('party and evidence idempotent replays re-authorize current membership befo
       headers: { 'Idempotency-Key': 'evidence-revocation-replay' },
     });
     assert.equal(firstEvidence.status, 201);
+    assert.equal(firstEvidence.json.uploadedByActorId, 'user-1');
 
     db.prepare(`
       UPDATE book_memberships
