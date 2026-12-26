@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { EventEmitter } from 'node:events';
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { createApp } from '../../../src/app.js';
@@ -48,6 +49,22 @@ async function fixture() {
     provisionModulesNow: false,
   });
 
+  const tenantAContext = catalog.getSystemContext(tenantA.slug);
+  const tenantAAdmin = tenantAContext.auth.createUser({
+    username: 'tenant_a_admin',
+    password: 'Tenant-A-Admin-2026!',
+    role: 'admin',
+  });
+  const tenantALogin = tenantAContext.auth.login({
+    username: 'tenant_a_admin',
+    password: 'Tenant-A-Admin-2026!',
+  });
+  const tenantAServiceToken = tenantAContext.auth.createServiceToken(
+    { name: 'ERP identity diagnostics token', permissions: ['audit.view'] },
+    tenantAAdmin,
+    tenantA.slug
+  );
+
   const tenantBContext = catalog.getSystemContext(tenantB.slug);
   tenantBContext.auth.createUser({
     username: 'tenant_auditor',
@@ -72,6 +89,8 @@ async function fixture() {
     password: adminPassword,
   });
 
+  catalog.closeSystemContext(tenantA.slug);
+  const tenantAErpPath = path.join(dataDir, tenantA.erpDbFilename || `erps/${tenantA.erpGuid}/erp.db`);
   const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
   const { server, baseUrl } = await startServer(app);
   const cleanup = async () => {
@@ -88,7 +107,12 @@ async function fixture() {
   return {
     baseUrl,
     traceId,
+    dataDir,
+    tenantAId: tenantA.id,
     tenantASlug: tenantA.slug,
+    tenantAErpPath,
+    tenantACookie: cookie(tenantALogin.token, `sys.${tenantA.slug}`),
+    tenantAServiceToken: tenantAServiceToken.token,
     catalogCookie: cookie(catalogLogin.token, 'catalog'),
     tenantCookie: cookie(tenantLogin.token, `sys.${tenantB.slug}`),
     viewerCookie: cookie(viewerLogin.token, `sys.${tenantB.slug}`),
@@ -195,4 +219,67 @@ test('authenticated tenant users without audit.view cannot export trace bundles'
   });
   assert.equal(response.status, 403);
   assert.equal((await response.json()).code, 'DIAGNOSTICS_FORBIDDEN');
+});
+
+
+test('ERP identity failures remain explicit through tenant session and service-token authentication without GUID disclosure', async () => {
+  const f = sharedFixture;
+  const conflictingGuid = '22222222-2222-4222-8222-222222222222';
+  const tamper = new DatabaseSync(f.tenantAErpPath);
+  try {
+    tamper.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1').run(conflictingGuid);
+  } finally {
+    tamper.close();
+  }
+  const tamperedBytes = fs.readFileSync(f.tenantAErpPath);
+  const capturedLogs = [];
+  const originalLog = console.log;
+  const originalError = console.error;
+  const results = [];
+  console.log = (...args) => capturedLogs.push(args.join(' '));
+  console.error = (...args) => capturedLogs.push(args.join(' '));
+  try {
+    for (const headers of [
+      { Cookie: f.tenantACookie },
+      { Authorization: `Bearer ${f.tenantAServiceToken}` },
+    ]) {
+      const response = await fetch(`${f.baseUrl}/api/v1/auth/me`, { headers });
+      const payload = await response.json();
+      assert.equal(response.status, 409);
+      assert.equal(payload.code, 'ERP_IDENTITY_MISMATCH');
+      assert.match(payload.requestId, /^req_[a-f0-9]+$/);
+      assert.match(payload.traceId, /^[a-f0-9]{32}$/);
+      assert.equal(payload.error.includes(conflictingGuid), false);
+      assert.equal(JSON.stringify(payload).includes(conflictingGuid), false);
+      assert.equal(payload.details, undefined);
+      assert.deepEqual(fs.readFileSync(f.tenantAErpPath), tamperedBytes,
+        'identity failure must not mutate the conflicting ERP database');
+      results.push({ requestId: payload.requestId, traceId: payload.traceId });
+    }
+  } finally {
+    console.log = originalLog;
+    console.error = originalError;
+  }
+
+  assert.equal(JSON.stringify(capturedLogs).includes(conflictingGuid), false,
+    'application logs must not contain the conflicting tenant GUID');
+
+  for (const result of results) {
+    const traceResponse = await fetch(
+      `${f.baseUrl}/api/v1/erp/diagnostics/traces/${result.traceId}`,
+      { headers: { Cookie: f.catalogCookie } }
+    );
+    assert.equal(traceResponse.status, 200);
+    const tracePayload = await traceResponse.json();
+    const trace = tracePayload.trace;
+    assert.equal(trace.requestId, result.requestId);
+    assert.equal(trace.context.tenantSlug, f.tenantASlug);
+    assert.equal(trace.context.databaseId, String(f.tenantAId));
+    assert.equal(trace.context.module, 'entry.erp');
+    const rejection = trace.events.find((event) => event.event === 'erp.identity.open.rejected');
+    assert.ok(rejection, 'operator trace must include an explicit identity rejection event');
+    assert.equal(rejection.database, 'erp');
+    assert.equal(rejection.code, 'ERP_IDENTITY_MISMATCH');
+    assert.equal(JSON.stringify(trace).includes(conflictingGuid), false);
+  }
 });
