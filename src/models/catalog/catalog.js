@@ -581,7 +581,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function ensureSystemErpRegistration(sysRow, { pathGenerationId, moduleGuidsByType } = {}) {
     if (!sysRow || !sysRow.id) return;
-    const erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim();
+    const erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim().toLowerCase();
     const erpDbFilename = String(sysRow.erp_db_filename || sysRow.erpDbFilename || '').trim();
     const slug = String(sysRow.slug || '').trim();
     if (!pathGenerationId || !erpGuid || !erpDbFilename || !slug || !moduleGuidsByType) {
@@ -989,12 +989,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     const existingOperational = new Map(
       catalogDb.prepare(
-        'SELECT module_guid AS moduleGuid, module_type AS moduleType FROM erp_modules WHERE erp_guid = ?'
+        'SELECT module_guid AS moduleGuid, module_type AS moduleType FROM erp_modules WHERE erp_guid COLLATE NOCASE = ?'
       ).all().map((row) => [row.moduleType, row])
     );
     const existingIdentities = new Map(
       catalogDb.prepare(
-        'SELECT module_guid AS moduleGuid, module_type AS moduleType, lifecycle_state AS lifecycleState FROM catalog_module_identities WHERE erp_guid = ?'
+        'SELECT module_guid AS moduleGuid, module_type AS moduleType, lifecycle_state AS lifecycleState FROM catalog_module_identities WHERE erp_guid COLLATE NOCASE = ?'
       ).all().map((row) => [row.moduleType, row])
     );
 
