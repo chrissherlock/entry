@@ -186,7 +186,7 @@ test('provisioning creates a non-authorising PENDING grant with server-derived c
              membership_version AS membershipVersion
       FROM book_memberships WHERE membership_id = ?
     `).get(result.body.membershipId);
-    assert.deepEqual(row, {
+    assert.deepEqual({ ...row }, {
       actorId: null,
       membershipStatus: 'PENDING',
       isActive: 0,
