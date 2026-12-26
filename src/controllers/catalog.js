@@ -578,7 +578,7 @@ export function createCatalogRouter(deps) {
             targetType: target ? 'catalog-system' : 'restore-operation',
             targetId: target ? String(target.id) : operationId,
             outcome,
-            reasonCode: String(error?.code || (outcome === 'rejected' ? 'RESTORE_REJECTED' : 'RESTORE_OPERATION_FAILED')).slice(0, 128),
+            reasonCode: String(error?.code || (outcome === 'denied' ? 'RESTORE_REJECTED' : 'RESTORE_OPERATION_FAILED')).slice(0, 128),
             details: {
               operationId,
               operation,
@@ -638,6 +638,7 @@ export function createCatalogRouter(deps) {
       });
       res.status(201).json({
         ok: true,
+        operationId,
         ...result,
         systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
       });
