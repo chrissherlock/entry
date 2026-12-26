@@ -71,6 +71,14 @@ The principal ID is the canonical decimal representation of the persisted tenant
 
 Credential rotation revokes/replaces the credential while retaining the integration record, so the principal ID remains stable across re-issue. Authentication occurs against the resolved tenant's own database; a credential looked up in another tenant database does not resolve. Missing, disabled and cross-tenant integration credentials fail closed. Generic service tokens with no `integration_id` do not receive an integration principal; their Core membership denial is owned by AC-02.4 and durable service-account identity remains in #639.
 
+### 1.6 Generic service-token denial at the Core boundary — AC-02.4
+
+Generic service-token authentication remains available for the non-Core scopes it is explicitly granted, but it does not establish a durable Core principal. The authentication result identifies such credentials as `principalType: service_token` with `isServiceToken: true`; `tokenId`, token name and owner metadata are credential/attribution data, not a principal identity. No `principalId` is added to the request identity context for a generic token.
+
+The Entry.Core router applies its own principal eligibility guard after normal authentication. A generic service token is denied with HTTP 403 and `CORE_PRINCIPAL_REQUIRED` before any Core controller resolves an actor, checks membership or mutates Core state. The denial is based on the authenticated credential class, not its numeric token ID, name, owner metadata or caller-supplied actor fields. Authenticated integration bearers with their AC-02.3 typed integration principal remain distinct and are not classified as generic service tokens.
+
+Durable service-account identity and any future Core eligibility for that principal type remain owned by [#639](https://github.com/chrissherlock/entry/issues/639). AC-02.4 deliberately does not invent a principal from generic token metadata; when #639 defines a durable service-account record and envelope, the Core guard must be explicitly extended to validate that record-backed principal.
+
 
 ## 2. Boundaries and exclusions
 
