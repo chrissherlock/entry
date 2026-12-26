@@ -161,7 +161,13 @@ Both human-session and managed-integration bearer authentication bind a frozen r
 
 The existing signed `erp1` context token is not yet tenant-bound by this change. The new identity context is returned separately by `GET /api/v1/identity/context`; AC-03 owns signed-token versioning and claim binding, and AC-04 owns independent receiver enforcement. Single-database identity and Catalog Admin remain separate authority cases.
 
-Implementation and test changes are on `feat/643-tenant-bound-identity-context`. The focused human/integration HTTP assertions and integration metadata-mismatch assertion have been added, but have not yet been executed on the branch. Therefore this control is **implemented in the branch; verification pending**, not yet accepted or merged. See [#643](https://github.com/chrissherlock/entry/issues/643) and [the subsystem contract](tenant-bound-principal-context.md).
+#### Catalog-mode typed principals — #643 AC-02.2 and AC-02.3
+
+Human-session requests bind `principalType: human` and the canonical decimal-string `principalId` from the authenticated tenant-local `users.id` reached through the session lookup. The request guard independently compares the envelope ID with the authenticated user row; disabled, expired, missing-user and orphaned sessions fail closed.
+
+Integration bearer requests bind `principalType: integration` and `principalId` from the tenant-local `integrations.id` reached through the authenticated `api_tokens.integration_id` relationship. The credential `api_tokens.id` is not the principal ID. A token explicitly linked to an integration is rejected if the linked row is malformed, missing or disabled; it cannot degrade to a generic service-token identity. Credential rotation preserves the integration record and therefore preserves the principal ID. Tenant database isolation prevents a credential from resolving against another tenant's integration table. Generic service-token Core denial remains AC-02.4, and durable service-account identity remains #639.
+
+AC-02.1 and AC-02.2 are verified and merged in [PR #909](https://github.com/chrissherlock/entry/pull/909) and [PR #910](https://github.com/chrissherlock/entry/pull/910); AC-02.2 exact-head CI [run 51918724056](https://github.com/chrissherlock/entry/actions/runs/51918724056) passed all required checks. AC-02.3 integration-principal binding, missing/disabled/cross-tenant rejection and credential-rotation regression coverage are implemented on `feat/643-integration-principal-context`; exact-head verification and merge are pending. See [#643](https://github.com/chrissherlock/entry/issues/643) and [the subsystem contract](tenant-bound-principal-context.md).
 
 ### 4.2 Data and transaction integrity
 

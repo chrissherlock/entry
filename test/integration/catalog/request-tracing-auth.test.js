@@ -55,6 +55,10 @@ async function fixture() {
     password: 'Tenant-B-Admin-2026!',
     role: 'admin',
   });
+  const tenantBAdminLogin = tenantBContext.auth.login({
+    username: 'tenant_b_admin',
+    password: 'Tenant-B-Admin-2026!',
+  });
   const tenantBIntegration = tenantBContext.integrationIdentities.createIntegration(
     {
       name: 'ERP tenant identity test integration',
@@ -66,6 +70,12 @@ async function fixture() {
     tenantBAdmin,
     tenantB.slug
   );
+  // Give the credential row a deliberately distinct ID so token-ID substitution is observable.
+  const originalCredentialId = tenantBIntegration.credential.id;
+  const distinctCredentialId = originalCredentialId + 1000;
+  tenantBContext.db.prepare('UPDATE api_tokens SET id = ? WHERE id = ?')
+    .run(distinctCredentialId, originalCredentialId);
+  tenantBIntegration.credential.id = distinctCredentialId;
   tenantBContext.auth.createUser({
     username: 'tenant_auditor',
     password: 'Tenant-Auditor-2026!',
@@ -119,7 +129,12 @@ async function fixture() {
     tenantBHumanUserId: tenantLogin.user.id,
     tenantBAdminUserId: tenantBAdmin.id,
     tenantBErpPath,
+    tenantBIntegrationId: tenantBIntegration.integration.id,
+    tenantBIntegrationCredentialId: tenantBIntegration.credential.id,
     tenantBIntegrationToken: tenantBIntegration.token,
+    tenantBIntegrationId: tenantBIntegration.integration.id,
+    tenantBIntegrationCredentialId: tenantBIntegration.credential.id,
+    tenantBAdminCookie: cookie(tenantBAdminLogin.token, `sys.${tenantB.slug}`),
     catalogCookie: cookie(catalogLogin.token, 'catalog'),
     tenantCookie: cookie(tenantLogin.token, `sys.${tenantB.slug}`),
     viewerCookie: cookie(viewerLogin.token, `sys.${tenantB.slug}`),
@@ -159,12 +174,117 @@ test('Catalog tenant GUID is bound from the trusted Catalog system for human and
       assert.equal(payload.identityContext.principalType, 'human');
       assert.equal(payload.identityContext.principalId, String(f.tenantBHumanUserId));
     } else {
-      assert.equal(payload.identityContext.principalType, undefined);
-      assert.equal(payload.identityContext.principalId, undefined);
+      assert.equal(payload.identityContext.principalType, 'integration');
+      assert.equal(payload.identityContext.principalId, String(f.tenantBIntegrationId));
+      assert.notEqual(payload.identityContext.principalId, String(f.tenantBIntegrationCredentialId));
     }
     assert.notEqual(payload.identityContext.tenantErpGuid, '11111111-1111-4111-8111-111111111111');
     assert.notEqual(payload.identityContext.tenantErpGuid, '33333333-3333-4333-8333-333333333333');
   }
+});
+
+test('integration principal remains stable across credential rotation and disabled integrations fail closed', async () => {
+  const f = sharedFixture;
+  const initial = f.tenantBContext.auth.authenticateServiceToken(f.tenantBIntegrationToken);
+  assert.equal(initial.principalType, 'integration');
+  assert.equal(initial.integrationId, f.tenantBIntegrationId);
+  assert.equal(initial.tokenId, f.tenantBIntegrationCredentialId);
+
+  const rotateResponse = await fetch(
+    `${f.baseUrl}/api/v1/integrations/${f.tenantBIntegrationId}/rotate`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'fetch',
+        Cookie: f.tenantBAdminCookie,
+      },
+      body: JSON.stringify({
+        revokePrevious: true,
+        reason: 'Verify stable principal identity across credential rotation',
+      }),
+    }
+  );
+  assert.equal(rotateResponse.status, 201);
+  const rotated = await rotateResponse.json();
+  assert.notEqual(rotated.token, f.tenantBIntegrationToken);
+
+  const rotatedAuth = f.tenantBContext.auth.authenticateServiceToken(rotated.token);
+  assert.equal(rotatedAuth.principalType, 'integration');
+  assert.equal(rotatedAuth.integrationId, f.tenantBIntegrationId);
+  assert.notEqual(rotatedAuth.tokenId, initial.tokenId);
+
+  const oldCredential = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+    headers: { Authorization: `Bearer ${f.tenantBIntegrationToken}` },
+  });
+  assert.equal(oldCredential.status, 401);
+
+  const rotatedContext = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+    headers: { Authorization: `Bearer ${rotated.token}` },
+  });
+  assert.equal(rotatedContext.status, 200);
+  const rotatedPayload = await rotatedContext.json();
+  assert.equal(rotatedPayload.identityContext.principalType, 'integration');
+  assert.equal(rotatedPayload.identityContext.principalId, String(f.tenantBIntegrationId));
+
+  const revokeResponse = await fetch(
+    `${f.baseUrl}/api/v1/integrations/${f.tenantBIntegrationId}/revoke`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'fetch',
+        Cookie: f.tenantBAdminCookie,
+      },
+      body: JSON.stringify({ reason: 'Verify disabled integration principal rejection' }),
+    }
+  );
+  assert.equal(revokeResponse.status, 200);
+  const disabledCredential = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+    headers: { Authorization: `Bearer ${rotated.token}` },
+  });
+  assert.equal(disabledCredential.status, 401);
+});
+
+test('missing and cross-tenant integration records cannot establish an integration principal', async () => {
+  const f = sharedFixture;
+  const createResponse = await fetch(`${f.baseUrl}/api/v1/integrations`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'fetch',
+      Cookie: f.tenantBAdminCookie,
+    },
+    body: JSON.stringify({
+      name: 'Tenant-local integration boundary fixture',
+      slug: 'tenant-local-integration-boundary-fixture',
+      capabilityTier: 'read',
+      permissions: ['audit.view'],
+      reason: 'Verify integration principal tenant-local lookup and missing-record rejection',
+    }),
+  });
+  assert.equal(createResponse.status, 201);
+  const created = await createResponse.json();
+
+  const tenantBAuth = f.tenantBContext.auth.authenticateServiceToken(created.token);
+  assert.equal(tenantBAuth.principalType, 'integration');
+  assert.equal(tenantBAuth.integrationId, created.integration.id);
+
+  const tenantAContext = f.catalog.getSystemContext(f.tenantASlug);
+  assert.equal(tenantAContext.auth.authenticateServiceToken(created.token), null);
+
+  const db = f.tenantBContext.db;
+  try {
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.prepare('DELETE FROM integrations WHERE id = ?').run(created.integration.id);
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+
+  const orphanedCredential = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+    headers: { Authorization: `Bearer ${created.token}` },
+  });
+  assert.equal(orphanedCredential.status, 401);
 });
 
 test('human principal comes from the authenticated tenant-local user row, not caller identity claims', async () => {

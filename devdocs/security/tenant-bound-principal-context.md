@@ -1,6 +1,6 @@
 # Tenant-bound principal context
 
-**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). Catalog tenant binding (AC-02.1) and Catalog-mode human principal resolution (AC-02.2) are implemented on the feature branch; exact-head verification and merge are pending. Integration principal typing, token-versioning and receiver-enforcement gates remain incomplete.
+**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). Catalog tenant binding (AC-02.1) and Catalog-mode human principal resolution (AC-02.2) are verified and merged. Catalog-mode integration principal binding (AC-02.3) is implemented on `feat/643-integration-principal-context`; exact-head verification and merge are pending. Token-versioning, single-database identity and receiver-enforcement gates remain incomplete.
 
 ## 1. Authority model
 
@@ -53,6 +53,24 @@ The principal ID is the canonical decimal representation of the immutable tenant
 
 An orphaned session whose referenced user row no longer exists cannot pass the inner join; disabled, expired, missing-user and invalid sessions fail closed and do not receive a human principal. Caller-supplied identity-like headers and query parameters are ignored for principal construction. This gate does not yet claim that integration bearers have a typed principal; AC-02.3 owns the stable integration-record principal ID.
 
+### 1.5 Integration principal resolution — AC-02.3
+
+For Catalog-mode bearer authentication, the tenant-local authentication service first resolves the credential by its stored token hash and validates revocation and expiry. When the authenticated token row has a non-null `api_tokens.integration_id`, the service must resolve that exact ID from the same tenant-local `integrations` table. A malformed/non-positive ID, lookup failure, missing row or disabled integration rejects authentication. A credential explicitly linked to an integration must never fall back to a generic service-token identity when its integration row cannot be resolved.
+
+The request identity context carries the stable integration-record ID:
+
+```js
+{
+  tenantErpGuid: system.erpGuid,
+  principalType: 'integration',
+  principalId: String(authenticatedIntegration.integrationId),
+}
+```
+
+The principal ID is the canonical decimal representation of the persisted tenant-local `integrations.id`. It is not `api_tokens.id`, the token hash, token prefix, credential name, integration slug, application name or owner metadata. The authentication result retains `tokenId` separately as credential lifecycle metadata. The request binder accepts only the authenticated integration result, rejects invalid/disabled/ambiguous principal data, and freezes the envelope. The request guard independently checks the integration principal type and ID against that authenticated result.
+
+Credential rotation revokes/replaces the credential while retaining the integration record, so the principal ID remains stable across re-issue. Authentication occurs against the resolved tenant's own database; a credential looked up in another tenant database does not resolve. Missing, disabled and cross-tenant integration credentials fail closed. Generic service tokens with no `integration_id` do not receive an integration principal; their Core membership denial is owned by AC-02.4 and durable service-account identity remains in #639.
+
 
 ## 2. Boundaries and exclusions
 
@@ -60,7 +78,7 @@ An orphaned session whose referenced user row no longer exists cannot pass the i
 - Catalog Admin is a separate authority plane and does not receive a tenant Core-principal envelope through this path.
 - Single-database local-installation identity is a separate authority case owned by AC-02.6 through AC-02.8.
 - **Human principal (AC-02.2):** For a Catalog-mode human session, the principal is resolved only after `ctx.auth.getSessionUser(parsed.token)` has joined the tenant-local `sessions.user_id` to the tenant-local `users.id`, checked session expiry and rejected disabled users. The mapped `req.user.id` is the persisted numeric user-row ID. The request envelope encodes it as the canonical decimal string `principalId`, with `principalType: 'human'`. The binder rejects missing, non-positive, unsafe or disabled user IDs, and `requireAuth` independently checks that the envelope's human principal ID equals the authenticated `req.user.id`. Username, email, display name, caller headers, query parameters and request body fields cannot substitute for the row ID. A missing user row, disabled user or invalid session produces no human principal and the request is denied.
-- Integration principal ID remains owned by AC-02.3; generic service tokens remain excluded by AC-02.4.
+- **Integration principal (AC-02.3):** A Catalog-mode integration bearer is resolved by token hash and its non-null `api_tokens.integration_id` must resolve to an enabled row in the same tenant-local `integrations` table. The request envelope uses that persisted row ID as `principalId`, not the credential/token ID. Rotation changes credentials without changing the integration record/principal ID. Missing, disabled, malformed or cross-tenant references fail closed. Generic service tokens remain excluded by AC-02.4.
 - Generic service-token principals remain unsupported for Core membership and are explicitly denied by AC-02.4; generic service-account support belongs to #639.
 - Signed-token versioning, legacy-token rejection and independent receiver validation remain AC-03 and AC-04 work.
 
@@ -83,4 +101,4 @@ An orphaned session whose referenced user row no longer exists cannot pass the i
 
 The focused HTTP regression test exercises both a tenant human session and a managed integration bearer, checks that the request identity GUID equals the fixture's Catalog `systems.erp_guid`, and supplies conflicting caller identity headers to prove they do not override it. The existing ERP metadata mismatch test now exercises the managed integration bearer path as well as the human-session path.
 
-**Execution status:** AC-02.1 and AC-02.2 are verified and merged. AC-02.2 merged in PR [#910](https://github.com/chrissherlock/entry/pull/910), main commit `569a7159554bb51bb78b50c15b96e3050e25b6d1`. Exact-head CI [run 51918724056](https://github.com/chrissherlock/entry/actions/runs/51918724056) passed all four full Node test shards, the explicit `npm run test:erp-identity` gate, Playwright, PDF and Tesseract integrations, directive governance and dependency audit. The initial orphaned-session fixture path error was corrected in commit `fade5987c7b888066fd554570a3653bc2d848d8c` before the passing run. AC-02.3 integration principal typing, token-versioning and receiver-enforcement gates remain incomplete.
+**Execution status:** AC-02.1 and AC-02.2 are verified and merged. AC-02.2 merged in PR [#910](https://github.com/chrissherlock/entry/pull/910), main commit `569a7159554bb51bb78b50c15b96e3050e25b6d1`; exact-head CI [run 51918724056](https://github.com/chrissherlock/entry/actions/runs/51918724056) passed all required jobs. AC-02.3 implementation and regression coverage are on `feat/643-integration-principal-context`; exact-head verification and merge are pending. AC-02.3 adds tenant-local integration-record principal binding, strict missing/disabled record rejection, credential-rotation stability and cross-tenant lookup rejection. Token-versioning and receiver-enforcement gates remain incomplete.
