@@ -249,6 +249,7 @@ function spawnRegistrationWorker(dataDir) {
   const scriptPath = fileURLToPath(new URL('../../../scripts/test-fixtures/catalog-registration-worker.mjs', import.meta.url));
   const child = fork(scriptPath, [dataDir, 'Issue 649 Concurrent Registration'], {
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    execArgv: [],
   });
   let readyResolve;
   let readyReject;
