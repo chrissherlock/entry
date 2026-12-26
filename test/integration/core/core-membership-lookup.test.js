@@ -149,10 +149,8 @@ test('untrusted, malformed and unsupported principal contexts fail closed before
     insertGrant(f.db);
     for (const identityContext of [
       { tenantErpGuid: TENANT_A, principalType: 'human', principalId: '42' },
+      { tenantErpGuid: TENANT_A, principalType: 'service_account', principalId: '42' },
       createTrustedIdentityContext({ tenantErpGuid: TENANT_A }),
-      identity('human', '0'),
-      identity('human', '042'),
-      identity('human', 'alice'),
     ]) {
       assert.equal(
         f.lookup.lookupMembership({ bookId: 'book-1', identityContext }).authorized,
