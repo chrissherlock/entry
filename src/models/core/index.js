@@ -9,6 +9,7 @@ import { createCorePartiesService } from './parties.js';
 import { createCoreReferenceDataService } from './reference-data.js';
 import { createCoreAuditService } from './audit.js';
 import { createOnboardingService } from './onboarding.js';
+export { createCoreMembershipProvisioner } from './membership-provisioning.js';
 
 export { openCoreDatabase, ensureCoreSchema, CoreError };
 
