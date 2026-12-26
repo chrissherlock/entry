@@ -115,3 +115,8 @@ Implemented in `src/models/core/` and exposed at `/api/v1/core/*` (`src/controll
 * **Domain C — Universal Party Master (`parties.js`):** Multi-role `parties`, `party_roles`, and verified `party_payment_rails` (`POST/GET /api/v1/core/parties`).
 * **Domain D — Evidence Vault, Scaled-Integer FX & Baselines (`reference-data.js`):** SHA-256 `evidence_documents`, BigInt half-up `fx_rates` conversion, and `NEEDS_RESEARCH` → `VERIFIED` `baseline_items`.
 * **Domain E — Tamper-Evident Audit Trail (`audit.js`):** Append-only SQLite-trigger-protected `audit_log_entries` with cryptographic SHA-256 `prev_hash` → `row_hash` chaining (`GET /api/v1/core/audit-log/verify`).
+
+
+## Service-account principal boundary
+
+Generic API service tokens are credentials, not durable actors. A future service account is a tenant-scoped typed principal `{ tenantErpGuid, principalType: "service_account", principalId }`, with an immutable tenant-local record ID separate from one or more independently revocable credentials. Existing integration principals remain a distinct type. A service-account identity does not itself grant Core access: each operation requires active exact-book Core membership and the required capability. No Books ledger permission, broad administrator role, creator/owner relationship or credential scope implicitly grants Core membership. Generic service tokens remain denied at the Core boundary until the separately approved #639 implementation and receiver work are complete. See [Service-account principal and credential contract](devdocs/security/service-account-principal-contract.md) and [#639](https://github.com/chrissherlock/entry/issues/639).
