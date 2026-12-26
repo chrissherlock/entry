@@ -1036,3 +1036,185 @@ test('transaction-aware generation transition participates in caller commit and 
   assert.equal(committed.lifecycleState, 'cleanup_pending');
   assert.ok(committed.claims.every((claim) => claim.state === 'cleanup_pending'));
 });
+
+
+test('Catalog path-reservation v7 widens mutation claims without losing existing claim state', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const generation = catalog.pathReservations.acquire({
+    operationKey: 'repair-fence-v7-migration',
+    erpGuid: 'erp-repair-fence-v7-migration',
+    targets: targets('systems/repair-fence-v7/books.db'),
+  });
+  catalog.pathReservations.transition({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    action: 'activate',
+  });
+  const legacyClaim = catalog.pathReservations.acquireMutationClaim({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    ownerId: 'existing-restore-owner',
+    mutationKind: 'restore_overwrite',
+    leaseMs: 60_000,
+  });
+  const catalogDbPath = catalog.catalogDbPath;
+  const before = catalog.pathReservations.readMutationClaim({ generationId: generation.generationId });
+  await catalog.closeAll();
+  catalog = null;
+
+  // Recreate the v6 CHECK constraint in this disposable fixture, retaining
+  // the in-flight row exactly as it would exist in a pre-v7 Catalog.
+  const legacyDb = new DatabaseSync(catalogDbPath);
+  try {
+    legacyDb.exec('PRAGMA foreign_keys = ON; BEGIN IMMEDIATE;');
+    legacyDb.exec(`
+      DROP INDEX IF EXISTS idx_catalog_path_mutation_claims_lease;
+      CREATE TABLE catalog_path_mutation_claims_v6 (
+        generation_id TEXT PRIMARY KEY
+          REFERENCES catalog_path_generations(generation_id) ON DELETE RESTRICT,
+        erp_guid TEXT NOT NULL,
+        owner_id TEXT,
+        mutation_kind TEXT CHECK (mutation_kind IS NULL OR mutation_kind IN ('cleanup', 'restore_overwrite')),
+        fencing_token INTEGER NOT NULL DEFAULT 0 CHECK (fencing_token >= 0),
+        lease_expires_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK (
+          (owner_id IS NULL AND mutation_kind IS NULL AND lease_expires_at IS NULL)
+          OR
+          (owner_id IS NOT NULL AND mutation_kind IS NOT NULL AND lease_expires_at IS NOT NULL)
+        )
+      );
+      INSERT INTO catalog_path_mutation_claims_v6
+        (generation_id, erp_guid, owner_id, mutation_kind, fencing_token, lease_expires_at, created_at, updated_at)
+      SELECT generation_id, erp_guid, owner_id, mutation_kind, fencing_token, lease_expires_at, created_at, updated_at
+      FROM catalog_path_mutation_claims;
+      DROP TABLE catalog_path_mutation_claims;
+      ALTER TABLE catalog_path_mutation_claims_v6 RENAME TO catalog_path_mutation_claims;
+      CREATE INDEX idx_catalog_path_mutation_claims_lease
+        ON catalog_path_mutation_claims(lease_expires_at);
+      DELETE FROM catalog_path_schema_migrations WHERE version = 7;
+    `);
+    legacyDb.exec('COMMIT;');
+  } catch (error) {
+    try { legacyDb.exec('ROLLBACK;'); } catch { /* preserve migration-fixture failure */ }
+    throw error;
+  } finally {
+    legacyDb.close();
+  }
+
+  catalog = openCatalog(dataDir);
+  const migrated = catalog.pathReservations.readMutationClaim({ generationId: generation.generationId });
+  assert.deepEqual({ ...migrated }, { ...before });
+  assert.equal(
+    catalog.catalogDb.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get().version,
+    7,
+  );
+  const schemaSql = catalog.catalogDb.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'catalog_path_mutation_claims'"
+  ).get().sql;
+  assert.match(schemaSql, /erp_identity_repair/);
+
+  catalog.pathReservations.releaseMutationClaim(legacyClaim);
+  const repairClaim = catalog.pathReservations.acquireMutationClaim({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    ownerId: 'identity-repair-owner',
+    mutationKind: 'erp_identity_repair',
+  });
+  assert.equal(repairClaim.mutationKind, 'erp_identity_repair');
+  assert.equal(repairClaim.fencingToken, before.fencingToken + 1);
+  assert.equal(
+    catalog.pathReservations.runFencedMutation(repairClaim, ({ generation: current, fencingToken }) => ({
+      generationId: current.generationId,
+      fencingToken,
+    })).fencingToken,
+    repairClaim.fencingToken,
+  );
+  assert.throws(
+    () => catalog.pathReservations.acquireMutationClaim({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      ownerId: 'competing-restore-owner',
+      mutationKind: 'restore_overwrite',
+    }),
+    (error) => error.code === 'MUTATION_CLAIM_BUSY',
+  );
+  catalog.pathReservations.releaseMutationClaim(repairClaim);
+});
+
+test('ERP identity repair mutation claims require an active generation and a current exclusive fence', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = openCatalog(dataDir);
+  const api = catalog.pathReservations;
+  const generation = api.acquire({
+    operationKey: 'repair-fence-state',
+    erpGuid: 'erp-repair-fence-state',
+    targets: targets('systems/repair-fence-state/books.db'),
+  });
+  assert.throws(
+    () => api.acquireMutationClaim({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      ownerId: 'repair-before-activation',
+      mutationKind: 'erp_identity_repair',
+    }),
+    (error) => error.code === 'MUTATION_GENERATION_STATE_INVALID',
+  );
+
+  api.transition({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    action: 'activate',
+  });
+  const claim = api.acquireMutationClaim({
+    generationId: generation.generationId,
+    erpGuid: generation.erpGuid,
+    ownerId: 'identity-repair-owner',
+    mutationKind: 'erp_identity_repair',
+  });
+  assert.equal(claim.mutationKind, 'erp_identity_repair');
+  assert.equal(
+    api.runFencedMutation(claim, ({ generation: current, fencingToken }) => ({
+      generationId: current.generationId,
+      fencingToken,
+    })).generationId,
+    generation.generationId,
+  );
+  assert.throws(
+    () => api.acquireMutationClaim({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      ownerId: 'second-repair-owner',
+      mutationKind: 'erp_identity_repair',
+    }),
+    (error) => error.code === 'MUTATION_CLAIM_BUSY',
+  );
+  api.releaseMutationClaim(claim);
+  assert.throws(
+    () => api.runFencedMutation(claim, () => 'stale-owner-ran'),
+    (error) => error.code === 'STALE_MUTATION_CLAIM',
+  );
+  assert.throws(
+    () => api.acquireMutationClaim({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+      ownerId: 'unknown-kind',
+      mutationKind: 'identity_repair',
+    }),
+    (error) => error.code === 'INVALID_ARGUMENT',
+  );
+});
