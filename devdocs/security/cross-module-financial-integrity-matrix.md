@@ -399,7 +399,7 @@ AC-03 VERIFIED does not mean the candidate gaps are fixed or that an exploit has
 
 ### 11.5 AC-04 status and remaining work
 
-AC-04 is **IN PROGRESS**. The first source/test map covers the arithmetic boundary and representative conservation rules across all 12 modules. Before verifying the gate:
+AC-04 source/test mapping is complete. The following residual workflow checks remain assigned to the later assurance/gap-reconciliation work; they are not silently treated as verified controls:
 
 1. Trace each module's principal financial/quantity total from source inputs through persisted subledger records, Books postings and reconciliation projections.
 2. Inspect the full tests for property vectors, zero/large/negative/partial cases, residual handling, rounding order and multi-step sequence conservation; identify missing tests without adding them in this audit.
@@ -407,7 +407,7 @@ AC-04 is **IN PROGRESS**. The first source/test map covers the arithmetic bounda
 4. Separate quantity-scale conservation from monetary-cent conservation, especially Stock, Investments and project time costing.
 5. Reconcile all findings with #126, #247, #613, #615, #924, #927, #933 and #934 before proposing new work.
 
-The successful CI run from AC-02 is suite-level evidence for source commit `c9b0582`; no targeted test was separately run during AC-04 source mapping. Do not claim that each invariant is verified solely because the suite passed.
+The successful CI run from AC-02 is suite-level evidence for source commit `c9b0582`; no targeted property/sequence test was separately run during AC-04 source mapping. Do not claim that each invariant is verified solely because the suite passed.
 
 ### 9.8 Stock core inventory: separate Books and module database transactions
 
@@ -420,3 +420,21 @@ A further direct-ledger path was confirmed in the Stock application:
 - The four files under `test/integration/modules/stock` cover warehouse, consumables, valuation and landed-cost workflows. No dedicated core inventory purchase/sale/physical-count cross-database failure-injection test was found in that directory.
 
 This is a high-priority AC-02/AC-05 candidate for the final gap register. It is a static transaction-boundary finding, not a runtime fault-injection reproduction. Do not create a duplicate issue until AC-07 checks #129, #130, #133, #134 and existing Stock/Books work.
+
+### 11.6 Source-level precision and conservation residuals
+
+The following residuals are recorded for AC-07 reconciliation, not treated as independently authorised implementation work:
+
+- **Safe-integer boundary inconsistency:** Books money parsing and Receivables line calculation explicitly reject values outside safe integer bounds. Several other paths use `Math.round(Number(...))` without an equivalent local safe-integer check before persistence or BigInt conversion, including Assets creation (`apps/assets/service.js:64–66`), Projects cost entry (`apps/projects/service.js:180`), Treasury transaction amount (`apps/treasury/service.js:211`), corporate Loan principal/fee (`apps/loans/corporate-debt-service.js:292–295`), Payables PO/receipt amounts (`apps/payables/service.js:123–124,169`) and Tax loan-interest apportionment inputs (`apps/tax/service.js:43,52`). The normative model and cross-module remediation owner is #126.
+- **Stock value/quantity boundary:** core inventory multiplies JS Number quantity by integer-cent unit cost, rounds per operation/layer and uses a 1e-9 comparison tolerance. This requires a documented quantity scale and sequence-conservation property tests, not just single-vector tests.
+- **Treasury aggregate boundary:** each imported row is safe-integer checked, but `recomputeAccountBalances` accumulates account and daily balances using Number without checking each intermediate sum against `Number.MAX_SAFE_INTEGER`.
+- **Corporate Loans schedule boundary:** daily interest engine has BigInt micro-cent calculations, but the separate corporate debt amortization schedule and effective-interest-rate solver use floating-point Number/`Math.pow`. No equivalent schedule-level conservation test was found in the inspected loan interest test file.
+- **Leasing schedule boundary:** AASB 16 PV/interest calculations use floating-point Number and round to cents at defined function steps; Novated Lease pool/tax calculations use decimal-dollar rounding. The accounting/posting boundary and rounding schedule must be explicit under #126.
+- **Assets period uniqueness:** exact arithmetic does not prevent repeat depreciation for the same asset/period; #247 already owns this idempotency defect.
+- **Payroll evidence boundary:** `gross-to-net` returns a balanced flag; `payroll-service.js` independently revalidates each worker's synthesis and safe-integer line amounts before posting. This is calculation/posting validation, not durable obligation-to-settlement reconciliation (#613/#615).
+
+### 11.7 AC-04 completion conclusion
+
+AC-04 is complete as a **source and test-coverage map**. It records the monetary/quantity invariant categories, representative formulas and authoritative records, precision/rounding boundaries, module test evidence, existing issue ownership and residual gaps across all 12 modules. It distinguishes exact arithmetic from lifecycle conservation and records workflows whose reconciliation evidence is not yet established.
+
+AC-04 VERIFIED does not certify that every amount/quantity is correct or that all residuals are fixed. Candidate gaps remain PARTIALLY VERIFIED, NOT TESTED or NOT YET AUDITED and proceed to AC-07 reconciliation. The available suite-level CI evidence is the successful run recorded under AC-02 on source commit `c9b0582`; no targeted property/sequence test was separately run during this gate.
