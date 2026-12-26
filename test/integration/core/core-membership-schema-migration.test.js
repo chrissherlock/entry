@@ -59,7 +59,9 @@ test('Core typed membership schema binds exact book, tenant and typed principal 
       assert.ok(membershipColumns.has(name), `Missing membership field ${name}`);
     }
     assert.equal(membershipColumns.get('actor_id').notnull, 0, 'legacy actor is optional and is not the typed subject');
-    assert.equal(membershipColumns.get('tenant_erp_guid').notnull, 0, 'unbound legacy books remain representable');
+    assert.equal(membershipColumns.get('tenant_erp_guid').notnull, 0, 'legacy memberships remain untyped');
+    const bookColumns = new Map(db.prepare('PRAGMA table_info(books)').all().map((column) => [column.name, column]));
+    assert.equal(bookColumns.get('tenant_erp_guid').notnull, 0, 'existing alpha books remain unbound until trusted provisioning');
 
     insertBook(db, 'book_1');
     insertTypedMembership(db);
@@ -95,6 +97,45 @@ test('Core typed membership schema binds exact book, tenant and typed principal 
     assert.throws(
       () => db.prepare('UPDATE books SET tenant_erp_guid = ? WHERE book_id = ?').run(TENANT_B, 'book_1'),
       /tenant identity is immutable/i
+    );
+    assert.throws(
+      () => db.prepare(`
+        INSERT INTO books (book_id, name, base_currency, profile_mode, tenant_erp_guid, created_at, updated_at)
+        VALUES ('bad_tenant_book', 'Bad', 'AUD', 'MULTI_USER_SOD', 'not-a-guid', ?, ?)
+      `).run(NOW, NOW),
+      /CHECK constraint failed/i
+    );
+    assert.throws(
+      () => db.prepare(`
+        INSERT INTO book_memberships (
+          membership_id, book_id, actor_id, tenant_erp_guid, principal_type, principal_id,
+          role_key, membership_status, membership_version, capability_policy_version, created_at, is_active
+        ) VALUES ('mem_actor_and_typed', 'book_1', 'legacy-alice', ?, 'human', '43',
+                  'VIEWER', 'ACTIVE', 1, 'core-membership-v1', ?, 1)
+      `).run(TENANT_A, NOW),
+      /CHECK constraint failed/i
+    );
+    assert.throws(
+      () => db.prepare(`
+        INSERT INTO book_memberships (
+          membership_id, book_id, tenant_erp_guid, principal_type, principal_id,
+          role_key, membership_status, membership_version, capability_policy_version, created_at, is_active
+        ) VALUES ('mem_bad_version', 'book_1', ?, 'human', '44',
+                  'VIEWER', 'ACTIVE', 0, 'core-membership-v1', ?, 1)
+      `).run(TENANT_A, NOW),
+      /CHECK constraint failed/i
+    );
+    assert.throws(
+      () => db.prepare(`
+        INSERT INTO book_memberships (
+          membership_id, book_id, tenant_erp_guid, principal_type, principal_id,
+          role_key, membership_status, effective_from, effective_until,
+          capability_policy_version, created_at, is_active
+        ) VALUES ('mem_bad_window', 'book_1', ?, 'human', '45',
+                  'VIEWER', 'ACTIVE', '2026-12-28T00:00:00.000Z',
+                  '2026-12-27T00:00:00.000Z', 'core-membership-v1', ?, 1)
+      `).run(TENANT_A, NOW),
+      /CHECK constraint failed/i
     );
 
     const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
