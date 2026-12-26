@@ -132,6 +132,22 @@ test('Core party and evidence reads require active membership in the exact tenan
     createBook(db, { bookId: 'book-a' });
     createBook(db, { bookId: 'book-b', principalId: '2' });
     createBook(db, { bookId: 'book-cross-tenant', tenantErpGuid: TENANT_B });
+    createBook(db, { bookId: 'book-inactive' });
+    db.prepare(`
+      UPDATE book_memberships
+      SET membership_status = 'SUSPENDED', is_active = 0, membership_version = membership_version + 1
+      WHERE membership_id = ?
+    `).run('mem-book-inactive-human-1');
+    createBook(db, { bookId: 'book-ambiguous' });
+    db.exec('DROP INDEX idx_core_memberships_typed_current_subject');
+    db.prepare(`
+      INSERT INTO book_memberships (
+        membership_id, book_id, actor_id, tenant_erp_guid, principal_type, principal_id,
+        role_key, can_prepare, can_approve, can_release_funds, is_active,
+        membership_status, effective_from, effective_until, membership_version,
+        capability_policy_version, created_at
+      ) VALUES (?, ?, NULL, ?, 'human', '1', 'OWNER', 1, 1, 1, 1, 'ACTIVE', NULL, NULL, 1, ?, ?)
+    `).run('mem-book-ambiguous-duplicate', 'book-ambiguous', TENANT_A, POLICY, '2026-12-27T00:00:00.000Z');
 
     const allowedParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
     assert.equal(allowedParties.status, 200);
@@ -140,9 +156,13 @@ test('Core party and evidence reads require active membership in the exact tenan
     const deniedParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-b');
     const crossTenantParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-cross-tenant');
     const missingParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=missing-book');
+    const inactiveParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-inactive');
+    const ambiguousParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-ambiguous');
     assert.equal(deniedParties.status, 404);
     assert.deepEqual(deniedParties.json, crossTenantParties.json);
     assert.deepEqual(deniedParties.json, missingParties.json);
+    assert.deepEqual(deniedParties.json, inactiveParties.json);
+    assert.deepEqual(deniedParties.json, ambiguousParties.json);
 
     const allowedEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-a');
     assert.equal(allowedEvidence.status, 200);
@@ -151,15 +171,38 @@ test('Core party and evidence reads require active membership in the exact tenan
     const deniedEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-b');
     const crossTenantEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-cross-tenant');
     const missingEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=missing-book');
+    const inactiveEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-inactive');
+    const ambiguousEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-ambiguous');
     assert.equal(deniedEvidence.status, 404);
     assert.deepEqual(deniedEvidence.json, crossTenantEvidence.json);
     assert.deepEqual(deniedEvidence.json, missingEvidence.json);
+    assert.deepEqual(deniedEvidence.json, inactiveEvidence.json);
+    assert.deepEqual(deniedEvidence.json, ambiguousEvidence.json);
   });
 });
 
 test('caller-supplied actor IDs cannot select another principal or mutate party/evidence without membership', async () => {
-  await withCoreServer({ principalId: '2' }, async ({ baseUrl, db }) => {
+  await withCoreServer({ principalId: '2' }, async ({ baseUrl, db, coreService }) => {
     createBook(db, { bookId: 'book-a', principalId: '1' });
+    let partyReadCalls = 0;
+    let evidenceReadCalls = 0;
+    const listParties = coreService.parties.listParties;
+    const listEvidenceDocuments = coreService.referenceData.listEvidenceDocuments;
+    coreService.parties.listParties = (...args) => {
+      partyReadCalls += 1;
+      return listParties(...args);
+    };
+    coreService.referenceData.listEvidenceDocuments = (...args) => {
+      evidenceReadCalls += 1;
+      return listEvidenceDocuments(...args);
+    };
+
+    const deniedPartyRead = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    const deniedEvidenceRead = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-a');
+    assert.equal(deniedPartyRead.status, 404);
+    assert.equal(deniedEvidenceRead.status, 404);
+    assert.equal(partyReadCalls, 0);
+    assert.equal(evidenceReadCalls, 0);
 
     const party = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
       body: partyPayload,
@@ -190,6 +233,7 @@ test('active read-only integration membership permits reads but not party or evi
     });
 
     const read = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    const evidenceRead = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-a');
     const party = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
       body: partyPayload,
       headers: { 'Idempotency-Key': 'integration-party' },
@@ -200,6 +244,7 @@ test('active read-only integration membership permits reads but not party or evi
     });
 
     assert.equal(read.status, 200);
+    assert.equal(evidenceRead.status, 200);
     assert.equal(party.status, 404);
     assert.equal(evidence.status, 404);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 0);
