@@ -395,6 +395,12 @@ The status endpoint returns only the bounded most-recent journal projection. Ope
 
 Issue #862 is complete and closed after its implementation, evidence and dependent PR stack were integrated. This protocol remains the authoritative restore contract; broader adoption by other Catalog lifecycle operations requires separately scoped work.
 
+### 13.2 Cross-gate verification record — 26 December 2026
+
+The restore identity, HTTP authority/status, collision/concurrency and failure-injection suites are reconciled in [the test-suite inventory](../testing/test-suite-inventory.md) and [the invariant matrix](../testing/test-invariant-matrix.md). Exact-head GitHub Actions CI for the completed implementation passed all eight required jobs on the merged restore stack: [AC-08.01 PR #881 / run #51886345121](https://github.com/chrissherlock/entry/actions/runs/51886345121), [AC-08.03 PR #883 / run #51887710493](https://github.com/chrissherlock/entry/actions/runs/51887710493), and [AC-08.04 PR #884 / run #51888345089](https://github.com/chrissherlock/entry/actions/runs/51888345089). AC-08.02 HTTP authority evidence is recorded in [#645](https://github.com/chrissherlock/entry/issues/645). The AC-08.04 exact PR-head commit was `e80a4083aa59b530e93b4e8de5d6dab497d6c6a3`; merge commit `67a406014ad85907be89d4fa108fef1b53d8fed8`. CI used `ubuntu-24.04` and pinned Node.js `v26.13.1`. Run summaries did not expose aggregate test-case totals; none are inferred. No local macOS run is claimed for this cross-gate record.
+
+These CI runs establish the listed test and workflow results, not exhaustive process termination inside every filesystem writer. The explicit limitation and separately scoped follow-up [#805](https://github.com/chrissherlock/entry/issues/805) remain.
+
 ## 14. Change control
 
 Changes to this protocol MUST be reviewed alongside the restore plan, generation/claim model, recovery snapshot format, mutation fences, fault-injection tests and issue acceptance criteria. A material change to recovery guarantees requires updating this document and the corresponding tests in the same change set.
