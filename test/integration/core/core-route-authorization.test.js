@@ -8,6 +8,7 @@ import { openCoreDatabase, createEntryCoreService } from '../../../src/models/co
 import { createCoreGovernanceService } from '../../../src/models/core/governance.js';
 import { createCoreRouter } from '../../../src/controllers/core.js';
 import { createTrustedIdentityContext } from '../../../packages/shared-identity/index.js';
+import { createRequestTracing } from '../../../src/middleware/request-tracing.js';
 
 const TENANT_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const TENANT_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -27,10 +28,12 @@ async function withCoreServer({
   genericServiceToken = false,
   missingIdentityContext = false,
   identityContextOverride = undefined,
+  traceDiagnostics = false,
 } = {}, fn) {
   const db = openCoreDatabase(':memory:');
   const coreService = createEntryCoreService(db);
   const app = express();
+  const tracer = traceDiagnostics ? createRequestTracing() : null;
   app.use(express.json());
   app.use((req, _res, next) => {
     req.requestId = 'req-core-route-auth';
@@ -72,13 +75,14 @@ async function withCoreServer({
     if (systemErpGuid) req.system = { erpGuid: systemErpGuid };
     next();
   });
+  if (tracer) app.use(tracer.middleware);
   app.use('/api/v1', createCoreRouter({ express, coreService }));
   const server = await new Promise((resolve) => {
     const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
   });
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   try {
-    await fn({ baseUrl, db, coreService });
+    await fn({ baseUrl, db, coreService, tracer });
   } finally {
     await new Promise((resolve) => server.close(resolve));
     db.close();
@@ -483,6 +487,30 @@ test('untrusted, disabled, generic-token and legacy-unresolved principals fail c
     assert.equal(response.status, 403);
     assert.equal(response.json.code, 'CORE_PRINCIPAL_REQUIRED');
     assert.equal(reads, 0);
+  });
+});
+
+
+test('authorization denials retain safe request-correlated trace diagnostics', async () => {
+  await withCoreServer({ traceDiagnostics: true }, async ({ baseUrl, db, tracer }) => {
+    createBook(db, { bookId: 'book-a', membership: false });
+    const response = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    assert.equal(response.status, 404);
+    assert.equal(response.json.code, 'CORE_BOOK_NOT_FOUND');
+    const traceId = response.headers.get('x-trace-id');
+    assert.ok(traceId);
+    const trace = tracer.getTrace(traceId);
+    assert.ok(trace);
+    assert.equal(trace.requestId, 'req-core-route-auth');
+    const denial = trace.events.find((event) => event.event === 'core.authorization.denied');
+    assert.ok(denial);
+    assert.equal(denial.reasonCode, 'CORE_MEMBERSHIP_NOT_ACTIVE');
+    assert.equal(denial.method, 'GET');
+    assert.equal(denial.route, '/core/parties');
+    assert.equal(Object.hasOwn(denial, 'bookId'), false);
+    assert.equal(Object.hasOwn(denial, 'tenantErpGuid'), false);
+    assert.equal(Object.hasOwn(denial, 'principalId'), false);
+    assert.equal(JSON.stringify(response.json).includes('book-a'), false);
   });
 });
 
