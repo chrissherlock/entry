@@ -408,11 +408,11 @@ export function openCoreDatabase(dbPath = ':memory:') {
       db.exec('PRAGMA journal_mode = WAL;');
     }
 
-    const hasLegacyMembershipTable = Boolean(db.prepare(
-      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'book_memberships'"
+    const hasExistingCoreSchema = Boolean(db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('books', 'book_memberships') LIMIT 1"
     ).get());
     const currentVersion = Number(db.prepare('PRAGMA user_version').get().user_version || 0);
-    if (existedBeforeOpen && hasLegacyMembershipTable && currentVersion < 1) {
+    if (existedBeforeOpen && hasExistingCoreSchema && currentVersion < 1) {
       const checkpoint = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
       if (Number(checkpoint?.busy || 0) !== 0) {
         throw new Error('Core membership schema backup could not obtain a complete SQLite WAL checkpoint.');
