@@ -287,6 +287,41 @@ test('Core party and evidence reads require active membership in the exact tenan
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 1);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM evidence_documents').get().count, 0);
   });
+  });
+
+  await withCoreServer({ principalType: 'integration', principalId: '7' }, async ({ baseUrl, db }) => {
+    createBook(db, {
+      bookId: 'book-a',
+      principalType: 'integration',
+      principalId: '7',
+      roleKey: 'VIEWER',
+      canPrepare: false,
+      canApprove: false,
+      canReleaseFunds: false,
+    });
+    const deniedPartyPost = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
+      body: partyPayload,
+      headers: { 'Idempotency-Key': 'non-enumeration-viewer-party' },
+    });
+    const missingPartyPost = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
+      body: { ...partyPayload, book_id: 'missing-book' },
+      headers: { 'Idempotency-Key': 'non-enumeration-viewer-party-missing' },
+    });
+    assertSameDenialContract(deniedPartyPost, missingPartyPost);
+
+    const deniedEvidencePost = await reqJson(baseUrl, 'POST', '/api/v1/core/evidence', {
+      body: evidencePayload,
+      headers: { 'Idempotency-Key': 'non-enumeration-viewer-evidence' },
+    });
+    const missingEvidencePost = await reqJson(baseUrl, 'POST', '/api/v1/core/evidence', {
+      body: { ...evidencePayload, book_id: 'missing-book' },
+      headers: { 'Idempotency-Key': 'non-enumeration-viewer-evidence-missing' },
+    });
+    assertSameDenialContract(deniedEvidencePost, missingEvidencePost);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM evidence_documents').get().count, 0);
+  });
+
 });
 
 
@@ -570,8 +605,13 @@ test('party and evidence idempotent replays re-authorize current membership befo
 
 
 test('loss of prepare capability is effective on the next request', async () => {
-  await withCoreServer({}, async ({ baseUrl, db }) => {
+  await withCoreServer({}, async ({ baseUrl, db, coreService }) => {
     createBook(db, { bookId: 'book-a' });
+    const calls = { party: 0, evidence: 0 };
+    const upsertParty = coreService.parties.upsertParty.bind(coreService.parties);
+    const registerEvidence = coreService.referenceData.registerEvidenceDocument.bind(coreService.referenceData);
+    coreService.parties.upsertParty = (...args) => { calls.party += 1; return upsertParty(...args); };
+    coreService.referenceData.registerEvidenceDocument = (...args) => { calls.evidence += 1; return registerEvidence(...args); };
     const firstParty = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
       body: partyPayload,
       headers: { 'Idempotency-Key': 'party-capability-loss' },
@@ -606,13 +646,19 @@ test('loss of prepare capability is effective on the next request', async () => 
     assert.equal(evidenceRead.status, 200);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 1);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM evidence_documents').get().count, 1);
+    assert.deepEqual(calls, { party: 1, evidence: 1 });
   });
 });
 
 
 test('party and evidence replays are denied after prepare capability loss', async () => {
-  await withCoreServer({}, async ({ baseUrl, db }) => {
+  await withCoreServer({}, async ({ baseUrl, db, coreService }) => {
     createBook(db, { bookId: 'book-a' });
+    const calls = { party: 0, evidence: 0 };
+    const upsertParty = coreService.parties.upsertParty.bind(coreService.parties);
+    const registerEvidence = coreService.referenceData.registerEvidenceDocument.bind(coreService.referenceData);
+    coreService.parties.upsertParty = (...args) => { calls.party += 1; return upsertParty(...args); };
+    coreService.referenceData.registerEvidenceDocument = (...args) => { calls.evidence += 1; return registerEvidence(...args); };
     const firstParty = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
       body: partyPayload,
       headers: { 'Idempotency-Key': 'party-capability-replay' },
@@ -646,6 +692,7 @@ test('party and evidence replays are denied after prepare capability loss', asyn
     assert.equal(evidenceReplay.headers.get('idempotent-replayed'), null);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 1);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM evidence_documents').get().count, 1);
+    assert.deepEqual(calls, { party: 1, evidence: 1 });
   });
 });
 
