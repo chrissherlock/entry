@@ -555,3 +555,19 @@ No targeted fault-injection, process-kill, direct-SQL bypass or cross-database r
 AC-05 is complete as a **lifecycle/concurrency/recovery source and test-coverage map**. It records the state transitions and enforcement boundaries found in each module, identifies reads performed before versus inside transactions, notes conditional-update/affected-row protections, maps existing retry/replay/correction/settlement mechanisms and lists missing race/fault-injection cases.
 
 AC-05 VERIFIED does not mean the candidate races or invalid transitions are fixed or reproduced. The Stock transfer, Tax period, Leasing status/reversal, Payables receipt reuse, Assets depreciation, Investments FIFO and Stock core cross-database findings remain explicit residuals for AC-07. The available CI run is suite-level evidence only; no new concurrent, process-kill or uncertain-commit reproduction was performed.
+
+### 13.3 Detective-control population and scope checks
+
+A deeper inspection of the control-balance/reconciliation endpoints shows that some summaries are not safe to treat as per-book detective controls:
+
+- **Assets:** GET reconciliation/control-balances sums all ACTIVE fixed_assets with acquisition_date <= asOfDate and counts all pending outbox events. It does not filter by book_id or ledger_id. It is an all-module snapshot, not an authorised per-book tie-out.
+- **Investments:** getControlBalances reconstructs acquired/disposed/open tax-lot cost basis and pending event net across the whole Investments DB; the route passes asOfDate/moduleGuid only, not an active book/ledger. The arithmetic may be correct for a system-wide portfolio, but it is not a per-book control balance where multiple books share the DB.
+- **Payables:** GET reconciliation/control-balances sums total_cents for every invoice not REVERSED and before the as-of date; it does not filter book_id/ledger_id and does not subtract payments, credit allocations or outstanding balance. It is not a true AP open-liability control balance.
+- **Leasing:** getDelinquencyAging scans all BILLED/OVERDUE lease_payment_lines without an entity_id/ledger_id filter. It is a system-wide delinquency report, not a per-entity/ledger report.
+- **Stock warehouse:** getTotalValuationSummary sums every location balance and in-transit transfer in the module DB. It is a system-wide Stock valuation; no ledger/book dimension is persisted in the warehouse balance table. Confirm whether Stock is intentionally one system-wide inventory book or whether multiple books must be supported.
+- **Receivables:** getAging and its underlying movement CTE explicitly filter invoices, receipts, applications and write-offs by ledger_id, providing stronger as-of population scoping. It remains necessary to validate safe aggregate bounds and all adjustment/reversal paths.
+- **Payroll:** listPayrollRuns filters payroll_runs by active ledger_id; line rows are loaded by the run ID after the parent has been selected from that ledger. This is a sound parent-scope pattern, though #613/#615 still challenge the accounting meaning and completeness of its control totals.
+- **Tax:** getPeriodWorkpaper resolves a tax period and then filters employee-vehicle assessments by the period's bookId and taxPeriodId; loan-interest summaries are filtered by taxPeriodId. Verify the period ID itself is book-bound at every read/update route.
+- **Treasury:** account/daily-balance views are account-ID scoped, but account ownership and route ID authorization remain AC-03 candidates; account-level totals are not equivalent to Books GL reconciliation.
+
+These observations extend the AC-03 detective-scope map and AC-06 classification. They do not change AC-03's completed status as a map; they make the limitations of several existing detective controls explicit.
