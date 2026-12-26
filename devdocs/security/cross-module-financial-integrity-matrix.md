@@ -254,7 +254,7 @@ The candidate inventory therefore has real shared and module-specific recovery c
 
 ### 9.6 AC-02 status and next source checks
 
-AC-02 remains **IN PROGRESS**. The source map currently covers the common dispatcher and all 12 modules at the initial workflow level, but the following checks remain before this gate can be verified:
+AC-02 source and candidate-test mapping is now **VERIFIED as an audit map**. The following findings remain open for remediation/ownership reconciliation in later gates; their presence does not invalidate completion of the mapping gate:
 
 1. Reconcile every outbox-producing route and operation against the API-wide idempotency requirement and #134's closed implementation, especially current Investments, Projects and Stock random-suffix keys, record-ID-derived Receivables/Payables keys, and the Payroll UUID fallback.
 2. Confirm the exact Books command/transaction ownership and crash-recovery boundary for Payroll and the direct-ledger Novated Lease opening-balance flow; update #131's stale source references as part of issue reconciliation, not by assuming its prose is current.
@@ -263,3 +263,17 @@ AC-02 remains **IN PROGRESS**. The source map currently covers the common dispat
 5. Record which workflows are genuinely non-producers (e.g. Tax assessments/workpapers) and which direct-ledger paths are intentionally outside the outbox contract, with explicit rationale.
 
 No implementation or new issue has been created from these candidate observations. Any new follow-up must wait until the existing issue ownership and current main-branch source have been reconciled.
+
+### 9.7 Additional module-test inspection and CI evidence
+
+Additional test files opened for AC-02:
+
+- `test/integration/modules/assets/asset-disposal-outbox.test.js` explicitly tests event identity/payload and rollback when outbox insertion fails. This is useful producer-atomicity evidence for disposal, not proof of all Assets operations or delivery recovery.
+- `test/integration/modules/investments/investments-stage1-mvp.test.js` and `test/integration/cross-module/investments-posting.test.js` cover FIFO/cost-basis conservation and posting outcomes. The inspected cases do not establish the Investments adapter's full timeout/rejection/replay lifecycle.
+- `test/integration/modules/projects/projects-wbs-job-costing.test.js` and `job-costing-time-entry.test.js` cover costing/capitalisation and exact-value calculations. The inspected cases do not establish the Projects outbox's full delivery/recovery lifecycle.
+- `test/integration/modules/receivables/receivables-module.test.js` includes atomic invoice/outbox creation, durable Books acknowledgement identity, concurrent dispatcher protection, ledger-scoped dispatch, dead-letter reservation release, acknowledgement-dependent credit/write-off effects, and audit/idempotency scenarios. `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js` adds tenant database/module identity tie-out.
+- `test/integration/cross-module/layer3-commercial-payroll-stock-tax-integration.test.js` covers one integrated Payables/Payroll/Stock/Tax scenario; it is not a substitute for each adapter's rejection and recovery tests.
+
+**CI evidence:** workflow run [#51926024250](https://github.com/chrissherlock/entry/actions/runs/51926024250) completed successfully on source commit `c9b058286e4ba305fc0f1851764d785109deeb3f`. The four Node.js test-suite shards all succeeded; the accounting correctness, compatibility contract and ERP tenant identity gates also succeeded, as did the browser acceptance and remaining CI jobs. The later commits in this audit sequence (`ab180c0` and `04c9e80`) changed only audit documentation, not application/test source. This CI run is evidence for the source tree at `c9b0582`; it is not proof that every candidate test independently covers every invariant.
+
+**AC-02 completion boundary:** The producer/consumer inventory, local transaction coupling, shared dispatch lifecycle, separate direct-ledger and webhook paths, module-specific recovery behaviour, candidate tests, known gaps and existing issue ownership have been mapped. The gate is VERIFIED as a mapping/evidence-inventory deliverable. The matrix continues to mark individual control effectiveness as PARTIALLY VERIFIED, NOT TESTED or NOT YET AUDITED where the source/test evidence does not establish the invariant.
