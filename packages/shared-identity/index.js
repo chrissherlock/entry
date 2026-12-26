@@ -186,6 +186,7 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
       const nowSec = Math.floor(Date.now() / 1000);
       if (
         !Number.isSafeInteger(payload.iat) ||
+        payload.iat <= 0 ||
         !Number.isSafeInteger(payload.exp) ||
         payload.iat > nowSec + 60 ||
         payload.exp <= nowSec ||
