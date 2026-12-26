@@ -8438,6 +8438,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         options.restoreFaultInjector?.('after_attachments_switch', Object.freeze({
           operationId: restorePlan.operationId,
           generationId: targetGenerationPlan.generationId,
+          erpGuid: targetGenerationPlan.erpGuid,
+          slug: target.slug,
+          attachmentsDir: restorePlan.attachmentsDir,
         }));
         restoreOperationJournal.advance(restorePlan.operationId, 'attachments_published');
         writeErpAndAppDbs(restorePlan, {
@@ -8449,6 +8452,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         options.restoreFaultInjector?.('after_database_switches', Object.freeze({
           operationId: restorePlan.operationId,
           generationId: targetGenerationPlan.generationId,
+          erpGuid: targetGenerationPlan.erpGuid,
+          slug: target.slug,
+          attachmentsDir: restorePlan.attachmentsDir,
         }));
         restoreOperationJournal.advance(restorePlan.operationId, 'databases_published');
         restoreStage.cleanup();
@@ -8490,6 +8496,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         options.restoreFaultInjector?.('before_restore_acknowledgement', Object.freeze({
           operationId: restorePlan.operationId,
           generationId: targetGenerationPlan.generationId,
+          erpGuid: targetGenerationPlan.erpGuid,
+          slug: target.slug,
+          attachmentsDir: restorePlan.attachmentsDir,
         }));
         restoreOperationJournal.advance(restorePlan.operationId, 'verified');
         pathReservations.releaseMutationClaim(mutationClaim);
@@ -8512,6 +8521,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
                 options.restoreFaultInjector?.('during_rollback_mutation', Object.freeze({
                   operationId: restorePlan.operationId,
                   generationId: targetGenerationPlan.generationId,
+                  erpGuid: targetGenerationPlan.erpGuid,
+                  slug: target.slug,
+                  attachmentsDir: restorePlan.attachmentsDir,
                 }));
                 return pathReservations.runFencedMutation(mutationClaim, callback);
               },
