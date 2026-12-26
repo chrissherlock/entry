@@ -127,3 +127,12 @@ A service-account identity token is not a resource permission. Core access requi
 **Current implementation boundary:** generic service tokens remain denied at the Core boundary. Shared-token receivers currently support human and integration principals; service-account receiver support is not enabled. Do not issue or enable service-account credentials for Core until the #639 contract is accepted and a separately scoped implementation has passed issuer, receiver, membership, revocation and audit tests.
 
 See [Service-account principal and credential contract](devdocs/security/service-account-principal-contract.md).
+
+
+## 9. Core book-membership governance
+
+Core book membership is a separate, exact-book authorisation grant to a canonical tenant-scoped typed principal. It is not inferred from Books ledger permissions, tenant-wide access, a broad administrator role, caller-supplied actor values or identity matching. Role capabilities are derived server-side; clients cannot set authoritative prepare/approve/release flags. Maker identity for segregation-of-duties checks must come from trusted request/command context, not a request-body field.
+
+Membership grant, approval, change, suspension, revocation and owner succession require governed authority and append-only audit. Revocation denies the next authorisation decision. The last active owner cannot be removed without succession/recovery. Personal books still require an active exact-book owner membership.
+
+The detailed contract and source-audit findings are in [core-book-membership-governance-contract.md](devdocs/security/core-book-membership-governance-contract.md). It is design-only; no membership administration implementation or production membership migration is authorised by #641.
