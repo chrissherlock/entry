@@ -197,6 +197,11 @@ test('Catalog tenant GUID is bound from the trusted Catalog system for human and
     });
     assert.equal(response.status, 200, item.name);
     const payload = await response.json();
+    assert.deepEqual(Object.keys(payload.identityContext).sort(), [
+      'principalId',
+      'principalType',
+      'tenantErpGuid',
+    ], item.name);
     assert.equal(payload.identityContext.tenantErpGuid, f.tenantBExpectedGuid, item.name);
     assert.equal(payload.context.erpGuid, f.tenantBExpectedGuid, item.name);
     const tokenParts = String(payload.contextToken || '').split('.');
