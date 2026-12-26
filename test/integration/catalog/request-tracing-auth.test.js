@@ -267,8 +267,11 @@ test('integration principal remains stable across credential rotation and disabl
   });
   assert.equal(rotatedContext.status, 200);
   const rotatedPayload = await rotatedContext.json();
-  assert.equal(rotatedPayload.identityContext.principalType, 'integration');
-  assert.equal(rotatedPayload.identityContext.principalId, String(f.tenantBIntegrationId));
+  assert.deepEqual(rotatedPayload.identityContext, {
+    tenantErpGuid: f.tenantBExpectedGuid,
+    principalType: 'integration',
+    principalId: String(f.tenantBIntegrationId),
+  }, 'credential rotation must preserve the exact canonical tenant and integration principal envelope');
 
   const revokeResponse = await fetch(
     `${f.baseUrl}/api/v1/integrations/${f.tenantBIntegrationId}/revoke`,
@@ -445,8 +448,11 @@ test('Core actor resolution ignores caller-supplied identity fields in the reque
   });
   assert.equal(identityResponse.status, 200);
   const identity = await identityResponse.json();
-  assert.equal(identity.identityContext.principalType, 'human');
-  assert.equal(identity.identityContext.principalId, String(f.tenantBAdminUserId));
+  assert.deepEqual(identity.identityContext, {
+    tenantErpGuid: f.tenantBExpectedGuid,
+    principalType: 'human',
+    principalId: String(f.tenantBAdminUserId),
+  }, 'caller-controlled identity and external-actor headers must not alter the trusted envelope');
 });
 
 test('Catalog Admin sessions cannot become tenant ERP or Core principals', async () => {
