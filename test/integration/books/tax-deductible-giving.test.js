@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
@@ -13,7 +13,7 @@ test('Tax-Deductible Giving & Donations: Australian FY boundaries, DGR defaults,
   try {
     db = createDatabase(':memory:', {
       initialAdmin: { username: 'admin.test', password: 'AdminPassword123!' },
-    });
+    });\nbootstrapTestLocalErpIdentity(db);
     const ledger = createLedger(db);
     const cashAcc = ledger.listAccounts(1).find((a) => a.type === 'asset');
 
