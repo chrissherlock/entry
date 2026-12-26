@@ -990,12 +990,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const existingOperational = new Map(
       catalogDb.prepare(
         'SELECT module_guid AS moduleGuid, module_type AS moduleType FROM erp_modules WHERE erp_guid COLLATE NOCASE = ?'
-      ).all().map((row) => [row.moduleType, row])
+      ).all(erpGuid).map((row) => [row.moduleType, row])
     );
     const existingIdentities = new Map(
       catalogDb.prepare(
         'SELECT module_guid AS moduleGuid, module_type AS moduleType, lifecycle_state AS lifecycleState FROM catalog_module_identities WHERE erp_guid COLLATE NOCASE = ?'
-      ).all().map((row) => [row.moduleType, row])
+      ).all(erpGuid).map((row) => [row.moduleType, row])
     );
 
     if (requireExistingIdentity) {
