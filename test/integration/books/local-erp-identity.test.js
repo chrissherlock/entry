@@ -404,3 +404,39 @@ test('local bootstrap CLI rejects an ineligible non-Books database without creat
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('local bootstrap CLI refuses symlinked directory aliases to Books databases', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-local-identity-symlink-'));
+  const targetDirectory = path.join(directory, 'systems');
+  const aliasDirectory = path.join(directory, 'alias');
+  fs.mkdirSync(targetDirectory, { recursive: true });
+  const databasePath = path.join(targetDirectory, 'books.db');
+  const db = createDatabase(databasePath, { seedDefaultAdmin: true });
+  db.close();
+  fs.symlinkSync(targetDirectory, aliasDirectory, 'dir');
+  const aliasedDatabasePath = path.join(aliasDirectory, 'books.db');
+  try {
+    const result = spawnSync(process.execPath, [
+      SCRIPT_PATH,
+      '--database', aliasedDatabasePath,
+      '--actor', 'cli-test-operator',
+      '--reason', 'This path aliases a Catalog-managed database.',
+      '--confirm',
+    ], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /symlinked or non-canonical directory/);
+    const verifyDb = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      assert.equal(
+        Number(verifyDb.prepare(
+          "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = 'erp_metadata'"
+        ).get().count),
+        0
+      );
+    } finally {
+      verifyDb.close();
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
