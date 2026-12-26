@@ -27,6 +27,7 @@ function setup({ profileMode = 'MULTI_USER_SOD', tenantGuid = TENANT_A } = {}) {
     [`human:2:${TENANT_A}`, { tenantErpGuid: TENANT_A, principalType: 'human', principalId: '2', isActive: true }],
     [`human:3:${TENANT_A}`, { tenantErpGuid: TENANT_A, principalType: 'human', principalId: '3', isActive: false }],
     [`human:4:${TENANT_A}`, { tenantErpGuid: TENANT_B, principalType: 'human', principalId: '4', isActive: true }],
+    [`human:5:${TENANT_A}`, { tenantErpGuid: TENANT_A, principalType: 'human', principalId: '5', isActive: true }],
     [`integration:7:${TENANT_A}`, { tenantErpGuid: TENANT_A, principalType: 'integration', principalId: '7', isActive: true }],
     [`service_account:9:${TENANT_A}`, { tenantErpGuid: TENANT_A, principalType: 'service_account', principalId: '9', isActive: true }],
   ]);
@@ -113,6 +114,33 @@ test('book tenant is independently resolved and cannot be bound to a different r
       (error) => error.code === 'CORE_BOOK_TENANT_MISMATCH'
     );
     assert.equal(f.db.prepare('SELECT tenant_erp_guid AS tenantErpGuid FROM books WHERE book_id = ?').get('book-1').tenantErpGuid, null);
+  } finally {
+    f.db.close();
+  }
+});
+
+test('book selection is exact and a membership in another book grants no provisioning authority', () => {
+  const f = setup();
+  try {
+    bootstrap(f);
+    assert.throws(
+      () => request(f, { bookId: 'missing-book', idempotencyKey: 'missing-book' }),
+      (error) => error.code === 'CORE_BOOK_NOT_FOUND'
+    );
+    f.governance.createBook({ bookId: 'book-2', name: 'Other book' });
+    f.db.prepare('UPDATE books SET tenant_erp_guid = ? WHERE book_id = ?').run(TENANT_A, 'book-2');
+    f.db.prepare(`
+      INSERT INTO book_memberships (
+        membership_id, book_id, actor_id, tenant_erp_guid, principal_type, principal_id,
+        role_key, can_prepare, can_approve, can_release_funds, is_active,
+        membership_status, effective_from, effective_until, membership_version,
+        capability_policy_version, created_at, updated_at
+      ) VALUES (?, ?, NULL, ?, ?, ?, ?, 1, 1, 1, 1, 'ACTIVE', ?, NULL, 1, ?, ?, NULL)
+    `).run('owner-book-2', 'book-2', TENANT_A, 'human', '5', 'OWNER', NOW, 'core-membership-policy-v1', NOW);
+    assert.throws(
+      () => request(f, { identityContext: identity('human', '5'), idempotencyKey: 'cross-book' }),
+      (error) => error.code === 'CORE_MEMBERSHIP_GRANT_FORBIDDEN'
+    );
   } finally {
     f.db.close();
   }
