@@ -23,7 +23,7 @@ test('#19 OpenAPI Contract: live contract, authenticated command, idempotent rep
   let server = null;
   try {
     db = createDatabase(':memory:', { seedDefaultAdmin: true });
-bootstrapTestLocalErpIdentity(db);
+    bootstrapTestLocalErpIdentity(db);
     const ledger = createLedger(db);
     app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
     server = await startHttpServer(app);
