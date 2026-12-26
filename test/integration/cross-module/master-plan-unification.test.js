@@ -210,6 +210,9 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     dbPath: standaloneLeasingDbPath,
     erpBooksBaseUrl: erpBooksBase,
     verifyContextToken: (token) => erpBooksApp.erpApps.sharedIdentity.verifyContextToken(token),
+    // The standalone receiver must resolve its tenant independently of token claims.
+    // This test injects the Catalog authority just as a configured deployment must.
+    resolveTenantErpGuid: () => sys.erpGuid,
     requireAuth: (_req, res) => res.status(401).json({ error: 'Shared identity token required' }),
   });
   const leasingServer = leasingApp.listen(0);
