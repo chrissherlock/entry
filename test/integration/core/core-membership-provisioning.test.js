@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createTrustedIdentityContext } from '../../../packages/shared-identity/index.js';
 import { openCoreDatabase } from '../../../src/models/core/db.js';
 import { createCoreAuditService } from '../../../src/models/core/audit.js';
@@ -299,6 +302,67 @@ test('PERSONAL_BOOK and SOLE_TRADER profile limits are enforced by the writer', 
     assert.equal(result.body.membershipStatus, 'PENDING');
   } finally {
     sole.db.close();
+  }
+});
+
+test('separate provisioner instances on distinct SQLite connections cannot create duplicate exact-subject grants', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-core-membership-'));
+  const dbPath = path.join(directory, 'core.db');
+  const db1 = openCoreDatabase(dbPath);
+  const db2 = openCoreDatabase(dbPath);
+  try {
+    const governance = createCoreGovernanceService(db1);
+    governance.createBook({ bookId: 'book-shared', name: 'Shared connection test' });
+    const principals = new Map([
+      [`human:1:${TENANT_A}`, { tenantErpGuid: TENANT_A, principalType: 'human', principalId: '1', isActive: true }],
+      [`human:2:${TENANT_A}`, { tenantErpGuid: TENANT_A, principalType: 'human', principalId: '2', isActive: true }],
+    ]);
+    const dependencies = {
+      resolveBookTenant: () => TENANT_A,
+      resolvePrincipal: ({ tenantErpGuid, principalType, principalId }) =>
+        principals.get(`${principalType}:${principalId}:${tenantErpGuid}`) || null,
+      verifyBookCreation: () => true,
+      now: () => NOW,
+    };
+    const provisioner1 = createCoreMembershipProvisioner(db1, dependencies);
+    const provisioner2 = createCoreMembershipProvisioner(db2, dependencies);
+    const ownerIdentity = identity();
+    provisioner1.bootstrapBookOwner({
+      bookId: 'book-shared',
+      identityContext: ownerIdentity,
+      creationContext: { verified: true },
+      requestId: 'req-shared-bootstrap',
+    });
+    const baseRequest = {
+      bookId: 'book-shared',
+      identityContext: ownerIdentity,
+      principalType: 'human',
+      principalId: '2',
+      roleKey: 'PREPARER',
+    };
+    const outcomes = await Promise.all([
+      Promise.resolve().then(() => provisioner1.requestMembership({
+        ...baseRequest,
+        idempotencyKey: 'shared-connection-a',
+        requestId: 'req-shared-a',
+      })).then((value) => ({ ok: true, value }), (error) => ({ ok: false, error })),
+      Promise.resolve().then(() => provisioner2.requestMembership({
+        ...baseRequest,
+        idempotencyKey: 'shared-connection-b',
+        requestId: 'req-shared-b',
+      })).then((value) => ({ ok: true, value }), (error) => ({ ok: false, error })),
+    ]);
+    assert.equal(outcomes.filter((outcome) => outcome.ok).length, 1);
+    assert.equal(outcomes.filter((outcome) => !outcome.ok && outcome.error.code === 'CORE_MEMBERSHIP_GRANT_EXISTS').length, 1);
+    assert.equal(db1.prepare(`
+      SELECT COUNT(*) AS count FROM book_memberships
+      WHERE book_id = ? AND principal_type = 'human' AND principal_id = '2'
+        AND role_key = 'PREPARER' AND membership_status = 'PENDING'
+    `).get('book-shared').count, 1);
+  } finally {
+    db2.close();
+    db1.close();
+    fs.rmSync(directory, { recursive: true, force: true });
   }
 });
 
