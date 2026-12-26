@@ -1345,7 +1345,7 @@ export function createApp(dbOrCatalog, options = {}) {
       allAppsAccess: req.user.allAppsAccess !== false,
       allowedAppKeys: Array.isArray(req.user.allowedAppKeys) ? req.user.allowedAppKeys : [],
     };
-    const contextToken = sharedIdentity.issueContextToken(context);
+    const contextToken = sharedIdentity.issueContextToken(context, req.identityContext);
     res.json({
       context,
       contextToken,
@@ -1482,7 +1482,7 @@ export function createApp(dbOrCatalog, options = {}) {
       });
     }
     const slug = String(serverSlug);
-    const erpGuid = isMultiDb ? req.system?.erpGuid || '' : '';
+    const erpGuid = String(req.identityContext?.tenantErpGuid || '').trim().toLowerCase();
     const erpStore = req.ctx?.erpStore || null;
     const grants = erpStore ? erpStore.getUserGrants(req.user.id) : null;
     const activeEntityId = String(body.activeEntityId || erpGuid || slug);
@@ -1502,7 +1502,7 @@ export function createApp(dbOrCatalog, options = {}) {
       allAppsAccess: req.user.allAppsAccess !== false,
       allowedAppKeys: Array.isArray(req.user.allowedAppKeys) ? req.user.allowedAppKeys : [],
     };
-    const contextToken = sharedIdentity.issueContextToken(context);
+    const contextToken = sharedIdentity.issueContextToken(context, req.identityContext);
     res.json({ context, contextToken, requestId: req.requestId || '' });
   });
 
