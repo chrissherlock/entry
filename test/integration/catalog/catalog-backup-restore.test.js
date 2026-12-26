@@ -233,6 +233,120 @@ test('restore-overwrite rejects a different tenant identity before changing targ
 });
 
 
+
+
+test('restore rejects a ZIP entry checksum mismatch before changing the target', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-checksum-')));
+  let cat = null;
+  try {
+    cat = createCatalog(dataDir, { skipAutoSeed: true });
+    const target = cat.createSystem({ name: 'Checksum Target', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(target.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
+    cat.closeSystemContext(target.slug);
+    const booksPath = path.join(dataDir, 'systems', target.dbFilename);
+    const booksBefore = fs.readFileSync(booksPath);
+    const attachmentsDir = path.join(cat.systemsDir, target.attachmentsDirname);
+    fs.mkdirSync(attachmentsDir, { recursive: true });
+    const sentinel = path.join(attachmentsDir, 'keep-before-checksum-rejection.txt');
+    fs.writeFileSync(sentinel, 'prior attachment state');
+
+    const corrupted = Buffer.from(backup.buffer);
+    const eocdMin = Math.max(0, corrupted.length - 65557);
+    let eocd = -1;
+    for (let offset = corrupted.length - 22; offset >= eocdMin; offset -= 1) {
+      if (corrupted.readUInt32LE(offset) === 0x06054b50) { eocd = offset; break; }
+    }
+    assert.notEqual(eocd, -1, 'backup must contain a ZIP end-of-central-directory record');
+    const entryCount = corrupted.readUInt16LE(eocd + 10);
+    let cursor = corrupted.readUInt32LE(eocd + 16);
+    let changed = false;
+    for (let index = 0; index < entryCount; index += 1) {
+      assert.equal(corrupted.readUInt32LE(cursor), 0x02014b50, 'central directory entry must be valid');
+      const nameLength = corrupted.readUInt16LE(cursor + 28);
+      const extraLength = corrupted.readUInt16LE(cursor + 30);
+      const commentLength = corrupted.readUInt16LE(cursor + 32);
+      const name = corrupted.subarray(cursor + 46, cursor + 46 + nameLength).toString('utf8');
+      if (name && !name.endsWith('/') && !name.startsWith('__MACOSX/')) {
+        corrupted.writeUInt32LE((corrupted.readUInt32LE(cursor + 16) + 1) >>> 0, cursor + 16);
+        changed = true;
+        break;
+      }
+      cursor += 46 + nameLength + extraLength + commentLength;
+    }
+    assert.equal(changed, true, 'backup must contain a file entry whose checksum can be corrupted');
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(corrupted, {
+        operation: 'overwrite_same_tenant',
+        overwriteSystemId: target.id,
+      }, 'admin'),
+      (error) => /Checksum mismatch/.test(error.message),
+    );
+    assert.deepEqual(fs.readFileSync(booksPath), booksBefore);
+    assert.equal(fs.readFileSync(sentinel, 'utf8'), 'prior attachment state');
+    assert.ok(cat.getSystemById(target.id), 'target Catalog identity must remain');
+    assert.equal(cat.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_restore_operations').get().count, 0,
+      'checksum rejection must happen before a durable restore journal is created');
+  } finally {
+    await cat?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('partial restore staging failure removes only stage-owned objects and leaves the target untouched', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-partial-stage-')));
+  let cat = null;
+  let stageRoot = null;
+  let injectedCount = 0;
+  const injected = new Error('injected failure after the first staged restore file');
+  try {
+    cat = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      restoreFaultInjector(point, context) {
+        if (point === 'after_stage_file_write' && injectedCount === 0) {
+          injectedCount += 1;
+          stageRoot = context.stageRoot;
+          throw injected;
+        }
+      },
+    });
+    const target = cat.createSystem({ name: 'Partial Stage Target', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(target.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
+    const attachmentsDir = path.join(cat.systemsDir, target.attachmentsDirname);
+    fs.mkdirSync(attachmentsDir, { recursive: true });
+    const sentinel = path.join(attachmentsDir, 'keep-during-stage-failure.txt');
+    fs.writeFileSync(sentinel, 'prior attachment state');
+    cat.closeSystemContext(target.slug);
+    const booksPath = path.join(cat.systemsDir, target.dbFilename);
+    const booksBefore = fs.readFileSync(booksPath);
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(backup.buffer, {
+        operation: 'overwrite_same_tenant',
+        overwriteSystemId: target.id,
+      }, 'admin'),
+      (error) => error === injected,
+    );
+    assert.equal(injectedCount, 1, 'fault injection must interrupt staging after one file was materialised');
+    assert.ok(stageRoot, 'the fault must identify the operation-private stage root');
+    assert.equal(fs.existsSync(stageRoot), false, 'partial operation-owned staging must be removed');
+    assert.deepEqual(fs.readFileSync(booksPath), booksBefore, 'target Books bytes must remain unchanged');
+    assert.equal(fs.readFileSync(sentinel, 'utf8'), 'prior attachment state');
+    assert.ok(cat.getSystemById(target.id), 'target Catalog identity must remain active');
+    assert.equal(cat.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_restore_operations').get().count, 0,
+      'failure before publication must not create a durable publication journal');
+    const generation = cat.pathReservations.read({ generationId: target.pathGenerationId, erpGuid: target.erpGuid });
+    assert.equal(generation.lifecycleState, 'active');
+    assert.equal(cat.pathReservations.readMutationClaim({ generationId: target.pathGenerationId }).ownerId, null);
+  } finally {
+    await cat?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
 test('Issue #780: restore-as-new root preflight failure preserves the Catalog and filesystem', async () => {
   const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-new-preflight-')));
   let cat = null;
