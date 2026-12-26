@@ -39,6 +39,25 @@ test('restore operation status API survives Catalog restart, is read-only and re
     enabledModules: [],
     provisionModulesNow: false,
   }, 'restore-status-admin');
+  const tenantPassword = 'A-strong-tenant-password-123';
+  const tenantSystem = catalog.createSystem({
+    name: 'Restore Status Tenant Caller',
+    currency: 'AUD',
+    enabledModules: [],
+    provisionModulesNow: false,
+    initialAdmin: {
+      username: 'restore-status-tenant-admin',
+      password: tenantPassword,
+      adminRole: 'admin',
+      givenName: 'Tenant',
+      familyName: 'Administrator',
+    },
+  }, 'restore-status-admin');
+  const tenantSession = catalog.getSystemContext(tenantSystem.slug).auth.login({
+    username: 'restore-status-tenant-admin',
+    password: tenantPassword,
+    duty: 'admin',
+  }).token;
   const archive = catalog.backupSystemDatabase(sourceSystem.id, 'restore-status-admin').buffer;
 
   const operationId = '00000000-0000-4000-8000-000000000011';
@@ -84,13 +103,24 @@ test('restore operation status API survives Catalog restart, is read-only and re
   const baseURL = `http://127.0.0.1:${server.address().port}`;
   const request = (route, options = {}) => fetch(new URL(route, baseURL), options);
   const cookie = `entry_session=${encodeURIComponent(`catalog.${session}`)}`;
+  const tenantCookie = `entry_session=${encodeURIComponent(`sys.${tenantSystem.slug}.${tenantSession}`)}`;
 
   const anonymous = await request('/api/v1/catalog/restore-operations');
   assert.equal(anonymous.status, 401);
+  const tenantCaller = await request('/api/v1/catalog/restore-operations', {
+    headers: { Cookie: tenantCookie },
+  });
+  assert.equal(tenantCaller.status, 401);
 
-  const journalCountBeforeRead = catalog.catalogDb.prepare(
-    'SELECT COUNT(*) AS count FROM catalog_restore_operations'
-  ).get().count;
+  const journalBeforeRead = catalog.catalogDb.prepare(
+    'SELECT operation_id, phase, disposition, updated_at FROM catalog_restore_operations ORDER BY operation_id'
+  ).all();
+  const generationBeforeRead = catalog.catalogDb.prepare(
+    'SELECT generation_id, lifecycle_state, updated_at, terminal_metadata_json FROM catalog_path_generations WHERE generation_id = ?'
+  ).get(system.pathGenerationId);
+  const claimsBeforeRead = catalog.catalogDb.prepare(
+    'SELECT claim_id, claim_state, updated_at FROM catalog_path_claims WHERE generation_id = ? ORDER BY claim_id'
+  ).all(system.pathGenerationId);
   const response = await request('/api/v1/catalog/restore-operations?limit=10', {
     headers: { Cookie: cookie },
   });
@@ -98,10 +128,18 @@ test('restore operation status API survives Catalog restart, is read-only and re
   assert.match(response.headers.get('cache-control') || '', /no-store/i);
   const payload = await response.json();
   assert.equal(payload.operations.length, 1);
-  const journalCountAfterRead = catalog.catalogDb.prepare(
-    'SELECT COUNT(*) AS count FROM catalog_restore_operations'
-  ).get().count;
-  assert.equal(journalCountAfterRead, journalCountBeforeRead);
+  const journalAfterRead = catalog.catalogDb.prepare(
+    'SELECT operation_id, phase, disposition, updated_at FROM catalog_restore_operations ORDER BY operation_id'
+  ).all();
+  const generationAfterRead = catalog.catalogDb.prepare(
+    'SELECT generation_id, lifecycle_state, updated_at, terminal_metadata_json FROM catalog_path_generations WHERE generation_id = ?'
+  ).get(system.pathGenerationId);
+  const claimsAfterRead = catalog.catalogDb.prepare(
+    'SELECT claim_id, claim_state, updated_at FROM catalog_path_claims WHERE generation_id = ? ORDER BY claim_id'
+  ).all(system.pathGenerationId);
+  assert.deepEqual(journalAfterRead, journalBeforeRead, 'status inspection must not mutate journal rows');
+  assert.deepEqual(generationAfterRead, generationBeforeRead, 'status inspection must not mutate generation state');
+  assert.deepEqual(claimsAfterRead, claimsBeforeRead, 'status inspection must not mutate generation claims');
   assert.deepEqual(payload.operations[0], {
     operationId,
     mode: 'overwrite_same_tenant',
@@ -123,10 +161,12 @@ test('restore operation status API survives Catalog restart, is read-only and re
   assert.equal(Object.hasOwn(payload.operations[0], 'planJson'), false);
   assert.equal(Object.hasOwn(payload.operations[0], 'recoveryRoot'), false);
 
-  const invalidLimit = await request('/api/v1/catalog/restore-operations?limit=101', {
-    headers: { Cookie: cookie },
-  });
-  assert.equal(invalidLimit.status, 400);
+  for (const invalid of ['0', '101', 'not-a-number']) {
+    const invalidLimit = await request(`/api/v1/catalog/restore-operations?limit=${invalid}`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(invalidLimit.status, 400, `limit=${invalid} must be rejected`);
+  }
 
   const bootstrapPassword = 'A-different-strong-bootstrap-password-123';
   const rejectedRestore = await request('/api/v1/catalog/systems/restore?operation=restore_as_new', {
