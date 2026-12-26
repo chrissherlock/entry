@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createTestCatalog, installTestCatalogIdentityRegistry } from '../../helpers/catalog-identity.js';
+import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 
 function tempDir(prefix) {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
@@ -125,7 +126,8 @@ test('restore-as-new rejects a generation that becomes stale after reservation a
   let injectStaleGeneration = false;
   let injectedGenerationId = null;
   const storageTrustAuditor = {
-    auditTargets() {
+    dataDir,
+    auditTargets(targets, { optionalTargets = [] } = {}) {
       if (injectStaleGeneration && !injectedGenerationId) {
         const generation = catalog.catalogDb.prepare(
           "SELECT generation_id AS generationId FROM catalog_path_generations WHERE lifecycle_state = 'provisioning' ORDER BY created_at DESC LIMIT 1"
@@ -139,7 +141,12 @@ test('restore-as-new rejects a generation that becomes stale after reservation a
           "UPDATE catalog_path_generations SET lifecycle_state = 'retired', terminal_metadata_json = ? WHERE generation_id = ? AND lifecycle_state = 'provisioning'"
         ).run(JSON.stringify({ testStaleGeneration: true }), injectedGenerationId);
       }
-      return { manifest: [] };
+      return auditCatalogStorageTargets({
+        dataDir,
+        targets,
+        optionalTargets,
+        inspectObject: () => Object.freeze({ verified: true }),
+      });
     },
   };
 
