@@ -355,10 +355,9 @@ test('generic service tokens cannot obtain Core membership from token IDs, names
     const identityResponse = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
       headers: { Authorization: `Bearer ${created.token}` },
     });
-    assert.equal(identityResponse.status, 200);
+    assert.equal(identityResponse.status, 403);
     const identityPayload = await identityResponse.json();
-    assert.equal(identityPayload.identityContext.principalType, undefined);
-    assert.equal(identityPayload.identityContext.principalId, undefined);
+    assert.equal(identityPayload.code, 'TYPED_PRINCIPAL_REQUIRED');
 
     const coreResponse = await fetch(`${f.baseUrl}/api/v1/core/context/authorize`, {
       method: 'POST',
