@@ -372,8 +372,8 @@ test('restore operation status projection allowlists every supported disposition
     ['owned_targets_removed_and_generation_retired', false],
     ['cleanup_incomplete_or_unverified_manual_repair', false],
   ];
-  for (const [disposition, interrupted] of cases) {
-    const operationId = `00000000-0000-4000-8000-${String(cases.indexOf(cases.find((entry) => entry[0] === disposition)) + 40).padStart(12, '0')}`;
+  for (const [index, [disposition, interrupted]] of cases.entries()) {
+    const operationId = `00000000-0000-4000-8000-${String(index + 40).padStart(12, '0')}`;
     journal.create({ ...record(), operationId });
     journal.advance(operationId, 'manual_repair', { disposition });
     const projected = journal.listStatuses({ limit: 100 }).find((entry) => entry.operationId === operationId);
