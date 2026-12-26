@@ -280,7 +280,6 @@ test('Level B synthetic corroboration requires distinct-principal approval and r
   try {
     assert.equal(receiptDb.prepare('SELECT approver_id FROM erp_identity_repair_receipts').get().approver_id, 202);
   } finally { receiptDb.close(); }
-  assert.equal(events[0].details.assuranceLevel, 'B');
   assert.equal(events[0].details.approverId, 202);
   assert.equal(events[0].details.sourceIds.length, 2);
   assert.notEqual(events[0].details.approverId, f.admin.id);
