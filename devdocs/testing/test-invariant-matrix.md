@@ -488,3 +488,17 @@ The following are design requirements, not claims of existing implementation or 
 | Last-owner protection and owner succession preserve an active governance authority. | Membership transaction | Last-owner revoke/demote denied; atomic succession; recovery path and concurrent change | Database + HTTP | Planned; current schema has no owner-succession state. |
 | Membership mutation and append-only audit commit atomically. | Membership service + Core audit transaction | Hash-chain append; injected audit failure rolls back membership; before/after and approver attribution | Database integration | Planned; current upsertMembership does not call the audit service. |
 | Revocation is effective on the next request and cannot be bypassed by stale session/cache state. | Core authorization on every request | Revocation, expiry, suspension, stale cache/session and principal disable cases | Core HTTP | Planned; no governed revocation lifecycle exists. |
+
+
+## Planned canonical membership identity and lifecycle invariants — #641 AC-02
+
+These are design requirements, not existing implementation or passing tests. The canonical specification is [core-book-membership-governance-contract.md](../security/core-book-membership-governance-contract.md).
+
+| Invariant | Required positive case | Required negative cases | Layer | Status |
+|---|---|---|---|---|
+| Membership binds exact book plus canonical tenant/principal tuple. | Authenticated supported principal with active membership in its exact tenant-owned book. | Wrong tenant, wrong book, unsupported principal type, unknown/disabled principal, caller-supplied actor or credential ID. | Principal resolver + Core service/HTTP | Planned; #638/#639 define principal types. |
+| Legacy membership strings never identify an actor by themselves. | A separately approved evidence-backed mapping resolves one source row to one canonical principal. | Username/email/display-name/fuzzy match, ambiguous/conflicting/orphaned/unmatched row, unapproved mapping. | Reconciliation + Core service | Planned under #640; unresolved rows deny. |
+| PENDING and SUSPENDED memberships never authorise. | Activation only after exact-target acceptance and required approval; reinstatement follows current eligibility and approval policy. | Pending invite, wrong-principal acceptance, expired invite, suspended membership, stale request version. | Core service + HTTP | Planned; no governed membership API exists. |
+| REVOKED and EXPIRED grants are terminal. | A later grant receives a new membership ID and independent approval/audit trail. | Re-activating a revoked/expired row, stale session/cache, access at/after effective end. | Core service + database/HTTP | Planned; no lifecycle implementation exists. |
+| Invitation acceptance is exact-target, single-use and version-bound. | Correct principal accepts current invitation for its exact book and role-policy version. | Different tenant/principal/book, replay, changed role/policy, consumed/expired/revoked request. | Core HTTP | Planned; no invitation endpoint exists. |
+| Service-account acceptance remains accountable and disabled pending implementation. | Accountable human owner/issuer acts for a service-account grant after required independent approval. | Service-account actor self-acceptance/approval, creator-permission inheritance, generic service token as principal. | Core service + HTTP | Design only under #639/#641; current receivers do not support service_account. |
