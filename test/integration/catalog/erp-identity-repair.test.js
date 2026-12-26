@@ -190,19 +190,21 @@ async function fixture(t, {
     erpGuid: system.erpGuid,
     action: 'manual_repair',
   });
-  const actor = {
-    id: 101,
-    username: 'fixture-catalog-admin',
-    role: 'catalog_admin',
-    sessionFingerprint: SESSION_FINGERPRINT,
-  };
-  return { catalog, system, erpDbPath, actor };
+  catalog.createCatalogAdmin({
+    username: 'repair-admin',
+    password: 'SyntheticRepairPassword!2026',
+  }, 'fixture-setup');
+  const session = catalog.loginCatalogAdmin({
+    username: 'repair-admin',
+    password: 'SyntheticRepairPassword!2026',
+  });
+  return { catalog, system, erpDbPath, sessionToken: session.token, admin: session.user };
 }
 
 function repairArgs(fixture, evidenceRef = 'synthetic:level-a') {
   return {
     systemId: fixture.system.id,
-    actor: fixture.actor,
+    catalogSessionToken: fixture.sessionToken,
     reason: 'Restore the verified canonical ERP tenant identity.',
     evidenceRef,
   };
@@ -275,12 +277,12 @@ test('Level B synthetic corroboration requires distinct-principal approval and r
   assert.equal(events[0].details.assuranceLevel, 'B');
   assert.equal(events[0].details.approverId, 202);
   assert.equal(events[0].details.sourceIds.length, 2);
-  assert.notEqual(events[0].details.approverId, f.actor.id);
+  assert.notEqual(events[0].details.approverId, f.admin.id);
   assert.equal(f.catalog.verifyCatalogAuditChain().valid, true);
 });
 
 test('Level B self-approval and Level C evidence are rejected before ERP mutation', async (t) => {
-  const selfApproved = await fixture(t, { evidenceLevel: 'B', approverId: 101 });
+  const selfApproved = await fixture(t, { evidenceLevel: 'B', approverId: 1 });
   const beforeSelf = captureFiles(selfApproved.erpDbPath);
   const selfResult = selfApproved.catalog.repairErpIdentity(repairArgs(selfApproved, 'synthetic:self-approved'));
   assert.equal(selfResult.status, 'rejected');
@@ -338,6 +340,7 @@ test('post-commit interruption is non-successful and reconciles from the immutab
   const reconciled = f.catalog.reconcileErpIdentityRepair({
     systemId: f.system.id,
     operationId: pending.operationId,
+    catalogSessionToken: f.sessionToken,
   });
   assert.equal(reconciled.status, 'completed');
   assert.equal(f.catalog.listCatalogAuditEvents({ action: 'catalog.erp_identity_repair.completed', limit: 20 }).events.length, 1);
