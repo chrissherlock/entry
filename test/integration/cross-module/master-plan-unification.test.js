@@ -296,6 +296,7 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     // Replay this correctly signed tenant-A token against a separate
     // configured receiver that independently resolves tenant B.
     const otherTenantGuid = '22222222-2222-4222-8222-222222222222';
+    assert.notEqual(otherTenantGuid, contextClaims.tenantErpGuid, 'replay receiver must resolve a distinct tenant GUID');
     const crossTenantReceiver = createStandaloneLeasingApp({
       inMemory: true,
       verifyContextToken: (token) => erpBooksApp.erpApps.sharedIdentity.verifyContextToken(token),
