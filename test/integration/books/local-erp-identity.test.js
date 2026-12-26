@@ -176,7 +176,7 @@ test('failed local bootstrap rolls back both identity and audit rows', () => {
 });
 
 test('local bootstrap CLI requires explicit operator confirmation and refuses repeat bootstrap', () => {
-  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-local-identity-'));
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-local-identity-')));
   const databasePath = path.join(directory, 'books.db');
   const db = createDatabase(databasePath, { seedDefaultAdmin: true });
   db.close();
@@ -213,7 +213,7 @@ test('local bootstrap CLI requires explicit operator confirmation and refuses re
 });
 
 test('local bootstrap CLI refuses a Catalog-managed systems database path', () => {
-  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-local-identity-catalog-'));
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-local-identity-catalog-')));
   const systemsDirectory = path.join(directory, 'systems');
   fs.mkdirSync(systemsDirectory, { recursive: true });
   const databasePath = path.join(systemsDirectory, 'books.db');
@@ -322,7 +322,7 @@ test('malformed GUIDs, duplicate metadata rows and missing guards fail closed', 
 });
 
 test('interrupted local identity bootstrap transaction leaves neither row committed', async () => {
-  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-local-identity-interrupted-'));
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-local-identity-interrupted-')));
   const databasePath = path.join(directory, 'books.db');
   const workerPath = path.join(directory, 'interrupt-bootstrap.mjs');
   const db = createDatabase(databasePath, { seedDefaultAdmin: true });
@@ -374,7 +374,7 @@ test('interrupted local identity bootstrap transaction leaves neither row commit
 });
 
 test('local bootstrap CLI rejects an ineligible non-Books database without creating identity schema', () => {
-  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-local-identity-ineligible-'));
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-local-identity-ineligible-')));
   const databasePath = path.join(directory, 'unrelated.db');
   const db = new DatabaseSync(databasePath);
   db.exec('CREATE TABLE unrelated_records (id INTEGER PRIMARY KEY);');
@@ -406,7 +406,7 @@ test('local bootstrap CLI rejects an ineligible non-Books database without creat
 });
 
 test('local bootstrap CLI refuses symlinked directory aliases to Books databases', () => {
-  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-local-identity-symlink-'));
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-local-identity-symlink-')));
   const targetDirectory = path.join(directory, 'systems');
   const aliasDirectory = path.join(directory, 'alias');
   fs.mkdirSync(targetDirectory, { recursive: true });
