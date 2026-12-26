@@ -39,6 +39,16 @@ The implementation MUST maintain these invariants:
 9. **No false success:** acknowledgement MUST follow successful publication/activation and verification of the resulting state.
 10. **Evidence:** each injected failure MUST have a test that verifies both filesystem state and Catalog/generation state.
 
+### 2.1 Backup, clone and restore operation identity
+
+The three identity-bearing operations are distinct and MUST NOT be inferred from archive contents:
+
+- **Backup snapshot:** a backup archive is evidence of a source snapshot, not authority to select a later operation. The canonical v3 manifest records `identityOperation: "backup_snapshot"`, `identitySnapshotVersion: 1`, the source ERP GUID, the complete unique module identity map, and the sorted SHA-256 integrity inventory. The backup marker is not a restore mode.
+- **Clone-as-new:** cloning is a separate Catalog operation (`clone_as_new`) with its own endpoint, identity allocation and credential-disposition contract. It is not accepted as a restore request mode.
+- **Restore:** the operator MUST explicitly select exactly one supported mode: `restore_as_new` or `overwrite_same_tenant`. Restore mode and target binding are supplied by the authenticated request; manifest provenance cannot grant overwrite authority, choose a target, or turn a backup into a clone.
+
+Legacy v2 archives without the required identity map, unknown/future archive format markers, unsupported identity snapshot versions and manifests carrying restore/clone/overwrite operation markers are rejected before target publication. Both restore modes apply the same provenance rejection rules. These boundaries are covered by `test/integration/catalog/restore-books-identity-references.test.js`.
+
 ## 3. Operation lifecycle
 
 The logical lifecycle is:
