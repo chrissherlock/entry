@@ -23,11 +23,13 @@ export function createCoreRouter({
 } = {}) {
   const router = express.Router();
   let sharedService = coreService;
+  let ownsSharedService = false;
 
   function getService() {
     if (!sharedService) {
       const dbPath = dataDir ? path.join(path.resolve(dataDir), 'core.db') : ':memory:';
       sharedService = createEntryCoreService(openCoreDatabase(dbPath));
+      ownsSharedService = true;
     }
     return sharedService;
   }
@@ -955,6 +957,16 @@ export function createCoreRouter({
       handleError(res, req, err);
     }
   });
+
+  router.closeAll = () => {
+    if (!ownsSharedService || !sharedService?.db) return;
+    try {
+      sharedService.db.close();
+    } finally {
+      sharedService = null;
+      ownsSharedService = false;
+    }
+  };
 
   return router;
 }
