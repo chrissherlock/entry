@@ -191,6 +191,52 @@ The route and service above are therefore **proposed contract only**. No endpoin
 
 This policy defines the proposed route contract, but does not claim an endpoint or verifier is implemented or authorise production use. The implementation issue must supply concrete positive and negative tests, including proof of no writable open/mutation on rejection.
 
+### 6.2 Audit event contract and access controls (AC-05.3)
+
+Every repair attempt MUST produce durable, append-only audit evidence, including authentication/authorisation denials, evidence rejection, preflight failure, approval rejection, transactional failure and success. The audit event is an accountability record, not ownership evidence; it MUST NOT upgrade Level C material or substitute for Level A/B validation.
+
+#### Required event fields
+
+The event schema MUST be versioned. Values are captured by the server from authenticated and verified state; the caller cannot choose or overwrite authoritative audit fields.
+
+| Field | Required semantics |
+|---|---|
+| `event_id`, `event_schema_version`, `event_type` | Unique immutable event identity, schema version and lifecycle stage (requested, denied, rejected, approved, failed, succeeded). Related events share a server-generated `repair_attempt_id`. |
+| `occurred_at` | Server-generated UTC timestamp; never trust a client timestamp. |
+| `actor` | Immutable Catalog Administrator principal ID and principal type from the authenticated Catalog session. Record a safe session/credential identifier or fingerprint for traceability, never a reusable secret or bearer token. Never accept actor ID, role or session identity from request JSON. |
+| `target` | Immutable Catalog system record ID, canonical ERP GUID, non-reusable identity/path generation and lifecycle state resolved by the server at each decision point. |
+| `reason` | Mandatory, non-empty operator-supplied reason with bounded length and control-character handling. Treat as untrusted explanatory text; it cannot influence target resolution or evidence validation. |
+| `evidence` | Server-resolved immutable evidence references, assurance level (A/B/C), issuer/source identities, content digest or state-chain reference, validation result, provenance dependencies and source limitations. A raw caller string is only a locator hint until independently resolved and verified. |
+| `before` | Exact pre-repair identity state observed read-only: stored ERP GUID (including missing/malformed representation), Catalog GUID, system record ID and generation. Preserve invalid states without normalising away the discrepancy. Include the canonical digest/snapshot reference for the inspected database state. |
+| `after` | Exact post-operation identity state and resulting database snapshot/digest reference. For rejected/failed attempts, record that no identity change occurred and reference verified unchanged state; do not fabricate a post-state if it could not safely be observed. |
+| `approval` | For Level B: approver principal, decision/time, policy/reason, exact evidence package/version and explicit weaker-assurance acknowledgement. For Level A, record that Level B approval was not applicable. |
+| `outcome` | Stable result code, stage, validation/transaction result, failure category and whether byte-for-byte non-mutation was verified. Never include secrets or raw evidence contents. |
+| `correlation` | Server-generated request/trace reference linking request, approval, execution and outcome events. |
+
+The event MUST preserve both the originally observed before-state and final after-state, including conflicting/missing/malformed values needed for accountability, while restricting access to those details. Audit serialization MUST be canonical and bounded. Arbitrary evidence blobs, credentials, secrets and unrestricted filesystem paths MUST NOT be embedded.
+
+#### Access control and approval
+
+- **Invoker:** only an authenticated Catalog Administrator session may submit the repair command. Actor identity is derived from the verified session principal, never request fields. Session expiry, revocation or privilege loss before execution causes rejection.
+- **Authorisation re-check:** re-evaluate Catalog Admin authority and target ACTIVE lifecycle/generation immediately before the mutation fence and at the execution boundary. A stale session or changed target cannot proceed.
+- **Reason/evidence required:** missing reason, unresolved evidence references or an attempt to supply/override actor, target identity, assurance level, before/after values or outcome is rejected before any writable ERP open.
+- **Level A:** Catalog Admin invocation may proceed only after all Level A evidence and target/content checks pass. Actor and checks are audited.
+- **Level B maker/checker:** require a separate elevated approver who is a different Catalog Administrator principal from the invoker. The approver reviews the exact immutable evidence package/version, target system ID/generation, reason, source limitations and explicit weaker-assurance warning. Approval is bound to those values and expires if any change. Self-approval is prohibited; revoked/expired approval or changed evidence requires new approval.
+- **Level C/conflict:** no override or approval can authorise Level C, conflicting, incomplete, stale or unverifiable evidence. Privilege does not convert insufficient evidence into proof.
+- **Read access:** audit-event read access is separately authorised and least-privilege. Ordinary tenant users and inventory-read credentials cannot read repair audit details. Responses redact secrets and prevent cross-tenant disclosure; detailed before/after identity values are restricted to authorised Catalog security/audit administrators.
+- **Append-only integrity:** repair invocation roles MUST NOT update or delete audit events. Audit append failure MUST prevent a successful repair from being reported; the durable success record must be transactionally coupled to the repair outcome or linked through a recoverable integrity-protected state machine. If durable audit recording is unavailable, the operation fails closed before mutation.
+
+#### Event sequence and non-mutation
+
+1. Append a request event with authenticated actor, reason, target and server-generated attempt ID.
+2. Record authorisation, evidence validation, assurance classification and (for Level B) separate approval as linked immutable events.
+3. Capture the read-only before-state and current-content binding before mutation.
+4. On rejection/failure before mutation, append the outcome with unchanged-state evidence where safely obtainable.
+5. On success, append the execution result with exact before/after identity values and resulting content reference. A committed repair cannot be reported as successful without a durable, integrity-protected audit outcome.
+6. Never overwrite earlier events to represent a later state; corrections are new linked events with actor, reason and correction reference.
+
+AC-05.3 is a design contract. AC-05.4 owns transaction mechanics and AC-05.5 owns byte-for-byte rollback proof and immutable audit outcome verification. No endpoint or audit implementation is claimed by this specification.
+
 ## 7. Implementation and verification gates
 
 The policy is currently a design requirement, not an implemented assurance mechanism.
