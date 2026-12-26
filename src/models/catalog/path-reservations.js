@@ -301,12 +301,12 @@ export function ensureCatalogPathReservationApiSchema(db) {
           (owner_id IS NOT NULL AND mutation_kind IS NOT NULL AND lease_expires_at IS NOT NULL)
         )
       );
-      INSERT INTO catalog_path_mutation_claims_v7
+      INSERT INTO catalog_path_mutation_claims_v1
         (generation_id, erp_guid, owner_id, mutation_kind, fencing_token, lease_expires_at, created_at, updated_at)
       SELECT generation_id, erp_guid, owner_id, mutation_kind, fencing_token, lease_expires_at, created_at, updated_at
       FROM catalog_path_mutation_claims;
       DROP TABLE catalog_path_mutation_claims;
-      ALTER TABLE catalog_path_mutation_claims_v7 RENAME TO catalog_path_mutation_claims;
+      ALTER TABLE catalog_path_mutation_claims_v1 RENAME TO catalog_path_mutation_claims;
       CREATE INDEX idx_catalog_path_mutation_claims_lease
         ON catalog_path_mutation_claims(lease_expires_at);
     `);
