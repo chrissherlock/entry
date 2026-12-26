@@ -1,0 +1,61 @@
+# Tenant-bound principal context
+
+**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). This document records the verified Catalog-mode tenant-binding contract delivered incrementally by the acceptance gates. It must not be read as evidence that later principal typing, token-versioning or receiver-enforcement gates are complete.
+
+## 1. Authority model
+
+### 1.1 Catalog multi-database mode
+
+The Catalog database is the sole authority for a tenant's canonical ERP identity. The authoritative value is `systems.erp_guid`, exposed to server code as `system.erpGuid` by the Catalog system lookup. A tenant slug is only a lookup key; it is not the tenant identity.
+
+The per-tenant ERP database contains `erp_metadata.erp_guid` as a verified mirror. It is not an independent authority and must never override the Catalog value.
+
+### 1.2 ERP metadata verification
+
+For a Catalog system, `catalog.getSystemContext(system.slug)` opens the registered Books database and attaches the ERP store. The ERP opener receives the expected GUID from the Catalog system. The ERP identity verifier rejects missing or malformed metadata, ambiguous identity rows, invalid GUIDs and a GUID that differs from the Catalog expectation. The failure is fail-closed; ordinary authentication must not create, adopt, repair or replace an identity record.
+
+The identity check is performed before the authenticated request is allowed to proceed with a tenant context. The request-binding helper also compares the attached ERP metadata GUID with the resolved Catalog GUID before creating the request identity envelope.
+
+### 1.3 Authenticated request binding
+
+Both Catalog-mode authentication paths use the same trusted binding:
+
+- Human session: the scoped session cookie supplies a tenant slug and session credential. The server resolves the system through the Catalog, opens/verifies its system context, authenticates the session against that tenant's auth store, then binds the Catalog GUID.
+- Integration bearer: the bearer token's tenant slug is used only to resolve the Catalog system. The server opens/verifies that system context, authenticates the token against that tenant's auth store, then binds the same Catalog GUID.
+
+After successful verification, the request receives a frozen server-created identity context:
+
+```js
+req.identityContext = Object.freeze({
+  tenantErpGuid: system.erpGuid,
+});
+```
+
+The actual implementation additionally requires the attached ERP metadata mirror to be present and equal to the Catalog GUID. If it is missing or differs, the request fails with the safe `ERP_IDENTITY_MISMATCH` identity error. No caller-provided header, body field, query parameter, slug, display name or database filename supplies or overrides this value.
+
+The identity-context HTTP response exposes this server-resolved `identityContext` separately from the existing context token. This AC-02.1 response field is not itself a claim that the existing `erp1` signed-token format is tenant-bound; signed token versioning and claim binding are owned by AC-03.
+
+## 2. Boundaries and exclusions
+
+- This contract applies to Catalog multi-database tenant authentication.
+- Catalog Admin is a separate authority plane and does not receive a tenant Core-principal envelope through this path.
+- Single-database local-installation identity is a separate authority case owned by AC-02.6 through AC-02.8.
+- Human principal ID and integration principal ID are defined by AC-02.2 and AC-02.3 respectively; this document does not yet claim those typed-principal gates complete.
+- Generic service-token principals remain unsupported for Core membership and are explicitly denied by AC-02.4; generic service-account support belongs to #639.
+- Signed-token versioning, legacy-token rejection and independent receiver validation remain AC-03 and AC-04 work.
+
+## 3. Implementation and verification evidence
+
+**Implementation branch:** `feat/643-tenant-bound-identity-context`
+
+**Current implementation commits:**
+- `0bd4cda0d11f2cae8fad67c0db190d4119d2425d` — bind Catalog tenant GUID to authenticated request context.
+- `b295a510761b3d2a96b2af7118e430580d874677` — add human/integration request-binding and mismatch regression coverage.
+
+**Changed source and test paths:**
+- `src/app.js`
+- `test/integration/catalog/request-tracing-auth.test.js`
+
+The focused HTTP regression test exercises both a tenant human session and a managed integration bearer, checks that the request identity GUID equals the fixture's Catalog `systems.erp_guid`, and supplies conflicting caller identity headers to prove they do not override it. The existing ERP metadata mismatch test now exercises the managed integration bearer path as well as the human-session path.
+
+**Execution status:** Tests have been added but have not yet been run on this branch. Do not mark AC-02.1 verified until the focused test and required repository test gates have passed on the exact implementation head and their results are recorded in #643.
