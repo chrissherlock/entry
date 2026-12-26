@@ -311,7 +311,7 @@ test('ERP identity failures remain explicit through tenant session and service-t
   const repair = new DatabaseSync(f.tenantAErpPath);
   try {
     repair.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1')
-      .run('11111111-1111-4111-8111-111111111111');
+      .run(f.tenantAExpectedGuid);
   } finally {
     repair.close();
   }
