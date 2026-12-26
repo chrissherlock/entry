@@ -1,10 +1,12 @@
-import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport test from 'node:test';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createApp } from '../../../src/app.js';
 
 test('#22 Shared Business Dimensions: projects, locations, external references, dimensional P&L, and post-archival historical interpretability', async () => {
-  const db = createDatabase(':memory:', { seedDefaultAdmin: true });\nbootstrapTestLocalErpIdentity(db);
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+bootstrapTestLocalErpIdentity(db);
   const app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
