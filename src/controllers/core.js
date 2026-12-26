@@ -6,7 +6,8 @@
  */
 
 import path from 'node:path';
-import { openCoreDatabase, createEntryCoreService, CoreError } from '../models/core/index.js';
+import { openCoreDatabase, createEntryCoreService, createCoreMembershipProvisioner, CoreError } from '../models/core/index.js';
+import { withTransaction } from '../models/ledger/db.js';
 import { formatCentsToDecimal } from '../models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../models/auth/permissions.js';
 import { ERP_MODULE_TYPES } from '../models/erp/erp-db.js';
@@ -122,12 +123,54 @@ export function createCoreRouter({
       const svc = getService();
       const b = req.body || {};
       const bookId = assertCoreBookTenant(req, b.book_id ?? b.bookId);
-      const book = svc.governance.createBook({
-        bookId,
-        name: b.name,
-        baseCurrency: b.base_currency ?? b.baseCurrency ?? 'AUD',
-        profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
-        fiscalYearStartMd: b.fiscal_year_start_md ?? b.fiscalYearStartMd ?? '07-01',
+      const book = withTransaction(svc.db, () => {
+        const createdBook = svc.governance.createBook({
+          bookId,
+          name: b.name,
+          baseCurrency: b.base_currency ?? b.baseCurrency ?? 'AUD',
+          profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
+          fiscalYearStartMd: b.fiscal_year_start_md ?? b.fiscalYearStartMd ?? '07-01',
+        });
+        const requestIdentity = req.identityContext;
+        const provisioner = createCoreMembershipProvisioner(svc.db, {
+          resolveBookTenant: () => {
+            const identityTenantGuid = String(requestIdentity?.tenantErpGuid ?? '').trim().toLowerCase();
+            const catalogTenantGuid = String(req.system?.erpGuid ?? '').trim().toLowerCase();
+            if (!identityTenantGuid || (catalogTenantGuid && catalogTenantGuid !== identityTenantGuid)) return null;
+            return catalogTenantGuid || identityTenantGuid;
+          },
+          resolvePrincipal: (target) => {
+            const userId = Number(req.user?.id);
+            if (
+              target.principalType !== 'human' ||
+              !Number.isSafeInteger(userId) ||
+              userId <= 0 ||
+              req.user?.isDisabled !== false ||
+              String(userId) !== target.principalId ||
+              requestIdentity?.principalType !== 'human' ||
+              requestIdentity?.principalId !== target.principalId
+            ) return null;
+            return { ...target, isActive: true };
+          },
+          verifyBookCreation: ({ bookId: candidateBookId, identityContext, creationContext }) => (
+            candidateBookId === createdBook.bookId &&
+            identityContext.principalType === 'human' &&
+            identityContext.principalId === requestIdentity?.principalId &&
+            creationContext?.bookId === createdBook.bookId &&
+            creationContext?.requestId === String(req.requestId || '')
+          ),
+        });
+        provisioner.bootstrapBookOwner({
+          bookId: createdBook.bookId,
+          identityContext: requestIdentity,
+          creationContext: Object.freeze({
+            bookId: createdBook.bookId,
+            requestId: String(req.requestId || ''),
+          }),
+          requestId: req.requestId || `core-book-create:${createdBook.bookId}`,
+          correlationId: req.correlationId || null,
+        });
+        return createdBook;
       });
       res.status(201).json(book);
     } catch (err) {
