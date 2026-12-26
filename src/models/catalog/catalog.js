@@ -6971,7 +6971,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function restoreSystemFromZip(
     zipBuffer,
-    { operation = '', nameOverride = '', overwriteSystemId = null, provisioningOperationKey = null, actorId = null, bootstrapAdminUsername = '', bootstrapAdminPassword = '' } = {},
+    { operation = '', nameOverride = '', overwriteSystemId = null, provisioningOperationKey = null, actorId = null, operationId = null, bootstrapAdminUsername = '', bootstrapAdminPassword = '' } = {},
     actorUsername = 'admin'
   ) {
     const requestedOperation = String(operation || '').trim().toLowerCase();
@@ -7001,7 +7001,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const entries = parseZipBuffer(zipBuffer);
     restorePipelineDebug('restore:after-zip-parse', { entryCount: entries.size, totalEntryBytes: [...entries.values()].reduce((sum, value) => sum + value.length, 0) });
     const archiveSha256 = crypto.createHash('sha256').update(zipBuffer).digest('hex');
-    const restoreOperationId = crypto.randomUUID();
+    const restoreOperationId = operationId === null || operationId === undefined
+      ? crypto.randomUUID()
+      : String(operationId).trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(restoreOperationId)) {
+      throw new LedgerError('Restore operation identifier is invalid.', 400, 'RESTORE_OPERATION_ID_INVALID');
+    }
 
     // Separate primary Books .db file from optional erp/erp.db and apps/<mod>.db files
     const dbEntryList = [...entries.entries()].filter(
@@ -9092,6 +9097,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     resetTutorialSystems,
     backupSystemDatabase,
     restoreSystemFromZip,
+    listRestoreOperationStatuses: (filters) => restoreOperationJournal.listStatuses(filters),
     onSystemDeleted,
     closeAll,
   };

@@ -321,7 +321,7 @@ Each verification record SHOULD identify commit SHA, exact command, platform/run
 
 ## 13. Implementation status and known gaps
 
-The current branch includes these building blocks:
+The integrated `main` branch includes these building blocks:
 
 - immutable restore plans and explicit target/claim inventories in `src/models/catalog/restore-plan.js`;
 - private overwrite recovery snapshots, versioned manifests and digest/inventory verification in `src/models/catalog/restore-recovery.js`;
@@ -340,12 +340,24 @@ These are implementation components supported by the following focused macOS ver
 
 The review of the actual restore writer ordering confirms each publication fault hook runs after its corresponding filesystem boundary and before the journal advances to the next phase. A process interruption in that interval therefore leaves a durable earlier phase; startup reconciliation conservatively quarantines the generation and all claims before tenant contexts can open. The hard-kill matrix exercises journal phases directly, not SIGKILL inside each individual filesystem writer. This is an explicit assurance limit, not a claim of automatic rollback.
 
-Remaining policy decision:
-1. Confirm whether indefinite retention of successful overwrite recovery snapshots, with no automatic garbage collection, is the desired release policy. The current implementation does not delete successful snapshots. Any future reclamation requires a separately authorised design and verification.
+Accepted retention policy:
+1. Successful overwrite recovery snapshots are retained indefinitely. No automatic garbage collection or expiry is implemented. The user explicitly approved this policy. Any future reclamation requires a separate, explicitly authorised design and verification; see [#875](https://github.com/chrissherlock/entry/issues/875).
 
 Automatic rollback/resume after restart remains intentionally unimplemented; the accepted safe disposition for interrupted publication is durable manual-repair quarantine.
 
-Do not mark #862 or the protocol complete until its in-scope requirements and evidence are satisfied. Broader adoption by other Catalog lifecycle operations requires separately scoped work.
+### 13.1 Read-only restore status and audit inspection
+
+The operator-facing inspection surfaces are:
+
+- `GET /api/v1/catalog/restore-operations?limit=1..100` — Catalog-admin-only, read-only, `Cache-Control: no-store`. Returns the operation ID, restore mode, generation ID, ERP GUID, allowlisted lifecycle status/phase, safe disposition, terminal flag, interrupted flag and timestamps. The projection deliberately excludes plan JSON, absolute target/recovery paths, archive digests and recovery-manifest digests.
+- `GET /api/v1/catalog/audit-events` — Catalog-admin-only append-only audit inspection. Restore audit events correlate actor, operator reason, operation ID/type, target system/generation identity and outcome. Rejected preflight attempts are recorded with audit outcome `denied`; they do not create a restore journal row because no prepared publication with verified recovery material exists.
+- `GET /api/v1/catalog/audit-events/integrity` — verifies the append-only audit hash chain.
+
+A reconciled interrupted operation is exposed as `status: manual_repair_required` with `interrupted: true` and a safe allowlisted disposition. This is visibility only. No automatic repair, stage adoption, resume, rollback or manual-repair mutation endpoint is exposed. Any repair must be separately authorised and evidence-driven; operator inspection must not mutate the target, generation claims, recovery snapshot or journal.
+
+The status endpoint returns only the bounded most-recent journal projection. Operators requiring deeper forensic evidence must use the separately authorised local recovery procedure; raw plans and filesystem paths are not returned over the status API.
+
+Issue #862 is complete and closed after its implementation, evidence and dependent PR stack were integrated. This protocol remains the authoritative restore contract; broader adoption by other Catalog lifecycle operations requires separately scoped work.
 
 ## 14. Change control
 

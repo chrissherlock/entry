@@ -3,6 +3,7 @@
  * signed change packages, database backup/restore, and tutorial provisioning.
  */
 
+import crypto from 'node:crypto';
 import { buildSafeContentDisposition } from '../security/file-hardening.js';
 import { DIAGNOSTIC_MODULES, evaluateCompatibilityMatrix } from '../models/shared/compatibility.js';
 import {
@@ -498,6 +499,22 @@ export function createCatalogRouter(deps) {
     });
   });
 
+  router.get('/catalog/restore-operations', requireCatalogAuth, (req, res) => {
+    const rawLimit = req.query.limit === undefined ? '50' : String(req.query.limit);
+    if (!/^\d+$/.test(rawLimit)) {
+      throw new LedgerError('Restore operation status limit must be an integer between 1 and 100.', 400);
+    }
+    const limit = Number(rawLimit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new LedgerError('Restore operation status limit must be an integer between 1 and 100.', 400);
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      operations: catalog.listRestoreOperationStatuses({ limit }),
+      generatedAt: new Date().toISOString(),
+    });
+  });
+
   router.get('/catalog/systems/:id/backup', requireCatalogAuth, (req, res) => {
     const { filename, buffer } = catalog.backupSystemDatabase(
       req.params.id,
@@ -528,19 +545,58 @@ export function createCatalogRouter(deps) {
         res.status(400).json({ error: 'A reason of 10–500 characters is required for restore credential disposition.' });
         return;
       }
-      const result = catalog.restoreSystemFromZip(
-        req.body,
-        {
-          operation,
-          nameOverride,
-          overwriteSystemId,
-          actorId: String(req.catalogUser.id),
-          provisioningOperationKey: req.get('Idempotency-Key') || null,
-          bootstrapAdminUsername: String(req.headers['x-bootstrap-username'] || '').trim(),
-          bootstrapAdminPassword: String(req.headers['x-bootstrap-password'] || ''),
-        },
-        req.catalogUser.username
-      );
+      const operationId = crypto.randomUUID();
+      let result;
+      try {
+        result = catalog.restoreSystemFromZip(
+          req.body,
+          {
+            operationId,
+            operation,
+            nameOverride,
+            overwriteSystemId,
+            actorId: String(req.catalogUser.id),
+            provisioningOperationKey: req.get('Idempotency-Key') || null,
+            bootstrapAdminUsername: String(req.headers['x-bootstrap-username'] || '').trim(),
+            bootstrapAdminPassword: String(req.headers['x-bootstrap-password'] || ''),
+          },
+          req.catalogUser.username
+        );
+      } catch (error) {
+        try {
+          const target = Number.isSafeInteger(overwriteSystemId)
+            ? catalog.getSystemById(overwriteSystemId)
+            : null;
+          const outcome = Number(error?.status) >= 400 && Number(error?.status) < 500
+            ? 'denied'
+            : 'failure';
+          catalog.recordCatalogAuditEvent({
+            actorId: String(req.catalogUser.id),
+            actor: `catalog-admin:${req.catalogUser.username}`,
+            authMethod: 'catalog-session',
+            action: 'catalog.restore_credential_disposition',
+            targetType: target ? 'catalog-system' : 'restore-operation',
+            targetId: target ? String(target.id) : operationId,
+            outcome,
+            reasonCode: String(error?.code || (outcome === 'denied' ? 'RESTORE_REJECTED' : 'RESTORE_OPERATION_FAILED')).slice(0, 128),
+            details: {
+              operationId,
+              operation,
+              reason,
+              targetGenerationId: target?.pathGenerationId || null,
+              targetErpGuid: target?.erpGuid || null,
+              errorCode: error?.code || null,
+              credentialDispositionStatus: 'not_started',
+            },
+          });
+        } catch (auditError) {
+          throw new AggregateError(
+            [error, auditError],
+            'Restore attempt failed and its audit event could not be recorded.'
+          );
+        }
+        throw error;
+      }
       catalog.recordCatalogAuditEvent({
         actorId: String(req.catalogUser.id),
         actor: `catalog-admin:${req.catalogUser.username}`,
@@ -551,8 +607,11 @@ export function createCatalogRouter(deps) {
         outcome: 'success',
         reasonCode: 'OPERATOR_PROVIDED',
         details: {
-          reason,
+          operationId,
           operation,
+          targetGenerationId: result.system?.pathGenerationId || null,
+          targetErpGuid: result.system?.erpGuid || null,
+          reason,
           mode: result.mode,
           credentialDispositionStatus: operation === 'restore_as_new' ? 'completed' : 'pending',
           bootstrapAdminUsername: operation === 'restore_as_new'
@@ -579,6 +638,7 @@ export function createCatalogRouter(deps) {
       });
       res.status(201).json({
         ok: true,
+        operationId,
         ...result,
         systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
       });
