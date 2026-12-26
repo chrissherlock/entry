@@ -1,6 +1,6 @@
 # Cross-module financial integrity and assurance matrix
 
-**Status:** Initial repository inventory recorded; invariant-to-control audit not yet complete  
+**Status:** AC-01 through AC-06 source/test maps VERIFIED; AC-07 prioritised gap register and issue reconciliation IN PROGRESS  
 **Audit issue:** [#935 — Build a cross-module financial integrity and assurance matrix](https://github.com/chrissherlock/entry/issues/935)  
 **Parent programme:** [#796 — Establish application-wide security hardening and assurance](https://github.com/chrissherlock/entry/issues/796)  
 **Repository ref inspected:** `main`  
@@ -37,31 +37,31 @@ The initial structure review of the default branch identified these first-party 
 
 | Module | Primary entrypoint / implementation files observed | Initial financial workflow relevance | Audit status |
 |---|---|---|---|
-| Assets | `apps/assets/app.js`, `db.js`, `service.js` | Asset lifecycle, depreciation and disposal | NOT YET AUDITED |
-| Investments | `apps/investments/app.js`, `db.js`, `service.js` | Trades, holdings, tax lots and realised gains | NOT YET AUDITED |
-| Leases | `apps/leases/app.js`, `db.js`, `migrate.js` | Lease accounting and liability/asset schedules | NOT YET AUDITED |
-| Leasing | `apps/leasing/app.js`, `db.js`, `service.js`, `accounting-engine.js`, `outbox-dispatcher.js` | Novated/operating lease lifecycle, payroll interfaces and accounting events | NOT YET AUDITED |
-| Loans | `apps/loans/app.js`, `db.js`, `corporate-debt-service.js`, `interest-engine.js`, `outbox-dispatcher.js` | Loan balances, interest, debt schedules and accounting events | NOT YET AUDITED |
-| Payables | `apps/payables/app.js`, `db.js`, `service.js` | Suppliers, purchase orders, receipts, invoices, matching and liabilities | NOT YET AUDITED |
-| Payroll | `apps/payroll/app.js`, `db.js`, `payroll-service.js`, `gross-to-net.js`, `acknowledgement-dispatcher.js` | Gross-to-net, deductions, employer liabilities and payroll posting | NOT YET AUDITED |
-| Projects | `apps/projects/app.js`, `db.js`, `service.js`, `job-costing.js` | Project/job costing, budgets and cost allocation | NOT YET AUDITED |
-| Receivables | `apps/receivables/app.js`, `db.js`, `service.js` | Customers, invoices, receipts, credits, allocations and AR balances | NOT YET AUDITED |
-| Stock | `apps/stock/app.js`, `db.js`, `inventory-service.js`, `warehouse-engine.js` | Inventory quantities, movements, valuation and warehouse operations | NOT YET AUDITED |
-| Tax | `apps/tax/app.js`, `db.js`, `service.js` | Tax calculations, liabilities, reporting and lodgement support | NOT YET AUDITED |
-| Treasury | `apps/treasury/app.js`, `db.js`, `service.js`, `outbox-dispatcher.js` | Bank/cash movements, payment execution, statements and reconciliation | NOT YET AUDITED |
+| Assets | `apps/assets/app.js`, `db.js`, `service.js` | Asset lifecycle, depreciation and disposal | MAPPED — control effectiveness varies |
+| Investments | `apps/investments/app.js`, `db.js`, `service.js` | Trades, holdings, tax lots and realised gains | MAPPED — control effectiveness varies |
+| Leases | `apps/leases/app.js`, `db.js`, `migrate.js` | Lease accounting and liability/asset schedules | MAPPED — control effectiveness varies |
+| Leasing | `apps/leasing/app.js`, `db.js`, `service.js`, `accounting-engine.js`, `outbox-dispatcher.js` | Novated/operating lease lifecycle, payroll interfaces and accounting events | MAPPED — control effectiveness varies |
+| Loans | `apps/loans/app.js`, `db.js`, `corporate-debt-service.js`, `interest-engine.js`, `outbox-dispatcher.js` | Loan balances, interest, debt schedules and accounting events | MAPPED — control effectiveness varies |
+| Payables | `apps/payables/app.js`, `db.js`, `service.js` | Suppliers, purchase orders, receipts, invoices, matching and liabilities | MAPPED — control effectiveness varies |
+| Payroll | `apps/payroll/app.js`, `db.js`, `payroll-service.js`, `gross-to-net.js`, `acknowledgement-dispatcher.js` | Gross-to-net, deductions, employer liabilities and payroll posting | MAPPED — control effectiveness varies |
+| Projects | `apps/projects/app.js`, `db.js`, `service.js`, `job-costing.js` | Project/job costing, budgets and cost allocation | MAPPED — control effectiveness varies |
+| Receivables | `apps/receivables/app.js`, `db.js`, `service.js` | Customers, invoices, receipts, credits, allocations and AR balances | MAPPED — control effectiveness varies |
+| Stock | `apps/stock/app.js`, `db.js`, `inventory-service.js`, `warehouse-engine.js` | Inventory quantities, movements, valuation and warehouse operations | MAPPED — control effectiveness varies |
+| Tax | `apps/tax/app.js`, `db.js`, `service.js` | Tax calculations, liabilities, reporting and lodgement support | MAPPED — control effectiveness varies |
+| Treasury | `apps/treasury/app.js`, `db.js`, `service.js`, `outbox-dispatcher.js` | Bank/cash movements, payment execution, statements and reconciliation | MAPPED — control effectiveness varies |
 
 Additional shared/platform areas in the repository:
 
 | Area | Observed paths | Audit relevance | Audit status |
 |---|---|---|---|
-| Application shell | `apps/shell`, `src/app.js`, `src/runtime.js` | Module mounting, shared request context, transaction orchestration and access boundaries | NOT YET AUDITED |
-| Shared identity | `packages/shared-identity` | Principal/tenant context and ownership propagation | NOT YET AUDITED |
-| Shared outbox | `packages/shared-outbox/index.js`, `recovery.js`, `src/models/integrations/outbox.js` | Durable event lifecycle, idempotency, retry and recovery | NOT YET AUDITED |
-| Accounting command/event layer | `src/models/accounting` | Posting commands, ledger events, posting rules and dimensions | NOT YET AUDITED |
-| Ledger/Books | `src/models/ledger` | Journals, accounts, periods, reconciliation, money and integrity verification | NOT YET AUDITED |
-| Commercial lifecycle | `src/models/commercial/lifecycle.js` | Shared commercial state transitions | NOT YET AUDITED |
-| Finance models | `src/models/finance` | Tax, FX, budgets, cash GST, loans and novated lease schemas/models | NOT YET AUDITED |
-| Integration models | `src/models/integrations` | Integration identity, modules, observability and outbox | NOT YET AUDITED |
+| Application shell | `apps/shell`, `src/app.js`, `src/runtime.js` | Module mounting, shared request context, transaction orchestration and access boundaries | MAPPED — control effectiveness varies |
+| Shared identity | `packages/shared-identity` | Principal/tenant context and ownership propagation | MAPPED — control effectiveness varies |
+| Shared outbox | `packages/shared-outbox/index.js`, `recovery.js`, `src/models/integrations/outbox.js` | Durable event lifecycle, idempotency, retry and recovery | MAPPED — control effectiveness varies |
+| Accounting command/event layer | `src/models/accounting` | Posting commands, ledger events, posting rules and dimensions | MAPPED — control effectiveness varies |
+| Ledger/Books | `src/models/ledger` | Journals, accounts, periods, reconciliation, money and integrity verification | MAPPED — control effectiveness varies |
+| Commercial lifecycle | `src/models/commercial/lifecycle.js` | Shared commercial state transitions | MAPPED — control effectiveness varies |
+| Finance models | `src/models/finance` | Tax, FX, budgets, cash GST, loans and novated lease schemas/models | MAPPED — control effectiveness varies |
+| Integration models | `src/models/integrations` | Integration identity, modules, observability and outbox | MAPPED — control effectiveness varies |
 
 ## 3. Test architecture inventory
 
@@ -76,7 +76,7 @@ The repository currently has these principal test areas:
 - `test/helpers`
 - `tests/browser`
 
-This is a directory-level inventory only. It does not establish which financial invariants are covered, whether negative/concurrency/failure scenarios exist, or whether relevant suites ran successfully. AC-02 through AC-06 must map actual tests to invariants and capture exact execution evidence.
+This is a directory-level inventory plus a source/test mapping. The audit has opened representative tests for all 12 financial modules and mapped their named assertions to the invariants in AC-02 through AC-06. Test definitions and the successful suite-level CI run are recorded separately from targeted negative/concurrency/failure tests, which remain absent or unexecuted where noted.
 
 ## 4. Financial invariant taxonomy
 
@@ -106,13 +106,17 @@ Existing issue descriptions are inputs to the map, not independent verification 
 
 ## 6. Current coverage and limitations
 
-- AC-01 inventory work has started from the default-branch repository structure.
-- Module and shared-area directories and principal entrypoint filenames have been enumerated.
-- Test architecture directories have been enumerated.
-- Individual workflows, route-to-service-to-database call paths, invariants, bypasses and test execution have not yet been mapped.
-- No runtime tests or CI workflows were executed for this inventory.
-- Do not infer that all module functionality is covered merely because an `app.js`, `db.js` or `service.js` exists.
-- Continue with AC-01 by validating the workflow inventory against actual route registrations, exported service operations, persistence schemas and existing issue/test coverage; only then mark AC-01 VERIFIED.
+- AC-01 through AC-06 are VERIFIED as source/test mapping gates across all 12 financial modules and shared accounting/ledger/identity/outbox areas.
+- AC-01 records module route/workflow entrypoints, representative services/engines, persistence schemas and candidate test files.
+- AC-02 records producer/consumer transaction coupling, shared and module-specific outbox paths, direct-ledger/command paths, recovery mechanisms and candidate test coverage.
+- AC-03 records book/entity/ledger ownership dimensions, route argument sources, service predicates, positive scoping patterns and candidate object-level bypasses.
+- AC-04 records monetary/quantity invariants, precision/rounding boundaries, persistence totals and representative tests.
+- AC-05 records state machines, transaction placement, concurrency preconditions, retries/replay/correction and missing failure/race tests.
+- AC-06 classifies preventive, detective and recovery controls separately, including detective population/scope limits and residual evidence states.
+- CI run [#51926024250](https://github.com/chrissherlock/entry/actions/runs/51926024250) passed all four Node.js test shards and release gates on source commit `c9b0582`. Later commits in this audit sequence changed only documentation.
+- No targeted direct-SQL bypass, cross-book attack, two-connection race, process-kill, uncertain-commit or cross-database partial-commit reproduction was executed by this audit.
+- AC-07 is IN PROGRESS: existing issues have been reconciled, two independently actionable issues (#936 and #937) were created, and the final priority/dependency register is being completed.
+- The audit is not an implementation project. No application source, runtime database or production data was changed. No claim is made that identified controls are all effective or fixed.
 
 ## 7. Update log
 
@@ -577,3 +581,48 @@ These observations extend the AC-03 detective-scope map and AC-06 classification
 AC-06 is complete as a **preventive/detective/recovery assurance map**. Each of the 12 module rows now distinguishes the controls observed in each class and records residual gaps where the control is missing, has the wrong population, exists only at service level, or lacks recovery evidence. The matrix also records exact source/test references and the suite-level CI evidence boundary.
 
 AC-06 VERIFIED does not certify the controls themselves. The classification deliberately leaves unproven controls as PARTIALLY VERIFIED, NOT TESTED, NOT ENFORCED or NOT YET AUDITED. No direct-SQL bypass, process-kill, cross-database partial-commit or two-connection fault-injection test was executed by this audit. Those are explicit gaps for the prioritised register in AC-07.
+## 14. Prioritised gap register and existing-issue reconciliation (AC-07 in progress)
+
+### 14.1 New focused issues created
+
+| Issue | Priority | Finding owned | Why it is separate |
+|---|---|---|---|
+| [#936 — Enforce controlled Tax period transitions and locked-period integrity](https://github.com/chrissherlock/entry/issues/936) | P1 | Generic status setter permits LOCKED→OPEN/REVIEW; no explicit transition graph or audited exceptional reopen path. | No existing issue specifically owns Tax period lifecycle/locked-period reopening; #133 owns general capability policy, not this domain state machine. |
+| [#937 — Prevent Payables invoices from reusing the same receipt evidence](https://github.com/chrissherlock/entry/issues/937) | P1 | Three-way match has no durable receipt allocation/consumption and reads PO/receipt totals before the invoice transaction; receipt evidence may be reused. | #934 explicitly excludes additional PO/receipt allocation models; #229 owns payment settlement, not receipt evidence allocation. #937 depends on #934. |
+
+Both issues use the full repository issue standard, have the mandatory documentation-impact section and six-point acceptance-criteria structure, and are children of #796. The #796 child checklist has been updated. #934 now links #937 and explicitly preserves the boundary between referential ownership and allocation.
+
+### 14.2 Existing issues retained as implementation owners
+
+| Priority | Existing issue(s) | Audit findings assigned to the existing owner |
+|---|---|---|
+| P1 | [#924](https://github.com/chrissherlock/entry/issues/924), [#927](https://github.com/chrissherlock/entry/issues/927) | Books DB-level journal balance, same-ledger account ownership, posted-history deletion and validated posting path. |
+| P1 | [#133](https://github.com/chrissherlock/entry/issues/133) | Cross-module capability and object-level tenant/book/entity/ledger isolation candidates in Assets, Investments, Projects, Treasury, Stock consumables, corporate Loans, Tax and Leasing. Positive patterns in Receivables, Payroll and core Stock inventory are recorded too. |
+| P1 | [#247](https://github.com/chrissherlock/entry/issues/247), [#228](https://github.com/chrissherlock/entry/issues/228) | Assets same-period depreciation idempotency and complete disposal accounting. |
+| P1 | [#933](https://github.com/chrissherlock/entry/issues/933), [#233](https://github.com/chrissherlock/entry/issues/233) | Investments stale FIFO lot concurrency and complete disposal/dividend/corporate-action posting lifecycle. |
+| P1 | [#934](https://github.com/chrissherlock/entry/issues/934), [#937](https://github.com/chrissherlock/entry/issues/937), [#229](https://github.com/chrissherlock/entry/issues/229) | Payables relationship ownership, receipt allocation/no-reuse, and downstream supplier payment/settlement lifecycle. These are separate layers. |
+| P1 | [#141](https://github.com/chrissherlock/entry/issues/141) | Stock core inventory/Books independent-database transaction and recovery gap; warehouse transfer stale precheck/conditional decrement race; valuation/quantity-to-Books reconciliation. Evidence appended to the existing issue. |
+| P1 | [#230](https://github.com/chrissherlock/entry/issues/230) | Leasing allowed contract transitions, event-type allowlisting, concurrent reversal uniqueness and lifecycle-to-Books reconciliation. Evidence appended to the existing issue. |
+| P1 | [#231](https://github.com/chrissherlock/entry/issues/231), [#248](https://github.com/chrissherlock/entry/issues/248) | Loans lifecycle accounting and the public generic outbox enqueue/dispatch trust boundary. |
+| P1 | [#232](https://github.com/chrissherlock/entry/issues/232) | Projects WIP/capitalisation lifecycle and source-to-Assets hand-off; current random-suffix keys and lack of full delivery evidence remain in the #129/#134 conformance map. |
+| P1 | [#126](https://github.com/chrissherlock/entry/issues/126) | Cross-module fixed-point/currency precision, safe-integer boundaries and Number/BigInt/SQLite conversion policy. |
+| P1 | [#613](https://github.com/chrissherlock/entry/issues/613), [#615](https://github.com/chrissherlock/entry/issues/615), [#617](https://github.com/chrissherlock/entry/issues/617), [#131](https://github.com/chrissherlock/entry/issues/131) | Payroll control-balance reconciliation, durable obligation/settlement evidence, authoritative ledger/entity/currency and full posting lifecycle. |
+| P1 | [#132](https://github.com/chrissherlock/entry/issues/132) | Treasury bank-feed/payment execution/settlement, statement provenance and reconciliation; audit population and safe aggregate bounds recorded. |
+| P1 | [#129](https://github.com/chrissherlock/entry/issues/129), [#134](https://github.com/chrissherlock/entry/issues/134) | Cross-module command/event/outbox conformance, producer idempotency, control-balance reporting and module adapter test coverage. #134 is closed but its comments explicitly describe partial implementation; remaining module work is owned by #141/#232/#233 and this conformance map, not a duplicate new issue. |
+| P2 | [#130](https://github.com/chrissherlock/entry/issues/130), [#243](https://github.com/chrissherlock/entry/issues/243), [#250](https://github.com/chrissherlock/entry/issues/250) | Production-readiness evidence gate and test architecture/organisation. They verify programme completeness; they do not replace domain implementation issues. |
+
+### 14.3 Source findings deliberately not duplicated
+
+- **Cross-book/entity/ledger isolation:** no new umbrella issue created because #133 already explicitly owns object-level scoping and cross-book negative tests. Specific module candidates are now appended to #133.
+- **Stock core cross-database posting and warehouse transfer race:** no new Stock issue created because #141 already owns the supported inventory accounting scope, traceability to Books, transfer/cut-off and reconciliation. Source evidence was appended to #141.
+- **Leasing status graph and reversal race:** no new Lease issue created because #230 owns lifecycle-to-Books contracts, reversal/replay and reconciliation. Source evidence was appended to #230.
+- **Payables AP control-balance population:** no new issue created because #229 owns supplier subledger, Treasury and Books settlement reconciliation; the incorrect current endpoint formula was appended to #229.
+- **Shared outbox and detective control semantics:** no new issue created because #129 expressly owns module producer/consumer conformance, atomicity, idempotency, recovery, control-account reporting and as-of semantics. Evidence was appended to #129.
+- **Payroll reconciliation:** retained under #131/#613/#615/#617 rather than creating another Payroll umbrella.
+- **Assets depreciation and Investments FIFO:** retained under #247 and #933 respectively.
+
+### 14.4 Final audit status and limitations
+
+AC-07 remains **IN PROGRESS** until the matrix, global programme document and issue cross-links are verified together. The gap register is source-grounded and duplicate-checked against the existing issues listed above. The two new issues were created only where the existing owner explicitly excluded the independent invariant or no owner existed.
+
+The audit has not implemented fixes. It has not run targeted new tests, reproduced a race or partial commit, or changed application code/data. CI run #51926024250 is suite-level evidence on source commit `c9b0582`; it does not prove the newly identified negative/concurrency/failure scenarios. All residuals remain open in their named implementation issues.
