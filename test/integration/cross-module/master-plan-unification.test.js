@@ -248,6 +248,13 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     assert.equal(contextClaims.principalType, 'human');
     assert.equal(contextClaims.principalId, String(ctxBody.context.userId));
 
+    // Mounted Leasing must re-run host authentication and accept only the
+    // host-created trusted identity context, not the presence of req.user alone.
+    const mountedLeasingRes = await fetch(`${erpBooksBase}/leasing/api/v1/contracts`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(mountedLeasingRes.status, 200);
+
     const getCtxRes = await fetch(`${erpBooksBase}/api/v1/identity/context`, {
       headers: { Cookie: cookie },
     });
