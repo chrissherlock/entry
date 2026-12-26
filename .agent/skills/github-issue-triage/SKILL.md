@@ -103,7 +103,7 @@ When asked to audit or archive unused/stale GitHub labels:
 3. Present a dry-run table showing **Label**, **Open Issues**, **Closed Issues**, and **Proposed Action** (`Migrate to <replacement> & delete`, `Delete unused`, or `Rename to archived/<name>`), and wait for explicit user confirmation before mutating or deleting labels.
 
 
-## Five-part acceptance-criterion authoring (mandatory)
+## Six-part acceptance-criterion authoring (mandatory)
 
 When creating, triaging, restructuring or maintaining an issue, write every independently actionable acceptance criterion and granular sub-gate with these six numbered points, in this exact order:
 
