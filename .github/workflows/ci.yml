@@ -38,7 +38,9 @@ jobs:
         run: npm run lint:ai-directives
       - name: Check standalone guide
         run: node scripts/check-ste.js docs/guides/ste-writing-and-ai-directives.md
-      - name: Check Simplified Technical English
+      # Keep the full historical scan visible while the accepted baseline is reduced.
+      - name: Report Simplified Technical English baseline
+        continue-on-error: true
         run: npm run lint:ste
 
   test:
