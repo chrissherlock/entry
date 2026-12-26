@@ -290,7 +290,7 @@ All report endpoints require `ledger.view`:
 
 **Restore-operation status contract:**
 - The endpoint requires a Catalog Administrator session. Anonymous and tenant-authenticated callers are denied; Catalog read tokens do not grant access to this endpoint.
-- `limit` defaults to 50 and accepts integers from 1 through 100.
+- `limit` defaults to 50 and accepts integers from 1 through 100; the newest operation records are returned first.
 - The status projection is read-only and sends `Cache-Control: no-store`. It never resumes, adopts or repairs a restore.
 - The phase-to-status mapping is: `prepared → staged`; `publishing`, `books_published`, `attachments_published`, `databases_published`, `registered` and `activated → publishing`; `verified → verified`; `succeeded → published`; `rolled_back → rolled_back`; `manual_repair → manual_repair_required`.
 - Only allowlisted dispositions are returned. Raw plans, recovery roots, archive/recovery digests and payload data are excluded. An interrupted operation is reported as manual-repair-required after startup reconciliation fences its generation; this status is not a repair instruction.
