@@ -122,9 +122,16 @@ export function createLeasingRouter({
       if (claims) {
         // A valid signature is not sufficient: bind the signed tenant to the
         // tenant this receiver independently resolves before creating an actor.
+        if (typeof resolveTenantErpGuid !== 'function') {
+          return res.status(503).json({
+            error: 'The receiving tenant identity could not be resolved.',
+            code: 'RECEIVER_TENANT_UNAVAILABLE',
+            requestId: req.requestId || null,
+          });
+        }
         let receiverTenantErpGuid = null;
         try {
-          receiverTenantErpGuid = resolveTenantErpGuid?.(req);
+          receiverTenantErpGuid = resolveTenantErpGuid(req);
         } catch {
           return res.status(503).json({
             error: 'The receiving tenant identity could not be resolved.',
@@ -134,9 +141,17 @@ export function createLeasingRouter({
         }
         const signedTenantErpGuid = String(claims.tenantErpGuid || '').trim().toLowerCase();
         const resolvedTenantErpGuid = String(receiverTenantErpGuid || '').trim().toLowerCase();
+        const validGuid = (value) =>
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+        if (!validGuid(resolvedTenantErpGuid)) {
+          return res.status(503).json({
+            error: 'The receiving tenant identity is invalid.',
+            code: 'RECEIVER_TENANT_UNAVAILABLE',
+            requestId: req.requestId || null,
+          });
+        }
         if (
-          !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(signedTenantErpGuid) ||
-          !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(resolvedTenantErpGuid) ||
+          !validGuid(signedTenantErpGuid) ||
           signedTenantErpGuid !== resolvedTenantErpGuid
         ) {
           return res.status(401).json({
