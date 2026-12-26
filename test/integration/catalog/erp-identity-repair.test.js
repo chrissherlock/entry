@@ -10,6 +10,7 @@ import { createTestCatalog } from '../../helpers/catalog-identity.js';
 process.env.NODE_ENV = 'test';
 
 const WRONG_GUID = '22222222-2222-4222-8222-222222222222';
+const RACING_GUID = '33333333-3333-4333-8333-333333333333';
 
 function canonical(value) {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
@@ -316,7 +317,7 @@ test('Level B self-approval and Level C evidence are rejected before ERP mutatio
 });
 
 test('pre-commit repair failures roll back identity and receipt completely', async (t) => {
-  for (const stage of ['after_identity_update', 'before_receipt_insert', 'after_receipt_insert', 'before_erp_commit']) {
+  for (const stage of ['after_prepare_append', 'before_erp_write', 'after_identity_update', 'before_receipt_insert', 'after_receipt_insert', 'before_erp_commit']) {
     const f = await fixture(t, {
       faultInjector: (current) => {
         if (current === stage) throw new Error('synthetic injected failure at ' + stage);
@@ -337,6 +338,26 @@ test('pre-commit repair failures roll back identity and receipt completely', asy
       erpGuid: f.system.erpGuid,
     }).lifecycleState, 'manual_repair');
   }
+});
+
+test('compare-and-swap rejects a racing identity change and rolls it back', async (t) => {
+  const f = await fixture(t, {
+    faultInjector: (stage, context) => {
+      if (stage === 'before_compare_and_swap') {
+        context.database.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1').run(RACING_GUID);
+      }
+    },
+  });
+  const before = captureFiles(f.erpDbPath);
+  const result = f.catalog.repairErpIdentity(repairArgs(f));
+  assert.equal(result.status, 'failed');
+  assert.equal(result.code, 'ERP_IDENTITY_REPAIR_COMPARE_AND_SWAP_FAILED');
+  assertFilesEqual(captureFiles(f.erpDbPath), before);
+  const db = new DatabaseSync(f.erpDbPath, { readOnly: true });
+  try {
+    assert.equal(db.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get().erp_guid, WRONG_GUID);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM erp_identity_repair_receipts').get().count, 0);
+  } finally { db.close(); }
 });
 
 test('post-commit interruption is non-successful and reconciles from the immutable receipt exactly once', async (t) => {
