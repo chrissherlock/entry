@@ -140,6 +140,22 @@ Receiver requirements:
 
 The #939 cutover is not yet verified. The current feature branch contains the new issuer, strict new-version verifier, migrated Books issuance routes and initial Leasing/test changes; exhaustive receiver enforcement, full negative tests, final documentation review and exact-head CI remain required before this contract can be described as fully implemented.
 
+### 1.10 Common human and integration envelope across operating modes — #643 AC-04.1
+
+Both supported operating modes expose the same trusted request-envelope schema:
+
+```json
+{
+  "tenantErpGuid": "<canonical tenant UUIDv4>",
+  "principalType": "human | integration",
+  "principalId": "<canonical positive tenant-local record ID>"
+}
+```
+
+Only the authoritative tenant resolver varies by mode. Catalog mode takes the tenant GUID from the resolved Catalog `systems.erp_guid` and verifies the ERP metadata mirror; single-database mode takes it from the validated, audited local `erp_metadata.erp_guid`. In either mode, a human session binds the persisted authenticated user-row ID as a decimal-string `principalId`, while a managed integration bearer binds the persisted integration-record ID reached through its credential record. The credential/token ID is never the integration principal ID. Generic service tokens remain outside the supported human/integration envelope and are not promoted to a typed Core principal.
+
+The HTTP regression coverage is split by operating mode: `test/integration/catalog/request-tracing-auth.test.js` exercises Catalog human-session and managed-integration bearer requests; `test/integration/books/local-erp-identity.test.js` exercises the equivalent single-database paths and compares the common schema, local tenant GUID, principal type/ID source and signed claims. The receiver must consume this common contract without depending on which operating mode issued it.
+
 ## 2. Boundaries and exclusions
 
 - This contract applies to Catalog multi-database tenant authentication.
