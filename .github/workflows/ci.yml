@@ -40,9 +40,6 @@ jobs:
         run: npm run lint:ste
 
   test:
-
-jobs:
-  test:
     name: Node.js test suite (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
     strategy:
