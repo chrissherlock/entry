@@ -1,6 +1,6 @@
 # Tenant-bound principal context
 
-**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). AC-02.1 through AC-02.5 are verified and merged. AC-02.5 merged in [PR #916](https://github.com/chrissherlock/entry/pull/916), main commit `a13e3efadf103f72976fc1e5cc93746326039691`; exact-head required CI [run 51921796859](https://github.com/chrissherlock/entry/actions/runs/51921796859) passed. Single-database identity, token-versioning and receiver-enforcement gates remain incomplete.
+**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). AC-02.1 through AC-02.5 are verified and merged. AC-02.5 merged in [PR #916](https://github.com/chrissherlock/entry/pull/916), main commit `a13e3efadf103f72976fc1e5cc93746326039691`; exact-head required CI [run 51921796859](https://github.com/chrissherlock/entry/actions/runs/51921796859) passed. AC-02.6 through AC-02.8 single-database identity implementation is in progress on `feat/643-single-db-tenant-identity`; exact-head verification and merge are pending. Token-versioning and receiver-enforcement gates remain incomplete.
 
 ## 1. Authority model
 
@@ -87,6 +87,22 @@ The tenant principal is constructed only from the trusted server-resolved tenant
 The `X-External-Actor` header may be retained on the authenticated token user as `externalActor` for attribution. It is not copied into the identity envelope and cannot replace the authenticated human or integration principal. Core actor resolution for a Catalog-mode request uses the server-authenticated request context rather than the body-supplied `actor_id`.
 
 Catalog Admin is a separate authority plane. A Catalog Admin session is resolved as `req.catalogUser`, not as a tenant `req.user`, and receives no tenant ERP identity context. The tenant `requireAuth` boundary explicitly rejects such a session with HTTP 401 `CATALOG_ADMIN_NOT_TENANT_PRINCIPAL`; it cannot be converted into an ERP/Core principal by supplying user, tenant, actor or principal fields. Catalog administration continues through its dedicated authorization middleware and APIs.
+
+### 1.8 Single-database local identity authority — AC-02.6 through AC-02.8
+
+Single-database mode has no Catalog system row. Its canonical tenant identity is therefore the singleton `erp_metadata.erp_guid` stored in the same SQLite database used by `createApp(db)`. This is a distinct authority for this operating mode; it does not change Catalog mode, where `systems.erp_guid` remains canonical and the separate ERP metadata row remains only a verified mirror.
+
+The implementation contract is:
+
+- `ensureLocalErpIdentitySchema(db)` creates only the local `erp_metadata` singleton table, `erp_identity_bootstrap_audit` singleton table and immutable UPDATE/DELETE guards. It never inserts an identity row.
+- `resolveLocalErpIdentity(db)` requires the expected schema and guards, exactly one row with `id = 1`, a UUIDv4 value and exactly one matching bootstrap audit row. The audit row is an independent consistency check for unexpected GUID changes.
+- Single-database `requireAuth` resolves the local identity from the active Books database for each authenticated request and constructs the same frozen `{ tenantErpGuid, principalType, principalId }` envelope. Human IDs come from the authenticated user row; enabled integration IDs come from the authenticated integration record; generic service tokens remain untyped and denied at the Core boundary.
+- `GET /api/v1/identity/context` exposes the verified local GUID in both `context.erpGuid` and `identityContext.tenantErpGuid`. A caller-supplied `X-ERP-Id` cannot replace it.
+- Missing identity, malformed/ambiguous schema, missing immutability guards or a mismatch between the identity row and bootstrap audit fail closed. No automatic identity generation, replacement or repair occurs.
+- The explicit one-time command is `npm run identity:bootstrap-local -- --database "/absolute/path/to/books.db" --actor "operator" --reason "reason" --confirm`. It requires an existing eligible Books database, rejects Catalog-managed targets, generates the UUID internally and atomically commits the identity and operator audit rows.
+- Repeat bootstrap is refused. If identity/audit insertion fails, both rows roll back. The schema-only tables may remain; an empty, consistent schema can be bootstrapped explicitly after the failure is understood.
+
+The implementation is on branch `feat/643-single-db-tenant-identity`. Do not treat these source changes as verified until exact-head focused/full CI passes and the implementation is merged. The operator runbook is `docs/operations/tenant-bound-principal-context-runbook.md`.
 
 ## 2. Boundaries and exclusions
 
