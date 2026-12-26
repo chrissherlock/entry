@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { applyCatalogErpIdentityMigrationV1 } from '../../../src/models/catalog/erp-identity-migration.js';
 
 function createCatalogForDeletionFixture(tmpDir, options = {}) {

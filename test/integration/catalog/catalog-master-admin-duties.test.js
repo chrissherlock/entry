@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { LedgerError } from '../../../src/models/ledger/ledger.js';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 
 test('Catalog createSystem configures a Master System Administrator with explicit Admin Duties', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-master-admin-'));

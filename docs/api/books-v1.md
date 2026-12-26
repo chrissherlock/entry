@@ -263,7 +263,7 @@ All report endpoints require `ledger.view`:
 ## 10. Dimensions, Service Tokens, Integrations, Webhooks & Outbox
 
 - **Shared Business Dimensions:** `GET/POST/PATCH /api/v1/dimensions/projects`, `GET/POST/PATCH /api/v1/dimensions/locations`, `GET/POST /api/v1/dimensions/external-references`, `GET /api/v1/dimensions/summary`.
-- **Service Tokens & Integration Identities:** `GET/POST /api/v1/tokens`, `DELETE /api/v1/tokens/:id`, `GET/POST /api/v1/integrations`, `POST /api/v1/integrations/:id/rotate`, `POST /api/v1/integrations/:id/revoke` (`tokens.manage`).
+- **Service Tokens & Integration Identities:** `GET/POST /api/v1/tokens`, `DELETE /api/v1/tokens/:id`, `GET/POST /api/v1/integrations`, `POST /api/v1/integrations/:id/rotate`, `POST /api/v1/integrations/:id/revoke`, and `POST /api/v1/integrations/:id/reactivate` (`tokens.manage`). Credential and integration lifecycle mutations require a 10–500 character `reason`; reactivation additionally requires `confirmExternalReactivation: true` to attest that the external connection has been re-provisioned and verified.
 - **Observability, Webhooks & Outbox:** `GET /api/v1/integrations/trace`, `POST /api/v1/integrations/reconcile`, `GET /api/v1/integrations/metrics`, `GET/POST /api/v1/webhooks/subscriptions`, `POST /api/v1/webhooks/subscriptions/:id/rotate-secret`, `GET /api/v1/outbox/events`, `GET /api/v1/outbox/deliveries`, `POST /api/v1/outbox/events/:id/replay`, `POST /api/v1/outbox/dispatch`.
 - **Module Registry:** `GET /api/v1/modules`, `POST /api/v1/modules`, `PATCH /api/v1/modules/:moduleKey/status`.
 
@@ -290,6 +290,8 @@ All report endpoints require `ledger.view`:
 - `GET/POST /api/v1/catalog/packages`, `GET /api/v1/catalog/packages/:id/export`, `POST /api/v1/catalog/packages/import`, `POST /api/v1/catalog/packages/:id/diff`, `POST /api/v1/catalog/packages/:id/verify-test`, `POST /api/v1/catalog/packages/:id/apply`
 - `GET/POST /api/v1/catalog/admins`, `PATCH /api/v1/catalog/admins/:id`, `POST /api/v1/catalog/me/password`
 - `GET /api/v1/catalog/defaults`, `PATCH /api/v1/catalog/settings`, `GET /api/v1/catalog/diagnostics`
+
+**Clone and restore-as-new credential requirements:** A clone request body must include a named `devAdminUsername` and `devPassword`; `POST /api/v1/catalog/pipelines/provision` in both `from_existing` and `from_scratch` modes uses `bootstrapAdmins` keyed by target environment (`dev`, `test`, `prod`), with a distinct named `username` and fresh `password` for every stage created (DEV and TEST are always created; PROD is required when `createProd` is true). Restore-as-new accepts the operator-entered bootstrap credentials in the `X-Bootstrap-Username` and `X-Bootstrap-Password` request headers (not query parameters). These operations disable copied user accounts and clear `password_hash` and `admin_password_hash` before activation, then create a separate bootstrap administrator. Bootstrap passwords are never included in URLs, request fingerprints, or audit details. Same-tenant overwrite retains its separately defined restore policy.
 
 ---
 

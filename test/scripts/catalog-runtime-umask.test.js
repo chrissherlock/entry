@@ -41,6 +41,7 @@ test('mandatory-trust Catalog factory enforces private effective modes under inh
     process.umask(0o000);
     const inheritedUmask = process.umask();
     const { createCatalog } = await import(pathToFileURL(path.join(repoRoot, 'src/models/catalog/catalog.js')));
+    const { applyCatalogErpIdentityMigrationV1 } = await import(pathToFileURL(path.join(repoRoot, 'src/models/catalog/erp-identity-migration.js')));
     const { auditCatalogStorageTargets } = await import(pathToFileURL(path.join(repoRoot, 'scripts/catalog-storage-trust.mjs')));
 
     const storageTrustAuditor = {
@@ -63,6 +64,7 @@ test('mandatory-trust Catalog factory enforces private effective modes under inh
         requireStorageTrust: true,
         storageTrustAuditor,
       });
+      applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
       const system = catalog.createSystem({
         name: 'Hostile Umask Runtime System',
         enabledModules: ['leases', 'loans', 'stock', 'payroll'],

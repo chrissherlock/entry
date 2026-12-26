@@ -1,10 +1,9 @@
 /**
- * Deterministic PII scrubbing and sandbox credential reset for cloned
- * system databases, pseudonymising contacts, employees, users, and free
- * text while stripping attachments and preserving ledger invariants.
+ * Deterministic PII scrubbing for cloned system databases, pseudonymising
+ * contacts, employees, users, and free text while stripping attachments
+ * and preserving ledger invariants. Copied user credentials are discarded.
  */
 
-import { hashPassword } from '../auth/password.js';
 import { utcNowIso } from '../ledger/db.js';
 
 function escapeRegExp(str) {
@@ -46,16 +45,57 @@ export function scrubPiiText(text, replacements = []) {
  * Deterministically de-identifies PII, credentials, sessions, and attachments inside
  * a cloned SQLite system database while preserving 100% of double-entry balance invariants.
  */
+/**
+ * Disable copied external principals and webhook endpoints before a cloned or
+ * restored Books database can be activated. Secret material is discarded, not
+ * merely hidden behind an inactive flag.
+ */
+export function invalidateExternalIntegrationState(db) {
+  const tables = new Set(db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+  ).all().map((row) => row.name));
+  const nowIso = utcNowIso();
+  const result = { integrationsDisabled: 0, webhookSubscriptionsDisabled: 0, webhookSecretsCleared: 0 };
+
+  if (tables.has('integrations')) {
+    const columns = new Set(db.prepare('PRAGMA table_info("integrations")').all().map((row) => row.name));
+    if (columns.has('is_disabled')) {
+      const updated = columns.has('updated_at')
+        ? db.prepare('UPDATE integrations SET is_disabled = 1, updated_at = ? WHERE is_disabled != 1').run(nowIso)
+        : db.prepare('UPDATE integrations SET is_disabled = 1 WHERE is_disabled != 1').run();
+      result.integrationsDisabled = Number(updated.changes || 0);
+    }
+  }
+
+  if (tables.has('webhook_subscriptions')) {
+    const columns = new Set(db.prepare('PRAGMA table_info("webhook_subscriptions")').all().map((row) => row.name));
+    const assignments = [];
+    if (columns.has('is_active')) assignments.push('is_active = 0');
+    if (columns.has('signing_secret')) assignments.push("signing_secret = ''");
+    if (columns.has('previous_signing_secret')) assignments.push("previous_signing_secret = ''");
+    if (columns.has('updated_at')) assignments.push('updated_at = ?');
+    if (assignments.length) {
+      const params = assignments.includes('updated_at = ?') ? [nowIso] : [];
+      const updated = db.prepare(`UPDATE webhook_subscriptions SET ${assignments.join(', ')} WHERE ${[
+        columns.has('is_active') ? 'is_active != 0' : null,
+        columns.has('signing_secret') ? "signing_secret != ''" : null,
+        columns.has('previous_signing_secret') ? "previous_signing_secret != ''" : null,
+      ].filter(Boolean).join(' OR ') || '1 = 0'}`).run(...params);
+      result.webhookSubscriptionsDisabled = columns.has('is_active') ? Number(updated.changes || 0) : 0;
+      result.webhookSecretsCleared = Number(updated.changes || 0);
+    }
+  }
+  return result;
+}
+
 export function deidentifySystemDatabase(
   db,
   {
     sourceName = 'Production',
-    devPassword = 'dev-sandbox-password',
     actorUsername = 'admin',
   } = {}
 ) {
   const nowIso = utcNowIso();
-  const devPasswordHash = hashPassword(devPassword);
 
   const summary = {
     contactsScrubbed: 0,
@@ -63,6 +103,10 @@ export function deidentifySystemDatabase(
     usersScrubbed: 0,
     attachmentsStripped: 0,
     sessionsWiped: 0,
+    apiTokensWiped: 0,
+    integrationsDisabled: 0,
+    webhookSubscriptionsDisabled: 0,
+    webhookSecretsCleared: 0,
     textRecordsScrubbed: 0,
   };
 
@@ -79,6 +123,14 @@ export function deidentifySystemDatabase(
     // 1. Wipe all active sessions
     const sessInfo = db.prepare('DELETE FROM sessions').run();
     summary.sessionsWiped = Number(sessInfo.changes || 0);
+    try {
+      const tokenInfo = db.prepare('DELETE FROM api_tokens').run();
+      summary.apiTokensWiped = Number(tokenInfo.changes || 0);
+    } catch {
+      // Older Books schemas may not yet contain service-token storage.
+    }
+
+    Object.assign(summary, invalidateExternalIntegrationState(db));
 
     // 2. Strip all receipt / PDF attachment metadata (binary directory is never copied)
     const attInfo = db.prepare('DELETE FROM entry_attachments').run();
@@ -131,7 +183,7 @@ export function deidentifySystemDatabase(
       summary.employeesScrubbed += 1;
     }
 
-    // 5. Pseudonymise Users & reset all credentials to the chosen sandbox password
+    // 5. Pseudonymise users and discard copied credentials before the target can activate.
     const users = db
       .prepare(
         `SELECT id, username, given_name AS givenName, family_name AS familyName,
@@ -149,9 +201,12 @@ export function deidentifySystemDatabase(
            suffix = '',
            full_name = ?,
            display_name = ?,
-           password_hash = ?,
-           admin_password_hash = CASE WHEN admin_role IS NOT NULL AND admin_role != '' THEN ? ELSE admin_password_hash END,
-           has_default_password = 0
+           password_hash = '',
+           admin_password_hash = '',
+           has_default_password = 0,
+           must_change_password = 1,
+           is_disabled = 1,
+           pending_admin_confirmation = 0
        WHERE id = ?`
     );
     users.forEach((u, idx) => {
@@ -166,8 +221,6 @@ export function deidentifySystemDatabase(
         pseudoFamily,
         pseudoFull,
         pseudoFull,
-        devPasswordHash,
-        devPasswordHash,
         u.id
       );
       summary.usersScrubbed += 1;
