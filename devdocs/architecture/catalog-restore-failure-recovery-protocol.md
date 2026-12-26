@@ -60,6 +60,32 @@ The states are conceptual protocol states. The implementation may map them to ex
 
 The implementation MUST define a durable, restart-readable record of the last committed phase and the operation's identity, target inventory, recovery location and outcome. In-memory progress and a directory existing on disk are not sufficient crash-recovery records.
 
+### 3.1 Persisted journal phase vocabulary
+
+The eight lifecycle states above are the **conceptual protocol lifecycle**. They are not the names or count of the persisted journal phases. The current durable journal has exactly eleven allowlisted phase values: eight non-terminal progress phases and three mutually exclusive terminal outcomes. The journal is created at `prepared` only after restore staging and preflight have completed and the required recovery evidence is available; planning, reservation and private staging are not separate persisted journal phases.
+
+| Persisted journal phase | Restore mode | Meaning and boundary | Public status |
+|---|---|---|---|
+| `prepared` | Both | Durable operation record created after preflight; publication has not yet begun. | `staged` |
+| `publishing` | Both | Publication is starting; the next target mutation is subject to the operation's generation or overwrite fence. | `publishing` |
+| `books_published` | Both | Books database publication completed and its journal boundary was recorded. | `publishing` |
+| `attachments_published` | Both | Attachment publication completed and its journal boundary was recorded. | `publishing` |
+| `databases_published` | Both | ERP and enabled-module database publication completed. All data targets have been written before final Catalog completion. | `publishing` |
+| `registered` | Restore-as-new only | The restored system has been registered in Catalog but is not yet activated. | `publishing` |
+| `activated` | Restore-as-new only | The exact provisioning generation has crossed the activation boundary. Final result verification and acknowledgement remain. | `publishing` |
+| `verified` | Both | Resulting tenant/system state and identity have been verified; durable terminal acknowledgement has not yet been recorded. | `verified` |
+| `succeeded` | Both | Terminal success: publication and resulting state are verified. | `published` |
+| `rolled_back` | Both | Terminal rollback: prior state or operation-owned target cleanup has been verified. | `rolled_back` |
+| `manual_repair` | Both | Terminal fail-closed disposition: safe rollback/cleanup could not be established, or startup reconciliation quarantined an interrupted operation. The relevant generation/claims remain fenced. | `manual_repair_required` |
+
+The normal restore-as-new sequence is `prepared → publishing → books_published → attachments_published → databases_published → registered → activated → verified → succeeded`. The same-tenant-overwrite sequence omits `registered` and `activated`: `prepared → publishing → books_published → attachments_published → databases_published → verified → succeeded`. A verified rollback or manual-repair disposition may instead terminate an operation from an applicable non-terminal phase. The terminal values are alternatives, not sequential steps.
+
+On startup, an incomplete journal operation is reconciled fail-closed to `manual_repair` unless the narrow restore-as-new cleanup window has complete verified retirement proof; that specific case is closed as `rolled_back`. Startup does not automatically resume, adopt or roll back filesystem targets. The public status is a projection of these persisted values, not an additional journal state.
+
+Keep this table aligned with `STATUS_BY_PHASE`, `PHASES`, the journal schema constraint and the status-projection tests in `src/models/catalog/restore-operation-journal.js`. Any change to the vocabulary or mapping must update this contract and the API/operator documentation in the same change.
+
+### 3.2 Sequence diagram
+
 ### 3.1 Sequence diagram
 
 The following is the required logical interaction. It shows the two restore modes separately because their recovery authority differs: restore-as-new is rolled back by exact resource ownership, while same-tenant overwrite is rolled back from a verified snapshot. The journal and startup-recovery interactions are normative requirements; their presence in this diagram does not imply they are implemented.
