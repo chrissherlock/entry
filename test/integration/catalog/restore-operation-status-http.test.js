@@ -74,7 +74,7 @@ test('restore operation status API is Catalog-admin-only, read-only and redacts 
   const cookie = `entry_session=${encodeURIComponent(`catalog.${session}`)}`;
 
   const anonymous = await request('/api/v1/catalog/restore-operations');
-  assert.equal(anonymous.status, 403);
+  assert.equal(anonymous.status, 401);
 
   const response = await request('/api/v1/catalog/restore-operations?limit=10', {
     headers: { Cookie: cookie },
