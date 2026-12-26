@@ -1,6 +1,6 @@
 # Legacy Core membership actor inventory and reconciliation contract
 
-**Status:** Read-only source inventory and design contract for #640; no production membership rows have been read or changed.  
+**Status:** Source inventory and reconciliation contract for #640. #956 now implements the typed schema and alpha schema-shape migration; no production membership rows have been read, classified, mapped or changed.  
 **Owner:** [#640 — Inventory and govern legacy Core membership actor identifiers](https://github.com/chrissherlock/entry/issues/640), under [#637](https://github.com/chrissherlock/entry/issues/637).  
 **Consumers:** [#638](https://github.com/chrissherlock/entry/issues/638) canonical tenant-scoped principal identity; [#639](https://github.com/chrissherlock/entry/issues/639) service-account identity; [#641](https://github.com/chrissherlock/entry/issues/641) membership governance; [#636](https://github.com/chrissherlock/entry/issues/636) Core-book authority; [#635](https://github.com/chrissherlock/entry/issues/635) route enforcement.
 
@@ -8,7 +8,7 @@
 
 The existing `book_memberships.actor_id` column is free-form text. It predates the canonical tenant-scoped typed principal envelope `{ tenantErpGuid, principalType, principalId }`. A historical actor string is not proof of a human, integration, service account or system principal.
 
-This document inventories the source-level writers, readers and fixtures visible on the current main tree, and defines a conservative reconciliation protocol. It does **not** claim to enumerate production database rows, because no production database was opened or queried for this work. Entry is alpha and no production membership migration or repair is authorised here.
+This document inventories the source-level writers, readers and fixtures and defines a conservative reconciliation protocol. It does **not** claim to enumerate production database rows, because no production database was opened or queried. The #956 schema migration preserves legacy actor strings as unresolved rows; it is not an actor reconciliation or production migration. Entry is alpha and no production membership migration or repair is authorised here.
 
 ## 2. Current source inventory
 
@@ -16,14 +16,14 @@ The repository code search on main (`2dfd3b49496135cb8fcd3d05ad1e528d7850ec51`) 
 
 | Surface | Source | Observed behaviour | Reconciliation implication |
 |---|---|---|---|
-| Schema | `src/models/core/db.js` | Creates `book_memberships` with `membership_id`, `book_id`, free-form `actor_id`, `role_key`, mutable `can_prepare`, `can_approve`, `can_release_funds`, `is_active` and `created_at`. | Existing actor values have no persisted type or tenant-principal binding. |
+| Schema | `src/models/core/db.js` — Core schema v1 migration | `books.tenant_erp_guid` and typed membership fields (`tenant_erp_guid`, `principal_type`, `principal_id`, lifecycle status, effective bounds, version and capability-policy version) are added. Legacy `actor_id` remains nullable and isolated from typed subjects. | Legacy actor-only rows are preserved with `membership_status = 'UNRESOLVED'`; no typed mapping is inferred. New typed grants require exact book/tenant/principal binding. |
 | Writer | `src/models/core/governance.js` — `upsertMembership()` | Selects by `(book_id, actor_id, role_key)`; inserts the supplied actor string or updates capability/active flags in place. | One current application writer is identified. Updates do not provide a historical mapping/transition ledger. |
 | Governance consumer | `src/models/core/governance.js` — `authorizeGovernanceContext()` | Resolves membership using book and actor string; profile-mode handling includes a PERSONAL_BOOK early-allow path. | The membership consumer must be replaced by trusted exact-book typed-principal resolution under separately scoped implementation. |
 | HTTP/controller surface | `src/controllers/core.js` | Governance-context request path accepts `actor_id` and `maker_actor_id` request data and passes actor values into governance evaluation. No dedicated governed membership-administration route was found in the source audit recorded by #641. | Caller-supplied actor strings are not eligible reconciliation evidence or identity authority. |
 | Service fixture | `test/integration/core/core-governance.test.js` | Calls `upsertMembership()` with fixture actors such as `alice` and `bob`. | Synthetic test values are fixtures only; they do not prove a real human identity. |
 | HTTP fixture | `test/integration/core/core-api-http.test.js` | Seeds `usr_alice` directly through the governance service and exercises the governance endpoint with `actor_id` and `maker_actor_id` fields. | The `usr_` prefix is not a verified user-record mapping. |
 | Authentication boundary test | `test/integration/catalog/request-tracing-auth.test.js` | Verifies generic service-token metadata and caller-supplied actor data cannot obtain Core membership. | Negative security coverage; it does not create legacy membership mappings. |
-| Schema test | `test/integration/core/core-db-schema.test.js` | Asserts the `book_memberships` table exists; no production data inventory. | Schema presence only. |
+| Schema/migration tests | `test/integration/core/core-db-schema.test.js`; `test/integration/core/core-membership-schema-migration.test.js` | Verify Core schema v1, typed subject constraints, exact book/tenant foreign key, principal validation, role uniqueness, tenant immutability, legacy-row preservation, pre-migration backup and repeat-open idempotency. | Disposable SQLite fixtures only; no production data inventory or actor reconciliation. |
 | Historical specification | `devdocs/2026-11-20-technical_specification_entry_core_foundation.md` and `devdocs/plans/completed/2026-12-12-technical_specification_entry_core_foundation.md` | Describe the earlier actor-string based membership lookup and PERSONAL_BOOK semantics. | Historical design context only; not authority to infer identities or preserve unsafe bypass behaviour. |
 
 **Search boundary:** repository-wide code search for `book_memberships`, `upsertMembership`, `actor_id book membership`, `INSERT INTO book_memberships` and `actorId membership core` returned the locations above. This is a source inventory, not a claim about arbitrary user databases, external scripts, unindexed generated data or deployed records. Any later source changes must repeat the search at the implementation commit.
@@ -71,9 +71,9 @@ A mapping is not effective until the source and target tenant/book relationship 
 
 ## 6. Dry-run and implementation requirements
 
-Any future migration descendant must first produce a read-only dry-run report with counts by classification, unresolved reason, duplicate/conflict class, tenant/book and proposed mapping. The report must not expose unnecessary personal data. It must be deterministic and reproducible against a pinned database snapshot/generation.
+The #956 schema migration is deliberately separate from actor reconciliation: it preserves each existing actor string and membership ID, adds no proposed mapping, and marks the row `UNRESOLVED`. Any future #640 mapping descendant must first produce a read-only dry-run report with counts by classification, unresolved reason, duplicate/conflict class, tenant/book and proposed mapping. The report must not expose unnecessary personal data. It must be deterministic and reproducible against a pinned database snapshot/generation.
 
-The migration must be additive and forward-repairable, preserve original membership and audit history, reject stale source snapshots, and make no authorisation decision from an unapproved proposal. Apply must be a separately approved operation with a verified backup, transaction/rollback plan, exact expected counts and post-migration invariant checks. No such dry run or production operation was performed for this design issue.
+The #956 schema migration is transactional, creates a timestamped pre-migration backup for an existing on-disk Core database, preserves original membership fields and does not apply any actor mapping. The separate actor-mapping migration must remain additive and forward-repairable, preserve membership/audit history, reject stale source snapshots and make no authorisation decision from an unapproved proposal. Any mapping apply requires separate approval, verified backup, transaction/rollback plan, exact expected counts and post-migration invariant checks. No actor-mapping dry run or production operation was performed.
 
 ## 7. Required verification matrix
 
