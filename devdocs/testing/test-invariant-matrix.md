@@ -473,3 +473,32 @@ The following cases are **planned**, not currently implemented or verified. The 
 | Service-account identity does not confer Core authority without active exact-book membership and the required capability. | Core principal eligibility and per-book membership authorization | No membership, wrong book, expired/revoked membership, capability denial, broad-admin and ledger-only denial | Core HTTP integration | Planned with #641/#635; no membership is granted by #639 design alone. |
 | Shared-token receivers accept service-account context only after independently resolving tenant and current principal status. | Every mounted and standalone shared-token receiver | Same-tenant acceptance; cross-tenant replay, unknown/disabled principal, unsupported type, pre-attached actor and unavailable status resolver denial | Receiver HTTP integration | Planned; #643 currently verifies human/integration only. |
 | Service-account actions and lifecycle changes are attributable and auditable without recording token material. | Governance mutation and audit transaction | Maker-checker, owner succession, emergency disable, failed audit append, credential rotation and membership change | Service/database integration | Planned under #641 and #639 implementation; no runtime evidence yet. |
+
+
+## Planned Core book-membership governance invariants — #641
+
+The following are design requirements, not claims of existing implementation or passing tests. See [core-book-membership-governance-contract.md](../security/core-book-membership-governance-contract.md).
+
+| Invariant | Enforcement boundary | Planned test coverage | Layer | Status / notes |
+|---|---|---|---|---|
+| Membership is an exact-book grant to a canonical typed principal; caller-supplied actor IDs never establish identity. | Trusted principal resolution and Core membership service | Human/integration/service-account grants; unknown/ambiguous principal; cross-tenant and body actor spoofing | Core service + HTTP | Planned; #638/#639 define principal identity and #640 owns legacy mapping. |
+| Role capabilities are server-derived; caller-supplied capability booleans cannot elevate authority. | Membership grant/change service | Role matrix, multi-role capability union, forbidden role elevation, service-account admin denial | Service + HTTP | Planned; no membership administration route currently exists. |
+| Maker identity is trusted and maker-checker cannot be bypassed with request data. | Governance context and command origin | Different maker/approver succeeds; same principal denied; forged maker_actor_id ignored/rejected | Service + HTTP | Planned; current governance endpoint passes maker_actor_id from request body. |
+| PERSONAL_BOOK operations still require active exact-book OWNER membership. | Governance authorization and #635 route guard | No membership, inactive/expired owner and wrong-book denial; valid owner allowed | Service + HTTP | Planned; current governance service bypasses membership for PERSONAL_BOOK and its existing test asserts that behaviour. |
+| Last-owner protection and owner succession preserve an active governance authority. | Membership transaction | Last-owner revoke/demote denied; atomic succession; recovery path and concurrent change | Database + HTTP | Planned; current schema has no owner-succession state. |
+| Membership mutation and append-only audit commit atomically. | Membership service + Core audit transaction | Hash-chain append; injected audit failure rolls back membership; before/after and approver attribution | Database integration | Planned; current upsertMembership does not call the audit service. |
+| Revocation is effective on the next request and cannot be bypassed by stale session/cache state. | Core authorization on every request | Revocation, expiry, suspension, stale cache/session and principal disable cases | Core HTTP | Planned; no governed revocation lifecycle exists. |
+
+
+## Planned canonical membership identity and lifecycle invariants — #641 AC-02
+
+These are design requirements, not existing implementation or passing tests. The canonical specification is [core-book-membership-governance-contract.md](../security/core-book-membership-governance-contract.md).
+
+| Invariant | Required positive case | Required negative cases | Layer | Status |
+|---|---|---|---|---|
+| Membership binds exact book plus canonical tenant/principal tuple. | Authenticated supported principal with active membership in its exact tenant-owned book. | Wrong tenant, wrong book, unsupported principal type, unknown/disabled principal, caller-supplied actor or credential ID. | Principal resolver + Core service/HTTP | Planned; #638/#639 define principal types. |
+| Legacy membership strings never identify an actor by themselves. | A separately approved evidence-backed mapping resolves one source row to one canonical principal. | Username/email/display-name/fuzzy match, ambiguous/conflicting/orphaned/unmatched row, unapproved mapping. | Reconciliation + Core service | Planned under #640; unresolved rows deny. |
+| PENDING and SUSPENDED memberships never authorise. | Activation only after exact-target acceptance and required approval; reinstatement follows current eligibility and approval policy. | Pending invite, wrong-principal acceptance, expired invite, suspended membership, stale request version. | Core service + HTTP | Planned; no governed membership API exists. |
+| REVOKED and EXPIRED grants are terminal. | A later grant receives a new membership ID and independent approval/audit trail. | Re-activating a revoked/expired row, stale session/cache, access at/after effective end. | Core service + database/HTTP | Planned; no lifecycle implementation exists. |
+| Invitation acceptance is exact-target, single-use and version-bound. | Correct principal accepts current invitation for its exact book and role-policy version. | Different tenant/principal/book, replay, changed role/policy, consumed/expired/revoked request. | Core HTTP | Planned; no invitation endpoint exists. |
+| Service-account acceptance remains accountable and disabled pending implementation. | Accountable human owner/issuer acts for a service-account grant after required independent approval. | Service-account actor self-acceptance/approval, creator-permission inheritance, generic service token as principal. | Core service + HTTP | Design only under #639/#641; current receivers do not support service_account. |
