@@ -612,7 +612,31 @@ Implementation or review alone must not be described as execution or verificatio
 
 Close only when every issue-level criterion is verified or explicitly dispositioned with maintainer agreement; required children and parent integration criteria are complete; required PRs are merged (unless the issue explicitly tracks an external deliverable); documentation/cross-links are current; evidence is recorded; and residual limitations are accepted and stated.
 
-Closure comment summarizes root cause/problem, actual fix, tests and results, exact commit/PR links and residual risk. Reopen when new evidence invalidates a criterion or a regression returns.
+### 10.1 Mandatory durable closure summary
+
+Before changing an issue to Closed, add or update exactly one clearly titled `## Closure summary — YYYY-MM-DD` section in the issue body. A closure comment, update-log entry, green progress meter, list of PR links or statement that all gates passed is not a substitute. The summary is the reader-facing explanation of **what was actually done to resolve this issue** and must stand on its own without requiring the reader to reconstruct the fix from linked issues or commits.
+
+Use these required subsections, in this order:
+
+1. **Disposition and completed scope** — state why this issue is complete; identify the exact acceptance criteria and deliverables completed; give the final verified/eligible count and accepted-group count when a dashboard exists. Identify any explicitly dispositioned criteria and who accepted that disposition.
+2. **True issue / root cause** — explain the actual defect, missing capability, unsafe condition or unresolved design question. Describe the relevant before-state and why it failed or was insufficient. For design/investigation-only issues, state that no implementation was intended and explain the decision or contract established.
+3. **What was delivered (the fix)** — describe the concrete changes, not merely the PR titles. State the resulting behaviour or system contract and how it differs from the before-state. Identify the important source, migration, test and documentation paths/components; explain the purpose of each coherent change. For a verification-only issue, state what was inspected, which gaps were found, what corrective changes (if any) were made, and what was affirmatively verified. For a design-only issue, name the decisions/contracts and downstream implementation boundaries established. Do not claim a test, code change, document or behaviour that was not delivered.
+4. **What was tested / verification evidence** — name exact automated tests and scenarios, exact commands or CI workflow/run links, environment/platform, pass/fail/skip totals, tested commit SHA(s), and relevant manual/platform verification. Distinguish authored tests from executed tests, PR-head evidence from merge-commit evidence, and CI from local/platform execution. State material coverage limits.
+5. **Merged PRs and dependencies** — link each material merged PR and its resulting commit; identify accepted prerequisite/child issues and their ownership relationship. Do not imply a dependency was implemented by this issue when it was delivered elsewhere.
+6. **Deferred/excluded work, residual risks and follow-ups** — list every material exclusion, unchecked/deferred criterion, known limitation, unresolved risk and follow-up issue/link. Explain why each does not prevent closure of this issue's bounded scope. If none, say so explicitly.
+7. **Final state** — state what is now true, what work owned by this issue remains (normally none), and whether any receiving-parent acceptance was obtained. Never imply a parent or separate issue is complete merely because this issue closed.
+
+The "What was delivered" subsection is the central completion explanation. It must answer, in plain language: **What did we change, where did we change it, what does it do now, and how does that fix the root cause?** A reader should be able to understand the actual fix from the issue body without opening every PR. Use concrete paths, components, migrations, API boundaries and test names where relevant; avoid vague wording such as "security hardened", "tests added", "documentation updated" or "implemented the feature" without the specifics.
+
+Place the closure summary after the live execution/evidence sections and before any final update-log appendix, or at the end of the issue body if that better preserves an existing canonical body. Keep one summary only; update it in place if closure facts change. Reconcile Current status, work plan, acceptance checkboxes/dashboard, child checklist, PR/commit register and Evidence / verification so they agree with it. Older progress entries may remain only as clearly historical records.
+
+### 10.2 Closure comment
+
+The closure comment supplements the body summary. It must point to the `## Closure summary` section and briefly state **True Issue / Root Cause**, **What Was Fixed**, **What Was Tested**, and exact **Commit(s)**. It must be a substantive human-readable wrap-up, never a one-liner or bare SHA.
+
+### 10.3 Reopening
+
+Reopen when new evidence invalidates a criterion, the delivered fix regresses, or the closure summary materially misstates the actual outcome. Preserve the original closure summary as historical context only when a new dated summary clearly supersedes it.
 
 ## 11. Anti-patterns
 
