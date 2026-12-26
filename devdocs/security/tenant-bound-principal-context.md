@@ -255,3 +255,12 @@ The #643 receiver foundation is complete for the currently supported human and i
 ### 1.9 Core book-membership authority — #641 contract
 
 The principal envelope identifies the authenticated actor; it does not grant access to a Core book. [The Core book-membership governance contract](core-book-membership-governance-contract.md) defines the separate exact-book grant, typed-principal binding, server-derived capabilities, maker-checker, owner succession, revocation and audit requirements. A service-account principal remains a non-human actor under #639 and cannot administer its own membership. Legacy free-form membership actor IDs remain unresolved/denied until #640 provides evidence-based reconciliation. The contract is design-only; #635 owns route enforcement.
+
+
+### 1.11 Core membership subject binding — #641
+
+The authenticated envelope `{ tenantErpGuid, principalType, principalId }` identifies the actor; it does not authorise a Core book. A membership grant is bound to the composite subject **(exact Core book ID, tenantErpGuid, principalType, principalId)**. The server resolves the book's tenant and the principal independently and requires an exact tenant match before evaluating active membership. A username, email, token/credential ID, token name, caller-supplied actor string or Books ledger permission is never a substitute.
+
+The supported current envelope types are human and integration. #639 defines the future `service_account` identity as an immutable tenant-local service-account record ID separate from credentials, but current shared-token receivers do not accept that type. Do not issue or enable service-account Core access until the separate #639 implementation and receiver work is accepted and verified.
+
+Unknown, disabled, unsupported, malformed, wrong-tenant or ambiguous principals fail closed. Legacy `book_memberships.actor_id` strings remain unresolved and grant no access unless #640 establishes an independently evidenced, reviewed and approved mapping and a separately authorised implementation applies it. No fuzzy or descriptive-field matching is permitted.
