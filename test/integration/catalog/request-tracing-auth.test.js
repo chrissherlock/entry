@@ -116,6 +116,8 @@ async function fixture() {
     tenantBId: tenantB.id,
     tenantBSlug: tenantB.slug,
     tenantBExpectedGuid: tenantBIdentity.erpGuid,
+    tenantBHumanUserId: tenantLogin.user.id,
+    tenantBAdminUserId: tenantBAdmin.id,
     tenantBErpPath,
     tenantBIntegrationToken: tenantBIntegration.token,
     catalogCookie: cookie(catalogLogin.token, 'catalog'),
@@ -153,9 +155,85 @@ test('Catalog tenant GUID is bound from the trusted Catalog system for human and
     const payload = await response.json();
     assert.equal(payload.identityContext.tenantErpGuid, f.tenantBExpectedGuid, item.name);
     assert.equal(payload.context.erpGuid, f.tenantBExpectedGuid, item.name);
+    if (item.name === 'human session') {
+      assert.equal(payload.identityContext.principalType, 'human');
+      assert.equal(payload.identityContext.principalId, String(f.tenantBHumanUserId));
+    } else {
+      assert.equal(payload.identityContext.principalType, undefined);
+      assert.equal(payload.identityContext.principalId, undefined);
+    }
     assert.notEqual(payload.identityContext.tenantErpGuid, '11111111-1111-4111-8111-111111111111');
     assert.notEqual(payload.identityContext.tenantErpGuid, '33333333-3333-4333-8333-333333333333');
   }
+});
+
+test('human principal comes from the authenticated tenant-local user row, not caller identity claims', async () => {
+  const f = sharedFixture;
+  const response = await fetch(
+    `${f.baseUrl}/api/v1/identity/context?userId=999999&principalId=attacker&username=attacker`,
+    {
+      headers: {
+        Cookie: f.tenantCookie,
+        'X-User-Id': '999999',
+        'X-Principal-Id': 'attacker',
+        'X-Username': 'attacker',
+      },
+    }
+  );
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.identityContext.tenantErpGuid, f.tenantBExpectedGuid);
+  assert.equal(payload.identityContext.principalType, 'human');
+  assert.equal(payload.identityContext.principalId, String(f.tenantBHumanUserId));
+  assert.equal(payload.context.userId, f.tenantBHumanUserId);
+});
+
+test('disabled tenant-local users cannot establish a human principal', async () => {
+  const f = sharedFixture;
+  const disabledUser = f.tenantBContext.auth.createUser({
+    username: 'disabled_identity_user',
+    password: 'Disabled-Identity-2026!',
+    role: 'viewer',
+  });
+  const login = f.tenantBContext.auth.login({
+    username: 'disabled_identity_user',
+    password: 'Disabled-Identity-2026!',
+  });
+  f.tenantBContext.auth.updateUserWithDiff(
+    disabledUser.id,
+    { isDisabled: true },
+    f.tenantBAdminUserId
+  );
+
+  const response = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+    headers: { Cookie: `entry_session=${encodeURIComponent(`sys.${f.tenantBSlug}.${login.token}`)}` },
+  });
+  assert.equal(response.status, 401);
+});
+
+test('orphaned sessions for unknown tenant-local users cannot establish a human principal', async () => {
+  const f = sharedFixture;
+  const unknownUser = f.tenantBContext.auth.createUser({
+    username: 'unknown_identity_user',
+    password: 'Unknown-Identity-2026!',
+    role: 'viewer',
+  });
+  const login = f.tenantBContext.auth.login({
+    username: 'unknown_identity_user',
+    password: 'Unknown-Identity-2026!',
+  });
+  const db = new DatabaseSync(f.tenantBErpPath);
+  try {
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.prepare('DELETE FROM users WHERE id = ?').run(unknownUser.id);
+  } finally {
+    db.close();
+  }
+
+  const response = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+    headers: { Cookie: `entry_session=${encodeURIComponent(`sys.${f.tenantBSlug}.${login.token}`)}` },
+  });
+  assert.equal(response.status, 401);
 });
 
 test('catalog administrator can search traces across tenants and retrieve another tenant trace', async () => {
