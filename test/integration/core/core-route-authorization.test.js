@@ -1,0 +1,256 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import { openCoreDatabase, createEntryCoreService } from '../../../src/models/core/index.js';
+import { createCoreGovernanceService } from '../../../src/models/core/governance.js';
+import { createCoreRouter } from '../../../src/controllers/core.js';
+import { createTrustedIdentityContext } from '../../../packages/shared-identity/index.js';
+
+const TENANT_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const TENANT_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const POLICY = 'core-membership-policy-v1';
+
+async function withCoreServer({ principalType = 'human', principalId = '1', tenantErpGuid = TENANT_A } = {}, fn) {
+  const db = openCoreDatabase(':memory:');
+  const coreService = createEntryCoreService(db);
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    req.requestId = 'req-core-route-auth';
+    if (principalType === 'human') {
+      req.user = {
+        id: Number(principalId),
+        username: `user-${principalId}`,
+        role: 'owner',
+        isDisabled: false,
+      };
+    } else {
+      req.user = {
+        id: null,
+        username: `integration-${principalId}`,
+        role: 'integration',
+        principalType: 'integration',
+        isServiceToken: true,
+        isIntegration: true,
+        integrationId: Number(principalId),
+        integrationIsDisabled: false,
+      };
+    }
+    req.identityContext = createTrustedIdentityContext({
+      tenantErpGuid,
+      principalType,
+      principalId,
+    });
+    next();
+  });
+  app.use('/api/v1', createCoreRouter({ express, coreService }));
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  try {
+    await fn({ baseUrl, db, coreService });
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    db.close();
+  }
+}
+
+function createBook(db, {
+  bookId,
+  tenantErpGuid = TENANT_A,
+  principalType = 'human',
+  principalId = '1',
+  roleKey = 'OWNER',
+  canPrepare = roleKey === 'OWNER' || roleKey === 'PREPARER',
+  canApprove = roleKey === 'OWNER',
+  canReleaseFunds = roleKey === 'OWNER',
+} = {}) {
+  createCoreGovernanceService(db).createBook({ bookId, name: `Test ${bookId}` });
+  db.prepare('UPDATE books SET tenant_erp_guid = ? WHERE book_id = ?').run(tenantErpGuid, bookId);
+  db.prepare(`
+    INSERT INTO book_memberships (
+      membership_id, book_id, actor_id, tenant_erp_guid, principal_type, principal_id,
+      role_key, can_prepare, can_approve, can_release_funds, is_active,
+      membership_status, effective_from, effective_until, membership_version,
+      capability_policy_version, created_at
+    ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 1, 'ACTIVE', NULL, NULL, 1, ?, ?)
+  `).run(
+    `mem-${bookId}-${principalType}-${principalId}`,
+    bookId,
+    tenantErpGuid,
+    principalType,
+    principalId,
+    roleKey,
+    canPrepare ? 1 : 0,
+    canApprove ? 1 : 0,
+    canReleaseFunds ? 1 : 0,
+    POLICY,
+    '2026-12-27T00:00:00.000Z'
+  );
+}
+
+async function reqJson(baseUrl, method, path, { body = null, headers = {} } = {}) {
+  const response = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers: {
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...headers,
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return {
+    status: response.status,
+    headers: response.headers,
+    json: await response.json().catch(() => ({})),
+  };
+}
+
+const partyPayload = {
+  book_id: 'book-a',
+  actor_id: '1',
+  party_type: 'BANK_OR_LENDER',
+  legal_name: 'Example Bank Pty Ltd',
+  display_name: 'Example Bank',
+  country_code: 'AU',
+  roles: ['LENDER'],
+};
+
+const evidencePayload = {
+  book_id: 'book-a',
+  uploaded_by_actor_id: '1',
+  doc_category: 'BANK_STATEMENT',
+  title: 'Example bank statement',
+  storage_uri: 's3://entry-evidence/book-a/statement.pdf',
+  mime_type: 'application/pdf',
+  file_size_bytes: 128,
+  sha256_hex: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+};
+
+test('Core party and evidence reads require active membership in the exact tenant-bound book', async () => {
+  await withCoreServer({}, async ({ baseUrl, db }) => {
+    createBook(db, { bookId: 'book-a' });
+    createBook(db, { bookId: 'book-b', principalId: '2' });
+    createBook(db, { bookId: 'book-cross-tenant', tenantErpGuid: TENANT_B });
+
+    const allowedParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    assert.equal(allowedParties.status, 200);
+    assert.deepEqual(allowedParties.json, { parties: [] });
+
+    const deniedParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-b');
+    const crossTenantParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-cross-tenant');
+    const missingParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=missing-book');
+    assert.equal(deniedParties.status, 404);
+    assert.deepEqual(deniedParties.json, crossTenantParties.json);
+    assert.deepEqual(deniedParties.json, missingParties.json);
+
+    const allowedEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-a');
+    assert.equal(allowedEvidence.status, 200);
+    assert.deepEqual(allowedEvidence.json, { documents: [] });
+
+    const deniedEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-b');
+    const crossTenantEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-cross-tenant');
+    const missingEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=missing-book');
+    assert.equal(deniedEvidence.status, 404);
+    assert.deepEqual(deniedEvidence.json, crossTenantEvidence.json);
+    assert.deepEqual(deniedEvidence.json, missingEvidence.json);
+  });
+});
+
+test('caller-supplied actor IDs cannot select another principal or mutate party/evidence without membership', async () => {
+  await withCoreServer({ principalId: '2' }, async ({ baseUrl, db }) => {
+    createBook(db, { bookId: 'book-a', principalId: '1' });
+
+    const party = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
+      body: partyPayload,
+      headers: { 'Idempotency-Key': 'spoofed-party' },
+    });
+    const evidence = await reqJson(baseUrl, 'POST', '/api/v1/core/evidence', {
+      body: evidencePayload,
+      headers: { 'Idempotency-Key': 'spoofed-evidence' },
+    });
+
+    assert.equal(party.status, 404);
+    assert.equal(evidence.status, 404);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM evidence_documents').get().count, 0);
+  });
+});
+
+test('active read-only integration membership permits reads but not party or evidence writes', async () => {
+  await withCoreServer({ principalType: 'integration', principalId: '7' }, async ({ baseUrl, db }) => {
+    createBook(db, {
+      bookId: 'book-a',
+      principalType: 'integration',
+      principalId: '7',
+      roleKey: 'VIEWER',
+      canPrepare: false,
+      canApprove: false,
+      canReleaseFunds: false,
+    });
+
+    const read = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    const party = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
+      body: partyPayload,
+      headers: { 'Idempotency-Key': 'integration-party' },
+    });
+    const evidence = await reqJson(baseUrl, 'POST', '/api/v1/core/evidence', {
+      body: evidencePayload,
+      headers: { 'Idempotency-Key': 'integration-evidence' },
+    });
+
+    assert.equal(read.status, 200);
+    assert.equal(party.status, 404);
+    assert.equal(evidence.status, 404);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM evidence_documents').get().count, 0);
+  });
+});
+
+test('party and evidence idempotent replays re-authorize current membership before returning stored responses', async () => {
+  await withCoreServer({}, async ({ baseUrl, db }) => {
+    createBook(db, { bookId: 'book-a' });
+
+    const firstParty = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
+      body: partyPayload,
+      headers: { 'Idempotency-Key': 'party-revocation-replay' },
+    });
+    assert.equal(firstParty.status, 201);
+
+    db.prepare(`
+      UPDATE book_memberships
+      SET membership_status = 'REVOKED', is_active = 0, membership_version = membership_version + 1
+      WHERE membership_id = ?
+    `).run('mem-book-a-human-1');
+
+    const deniedPartyReplay = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
+      body: partyPayload,
+      headers: { 'Idempotency-Key': 'party-revocation-replay' },
+    });
+    assert.equal(deniedPartyReplay.status, 404);
+    assert.equal(deniedPartyReplay.headers.get('idempotent-replayed'), null);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 1);
+
+    createBook(db, { bookId: 'book-b' });
+    const secondEvidencePayload = { ...evidencePayload, book_id: 'book-b' };
+    const firstEvidence = await reqJson(baseUrl, 'POST', '/api/v1/core/evidence', {
+      body: secondEvidencePayload,
+      headers: { 'Idempotency-Key': 'evidence-revocation-replay' },
+    });
+    assert.equal(firstEvidence.status, 201);
+
+    db.prepare(`
+      UPDATE book_memberships
+      SET membership_status = 'REVOKED', is_active = 0, membership_version = membership_version + 1
+      WHERE membership_id = ?
+    `).run('mem-book-b-human-1');
+
+    const deniedEvidenceReplay = await reqJson(baseUrl, 'POST', '/api/v1/core/evidence', {
+      body: secondEvidencePayload,
+      headers: { 'Idempotency-Key': 'evidence-revocation-replay' },
+    });
+    assert.equal(deniedEvidenceReplay.status, 404);
+    assert.equal(deniedEvidenceReplay.headers.get('idempotent-replayed'), null);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM evidence_documents').get().count, 1);
+  });
+});
