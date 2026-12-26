@@ -568,15 +568,15 @@ export function createCatalogRouter(deps) {
             ? catalog.getSystemById(overwriteSystemId)
             : null;
           const outcome = Number(error?.status) >= 400 && Number(error?.status) < 500
-            ? 'rejected'
+            ? 'denied'
             : 'failure';
           catalog.recordCatalogAuditEvent({
             actorId: String(req.catalogUser.id),
             actor: `catalog-admin:${req.catalogUser.username}`,
             authMethod: 'catalog-session',
             action: 'catalog.restore_credential_disposition',
-            targetType: 'catalog-system',
-            targetId: String(target?.id || overwriteSystemId || operationId),
+            targetType: target ? 'catalog-system' : 'restore-operation',
+            targetId: target ? String(target.id) : operationId,
             outcome,
             reasonCode: String(error?.code || (outcome === 'rejected' ? 'RESTORE_REJECTED' : 'RESTORE_OPERATION_FAILED')).slice(0, 128),
             details: {
