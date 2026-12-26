@@ -134,7 +134,8 @@ export function ensureLocalErpIdentitySchema(db) {
     );
   }
   if (!hasIdentity) {
-    db.exec(`
+    try {
+      db.exec(`
       BEGIN IMMEDIATE;
       CREATE TABLE erp_metadata (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -171,7 +172,15 @@ export function ensureLocalErpIdentitySchema(db) {
         SELECT RAISE(ABORT, 'Local ERP identity bootstrap audit cannot be deleted');
       END;
       COMMIT;
-    `);
+      `);
+    } catch (error) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // Preserve the original schema-creation failure.
+      }
+      throw error;
+    }
   }
   assertLocalErpIdentitySchema(db);
 }
@@ -189,7 +198,7 @@ export function resolveLocalErpIdentity(db) {
   let rows;
   let auditRows;
   try {
-    rows = db.prepare('SELECT id, erp_guid FROM erp_metadata').all();
+    rows = db.prepare('SELECT id, erp_guid, created_at, updated_at FROM erp_metadata').all();
     auditRows = db.prepare(
       'SELECT id, event_type, erp_guid, actor, reason, created_at FROM erp_identity_bootstrap_audit'
     ).all();
@@ -211,8 +220,14 @@ export function resolveLocalErpIdentity(db) {
       'The local installation has an ambiguous ERP identity record.'
     );
   }
-  const erpGuid = String(rows[0].erp_guid ?? '').trim().toLowerCase();
-  if (!UUID_V4_PATTERN.test(erpGuid)) {
+  const rawGuid = String(rows[0].erp_guid ?? '');
+  const erpGuid = rawGuid.trim().toLowerCase();
+  if (
+    rawGuid !== erpGuid ||
+    !UUID_V4_PATTERN.test(erpGuid) ||
+    !String(rows[0].created_at ?? '').trim() ||
+    !String(rows[0].updated_at ?? '').trim()
+  ) {
     throw identityError(
       'ERP_IDENTITY_MALFORMED',
       'The local installation ERP identity is empty or malformed.'
