@@ -1,4 +1,7 @@
 import test from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { openCoreDatabase, createEntryCoreService } from '../../../src/models/core/index.js';
@@ -422,4 +425,54 @@ test('party and evidence idempotent replays re-authorize current membership befo
     assert.equal(deniedEvidenceReadAfterRevocation.status, 404);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM evidence_documents').get().count, 1);
   });
+});
+
+
+test('configured Core data directory persists book membership across router instances', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-core-route-persistence-'));
+  const identityContext = createTrustedIdentityContext({
+    tenantErpGuid: TENANT_A,
+    principalType: 'human',
+    principalId: '1',
+  });
+  async function startRouter() {
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      req.requestId = 'req-core-route-persistence';
+      req.user = { id: 1, username: 'user-1', isDisabled: false };
+      req.identityContext = identityContext;
+      next();
+    });
+    const router = createCoreRouter({ express, dataDir });
+    app.use('/api/v1', router);
+    const server = await new Promise((resolve) => {
+      const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+    });
+    return {
+      baseUrl: `http://127.0.0.1:${server.address().port}`,
+      async close() {
+        await new Promise((resolve) => server.close(resolve));
+        router.closeAll();
+      },
+    };
+  }
+
+  try {
+    const first = await startRouter();
+    const created = await reqJson(first.baseUrl, 'POST', '/api/v1/core/books', {
+      body: { book_id: 'persistent-book', name: 'Persistent Core Book' },
+    });
+    assert.equal(created.status, 201);
+    await first.close();
+    assert.equal(fs.existsSync(path.join(dataDir, 'core.db')), true);
+
+    const second = await startRouter();
+    const read = await reqJson(second.baseUrl, 'GET', '/api/v1/core/parties?book_id=persistent-book');
+    assert.equal(read.status, 200);
+    assert.deepEqual(read.json, { parties: [] });
+    await second.close();
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
 });
