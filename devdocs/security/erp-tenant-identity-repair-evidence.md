@@ -237,6 +237,73 @@ The event MUST preserve both the originally observed before-state and final afte
 
 AC-05.3 is a design contract. AC-05.4 owns transaction mechanics and AC-05.5 owns byte-for-byte rollback proof and immutable audit outcome verification. No endpoint or audit implementation is claimed by this specification.
 
+### 6.3 Transactional repair and durable audit coupling (AC-05.4)
+
+The repair command MUST behave as one logically indivisible, idempotent operation from the caller's perspective. The ERP database and Catalog audit stream are separate SQLite persistence boundaries; the design MUST NOT claim a single cross-database ACID transaction unless the implementation proves that guarantee under the actual journal modes, filesystem and crash conditions. Use a durable prepare/commit/reconcile protocol with an operation receipt inside the ERP transaction.
+
+#### Preconditions and immutable operation plan
+
+Before any writable ERP database open, the service MUST:
+
+1. Authenticate and authorise the Catalog Administrator session and resolve the immutable Catalog system ID, canonical ERP GUID, ACTIVE lifecycle state and non-reusable generation.
+2. Resolve every evidence reference to immutable, versioned source material. Validate the exact assurance tier, provenance chain, source independence, content digests, tenant/generation binding, freshness and any Level B maker/checker approval.
+3. Reject the evidence set if any material is missing, malformed, duplicated in a way that creates ambiguity, internally inconsistent, stale, conflicting, unverifiable or not independently tied to the exact current database contents. The service MUST NOT select a preferred source, silently discard a conflict, infer a missing value, downgrade assurance, or let an operator override these conditions.
+4. Inspect the ERP database read-only and establish a transactionally consistent logical snapshot. SQLite WAL state MUST be included through SQLite-consistent snapshot/backup semantics; hashing only the main `erp.db` file while ignoring committed WAL content is insufficient. A path, inode, file hash or manifest inventory alone is not proof of tenant ownership.
+5. Construct and freeze a canonical operation plan containing the server-generated operation ID, exact Catalog target/generation, exact before-state (including malformed/missing identity), exact intended after-state, evidence package/version and digests, assurance level, reason, invoker, Level B approval (if applicable), snapshot/content digest and a bounded list of permitted identity fields to change. The caller MUST NOT be able to modify this plan after approval.
+
+If any precondition cannot be established unambiguously, reject before a writable ERP open and append the corresponding denied/rejected audit event under AC-05.3. No database repair, schema migration, WAL activation, business-data update or fallback is permitted on this path.
+
+#### Mutation fence and in-transaction revalidation
+
+- Acquire a durable, cross-process Catalog mutation fence for the immutable system ID and generation. The fence MUST serialize repair against lifecycle changes, path reassignment, clone/restore, deletion and other identity operations. It MUST carry a monotonic fencing token so a stale worker cannot commit after losing its lease. An in-process mutex alone is insufficient.
+- Recheck the Catalog target, ACTIVE state, generation, actor authority, approval validity and evidence-package version after acquiring the fence.
+- Open the existing ERP database without running normal-open migrations or initialisation. Begin a write transaction using an immediate write lock (or an equivalent mechanism that excludes competing writers).
+- Inside that same ERP transaction, re-read and validate the complete identity row and recompute/verify the transactionally consistent logical content binding. Compare it with the frozen plan. Recheck the file/database identity and fencing token. Any difference, lock loss, generation change, stale evidence or unexpected writer MUST abort.
+- Revalidate that exactly one expected identity record exists and that the only permitted mutation is the narrowly defined canonical ERP identity value (and explicitly approved identity-repair bookkeeping fields). Slug, display name, business data, module data, user records, schema version and unrelated metadata MUST remain untouched.
+- The repair MUST NOT create or migrate its receipt schema during execution. A versioned repair-receipt table/schema MUST already be present as a separately provisioned prerequisite. If absent, unsupported or malformed, reject without mutation; schema provisioning/migration is outside this command and separately gated.
+
+#### Atomic ERP commit and operation receipt
+
+Within one ERP SQLite transaction, the implementation MUST:
+
+1. Recheck the exact before-state, target/generation binding and current content digest against the frozen plan.
+2. Update only the approved identity field(s), with a compare-and-swap predicate over the expected before-state and identity row key. Exactly one row MUST be affected; zero or multiple rows abort.
+3. Read the identity back inside the transaction and verify it equals the exact planned after-state.
+4. Insert one immutable operation receipt into the pre-provisioned receipt table. The receipt MUST include the unique operation ID, Catalog system ID and generation, fencing token, actor/approval references, assurance level, evidence package/version and digest, before/after identity values, before/after logical content digests (excluding the receipt's own row), and the prepared Catalog audit event reference/hash. A unique constraint on operation ID MUST make retries idempotent and prevent a second application.
+5. Commit the identity change and receipt together. If any statement, constraint, read-back, receipt write or commit fails, roll back the whole ERP transaction. The service MUST NOT report success based only on a successful UPDATE call.
+
+The receipt is not a substitute for the append-only Catalog audit event. It is the transaction-local proof that the identity change and its operation linkage committed together. It MUST be immutable to the repair caller and readable only by the privileged recovery/reconciliation path.
+
+#### Durable prepare/commit/reconcile protocol across databases
+
+Because the Catalog audit stream and ERP database cannot be presumed to share one atomic commit, use this explicit state machine:
+
+| State | Durable evidence | Permitted next action |
+|---|---|---|
+| `requested` | AC-05.3 request event with operation ID and server-derived actor/target | Validate evidence and prepare |
+| `prepared` | Append-only Catalog prepare event containing the frozen plan digest, before-state, intended after-state, evidence references and approval; event commit confirmed before ERP mutation | Execute the one ERP transaction |
+| `committed` | ERP transaction atomically contains the identity update and unique operation receipt | Append Catalog committed outcome referencing receipt and prepare event |
+| `completed` | Catalog append-only committed outcome is durable and verifies against the ERP receipt | Return success |
+| `aborted` | ERP transaction rolled back or no matching receipt exists; Catalog outcome event records the failure and non-mutation evidence where obtainable | Return failure |
+| `commit_unknown` | Commit result or connection outcome is uncertain | Read-only receipt reconciliation; never blindly retry |
+| `committed_audit_pending` | ERP receipt proves commit, but the Catalog completion event could not be durably appended | Return a non-success pending result; quarantine the operation from re-execution and reconcile the missing event |
+
+The prepare event MUST be durably appended and its hash/reference confirmed before beginning the ERP write transaction. If that append fails, do not open the ERP database writable. The ERP receipt MUST reference the prepare event/hash. The Catalog completion event MUST reference both the prepare event and ERP receipt and record the verified after-state digest. Return success only after that completion event is durable.
+
+If the process stops after ERP commit but before the completion event, recovery MUST use the unique ERP receipt and prepare event to append the missing completion event exactly once. If the transaction did not commit and no receipt exists, recovery records an aborted outcome. If the commit result is ambiguous, inspect the receipt read-only before any retry. A receipt with a mismatched plan, target, generation, fencing token or audit reference is a conflict and MUST be quarantined for privileged investigation; it MUST NOT be overwritten or guessed through.
+
+Audit unavailability before prepare prevents mutation. Audit unavailability after ERP commit cannot honestly be represented as rollback: the operation remains `committed_audit_pending`, must not be reported as successful, and must be reconciled from its durable prepare event and ERP receipt. This is the explicit crash-recovery boundary, not permission to continue normal use as if the audit were complete. No second repair attempt may reuse the operation ID or reapply the update.
+
+#### Rejection and failure rules
+
+- Conflicting or incomplete evidence, a failed assurance check, a changed snapshot, stale approval, target/generation drift, lock/fence loss, a non-singleton identity row, unexpected schema, compare-and-swap miss, receipt collision or any unexpected write MUST abort before commit.
+- Before-commit failures MUST roll back the ERP transaction in full and append a failure outcome where the Catalog audit store is available. The operation receipt MUST not exist for a rolled-back operation.
+- If rollback itself cannot be confirmed, classify the result as indeterminate, retain the prepare event, prevent retries and require read-only reconciliation. Do not claim non-mutation; AC-05.5 supplies the required proof.
+- Do not retry automatically after any uncertain commit, lock loss or audit failure. Retries require receipt inspection and the same immutable operation plan; a changed plan requires a new operation ID and fresh evidence/approval.
+- The caller receives only a stable outcome and safe operation reference. Raw conflicting identities, paths, evidence contents and secrets remain restricted under AC-05.3.
+
+AC-05.4 is a design contract. AC-05.5 separately proves complete rollback/non-mutation and immutable audit outcome behaviour under injected failures. No endpoint, receipt schema, transaction implementation, migration or production repair is claimed by this section.
+
 ## 7. Implementation and verification gates
 
 The policy is currently a design requirement, not an implemented assurance mechanism.
@@ -256,5 +323,6 @@ No production ERP database repair, Catalog migration, tombstone reactivation or 
 
 ## 8. Change history
 
+- **2026-12-26:** Defined AC-05.4 transactional repair and cross-database audit coupling: frozen evidence-bound plan, durable mutation fence, read-only snapshot including WAL, in-transaction revalidation, narrow compare-and-swap update, pre-provisioned immutable ERP operation receipt, and Catalog prepare/commit/reconcile state machine. Explicitly handles crash/unknown-commit and audit-outage windows without falsely claiming cross-database atomicity. Design only; no endpoint, receipt schema, migration or repair implementation is claimed.
 - **2026-12-26:** Defined AC-05.3 audit event schema and access controls: server-derived immutable actor identity; mandatory reason and resolved evidence references; exact before/after identity and content references; Level B distinct-principal maker/checker approval; least-privilege audit reads; append-only integrity and fail-closed audit availability. Design only; no repair endpoint or audit implementation is claimed.
 - **2026-12-26:** Established the tiered assurance policy in response to #646 AC-05.1 review: Level A independently attested; Level B independently corroborated without mandatory digital signature but with explicit weaker-assurance acknowledgement and elevated approval; Level C unsubstantiated and rejected. Exact tenant and current-content binding remain mandatory for both admissible levels. No qualifying Level A or Level B source package is yet established.
