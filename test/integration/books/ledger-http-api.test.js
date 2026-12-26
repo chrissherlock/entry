@@ -11,7 +11,7 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
   let server = null;
   try {
     db = createDatabase(':memory:', { seedDefaultAdmin: true });
-bootstrapTestLocalErpIdentity(db);
+    bootstrapTestLocalErpIdentity(db);
     app = createApp(db);
 
     server = await startHttpServer(app);
@@ -150,7 +150,7 @@ bootstrapTestLocalErpIdentity(db);
   let server = null;
   try {
     db = createDatabase(':memory:', { seedDefaultAdmin: true });
-bootstrapTestLocalErpIdentity(db);
+    bootstrapTestLocalErpIdentity(db);
     app = createApp(db);
 
     server = await startHttpServer(app);
