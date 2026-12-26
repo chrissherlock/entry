@@ -311,8 +311,15 @@ test('Level A synthetic attestation repairs only ERP identity, appends one linke
     verify.close();
   }
 
+  const prepared = f.catalog.listCatalogAuditEvents({ action: 'catalog.erp_identity_repair.prepared', limit: 20 }).events;
+  assert.equal(prepared.length, 1);
+  const receiptFence = Number(verify.prepare('SELECT fencing_token FROM erp_identity_repair_receipts WHERE operation_id = ?').get(result.operationId).fencing_token);
+  assert.equal(prepared[0].details.fencingSequence, receiptFence);
+  assert.equal(Number.isSafeInteger(prepared[0].details.fencingSequence), true);
+
   const completed = f.catalog.listCatalogAuditEvents({ action: 'catalog.erp_identity_repair.completed', limit: 20 }).events;
   assert.equal(completed.length, 1);
+  assert.equal(completed[0].details.fencingSequence, receiptFence);
   assert.equal(completed[0].details.operationId, result.operationId);
   assert.equal(completed[0].details.receiptId, result.receiptId);
   assert.equal(completed[0].details.receiptDigest, result.receiptDigest);
