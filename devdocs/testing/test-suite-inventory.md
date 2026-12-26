@@ -1311,7 +1311,7 @@ The #955 AC-04 integration evidence spans the three implementation children rath
 
 - `core-membership-schema-migration.test.js` proves a legacy numeric actor string survives migration as unresolved and cannot authorize through the typed lookup, even when it equals the authenticated principal ID.
 - `core-membership-provisioning.test.js` proves only supported human/integration targets are accepted, service-account targets are rejected, caller and target tenant mismatches fail closed, and integration grants remain read-only.
-- `core-membership-lookup.test.js` proves unsupported service-account identity contexts, wrong-book/wrong-tenant subjects, disabled principals, ineffective grants and invalid persisted state deny; an active-to-REVOKED transition is visible on the next lookup.
+- `core-membership-lookup.test.js` proves supported integration principals can resolve only persisted read-only capabilities, while unsupported service-account identity contexts, wrong-book/wrong-tenant subjects, disabled principals, ineffective grants and invalid persisted state deny; an active-to-REVOKED transition is visible on the next lookup.
 
 Together these tests verify the foundation's legacy, principal-class, tenant/book-isolation and revocation invariants at the schema/migration, writer and lookup boundaries. They do not implement evidence-based legacy mapping (#640), governed invitation/approval/activation workflows (#641), or Core HTTP route, replay, cache or session enforcement (#635).
 
