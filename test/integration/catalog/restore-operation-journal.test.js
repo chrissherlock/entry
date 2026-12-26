@@ -390,6 +390,27 @@ test('restore operation status projection allowlists every supported disposition
   db.close();
 });
 
+
+test('restore audit identity lookup returns only safe correlation fields', () => {
+  const { db } = createFixture();
+  const journal = createCatalogRestoreOperationJournal(db);
+  journal.create(record());
+  journal.advance(record().operationId, 'manual_repair', {
+    disposition: 'rollback_failed_manual_repair_fence_retained',
+  });
+  assert.deepEqual(journal.getAuditIdentity(record().operationId), {
+    operationId: record().operationId,
+    mode: 'overwrite_same_tenant',
+    generationId: 'generation-1',
+    erpGuid: 'erp-guid-1',
+    phase: 'manual_repair',
+    disposition: 'rollback_failed_manual_repair_fence_retained',
+  });
+  assert.equal(journal.getAuditIdentity(''), null);
+  assert.equal(journal.getAuditIdentity('00000000-0000-4000-8000-000000000099'), null);
+  db.close();
+});
+
 test('restore operation status projection is allowlisted, terminal-aware and bounded', () => {
   const { db } = createFixture();
   const journal = createCatalogRestoreOperationJournal(db);
