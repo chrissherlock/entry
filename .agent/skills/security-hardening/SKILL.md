@@ -17,7 +17,7 @@ Do not finish a security finding by only:
 - changing source code or tests;
 - adding a note to a commit or PR.
 
-The finding must be reflected in the durable security documentation before the work is considered complete.
+The finding must be reflected in the durable security documentation before the work is considered complete. The issue must list the global and subsystem documents in `## Documentation impact and required updates`, immediately before Acceptance criteria. Every applicable acceptance criterion must name its exact documentation changes in point 6 (**Required documentation updates**); use a separate granular documentation gate when the update is independently reviewable or verifiable. Do not defer these deliverables to a generic close-out note.
 
 ### Required update sequence
 
