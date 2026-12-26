@@ -134,50 +134,65 @@ export function ensureLocalErpIdentitySchema(db) {
     );
   }
   if (!hasIdentity) {
+    let transactionOpen = false;
     try {
-      db.exec(`
-      BEGIN IMMEDIATE;
-      CREATE TABLE erp_metadata (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        erp_guid TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
-      CREATE TABLE erp_identity_bootstrap_audit (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        event_type TEXT NOT NULL CHECK (event_type = '${BOOTSTRAP_EVENT}'),
-        erp_guid TEXT NOT NULL,
-        actor TEXT NOT NULL CHECK (length(trim(actor)) > 0),
-        reason TEXT NOT NULL CHECK (length(trim(reason)) > 0),
-        created_at TEXT NOT NULL
-      );
-      CREATE TRIGGER trg_local_erp_metadata_no_update
-      BEFORE UPDATE ON erp_metadata
-      BEGIN
-        SELECT RAISE(ABORT, 'Local ERP identity is immutable');
-      END;
-      CREATE TRIGGER trg_local_erp_metadata_no_delete
-      BEFORE DELETE ON erp_metadata
-      BEGIN
-        SELECT RAISE(ABORT, 'Local ERP identity cannot be deleted');
-      END;
-      CREATE TRIGGER trg_local_erp_identity_bootstrap_audit_no_update
-      BEFORE UPDATE ON erp_identity_bootstrap_audit
-      BEGIN
-        SELECT RAISE(ABORT, 'Local ERP identity bootstrap audit is immutable');
-      END;
-      CREATE TRIGGER trg_local_erp_identity_bootstrap_audit_no_delete
-      BEFORE DELETE ON erp_identity_bootstrap_audit
-      BEGIN
-        SELECT RAISE(ABORT, 'Local ERP identity bootstrap audit cannot be deleted');
-      END;
-      COMMIT;
-      `);
+      db.exec('BEGIN IMMEDIATE');
+      transactionOpen = true;
+      const identityExistsAfterLock = tableExists(db, IDENTITY_TABLE);
+      const auditExistsAfterLock = tableExists(db, AUDIT_TABLE);
+      if (identityExistsAfterLock !== auditExistsAfterLock) {
+        throw identityError(
+          'ERP_IDENTITY_MALFORMED',
+          'The local ERP identity schema is incomplete; automatic repair is prohibited.'
+        );
+      }
+      if (!identityExistsAfterLock) {
+        db.exec(`
+          CREATE TABLE erp_metadata (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            erp_guid TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE TABLE erp_identity_bootstrap_audit (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            event_type TEXT NOT NULL CHECK (event_type = '${BOOTSTRAP_EVENT}'),
+            erp_guid TEXT NOT NULL,
+            actor TEXT NOT NULL CHECK (length(trim(actor)) > 0),
+            reason TEXT NOT NULL CHECK (length(trim(reason)) > 0),
+            created_at TEXT NOT NULL
+          );
+          CREATE TRIGGER trg_local_erp_metadata_no_update
+          BEFORE UPDATE ON erp_metadata
+          BEGIN
+            SELECT RAISE(ABORT, 'Local ERP identity is immutable');
+          END;
+          CREATE TRIGGER trg_local_erp_metadata_no_delete
+          BEFORE DELETE ON erp_metadata
+          BEGIN
+            SELECT RAISE(ABORT, 'Local ERP identity cannot be deleted');
+          END;
+          CREATE TRIGGER trg_local_erp_identity_bootstrap_audit_no_update
+          BEFORE UPDATE ON erp_identity_bootstrap_audit
+          BEGIN
+            SELECT RAISE(ABORT, 'Local ERP identity bootstrap audit is immutable');
+          END;
+          CREATE TRIGGER trg_local_erp_identity_bootstrap_audit_no_delete
+          BEFORE DELETE ON erp_identity_bootstrap_audit
+          BEGIN
+            SELECT RAISE(ABORT, 'Local ERP identity bootstrap audit cannot be deleted');
+          END;
+        `);
+      }
+      db.exec('COMMIT');
+      transactionOpen = false;
     } catch (error) {
-      try {
-        db.exec('ROLLBACK');
-      } catch {
-        // Preserve the original schema-creation failure.
+      if (transactionOpen) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // Preserve the original schema-creation failure.
+        }
       }
       throw error;
     }
