@@ -194,7 +194,7 @@ test('ERP and module identity collisions fail closed without reassigning or part
           provisionModulesNow: false,
           provisioningOperationKey: rawKey,
         }, 'admin'),
-        collision === 'erp' ? /ERP identity.*already owned|ERP identity must be new|UNIQUE constraint failed/i : /Module identity must be new|UNIQUE constraint failed/i
+        collision === 'erp' ? /reserved ERP GUID is already owned|ERP identity must be new|UNIQUE constraint failed/i : /Module identity must be new|UNIQUE constraint failed/i
       );
 
       assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM systems'), 0);
