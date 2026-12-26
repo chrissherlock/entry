@@ -15,6 +15,8 @@ async function withCoreServer({
   principalId = '1',
   tenantErpGuid = TENANT_A,
   isDisabled = false,
+  userRole = 'owner',
+  allSystemsAccess = false,
   trustedIdentity = true,
   genericServiceToken = false,
 } = {}, fn) {
@@ -37,7 +39,8 @@ async function withCoreServer({
       req.user = {
         id: Number(principalId),
         username: `user-${principalId}`,
-        role: 'owner',
+        role: userRole,
+        allSystemsAccess,
         isDisabled,
       };
     } else {
@@ -226,7 +229,11 @@ test('Core party and evidence reads require active membership in the exact tenan
 });
 
 test('caller-supplied actor IDs cannot select another principal or mutate party/evidence without membership', async () => {
-  await withCoreServer({ principalId: '2' }, async ({ baseUrl, db, coreService }) => {
+  await withCoreServer({
+    principalId: '2',
+    userRole: 'admin',
+    allSystemsAccess: true,
+  }, async ({ baseUrl, db, coreService }) => {
     createBook(db, { bookId: 'book-a', principalId: '1' });
     const seededParty = coreService.parties.upsertParty({
       bookId: 'book-a',
