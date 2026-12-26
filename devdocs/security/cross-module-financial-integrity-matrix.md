@@ -540,7 +540,7 @@ The classification below is based on inspected source and test definitions. It d
 
 ### 13.2 AC-06 status
 
-AC-06 is **IN PROGRESS**. The initial classification is complete for all 12 modules, with control types separated and known residuals recorded. Before verifying:
+AC-06 classification is complete for all 12 modules. The following residual evidence and implementation gaps proceed to AC-07 reconciliation:
 
 1. Confirm the exact population and boundary of each detective scan/reconciliation.
 2. Confirm that preventive controls exist at the database or authoritative service boundary, including direct SQL/migration/background writers.
@@ -571,3 +571,9 @@ A deeper inspection of the control-balance/reconciliation endpoints shows that s
 - **Treasury:** account/daily-balance views are account-ID scoped, but account ownership and route ID authorization remain AC-03 candidates; account-level totals are not equivalent to Books GL reconciliation.
 
 These observations extend the AC-03 detective-scope map and AC-06 classification. They do not change AC-03's completed status as a map; they make the limitations of several existing detective controls explicit.
+
+### 13.4 AC-06 completion conclusion
+
+AC-06 is complete as a **preventive/detective/recovery assurance map**. Each of the 12 module rows now distinguishes the controls observed in each class and records residual gaps where the control is missing, has the wrong population, exists only at service level, or lacks recovery evidence. The matrix also records exact source/test references and the suite-level CI evidence boundary.
+
+AC-06 VERIFIED does not certify the controls themselves. The classification deliberately leaves unproven controls as PARTIALLY VERIFIED, NOT TESTED, NOT ENFORCED or NOT YET AUDITED. No direct-SQL bypass, process-kill, cross-database partial-commit or two-connection fault-injection test was executed by this audit. Those are explicit gaps for the prioritised register in AC-07.
