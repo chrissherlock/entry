@@ -10,19 +10,35 @@ const TENANT_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const TENANT_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const POLICY = 'core-membership-policy-v1';
 
-async function withCoreServer({ principalType = 'human', principalId = '1', tenantErpGuid = TENANT_A } = {}, fn) {
+async function withCoreServer({
+  principalType = 'human',
+  principalId = '1',
+  tenantErpGuid = TENANT_A,
+  isDisabled = false,
+  trustedIdentity = true,
+  genericServiceToken = false,
+} = {}, fn) {
   const db = openCoreDatabase(':memory:');
   const coreService = createEntryCoreService(db);
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
     req.requestId = 'req-core-route-auth';
-    if (principalType === 'human') {
+    if (genericServiceToken) {
+      req.user = {
+        id: null,
+        username: 'service-token',
+        role: 'service_token',
+        principalType: 'service_token',
+        isServiceToken: true,
+        isIntegration: false,
+      };
+    } else if (principalType === 'human') {
       req.user = {
         id: Number(principalId),
         username: `user-${principalId}`,
         role: 'owner',
-        isDisabled: false,
+        isDisabled,
       };
     } else {
       req.user = {
@@ -36,11 +52,8 @@ async function withCoreServer({ principalType = 'human', principalId = '1', tena
         integrationIsDisabled: false,
       };
     }
-    req.identityContext = createTrustedIdentityContext({
-      tenantErpGuid,
-      principalType,
-      principalId,
-    });
+    const identity = { tenantErpGuid, principalType, principalId };
+    req.identityContext = trustedIdentity ? createTrustedIdentityContext(identity) : identity;
     next();
   });
   app.use('/api/v1', createCoreRouter({ express, coreService }));
@@ -88,6 +101,17 @@ function createBook(db, {
     POLICY,
     '2026-12-27T00:00:00.000Z'
   );
+}
+
+function createLegacyBookMembership(db, { bookId, actorId = '1' } = {}) {
+  db.prepare(`
+    INSERT INTO book_memberships (
+      membership_id, book_id, actor_id, tenant_erp_guid, principal_type, principal_id,
+      role_key, can_prepare, can_approve, can_release_funds, is_active,
+      membership_status, effective_from, effective_until, membership_version,
+      capability_policy_version, created_at
+    ) VALUES (?, ?, ?, NULL, NULL, NULL, 'OWNER', 1, 1, 1, 1, 'UNRESOLVED', NULL, NULL, 1, NULL, ?)
+  `).run(`legacy-${bookId}`, bookId, actorId, '2026-12-27T00:00:00.000Z');
 }
 
 async function reqJson(baseUrl, method, path, { body = null, headers = {} } = {}) {
@@ -252,6 +276,58 @@ test('active read-only integration membership permits reads but not party or evi
   });
 });
 
+test('untrusted, disabled, generic-token and legacy-unresolved principals fail closed before protected access', async () => {
+  await withCoreServer({ trustedIdentity: false }, async ({ baseUrl, db, coreService }) => {
+    createBook(db, { bookId: 'book-a' });
+    let reads = 0;
+    const listParties = coreService.parties.listParties;
+    coreService.parties.listParties = (...args) => {
+      reads += 1;
+      return listParties(...args);
+    };
+    const response = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    assert.equal(response.status, 404);
+    assert.equal(reads, 0);
+  });
+
+  await withCoreServer({ isDisabled: true }, async ({ baseUrl, db }) => {
+    createBook(db, { bookId: 'book-a' });
+    const response = await reqJson(baseUrl, 'POST', '/api/v1/core/parties', {
+      body: partyPayload,
+      headers: { 'Idempotency-Key': 'disabled-human' },
+    });
+    assert.equal(response.status, 404);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 0);
+  });
+
+  await withCoreServer({}, async ({ baseUrl, db }) => {
+    createBook(db, { bookId: 'book-a' });
+    createLegacyBookMembership(db, { bookId: 'book-a', actorId: '1' });
+    const response = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    assert.equal(response.status, 404);
+    assert.deepEqual(response.json, {
+      error: 'Core book not found.',
+      code: 'CORE_BOOK_NOT_FOUND',
+      details: null,
+      requestId: 'req-core-route-auth',
+    });
+  });
+
+  await withCoreServer({ genericServiceToken: true }, async ({ baseUrl, db, coreService }) => {
+    createBook(db, { bookId: 'book-a' });
+    let reads = 0;
+    const listParties = coreService.parties.listParties;
+    coreService.parties.listParties = (...args) => {
+      reads += 1;
+      return listParties(...args);
+    };
+    const response = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    assert.equal(response.status, 403);
+    assert.equal(response.json.code, 'CORE_PRINCIPAL_REQUIRED');
+    assert.equal(reads, 0);
+  });
+});
+
 test('party and evidence idempotent replays re-authorize current membership before returning stored responses', async () => {
   await withCoreServer({}, async ({ baseUrl, db }) => {
     createBook(db, { bookId: 'book-a' });
@@ -274,6 +350,8 @@ test('party and evidence idempotent replays re-authorize current membership befo
     });
     assert.equal(deniedPartyReplay.status, 404);
     assert.equal(deniedPartyReplay.headers.get('idempotent-replayed'), null);
+    const deniedPartyReadAfterRevocation = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
+    assert.equal(deniedPartyReadAfterRevocation.status, 404);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM parties').get().count, 1);
 
     createBook(db, { bookId: 'book-b' });
@@ -296,6 +374,8 @@ test('party and evidence idempotent replays re-authorize current membership befo
     });
     assert.equal(deniedEvidenceReplay.status, 404);
     assert.equal(deniedEvidenceReplay.headers.get('idempotent-replayed'), null);
+    const deniedEvidenceReadAfterRevocation = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-b');
+    assert.equal(deniedEvidenceReadAfterRevocation.status, 404);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM evidence_documents').get().count, 1);
   });
 });
