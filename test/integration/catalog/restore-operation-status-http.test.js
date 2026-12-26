@@ -160,7 +160,8 @@ test('restore operation status API survives Catalog restart, is read-only and re
     generations: catalog.catalogDb.prepare(
       'SELECT generation_id, lifecycle_state, updated_at FROM catalog_path_generations ORDER BY generation_id'
     ).all(),
-    systemFiles: fs.readdirSync(catalog.systemsDir).sort(),
+    // SQLite may lazily create transient WAL/SHM sidecars when the tenant-auth middleware resolves a tenant session; those are not restore publication or Catalog mutations.
+    systemFiles: fs.readdirSync(catalog.systemsDir).filter((name) => !/-wal$|-shm$/.test(name)).sort(),
     erpDirectories: fs.readdirSync(path.join(dataDir, 'erps')).sort(),
   });
   const restoreBoundaryBefore = restoreBoundarySnapshot();
