@@ -161,6 +161,15 @@ test('restore operation status API survives Catalog restart, is read-only and re
   assert.equal(Object.hasOwn(payload.operations[0], 'planJson'), false);
   assert.equal(Object.hasOwn(payload.operations[0], 'recoveryRoot'), false);
 
+  for (const action of ['repair', 'resume', 'adopt']) {
+    const unsupportedMutation = await request(`/api/v1/catalog/restore-operations/${operationId}/${action}`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'This route must not exist' }),
+    });
+    assert.equal(unsupportedMutation.status, 404, `${action} must not be exposed as an implicit status action`);
+  }
+
   for (const invalid of ['0', '101', 'not-a-number']) {
     const invalidLimit = await request(`/api/v1/catalog/restore-operations?limit=${invalid}`, {
       headers: { Cookie: cookie },
