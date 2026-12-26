@@ -6,7 +6,7 @@ import { createApp } from '../../../src/app.js';
 
 test('#25 Integration Observability: end-to-end correlation tracing, external-reference reconciliation, and operational metrics', async () => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
-bootstrapTestLocalErpIdentity(db);
+  bootstrapTestLocalErpIdentity(db);
   const app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
