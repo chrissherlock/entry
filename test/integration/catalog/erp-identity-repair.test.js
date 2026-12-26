@@ -360,6 +360,56 @@ test('compare-and-swap rejects a racing identity change and rolls it back', asyn
   } finally { db.close(); }
 });
 
+test('Catalog prepare-audit append failure prevents ERP writes', async (t) => {
+  const f = await fixture(t);
+  f.catalog.catalogDb.exec(`
+    CREATE TRIGGER reject_repair_prepare
+    BEFORE INSERT ON catalog_audit_events
+    WHEN NEW.action = 'catalog.erp_identity_repair.prepared'
+    BEGIN SELECT RAISE(ABORT, 'synthetic prepare audit failure'); END;
+  `);
+  const before = captureFiles(f.erpDbPath);
+  const result = f.catalog.repairErpIdentity(repairArgs(f));
+  assert.equal(result.status, 'rejected');
+  assertFilesEqual(captureFiles(f.erpDbPath), before);
+  const db = new DatabaseSync(f.erpDbPath, { readOnly: true });
+  try {
+    assert.equal(db.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get().erp_guid, WRONG_GUID);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM erp_identity_repair_receipts').get().count, 0);
+  } finally { db.close(); }
+});
+
+test('Catalog completion-audit append failure leaves a committed receipt pending until reconciliation', async (t) => {
+  const f = await fixture(t);
+  f.catalog.catalogDb.exec(`
+    CREATE TRIGGER reject_repair_completion
+    BEFORE INSERT ON catalog_audit_events
+    WHEN NEW.action = 'catalog.erp_identity_repair.completed'
+    BEGIN SELECT RAISE(ABORT, 'synthetic completion audit failure'); END;
+  `);
+  const pending = f.catalog.repairErpIdentity(repairArgs(f));
+  assert.equal(pending.status, 'committed_audit_pending');
+  assert.equal(f.catalog.listCatalogAuditEvents({ action: 'catalog.erp_identity_repair.completed', limit: 20 }).events.length, 0);
+  assert.equal(f.catalog.pathReservations.read({
+    generationId: f.system.pathGenerationId,
+    erpGuid: f.system.erpGuid,
+  }).lifecycleState, 'manual_repair');
+
+  f.catalog.catalogDb.exec('DROP TRIGGER reject_repair_completion;');
+  const recovered = f.catalog.reconcileErpIdentityRepair({
+    systemId: f.system.id,
+    operationId: pending.operationId,
+    catalogSessionToken: f.sessionToken,
+  });
+  assert.equal(recovered.status, 'completed');
+  assert.equal(f.catalog.listCatalogAuditEvents({ action: 'catalog.erp_identity_repair.completed', limit: 20 }).events.length, 1);
+  assert.equal(f.catalog.pathReservations.read({
+    generationId: f.system.pathGenerationId,
+    erpGuid: f.system.erpGuid,
+  }).lifecycleState, 'active');
+  assert.equal(f.catalog.verifyCatalogAuditChain().valid, true);
+});
+
 test('post-commit interruption is non-successful and reconciles from the immutable receipt exactly once', async (t) => {
   const f = await fixture(t, {
     faultInjector: (stage) => {
