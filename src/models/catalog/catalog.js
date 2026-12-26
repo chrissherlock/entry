@@ -9098,6 +9098,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     backupSystemDatabase,
     restoreSystemFromZip,
     listRestoreOperationStatuses: (filters) => restoreOperationJournal.listStatuses(filters),
+    getRestoreOperationAuditIdentity: (operationId) => restoreOperationJournal.getAuditIdentity(operationId),
     onSystemDeleted,
     closeAll,
   };

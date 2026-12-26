@@ -118,6 +118,11 @@
 <h3 id="restore-from-backup">Restoring a System from Backup (<code>.zip</code>)</h3>
 <p>Below the systems table, use <strong>Restore System from Backup (<code>.zip</code>)</strong> to import a previously downloaded Entry backup archive. You can specify a new system name and slug so the restored database runs side-by-side with existing systems without overwriting anything.</p>
 
+<h4 id="inspect-restore-operation-status">Inspecting Restore Operation Status</h4>
+<p>Catalog Administrators can inspect durable restore-operation status through <code>GET /api/v1/catalog/restore-operations</code>. The endpoint requires a Catalog Administrator session; tenant sessions and Catalog read-only inventory tokens are not authorised. The optional <code>limit</code> query parameter defaults to 50 and accepts values from 1 to 100.</p>
+<p>The response distinguishes staged, publishing, verified, published, rolled-back and manual-repair-required operations. It includes the operation ID, restore mode, generation and ERP identity, lifecycle phase, safe disposition, terminal/interrupted flags and timestamps. It does not return archive or recovery digests, filesystem paths, internal plans, credentials or payload contents. Responses are marked <code>Cache-Control: no-store</code>.</p>
+<p>Status inspection is strictly read-only: it does not resume, adopt or repair an operation. An interrupted operation that cannot be proven safe is fenced during Catalog startup and reported as <strong>manual repair required</strong>. Do not attempt to make the tenant available by manually changing journal or generation records. Any repair requires separate explicit authority and an evidence-driven process; this status endpoint provides no repair action.</p>
+
 <hr />
 
 <h2 id="7-3-pipelines-and-promotions">7.3 Pipelines &amp; Promotions Tab (DEV &harr; TEST &harr; PROD, PROD &rarr; DEV)</h2>

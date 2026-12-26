@@ -316,31 +316,98 @@ test('startup refuses a retired restore-as-new generation without complete clean
   assert.equal(journal.listIncomplete().length, 1);
 });
 
-test('restore operation status projection distinguishes staged, publishing, verified and rolled-back phases', () => {
+test('restore operation status projection maps every supported journal phase and disposition', () => {
   const { db } = createFixture();
   const journal = createCatalogRestoreOperationJournal(db);
-  const cases = [
-    { operationId: '00000000-0000-4000-8000-000000000012', phase: 'prepared', status: 'staged', terminal: false },
-    { operationId: '00000000-0000-4000-8000-000000000013', phase: 'publishing', status: 'publishing', terminal: false },
-    { operationId: '00000000-0000-4000-8000-000000000014', phase: 'verified', status: 'verified', terminal: false },
-    { operationId: '00000000-0000-4000-8000-000000000015', phase: 'rolled_back', status: 'rolled_back', terminal: true },
+  const phases = [
+    ['prepared', 'staged', false, false, null],
+    ['publishing', 'publishing', false, false, null],
+    ['books_published', 'publishing', false, false, null],
+    ['attachments_published', 'publishing', false, false, null],
+    ['databases_published', 'publishing', false, false, null],
+    ['registered', 'publishing', false, false, null],
+    ['activated', 'publishing', false, false, null],
+    ['verified', 'verified', false, false, null],
+    ['succeeded', 'published', true, false, 'published_and_verified'],
+    ['rolled_back', 'rolled_back', true, false, 'prior_state_restored_and_verified'],
+    ['manual_repair', 'manual_repair_required', true, true, 'generation_fenced_manual_repair'],
   ];
+  const cases = phases.map(([phase, status, terminal, interrupted, disposition], index) => ({
+    operationId: `00000000-0000-4000-8000-${String(index + 12).padStart(12, '0')}`,
+    phase, status, terminal, interrupted, disposition,
+  }));
   for (const item of cases) {
     journal.create({ ...record(), operationId: item.operationId });
     if (item.phase !== 'prepared') {
-      journal.advance(item.operationId, item.phase, {
-        disposition: item.phase === 'rolled_back' ? 'prior_state_restored_and_verified' : null,
-      });
+      journal.advance(item.operationId, item.phase, { disposition: item.disposition });
     }
   }
-  const statuses = journal.listStatuses({ limit: 10 });
+  const statuses = journal.listStatuses({ limit: 100 });
+  assert.equal(statuses.length, cases.length);
   for (const item of cases) {
     const status = statuses.find((entry) => entry.operationId === item.operationId);
-    assert.ok(status);
-    assert.equal(status.status, item.status);
-    assert.equal(status.terminal, item.terminal);
-    assert.equal(status.interrupted, false);
+    assert.ok(status, `missing status projection for ${item.phase}`);
+    assert.equal(status.status, item.status, item.phase);
+    assert.equal(status.phase, item.phase);
+    assert.equal(status.terminal, item.terminal, item.phase);
+    assert.equal(status.interrupted, item.interrupted, item.phase);
+    assert.equal(status.disposition, item.disposition, item.phase);
   }
+  db.close();
+});
+
+
+test('restore operation status projection allowlists every supported disposition', () => {
+  const { db } = createFixture();
+  const journal = createCatalogRestoreOperationJournal(db);
+  const cases = [
+    ['published_and_verified', false],
+    ['prior_state_restored_and_verified', false],
+    ['rollback_failed_manual_repair_fence_retained', false],
+    ['partial_or_ambiguous_manual_repair_fence_retained', false],
+    ['generation_fenced_manual_repair', true],
+    ['generation_already_manual_repair', true],
+    ['generation_missing_manual_review', true],
+    ['cleanup_verified_before_journal_terminal', true],
+    ['owned_targets_removed_and_generation_retired', false],
+    ['cleanup_incomplete_or_unverified_manual_repair', false],
+  ];
+  for (const [index, [disposition, interrupted]] of cases.entries()) {
+    const operationId = `00000000-0000-4000-8000-${String(index + 40).padStart(12, '0')}`;
+    journal.create({ ...record(), operationId });
+    journal.advance(operationId, 'manual_repair', { disposition });
+    const projected = journal.listStatuses({ limit: 100 }).find((entry) => entry.operationId === operationId);
+    assert.equal(projected.status, 'manual_repair_required', disposition);
+    assert.equal(projected.disposition, disposition, disposition);
+    assert.equal(projected.interrupted, interrupted, disposition);
+  }
+  const unknownOperationId = '00000000-0000-4000-8000-000000000099';
+  journal.create({ ...record(), operationId: unknownOperationId });
+  journal.advance(unknownOperationId, 'manual_repair', { disposition: 'sensitive-path-or-secret' });
+  const unknown = journal.listStatuses({ limit: 100 }).find((entry) => entry.operationId === unknownOperationId);
+  assert.equal(unknown.disposition, null);
+  assert.equal(unknown.interrupted, false);
+  db.close();
+});
+
+
+test('restore audit identity lookup returns only safe correlation fields', () => {
+  const { db } = createFixture();
+  const journal = createCatalogRestoreOperationJournal(db);
+  journal.create(record());
+  journal.advance(record().operationId, 'manual_repair', {
+    disposition: 'rollback_failed_manual_repair_fence_retained',
+  });
+  assert.deepEqual(journal.getAuditIdentity(record().operationId), {
+    operationId: record().operationId,
+    mode: 'overwrite_same_tenant',
+    generationId: 'generation-1',
+    erpGuid: 'erp-guid-1',
+    phase: 'manual_repair',
+    disposition: 'rollback_failed_manual_repair_fence_retained',
+  });
+  assert.equal(journal.getAuditIdentity(''), null);
+  assert.equal(journal.getAuditIdentity('00000000-0000-4000-8000-000000000099'), null);
   db.close();
 });
 

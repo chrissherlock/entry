@@ -287,6 +287,14 @@ All report endpoints require `ledger.view`:
 - `GET /api/v1/catalog/systems/:id/backup`, `POST /api/v1/catalog/systems/restore`, `POST /api/v1/catalog/systems/:id/clone`
 - `GET /api/v1/catalog/restore-operations?limit=1..100` — Catalog-admin-only, read-only status projection with `Cache-Control: no-store`. It returns operation ID, mode, generation/ERP identity, allowlisted phase/status, terminal/interrupted flags, safe disposition and timestamps; it excludes raw plan JSON, filesystem paths, archive digests and recovery-manifest digests.
 - `GET /api/v1/catalog/audit-events` and `GET /api/v1/catalog/audit-events/integrity` — inspect the append-only audit chain and verify its integrity. Rejected restore preflight attempts are represented as `denied` audit events; they do not create a publication journal record.
+
+**Restore-operation status contract:**
+- The endpoint requires a Catalog Administrator session. Anonymous and tenant-authenticated callers are denied; Catalog read tokens do not grant access to this endpoint.
+- `limit` defaults to 50 and accepts integers from 1 through 100; the newest operation records are returned first.
+- The status projection is read-only and sends `Cache-Control: no-store`. It never resumes, adopts or repairs a restore.
+- The phase-to-status mapping is: `prepared → staged`; `publishing`, `books_published`, `attachments_published`, `databases_published`, `registered` and `activated → publishing`; `verified → verified`; `succeeded → published`; `rolled_back → rolled_back`; `manual_repair → manual_repair_required`.
+- Only allowlisted dispositions are returned. Raw plans, recovery roots, archive/recovery digests and payload data are excluded. An interrupted operation is reported as manual-repair-required after startup reconciliation fences its generation; this status is not a repair instruction.
+- A rejected preflight attempt that never creates a durable restore journal row is represented by a denied `catalog.restore_credential_disposition` audit event with `credentialDispositionStatus: not_started` and no target generation. Once a journal row exists, failure audit events include its safe generation/ERP identity, phase and allowlisted disposition, distinguishing verified rollback from manual-repair-required outcomes. Successful restore attempts use the same action with operation correlation and target identity. Clone credential disposition is recorded separately as `catalog.clone_credential_disposition`.
 - `PATCH /api/v1/catalog/systems/:id/archive`, `/environment`, `/pipeline`, `/tutorial`, `PATCH /api/v1/catalog/default-system`
 - `GET/POST/DELETE /api/v1/catalog/pipelines`, `POST /api/v1/catalog/pipelines/provision`
 - `GET/POST /api/v1/catalog/packages`, `GET /api/v1/catalog/packages/:id/export`, `POST /api/v1/catalog/packages/import`, `POST /api/v1/catalog/packages/:id/diff`, `POST /api/v1/catalog/packages/:id/verify-test`, `POST /api/v1/catalog/packages/:id/apply`

@@ -567,6 +567,7 @@ export function createCatalogRouter(deps) {
           const target = Number.isSafeInteger(overwriteSystemId)
             ? catalog.getSystemById(overwriteSystemId)
             : null;
+          const restoreIdentity = catalog.getRestoreOperationAuditIdentity(operationId);
           const outcome = Number(error?.status) >= 400 && Number(error?.status) < 500
             ? 'denied'
             : 'failure';
@@ -583,10 +584,12 @@ export function createCatalogRouter(deps) {
               operationId,
               operation,
               reason,
-              targetGenerationId: target?.pathGenerationId || null,
-              targetErpGuid: target?.erpGuid || null,
+              targetGenerationId: target?.pathGenerationId || restoreIdentity?.generationId || null,
+              targetErpGuid: target?.erpGuid || restoreIdentity?.erpGuid || null,
+              journalPhase: restoreIdentity?.phase || null,
+              journalDisposition: restoreIdentity?.disposition || null,
               errorCode: error?.code || null,
-              credentialDispositionStatus: 'not_started',
+              credentialDispositionStatus: restoreIdentity ? 'started' : 'not_started',
             },
           });
         } catch (auditError) {
