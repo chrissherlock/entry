@@ -2370,17 +2370,27 @@ export function createAuth(db) {
     }
 
     let integration = null;
-    if (row.integration_id) {
+    if (row.integration_id !== null && row.integration_id !== undefined) {
+      const integrationId = Number(row.integration_id);
+      if (!Number.isSafeInteger(integrationId) || integrationId <= 0) {
+        return null;
+      }
       try {
         integration = db
           .prepare(
             'SELECT id, slug, name, application_name AS applicationName, owner_entity AS ownerEntity, capability_tier AS capabilityTier, is_disabled AS isDisabled FROM integrations WHERE id = ?'
           )
-          .get(row.integration_id);
+          .get(integrationId);
       } catch {
-        integration = null;
+        return null;
       }
-      if (integration && integration.isDisabled) {
+      // A credential explicitly linked to an integration must never degrade
+      // into a generic service token if its tenant-local principal is missing.
+      if (
+        !integration ||
+        Number(integration.id) !== integrationId ||
+        integration.isDisabled
+      ) {
         return null;
       }
     }
