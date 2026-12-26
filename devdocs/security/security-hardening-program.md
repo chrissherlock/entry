@@ -1005,3 +1005,24 @@ The implementation does not provide cleanup/restore-overwrite exclusivity; that 
 The #661 branch replaces synchronous filesystem deletion in the ordinary deleteSystem() and resetTutorialSystems() request paths with a durable deletion-intent transaction. The operation is principal-scoped and idempotent; the canonical fingerprint binds operation kind and stable system/ERP/module/path-generation identities. Under one BEGIN IMMEDIATE transaction, the service revalidates actor and target eligibility, preflights all selected storage targets, transitions #660 path claims to cleanup_pending, retires operational registrations, tombstones #648 identities, and persists target-specific audit events plus PENDING #656 jobs, immutable path-free manifests and initial progress rows. Batch reset is atomic across all targets.
 
 Physical file removal is deliberately not performed by the request. Context closure and listener notifications occur after commit; #656 owns the leased/fenced cleanup worker and its retry/manual-repair lifecycle. The #648 migration remains explicit and was not applied to a real Catalog. Deletion intent is fail-closed until the identity registry exists. Review and CI: https://github.com/chrissherlock/entry/pull/856.
+
+
+## Cross-module financial integrity audit
+
+[Issue #935 — Build a cross-module financial integrity and assurance matrix](https://github.com/chrissherlock/entry/issues/935) is the bounded audit workstream for financial invariants across ERP modules. It will map transaction/outbox integrity, tenant/book/entity/ledger ownership, monetary and quantity conservation, lifecycle/state-machine integrity, concurrency, failure recovery and the quality of supporting tests and evidence.
+
+The matrix must distinguish three assurance classes for each invariant:
+
+- **Preventive:** controls that prevent invalid state or effects from being committed.
+- **Detective:** controls that identify existing or emerging inconsistency.
+- **Recovery:** controls and procedures that safely reconcile or recover after interruption, duplicate delivery or uncertain outcomes.
+
+This workstream is an audit and evidence map, not an implementation umbrella. It reuses existing ownership rather than duplicating it:
+
+- [#129](https://github.com/chrissherlock/entry/issues/129) owns shared cross-module command/event/outbox contract conformance and its executable suite.
+- [#130](https://github.com/chrissherlock/entry/issues/130) remains the production-readiness verification gate.
+- [#924](https://github.com/chrissherlock/entry/issues/924) and [#927](https://github.com/chrissherlock/entry/issues/927) own focused Books journal/posting integrity work.
+- [#933](https://github.com/chrissherlock/entry/issues/933) owns Investments FIFO concurrency integrity.
+- [#934](https://github.com/chrissherlock/entry/issues/934) owns Payables supplier, PO, receipt and invoice ownership integrity.
+
+The initial audit findings linked above are not evidence that all modules or workflows have been audited. Unknown, partially verified and untested controls must remain explicitly identified until supported by source inspection and execution evidence.
