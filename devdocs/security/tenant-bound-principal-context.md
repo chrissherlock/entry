@@ -50,7 +50,8 @@ The identity-context HTTP response exposes this server-resolved `identityContext
 
 **Current implementation commits:**
 - `0bd4cda0d11f2cae8fad67c0db190d4119d2425d` — bind Catalog tenant GUID to authenticated request context.
-- `b295a510761b3d2a96b2af7118e430580d874677` — add human/integration request-binding and mismatch regression coverage.
+- `56d0f1c808ff8a0ff3ad37d03467f3a91f77c51e` — make the verified Catalog identity context mandatory for authenticated multi-database requests and prevent request-property replacement.
+- `f26e52f0651928920869a251d7be4ef43c15c77b` — finalise human/integration request-binding and metadata-mismatch regression coverage.
 
 **Changed source and test paths:**
 - `src/app.js`
