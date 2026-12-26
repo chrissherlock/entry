@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { createDatabase } from '../../../src/models/ledger/db.js';
@@ -317,5 +317,89 @@ test('malformed GUIDs, duplicate metadata rows and missing guards fail closed', 
     );
   } finally {
     duplicateDb.close();
+  }
+});
+
+test('interrupted local identity bootstrap transaction leaves neither row committed', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-local-identity-interrupted-'));
+  const databasePath = path.join(directory, 'books.db');
+  const workerPath = path.join(directory, 'interrupt-bootstrap.mjs');
+  const db = createDatabase(databasePath, { seedDefaultAdmin: true });
+  ensureLocalErpIdentitySchema(db);
+  db.close();
+  fs.writeFileSync(workerPath, [
+    "import { DatabaseSync } from 'node:sqlite';",
+    `const db = new DatabaseSync(${JSON.stringify(databasePath)});`,
+    "db.exec('BEGIN IMMEDIATE');",
+    "db.prepare('INSERT INTO erp_metadata (id, erp_guid, created_at, updated_at) VALUES (1, ?, ?, ?)').run('00000000-0000-4000-8000-000000000001', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z');",
+    "process.stdout.write('READY\\n', () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000));",
+  ].join('\n'));
+  const child = spawn(process.execPath, [workerPath], { stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    await new Promise((resolve, reject) => {
+      let output = '';
+      const timer = setTimeout(() => reject(new Error('Interrupted bootstrap worker did not reach its transaction checkpoint.')), 5000);
+      child.stdout.on('data', (chunk) => {
+        output += chunk.toString();
+        if (output.includes('READY')) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      child.once('error', (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      child.once('exit', (code, signal) => {
+        clearTimeout(timer);
+        if (!output.includes('READY')) reject(new Error(`Bootstrap worker exited before checkpoint: ${code ?? signal}`));
+      });
+    });
+    const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
+    child.kill('SIGKILL');
+    const exit = await exited;
+    assert.equal(exit.signal, 'SIGKILL');
+    const verifyDb = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      assert.equal(Number(verifyDb.prepare('SELECT COUNT(*) AS count FROM erp_metadata').get().count), 0);
+      assert.equal(Number(verifyDb.prepare('SELECT COUNT(*) AS count FROM erp_identity_bootstrap_audit').get().count), 0);
+    } finally {
+      verifyDb.close();
+    }
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('local bootstrap CLI rejects an ineligible non-Books database without creating identity schema', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-local-identity-ineligible-'));
+  const databasePath = path.join(directory, 'unrelated.db');
+  const db = new DatabaseSync(databasePath);
+  db.exec('CREATE TABLE unrelated_records (id INTEGER PRIMARY KEY);');
+  db.close();
+  try {
+    const result = spawnSync(process.execPath, [
+      SCRIPT_PATH,
+      '--database', databasePath,
+      '--actor', 'cli-test-operator',
+      '--reason', 'This is not a Books database.',
+      '--confirm',
+    ], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /not an eligible Books database/);
+    const verifyDb = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      assert.equal(
+        Number(verifyDb.prepare(
+          "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = 'erp_metadata'"
+        ).get().count),
+        0
+      );
+    } finally {
+      verifyDb.close();
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
   }
 });
