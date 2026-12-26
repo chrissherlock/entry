@@ -554,6 +554,47 @@ test('Leasing configured standalone receiver rejects actor and trusted principal
   }
 });
 
+test('Leasing configured standalone receiver validates trusted integration principal IDs against the integration actor', async () => {
+  const tenant = '11111111-1111-4111-8111-111111111111';
+  const app = createStandaloneLeasingApp({
+    inMemory: true,
+    verifyContextToken: () => null,
+    resolveTenantErpGuid: () => tenant,
+    requireAuth: (req, _res, next) => {
+      req.user = {
+        id: 99,
+        integrationId: 7,
+        principalType: 'integration',
+        isIntegration: true,
+        integrationIsDisabled: false,
+        username: 'trusted.integration',
+        role: 'owner',
+      };
+      Object.defineProperty(req, 'identityContext', {
+        value: createTrustedIdentityContext({
+          tenantErpGuid: tenant,
+          principalType: 'integration',
+          principalId: '7',
+        }),
+        enumerable: true,
+        configurable: false,
+        writable: false,
+      });
+      next();
+    },
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const response = await fetch(`${base}/api/v1/contracts`);
+    assert.equal(response.status, 200);
+  } finally {
+    server.close();
+    app.closeAll?.();
+  }
+});
+
 test('Leasing configured standalone receiver accepts only a trusted matching upstream envelope', async () => {
   const tenant = '11111111-1111-4111-8111-111111111111';
   const app = createStandaloneLeasingApp({
