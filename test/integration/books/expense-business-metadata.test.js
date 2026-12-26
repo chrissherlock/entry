@@ -1,4 +1,5 @@
-import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport test from 'node:test';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
@@ -7,7 +8,8 @@ import { createApp } from '../../../src/app.js';
 test('Optional Business / Merchant Metadata: normalization, merchant suggestions, and expenses-by-business aggregation', async () => {
   const db = createDatabase(':memory:', {
     initialAdmin: { username: 'admin.test', password: 'AdminPassword123!' },
-  });\nbootstrapTestLocalErpIdentity(db);
+  });
+bootstrapTestLocalErpIdentity(db);
   const ledger = createLedger(db);
   const accounts = ledger.listAccounts(1);
   const cashAcc = accounts.find((a) => a.type === 'asset');
