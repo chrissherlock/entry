@@ -145,7 +145,51 @@ The separately invoked repair operation MUST:
 
 The audit stream is append-only. A successful repair is separately audited. Failed attempts MUST leave the ERP database byte-for-byte unchanged.
 
-This section does not define an implementation API or authorise production use. The implementation issue must supply concrete positive and negative tests, including proof of no writable open/mutation on rejection.
+### 6.1 Privileged invocation entry point (AC-05.2)
+
+The future mutating entry point is:
+
+`POST /api/v1/catalog/systems/:id/erp-identity/repair`
+
+This route is a dedicated Catalog Admin command, not an ERP-open or initialisation option. It is separate from normal tenant context attachment/opening, system creation/provisioning, clone, restore, startup, health checks and background reconciliation.
+
+**Authentication boundary**
+- The route MUST be mounted in the Catalog Admin router and guarded by the Catalog Administrator session boundary (`requireCatalogAuth`).
+- It MUST require `req.catalogUser`; anonymous callers, tenant sessions and tenant service tokens are denied.
+- It MUST NOT use the inventory-read guard (`requireCatalogInventoryAuth`). The inventory-only `catalog.systems.read` bearer credential MUST NOT authorise repair.
+- The `:id` path parameter is the Catalog system record ID. The server resolves the immutable tenant identity and current generation from Catalog. Caller-supplied path, slug, name or ERP GUID MUST NOT select or establish the target.
+
+**Explicit invocation**
+- Only an intentional POST by an authenticated Catalog Administrator may request repair.
+- The request MUST include an explicit repair intent/confirmation and the reason/evidence references required by AC-05.3.
+- A mismatch encountered during ordinary open MUST only fail closed; it MUST NOT invoke, enqueue, retry or offer an automatic repair fallback.
+- No GET/status/diagnostic endpoint, startup handler, provisioning path, clone or restore path may trigger the repair command.
+
+**Dedicated service and ordering**
+The route delegates to a dedicated repair service/command with a separate input contract. It MUST NOT call the ordinary tenant attachment path or reuse an initialisation helper that writes identity metadata as a side effect.
+
+The service MUST:
+1. Resolve the Catalog system record ID and independently confirm the exact ACTIVE tenant and non-reusable generation.
+2. Inspect the ERP database read-only and establish a transactionally consistent snapshot of the actual current contents.
+3. Validate Level A or fully admissible Level B evidence against that exact content, Catalog identity and generation.
+4. Reject Level C, conflicts, stale evidence, lifecycle/generation changes or incomplete verification before any writable ERP open.
+5. Acquire the applicable Catalog path/generation mutation fence, then re-check the target and content assumptions before writing.
+6. Perform only the narrowly authorised identity repair in a transaction; it MUST NOT alter business data or unrelated metadata.
+7. Record the attempt and outcome under the append-only Catalog audit contract.
+
+The detailed actor/reason/evidence/approval fields, audit transaction semantics and rollback proof remain AC-05.3–AC-05.5. This route and service are a required design contract, not a claim that those controls or the endpoint already exist.
+
+**Failure and response boundary**
+Authentication failure, inactive or changed target, evidence rejection, source conflict, stale content, generation change or unavailable verification MUST fail closed. A rejected request MUST leave the ERP database byte-for-byte unchanged and MUST NOT create a writable tenant context as a side effect.
+
+Responses MUST use stable, non-disclosing error categories and safe Catalog-local references. They MUST NOT return raw conflicting GUIDs, database paths, evidence contents or secrets to an unauthorised caller. The endpoint is not a general recovery interface for restore journals, tombstones, path claims or unrelated tenant data.
+
+**Current implementation assessment**
+Source review found Catalog Administrator routes in `src/controllers/catalog.js` guarded by `requireCatalogAuth`, and `src/app.js` defines that guard by requiring `req.catalogUser`. The separate inventory guard can accept the narrow `catalog.systems.read` credential and is unsuitable for repair. No ERP tenant-identity repair route currently exists. The existing restore protocol explicitly states that `manual_repair_required` is a quarantine/visibility state and exposes no manual-repair mutation endpoint.
+
+The route and service above are therefore **proposed contract only**. No endpoint, verifier, production repair or metadata mutation is claimed complete.
+
+This policy defines the proposed route contract, but does not claim an endpoint or verifier is implemented or authorise production use. The implementation issue must supply concrete positive and negative tests, including proof of no writable open/mutation on rejection.
 
 ## 7. Implementation and verification gates
 
