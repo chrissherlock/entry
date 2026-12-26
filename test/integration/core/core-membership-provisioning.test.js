@@ -270,6 +270,9 @@ test('integration principals are limited to read-only grants and service account
     });
     assert.equal(result.body.membershipStatus, 'PENDING');
     assert.equal(result.body.principalType, 'integration');
+    assert.equal(result.body.canPrepare, false);
+    assert.equal(result.body.canApprove, false);
+    assert.equal(result.body.canReleaseFunds, false);
     assert.throws(
       () => request(f, { principalType: 'integration', principalId: '7', roleKey: 'PREPARER', idempotencyKey: 'integration-preparer' }),
       (error) => error.code === 'CORE_INTEGRATION_MEMBERSHIP_ROLE_FORBIDDEN'
