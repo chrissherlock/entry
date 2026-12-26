@@ -1,4 +1,6 @@
-import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport test from 'node:test';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,7 +11,9 @@ import { createApp } from '../../../src/app.js';
 function createTempDb() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-p9-'));
   const dbPath = path.join(dir, 'test.sqlite');
-  const db = createDatabase(dbPath, { seedDefaultAdmin: true });\nbootstrapTestLocalErpIdentity(db);\nbootstrapTestLocalErpIdentity(db);
+  const db = createDatabase(dbPath, { seedDefaultAdmin: true });
+bootstrapTestLocalErpIdentity(db);
+bootstrapTestLocalErpIdentity(db);
   return {
     db,
     cleanup() {
