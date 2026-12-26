@@ -1,4 +1,5 @@
-import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport test from 'node:test';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,7 +22,8 @@ test('#19 OpenAPI Contract: live contract, authenticated command, idempotent rep
   let app = null;
   let server = null;
   try {
-    db = createDatabase(':memory:', { seedDefaultAdmin: true });\nbootstrapTestLocalErpIdentity(db);
+    db = createDatabase(':memory:', { seedDefaultAdmin: true });
+bootstrapTestLocalErpIdentity(db);
     const ledger = createLedger(db);
     app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
     server = await startHttpServer(app);
