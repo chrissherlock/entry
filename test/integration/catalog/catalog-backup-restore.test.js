@@ -339,7 +339,7 @@ test('partial restore staging failure removes only stage-owned objects and leave
       'failure before publication must not create a durable publication journal');
     const generation = cat.pathReservations.read({ generationId: target.pathGenerationId, erpGuid: target.erpGuid });
     assert.equal(generation.lifecycleState, 'active');
-    assert.equal(cat.pathReservations.readMutationClaim({ generationId: target.pathGenerationId }).ownerId, null);
+    assert.equal(cat.pathReservations.readMutationClaim({ generationId: target.pathGenerationId }), null);
   } finally {
     await cat?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
