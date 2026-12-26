@@ -132,8 +132,6 @@ async function fixture() {
     tenantBIntegrationId: tenantBIntegration.integration.id,
     tenantBIntegrationCredentialId: tenantBIntegration.credential.id,
     tenantBIntegrationToken: tenantBIntegration.token,
-    tenantBIntegrationId: tenantBIntegration.integration.id,
-    tenantBIntegrationCredentialId: tenantBIntegration.credential.id,
     tenantBAdminCookie: cookie(tenantBAdminLogin.token, `sys.${tenantB.slug}`),
     catalogCookie: cookie(catalogLogin.token, 'catalog'),
     tenantCookie: cookie(tenantLogin.token, `sys.${tenantB.slug}`),
@@ -154,16 +152,47 @@ after(async () => {
 
 test('Catalog tenant GUID is bound from the trusted Catalog system for human and integration requests', async () => {
   const f = sharedFixture;
+  const spoofedQuery = [
+    'userId=999999',
+    'principalId=caller-principal',
+    'username=caller-user',
+    'email=caller%40example.invalid',
+    'displayName=Caller%20Display',
+    'slug=tenant-a',
+    'systemSlug=tenant-a',
+    'tokenName=caller-token',
+    'credentialId=777777',
+    'integrationId=888888',
+    'actorId=caller-actor',
+    'externalActor=caller-external-actor',
+  ].join('&');
   const cases = [
     { name: 'human session', headers: { Cookie: f.tenantCookie } },
-    { name: 'integration bearer', headers: { Authorization: `Bearer ${f.tenantBIntegrationToken}` } },
+    {
+      name: 'integration bearer',
+      headers: {
+        Authorization: `Bearer ${f.tenantBIntegrationToken}`,
+        'X-External-Actor': 'caller-external-actor',
+      },
+    },
   ];
   for (const item of cases) {
-    const response = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+    const response = await fetch(`${f.baseUrl}/api/v1/identity/context?${spoofedQuery}`, {
       headers: {
         ...item.headers,
         'X-ERP-Id': '11111111-1111-4111-8111-111111111111',
         'X-Tenant-ERP-Guid': '33333333-3333-4333-8333-333333333333',
+        'X-User-Id': '999999',
+        'X-Principal-Id': 'caller-principal',
+        'X-Username': 'caller-user',
+        'X-Email': 'caller@example.invalid',
+        'X-Display-Name': 'Caller Display',
+        'X-Tenant-Slug': 'tenant-a',
+        'X-System-Slug': 'tenant-a',
+        'X-Token-Name': 'caller-token',
+        'X-Credential-Id': '777777',
+        'X-Integration-Id': '888888',
+        'X-Actor-Id': 'caller-actor',
       },
     });
     assert.equal(response.status, 200, item.name);
@@ -180,6 +209,8 @@ test('Catalog tenant GUID is bound from the trusted Catalog system for human and
     }
     assert.notEqual(payload.identityContext.tenantErpGuid, '11111111-1111-4111-8111-111111111111');
     assert.notEqual(payload.identityContext.tenantErpGuid, '33333333-3333-4333-8333-333333333333');
+    assert.equal(payload.identityContext.externalActor, undefined, item.name);
+    assert.equal(payload.context.externalActor, undefined, item.name);
   }
 });
 
@@ -347,6 +378,97 @@ test('generic service tokens cannot obtain Core membership from token IDs, names
   }
 
   assert.notEqual(tokenRecords[0].id, tokenRecords[1].id);
+});
+
+test('Core actor resolution ignores caller-supplied identity fields in the request body', async () => {
+  const f = sharedFixture;
+  const bookId = 'book_ac025_body_identity';
+  const createBook = await fetch(`${f.baseUrl}/api/v1/core/books`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: f.tenantBAdminCookie,
+    },
+    body: JSON.stringify({
+      book_id: bookId,
+      name: 'Caller Identity Boundary',
+      profile_mode: 'PERSONAL_BOOK',
+    }),
+  });
+  assert.equal(createBook.status, 201);
+
+  const response = await fetch(`${f.baseUrl}/api/v1/core/context/authorize`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: f.tenantBAdminCookie,
+    },
+    body: JSON.stringify({
+      book_id: bookId,
+      action_scope: 'IDENTITY_BOUNDARY_TEST',
+      actor_id: 'caller-controlled-actor',
+      userId: 999999,
+      principalId: 'caller-principal',
+      username: 'caller-user',
+      email: 'caller@example.invalid',
+      displayName: 'Caller Display',
+      slug: f.tenantASlug,
+      tokenName: 'caller-token',
+      credentialId: '777777',
+      integrationId: '888888',
+      externalActor: 'caller-external-actor',
+    }),
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.actorId, 'tenant_b_admin');
+  assert.notEqual(result.actorId, 'caller-controlled-actor');
+
+  const identityResponse = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+    headers: {
+      Cookie: f.tenantBAdminCookie,
+      'X-User-Id': '999999',
+      'X-Principal-Id': 'caller-principal',
+      'X-External-Actor': 'caller-external-actor',
+    },
+  });
+  assert.equal(identityResponse.status, 200);
+  const identity = await identityResponse.json();
+  assert.equal(identity.identityContext.principalType, 'human');
+  assert.equal(identity.identityContext.principalId, String(f.tenantBAdminUserId));
+});
+
+test('Catalog Admin sessions cannot become tenant ERP or Core principals', async () => {
+  const f = sharedFixture;
+  const identityResponse = await fetch(
+    `${f.baseUrl}/api/v1/identity/context?principalId=caller-principal&userId=999999`,
+    {
+      headers: {
+        Cookie: f.catalogCookie,
+        'X-User-Id': '999999',
+        'X-Principal-Id': 'caller-principal',
+      },
+    }
+  );
+  assert.equal(identityResponse.status, 401);
+  const identityError = await identityResponse.json();
+  assert.equal(identityError.code, 'CATALOG_ADMIN_NOT_TENANT_PRINCIPAL');
+
+  const coreResponse = await fetch(`${f.baseUrl}/api/v1/core/context/authorize`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: f.catalogCookie,
+    },
+    body: JSON.stringify({
+      book_id: 'book_catalog_admin_spoof',
+      actor_id: 'caller-admin-as-tenant',
+      principalId: 'caller-principal',
+    }),
+  });
+  assert.equal(coreResponse.status, 401);
+  const coreError = await coreResponse.json();
+  assert.equal(coreError.code, 'CATALOG_ADMIN_NOT_TENANT_PRINCIPAL');
 });
 
 test('human principal comes from the authenticated tenant-local user row, not caller identity claims', async () => {

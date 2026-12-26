@@ -94,7 +94,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/shared/file-parser-hardening.test.js`
 - `test/unit/shared/per-module-rbac-sod.test.js`; `test/integration/catalog/per-module-rbac-sod-http.test.js`
 - `test/integration/books/transaction-savepoints.test.js`; `test/unit/shared/system-logger-redaction.test.js`; `test/integration/books/first-run-setup.test.js`; `test/integration/catalog/first-run-setup.test.js`; `test/integration/books/first-run-setup-http.test.js`
-- `test/integration/catalog/request-tracing-auth.test.js` — Catalog tenant identity and typed human/integration principal binding; caller-claim spoofing, disabled/missing/orphaned principals, integration credential rotation stability and cross-tenant credential lookup rejection; generic service-token denial at the Core membership boundary, including token ID/name/owner-metadata non-substitution.
+- `test/integration/catalog/request-tracing-auth.test.js` — Catalog tenant identity and typed human/integration principal binding; spoofed query/header/body identity fields; external-actor attribution isolation; Catalog Admin separation; disabled/missing/orphaned principals; integration credential rotation stability and cross-tenant credential lookup rejection; generic service-token denial at the Core membership boundary.
 - `test/integration/catalog/catalog-trace-store-option.test.js`
 - `test/integration/cross-module/satellite-roles-and-core-rbac.test.js`
 - `test/integration/cross-module/security-issue-71-module-access-and-sod.test.js`

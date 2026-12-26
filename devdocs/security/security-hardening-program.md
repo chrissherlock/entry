@@ -173,7 +173,13 @@ Generic service-token authentication does not create a durable principal: its `p
 
 Durable service-account identity and any future Core eligibility for it remain assigned to [#639](https://github.com/chrissherlock/entry/issues/639). Do not fabricate a service-account principal from generic token metadata; extend the Core guard only when #639 supplies a durable record-backed identity contract.
 
-AC-02.1, AC-02.2, AC-02.3 and AC-02.4 are verified and merged in [PR #909](https://github.com/chrissherlock/entry/pull/909), [PR #910](https://github.com/chrissherlock/entry/pull/910), [PR #912](https://github.com/chrissherlock/entry/pull/912) and [PR #914](https://github.com/chrissherlock/entry/pull/914). AC-02.4 main commit is `5d536ca0ead01b4904d92c2a5446c9bf9d1ad25b`; exact-head required CI [run 51920992754](https://github.com/chrissherlock/entry/actions/runs/51920992754) passed all required checks. The Core-specific generic service-token denial guard rejects the credential class before actor resolution or membership evaluation, independent of token ID/name/owner metadata. Durable service-account identity remains #639. See [#643](https://github.com/chrissherlock/entry/issues/643) and [the subsystem contract](tenant-bound-principal-context.md).
+#### Caller-controlled identity and Catalog Admin separation — #643 AC-02.5
+
+The tenant identity binder accepts only server-resolved Catalog and authenticated tenant-local user/integration records. Its frozen, non-writable request envelope cannot be replaced by header, query or body values. Usernames, email addresses, display names, slugs, token names, credential IDs and actor fields remain descriptive or request data, not principal authority. `X-External-Actor` is retained separately as attribution metadata and never enters `req.identityContext`.
+
+Catalog Admin sessions populate `req.catalogUser`, not tenant `req.user`, and cannot enter the ERP/Core trust boundary. Tenant `requireAuth` rejects this authority plane with `CATALOG_ADMIN_NOT_TENANT_PRINCIPAL`; Catalog Admin continues to use its dedicated authorization path.
+
+AC-02.1 through AC-02.4 are verified and merged in PRs #909, #910, #912 and #914. AC-02.4 main commit is `5d536ca0ead01b4904d92c2a5446c9bf9d1ad25b`; exact-head required CI [run 51920992754](https://github.com/chrissherlock/entry/actions/runs/51920992754) passed all required checks. AC-02.5 caller-controlled identity rejection and Catalog Admin separation are implemented on `feat/643-reject-caller-controlled-identity`; exact-head CI and merge are pending. See [#643](https://github.com/chrissherlock/entry/issues/643) and [the subsystem contract](tenant-bound-principal-context.md).
 
 ### 4.2 Data and transaction integrity
 
