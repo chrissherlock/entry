@@ -322,7 +322,12 @@ test('restore operation status API survives Catalog restart, is read-only and re
   );
   assert.ok(failureEvent);
   assert.equal(failureEvent.actor, 'catalog-admin:restore-status-admin');
+  assert.equal(failureEvent.authMethod, 'catalog-session');
+  assert.equal(failureEvent.reasonCode, 'RESTORE_OPERATION_FAILED');
   assert.equal(failureEvent.details.targetGenerationId, rollbackTarget.pathGenerationId);
+  assert.equal(failureEvent.details.journalPhase, 'rolled_back');
+  assert.equal(failureEvent.details.journalDisposition, 'prior_state_restored_and_verified');
+  assert.equal(failureEvent.details.credentialDispositionStatus, 'started');
   assert.equal(failureEvent.details.targetErpGuid, rollbackTarget.erpGuid);
   assert.match(failureEvent.details.operationId, /^[0-9a-f-]{36}$/i);
   const failedStatusResponse = await request('/api/v1/catalog/restore-operations?limit=10', {
@@ -372,7 +377,12 @@ test('restore operation status API survives Catalog restart, is read-only and re
   );
   assert.ok(manualRepairEvent);
   assert.equal(manualRepairEvent.actor, 'catalog-admin:restore-status-admin');
+  assert.equal(manualRepairEvent.authMethod, 'catalog-session');
+  assert.equal(manualRepairEvent.reasonCode, 'RESTORE_OPERATION_FAILED');
   assert.equal(manualRepairEvent.details.targetGenerationId, rollbackTarget.pathGenerationId);
+  assert.equal(manualRepairEvent.details.journalPhase, 'manual_repair');
+  assert.equal(manualRepairEvent.details.journalDisposition, 'rollback_failed_manual_repair_fence_retained');
+  assert.equal(manualRepairEvent.details.credentialDispositionStatus, 'started');
   const manualRepairStatusResponse = await request('/api/v1/catalog/restore-operations?limit=10', {
     headers: { Cookie: cookie },
   });
@@ -421,6 +431,9 @@ test('restore operation status API survives Catalog restart, is read-only and re
   assert.ok(restoreAsNewFailureEvent);
   assert.equal(restoreAsNewFailureEvent.targetType, 'restore-operation');
   assert.equal(restoreAsNewFailureEvent.targetId, restoreAsNewFailureEvent.details.operationId);
+  assert.equal(restoreAsNewFailureEvent.actor, 'catalog-admin:restore-status-admin');
+  assert.equal(restoreAsNewFailureEvent.authMethod, 'catalog-session');
+  assert.equal(restoreAsNewFailureEvent.reasonCode, 'RESTORE_OPERATION_FAILED');
   assert.ok(restoreAsNewFailureEvent.details.targetGenerationId);
   assert.ok(restoreAsNewFailureEvent.details.targetErpGuid);
   assert.equal(restoreAsNewFailureEvent.details.journalPhase, 'rolled_back');
