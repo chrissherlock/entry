@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { createApp } from '../../../src/app.js';
@@ -9,7 +9,7 @@ import { createFxRouter } from '../../../src/controllers/fx.js';
 import { FX_RATE_IDENTITY_NANOS, createFx } from '../../../src/models/finance/fx.js';
 
 test('Mounted /api/v1 FX endpoints work end-to-end through createApp with auth and audit logging', async () => {
-  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });\nbootstrapTestLocalErpIdentity(db);
   const ledger = createLedger(db);
   const activeLedger = ledger.resolveLedger();
   const baseCode = activeLedger.baseCurrency || activeLedger.currency || 'AUD';
@@ -158,7 +158,7 @@ test('Mounted /api/v1 FX endpoints work end-to-end through createApp with auth a
 });
 
 test('FX router RBAC middleware enforces ledger.view on reads and fx.rates.manage on writes', async () => {
-  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });\nbootstrapTestLocalErpIdentity(db);
   const ledger = createLedger(db);
   const fx = createFx(db, ledger);
   const activeLedger = ledger.resolveLedger();
