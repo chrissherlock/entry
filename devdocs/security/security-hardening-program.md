@@ -1105,6 +1105,12 @@ The design contract is recorded in [service-account-principal-contract.md](servi
 **Status is design-only.** Existing generic service tokens remain denied at the Core boundary. The #643 shared-token receiver controls are verified for human and integration principals only; current receivers do not accept `service_account`. A separately scoped implementation must add trusted service-account resolution/status checks at every relevant receiver and prove credential/principal revocation, tenant binding, membership isolation and audit behaviour before enablement. No schema, credential, membership or production data change is authorised by #639.
 
 
+## Trusted Core membership provisioning — #957
+
+The internal `createCoreMembershipProvisioner()` boundary is implemented in `src/models/core/membership-provisioning.js`. It requires a branded frozen request identity, an independently resolved book tenant, an independently resolved active target principal, and a host-verified book-creation context for the first OWNER. Subsequent requests require a current exact-book ACTIVE OWNER/ADMIN and create only non-authorising PENDING rows. Capability flags are derived from a server-owned policy version; caller-supplied flags are ignored. Service accounts and privileged OWNER/ADMIN/APPROVER/TREASURER requests remain denied.
+
+Membership, idempotency and append-only audit writes share one SQLite transaction. Duplicate request keys with changed payloads fail; unique exact-subject constraints prevent duplicate live requests; there is no in-place update API. Target acceptance, independent approval, activation and later lifecycle transitions remain explicitly unimplemented and must be delivered separately. Focused regression coverage is in `test/integration/core/core-membership-provisioning.test.js`; this internal primitive does not add an HTTP administration route or alter production membership data.
+
 ## Core book-membership governance — #641
 
 The membership lifecycle and authority contract is recorded in [core-book-membership-governance-contract.md](core-book-membership-governance-contract.md). It defines exact-book grants to canonical typed principals, server-derived role capabilities, invitation/acceptance, maker-checker, owner succession, immediate revocation, profile-mode boundaries, append-only audit and transactional rollback on audit failure.
