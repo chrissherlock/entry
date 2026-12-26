@@ -12,12 +12,17 @@ test('restore operation status API survives Catalog restart, is read-only and re
   let app = null;
   let server = null;
   let failAfterBooksSwitch = false;
+  let failDuringRollback = false;
   const catalogOptions = {
     skipAutoSeed: true,
     restoreFaultInjector(phase) {
       if (failAfterBooksSwitch && phase === 'after_books_database_switch') {
         failAfterBooksSwitch = false;
         throw new Error('Injected restore publication failure for audit verification.');
+      }
+      if (failDuringRollback && phase === 'during_rollback_mutation') {
+        failDuringRollback = false;
+        throw new Error('Injected restore rollback failure for manual-repair audit verification.');
       }
     },
   };
@@ -332,4 +337,50 @@ test('restore operation status API survives Catalog restart, is read-only and re
   });
   assert.equal(failedIntegrity.status, 200);
   assert.equal((await failedIntegrity.json()).valid, true);
+
+  const manualRepairReason = 'Verify failed rollback is audited with manual repair disposition';
+  failAfterBooksSwitch = true;
+  failDuringRollback = true;
+  const failedRollback = await request(
+    `/api/v1/catalog/systems/restore?operation=overwrite_same_tenant&overwriteSystemId=${rollbackTarget.id}`,
+    {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/zip',
+        'x-operation-reason': manualRepairReason,
+      },
+      body: archive,
+    },
+  );
+  assert.equal(failedRollback.status, 500);
+  const manualRepairAuditResponse = await request('/api/v1/catalog/audit-events?limit=100', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(manualRepairAuditResponse.status, 200);
+  const manualRepairAudit = await manualRepairAuditResponse.json();
+  const manualRepairEvent = manualRepairAudit.events.find((event) =>
+    event.action === 'catalog.restore_credential_disposition'
+      && event.outcome === 'failure'
+      && event.details?.operation === 'overwrite_same_tenant'
+      && event.details?.reason === manualRepairReason
+  );
+  assert.ok(manualRepairEvent);
+  assert.equal(manualRepairEvent.actor, 'catalog-admin:restore-status-admin');
+  assert.equal(manualRepairEvent.details.targetGenerationId, rollbackTarget.pathGenerationId);
+  const manualRepairStatusResponse = await request('/api/v1/catalog/restore-operations?limit=10', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(manualRepairStatusResponse.status, 200);
+  const manualRepairStatus = (await manualRepairStatusResponse.json()).operations.find((entry) =>
+    entry.operationId === manualRepairEvent.details.operationId
+  );
+  assert.ok(manualRepairStatus);
+  assert.equal(manualRepairStatus.status, 'manual_repair_required');
+  assert.equal(manualRepairStatus.phase, 'manual_repair');
+  assert.equal(manualRepairStatus.disposition, 'rollback_failed_manual_repair_fence_retained');
+  assert.equal(manualRepairStatus.terminal, true);
+  assert.equal((await (await request('/api/v1/catalog/audit-events/integrity', {
+    headers: { Cookie: cookie },
+  })).json()).valid, true);
 });
