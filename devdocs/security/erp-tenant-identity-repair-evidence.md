@@ -323,9 +323,9 @@ The test suite MUST include:
 
 Test-only evidence MUST be unambiguously distinguishable from production evidence. Test private keys, issuers, fixture identifiers and trust configuration MUST exist only in test scope. Production builds and runtime configuration MUST NOT load or trust test issuers/keys, accept fixture references, expose a test-mode bypass, or allow caller-controlled assurance downgrades. Tests MUST prove these boundaries, including attempts to pass test fixtures through production evidence resolution. A synthetic Level A signature is only a test of cryptographic verification mechanics; it is not an independently trusted production attestation. Synthetic Level B sources are only a test of corroboration logic; they do not establish actual source independence or real-world provenance.
 
-### 7.3 Real repair remains gated on real evidence
+### 7.3 Post-release qualification of real-world evidence (deferred)
 
-Before any repair can be enabled or performed against a real ERP database, #646 MUST identify and independently verify a concrete real-world Level A or Level B evidence source/package and demonstrate:
+Selection and qualification of real-world Level A/Level B evidence sources is explicitly deferred until after release. It is not a blocker to alpha implementation or synthetic-fixture verification. Before any repair can be enabled or performed against a real ERP database after release, #646 (or its designated post-release follow-up) MUST identify and independently verify a concrete real-world Level A or Level B evidence source/package and demonstrate:
 - exact immutable tenant/generation binding;
 - current database-content binding, including SQLite WAL consistency where applicable;
 - independent source provenance and conflict detection;
@@ -336,11 +336,11 @@ Before any repair can be enabled or performed against a real ERP database, #646 
 - transactional success and append-only audit evidence; and
 - no ordinary open/provision/clone/restore path can invoke or fall back to repair.
 
-No production ERP database repair, Catalog migration, tombstone reactivation or live restore/overwrite is authorised by this policy. Passing synthetic-fixture tests MUST NOT be represented as satisfaction of the real-world evidence prerequisite.
+Until the post-release evidence qualification is complete, any real-database repair path MUST remain disabled and fail-closed. No production ERP database repair, Catalog migration, tombstone reactivation or live restore/overwrite is authorised by this policy. Passing synthetic-fixture tests MUST NOT be represented as satisfaction of the deferred real-world evidence prerequisite.
 
 ## 8. Change history
 
-- **2026-12-26:** Clarified that synthetic Level A/B/C fixtures may be used only in isolated test environments to implement and verify the repair mechanism. Test fixtures cannot establish real tenant ownership or be trusted by production configuration. Real Level A/B evidence remains a hard prerequisite for enabling or performing any repair against a real ERP database.
+- **2026-12-26:** Clarified that synthetic Level A/B/C fixtures may be used only in isolated test environments to implement and verify the repair mechanism. Test fixtures cannot establish real tenant ownership or be trusted by production configuration. Per user decision, selection and qualification of real-world Level A/B evidence sources is deferred until after release; it is not an alpha implementation blocker. Any real-database repair remains disabled and fail-closed until the post-release evidence gate is completed.
 
 - **2026-12-26:** Defined AC-05.4 transactional repair and cross-database audit coupling: frozen evidence-bound plan, durable mutation fence, read-only snapshot including WAL, in-transaction revalidation, narrow compare-and-swap update, pre-provisioned immutable ERP operation receipt, and Catalog prepare/commit/reconcile state machine. Explicitly handles crash/unknown-commit and audit-outage windows without falsely claiming cross-database atomicity. Design only; no endpoint, receipt schema, migration or repair implementation is claimed.
 - **2026-12-26:** Defined AC-05.3 audit event schema and access controls: server-derived immutable actor identity; mandatory reason and resolved evidence references; exact before/after identity and content references; Level B distinct-principal maker/checker approval; least-privilege audit reads; append-only integrity and fail-closed audit availability. Design only; no repair endpoint or audit implementation is claimed.
