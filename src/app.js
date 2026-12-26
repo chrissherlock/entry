@@ -1323,9 +1323,10 @@ export function createApp(dbOrCatalog, options = {}) {
   const requireSharedIdentityPrincipal = (req, res) => {
     const identity = req.identityContext;
     if (
-      identity?.tenantErpGuid &&
-      ['human', 'integration'].includes(identity.principalType) &&
-      /^[1-9][0-9]*$/.test(String(identity.principalId || ''))
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(identity?.tenantErpGuid || '')) &&
+      ['human', 'integration'].includes(identity?.principalType) &&
+      /^[1-9][0-9]*$/.test(String(identity?.principalId || '')) &&
+      Number.isSafeInteger(Number(identity.principalId))
     ) return true;
     res.status(403).json({
       error: 'A tenant-bound human or integration principal is required for a shared identity context token.',
