@@ -19,7 +19,7 @@ export const APP_VERSION = (() => {
   }
 })();
 
-export const ARCHIVE_FORMAT_VERSION = 2;
+export const ARCHIVE_FORMAT_VERSION = 3;
 export const CHANGE_PACKAGE_FORMAT_VERSION = 1;
 export const SUPPORTED_LEDGER_EVENT_VERSIONS = Object.freeze([1]);
 

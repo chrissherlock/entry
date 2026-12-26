@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 const contextStore = new AsyncLocalStorage();
 const REDACTED = '[REDACTED]';
-const SENSITIVE_KEY = /(secret|password|token|authorization|cookie|credential|connection.?string|private.?key|hash)/i;
+const SENSITIVE_KEY = /(secret|password|token|authorization|cookie|connection.?string|private.?key|hash|^credentials?$|credential(?:secret|value|material|data|blob))/i;
 
 function redactString(value, maxLength = 2000) {
   return String(value ?? '').slice(0, maxLength)

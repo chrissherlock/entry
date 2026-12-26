@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog, installTestCatalogIdentityRegistry } from '../../helpers/catalog-identity.js';
 import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 
 function tempDir(prefix) {
@@ -17,7 +17,8 @@ test('Issue #783: restore-overwrite cannot acquire a generation already held by 
     cat = createCatalog(dataDir, { skipAutoSeed: true });
     const source = cat.createSystem({ name: 'Claim Busy Source', provisionModulesNow: false }, 'admin');
     const target = cat.createSystem({ name: 'Claim Busy Target', provisionModulesNow: false }, 'admin');
-    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const backup = cat.backupSystemDatabase(target.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const targetDbPath = path.join(dataDir, 'systems', target.dbFilename);
     const original = fs.readFileSync(targetDbPath);
     const generation = cat.pathReservations.read({
@@ -32,7 +33,7 @@ test('Issue #783: restore-overwrite cannot acquire a generation already held by 
     });
 
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }, 'admin'),
       (error) => error.code === 'MUTATION_CLAIM_BUSY',
     );
     assert.deepEqual(fs.readFileSync(targetDbPath), original);

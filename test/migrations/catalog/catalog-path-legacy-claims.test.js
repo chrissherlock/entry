@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { deriveCatalogPathFingerprints } from '../../../src/security/file-hardening.js';
 
 const APP_DIRS = [

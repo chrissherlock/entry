@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { auditCatalogStorageTargets, ensureCatalogDataDirectory } from '../../scripts/catalog-storage-trust.mjs';
-import { createCatalog } from '../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../helpers/catalog-identity.js';
 import { createCatalogMigrationOpener, openOrMigrateCatalog } from '../../src/models/catalog/migrate-to-catalog.js';
 
 function fixture(t) {
@@ -101,6 +101,21 @@ test('rejects targets outside DATA_DIR and symlinked target ancestors', (t) => {
   }), /unsafe directory ancestor/);
 });
 
+
+test('records an explicitly optional missing directory ancestor before its planned descendants', (t) => {
+  const dataDir = fixture(t);
+  const optionalDirectory = path.join(dataDir, 'apps');
+  const optionalDatabase = path.join(optionalDirectory, 'module.db');
+  const result = auditCatalogStorageTargets({
+    dataDir,
+    targets: [optionalDatabase, optionalDirectory],
+    optionalTargets: [optionalDatabase, optionalDirectory],
+    inspectObject: accept,
+  });
+  assert.deepEqual(result.missingTargets, [optionalDirectory, optionalDatabase].sort());
+  assert.deepEqual(result.targetPaths, [optionalDatabase, optionalDirectory].sort());
+  assert.ok(Object.isFrozen(result.missingTargets));
+});
 
 test('rejects a missing intermediate directory instead of treating it as an absent leaf', (t) => {
   const dataDir = fixture(t);

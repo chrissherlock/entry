@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { createApp } from '../../../src/app.js';
 
 test('HTTP SSRF hardening (#72, #73): tie-out ignores leasingBaseUrl and all 7 satellite dispatchers reject untrusted erpBooksBaseUrl', async () => {

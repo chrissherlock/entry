@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog, installTestCatalogIdentityRegistry } from '../../helpers/catalog-identity.js';
 import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 
 function tempDir(prefix) {
@@ -36,7 +36,9 @@ test('Issue #783: restore-overwrite fences a failed post-close trust revalidatio
         auditTargets(targets, { optionalTargets = [] } = {}) {
           if (rejectRevalidation) {
             restoreAuditCalls += 1;
-            if (restoreAuditCalls === 2) throw unsafe;
+            // Four staged-inventory audits and the initial destination preflight
+            // precede the post-close revalidation that must fence publication.
+            if (restoreAuditCalls === 6) throw unsafe;
           }
           return auditCatalogStorageTargets({
             dataDir,
@@ -49,13 +51,14 @@ test('Issue #783: restore-overwrite fences a failed post-close trust revalidatio
     });
     const source = cat.createSystem({ name: 'Revalidation Source', provisionModulesNow: false }, 'admin');
     const target = cat.createSystem({ name: 'Revalidation Target', provisionModulesNow: false }, 'admin');
-    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    const backup = cat.backupSystemDatabase(target.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const targetDbPath = path.join(dataDir, 'systems', target.dbFilename);
     const originalLedgerName = readLedgerName(targetDbPath);
     rejectRevalidation = true;
 
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }, 'admin'),
       (error) => error === unsafe,
     );
     // Closing the target context checkpoints SQLite's WAL into the main DB.
@@ -65,6 +68,7 @@ test('Issue #783: restore-overwrite fences a failed post-close trust revalidatio
       generationId: target.pathGenerationId,
       erpGuid: target.erpGuid,
     });
+    assert.equal(restoreAuditCalls, 6, 'the injected failure must occur at post-close trust revalidation');
     assert.equal(generation.lifecycleState, 'manual_repair');
     assert.ok(generation.claims.every((claim) => claim.state === 'manual_repair'));
     assert.equal(cat.pathReservations.readMutationClaim({ generationId: target.pathGenerationId }).ownerId, null);

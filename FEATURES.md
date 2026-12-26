@@ -115,7 +115,7 @@
   - **New from Scratch:** Spins up fresh **DEV**, **TEST**, and **PROD** databases linked into a single governed pipeline.
   - **Link Existing:** Connects standalone databases into a pipeline.
 - **PII De-Identified Cloning (`src/models/catalog/deidentify.js`):**
-  - Deterministically pseudonymises Contacts (`Vendor 001` / `Customer 001`), Payroll Employees (`Employee 001`), and Users (`Sandbox User 001`), wipes active sessions, resets credentials to a sandbox password, redacts emails/phones/names in free text, and strips all binary receipt/PDF attachments — while preserving **100% of double-entry balance invariants**.
+  - Deterministically pseudonymises Contacts (`Vendor 001` / `Customer 001`), Payroll Employees (`Employee 001`), and Users (`Sandbox User 001`), wipes active sessions, disables copied user accounts and discards both password hashes, provisions a separate fresh bootstrap administrator, redacts emails/phones/names in free text, and strips all binary receipt/PDF attachments — while preserving **100% of double-entry balance invariants**.
   - Also supports **Structure-Only Cloning** (configuration only, zero transactions).
 - **Signed Change Packages & Staged Governance (`src/models/catalog/change-packages.js`):**
   - Snapshots portable configuration only (Chart of Accounts, Tax Settings & Codes, Roles, Regional Settings, Departments, Recurring Templates) — **never overwrites Production transactions**.

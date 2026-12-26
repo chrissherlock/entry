@@ -306,7 +306,7 @@ AUD 57.50</div>
     <ul>
       <li><strong>Contacts (Vendors &amp; Customers):</strong> Replaced with deterministic pseudonyms (<code>Vendor 001</code>, <code>Customer 001</code>), emails rewritten to <code>contact001@redacted.invalid</code>, and phone numbers, addresses, tax IDs, and notes cleared.</li>
       <li><strong>Payroll Employees:</strong> Employee names in <code>payroll_lines</code> pseudonymised to <code>Employee 001</code>, <code>Employee 002</code>, etc.</li>
-      <li><strong>Users, Passwords &amp; Sessions:</strong> User names pseudonymised (<code>Sandbox User 001</code>), all active <code>sessions</code> wiped, and all user passwords replaced with the single sandbox password you specify in the Clone modal.</li>
+      <li><strong>Users, Passwords &amp; Sessions:</strong> User names pseudonymised (<code>Sandbox User 001</code>), all active <code>sessions</code> wiped, copied accounts disabled, and both password hashes discarded. A separate bootstrap administrator is created with fresh credentials entered by the operator.</li>
       <li><strong>Free-Text Scrubbing:</strong> Known contact/user names in journal descriptions, line memos, bills, invoices, purchase orders, credit memos, and receipt items are replaced with their pseudonyms, and email addresses / phone numbers are redacted.</li>
       <li><strong>Binary Receipt &amp; PDF Attachments Stripped:</strong> Attachment records are deleted and the binary <code>attachments/</code> directory is <strong>never copied</strong> into DEV/TEST.</li>
       <li><strong>Audit Trail Reset:</strong> Production audit logs are replaced with a single genesis record documenting the de-identified clone source and timestamp.</li>
@@ -327,7 +327,7 @@ AUD 57.50</div>
 <ul>
   <li><strong>Three Guided Pipeline Setup Modes:</strong>
     <ul>
-      <li><strong>From Existing PROD (Recommended):</strong> Pick your Production system, choose De-Identified Data Clones (default) or Structure-Only Clones, set a shared sandbox password, and Entry automatically creates linked <code>DEV</code> and <code>TEST</code> databases and wires all three into one pipeline in one click.</li>
+      <li><strong>From Existing PROD (Recommended):</strong> Pick your starting system, choose De-Identified Data Clones (default) or Structure-Only Clones, and enter a distinct named bootstrap administrator username and fresh password for each new stage; Entry automatically creates linked <code>DEV</code> and <code>TEST</code> databases and wires all three into one pipeline in one click.</li>
       <li><strong>New from Scratch:</strong> Spin up brand-new <code>DEV</code>, <code>TEST</code>, and <code>PROD</code> databases for a new business together in a single step.</li>
       <li><strong>Link Existing:</strong> Connect standalone <code>DEV</code>, <code>TEST</code>, and <code>PROD</code> databases you already created earlier.</li>
     </ul>

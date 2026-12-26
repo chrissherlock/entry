@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { applyCatalogErpIdentityMigrationV1 } from '../../../src/models/catalog/erp-identity-migration.js';
 import { createCatalogMigrationOpener, openOrMigrateCatalog } from '../../../src/models/catalog/migrate-to-catalog.js';
 

@@ -47,10 +47,20 @@ labels: []
 
 ## Acceptance criteria
 <!-- Stable outcome gates and pass conditions only. Put the live completion meter and changing status/evidence in the immediately following Live granular acceptance-gate progress section. -->
-- [ ] **AC-01 —** 
-  - [ ] AC-01.1 — 
-- [ ] **AC-02 —** 
-  - [ ] AC-02.1 — 
+- [ ] **AC-01 — [Outcome group]**
+  - [ ] AC-01.1 — [Independently verifiable outcome]
+    1. **Objective:** [Observable result or invariant.]
+    2. **Bounded scope:** [Included work and relevant exclusions/ownership boundary.]
+    3. **Dependencies:** [Blocking prerequisite(s), or None.]
+    4. **Verification:** [Checks and explicit pass/fail conditions.]
+    5. **Required evidence:** [Exact results and artefacts to retain.]
+- [ ] **AC-02 — [Outcome group]**
+  - [ ] AC-02.1 — [Independently verifiable outcome]
+    1. **Objective:** [Observable result or invariant.]
+    2. **Bounded scope:** [Included work and relevant exclusions/ownership boundary.]
+    3. **Dependencies:** [Blocking prerequisite(s), or None.]
+    4. **Verification:** [Checks and explicit pass/fail conditions.]
+    5. **Required evidence:** [Exact results and artefacts to retain.]
 
 
 ## Acceptance execution order
@@ -126,4 +136,4 @@ labels: []
 |---|---|---|
 | YYYY-MM-DD | Issue created / material update | — |
 
-<!-- Acceptance-criteria readability: keep each gate concise and independently testable. Put shared dependencies and ownership boundaries once beneath the parent acceptance group. Use a short bulleted list grouped by workstream, linking each related issue once; do not repeat long linked issue-title chains in every sub-gate. Preserve every dependency, exclusion and acceptance obligation when simplifying wording. See section 14 of the canonical issue standard. -->
+<!-- Every independently actionable criterion/sub-gate must use the five numbered points: Objective, Bounded scope, Dependencies, Verification, Required evidence. Keep each concise; use None with a reason when inapplicable. Shared dependencies/ownership may be stated once under the parent group and referenced by AC ID, but retain all five points on every gate. See sections 4 and 14 of the canonical issue standard. -->\n<!-- The five standard points are a minimum, not a maximum. Add further numbered or clearly labelled points whenever needed to clarify requirements, constraints, expected behaviour, edge cases, sequencing, exclusions or ownership boundaries. Preserve all five standard points in order; clarity and completeness take priority over an exact five-point limit. -->

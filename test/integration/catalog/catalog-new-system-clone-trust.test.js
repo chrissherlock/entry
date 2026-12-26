@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 
@@ -108,6 +108,7 @@ test('mandatory-trust full-data clone refuses root-audit failure without creatin
         name: 'Clone Refused',
         environment: 'dev',
         cloneMode: 'deidentified',
+        devAdminUsername: 'test-bootstrap-operator',
         devPassword: 'CloneDevPassword123',
       }),
       (error) => error === unsafe
@@ -138,6 +139,7 @@ test('mandatory-trust full-data clone preserves stale destination content', asyn
         name: 'Clone Collision',
         environment: 'dev',
         cloneMode: 'deidentified',
+        devAdminUsername: 'test-bootstrap-operator',
         devPassword: 'CloneDevPassword123',
       }),
       /Full-data clone destination already exists/
@@ -168,6 +170,7 @@ test('mandatory-trust full-data clone creates a new isolated target successfully
       name: 'Trusted Clone Target',
       environment: 'dev',
       cloneMode: 'deidentified',
+      devAdminUsername: 'test-bootstrap-operator',
       devPassword: 'CloneDevPassword123',
     });
     assert.equal(cloned.system.name, 'Trusted Clone Target');
@@ -181,6 +184,8 @@ test('mandatory-trust full-data clone creates a new isolated target successfully
       environment: 'test',
       cloneMode: 'full_unmasked',
       confirmUnmaskedData: true,
+      devAdminUsername: 'test-bootstrap-operator',
+      devPassword: 'FreshTrustedBootstrapPassword123!',
     });
     assert.equal(fullClone.cloneMode, 'full_unmasked');
     assert.equal(fs.statSync(path.join(dataDir, fullClone.system.erpDbFilename)).isFile(), true,

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 
 test('full-unmasked clone refuses attachment symlinks that target files outside the tenant root', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-symlink-'));
@@ -27,6 +27,7 @@ test('full-unmasked clone refuses attachment symlinks that target files outside 
             environment: 'dev',
             cloneMode: 'full_unmasked',
             confirmUnmaskedData: true,
+            devAdminUsername: 'test-bootstrap-operator',
             devPassword: 'ClonePassword123!',
           },
           'admin'
@@ -60,6 +61,7 @@ test('full-unmasked clone preserves nested attachment files without following li
         environment: 'dev',
         cloneMode: 'full_unmasked',
         confirmUnmaskedData: true,
+        devAdminUsername: 'test-bootstrap-operator',
         devPassword: 'ClonePassword123!',
       },
       'admin'
@@ -101,6 +103,7 @@ test('full-unmasked clone refuses directory symlinks that target directories out
             environment: 'dev',
             cloneMode: 'full_unmasked',
             confirmUnmaskedData: true,
+            devAdminUsername: 'test-bootstrap-operator',
             devPassword: 'ClonePassword123!',
           },
           'admin'
@@ -139,6 +142,7 @@ test('full-unmasked clone refuses nested directory symlinks without copying outs
             environment: 'dev',
             cloneMode: 'full_unmasked',
             confirmUnmaskedData: true,
+            devAdminUsername: 'test-bootstrap-operator',
             devPassword: 'ClonePassword123!',
           },
           'admin'
@@ -190,6 +194,7 @@ test('failed full-unmasked clone rolls back only clone-owned destinations and pr
         environment: 'dev',
         cloneMode: 'full_unmasked',
         confirmUnmaskedData: true,
+        devAdminUsername: 'test-bootstrap-operator',
         devPassword: 'ClonePassword123!',
       }),
       /simulated attachment copy failure/

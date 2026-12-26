@@ -3,12 +3,26 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
-import {
-  createCatalog,
-  createZipBuffer,
-  parseZipBuffer,
-} from '../../../src/models/catalog/catalog.js';
+import { createZipBuffer, parseZipBuffer } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog, installTestCatalogIdentityRegistry } from '../../helpers/catalog-identity.js';
+
+function createArchiveWithAdditionalEntry(backupBuffer, name, data) {
+  const entries = [...parseZipBuffer(backupBuffer).entries()];
+  const manifestEntry = entries.find(([entryName]) => entryName === 'manifest.json');
+  assert.ok(manifestEntry, 'backup must include its integrity manifest');
+  const manifest = JSON.parse(manifestEntry[1].toString('utf8'));
+  const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data);
+  entries.push([name, bytes]);
+  manifest.integrity.entries.push({
+    name,
+    byteLength: bytes.length,
+    sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+  });
+  manifestEntry[1] = Buffer.from(JSON.stringify(manifest));
+  return createZipBuffer(entries.map(([entryName, entryData]) => ({ name: entryName, data: entryData })));
+}
 
 test('restore overwrite preflights every attachment destination before replacing tenant files', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-preflight-'));
@@ -22,13 +36,16 @@ test('restore overwrite preflights every attachment destination before replacing
     fs.writeFileSync(existingAttachment, 'must-survive-invalid-restore');
 
     const backup = catalog.backupSystemDatabase(target.id);
+    installTestCatalogIdentityRegistry(catalog);
     const beforeDb = fs.readFileSync(path.join(dataDir, 'systems', target.dbFilename));
-    const entries = [...parseZipBuffer(backup.buffer).entries()];
-    entries.push(['attachments/invalid:name.txt', Buffer.from('invalid')]);
-    const maliciousArchive = createZipBuffer(entries.map(([name, data]) => ({ name, data })));
+    const maliciousArchive = createArchiveWithAdditionalEntry(
+      backup.buffer,
+      'attachments/invalid:name.txt',
+      Buffer.from('invalid')
+    );
 
     assert.throws(
-      () => catalog.restoreSystemFromZip(maliciousArchive, { overwriteSystemId: target.id }),
+      () => catalog.restoreSystemFromZip(maliciousArchive, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }),
       /unsafe path component/i
     );
     assert.deepEqual(fs.readFileSync(path.join(dataDir, 'systems', target.dbFilename)), beforeDb);
@@ -48,6 +65,7 @@ test('restore overwrite preflights module DB and sidecar paths before replacing 
     const target = catalog.createSystem({ name: 'Restore Module Target', provisionModulesNow: false });
     catalog.provisionErpModules(target.id, ['leases']);
     const backup = catalog.backupSystemDatabase(target.id);
+    installTestCatalogIdentityRegistry(catalog);
     const moduleDbPath = path.join(dataDir, 'apps', 'leasing', target.slug + '.db');
     const outsideFile = path.join(outsideDir, 'module-sentinel.db');
     fs.writeFileSync(outsideFile, 'outside-module-sentinel');
@@ -57,7 +75,7 @@ test('restore overwrite preflights module DB and sidecar paths before replacing 
     const booksDbPath = path.join(dataDir, 'systems', target.dbFilename);
     const beforeBooks = fs.readFileSync(booksDbPath);
     assert.throws(
-      () => catalog.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }),
+      () => catalog.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }),
       /symbolic link/i
     );
     assert.deepEqual(fs.readFileSync(booksDbPath), beforeBooks);
@@ -77,12 +95,15 @@ test('restore as new preflights every attachment destination before creating the
     catalog = createCatalog(dataDir, { skipAutoSeed: true });
     const source = catalog.createSystem({ name: 'Restore New Preflight Source', provisionModulesNow: false });
     const backup = catalog.backupSystemDatabase(source.id);
-    const entries = [...parseZipBuffer(backup.buffer).entries()];
-    entries.push(['attachments/late:invalid.txt', Buffer.from('invalid')]);
-    const maliciousArchive = createZipBuffer(entries.map(([name, data]) => ({ name, data })));
+    installTestCatalogIdentityRegistry(catalog);
+    const maliciousArchive = createArchiveWithAdditionalEntry(
+      backup.buffer,
+      'attachments/late:invalid.txt',
+      Buffer.from('invalid')
+    );
 
     assert.throws(
-      () => catalog.restoreSystemFromZip(maliciousArchive, { nameOverride: 'Restore New Invalid Target' }),
+      () => catalog.restoreSystemFromZip(maliciousArchive, { operation: 'restore_as_new', nameOverride: 'Restore New Invalid Target', bootstrapAdminUsername: 'restore-preflight-operator', bootstrapAdminPassword: 'RestorePreflightPassword123!' }),
       /unsafe path component/i
     );
     assert.equal(catalog.getSystemBySlug('restore-new-invalid-target'), null);
@@ -103,6 +124,7 @@ test('restore overwrite preflights module DB sidecars before replacing the Books
     const target = catalog.createSystem({ name: 'Restore Sidecar Target', provisionModulesNow: false });
     catalog.provisionErpModules(target.id, ['leases']);
     const backup = catalog.backupSystemDatabase(target.id);
+    installTestCatalogIdentityRegistry(catalog);
     const moduleDbPath = path.join(dataDir, 'apps', 'leasing', target.slug + '.db');
     const outsideFile = path.join(outsideDir, 'module-sidecar-sentinel');
     fs.writeFileSync(outsideFile, 'outside-module-sidecar-sentinel');
@@ -112,7 +134,7 @@ test('restore overwrite preflights module DB sidecars before replacing the Books
     const booksDbPath = path.join(dataDir, 'systems', target.dbFilename);
     const beforeBooks = fs.readFileSync(booksDbPath);
     assert.throws(
-      () => catalog.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }),
+      () => catalog.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }),
       /symbolic link/i
     );
     assert.deepEqual(fs.readFileSync(booksDbPath), beforeBooks);

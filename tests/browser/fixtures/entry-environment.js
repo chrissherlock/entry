@@ -220,6 +220,7 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
     cookie: systemAdminCookie,
     body: {
       name: 'Playwright tenant-scoped integration',
+      reason: 'Playwright acceptance fixture requires tenant-scoped ledger-view integration access.',
       permissions: ['ledger.view'],
     },
   });

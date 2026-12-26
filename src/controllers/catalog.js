@@ -332,7 +332,41 @@ export function createCatalogRouter(deps) {
   });
 
   router.post('/catalog/systems/:id/clone', requireCatalogAuth, (req, res) => {
-    const result = catalog.cloneSystem(req.params.id, { ...(req.body ?? {}), provisioningOperationKey: req.get('Idempotency-Key') || null }, req.catalogUser.username);
+    const reason = String(req.body?.reason || '').trim();
+    if (reason.length < 10 || reason.length > 500) {
+      res.status(400).json({ error: 'A reason of 10–500 characters is required for clone credential disposition.' });
+      return;
+    }
+    const result = catalog.cloneSystem(req.params.id, {
+      ...(req.body ?? {}),
+      actorId: String(req.catalogUser.id),
+      provisioningOperationKey: req.get('Idempotency-Key') || null,
+    }, req.catalogUser.username);
+    catalog.recordCatalogAuditEvent({
+      actorId: String(req.catalogUser.id),
+      actor: `catalog-admin:${req.catalogUser.username}`,
+      authMethod: 'catalog-session',
+      action: 'catalog.clone_credential_disposition',
+      targetType: 'catalog-system',
+      targetId: String(result.system?.id || ''),
+      outcome: 'success',
+      reasonCode: 'OPERATOR_PROVIDED',
+      details: {
+        reason,
+        operation: 'clone_as_new',
+        cloneMode: result.cloneMode,
+        credentialDispositionStatus: 'completed',
+        securityDisposition: 'copied accounts are disabled with both password hashes discarded; a new bootstrap administrator was provisioned using operator-supplied credentials',
+        bootstrapAdminUsername: String(req.body?.devAdminUsername || '').trim(),
+        requiredCredentialActions: [
+          'ensure copied sessions and refresh-token state cannot authenticate',
+          'invalidate copied API/service access credentials before activation',
+          'copied password hashes discarded and copied accounts disabled; fresh bootstrap administrator provisioned',
+          'keep integration and webhook secrets disabled until freshly provisioned and verified',
+        ],
+        userMigrationSummary: result.userMigrationSummary || null,
+      },
+    });
     res.status(201).json({
       ...result,
       systems: catalog.listSystems({ includeArchived: true, includeStats: true }),
@@ -483,16 +517,66 @@ export function createCatalogRouter(deps) {
       if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
         throw new LedgerError('Upload a valid .zip backup file.', 400);
       }
+      const operation = typeof req.query.operation === 'string' ? req.query.operation : '';
       const nameOverride = typeof req.query.name === 'string' ? req.query.name : '';
       const overwriteSystemId =
         typeof req.query.overwriteSystemId === 'string' && req.query.overwriteSystemId.trim()
           ? Number(req.query.overwriteSystemId)
           : null;
+      const reason = String(req.headers['x-operation-reason'] || '').trim();
+      if (reason.length < 10 || reason.length > 500) {
+        res.status(400).json({ error: 'A reason of 10–500 characters is required for restore credential disposition.' });
+        return;
+      }
       const result = catalog.restoreSystemFromZip(
         req.body,
-        { nameOverride, overwriteSystemId, provisioningOperationKey: req.get('Idempotency-Key') || null },
+        {
+          operation,
+          nameOverride,
+          overwriteSystemId,
+          actorId: String(req.catalogUser.id),
+          provisioningOperationKey: req.get('Idempotency-Key') || null,
+          bootstrapAdminUsername: String(req.headers['x-bootstrap-username'] || '').trim(),
+          bootstrapAdminPassword: String(req.headers['x-bootstrap-password'] || ''),
+        },
         req.catalogUser.username
       );
+      catalog.recordCatalogAuditEvent({
+        actorId: String(req.catalogUser.id),
+        actor: `catalog-admin:${req.catalogUser.username}`,
+        authMethod: 'catalog-session',
+        action: 'catalog.restore_credential_disposition',
+        targetType: 'catalog-system',
+        targetId: String(result.system?.id || overwriteSystemId || ''),
+        outcome: 'success',
+        reasonCode: 'OPERATOR_PROVIDED',
+        details: {
+          reason,
+          operation,
+          mode: result.mode,
+          credentialDispositionStatus: operation === 'restore_as_new' ? 'completed' : 'pending',
+          bootstrapAdminUsername: operation === 'restore_as_new'
+            ? String(req.headers['x-bootstrap-username'] || '').trim()
+            : null,
+          securityDisposition: operation === 'overwrite_same_tenant'
+            ? 'session, API-token and integration invalidation applied; password authority remains governed by the existing same-tenant restore policy'
+            : 'copied accounts are disabled with both password hashes discarded; a new bootstrap administrator was provisioned using operator-supplied credentials',
+          requiredCredentialActions: operation === 'overwrite_same_tenant'
+            ? [
+                'invalidate target sessions and refresh-token state at the restore boundary',
+                'exclude archived API/service access credentials and retain target-side credential authority',
+                'revoke or rotate affected target-issued access credentials',
+                'keep integrations and webhook secrets disabled pending fresh provisioning and verification',
+              ]
+            : [
+                'ensure copied sessions and refresh-token state cannot authenticate',
+                'invalidate copied API/service access credentials before activation',
+                'discard copied password hashes and keep copied accounts disabled until fresh bootstrap provisioning',
+                'keep integration and webhook secrets disabled until freshly provisioned and verified',
+              ],
+          operationAlreadyCompleted: Boolean(result.operationAlreadyCompleted),
+        },
+      });
       res.status(201).json({
         ok: true,
         ...result,

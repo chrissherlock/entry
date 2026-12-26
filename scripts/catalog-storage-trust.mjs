@@ -93,7 +93,12 @@ export function auditCatalogStorageTargets({
     }));
   };
 
-  for (const suppliedTarget of targetList) {
+  const auditTargetList = [...canonicalTargets].sort((left, right) => {
+    const leftDepth = path.relative(canonicalDataDir, left).split(path.sep).length;
+    const rightDepth = path.relative(canonicalDataDir, right).split(path.sep).length;
+    return leftDepth - rightDepth || left.localeCompare(right);
+  });
+  for (const suppliedTarget of auditTargetList) {
     const target = assertContainedTarget(canonicalDataDir, suppliedTarget);
     const relative = path.relative(canonicalDataDir, target);
     const components = relative ? relative.split(path.sep) : [];
@@ -104,11 +109,19 @@ export function auditCatalogStorageTargets({
 
     for (const component of components.slice(0, -1)) {
       current = path.join(current, component);
-      if (manifestByPath.has(current)) continue;
+      if (manifestByPath.has(current) || missingTargets.includes(current)) continue;
       try {
         inspectDirectoryAncestor(current);
       } catch (error) {
         if (isMissing(error)) {
+          // A missing ancestor is permitted only when it is itself an explicit,
+          // optional target in this operation's immutable trust inventory.
+          // Parent targets are audited before descendants, so this also makes
+          // the absence part of the frozen manifest and revalidation contract.
+          if (targetSet.has(current) && optionalTargetSet.has(current)) {
+            if (!missingTargets.includes(current)) missingTargets.push(current);
+            continue;
+          }
           throw new Error('Catalog destructive target has a missing intermediate directory: ' + current);
         }
         throw error;
@@ -123,7 +136,7 @@ export function auditCatalogStorageTargets({
         if (!optionalTargetSet.has(target)) {
           throw new Error('Catalog required destructive target is missing: ' + target);
         }
-        missingTargets.push(target);
+        if (!missingTargets.includes(target)) missingTargets.push(target);
         continue;
       }
       throw error;

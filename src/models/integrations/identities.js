@@ -11,6 +11,14 @@ import { runInTransaction, utcNowIso } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
 
 const CAPABILITY_TIERS = new Set(['read', 'command', 'approval', 'admin']);
+function requireOperationReason(reason) {
+  const clean = String(reason || '').trim();
+  if (clean.length < 10 || clean.length > 500) {
+    throw new LedgerError('A reason of 10–500 characters is required for integration credential changes.', 400, 'AUDIT_REASON_REQUIRED');
+  }
+  return clean;
+}
+
 const FORBIDDEN_INTEGRATION_SELF_ESCALATION_PERMS = new Set([
   'tokens.manage',
   'users.manage',
@@ -136,11 +144,13 @@ export function createIntegrationIdentities(db, { auth }) {
       permissions = [],
       allowedLedgerIds = null,
       expiresInDays = 90,
+      reason = '',
     } = {},
     actor,
     systemSlug = 'local'
   ) {
     assertHumanIssuer(actor);
+    requireOperationReason(reason);
     const cleanName = String(name || '').trim();
     if (!cleanName) {
       throw new LedgerError('Integration name is required.', 400);
@@ -226,11 +236,12 @@ export function createIntegrationIdentities(db, { auth }) {
 
   function rotateIntegrationCredential(
     integrationId,
-    { expiresInDays = 90, revokePrevious = true } = {},
+    { expiresInDays = 90, revokePrevious = true, reason = '' } = {},
     actor,
     systemSlug = 'local'
   ) {
     assertHumanIssuer(actor);
+    requireOperationReason(reason);
     const integration = getIntegration(integrationId);
     if (integration.isDisabled) {
       throw new LedgerError('Cannot rotate credentials for a disabled/revoked integration.', 409);
@@ -267,8 +278,9 @@ export function createIntegrationIdentities(db, { auth }) {
     });
   }
 
-  function revokeIntegration(integrationId, actor) {
+  function revokeIntegration(integrationId, actor, { reason = '' } = {}) {
     assertHumanIssuer(actor);
+    requireOperationReason(reason);
     const integration = getIntegration(integrationId);
     return runInTransaction(db, () => {
       const nowIso = utcNowIso();
@@ -283,11 +295,59 @@ export function createIntegrationIdentities(db, { auth }) {
     });
   }
 
+  function reactivateIntegration(
+    integrationId,
+    { confirmExternalReactivation = false, expiresInDays = 90, reason = '' } = {},
+    actor,
+    systemSlug = 'local'
+  ) {
+    assertHumanIssuer(actor);
+    requireOperationReason(reason);
+    if (confirmExternalReactivation !== true) {
+      throw new LedgerError(
+        'Explicit operator confirmation is required before reactivating an external integration.',
+        409,
+        'INTEGRATION_REACTIVATION_CONFIRMATION_REQUIRED'
+      );
+    }
+    const integration = getIntegration(integrationId);
+    if (!integration.isDisabled) {
+      throw new LedgerError('The integration is already active.', 409, 'INTEGRATION_ALREADY_ACTIVE');
+    }
+    return runInTransaction(db, () => {
+      const nowIso = utcNowIso();
+      const issued = auth.createServiceToken(
+        {
+          name: `${integration.name} (reactivated ${nowIso.slice(0, 10)})`,
+          permissions: integration.permissions,
+          allowedLedgerIds: integration.allowedLedgerIds,
+          expiresInDays,
+        },
+        actor,
+        systemSlug
+      );
+      db.prepare('UPDATE api_tokens SET integration_id = ? WHERE id = ?').run(
+        integration.id,
+        issued.record.id
+      );
+      db.prepare('UPDATE integrations SET is_disabled = 0, updated_at = ? WHERE id = ?').run(
+        nowIso,
+        integration.id
+      );
+      return {
+        integration: getIntegration(integration.id),
+        token: issued.token,
+        credential: issued.record,
+      };
+    });
+  }
+
   return {
     listIntegrations,
     getIntegration,
     createIntegration,
     rotateIntegrationCredential,
     revokeIntegration,
+    reactivateIntegration,
   };
 }

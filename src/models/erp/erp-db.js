@@ -77,76 +77,275 @@ export function normalizeAppKeyToModuleType(appKey) {
   return null;
 }
 
-export function openErpDatabase(erpDbPath) {
-  if (erpDbPath !== ':memory:') {
-    fs.mkdirSync(path.dirname(erpDbPath), { recursive: true });
+const ERP_GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const erpCreationCapabilities = new WeakMap();
+
+function erpIdentityError(code, message) {
+  return new LedgerError(message, 409, code);
+}
+
+function normalizeExpectedErpGuid(value) {
+  const guid = String(value ?? '').trim().toLowerCase();
+  if (!ERP_GUID_PATTERN.test(guid)) {
+    throw erpIdentityError(
+      'ERP_IDENTITY_EXPECTED_INVALID',
+      'The selected Catalog system does not provide a valid canonical ERP identity.'
+    );
   }
-  const db = new DatabaseSync(erpDbPath);
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec('PRAGMA busy_timeout = 5000;');
-  if (erpDbPath !== ':memory:') {
-    db.exec('PRAGMA journal_mode = WAL;');
+  return guid;
+}
+
+function assertErpDatabaseIdentity(db, expectedGuid) {
+  const metadataTable = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'erp_metadata'"
+  ).get();
+  if (!metadataTable) {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MISSING',
+      'The existing ERP database has no tenant identity metadata; normal open is blocked.'
+    );
   }
 
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS erp_metadata (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
-      erp_guid TEXT NOT NULL,
-      slug TEXT NOT NULL,
-      name TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+  let columns;
+  try {
+    columns = new Set(db.prepare('PRAGMA table_info(erp_metadata)').all().map((column) => column.name));
+  } catch {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MALFORMED',
+      'The existing ERP database tenant identity metadata cannot be inspected safely.'
     );
+  }
+  for (const column of ['id', 'erp_guid', 'slug', 'name', 'created_at', 'updated_at']) {
+    if (!columns.has(column)) {
+      throw erpIdentityError(
+        'ERP_IDENTITY_MALFORMED',
+        'The existing ERP database tenant identity metadata is incomplete or malformed.'
+      );
+    }
+  }
 
-    CREATE TABLE IF NOT EXISTS erp_settings (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
-      entity_name TEXT NOT NULL DEFAULT '',
-      country TEXT NOT NULL DEFAULT 'AU',
-      timezone TEXT NOT NULL DEFAULT 'Australia/Sydney',
-      locale TEXT NOT NULL DEFAULT 'en-AU',
-      date_format TEXT NOT NULL DEFAULT 'DMY',
-      time_format TEXT NOT NULL DEFAULT '24h',
-      default_currency TEXT NOT NULL DEFAULT 'AUD',
-      fiscal_year_start TEXT NOT NULL DEFAULT '',
-      fiscal_year_end TEXT NOT NULL DEFAULT '',
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+  let rows;
+  try {
+    rows = db.prepare('SELECT id, erp_guid FROM erp_metadata').all();
+  } catch {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MALFORMED',
+      'The existing ERP database tenant identity metadata cannot be read safely.'
     );
-
-    CREATE TABLE IF NOT EXISTS user_erp_grants (
-      user_id INTEGER PRIMARY KEY,
-      is_erp_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_erp_admin IN (0, 1)),
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+  }
+  if (rows.length === 0) {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MISSING',
+      'The existing ERP database has no tenant identity row; normal open is blocked.'
     );
-
-    CREATE TABLE IF NOT EXISTS user_module_grants (
-      user_id INTEGER NOT NULL,
-      module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
-      module_guid TEXT NOT NULL DEFAULT '',
-      operational_role TEXT NOT NULL DEFAULT 'none' CHECK (operational_role IN ('none', 'viewer', 'operator', 'approver', 'owner')),
-      is_module_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_module_admin IN (0, 1)),
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-      PRIMARY KEY (user_id, module_type)
+  }
+  if (rows.length !== 1 || Number(rows[0].id) !== 1) {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MALFORMED',
+      'The existing ERP database has an ambiguous tenant identity record.'
     );
+  }
 
-    CREATE TABLE IF NOT EXISTS erp_audit_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      actor_user_id INTEGER,
-      actor_username TEXT NOT NULL DEFAULT 'system',
-      action TEXT NOT NULL,
-      target_type TEXT NOT NULL DEFAULT '',
-      target_id TEXT NOT NULL DEFAULT '',
-      details_json TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+  const storedGuid = String(rows[0].erp_guid ?? '').trim().toLowerCase();
+  if (!ERP_GUID_PATTERN.test(storedGuid)) {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MALFORMED',
+      'The existing ERP database tenant identity is empty or malformed.'
     );
-  `);
+  }
+  if (storedGuid !== expectedGuid) {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MISMATCH',
+      'The ERP database belongs to a different Catalog identity; normal open is blocked.'
+    );
+  }
+}
 
-  // Lossless upgrade for existing erp.db files whose user_module_grants CHECK constraint predates Layer 2-4 modules
-  const grantsTableSql =
-    db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_module_grants'").get()?.sql || '';
-  if (grantsTableSql && !grantsTableSql.includes("'receivables'")) {
+function sameFileIdentity(left, right) {
+  return Boolean(left && right && left.dev === right.dev && left.ino === right.ino);
+}
+
+function statRegularErpFile(erpDbPath, expectedStat = null) {
+  let stat;
+  try {
+    stat = fs.lstatSync(erpDbPath);
+  } catch {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MISSING',
+      'The ERP database file is missing; normal open cannot create or adopt a replacement.'
+    );
+  }
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw erpIdentityError(
+      'ERP_DATABASE_UNSAFE',
+      'The ERP database path is not a regular file; normal open is blocked.'
+    );
+  }
+  if (expectedStat && !sameFileIdentity(stat, expectedStat)) {
+    throw erpIdentityError(
+      'ERP_DATABASE_CHANGED_DURING_OPEN',
+      'The ERP database file changed during identity verification; normal open is blocked.'
+    );
+  }
+  return stat;
+}
+
+/**
+ * Exclusively reserves a genuinely new ERP database file and returns a
+ * one-use in-process capability proving that this call created the file.
+ * The capability is bound to the resolved path and filesystem object.
+ */
+export function reserveNewErpDatabase(erpDbPath, createdFiles = []) {
+  if (typeof erpDbPath !== 'string' || !erpDbPath.trim() || erpDbPath === ':memory:') {
+    throw new TypeError('A disk ERP database path is required for exclusive reservation.');
+  }
+  const resolvedPath = path.resolve(erpDbPath);
+  const fd = fs.openSync(resolvedPath, 'wx', 0o600);
+  let stat;
+  try {
+    stat = fs.fstatSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (!stat.isFile() || stat.size !== 0) {
+    fs.rmSync(resolvedPath, { force: true });
+    throw erpIdentityError(
+      'ERP_NEW_STORE_PROVENANCE_INVALID',
+      'The exclusively reserved ERP database is not a new empty regular file.'
+    );
+  }
+  createdFiles.push(resolvedPath);
+  const capability = Object.freeze({});
+  erpCreationCapabilities.set(capability, {
+    path: resolvedPath,
+    dev: stat.dev,
+    ino: stat.ino,
+  });
+  return capability;
+}
+
+export function openErpDatabase(
+  erpDbPath,
+  {
+    erpGuid = '',
+    systemSlug = '',
+    systemName = '',
+    creationCapability = null,
+  } = {}
+) {
+  const expectedGuid = normalizeExpectedErpGuid(erpGuid);
+  const isMemoryDatabase = erpDbPath === ':memory:';
+  let isNewStore = isMemoryDatabase;
+  let expectedFileStat = null;
+
+  if (!isMemoryDatabase) {
+    if (creationCapability) {
+      const proof = erpCreationCapabilities.get(creationCapability);
+      const resolvedPath = path.resolve(erpDbPath);
+      if (!proof || proof.path !== resolvedPath) {
+        throw erpIdentityError(
+          'ERP_NEW_STORE_PROVENANCE_INVALID',
+          'The ERP database creation capability is invalid or belongs to another path.'
+        );
+      }
+      expectedFileStat = statRegularErpFile(resolvedPath);
+      if (expectedFileStat.dev !== proof.dev || expectedFileStat.ino !== proof.ino || expectedFileStat.size !== 0) {
+        throw erpIdentityError(
+          'ERP_NEW_STORE_PROVENANCE_INVALID',
+          'The exclusively reserved ERP database changed before initialisation.'
+        );
+      }
+      erpCreationCapabilities.delete(creationCapability);
+      isNewStore = true;
+    } else {
+      expectedFileStat = statRegularErpFile(erpDbPath);
+      let inspectionDb = null;
+      try {
+        inspectionDb = new DatabaseSync(erpDbPath, { readOnly: true });
+        assertErpDatabaseIdentity(inspectionDb, expectedGuid);
+      } catch (error) {
+        if (error?.code?.startsWith('ERP_IDENTITY_') || error?.code === 'ERP_DATABASE_UNSAFE'
+          || error?.code === 'ERP_DATABASE_CHANGED_DURING_OPEN') {
+          throw error;
+        }
+        throw erpIdentityError(
+          'ERP_IDENTITY_INSPECTION_FAILED',
+          'The existing ERP database identity could not be inspected safely.'
+        );
+      } finally {
+        try {
+          inspectionDb?.close();
+        } catch {
+          // Preserve the original identity-inspection failure.
+        }
+      }
+      statRegularErpFile(erpDbPath, expectedFileStat);
+    }
+  }
+
+  let db = null;
+  try {
+    db = new DatabaseSync(erpDbPath);
+    if (!isNewStore) {
+      statRegularErpFile(erpDbPath, expectedFileStat);
+      // Revalidate on the writable connection before WAL activation or any DDL.
+      assertErpDatabaseIdentity(db, expectedGuid);
+    } else if (!isMemoryDatabase) {
+      const currentStat = statRegularErpFile(erpDbPath, expectedFileStat);
+      if (currentStat.size !== 0) {
+        throw erpIdentityError(
+          'ERP_NEW_STORE_PROVENANCE_INVALID',
+          'The reserved ERP database is no longer empty at initialisation.'
+        );
+      }
+      const existingObjects = db.prepare(
+        "SELECT name FROM sqlite_master WHERE type IN ('table', 'index', 'view', 'trigger') AND name NOT LIKE 'sqlite_%'"
+      ).all();
+      if (existingObjects.length > 0) {
+        throw erpIdentityError(
+          'ERP_NEW_STORE_PROVENANCE_INVALID',
+          'The reserved ERP database already contains schema objects; initialisation is blocked.'
+        );
+      }
+    }
+
+    db.exec('PRAGMA foreign_keys = ON;');
+    db.exec('PRAGMA busy_timeout = 5000;');
+    if (!isMemoryDatabase) {
+      db.exec('PRAGMA journal_mode = WAL;');
+    }
+
     db.exec(`
-      BEGIN IMMEDIATE;
-      CREATE TABLE user_module_grants_new (
+      CREATE TABLE IF NOT EXISTS erp_metadata (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        erp_guid TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS erp_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        entity_name TEXT NOT NULL DEFAULT '',
+        country TEXT NOT NULL DEFAULT 'AU',
+        timezone TEXT NOT NULL DEFAULT 'Australia/Sydney',
+        locale TEXT NOT NULL DEFAULT 'en-AU',
+        date_format TEXT NOT NULL DEFAULT 'DMY',
+        time_format TEXT NOT NULL DEFAULT '24h',
+        default_currency TEXT NOT NULL DEFAULT 'AUD',
+        fiscal_year_start TEXT NOT NULL DEFAULT '',
+        fiscal_year_end TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS user_erp_grants (
+        user_id INTEGER PRIMARY KEY,
+        is_erp_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_erp_admin IN (0, 1)),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS user_module_grants (
         user_id INTEGER NOT NULL,
         module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
         module_guid TEXT NOT NULL DEFAULT '',
@@ -155,68 +354,110 @@ export function openErpDatabase(erpDbPath) {
         updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
         PRIMARY KEY (user_id, module_type)
       );
-      INSERT INTO user_module_grants_new (user_id, module_type, module_guid, operational_role, is_module_admin, updated_at)
-      SELECT user_id, module_type, module_guid, operational_role, is_module_admin, updated_at FROM user_module_grants;
-      DROP TABLE user_module_grants;
-      ALTER TABLE user_module_grants_new RENAME TO user_module_grants;
-      COMMIT;
+
+      CREATE TABLE IF NOT EXISTS erp_audit_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        actor_user_id INTEGER,
+        actor_username TEXT NOT NULL DEFAULT 'system',
+        action TEXT NOT NULL,
+        target_type TEXT NOT NULL DEFAULT '',
+        target_id TEXT NOT NULL DEFAULT '',
+        details_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
     `);
-  }
 
-  // Per-user UI preference overrides (Spec: system-ui-and-entity-conversion.md, ADR-0009)
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS user_ui_preferences (
-      user_id INTEGER PRIMARY KEY,
-      ui_profile TEXT NOT NULL CHECK (ui_profile IN ('SIMPLIFIED_PERSONAL', 'FULL_ACCOUNTING')),
-      show_accounting_details INTEGER NOT NULL DEFAULT 0 CHECK (show_accounting_details IN (0, 1)),
-      ui_version TEXT NOT NULL DEFAULT '2.0',
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-
-    CREATE TABLE IF NOT EXISTS sod_conflict_waivers (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id INTEGER NOT NULL,
-      rule_code TEXT NOT NULL,
-      mitigating_control TEXT NOT NULL,
-      approved_by_user_id INTEGER,
-      approved_by_username TEXT NOT NULL DEFAULT 'admin',
-      expires_at TEXT NOT NULL,
-      revoked_at TEXT,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-  `);
-
-  // Backward-compatible domain_role column on user_module_grants (ADR-0012)
-  const grantCols = new Set(db.prepare('PRAGMA table_info(user_module_grants)').all().map((c) => c.name));
-  if (!grantCols.has('domain_role')) {
-    db.exec("ALTER TABLE user_module_grants ADD COLUMN domain_role TEXT NOT NULL DEFAULT '';");
-  }
-
-  // Backward-compatible per-user ui_version column on user_ui_preferences
-  const uiPrefCols = new Set(db.prepare('PRAGMA table_info(user_ui_preferences)').all().map((c) => c.name));
-  if (!uiPrefCols.has('ui_version')) {
-    db.exec(`ALTER TABLE user_ui_preferences ADD COLUMN ui_version TEXT NOT NULL DEFAULT '${CURRENT_UI_RELEASE.version}';`);
-  }
-
-  // Backward-compatible ALTER TABLE additions to erp_settings for existing erp.db files
-  const settingsCols = new Set(db.prepare('PRAGMA table_info(erp_settings)').all().map((c) => c.name));
-  const settingsAdditions = [
-    ["default_ui_profile", "TEXT NOT NULL DEFAULT 'FULL_ACCOUNTING'"],
-    ["default_show_accounting_details", "INTEGER NOT NULL DEFAULT 1"],
-    ["entity_type", "TEXT NOT NULL DEFAULT 'COMPANY_PTY_LTD'"],
-    ["book_purpose", "TEXT NOT NULL DEFAULT 'BUSINESS_OPERATING'"],
-    ["gst_registered", "INTEGER NOT NULL DEFAULT 1"],
-    ["payg_withholding_registered", "INTEGER NOT NULL DEFAULT 1"],
-    ["fbt_registered", "INTEGER NOT NULL DEFAULT 0"],
-    ["governance_mode", "TEXT NOT NULL DEFAULT 'DUAL_DUTY_MAKER_CHECKER'"],
-  ];
-  for (const [col, def] of settingsAdditions) {
-    if (!settingsCols.has(col)) {
-      db.exec(`ALTER TABLE erp_settings ADD COLUMN ${col} ${def};`);
+    // Lossless upgrade for existing erp.db files whose user_module_grants CHECK constraint predates Layer 2-4 modules
+    const grantsTableSql =
+      db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_module_grants'").get()?.sql || '';
+    if (grantsTableSql && !grantsTableSql.includes("'receivables'")) {
+      db.exec(`
+        BEGIN IMMEDIATE;
+        CREATE TABLE user_module_grants_new (
+          user_id INTEGER NOT NULL,
+          module_type TEXT NOT NULL CHECK (module_type IN ('books', 'leases', 'loans', 'stock', 'payroll', 'treasury', 'payables', 'receivables', 'tax', 'assets', 'projects', 'investments')),
+          module_guid TEXT NOT NULL DEFAULT '',
+          operational_role TEXT NOT NULL DEFAULT 'none' CHECK (operational_role IN ('none', 'viewer', 'operator', 'approver', 'owner')),
+          is_module_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_module_admin IN (0, 1)),
+          updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+          PRIMARY KEY (user_id, module_type)
+        );
+        INSERT INTO user_module_grants_new (user_id, module_type, module_guid, operational_role, is_module_admin, updated_at)
+        SELECT user_id, module_type, module_guid, operational_role, is_module_admin, updated_at FROM user_module_grants;
+        DROP TABLE user_module_grants;
+        ALTER TABLE user_module_grants_new RENAME TO user_module_grants;
+        COMMIT;
+      `);
     }
-  }
 
-  return db;
+    // Per-user UI preference overrides (Spec: system-ui-and-entity-conversion.md, ADR-0009)
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS user_ui_preferences (
+        user_id INTEGER PRIMARY KEY,
+        ui_profile TEXT NOT NULL CHECK (ui_profile IN ('SIMPLIFIED_PERSONAL', 'FULL_ACCOUNTING')),
+        show_accounting_details INTEGER NOT NULL DEFAULT 0 CHECK (show_accounting_details IN (0, 1)),
+        ui_version TEXT NOT NULL DEFAULT '2.0',
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS sod_conflict_waivers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        rule_code TEXT NOT NULL,
+        mitigating_control TEXT NOT NULL,
+        approved_by_user_id INTEGER,
+        approved_by_username TEXT NOT NULL DEFAULT 'admin',
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+    `);
+
+    // Backward-compatible domain_role column on user_module_grants (ADR-0012)
+    const grantCols = new Set(db.prepare('PRAGMA table_info(user_module_grants)').all().map((c) => c.name));
+    if (!grantCols.has('domain_role')) {
+      db.exec("ALTER TABLE user_module_grants ADD COLUMN domain_role TEXT NOT NULL DEFAULT '';");
+    }
+
+    // Backward-compatible per-user ui_version column on user_ui_preferences
+    const uiPrefCols = new Set(db.prepare('PRAGMA table_info(user_ui_preferences)').all().map((c) => c.name));
+    if (!uiPrefCols.has('ui_version')) {
+      db.exec(`ALTER TABLE user_ui_preferences ADD COLUMN ui_version TEXT NOT NULL DEFAULT '${CURRENT_UI_RELEASE.version}';`);
+    }
+
+    // Backward-compatible ALTER TABLE additions to erp_settings for existing erp.db files
+    const settingsCols = new Set(db.prepare('PRAGMA table_info(erp_settings)').all().map((c) => c.name));
+    const settingsAdditions = [
+      ["default_ui_profile", "TEXT NOT NULL DEFAULT 'FULL_ACCOUNTING'"],
+      ["default_show_accounting_details", "INTEGER NOT NULL DEFAULT 1"],
+      ["entity_type", "TEXT NOT NULL DEFAULT 'COMPANY_PTY_LTD'"],
+      ["book_purpose", "TEXT NOT NULL DEFAULT 'BUSINESS_OPERATING'"],
+      ["gst_registered", "INTEGER NOT NULL DEFAULT 1"],
+      ["payg_withholding_registered", "INTEGER NOT NULL DEFAULT 1"],
+      ["fbt_registered", "INTEGER NOT NULL DEFAULT 0"],
+      ["governance_mode", "TEXT NOT NULL DEFAULT 'DUAL_DUTY_MAKER_CHECKER'"],
+    ];
+    for (const [col, def] of settingsAdditions) {
+      if (!settingsCols.has(col)) {
+        db.exec(`ALTER TABLE erp_settings ADD COLUMN ${col} ${def};`);
+      }
+    }
+
+    if (isNewStore) {
+      const now = utcNowIso();
+      db.prepare(
+        'INSERT INTO erp_metadata (id, erp_guid, slug, name, created_at, updated_at) VALUES (1, ?, ?, ?, ?, ?)'
+      ).run(expectedGuid, String(systemSlug || ''), String(systemName || ''), now, now);
+    }
+    return db;
+  } catch (error) {
+    try {
+      db?.close();
+    } catch {
+      // Preserve the original ERP database open/initialisation failure.
+    }
+    throw error;
+  }
 }
 
 export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemName = '', booksDb = null, modules = [] } = {}) {
@@ -227,14 +468,18 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     }
   }
 
+  const canonicalErpGuid = normalizeExpectedErpGuid(erpGuid);
+  assertErpDatabaseIdentity(erpDb, canonicalErpGuid);
   const now = utcNowIso();
-  erpDb
-    .prepare(
-      `INSERT INTO erp_metadata (id, erp_guid, slug, name, created_at, updated_at)
-       VALUES (1, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET erp_guid = excluded.erp_guid, slug = excluded.slug, name = excluded.name, updated_at = excluded.updated_at`
-    )
-    .run(erpGuid || '', systemSlug || '', systemName || '', now, now);
+  const metadataUpdate = erpDb.prepare(
+    'UPDATE erp_metadata SET slug = ?, name = ?, updated_at = ? WHERE id = 1 AND lower(erp_guid) = ?'
+  ).run(systemSlug || '', systemName || '', now, canonicalErpGuid);
+  if (Number(metadataUpdate.changes) !== 1) {
+    throw erpIdentityError(
+      'ERP_IDENTITY_MISMATCH',
+      'The ERP database identity changed before descriptive metadata could be updated.'
+    );
+  }
 
   erpDb
     .prepare(
