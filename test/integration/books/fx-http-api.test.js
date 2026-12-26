@@ -112,8 +112,7 @@ test('Mounted /api/v1 FX endpoints work end-to-end through createApp with auth a
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({
-        csv: 'rate_date,quote_currency,rate,rate_type
-2026-03-31,JPY,0.0105,period_end',
+        csv: 'rate_date,quote_currency,rate,rate_type\n2026-03-31,JPY,0.0105,period_end',
       }),
     });
     assert.equal(importRes.status, 201);
