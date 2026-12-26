@@ -18,12 +18,17 @@ function main() {
   const findings = [];
   let agents = read('AGENTS.md');
   if (agents === null) findings.push('AGENTS.md is missing');
-  else if (!agents.includes(START) || !agents.includes(END)) {
-    findings.push('AGENTS.md is missing the marked STE section');
-    if (fix) { agents = agents.trimEnd() + '\n\n' + BLOCK + '\n'; write('AGENTS.md', agents); }
+  else {
+    const expected = agents.includes(START) && agents.includes(END)
+      ? agents.replace(new RegExp(START + '[\\\\s\\\\S]*?' + END), BLOCK)
+      : agents.trimEnd() + '\\n\\n' + BLOCK;
+    if (agents !== expected) {
+      findings.push('AGENTS.md STE section is missing or differs from the canonical block');
+      if (fix) { agents = expected.endsWith('\\n') ? expected : expected + '\\n'; write('AGENTS.md', agents); }
+    }
   }
-  if (read('.ste-dictionary.yaml') === null) {
-    findings.push('.ste-dictionary.yaml is missing');
+  if (read('.ste-dictionary.yaml') !== DICTIONARY) {
+    findings.push('.ste-dictionary.yaml is missing or differs from the canonical dictionary');
     if (fix) write('.ste-dictionary.yaml', DICTIONARY);
   }
   if (read('scripts/check-ste.js') === null) findings.push('scripts/check-ste.js is missing');
