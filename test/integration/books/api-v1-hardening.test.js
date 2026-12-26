@@ -1,4 +1,4 @@
-import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport test from 'node:test';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport test from 'node:test';
 import express from 'express';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,7 +15,7 @@ const TOKEN_ENDPOINT = '/api/v1/tokens';
 function createTempDb() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-p7-'));
   const dbPath = path.join(dir, 'test.sqlite');
-  const db = createDatabase(dbPath, { seedDefaultAdmin: true });\nbootstrapTestLocalErpIdentity(db);
+  const db = createDatabase(dbPath, { seedDefaultAdmin: true });\nbootstrapTestLocalErpIdentity(db);\nbootstrapTestLocalErpIdentity(db);
   return {
     db,
     cleanup() {
