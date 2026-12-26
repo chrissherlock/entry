@@ -1,6 +1,6 @@
 # ERP Tenant Identity Repair Evidence Policy
 
-**Status:** Normative design policy; implementation and qualifying evidence-source discovery remain open.
+**Status:** Normative evidence and authority policy; isolated alpha repair-service implementation and mechanism verification are complete. Real-world evidence-source qualification remains deferred until after release; no production repair is enabled or authorised.
 **Owner:** ERP / Catalog identity architecture
 **Tracking:** [#646 — Verify ERP database tenant identity before opening or updating metadata](https://github.com/chrissherlock/entry/issues/646), under [#642 — Enforce canonical ERP tenant identity integrity across Catalog, ERP metadata and clone/restore](https://github.com/chrissherlock/entry/issues/642).
 **Related contract:** [#645 — Define explicit ERP clone, backup and restore identity modes](https://github.com/chrissherlock/entry/issues/645).
@@ -8,7 +8,7 @@
 **Architecture decisions:** [ADR-0023 — ERP Tenant Identity Verification and Exceptional Repair](../../docs/adr/0023-erp-tenant-identity-verification-and-exceptional-repair.md); [ADR-0024 — Catalog ERP Identity Repair Operator Interfaces](../../docs/adr/0024-catalog-erp-identity-repair-operator-interfaces.md).
 **Operator guidance:** [ERP Tenant Identity Repair Operator Runbook](../../docs/operations/erp-tenant-identity-repair-runbook.md).
 
-> This document defines the evidence and authority policy for exceptional repair of an ERP database's tenant identity. It is a design contract, not evidence that a qualifying source, verifier or repair implementation exists. A documented policy does not authorise a production repair.
+> This document defines the evidence and authority policy for exceptional repair of an ERP database's tenant identity, together with the current implementation boundary. The alpha repair service and synthetic-fixture mechanism tests exist, but no qualifying real-world evidence source or production verifier is configured. This does not authorise a production repair.
 
 ## 1. Purpose and scope
 
@@ -179,7 +179,7 @@ The service MUST:
 6. Perform only the narrowly authorised identity repair in a transaction; it MUST NOT alter business data or unrelated metadata.
 7. Record the attempt and outcome under the append-only Catalog audit contract.
 
-The detailed actor/reason/evidence/approval fields, audit transaction semantics and rollback proof remain AC-05.3–AC-05.5. This route and service are a required design contract, not a claim that those controls or the endpoint already exist.
+The detailed actor/reason/evidence/approval fields, audit transaction semantics and rollback proof are specified in AC-05.3–AC-05.5. The internal Catalog-owned service and its isolated mechanism tests are implemented; the HTTP route remains a proposed contract and is not implemented.
 
 **Failure and response boundary**
 Authentication failure, inactive or changed target, evidence rejection, source conflict, stale content, generation change or unavailable verification MUST fail closed. A rejected request MUST leave the ERP database byte-for-byte unchanged and MUST NOT create a writable tenant context as a side effect.
@@ -187,11 +187,9 @@ Authentication failure, inactive or changed target, evidence rejection, source c
 Responses MUST use stable, non-disclosing error categories and safe Catalog-local references. They MUST NOT return raw conflicting GUIDs, database paths, evidence contents or secrets to an unauthorised caller. The endpoint is not a general recovery interface for restore journals, tombstones, path claims or unrelated tenant data.
 
 **Current implementation assessment**
-Source review found Catalog Administrator routes in `src/controllers/catalog.js` guarded by `requireCatalogAuth`, and `src/app.js` defines that guard by requiring `req.catalogUser`. The separate inventory guard can accept the narrow `catalog.systems.read` credential and is unsuitable for repair. No ERP tenant-identity repair route currently exists. The existing restore protocol explicitly states that `manual_repair_required` is a quarantine/visibility state and exposes no manual-repair mutation endpoint.
+Catalog Administrator routes use `requireCatalogAuth`, which requires `req.catalogUser`; the separate inventory guard can accept the narrow `catalog.systems.read` credential and is unsuitable for repair. The dedicated internal repair service is implemented in `src/models/catalog/erp-identity-repair.js` and is invoked through the Catalog model API. It derives the actor from a live Catalog Administrator session, resolves the immutable Catalog target/generation/path server-side, requires a server-side evidence resolver, applies the `erp_identity_repair` mutation fence, performs a narrow ERP identity compare-and-swap, consumes a separately pre-provisioned immutable receipt schema, and links the committed receipt to the append-only Catalog audit stream. It supports receipt-based reconciliation after an interrupted/unknown commit, including a fresh Catalog service instance and expired-fence takeover.
 
-The route and service above are therefore **proposed contract only**. No endpoint, verifier, production repair or metadata mutation is claimed complete.
-
-This policy defines the proposed route contract, but does not claim an endpoint or verifier is implemented or authorise production use. The implementation issue must supply concrete positive and negative tests, including proof of no writable open/mutation on rejection.
+The repair service is **internal-only**: no HTTP repair route or CLI is implemented. The production evidence resolver is not configured, and test-only synthetic issuers/fault injection are rejected outside `NODE_ENV=test`; consequently real-database repair remains disabled and fail-closed. The receipt schema is a separate prerequisite and is neither created nor migrated by the repair service. The `erp_identity_repair` Catalog mutation-claim migration was tested only against disposable Catalog databases. No production repair, live ERP metadata mutation, receipt-schema provisioning or live Catalog migration is claimed or authorised.
 
 ### 6.2 Audit event contract and access controls (AC-05.3)
 
@@ -237,7 +235,7 @@ The event MUST preserve both the originally observed before-state and final afte
 5. On success, append the execution result with exact before/after identity values and resulting content reference. A committed repair cannot be reported as successful without a durable, integrity-protected audit outcome.
 6. Never overwrite earlier events to represent a later state; corrections are new linked events with actor, reason and correction reference.
 
-AC-05.3 is a design contract. AC-05.4 owns transaction mechanics and AC-05.5 owns byte-for-byte rollback proof and immutable audit outcome verification. No endpoint or audit implementation is claimed by this specification.
+AC-05.3 defines the normative audit contract. The alpha implementation appends linked `requested`, `prepared`, `failed`/`rejected`, `aborted` and `completed` Catalog events through the Catalog audit service. The successful completion event binds the operation ID, generation and fencing sequence, prepare event ID/hash, immutable ERP receipt ID/digest, assurance level, before/after identity and content digests, and plan digest. Tests verify the audit hash chain and reject UPDATE/DELETE attempts against both the receipt and Catalog audit event. Audit field `fencingSequence` intentionally avoids the generic sanitizer's credential-key redaction of names containing `token`; the immutable ERP receipt retains its `fencing_token` column.
 
 ### 6.3 Transactional repair and durable audit coupling (AC-05.4)
 
@@ -304,11 +302,11 @@ Audit unavailability before prepare prevents mutation. Audit unavailability afte
 - Do not retry automatically after any uncertain commit, lock loss or audit failure. Retries require receipt inspection and the same immutable operation plan; a changed plan requires a new operation ID and fresh evidence/approval.
 - The caller receives only a stable outcome and safe operation reference. Raw conflicting identities, paths, evidence contents and secrets remain restricted under AC-05.3.
 
-AC-05.4 is a design contract. AC-05.5 separately proves complete rollback/non-mutation and immutable audit outcome behaviour under injected failures. No endpoint, receipt schema, transaction implementation, migration or production repair is claimed by this section.
+The service implements the AC-05.4 prepare/commit/reconcile protocol and AC-05.5 failure/recovery proof. It uses a separately pre-provisioned ERP receipt schema; the command rejects safely when that schema is absent and never creates or migrates it. ERP identity and receipt commit in one ERP transaction. Because ERP and Catalog are separate SQLite stores, a committed receipt without a durable Catalog completion event is reported as `committed_audit_pending`, blocks re-execution, and is reconciled from the immutable receipt. The implementation does not claim cross-database ACID atomicity.
 
 ## 7. Implementation and verification gates
 
-The policy is a normative design contract. Real-world evidence availability and implementation/testing of the repair mechanism are separate concerns.
+The policy is normative. The alpha repair mechanism is implemented and verified using isolated disposable databases and test-only synthetic evidence. Real-world evidence availability/qualification remains a separate post-release enablement prerequisite.
 
 ### 7.1 Test implementation may proceed with synthetic fixtures
 
@@ -345,6 +343,7 @@ Until the post-release evidence qualification is complete, any real-database rep
 
 ## 8. Change history
 
+- **2026-12-26:** Completed the alpha internal repair-service implementation and AC-05.5 mechanism verification. Exact-head CI [#51907191121](https://github.com/chrissherlock/entry/actions/runs/51907191121) and post-merge `main` CI [#51907282406](https://github.com/chrissherlock/entry/actions/runs/51907282406) passed all nine jobs. The repair-specific integration suite passed its 14 tests covering Level A/B/C, production isolation, rollback, audit append failures, immutable receipts/events, and same-process/process-restart reconciliation. This is synthetic test-only mechanism proof, not qualification of real-world tenant evidence or authorisation for production repair.
 - **2026-12-26:** Clarified that synthetic Level A/B/C fixtures may be used only in isolated test environments to implement and verify the repair mechanism. Test fixtures cannot establish real tenant ownership or be trusted by production configuration. Per user decision, selection and qualification of real-world Level A/B evidence sources is deferred until after release; it is not an alpha implementation blocker. Any real-database repair remains disabled and fail-closed until the post-release evidence gate is completed.
 
 - **2026-12-26:** The alpha service contract now consumes the pre-provisioned receipt schema without creating or migrating it. The receipt contract explicitly stores `approver_id` (NULL for Level A; the distinct Catalog Administrator principal for Level B).
