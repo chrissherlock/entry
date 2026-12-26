@@ -93,6 +93,29 @@ const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 const MANUAL_DIR = path.resolve(__dirname, '..', 'docs', 'manual');
 const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
 
+function isErpIdentityOpenFailure(error) {
+  const code = String(error?.code || '');
+  return code.startsWith('ERP_IDENTITY_')
+    || code === 'ERP_DATABASE_UNSAFE'
+    || code === 'ERP_DATABASE_CHANGED_DURING_OPEN';
+}
+
+function recordErpIdentityOpenFailure(requestTracing, system, error) {
+  // The trace is the operator-facing diagnostic reference. Store only the
+  // server-resolved Catalog record reference and safe failure category; never
+  // include either the expected or conflicting ERP GUID or a filesystem path.
+  requestTracing.setContext({
+    tenantSlug: system.slug,
+    databaseId: system.id,
+    module: 'entry.erp',
+  });
+  requestTracing.record('erp.identity.open.rejected', {
+    database: 'erp',
+    code: String(error?.code || 'ERP_IDENTITY_OPEN_FAILED'),
+    statusCode: Number.isInteger(error?.status) ? error.status : 409,
+  }, 'warn');
+}
+
 export function createApp(dbOrCatalog, options = {}) {
   const app = express();
   const systemLogger = createSystemLogger({ service: 'entry' });
@@ -436,7 +459,12 @@ export function createApp(dbOrCatalog, options = {}) {
           req.sessionMode = 'token';
           ctxStore.run(ctx, () => next());
           return;
-        } catch {
+        } catch (error) {
+          if (isErpIdentityOpenFailure(error)) {
+            recordErpIdentityOpenFailure(requestTracing, sys, error);
+            next(error);
+            return;
+          }
           if (requestPath.startsWith('/api/v1/catalog/')) {
             catalog.recordCatalogAuditEvent({ actor: `tenant-token:${tokenSlug}`, authMethod: 'tenant-bearer', action: 'catalog.authentication_denied', targetType: 'catalog-route', targetId: requestPath, outcome: 'denied', reasonCode: 'TENANT_TOKEN_INVALID', requestId: req.requestId, sourceIp: req.ip || req.socket?.remoteAddress, userAgent: req.headers['user-agent'] });
             if (requestPath === '/api/v1/catalog/database-inventory') catalog.recordCatalogInventoryAccess({ allowed: false, actor: `tenant-token:${tokenSlug}` });
@@ -496,8 +524,15 @@ export function createApp(dbOrCatalog, options = {}) {
             ctxStore.run(ctx, () => next());
             return;
           }
-        } catch {
-          // fall through as unauthenticated
+        } catch (error) {
+          if (isErpIdentityOpenFailure(error)) {
+            recordErpIdentityOpenFailure(requestTracing, sys, error);
+            next(error);
+            return;
+          }
+          // Invalid sessions still fall through as unauthenticated. Storage
+          // identity failures are different: propagate the fail-closed result
+          // instead of disguising it as an expired or invalid session.
         }
       }
     }
