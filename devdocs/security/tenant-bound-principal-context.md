@@ -75,6 +75,7 @@ An orphaned session whose referenced user row no longer exists cannot pass the i
 - `6ea1cb39ff6560ae9de81b3bdf8426109afb8cfc` — add valid, caller-spoofing, disabled-user and orphaned-session regression coverage.
 - `ecdc547ed475ec1e0463f3fc4573b5a96cdb368d` — document the human principal contract.
 - `9879d6959a76b1dc4c107d9bd310ed694bcac53f` — update the invariant matrix and current evidence.
+- `fade5987c7b888066fd554570a3653bc2d848d8c` — correct the orphaned-session test to operate on the active tenant context database.
 
 **Changed source and test paths:**
 - `src/app.js`
@@ -82,4 +83,4 @@ An orphaned session whose referenced user row no longer exists cannot pass the i
 
 The focused HTTP regression test exercises both a tenant human session and a managed integration bearer, checks that the request identity GUID equals the fixture's Catalog `systems.erp_guid`, and supplies conflicting caller identity headers to prove they do not override it. The existing ERP metadata mismatch test now exercises the managed integration bearer path as well as the human-session path.
 
-**Execution status:** AC-02.1 is verified and merged; exact-head CI run [51917817283](https://github.com/chrissherlock/entry/actions/runs/51917817283) passed the full four-shard Node suite and `npm run test:erp-identity`. AC-02.2 regression tests have been authored on `feat/643-human-principal-context`; its exact-head CI is currently running. AC-02.2 must remain IN PROGRESS until the focused tests and required repository gates pass and the change is merged.
+**Execution status:** AC-02.1 is verified and merged; exact-head CI run [51917817283](https://github.com/chrissherlock/entry/actions/runs/51917817283) passed the full four-shard Node suite and `npm run test:erp-identity`. AC-02.2 initial exact-head CI [run 51918427532](https://github.com/chrissherlock/entry/actions/runs/51918427532) exposed one fixture-only failure: the orphaned-session test opened a guessed ERP DB path instead of the active tenant context DB. Corrected in commit `fade5987c7b888066fd554570a3653bc2d848d8c`; replacement exact-head CI [run 51918671805](https://github.com/chrissherlock/entry/actions/runs/51918671805) is queued. AC-02.2 must remain IN PROGRESS until the focused tests and required repository gates pass and the change is merged.
