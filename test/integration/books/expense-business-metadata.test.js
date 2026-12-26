@@ -9,7 +9,7 @@ test('Optional Business / Merchant Metadata: normalization, merchant suggestions
   const db = createDatabase(':memory:', {
     initialAdmin: { username: 'admin.test', password: 'AdminPassword123!' },
   });
-bootstrapTestLocalErpIdentity(db);
+  bootstrapTestLocalErpIdentity(db);
   const ledger = createLedger(db);
   const accounts = ledger.listAccounts(1);
   const cashAcc = accounts.find((a) => a.type === 'asset');
