@@ -63,6 +63,17 @@ function assertFreshRegisteredIdentity(catalog, source, target) {
   );
 }
 
+function assertPersistedErpIdentity(ctx, system) {
+  const rows = ctx.erpStore.db.prepare(
+    'SELECT id, erp_guid FROM erp_metadata ORDER BY id'
+  ).all();
+  assert.deepEqual(
+    rows.map((row) => ({ id: Number(row.id), erp_guid: row.erp_guid })),
+    [{ id: 1, erp_guid: system.erpGuid }],
+    'the target ERP metadata row must contain exactly the fresh Catalog GUID',
+  );
+}
+
 function snapshotBooksLogicalState(db) {
   const schema = db.prepare(
     "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
@@ -204,6 +215,7 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
     assert.equal(devClone.deidentifySummary.attachmentsStripped, 1);
 
     const devCtx = catalog.getSystemContext(devClone.system.slug);
+    assertPersistedErpIdentity(devCtx, devClone.system);
     const devContacts = devCtx.db.prepare('SELECT name, email, phone, tax_id FROM contacts').all();
     assert.equal(devContacts[0].name, 'Vendor 001');
     assert.match(devContacts[0].email, /@redacted\.invalid$/);
@@ -237,6 +249,7 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
     assert.notEqual(testClone.system.pathGenerationId, prod.pathGenerationId);
     assertFreshRegisteredIdentity(catalog, prod, testClone.system);
     const testCtx = catalog.getSystemContext(testClone.system.slug);
+    assertPersistedErpIdentity(testCtx, testClone.system);
     assert.equal(testCtx.db.prepare('SELECT COUNT(*) AS c FROM journal_entries').get().c, 0);
     assert.equal(testCtx.db.prepare('SELECT COUNT(*) AS c FROM contacts').get().c, 0);
     assert.ok(testCtx.ledger.listAccounts(1).length >= prodCtx.ledger.listAccounts(1).length);
@@ -405,6 +418,7 @@ test('clone modes enforce exact Books, ERP, satellite and attachment data bounda
     assertFreshRegisteredIdentity(catalog, source, cloned.system);
 
     const targetCtx = catalog.getSystemContext(cloned.system.slug);
+    assertPersistedErpIdentity(targetCtx, cloned.system);
     const booksMarker = targetCtx.db.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'clone_source_books_marker'"
     ).get();
