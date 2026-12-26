@@ -285,6 +285,8 @@ All report endpoints require `ledger.view`:
 - `GET /api/v1/catalog/systems`, `POST /api/v1/catalog/systems`, `DELETE /api/v1/catalog/systems/:id`
 - `GET /api/v1/catalog/systems/:id/modules`, `PATCH /api/v1/catalog/systems/:id/modules`, `POST /api/v1/catalog/systems/:id/modules/provision`
 - `GET /api/v1/catalog/systems/:id/backup`, `POST /api/v1/catalog/systems/restore`, `POST /api/v1/catalog/systems/:id/clone`
+- `GET /api/v1/catalog/restore-operations?limit=1..100` — Catalog-admin-only, read-only status projection with `Cache-Control: no-store`. It returns operation ID, mode, generation/ERP identity, allowlisted phase/status, terminal/interrupted flags, safe disposition and timestamps; it excludes raw plan JSON, filesystem paths, archive digests and recovery-manifest digests.
+- `GET /api/v1/catalog/audit-events` and `GET /api/v1/catalog/audit-events/integrity` — inspect the append-only audit chain and verify its integrity. Rejected restore preflight attempts are represented as `denied` audit events; they do not create a publication journal record.
 - `PATCH /api/v1/catalog/systems/:id/archive`, `/environment`, `/pipeline`, `/tutorial`, `PATCH /api/v1/catalog/default-system`
 - `GET/POST/DELETE /api/v1/catalog/pipelines`, `POST /api/v1/catalog/pipelines/provision`
 - `GET/POST /api/v1/catalog/packages`, `GET /api/v1/catalog/packages/:id/export`, `POST /api/v1/catalog/packages/import`, `POST /api/v1/catalog/packages/:id/diff`, `POST /api/v1/catalog/packages/:id/verify-test`, `POST /api/v1/catalog/packages/:id/apply`
