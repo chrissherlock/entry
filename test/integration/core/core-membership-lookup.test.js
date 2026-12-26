@@ -14,13 +14,15 @@ function identity(principalType = 'human', principalId = '42', tenantErpGuid = T
   return createTrustedIdentityContext({ tenantErpGuid, principalType, principalId });
 }
 
-function setup({ tenantGuid = TENANT_A, principal = null, now = () => NOW } = {}) {
+function setup({ tenantGuid = TENANT_A, principal = undefined, now = () => NOW } = {}) {
   const db = openCoreDatabase(':memory:');
   const governance = createCoreGovernanceService(db);
   governance.createBook({ bookId: 'book-1', name: 'Lookup test book' });
   governance.createBook({ bookId: 'book-2', name: 'Other book' });
   db.prepare('UPDATE books SET tenant_erp_guid = ? WHERE book_id IN (?, ?)').run(TENANT_A, 'book-1', 'book-2');
-  const principalState = principal || { tenantErpGuid: TENANT_A, principalType: 'human', principalId: '42', isActive: true };
+  const principalState = principal === undefined
+    ? { tenantErpGuid: TENANT_A, principalType: 'human', principalId: '42', isActive: true }
+    : principal;
   const lookup = createCoreMembershipLookup(db, {
     resolveBookTenant: ({ bookId }) => bookId === 'book-1' || bookId === 'book-2' ? tenantGuid : null,
     resolvePrincipal: () => principalState,
