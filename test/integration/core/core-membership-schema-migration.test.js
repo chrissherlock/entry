@@ -69,6 +69,35 @@ test('Core typed membership schema binds exact book, tenant and typed principal 
       db.prepare('SELECT membership_status FROM book_memberships WHERE membership_id = ?').get('mem_1').membership_status,
       'ACTIVE'
     );
+    assert.throws(
+      () => db.prepare("UPDATE book_memberships SET principal_id = '99' WHERE membership_id = 'mem_1'").run(),
+      /subject and role are immutable/i
+    );
+    assert.throws(
+      () => db.prepare("UPDATE book_memberships SET role_key = 'AUDITOR' WHERE membership_id = 'mem_1'").run(),
+      /subject and role are immutable/i
+    );
+    assert.throws(
+      () => db.prepare("UPDATE book_memberships SET can_prepare = 1 WHERE membership_id = 'mem_1'").run(),
+      /next membership_version/i
+    );
+    db.prepare(`
+      UPDATE book_memberships
+      SET can_prepare = 1, membership_version = 2, updated_at = ?
+      WHERE membership_id = 'mem_1'
+    `).run(NOW);
+    assert.equal(
+      db.prepare('SELECT membership_version FROM book_memberships WHERE membership_id = ?').get('mem_1').membership_version,
+      2
+    );
+    assert.throws(
+      () => db.prepare("DELETE FROM book_memberships WHERE membership_id = 'mem_1'").run(),
+      /history is immutable/i
+    );
+    assert.throws(
+      () => db.prepare("DELETE FROM books WHERE book_id = 'book_1'").run(),
+      /FOREIGN KEY constraint failed|history is immutable/i
+    );
 
     assert.throws(() => insertTypedMembership(db, { membershipId: 'mem_duplicate' }), /UNIQUE constraint failed/i);
     insertTypedMembership(db, { membershipId: 'mem_second_role', roleKey: 'AUDITOR' });
@@ -152,6 +181,14 @@ test('Core typed membership schema permits a new grant after a terminal grant an
     insertTypedMembership(db, { membershipId: 'mem_revoked', status: 'REVOKED' });
     insertTypedMembership(db, { membershipId: 'mem_new', status: 'ACTIVE' });
     insertTypedMembership(db, { membershipId: 'mem_auditor', roleKey: 'AUDITOR' });
+    assert.throws(
+      () => db.prepare("UPDATE book_memberships SET membership_status = 'ACTIVE', is_active = 1, membership_version = 2 WHERE membership_id = 'mem_revoked'").run(),
+      /Terminal Core memberships are immutable/i
+    );
+    assert.throws(
+      () => db.prepare("UPDATE book_memberships SET can_approve = 1, membership_version = 2 WHERE membership_id = 'mem_revoked'").run(),
+      /Terminal Core memberships are immutable/i
+    );
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM book_memberships').get().count, 3);
   } finally {
     db.close();
@@ -224,6 +261,14 @@ test('Core alpha schema migration preserves legacy actor rows as unresolved and 
       created_at: NOW,
     });
     assert.equal(db.prepare('SELECT tenant_erp_guid FROM books WHERE book_id = ?').get('legacy_book').tenant_erp_guid, null);
+    assert.throws(
+      () => db.prepare("UPDATE book_memberships SET actor_id = 'mapped-human' WHERE membership_id = 'legacy_mem'").run(),
+      /subject and role are immutable/i
+    );
+    assert.throws(
+      () => db.prepare("DELETE FROM book_memberships WHERE membership_id = 'legacy_mem'").run(),
+      /history is immutable/i
+    );
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
     assert.equal(db.prepare('PRAGMA user_version').get().user_version, 1);
 
