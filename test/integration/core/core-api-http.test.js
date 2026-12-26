@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { openCoreDatabase, createEntryCoreService } from '../../../src/models/core/index.js';
 import { createCoreRouter } from '../../../src/controllers/core.js';
+import { createTrustedIdentityContext } from '../../../packages/shared-identity/index.js';
+
+const TEST_TENANT_GUID = '11111111-1111-4111-8111-111111111111';
 
 async function withCoreServer(fn) {
   const db = openCoreDatabase(':memory:');
@@ -11,7 +14,12 @@ async function withCoreServer(fn) {
   app.use(express.json());
   app.use((req, _res, next) => {
     req.requestId = req.headers['x-request-id'] || 'req_core_int';
-    req.user = { username: 'alice' };
+    req.user = { id: 1, username: 'alice', isDisabled: false };
+    req.identityContext = createTrustedIdentityContext({
+      tenantErpGuid: TEST_TENANT_GUID,
+      principalType: 'human',
+      principalId: '1',
+    });
     next();
   });
   app.use('/api/v1', createCoreRouter({ express, coreService }));
@@ -42,12 +50,21 @@ async function reqJson(baseUrl, method, urlPath, { body = null, headers = {} } =
 }
 
 test('entry.core HTTP integration: exercises all 6 spec acceptance tests end-to-end over /api/v1/core/*', async () => {
-  await withCoreServer(async ({ baseUrl, coreService }) => {
+  await withCoreServer(async ({ baseUrl, coreService, db }) => {
     // Bootstrap book & memberships
     const bk = await reqJson(baseUrl, 'POST', '/api/v1/core/books', {
       body: { book_id: 'book_01', name: 'Entry Corp', base_currency: 'AUD', profile_mode: 'MULTI_USER_SOD' },
     });
     assert.equal(bk.status, 201);
+    const bootstrappedOwner = db.prepare(`SELECT tenant_erp_guid AS tenantErpGuid, principal_type AS principalType, principal_id AS principalId, role_key AS roleKey, membership_status AS membershipStatus, is_active AS isActive FROM book_memberships WHERE book_id = ? AND principal_type IS NOT NULL`).get('book_01');
+    assert.deepEqual(bootstrappedOwner, {
+      tenantErpGuid: TEST_TENANT_GUID,
+      principalType: 'human',
+      principalId: '1',
+      roleKey: 'OWNER',
+      membershipStatus: 'ACTIVE',
+      isActive: 1,
+    });
     coreService.governance.upsertMembership({ bookId: 'book_01', actorId: 'usr_alice', roleKey: 'APPROVER', canPrepare: true, canApprove: true });
     coreService.governance.upsertSodPolicy({ bookId: 'book_01', actionScope: 'LOAN_ADJUSTMENT', enforceMakerChecker: true });
 
@@ -167,6 +184,6 @@ test('entry.core HTTP integration: exercises all 6 spec acceptance tests end-to-
     const auditVerify = await reqJson(baseUrl, 'GET', '/api/v1/core/audit-log/verify?book_id=book_01');
     assert.equal(auditVerify.status, 200);
     assert.equal(auditVerify.json.valid, true);
-    assert.equal(auditVerify.json.checkedCount, 1);
+    assert.equal(auditVerify.json.checkedCount, 2);
   });
 });
