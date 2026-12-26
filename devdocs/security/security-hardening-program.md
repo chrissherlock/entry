@@ -1074,6 +1074,10 @@ Focused coverage is test/integration/books/local-erp-identity.test.js, included 
 **Verification status:** Source and tests have been added on the implementation branch. Exact-head CI and merge are pending; do not mark AC-02.6–AC-02.8 VERIFIED or use the bootstrap command against an operational database until that evidence is recorded. All tests use disposable databases; no live database bootstrap or tenant mutation was performed.
 
 
+### Common typed identity envelope across operating modes — #643 AC-04.1
+
+Catalog multi-database and single-database authentication expose the same trusted envelope schema: `tenantErpGuid`, `principalType` and `principalId`. The tenant GUID source is deliberately mode-specific (Catalog `systems.erp_guid` plus verified ERP metadata mirror, or validated local `erp_metadata.erp_guid`); the principal source is deliberately principal-specific (authenticated tenant-local `users.id` for human sessions, or enabled tenant-local `integrations.id` for managed integration bearers). API credential IDs and caller-supplied identity metadata are not principal identifiers. The Catalog and local Books HTTP integration suites exercise both supported principal paths; the local suite asserts the same envelope shape and exact signed-claim equality. Generic service tokens remain untyped and outside this supported envelope.
+
 ### Tenant-bound shared identity receiver enforcement — #643 AC-04.2
 
 The active shared-token receiving boundary identified by the #643 source inventory is Leasing (apps/leasing/app.js), mounted by src/app.js at /leasing and /leases. The receiver now requires an independently resolved tenant GUID before constructing an actor from a verified token. Catalog mode re-resolves the system and verifies its ERP metadata mirror; single-database mode resolves the persisted local identity. Missing resolver/identity fails closed; signed tenant mismatch is rejected before actor construction. Focused regression coverage is in test/integration/modules/leasing/entry-leasing-module-http.test.js. Pre-attached actor bypass remains a separate open #643 AC-04.3 control; this entry does not imply that gate is complete.
