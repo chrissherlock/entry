@@ -229,6 +229,17 @@ test('authenticated tenant users without audit.view cannot export trace bundles'
 test('ERP identity failures remain explicit through tenant session and service-token authentication without GUID disclosure', async () => {
   const f = sharedFixture;
   const conflictingGuid = '22222222-2222-4222-8222-222222222222';
+  assert.notEqual(conflictingGuid, f.tenantAExpectedGuid);
+  const beforeTamper = new DatabaseSync(f.tenantAErpPath, { readOnly: true });
+  try {
+    assert.equal(
+      beforeTamper.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get()?.erp_guid,
+      f.tenantAExpectedGuid,
+      'the selected ERP file must initially belong to tenant A'
+    );
+  } finally {
+    beforeTamper.close();
+  }
   const tamper = new DatabaseSync(f.tenantAErpPath);
   try {
     tamper.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1').run(conflictingGuid);
