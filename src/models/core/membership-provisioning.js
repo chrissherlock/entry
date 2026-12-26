@@ -49,6 +49,18 @@ function canonicalPrincipal(identity, { requireHuman = false } = {}) {
   return Object.freeze({ tenantErpGuid, principalType, principalId });
 }
 
+function canonicalTargetPrincipal(tenantErpGuid, principalType, principalId) {
+  const cleanType = String(principalType ?? '');
+  const cleanId = String(principalId ?? '');
+  if (!['human', 'integration'].includes(cleanType)) {
+    fail('Only supported human and integration principals may receive Core membership.', 403, 'CORE_PRINCIPAL_TYPE_UNSUPPORTED');
+  }
+  if (!PRINCIPAL_ID_RE.test(cleanId) || !Number.isSafeInteger(Number(cleanId))) {
+    fail('A canonical tenant-local target principal ID is required.', 400, 'CORE_PRINCIPAL_ID_INVALID');
+  }
+  return Object.freeze({ tenantErpGuid, principalType: cleanType, principalId: cleanId });
+}
+
 function resolveSynchronously(resolver, args, code, message) {
   const result = resolver(args);
   if (result && typeof result.then === 'function') {
@@ -335,11 +347,11 @@ export function createCoreMembershipProvisioner(db, {
     const currentTime = now();
     const authorityRole = assertGrantorAuthority(cleanBookId, actor, currentTime);
 
-    const target = canonicalPrincipal({
-      ...actor,
+    const target = canonicalTargetPrincipal(
+      tenantErpGuid,
       principalType,
-      principalId: String(principalId ?? ''),
-    });
+      principalId
+    );
     if (target.tenantErpGuid !== tenantErpGuid) {
       fail('The target principal must belong to the exact tenant that owns the Core book.', 403, 'CORE_PRINCIPAL_TENANT_MISMATCH');
     }
