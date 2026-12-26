@@ -57,10 +57,15 @@ function readIdentityRow(db) {
       throw repairError('ERP_IDENTITY_REPAIR_SCHEMA_INVALID', 'The ERP identity metadata schema is incomplete.');
     }
   }
-  const rows = db.prepare('SELECT * FROM erp_metadata ORDER BY id').all();
+  const rows = db.prepare(
+    'SELECT id, erp_guid, slug, name, created_at, updated_at FROM erp_metadata ORDER BY id'
+  ).all();
   if (rows.length !== 1 || Number(rows[0].id) !== 1) {
     throw repairError('ERP_IDENTITY_REPAIR_ROW_INVALID', 'The ERP identity metadata row is missing or ambiguous.');
   }
+  // Keep identity receipts and audit events limited to identity metadata;
+  // unrelated ERP metadata may contain secrets and remains covered only by
+  // the opaque whole-database content digest.
   return stableValue(rows[0]);
 }
 
@@ -375,7 +380,7 @@ export function createErpIdentityRepairService({
     return appendAudit(actor, 'catalog.erp_identity_repair.completed', 'success', systemId, {
       operationId: receipt.operation_id,
       generationId: receipt.generation_id,
-      fencingToken: Number(receipt.fencing_token),
+      fencingSequence: Number(receipt.fencing_token),
       prepareEventId: Number(prepareEvent.id),
       prepareEventHash: prepareEvent.eventHash,
       receiptId: receipt.receipt_id,
@@ -488,7 +493,7 @@ export function createErpIdentityRepairService({
       }
 
       const prepareEvent = appendAudit(actor, 'catalog.erp_identity_repair.prepared', 'success', systemId, {
-        operationId, generationId: plan.generationId, fencingToken: claim.fencingToken,
+        operationId, generationId: plan.generationId, fencingSequence: claim.fencingToken,
         planDigest, beforeIdentity, afterIdentity,
         beforeContentDigest: plan.beforeContentDigest,
         evidencePackageId: evidence.packageId, evidenceVersion: evidence.version,
@@ -703,7 +708,15 @@ export function createErpIdentityRepairService({
     }
     if (prepareDetails.operationId !== operationId ||
         prepareDetails.planDigest !== receipt.plan_digest ||
-        prepareDetails.generationId !== receipt.generation_id) {
+        prepareDetails.generationId !== receipt.generation_id ||
+        Number(prepareDetails.fencingSequence) !== Number(receipt.fencing_token) ||
+        prepareDetails.evidencePackageId !== receipt.evidence_package_id ||
+        prepareDetails.evidenceVersion !== receipt.evidence_version ||
+        prepareDetails.evidenceDigest !== receipt.evidence_digest ||
+        prepareDetails.assuranceLevel !== receipt.assurance_level ||
+        stableJson(prepareDetails.beforeIdentity) !== receipt.before_identity_json ||
+        stableJson(prepareDetails.afterIdentity) !== receipt.after_identity_json ||
+        prepareDetails.beforeContentDigest !== receipt.before_content_digest) {
       return { status: 'indeterminate', operationId, code: 'ERP_IDENTITY_REPAIR_PLAN_MISMATCH' };
     }
     const afterSnapshot = readSnapshot(target.dbPath);

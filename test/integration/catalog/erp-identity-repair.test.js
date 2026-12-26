@@ -216,7 +216,15 @@ async function fixture(t, {
     username: 'repair-admin',
     password: 'SyntheticRepairPassword!2026',
   });
-  return { catalog, system, erpDbPath, sessionToken: session.token, admin: session.user };
+  return {
+    get catalog() { return catalog; },
+    set catalog(value) { catalog = value; },
+    dataDir,
+    system,
+    erpDbPath,
+    sessionToken: session.token,
+    admin: session.user,
+  };
 }
 
 function repairArgs(fixture, evidenceRef = 'synthetic:level-a') {
@@ -276,6 +284,7 @@ test('Level A synthetic attestation repairs only ERP identity, appends one linke
   assert.equal(result.generationState, 'active');
 
   const verify = new DatabaseSync(f.erpDbPath);
+  let receiptFence;
   try {
     const after = verify.prepare('SELECT * FROM erp_metadata WHERE id = 1').get();
     assert.equal(after.erp_guid, f.system.erpGuid);
@@ -291,6 +300,7 @@ test('Level A synthetic attestation repairs only ERP identity, appends one linke
     assert.equal(receipts[0].catalog_system_id, f.system.id);
     assert.equal(receipts[0].generation_id, f.system.pathGenerationId);
     assert.equal(receipts[0].prepare_event_hash.length, 64);
+    receiptFence = Number(receipts[0].fencing_token);
     assert.throws(
       () => verify.prepare('UPDATE erp_identity_repair_receipts SET actor_id = ? WHERE operation_id = ?').run('tamper', result.operationId),
       /append-only/
@@ -303,8 +313,14 @@ test('Level A synthetic attestation repairs only ERP identity, appends one linke
     verify.close();
   }
 
+  const prepared = f.catalog.listCatalogAuditEvents({ action: 'catalog.erp_identity_repair.prepared', limit: 20 }).events;
+  assert.equal(prepared.length, 1);
+    assert.equal(prepared[0].details.fencingSequence, receiptFence);
+  assert.equal(Number.isSafeInteger(prepared[0].details.fencingSequence), true);
+
   const completed = f.catalog.listCatalogAuditEvents({ action: 'catalog.erp_identity_repair.completed', limit: 20 }).events;
   assert.equal(completed.length, 1);
+  assert.equal(completed[0].details.fencingSequence, receiptFence);
   assert.equal(completed[0].details.operationId, result.operationId);
   assert.equal(completed[0].details.receiptId, result.receiptId);
   assert.equal(completed[0].details.receiptDigest, result.receiptDigest);
@@ -478,7 +494,7 @@ test('Catalog completion-audit append failure leaves a committed receipt pending
     operationId: pending.operationId,
     catalogSessionToken: f.sessionToken,
   });
-  assert.equal(recovered.status, 'completed');
+  assert.equal(recovered.status, 'completed', JSON.stringify(recovered));
   assert.equal(f.catalog.listCatalogAuditEvents({ action: 'catalog.erp_identity_repair.completed', limit: 20 }).events.length, 1);
   assert.equal(f.catalog.pathReservations.read({
     generationId: f.system.pathGenerationId,
@@ -534,6 +550,50 @@ test('repair remains disabled without a configured evidence verifier', async (t)
   assert.equal(result.status, 'rejected');
   assert.equal(result.code, 'ERP_IDENTITY_REPAIR_EVIDENCE_UNAVAILABLE');
   assertFilesEqual(captureFiles(f.erpDbPath), before);
+});
+
+test('committed repair reconciliation survives Catalog process restart and expired-fence takeover', async (t) => {
+  const f = await fixture(t, {
+    faultInjector: (stage) => {
+      if (stage === 'after_erp_commit') throw new Error('synthetic interruption after durable ERP commit');
+    },
+  });
+  const pending = f.catalog.repairErpIdentity(repairArgs(f));
+  assert.equal(pending.status, 'committed_audit_pending');
+
+  await f.catalog.closeAll();
+  f.catalog = createTestCatalog(f.dataDir, {
+    skipAutoSeed: true,
+    disableTraceStore: true,
+  });
+  const oldClaim = f.catalog.pathReservations.readMutationClaim({
+    generationId: f.system.pathGenerationId,
+  });
+  assert.ok(oldClaim.ownerId);
+  f.catalog.catalogDb.prepare(
+    'UPDATE catalog_path_mutation_claims SET lease_expires_at = ? WHERE generation_id = ?'
+  ).run(new Date(Date.now() - 60_000).toISOString(), f.system.pathGenerationId);
+
+  const recovered = f.catalog.reconcileErpIdentityRepair({
+    systemId: f.system.id,
+    operationId: pending.operationId,
+    catalogSessionToken: f.sessionToken,
+  });
+  assert.equal(recovered.status, 'completed');
+  assert.equal(f.catalog.listCatalogAuditEvents({
+    action: 'catalog.erp_identity_repair.completed',
+    limit: 20,
+  }).events.length, 1);
+  assert.equal(f.catalog.verifyCatalogAuditChain().valid, true);
+  assert.equal(f.catalog.pathReservations.read({
+    generationId: f.system.pathGenerationId,
+    erpGuid: f.system.erpGuid,
+  }).lifecycleState, 'active');
+  const db = new DatabaseSync(f.erpDbPath, { readOnly: true });
+  try {
+    assert.equal(db.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get().erp_guid, f.system.erpGuid);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM erp_identity_repair_receipts').get().count, 1);
+  } finally { db.close(); }
 });
 
 test('repair requires a separately provisioned receipt schema and never creates it', async (t) => {
