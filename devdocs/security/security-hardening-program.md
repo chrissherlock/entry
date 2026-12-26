@@ -179,7 +179,7 @@ The tenant identity binder accepts only server-resolved Catalog and authenticate
 
 Catalog Admin sessions populate `req.catalogUser`, not tenant `req.user`, and cannot enter the ERP/Core trust boundary. Tenant `requireAuth` rejects this authority plane with `CATALOG_ADMIN_NOT_TENANT_PRINCIPAL`; Catalog Admin continues to use its dedicated authorization path.
 
-AC-02.1 through AC-02.4 are verified and merged in PRs #909, #910, #912 and #914. AC-02.4 main commit is `5d536ca0ead01b4904d92c2a5446c9bf9d1ad25b`; exact-head required CI [run 51920992754](https://github.com/chrissherlock/entry/actions/runs/51920992754) passed all required checks. AC-02.5 caller-controlled identity rejection and Catalog Admin separation are implemented on `feat/643-reject-caller-controlled-identity`; exact-head CI and merge are pending. See [#643](https://github.com/chrissherlock/entry/issues/643) and [the subsystem contract](tenant-bound-principal-context.md).
+AC-02.1 through AC-02.5 are verified and merged in PRs #909, #910, #912, #914 and [#916](https://github.com/chrissherlock/entry/pull/916). AC-02.5 main commit is `a13e3efadf103f72976fc1e5cc93746326039691`; exact-head required CI [run 51921796859](https://github.com/chrissherlock/entry/actions/runs/51921796859) passed all required checks. Caller-controlled identity rejection, attribution-only external actor handling and Catalog Admin separation are implemented and verified. See [#643](https://github.com/chrissherlock/entry/issues/643) and [the subsystem contract](tenant-bound-principal-context.md).
 
 ### 4.2 Data and transaction integrity
 
