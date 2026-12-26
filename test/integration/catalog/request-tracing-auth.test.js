@@ -152,16 +152,47 @@ after(async () => {
 
 test('Catalog tenant GUID is bound from the trusted Catalog system for human and integration requests', async () => {
   const f = sharedFixture;
+  const spoofedQuery = [
+    'userId=999999',
+    'principalId=caller-principal',
+    'username=caller-user',
+    'email=caller%40example.invalid',
+    'displayName=Caller%20Display',
+    'slug=tenant-a',
+    'systemSlug=tenant-a',
+    'tokenName=caller-token',
+    'credentialId=777777',
+    'integrationId=888888',
+    'actorId=caller-actor',
+    'externalActor=caller-external-actor',
+  ].join('&');
   const cases = [
     { name: 'human session', headers: { Cookie: f.tenantCookie } },
-    { name: 'integration bearer', headers: { Authorization: `Bearer ${f.tenantBIntegrationToken}` } },
+    {
+      name: 'integration bearer',
+      headers: {
+        Authorization: `Bearer ${f.tenantBIntegrationToken}`,
+        'X-External-Actor': 'caller-external-actor',
+      },
+    },
   ];
   for (const item of cases) {
-    const response = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+    const response = await fetch(`${f.baseUrl}/api/v1/identity/context?${spoofedQuery}`, {
       headers: {
         ...item.headers,
         'X-ERP-Id': '11111111-1111-4111-8111-111111111111',
         'X-Tenant-ERP-Guid': '33333333-3333-4333-8333-333333333333',
+        'X-User-Id': '999999',
+        'X-Principal-Id': 'caller-principal',
+        'X-Username': 'caller-user',
+        'X-Email': 'caller@example.invalid',
+        'X-Display-Name': 'Caller Display',
+        'X-Tenant-Slug': 'tenant-a',
+        'X-System-Slug': 'tenant-a',
+        'X-Token-Name': 'caller-token',
+        'X-Credential-Id': '777777',
+        'X-Integration-Id': '888888',
+        'X-Actor-Id': 'caller-actor',
       },
     });
     assert.equal(response.status, 200, item.name);
@@ -178,6 +209,8 @@ test('Catalog tenant GUID is bound from the trusted Catalog system for human and
     }
     assert.notEqual(payload.identityContext.tenantErpGuid, '11111111-1111-4111-8111-111111111111');
     assert.notEqual(payload.identityContext.tenantErpGuid, '33333333-3333-4333-8333-333333333333');
+    assert.equal(payload.identityContext.externalActor, undefined, item.name);
+    assert.equal(payload.context.externalActor, undefined, item.name);
   }
 });
 
