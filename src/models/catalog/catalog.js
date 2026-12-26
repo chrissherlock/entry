@@ -9092,6 +9092,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     resetTutorialSystems,
     backupSystemDatabase,
     restoreSystemFromZip,
+    listRestoreOperationStatuses: (filters) => restoreOperationJournal.listStatuses(filters),
     onSystemDeleted,
     closeAll,
   };
