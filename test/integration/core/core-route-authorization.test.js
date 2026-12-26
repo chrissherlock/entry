@@ -191,6 +191,18 @@ test('Core party and evidence reads require active membership in the exact tenan
       WHERE membership_id = ?
     `).run('mem-book-inactive-human-1');
     createBook(db, { bookId: 'book-ambiguous' });
+    const partyReadBooks = [];
+    const evidenceReadBooks = [];
+    const originalPartyList = coreService.parties.listParties;
+    const originalEvidenceList = coreService.referenceData.listEvidenceDocuments;
+    coreService.parties.listParties = (bookId, ...args) => {
+      partyReadBooks.push(bookId);
+      return originalPartyList(bookId, ...args);
+    };
+    coreService.referenceData.listEvidenceDocuments = (bookId, ...args) => {
+      evidenceReadBooks.push(bookId);
+      return originalEvidenceList(bookId, ...args);
+    };
     db.exec('DROP INDEX idx_core_memberships_typed_current_subject');
     db.prepare(`
       INSERT INTO book_memberships (
@@ -206,6 +218,7 @@ test('Core party and evidence reads require active membership in the exact tenan
     assert.equal(allowedParties.json.parties.length, 1);
     assert.deepEqual(allowedParties.json.parties[0].roles.map((role) => role.roleType), ['LENDER']);
     assert.equal(allowedParties.json.parties[0].paymentRails.length, 1);
+    assert.deepEqual(partyReadBooks, ['book-a']);
 
     const deniedParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-b');
     const crossTenantParties = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-cross-tenant');
@@ -221,6 +234,7 @@ test('Core party and evidence reads require active membership in the exact tenan
     const allowedEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-a');
     assert.equal(allowedEvidence.status, 200);
     assert.deepEqual(allowedEvidence.json, { documents: [] });
+    assert.deepEqual(evidenceReadBooks, ['book-a']);
 
     const deniedEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-b');
     const crossTenantEvidence = await reqJson(baseUrl, 'GET', '/api/v1/core/evidence?book_id=book-cross-tenant');
