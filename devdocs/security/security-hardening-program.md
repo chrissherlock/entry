@@ -153,6 +153,16 @@ This section is an architecture baseline to validate against source, not a claim
 - Missing, malformed, unknown or unresolvable security context must not silently grant access.
 - Capability information exposed to clients is advisory UI information; the server remains authoritative.
 
+#### Catalog-mode tenant identity binding — #643 AC-02.1
+
+In Catalog multi-database mode, `systems.erp_guid` is the sole canonical tenant identity. The per-tenant `erp_metadata.erp_guid` value is a mirror that must be verified against the Catalog value; it is not an alternate authority. The Catalog system lookup resolves the tenant, and `catalog.getSystemContext()` opens the registered tenant context with the Catalog GUID as the expected ERP identity. The ERP opener rejects missing, malformed, ambiguous or mismatched metadata before the authenticated request is accepted.
+
+Both human-session and managed-integration bearer authentication bind a frozen request identity context only after Catalog system resolution, tenant authentication and ERP metadata verification. The binding is `req.identityContext.tenantErpGuid`, sourced from the resolved Catalog system. The request binder independently checks the attached ERP metadata mirror against that value. Caller-supplied identity headers are not used. A mismatch fails closed with `ERP_IDENTITY_MISMATCH`; the GUID itself is not included in the safe error response or operator trace.
+
+The existing signed `erp1` context token is not yet tenant-bound by this change. The new identity context is returned separately by `GET /api/v1/identity/context`; AC-03 owns signed-token versioning and claim binding, and AC-04 owns independent receiver enforcement. Single-database identity and Catalog Admin remain separate authority cases.
+
+Implementation and test changes are on `feat/643-tenant-bound-identity-context`. The focused human/integration HTTP assertions and integration metadata-mismatch assertion have been added, but have not yet been executed on the branch. Therefore this control is **implemented in the branch; verification pending**, not yet accepted or merged. See [#643](https://github.com/chrissherlock/entry/issues/643) and [the subsystem contract](tenant-bound-principal-context.md).
+
 ### 4.2 Data and transaction integrity
 
 - Financial and security-sensitive mutations must preserve domain invariants inside the transaction boundary.
@@ -245,7 +255,7 @@ This inventory is deliberately conservative. Initial coverage reflects the exist
 | Database and accounting integrity | Models, repositories, transactions, migrations, posting and approval commands | Not yet audited globally | Map transaction and invariant boundaries |
 | Browser/frontend | Rendering, DOM sinks, navigation, CSP, storage, client permissions | Not yet audited globally | Map all rendering and unsafe sink patterns; link existing UX/security work |
 | Filesystem and Catalog | Path containment, symlinks, ownership, modes, ACLs, attachments, restore and cleanup | Focused containment/trust and generation-bound provisioning controls implemented; cleanup/overwrite fencing remains open; broader filesystem audit remains incomplete | #672 and #780 completed; #673 closed as not planned; #782 completed; #783 open; #805 tracks additional fault-injection assurance; #744 and devdocs/security/catalog-storage-hardening.md |
-| ERP tenant identity and exceptional repair | ERP metadata identity, Catalog tenant/generation binding, clone/backup/restore provenance, privileged identity repair | Fail-closed ordinary identity verification and safe diagnostics implemented in focused work; tiered repair-evidence policy documented; qualifying Level A/B source and repair implementation not established | #642 / #646 / #645; devdocs/security/erp-tenant-identity-repair-evidence.md; no production repair authorised |
+| ERP tenant identity and exceptional repair | Catalog canonical tenant GUID, verified ERP metadata mirror, request binding, clone/backup/restore provenance, privileged identity repair | Catalog-mode request binding implemented on #643 branch for human and managed-integration authentication; focused HTTP tests authored but execution pending. Existing fail-closed metadata verification and safe diagnostics remain implemented; tiered repair-evidence policy documented; qualifying Level A/B source and repair implementation not established | #642 / #643 / #646 / #645; devdocs/security/tenant-bound-principal-context.md; devdocs/security/erp-tenant-identity-repair-evidence.md; no production repair authorised |
 | Other file/import/export paths | Uploads, archives, reports, generated files, temporary files | Not yet audited | Inventory all filesystem call sites outside Catalog |
 | Secrets and cryptography | Secret storage, hashing, signing, encryption, TLS, rotation | Not yet audited | Inventory crypto APIs, config and secret flows |
 | Integrations and webhooks | Credentials, signature verification, inbound/outbound payloads, replay | Not yet audited | Map providers, routes and credential ownership |
