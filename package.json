@@ -31,7 +31,8 @@
     "help": "node scripts/help.js",
     "test:help": "node --test --test-name-pattern='npm help' test/integration/runtime/dev-reset-and-runtime-mode.test.js",
     "lint:ste": "node scripts/check-ste.js",
-    "lint:ai-directives": "node scripts/check-ai-directives.js"
+    "lint:ai-directives": "node scripts/check-ai-directives.js",
+    "identity:bootstrap-local": "node scripts/bootstrap-local-erp-identity.mjs"
   },
   "keywords": [],
   "author": "",
