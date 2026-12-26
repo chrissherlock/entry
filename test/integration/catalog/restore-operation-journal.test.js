@@ -315,3 +315,37 @@ test('startup refuses a retired restore-as-new generation without complete clean
   );
   assert.equal(journal.listIncomplete().length, 1);
 });
+
+test('restore operation status projection is allowlisted, terminal-aware and bounded', () => {
+  const { db } = createFixture();
+  const journal = createCatalogRestoreOperationJournal(db);
+  journal.create(record());
+  journal.advance(record().operationId, 'verified');
+  journal.advance(record().operationId, 'succeeded', { disposition: 'published_and_verified' });
+
+  const statuses = journal.listStatuses({ limit: 10 });
+  assert.equal(statuses.length, 1);
+  assert.deepEqual(statuses[0], {
+    operationId: record().operationId,
+    mode: 'overwrite_same_tenant',
+    generationId: 'generation-1',
+    erpGuid: 'erp-guid-1',
+    status: 'published',
+    phase: 'succeeded',
+    disposition: 'published_and_verified',
+    terminal: true,
+    createdAt: statuses[0].createdAt,
+    updatedAt: statuses[0].updatedAt,
+  });
+  assert.equal(Object.hasOwn(statuses[0], 'planJson'), false);
+  assert.equal(Object.hasOwn(statuses[0], 'recoveryRoot'), false);
+  assert.equal(Object.hasOwn(statuses[0], 'recoveryManifestSha256'), false);
+  assert.equal(Object.hasOwn(statuses[0], 'archiveSha256'), false);
+  assert.doesNotMatch(JSON.stringify(statuses), /private\\/recovery|a{64}|b{64}/);
+  db.prepare('UPDATE catalog_restore_operations SET disposition = ? WHERE operation_id = ?')
+    .run('sensitive-path-or-secret', record().operationId);
+  assert.equal(journal.listStatuses({ limit: 10 })[0].disposition, null);
+  assert.throws(() => journal.listStatuses({ limit: 0 }), /between 1 and 100/);
+  assert.throws(() => journal.listStatuses({ limit: 101 }), /between 1 and 100/);
+  db.close();
+});
