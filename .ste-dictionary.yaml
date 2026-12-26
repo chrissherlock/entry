@@ -1,0 +1,73 @@
+approved_technical_nouns:
+  - account
+  - approval
+  - asset
+  - balance
+  - batch
+  - bill
+  - book
+  - credit
+  - debit
+  - drawer
+  - entity
+  - GST
+  - invoice
+  - journal
+  - ledger
+  - lease
+  - loan
+  - pay run
+  - period
+  - receipt
+  - reconciliation
+  - reversal
+  - role
+  - SoD
+  - supplier
+  - tax code
+  - trial balance
+  - workbench
+
+approved_technical_verbs:
+  - approve
+  - close
+  - create
+  - draft
+  - match
+  - post
+  - reconcile
+  - release
+  - reverse
+  - save
+  - submit
+  - void
+
+replacements:
+  utilize: use
+  leverage: use
+  commence: start
+  terminate: stop
+  "prior to": before
+  "subsequent to": after
+  "in order to": to
+  ensure: "make sure"
+  verify: check
+  attempt: try
+  assist: help
+  purchase: buy
+  display: show
+  modify: change
+  obtain: get
+
+banned_in_user_copy:
+  - outbox
+  - anchors
+  - cutover
+  - subledger
+  - ledger-event
+  - seamless
+  - delve
+  - robust
+  - streamline
+  - empower
+  - unlock
