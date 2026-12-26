@@ -1,4 +1,5 @@
-import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport test from 'node:test';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,7 +19,8 @@ async function startServer(app) {
 test('Stage 2 API: GET /api/v1/me/capabilities and /api/v1/workbench/summary require auth and return permission-composed state', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-wb-cap-'));
   const dbPath = path.join(tmpDir, 'books.db');
-  const db = createDatabase(dbPath);\nbootstrapTestLocalErpIdentity(db);
+  const db = createDatabase(dbPath);
+bootstrapTestLocalErpIdentity(db);
   const app = createApp(db, { disableTraceStore: true });
   const { server, baseUrl } = await startServer(app);
 
