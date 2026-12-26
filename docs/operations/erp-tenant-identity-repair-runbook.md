@@ -148,3 +148,4 @@ The API, CLI and helper-script implementation is tracked separately in [#903](ht
 ## 10. Change history
 
 - **2026-12-26:** Initial runbook. Documents safe identity-mismatch response, evidence levels, authority controls, prohibited shortcuts and the future API/CLI workflow. Explicitly records that no external invocation interface is implemented and real-database repair remains disabled.
+- **2026-12-26:** Reconciled readiness status after #646 AC-05.5 acceptance: internal repair rollback/audit/restart-recovery proof is accepted, external HTTP/CLI/scripts remain tracked in #903, and real-database repair remains disabled pending post-release real-world evidence qualification.
