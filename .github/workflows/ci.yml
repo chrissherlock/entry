@@ -121,6 +121,12 @@ jobs:
         if: ${{ matrix.shard == 1 }}
         run: npm run check:compatibility
 
+      # Keep the high-risk ERP tenant identity/open/repair regression suite
+      # independently visible in CI as well as covered by the full test shards.
+      - name: Run ERP tenant identity regression gate
+        if: ${{ matrix.shard == 1 }}
+        run: npm run test:erp-identity
+
       # Per-file diagnostics are expensive and repeat the full suite. Run them
       # only after a failed shard, to isolate cross-file or environment issues.
       - name: Diagnose test files independently after shard failure
