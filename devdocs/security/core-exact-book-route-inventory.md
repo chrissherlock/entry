@@ -1,9 +1,9 @@
 # Core party and evidence route authorisation inventory
 
 **Issue:** [#635 — Enforce server-side book authorization on Core party and evidence APIs](https://github.com/chrissherlock/entry/issues/635)  
-**Implementation baseline:** `main` at `d722b920dae5f657730f622b4e5ef8cca65b42ca` (2026-12-27)  
+**Implementation baseline:** `main` at `e7cfcebaef11f3b69a98223ae9130a44646cd31b` (2026-12-27)  
 **Source scope:** `src/app.js`, `src/controllers/index.js`, `src/controllers/core.js`, the typed lookup in `src/models/core/membership-lookup.js`, trusted identity binding in `src/app.js`, and the Core integration tests.  
-**Status:** Runtime route enforcement merged in PR #966; exact PR-head CI [run 51963198710](https://github.com/chrissherlock/entry/actions/runs/51963198710) passed. Production app wiring to the durable shared Core database is corrected in PR #971; verify that PR's exact-head CI before accepting #967.
+**Status:** Runtime route enforcement merged in PR #966; production DATA_DIR wiring corrected in PR #972; denial/revocation/replay assurance completed in PR #973. Exact-head CI [run 51967146586](https://github.com/chrissherlock/entry/actions/runs/51967146586) passed all nine jobs on tested head `cd727e6bfd1c28a23da9ce0cb16bdd523b0c18d3`, merged to main as `e7cfcebaef11f3b69a98223ae9130a44646cd31b`.
 
 ## Durable Core database wiring
 
