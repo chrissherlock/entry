@@ -256,4 +256,5 @@ No production ERP database repair, Catalog migration, tombstone reactivation or 
 
 ## 8. Change history
 
+- **2026-12-26:** Defined AC-05.3 audit event schema and access controls: server-derived immutable actor identity; mandatory reason and resolved evidence references; exact before/after identity and content references; Level B distinct-principal maker/checker approval; least-privilege audit reads; append-only integrity and fail-closed audit availability. Design only; no repair endpoint or audit implementation is claimed.
 - **2026-12-26:** Established the tiered assurance policy in response to #646 AC-05.1 review: Level A independently attested; Level B independently corroborated without mandatory digital signature but with explicit weaker-assurance acknowledgement and elevated approval; Level C unsubstantiated and rejected. Exact tenant and current-content binding remain mandatory for both admissible levels. No qualifying Level A or Level B source package is yet established.
