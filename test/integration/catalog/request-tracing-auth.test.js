@@ -60,6 +60,17 @@ async function fixture() {
     tenantBAdmin,
     tenantB.slug
   );
+  const tenantBIntegration = tenantBContext.integrationIdentities.createIntegration(
+    {
+      name: 'ERP tenant identity test integration',
+      slug: 'erp-tenant-identity-test',
+      capabilityTier: 'read',
+      permissions: ['audit.view'],
+      reason: 'Exercise Catalog-bound integration request identity.',
+    },
+    tenantBAdmin,
+    tenantB.slug
+  );
   tenantBContext.auth.createUser({
     username: 'tenant_auditor',
     password: 'Tenant-Auditor-2026!',
@@ -112,6 +123,7 @@ async function fixture() {
     tenantBExpectedGuid: tenantBIdentity.erpGuid,
     tenantBErpPath,
     tenantBServiceToken: tenantBServiceToken.token,
+    tenantBIntegrationToken: tenantBIntegration.token,
     catalogCookie: cookie(catalogLogin.token, 'catalog'),
     tenantCookie: cookie(tenantLogin.token, `sys.${tenantB.slug}`),
     viewerCookie: cookie(viewerLogin.token, `sys.${tenantB.slug}`),
@@ -127,6 +139,29 @@ before(async () => {
 
 after(async () => {
   if (sharedFixture) await sharedFixture.cleanup();
+});
+
+test('Catalog tenant GUID is bound from the trusted Catalog system for human and integration requests', async () => {
+  const f = sharedFixture;
+  const cases = [
+    { name: 'human session', headers: { Cookie: f.tenantCookie } },
+    { name: 'integration bearer', headers: { Authorization: `Bearer ${f.tenantBIntegrationToken}` } },
+  ];
+  for (const item of cases) {
+    const response = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+      headers: {
+        ...item.headers,
+        'X-ERP-Id': '11111111-1111-4111-8111-111111111111',
+        'X-Tenant-ERP-Guid': '33333333-3333-4333-8333-333333333333',
+      },
+    });
+    assert.equal(response.status, 200, item.name);
+    const payload = await response.json();
+    assert.equal(payload.identityContext.tenantErpGuid, f.tenantBExpectedGuid, item.name);
+    assert.equal(payload.context.erpGuid, f.tenantBExpectedGuid, item.name);
+    assert.notEqual(payload.identityContext.tenantErpGuid, '11111111-1111-4111-8111-111111111111');
+    assert.notEqual(payload.identityContext.tenantErpGuid, '33333333-3333-4333-8333-333333333333');
+  }
 });
 
 test('catalog administrator can search traces across tenants and retrieve another tenant trace', async () => {
@@ -311,7 +346,7 @@ test('ERP identity failures remain explicit through tenant and service-token aut
   // Each entry point gets an independent temporary Catalog. A failed
   // attachment closes its context, so later checks must not depend on sessions
   // or cache state left behind by another failure path.
-  for (const mode of ['tenant-cookie', 'service-token', 'system-discovery']) {
+  for (const mode of ['tenant-cookie', 'integration-token', 'system-discovery']) {
     const f = await fixture();
     const capturedLogs = [];
     const originalLog = console.log;
@@ -326,8 +361,8 @@ test('ERP identity failures remain explicit through tenant and service-token aut
         : `${f.baseUrl}/api/v1/erp/diagnostics/traces`;
       const headers = mode === 'tenant-cookie'
         ? { Cookie: f.tenantCookie }
-        : mode === 'service-token'
-          ? { Authorization: `Bearer ${f.tenantBServiceToken}` }
+        : mode === 'integration-token'
+          ? { Authorization: `Bearer ${f.tenantBIntegrationToken}` }
           : undefined;
       const response = await fetch(url, headers ? { headers } : undefined);
       const result = await assertSafeFailure(
