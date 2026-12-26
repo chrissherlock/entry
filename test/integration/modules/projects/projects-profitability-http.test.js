@@ -14,7 +14,7 @@ describe('Issue #29: Projects Job Costing, Dimensional Profitability & Rolling C
       const db = createDatabase(path.join(tmpDir, 'books.db'), {
         initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
       });
-bootstrapTestLocalErpIdentity(db);
+      bootstrapTestLocalErpIdentity(db);
       const app = createApp(db);
       const server = app.listen(0);
       const base = `http://127.0.0.1:${server.address().port}`;
