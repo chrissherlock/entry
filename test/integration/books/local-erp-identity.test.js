@@ -115,6 +115,95 @@ test('explicit local bootstrap binds the persisted tenant GUID and authenticated
   }
 });
 
+
+test('single-database human sessions and managed integration bearers produce equivalent trusted envelope shapes', async () => {
+  const db = createDb();
+  try {
+    const identity = bootstrapLocalErpIdentity(db, {
+      actor: 'test-operator',
+      reason: 'Verify equivalent local human and integration identity envelopes.',
+    });
+    const app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
+    const server = await startHttpServer(app);
+    try {
+      const cookie = await login(server.baseUrl);
+      const humanResponse = await fetch(`${server.baseUrl}/api/v1/identity/context`, {
+        headers: { Cookie: cookie },
+      });
+      assert.equal(humanResponse.status, 200);
+      const humanPayload = await humanResponse.json();
+      assert.deepEqual(Object.keys(humanPayload.identityContext).sort(), [
+        'principalId',
+        'principalType',
+        'tenantErpGuid',
+      ]);
+      assert.deepEqual(humanPayload.identityContext, {
+        tenantErpGuid: identity.erpGuid,
+        principalType: 'human',
+        principalId: String(humanPayload.context.userId),
+      });
+
+      const integrationResponse = await fetch(`${server.baseUrl}/api/v1/integrations`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'fetch',
+          Cookie: cookie,
+        },
+        body: JSON.stringify({
+          name: 'Local identity envelope test integration',
+          slug: 'local-identity-envelope-test',
+          applicationName: 'AC-04.1 regression',
+          capabilityTier: 'read',
+          permissions: ['audit.view'],
+          reason: 'Verify local managed-integration principal envelope.',
+        }),
+      });
+      assert.equal(integrationResponse.status, 201);
+      const created = await integrationResponse.json();
+
+      const bearerResponse = await fetch(`${server.baseUrl}/api/v1/identity/context`, {
+        headers: { Authorization: `Bearer ${created.token}` },
+      });
+      assert.equal(bearerResponse.status, 200);
+      const integrationPayload = await bearerResponse.json();
+      assert.deepEqual(
+        Object.keys(integrationPayload.identityContext).sort(),
+        Object.keys(humanPayload.identityContext).sort(),
+        'human and integration paths must expose the same envelope schema'
+      );
+      assert.deepEqual(integrationPayload.identityContext, {
+        tenantErpGuid: identity.erpGuid,
+        principalType: 'integration',
+        principalId: String(created.integration.id),
+      });
+      assert.notEqual(
+        integrationPayload.identityContext.principalId,
+        String(created.credential.id),
+        'integration principal identity must not be the credential ID'
+      );
+
+      const claims = JSON.parse(Buffer.from(integrationPayload.contextToken.split('.')[1], 'base64url').toString('utf8'));
+      assert.deepEqual(
+        {
+          tenantErpGuid: claims.tenantErpGuid,
+          principalType: claims.principalType,
+          principalId: claims.principalId,
+        },
+        integrationPayload.identityContext,
+        'signed token claims must exactly match the trusted request envelope'
+      );
+      assert.equal(claims.tenantErpGuid, humanPayload.identityContext.tenantErpGuid);
+      assert.equal(humanPayload.identityContext.principalType, 'human');
+      assert.equal(integrationPayload.identityContext.principalType, 'integration');
+    } finally {
+      await server.close();
+    }
+  } finally {
+    db.close();
+  }
+});
+
 test('local identity and bootstrap audit are immutable; an unexpected GUID change fails closed', async () => {
   const db = createDb();
   try {
