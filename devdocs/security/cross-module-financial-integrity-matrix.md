@@ -438,3 +438,74 @@ The following residuals are recorded for AC-07 reconciliation, not treated as in
 AC-04 is complete as a **source and test-coverage map**. It records the monetary/quantity invariant categories, representative formulas and authoritative records, precision/rounding boundaries, module test evidence, existing issue ownership and residual gaps across all 12 modules. It distinguishes exact arithmetic from lifecycle conservation and records workflows whose reconciliation evidence is not yet established.
 
 AC-04 VERIFIED does not certify that every amount/quantity is correct or that all residuals are fixed. Candidate gaps remain PARTIALLY VERIFIED, NOT TESTED or NOT YET AUDITED and proceed to AC-07 reconciliation. The available suite-level CI evidence is the successful run recorded under AC-02 on source commit `c9b0582`; no targeted property/sequence test was separately run during this gate.
+
+## 12. Lifecycle, concurrency and recovery map (AC-05 in progress)
+
+### 12.1 Lifecycle and state-transition controls
+
+| Module / workflow | State and enforcement observed | Residual risk / coverage |
+|---|---|---|
+| Books | Posted journal immutability and reversal constraints are enforced in application and SQLite triggers; #924 records missing delete protection and same-ledger persistence constraints. | DB deletion and direct-SQL bypass protection remain #924/#927. |
+| Assets | Depreciation/disposal require asset status ACTIVE; disposal writes DISPOSED. However, asset is read before entering the transaction and the update is by ID without a conditional prior-status predicate. Period depreciation inserts a new run each call. | Concurrent disposal/depreciation and repeated-period execution remain candidates; #247 owns same-period depreciation idempotency. No compare-and-set or unique (asset_id, period_date) observed. |
+| Investments | FIFO sale consumes OPEN tax lots and closes a lot when remaining units reach zero. The lot snapshot and FIFO allocations are read/calculated before the write transaction. | Concurrent stale lot consumption is #933. Transaction entry after stale reads does not serialize the original calculation. |
+| Leases | Legacy novated-lease records and lease_ledger_events persist operational state and settlement/termination evidence. | No unified lifecycle transition map or shared Books outbox state machine was identified in the satellite app; opening-balance posting is guarded by an optional ledger writer that the app's read-only adapter does not implement. Further lifecycle/authority review remains open. |
+| Leasing | HTTP event route maps a small set of event types to statuses, but passes unknown event types with nextStatus=null. transitionAndEmitEvent loads the contract before transaction, then updates status by ID without checking an allowed prior→next transition or affected-row count. Event and status update are locally atomic. | Local atomicity is positive, but transition validity and concurrent event ordering are not fully enforced by this service function. Reversal route checks reversedByOutboxId before creating a new event; concurrent duplicate reversal needs a conditional reservation/unique constraint test. |
+| Loans | Drawdown and repayment are transactional; repayment checks ACTIVE status and rejects principal above outstanding balance, then moves tranche to REPAID at zero. Modification versions supersede future schedule rows and retain history. | Corporate facility/tranche authorization and ledger ownership are mapped under AC-03. Test concurrency around competing repayments and modifications; no exact concurrent repayment test was identified in the inspected suite. |
+| Payables | Payment batch transitions use transactional conditional status updates: DRAFT→PENDING_APPROVAL→APPROVED, with actor separation, full-invoice allocation checks and controlled void before Treasury hand-off. | captureAndMatchInvoice computes PO variance and three-way receipt total before its write transaction. Receipt evidence is summed by PO without reservation/consumption by an invoice, so concurrent or sequential invoices may reuse the same receipt total. #934 owns supplier/PO/receipt relationship validation; #229 owns the downstream settlement lifecycle. |
+| Payroll | validatePayRunTransition defines CALCULATED→DRAFT/PENDING_APPROVAL, PENDING_APPROVAL→DRAFT/LOCKED, LOCKED→POSTED, POSTED→REVERSED; LOCKED requires SoD and statutory/bank compliance. Calculation batches are immutable and posting operations persist PENDING_BOOKS before the Books command, then COMPLETED after response. | This is a positive state/recovery pattern. #131 owns the wider Payroll statutory/posting lifecycle; #613/#615 own durable obligations and settlement reconciliation. |
+| Projects | Capitalization gate records CAPEX approval and cost treatment; abnormal rework is immediately expensed. Cost entries are inserted transactionally with outbox. | The inspected cost-entry path does not visibly enforce a project/WBS closed-period or terminal project-state restriction; trace project status/period policy and test it. |
+| Receivables | Invoice, credit memo, adjustment, cash application, write-off and bad-debt states are tied to Books acknowledgement; pending credits/applications reserve invoice/receipt balances; dead-lettered applications release reservations. Concurrent exception execution serializes competing worker connections. | Strong state/reservation coverage in the inspected test suite; continue verifying all lifecycle operations and reversals. |
+| Stock | Warehouse transfer is represented as IN_TRANSIT then RECEIVED; receive runs in a transaction and rejects any state other than IN_TRANSIT. Negative source stock is checked before dispatch. | dispatchTransfer reads source quantity and validates sufficiency before entering withTransaction; the subsequent decrement has no qty_base >= requested predicate or affected-row check. Concurrent transfers can both pass the stale check and overdraw. No two-connection transfer race test was found. Core inventory/Books split-transaction recovery is recorded in §9.8. |
+| Tax | Loan-interest ingestion rejects LOCKED periods; GST/FBT assessments require evidence, immutable decisions and independent approver. | setTaxPeriodStatus accepts OPEN/REVIEW/LODGED/LOCKED and updates by period ID without a transition graph or guard against LOCKED→OPEN/REVIEW. The HTTP status route is authenticated but no separate approval/period-reopen workflow was observed. No locked-period re-open negative test was found in the inspected tax tests. |
+| Treasury | Statement evidence and reconciliation decisions are append-only. Unmatch is blocked after a journal/outbox effect or completed reconciliation; completion requires all lines matched/excluded and uses conditional OPEN→COMPLETED update. Payments derive maker/checker identity from server context. | Positive controls and test evidence are substantial. Recheck concurrent unmatch/complete and payment approval/release races; no targeted two-connection test was found for every route. |
+
+### 12.2 Concurrency and failure-recovery candidates
+
+1. Assets repeat/concurrent depreciation and disposal: asset state is loaded before the transaction; run uniqueness is absent. #247 already owns same-period depreciation idempotency.
+2. Investments FIFO stale reads: already assigned to #933.
+3. Payables three-way match reuse/staleness: matching totals are calculated before invoice transaction; receipts are not visibly reserved against a matched invoice. #934 owns relationship correctness; check its acceptance criteria before deciding whether this is included or requires a distinct child.
+4. Stock warehouse transfer race: source balance is checked before transaction, then decremented without a conditional sufficient-quantity predicate. Two independent dispatchers can plausibly overdraw the same source location. No runtime race reproduction was performed.
+5. Stock core inventory/Books atomicity: see §9.8; Stock DB transaction and Books journal transaction are separate, without an outbox/saga recovery record in the inspected core inventory service.
+6. Tax period reopening: a locked period is protected from loan-interest overwrite, but the status setter itself permits status changes back to OPEN/REVIEW. Confirm intended correction policy and route authority.
+7. Leasing transition/reversal races: contract status transition is not guarded by an explicit transition graph in the service; duplicate reversal reservation is checked before the write. Confirm allowed transitions and concurrent duplicate reversal behaviour.
+8. Payroll uncertain Books outcome: durable PENDING_BOOKS operation and idempotent command retry have a recovery test; confirm all legacy and calculated-batch paths converge on this model.
+9. Loans repayment/modification races: business logic is inside SQLite transactions, but test independent connections for competing repayments, schedule changes and fee accrual.
+10. Treasury statement/reconciliation races: several state changes use conditional updates and transactions; inspect and test concurrent complete/unmatch/settle attempts as a full state-machine matrix.
+
+### 12.3 Existing test evidence and limitations
+
+- Assets: assets-register-depreciation.test.js covers straight-line/diminishing-value and disposal arithmetic; it does not assert same-period idempotency or concurrent disposal. #247 owns the former.
+- Investments: FIFO and precision tests cover sequential multi-lot arithmetic; #933 acceptance adds two-connection concurrency evidence.
+- Leasing: outbox-recovery.test.js covers timeout/replay, permanent rejection, correction, locked-period rejection and lease fencing; employee-vehicle-payroll-events.test.js covers signed scoped acknowledgements. These do not prove the base contract status graph or duplicate reversal race.
+- Loans: loan-audit-service.test.js, loan-interest-audit-engine.test.js and loan-outbox-reconciliation.test.js cover schedules, accrual, dispatch and worker fencing; no competing repayment race test was identified.
+- Payables: p2p-matching.test.js covers three-way matching, duplicate invoice blocking and payment-batch SoD. It does not prove receipt evidence cannot be reused by multiple invoices or that matching snapshots are protected against concurrent receipt changes.
+- Payroll: payroll-gross-to-net.test.js covers transition rules and SoD; payroll-posting-recovery.test.js covers lost Books response; acknowledgement dispatch tests cover retry/replay. #131/#613/#615 retain lifecycle/reconciliation scope.
+- Projects: job-costing and WBS tests cover costing, capitalization and PoC/EVM; no closed-project or closed-period cost-posting test was identified.
+- Receivables: receivables-module.test.js includes reservations, concurrency serialization, dead-letter release, approval, Books acknowledgement and state-dependent balances.
+- Stock: warehouse tests cover sequential IN_TRANSIT→RECEIVED, negative stock/value and landed-cost conservation; no two-connection transfer race or core inventory/Books partial-failure test was found.
+- Tax: GST/FBT tests cover evidence, decision and approval requirements; no tax-period reopen transition test was identified.
+- Treasury: statement import/reconciliation tests cover conflict rollback, append-only decisions, bank evidence and unmatch rules; no complete two-connection reconciliation/payment state race matrix was identified.
+- Books: journal integrity tests cover balance and update immutability; #924 retains direct SQL deletion and ledger ownership gaps.
+
+### 12.4 Existing issue boundaries
+
+- #247 — Assets monthly depreciation idempotency.
+- #933 — Investments FIFO concurrency.
+- #934 — Payables supplier/PO/receipt/invoice ownership; inspect whether receipt reservation/reuse belongs in its bounded scope.
+- #229 — Payables payment and settlement lifecycle.
+- #131, #613, #615, #617 — Payroll lifecycle, actual control balances, durable obligations/settlement and authoritative ledger/entity/currency.
+- #924/#927 — Books journal immutability and posting integrity.
+- #129/#134/#248 — shared event/outbox conformance, idempotency and Loan outbox trust boundary.
+- #133 — cross-module operation capability and object-level authorization.
+
+### 12.5 AC-05 status
+
+AC-05 is **IN PROGRESS**. The first source map identifies state guards, transactional state transitions, concurrency preconditions, recovery patterns and missing race/failure tests. Before verifying the gate:
+
+1. Complete route-to-state-machine tracing for the candidate Leasing, Tax, Projects, Payables and Stock operations.
+2. Confirm transaction semantics for each competing operation, including which reads occur before the transaction and whether writes use compare-and-set/affected-row checks.
+3. Inspect existing issue acceptance criteria and test sources for each candidate; record overlaps and unresolved ownership.
+4. Identify process interruption points and safe recovery/reconciliation for Stock core inventory, Payroll, Leasing, Loans and Treasury.
+5. Record explicit expected transitions and forbidden transitions for every material state machine.
+
+No concurrent race, process-kill, uncertain-commit or period-reopen reproduction was executed in this pass. The CI run under AC-02 is suite-level evidence only.
