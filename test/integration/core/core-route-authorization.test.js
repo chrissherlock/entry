@@ -78,9 +78,11 @@ function createBook(db, {
   canPrepare = roleKey === 'OWNER' || roleKey === 'PREPARER',
   canApprove = roleKey === 'OWNER',
   canReleaseFunds = roleKey === 'OWNER',
+  membership = true,
 } = {}) {
   createCoreGovernanceService(db).createBook({ bookId, name: `Test ${bookId}` });
   db.prepare('UPDATE books SET tenant_erp_guid = ? WHERE book_id = ?').run(tenantErpGuid, bookId);
+  if (!membership) return;
   db.prepare(`
     INSERT INTO book_memberships (
       membership_id, book_id, actor_id, tenant_erp_guid, principal_type, principal_id,
@@ -301,7 +303,7 @@ test('untrusted, disabled, generic-token and legacy-unresolved principals fail c
   });
 
   await withCoreServer({}, async ({ baseUrl, db }) => {
-    createBook(db, { bookId: 'book-a' });
+    createBook(db, { bookId: 'book-a', membership: false });
     createLegacyBookMembership(db, { bookId: 'book-a', actorId: '1' });
     const response = await reqJson(baseUrl, 'GET', '/api/v1/core/parties?book_id=book-a');
     assert.equal(response.status, 404);
