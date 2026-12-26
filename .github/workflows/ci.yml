@@ -121,6 +121,12 @@ jobs:
         if: ${{ matrix.shard == 1 }}
         run: npm run check:compatibility
 
+      # Keep the ERP identity verifier, repair, Catalog attachment, and
+      # clone/restore boundary suites runnable as one focused acceptance gate.
+      - name: Run ERP tenant identity regression gate
+        if: ${{ matrix.shard == 1 }}
+        run: npm run test:erp-identity
+
       # Per-file diagnostics are expensive and repeat the full suite. Run them
       # only after a failed shard, to isolate cross-file or environment issues.
       - name: Diagnose test files independently after shard failure

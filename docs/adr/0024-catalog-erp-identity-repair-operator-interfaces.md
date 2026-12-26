@@ -73,8 +73,7 @@ Scripts must be safe to run repeatedly, validate required arguments before netwo
 
 ### 5. Delivery sequencing and production gate
 
-- The HTTP endpoint, CLI and helper scripts are subsequent implementation work after #646 AC-05.5 is resolved and accepted.
-- Until then, the internal service remains an internal implementation component and no operator-facing invocation is supported.
+- AC-05.5 has been accepted. The HTTP endpoint, CLI and helper scripts are now the separately scoped follow-up in [#903](https://github.com/chrissherlock/entry/issues/903), under #772. Until that work is implemented and accepted, the internal service remains internal-only and no operator-facing invocation is supported.
 - The interface implementation must include OpenAPI request/response/error schemas, Catalog Admin authorization tests, tenant/inventory credential denial tests, redaction/non-disclosure tests, idempotency and timeout/reconciliation tests, and end-to-end tests through the public API.
 - The CLI/scripts must have usage documentation, safe examples, exit-code behaviour, secret-handling rules and tests.
 - Even after API/CLI implementation, real-database repair remains disabled until the post-release qualification of real-world Level A/Level B evidence sources required by ADR-0023 is complete.
@@ -90,7 +89,7 @@ Scripts must be safe to run repeatedly, validate required arguments before netwo
 
 ### Trade-offs and limitations
 
-- API and CLI implementation is deliberately sequenced after AC-05.5; there is no supported external invocation today.
+- API and CLI implementation is deliberately sequenced after AC-05.5 acceptance; there is no supported external invocation today, and #903 owns that follow-up work.
 - CLI authentication and secure evidence-package transport require careful implementation; credentials must not be embedded in shell scripts or passed as visible process arguments.
 - A successful HTTP response may be delayed by durable audit completion; pending/indeterminate outcomes require explicit reconciliation.
 
@@ -99,7 +98,7 @@ Scripts must be safe to run repeatedly, validate required arguments before netwo
 | Capability | Status |
 |---|---|
 | Catalog-owned internal repair service | Implemented in PR #899 |
-| Synthetic-fixture mechanism tests | Implemented; AC-05.5 acceptance still in progress |
+| Synthetic-fixture mechanism tests | Implemented and accepted under #646 AC-05.5; 14 repair-specific tests and exact-head/post-merge CI passed |
 | Catalog Admin HTTP repair endpoint | Designed; not implemented |
 | CLI repair command | Designed; not implemented |
 | Read-only diagnostic/verification scripts | Proposed; not implemented |

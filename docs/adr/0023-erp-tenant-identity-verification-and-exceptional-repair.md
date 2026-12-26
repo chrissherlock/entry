@@ -69,8 +69,8 @@ The shared call boundary is `attachErpStoreToContext(ctx, sys, { creationCapabil
 ### 5. Implementation and acceptance boundary
 
 - AC-05.1–AC-05.4 define the evidence, authority, audit and transaction contracts.
-- AC-05.5 must prove failure injection, byte-for-byte rollback/non-mutation, receipt/audit linkage, append-only integrity, access control, concurrency and process-restart recovery before the repair mechanism is accepted.
-- External HTTP and CLI/operator interfaces are governed separately by ADR-0024. Their implementation is subsequent work after AC-05.5 is resolved.
+- AC-05.5 has verified and accepted failure injection, byte-for-byte rollback/non-mutation, receipt/audit linkage, append-only integrity, access control, concurrency and process-restart recovery using isolated synthetic test-only fixtures. This proves mechanism behaviour, not real tenant ownership.
+- External HTTP and CLI/operator interfaces are governed separately by ADR-0024. Following AC-05.5 acceptance, their implementation is tracked as the separately scoped follow-up in [#903](https://github.com/chrissherlock/entry/issues/903), under #772.
 - The canonical normative evidence and transaction detail remains in [the repair evidence policy](../../devdocs/security/erp-tenant-identity-repair-evidence.md); this ADR records the durable architectural decisions rather than duplicating every implementation detail.
 
 ## Consequences
@@ -85,18 +85,18 @@ The shared call boundary is `attachErpStoreToContext(ctx, sys, { creationCapabil
 
 ### Trade-offs and limitations
 
-- Repair is intentionally unavailable for real databases until real-world evidence qualification and the complete runtime acceptance gate are satisfied.
+- Repair is intentionally unavailable for real databases until real-world evidence-source qualification is complete, even though the isolated alpha runtime mechanism has been accepted.
 - The protocol is more complex than a direct metadata update because it spans two databases and must recover safely from uncertain commits.
 - A pre-provisioned receipt schema is a separate deployment prerequisite; the repair operation cannot create it opportunistically.
 - Hash-chained audit is tamper-evident within its stated trust boundary, not an independent external trust anchor.
 
-### Implementation status at decision time
+### Implementation status (2026-12-26)
 
-- The internal Catalog-owned repair service and synthetic-fixture integration tests are implemented in [PR #899](https://github.com/chrissherlock/entry/pull/899), merged to `main`.
-- The additive mutation-claim schema migration is included in that PR and was tested against disposable Catalog databases only.
-- The service is not exposed through an HTTP endpoint or CLI.
-- AC-05.5 remains open pending complete repair-specific runtime proof, including process-restart recovery. [PR #900](https://github.com/chrissherlock/entry/pull/900) is the current restart-recovery work; its latest CI run [#51906080112](https://github.com/chrissherlock/entry/actions/runs/51906080112) failed the Node.js test shard and is not acceptance evidence.
-- No real-world evidence source is qualified, no production repair is enabled, and no live Catalog/ERP migration or repair has been performed.
+- The internal Catalog-owned repair service is implemented in [PR #899](https://github.com/chrissherlock/entry/pull/899); process-restart receipt/audit reconciliation is implemented in [PR #900](https://github.com/chrissherlock/entry/pull/900). Both are merged to `main`.
+- The additive mutation-claim schema migration was tested against disposable Catalog databases only. The repair service consumes a separately provisioned ERP receipt schema and never creates or migrates that schema opportunistically.
+- AC-05.5 is accepted: all 14 repair-specific integration tests passed, including six pre-commit failure injections, compare-and-swap rollback, prepare/completion audit failures, immutable receipt/audit checks and fresh-process reconciliation. Exact-head CI [#51907191121](https://github.com/chrissherlock/entry/actions/runs/51907191121) and post-merge `main` CI [#51907282406](https://github.com/chrissherlock/entry/actions/runs/51907282406) passed all nine jobs.
+- The internal service is not exposed through an HTTP endpoint, CLI or operator scripts. Those follow-up interfaces are tracked in [#903](https://github.com/chrissherlock/entry/issues/903), under #772.
+- No real-world Level A/Level B evidence source is qualified. Real-database repair remains disabled and fail-closed. No real ERP identity repair, live Catalog migration or production ERP data change has been performed.
 
 ## References
 

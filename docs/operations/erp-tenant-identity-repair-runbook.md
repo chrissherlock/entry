@@ -1,6 +1,6 @@
 # ERP Tenant Identity Repair — Operator Runbook
 
-- **Status:** Design/runbook guidance; external invocation is not yet implemented
+- **Status:** Accepted operator-safety guidance; external invocation is not yet implemented
 - **Date:** 2026-12-26
 - **Applies to:** Catalog Administrators and authorised support operators
 - **Governing decisions:** [ADR-0023](../adr/0023-erp-tenant-identity-verification-and-exceptional-repair.md), [ADR-0024](../adr/0024-catalog-erp-identity-repair-operator-interfaces.md)
@@ -9,7 +9,7 @@
 
 ## 1. Important current limitation
 
-**Do not attempt a real-database identity repair.** The internal Catalog repair service exists, but the supported HTTP endpoint, CLI command and operator scripts do not. AC-05.5 runtime acceptance is still in progress. Real-world Level A/Level B evidence-source qualification is deferred until after release, and any repair against a real ERP database must remain disabled and fail closed until that qualification is complete.
+**Do not attempt a real-database identity repair.** The internal Catalog repair service and its isolated AC-05.5 rollback/audit/restart-recovery tests are implemented and accepted. The supported HTTP endpoint, CLI command and operator scripts do not yet exist; they are tracked in [#903](https://github.com/chrissherlock/entry/issues/903). Real-world Level A/Level B evidence-source qualification is deferred until after release, and any repair against a real ERP database must remain disabled and fail closed until that qualification is complete.
 
 This document records the safe operator workflow and the requirements for the future interface. It is not a set of executable repair instructions. Do not call internal JavaScript modules, edit SQLite files, or use ad hoc SQL to change `erp_metadata.erp_guid`.
 
@@ -135,16 +135,17 @@ Do not:
 | Canonical evidence and assurance policy | Documented |
 | Catalog Admin authority and audit contract | Documented |
 | Transaction, receipt and reconciliation design | Documented |
-| Internal Catalog repair service | Implemented; AC-05.5 acceptance still in progress |
-| Failure/rollback and process-restart proof | Not yet accepted |
+| Internal Catalog repair service | Implemented and accepted; internal-only |
+| Failure/rollback and process-restart proof | Accepted; 14 repair-specific tests and CI passed |
 | HTTP endpoint and OpenAPI contract | Designed; not implemented |
 | CLI command | Designed; not implemented |
 | Read-only operator scripts | Proposed; not implemented |
 | Real-world evidence-source qualification | Deferred until after release |
 | Real-database repair | Disabled; must fail closed |
 
-The API, CLI and helper-script implementation is subsequent work after [#646 AC-05.5](https://github.com/chrissherlock/entry/issues/646) is resolved. The real-world evidence-source qualification remains a separate post-release prerequisite even after those interfaces exist.
+The API, CLI and helper-script implementation is tracked separately in [#903](https://github.com/chrissherlock/entry/issues/903), under #772, following acceptance of [#646 AC-05.5](https://github.com/chrissherlock/entry/issues/646). The real-world evidence-source qualification remains a separate post-release prerequisite even after those interfaces exist.
 
 ## 10. Change history
 
 - **2026-12-26:** Initial runbook. Documents safe identity-mismatch response, evidence levels, authority controls, prohibited shortcuts and the future API/CLI workflow. Explicitly records that no external invocation interface is implemented and real-database repair remains disabled.
+- **2026-12-26:** Reconciled readiness status after #646 AC-05.5 acceptance: internal repair rollback/audit/restart-recovery proof is accepted, external HTTP/CLI/scripts remain tracked in #903, and real-database repair remains disabled pending post-release real-world evidence qualification.
