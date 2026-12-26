@@ -1,6 +1,6 @@
 # ADR-0023: ERP Tenant Identity Verification and Exceptional Repair
 
-- **Status:** Accepted & Implementing
+- **Status:** Accepted; alpha identity-verification and internal repair mechanism implemented
 - **Date:** 2026-12-26
 - **Tracks:** [Issue #646](https://github.com/chrissherlock/entry/issues/646), under parent [#642](https://github.com/chrissherlock/entry/issues/642)
 - **Extends:** [ADR-0005](0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0021](0021-catalog-database-inventory-and-read-api.md), [ADR-0022](0022-durable-catalog-security-audit-events.md)
@@ -12,7 +12,7 @@ Entry stores the canonical tenant identity in Catalog and mirrors the ERP GUID i
 
 Issue #646 establishes a fail-closed identity verification boundary and a narrowly controlled exceptional repair mechanism. The repair decision is unusually sensitive: a technically valid database write is not sufficient unless independent evidence establishes that the actual database belongs to the exact intended Catalog tenant. The repair also crosses separate Catalog and ERP SQLite persistence boundaries, so a single local transaction cannot honestly be described as cross-database ACID atomicity.
 
-The evidence policy, privileged invocation, audit schema and transactional protocol were designed in AC-05.1–AC-05.4. AC-05.5 implements and verifies the runtime failure, rollback, receipt, audit and recovery behaviour. The alpha implementation uses synthetic test-only evidence fixtures because a concrete real-world Level A or Level B evidence source has not yet been qualified.
+The evidence policy, privileged invocation, audit schema and transactional protocol were designed in AC-05.1–AC-05.4. AC-05.5 implements and verifies the runtime failure, rollback, receipt, audit and process-restart recovery behaviour. The alpha implementation uses synthetic test-only evidence fixtures because a concrete real-world Level A or Level B evidence source has not yet been qualified.
 
 ## Decision
 
@@ -69,7 +69,7 @@ The shared call boundary is `attachErpStoreToContext(ctx, sys, { creationCapabil
 ### 5. Implementation and acceptance boundary
 
 - AC-05.1–AC-05.4 define the evidence, authority, audit and transaction contracts.
-- AC-05.5 must prove failure injection, byte-for-byte rollback/non-mutation, receipt/audit linkage, append-only integrity, access control, concurrency and process-restart recovery before the repair mechanism is accepted.
+- AC-05.5 has verified failure injection, byte-for-byte rollback/non-mutation, receipt/audit linkage, append-only integrity, access control, concurrency and process-restart recovery using synthetic test-only fixtures and disposable databases. This verifies the alpha mechanism only; it does not qualify real-world ownership evidence or authorise production repair.
 - External HTTP and CLI/operator interfaces are governed separately by ADR-0024. Their implementation is subsequent work after AC-05.5 is resolved.
 - The canonical normative evidence and transaction detail remains in [the repair evidence policy](../../devdocs/security/erp-tenant-identity-repair-evidence.md); this ADR records the durable architectural decisions rather than duplicating every implementation detail.
 
@@ -94,9 +94,10 @@ The shared call boundary is `attachErpStoreToContext(ctx, sys, { creationCapabil
 
 - The internal Catalog-owned repair service and synthetic-fixture integration tests are implemented in [PR #899](https://github.com/chrissherlock/entry/pull/899), merged to `main`.
 - The additive mutation-claim schema migration is included in that PR and was tested against disposable Catalog databases only.
-- The service is not exposed through an HTTP endpoint or CLI.
-- AC-05.5 remains open pending complete repair-specific runtime proof, including process-restart recovery. [PR #900](https://github.com/chrissherlock/entry/pull/900) is the current restart-recovery work; its latest CI run [#51906080112](https://github.com/chrissherlock/entry/actions/runs/51906080112) failed the Node.js test shard and is not acceptance evidence.
-- No real-world evidence source is qualified, no production repair is enabled, and no live Catalog/ERP migration or repair has been performed.
+- Repair-specific failure injection, byte-preservation, receipt/audit linkage, append-only tamper rejection and process-restart reconciliation are verified by the merged repair tests; exact-head CI [#51905410724](https://github.com/chrissherlock/entry/actions/runs/51905410724) and post-merge CI [#51905551881](https://github.com/chrissherlock/entry/actions/runs/51905551881) passed all 9 jobs.
+- The service is not exposed through an HTTP endpoint or CLI; external invocation interfaces are tracked separately by [#903](https://github.com/chrissherlock/entry/issues/903).
+- AC-05.5 is complete for isolated alpha mechanism verification. Real-world evidence-source qualification remains deferred until after release; no production evidence verifier is configured and real-database repair remains disabled and fail-closed.
+- No production repair, live ERP metadata mutation, live Catalog migration or live tenant restore/overwrite has been performed.
 
 ## References
 
