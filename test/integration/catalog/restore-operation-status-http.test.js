@@ -1,0 +1,109 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createTestCatalog } from '../../helpers/catalog-identity.js';
+import { createApp } from '../../../src/app.js';
+
+test('restore operation status API is Catalog-admin-only, read-only and redacts internal recovery material', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-status-http-'));
+  let catalog = null;
+  let app = null;
+  let server = null;
+  t.after(async () => {
+    server?.closeAllConnections?.();
+    if (server?.listening) await new Promise((resolve) => server.close(resolve));
+    await app?.closeAll?.();
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+  const password = 'A-strong-test-password-123';
+  catalog.createCatalogAdmin({
+    username: 'restore-status-admin',
+    displayName: 'Restore Status Admin',
+    password,
+  }, 'test');
+  const session = catalog.loginCatalogAdmin({
+    username: 'restore-status-admin',
+    password,
+  }).token;
+  const system = catalog.createSystem({
+    name: 'Restore Status Tenant',
+    currency: 'AUD',
+    enabledModules: [],
+    provisionModulesNow: false,
+  }, 'restore-status-admin');
+
+  const operationId = '00000000-0000-4000-8000-000000000011';
+  const archiveSha256 = 'a'.repeat(64);
+  const recoveryManifestSha256 = 'b'.repeat(64);
+  catalog.catalogDb.prepare(`
+    INSERT INTO catalog_restore_operations (
+      operation_id, mode, generation_id, erp_guid, archive_sha256,
+      plan_json, recovery_root, recovery_manifest_sha256, phase,
+      disposition, created_at, updated_at
+    ) VALUES (?, 'overwrite_same_tenant', ?, ?, ?, ?, ?, ?, 'manual_repair',
+      'generation_fenced_manual_repair', ?, ?)
+  `).run(
+    operationId,
+    system.pathGenerationId,
+    system.erpGuid,
+    archiveSha256,
+    JSON.stringify({
+      operationId,
+      absoluteTargetPath: path.join(dataDir, 'private-tenant-target'),
+      bootstrapPassword: 'NEVER-RETURN-THIS-SECRET',
+    }),
+    path.join(dataDir, 'backups', 'restore-recovery', operationId),
+    recoveryManifestSha256,
+    '2026-12-26T00:00:00.000Z',
+    '2026-12-26T00:01:00.000Z',
+  );
+
+  app = createApp(catalog);
+  server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  const baseURL = `http://127.0.0.1:${server.address().port}`;
+  const request = (route, options = {}) => fetch(new URL(route, baseURL), options);
+  const cookie = `entry_session=${encodeURIComponent(`catalog.${session}`)}`;
+
+  const anonymous = await request('/api/v1/catalog/restore-operations');
+  assert.equal(anonymous.status, 403);
+
+  const response = await request('/api/v1/catalog/restore-operations?limit=10', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control') || '', /no-store/i);
+  const payload = await response.json();
+  assert.equal(payload.operations.length, 1);
+  assert.deepEqual(payload.operations[0], {
+    operationId,
+    mode: 'overwrite_same_tenant',
+    generationId: system.pathGenerationId,
+    erpGuid: system.erpGuid,
+    status: 'manual_repair_required',
+    phase: 'manual_repair',
+    disposition: 'generation_fenced_manual_repair',
+    terminal: true,
+    createdAt: '2026-12-26T00:00:00.000Z',
+    updatedAt: '2026-12-26T00:01:00.000Z',
+  });
+  const serialized = JSON.stringify(payload);
+  assert.doesNotMatch(serialized, /NEVER-RETURN-THIS-SECRET|private-tenant-target|restore-recovery/);
+  assert.doesNotMatch(serialized, new RegExp(archiveSha256));
+  assert.doesNotMatch(serialized, new RegExp(recoveryManifestSha256));
+  assert.equal(Object.hasOwn(payload.operations[0], 'planJson'), false);
+  assert.equal(Object.hasOwn(payload.operations[0], 'recoveryRoot'), false);
+
+  const invalidLimit = await request('/api/v1/catalog/restore-operations?limit=101', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(invalidLimit.status, 400);
+});
