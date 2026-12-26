@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createTestCatalog } from '../../helpers/catalog-identity.js';
 import { createApp } from '../../../src/app.js';
 
-test('restore operation status API is Catalog-admin-only, read-only and redacts internal recovery material', async (t) => {
+test('restore operation status API survives Catalog restart, is read-only and redacts internal recovery material', async (t) => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-status-http-'));
   let catalog = null;
   let app = null;
@@ -26,16 +26,14 @@ test('restore operation status API is Catalog-admin-only, read-only and redacts 
     displayName: 'Restore Status Admin',
     password,
   }, 'test');
-  const session = catalog.loginCatalogAdmin({
-    username: 'restore-status-admin',
-    password,
-  }).token;
   const system = catalog.createSystem({
     name: 'Restore Status Tenant',
     currency: 'AUD',
     enabledModules: [],
     provisionModulesNow: false,
   }, 'restore-status-admin');
+
+  const archive = catalog.backupSystemDatabase(system.id, 'restore-status-admin').buffer;
 
   const operationId = '00000000-0000-4000-8000-000000000011';
   const archiveSha256 = 'a'.repeat(64);
@@ -45,8 +43,7 @@ test('restore operation status API is Catalog-admin-only, read-only and redacts 
       operation_id, mode, generation_id, erp_guid, archive_sha256,
       plan_json, recovery_root, recovery_manifest_sha256, phase,
       disposition, created_at, updated_at
-    ) VALUES (?, 'overwrite_same_tenant', ?, ?, ?, ?, ?, ?, 'manual_repair',
-      'generation_fenced_manual_repair', ?, ?)
+    ) VALUES (?, 'overwrite_same_tenant', ?, ?, ?, ?, ?, ?, 'publishing', NULL, ?, ?)
   `).run(
     operationId,
     system.pathGenerationId,
@@ -62,6 +59,15 @@ test('restore operation status API is Catalog-admin-only, read-only and redacts 
     '2026-12-26T00:00:00.000Z',
     '2026-12-26T00:01:00.000Z',
   );
+
+  // Reopen the same Catalog database to exercise startup reconciliation and
+  // read the resulting interrupted/manual-repair disposition over HTTP.
+  await catalog.closeAll();
+  catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+  const session = catalog.loginCatalogAdmin({
+    username: 'restore-status-admin',
+    password,
+  }).token;
 
   app = createApp(catalog);
   server = app.listen(0, '127.0.0.1');
@@ -101,7 +107,7 @@ test('restore operation status API is Catalog-admin-only, read-only and redacts 
     terminal: true,
     interrupted: true,
     createdAt: '2026-12-26T00:00:00.000Z',
-    updatedAt: '2026-12-26T00:01:00.000Z',
+    updatedAt: payload.operations[0].updatedAt,
   });
   const serialized = JSON.stringify(payload);
   assert.doesNotMatch(serialized, /NEVER-RETURN-THIS-SECRET|private-tenant-target|restore-recovery/);
@@ -148,7 +154,6 @@ test('restore operation status API is Catalog-admin-only, read-only and redacts 
   assert.equal(rejectedEvent.details.targetErpGuid, null);
   assert.doesNotMatch(JSON.stringify(rejectedEvent), new RegExp(bootstrapPassword));
 
-  const archive = catalog.backupSystemDatabase(system.id, 'restore-status-admin').buffer;
   const successReason = 'Verify successful restore audit correlation';
   const successfulRestore = await request(
     '/api/v1/catalog/systems/restore?operation=restore_as_new&name=Restore%20Status%20Tenant%20Copy',
