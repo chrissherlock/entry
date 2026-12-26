@@ -36,7 +36,10 @@ function canonicalPrincipal(identityContext) {
 
 function resolveSynchronously(resolver, args) {
   const result = resolver(args);
-  if (result && typeof result.then === 'function') return null;
+  if (result && typeof result.then === 'function') {
+    Promise.resolve(result).catch(() => {});
+    return null;
+  }
   return result;
 }
 
