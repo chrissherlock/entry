@@ -280,6 +280,20 @@ test('unsupported capability policy and duplicate active role state fail closed'
   }
 });
 
+test('malformed persisted active membership windows deny the whole principal result', () => {
+  const f = setup();
+  try {
+    insertGrant(f.db, { membershipId: 'bad-window', roleKey: 'AUDITOR', effectiveFrom: 'not-a-date' });
+    insertGrant(f.db, { membershipId: 'otherwise-valid', roleKey: 'VIEWER' });
+    assert.equal(
+      f.lookup.lookupMembership({ bookId: 'book-1', identityContext: identity() }).reasonCode,
+      'CORE_MEMBERSHIP_STATE_INVALID'
+    );
+  } finally {
+    f.db.close();
+  }
+});
+
 test('archived books, invalid clocks, asynchronous resolvers and database failures fail closed', () => {
   const f = setup({ now: () => 'not-a-time' });
   try {
