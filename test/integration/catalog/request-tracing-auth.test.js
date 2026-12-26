@@ -199,6 +199,13 @@ test('Catalog tenant GUID is bound from the trusted Catalog system for human and
     const payload = await response.json();
     assert.equal(payload.identityContext.tenantErpGuid, f.tenantBExpectedGuid, item.name);
     assert.equal(payload.context.erpGuid, f.tenantBExpectedGuid, item.name);
+    const tokenParts = String(payload.contextToken || '').split('.');
+    assert.equal(tokenParts.length, 3, item.name);
+    assert.equal(tokenParts[0], 'erp2', item.name);
+    const tokenClaims = JSON.parse(Buffer.from(tokenParts[1], 'base64url').toString('utf8'));
+    assert.equal(tokenClaims.tenantErpGuid, f.tenantBExpectedGuid, item.name);
+    assert.equal(tokenClaims.principalType, payload.identityContext.principalType, item.name);
+    assert.equal(tokenClaims.principalId, payload.identityContext.principalId, item.name);
     if (item.name === 'human session') {
       assert.equal(payload.identityContext.principalType, 'human');
       assert.equal(payload.identityContext.principalId, String(f.tenantBHumanUserId));
