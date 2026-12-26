@@ -2413,6 +2413,7 @@ export function createAuth(db) {
       principalType: integration ? 'integration' : 'service_token',
       isIntegration: Boolean(integration),
       integrationId: integration ? Number(integration.id) : null,
+      integrationIsDisabled: integration ? Boolean(integration.isDisabled) : null,
       integrationSlug: integration ? integration.slug : null,
       integrationName: integration ? integration.name : null,
       applicationName: integration ? integration.applicationName : null,
