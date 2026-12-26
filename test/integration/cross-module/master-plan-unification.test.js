@@ -558,3 +558,149 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('AC-04.4: source erp2 tokens are rejected by clone/restore-as-new tenants while exact same-tenant recovery preserves identity', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-clone-restore-identity-replay-'));
+  const identitySecret = 'clone-restore-identity-replay-secret-2026';
+  let catalog = null;
+  let identityDb = null;
+
+  async function requestSourceTokenAtTenant(tenantErpGuid, token) {
+    const app = createStandaloneLeasingApp({
+      inMemory: true,
+      verifyContextToken: (value) => sharedIdentity.verifyContextToken(value),
+      resolveTenantErpGuid: () => tenantErpGuid,
+    });
+    const server = app.listen(0);
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const response = await fetch(`${baseUrl}/api/v1/contracts`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return { status: response.status, body: await response.json() };
+    } finally {
+      await new Promise((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+      app.closeAll?.();
+    }
+  }
+
+  let sharedIdentity = null;
+  try {
+    catalog = createCatalog(tmpDir, { skipAutoSeed: true });
+    identityDb = openIdentityDatabase(path.join(tmpDir, 'shared-identity.db'));
+    sharedIdentity = createSharedIdentity(identityDb, { signingSecret: identitySecret });
+
+    const source = catalog.createSystem({
+      name: 'AC-04.4 Source Tenant',
+      environment: 'prod',
+      provisionModulesNow: false,
+      initialAdmin: {
+        username: 'source-admin',
+        givenName: 'Source',
+        familyName: 'Administrator',
+        password: 'SourceTenantPassword123!',
+        adminRole: 'admin',
+      },
+    }, 'admin');
+    const sourceModules = source.modules.map((module) => ({
+      moduleType: module.moduleType,
+      moduleGuid: module.moduleGuid,
+    }));
+    const sourcePathGenerationId = source.pathGenerationId;
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+
+    const identityUser = sharedIdentity.upsertUser({
+      username: 'source-tenant-human',
+      displayName: 'Source Tenant Human',
+      password: 'StrongSharedPassword#2026!',
+      roles: ['owner'],
+    });
+    const sourceAuth = sharedIdentity.authenticate({
+      username: 'source-tenant-human',
+      password: 'StrongSharedPassword#2026!',
+      identityContext: {
+        tenantErpGuid: source.erpGuid,
+        principalType: 'human',
+        principalId: String(identityUser.userId),
+      },
+    });
+    assert.ok(sourceAuth?.contextToken.startsWith('erp2.'));
+    assert.equal(
+      sharedIdentity.verifyContextToken(sourceAuth.contextToken).tenantErpGuid,
+      source.erpGuid
+    );
+    assert.equal(
+      (await requestSourceTokenAtTenant(source.erpGuid, sourceAuth.contextToken)).status,
+      200,
+      'the source token must authenticate against its own active tenant before lifecycle operations'
+    );
+
+    const clone = catalog.cloneSystem(source.id, {
+      name: 'AC-04.4 Clone-as-New',
+      environment: 'dev',
+      cloneMode: 'deidentified',
+      devAdminUsername: 'clone-bootstrap',
+      devPassword: 'FreshCloneBootstrapPassword123!',
+    }, 'admin');
+    assert.notEqual(clone.system.erpGuid, source.erpGuid);
+    assert.notEqual(clone.system.pathGenerationId, sourcePathGenerationId);
+    const cloneReplay = await requestSourceTokenAtTenant(clone.system.erpGuid, sourceAuth.contextToken);
+    assert.equal(cloneReplay.status, 401);
+    assert.equal(cloneReplay.body.code, 'TENANT_IDENTITY_MISMATCH');
+
+    const restored = catalog.restoreSystemFromZip(backup.buffer, {
+      operation: 'restore_as_new',
+      nameOverride: 'AC-04.4 Restore-as-New',
+      bootstrapAdminUsername: 'restore-bootstrap',
+      bootstrapAdminPassword: 'FreshRestoreBootstrapPassword123!',
+    }, 'admin');
+    assert.notEqual(restored.system.erpGuid, source.erpGuid);
+    assert.notEqual(restored.system.pathGenerationId, sourcePathGenerationId);
+    const restoreReplay = await requestSourceTokenAtTenant(restored.system.erpGuid, sourceAuth.contextToken);
+    assert.equal(restoreReplay.status, 401);
+    assert.equal(restoreReplay.body.code, 'TENANT_IDENTITY_MISMATCH');
+
+    const sameTenantRecovery = catalog.restoreSystemFromZip(backup.buffer, {
+      operation: 'overwrite_same_tenant',
+      overwriteSystemId: source.id,
+    }, 'admin');
+    assert.equal(sameTenantRecovery.system.erpGuid, source.erpGuid);
+    assert.equal(sameTenantRecovery.system.pathGenerationId, sourcePathGenerationId);
+    assert.deepEqual(
+      sameTenantRecovery.system.modules.map((module) => ({
+        moduleType: module.moduleType,
+        moduleGuid: module.moduleGuid,
+      })),
+      sourceModules,
+      'same-tenant recovery must preserve the exact module identity map'
+    );
+    assert.equal(
+      catalog.catalogDb.prepare(
+        "SELECT COUNT(*) AS count FROM catalog_erp_identities WHERE erp_guid = ? AND lifecycle_state = 'ACTIVE'"
+      ).get(source.erpGuid).count,
+      1,
+      'same-tenant recovery must preserve exactly one active owner for the source ERP identity'
+    );
+    const activeGeneration = catalog.pathReservations.read({
+      generationId: sourcePathGenerationId,
+      erpGuid: source.erpGuid,
+    });
+    assert.equal(activeGeneration.lifecycleState, 'active');
+    assert.equal(
+      catalog.pathReservations.readMutationClaim({ generationId: sourcePathGenerationId }).ownerId,
+      null,
+      'successful same-tenant recovery must release its exact generation mutation claim'
+    );
+    assert.equal(
+      (await requestSourceTokenAtTenant(sameTenantRecovery.system.erpGuid, sourceAuth.contextToken)).status,
+      200,
+      'the source token remains tenant-bound and usable only for the exact same-tenant recovery identity'
+    );
+  } finally {
+    await catalog?.closeAll();
+    identityDb?.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
