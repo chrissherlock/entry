@@ -1026,3 +1026,30 @@ This workstream is an audit and evidence map, not an implementation umbrella. It
 - [#934](https://github.com/chrissherlock/entry/issues/934) owns Payables supplier, PO, receipt and invoice ownership integrity.
 
 The initial audit findings linked above are not evidence that all modules or workflows have been audited. Unknown, partially verified and untested controls must remain explicitly identified until supported by source inspection and execution evidence.
+
+## Cross-module financial integrity audit — 2026-12-26 update
+
+The bounded audit workstream is tracked in [#935 — Build a cross-module financial integrity and assurance matrix](https://github.com/chrissherlock/entry/issues/935), under parent #796. Its evidence matrix is maintained at [cross-module-financial-integrity-matrix.md](https://github.com/chrissherlock/entry/blob/main/devdocs/security/cross-module-financial-integrity-matrix.md).
+
+**Progress:** AC-01 through AC-06 are VERIFIED as source/test mapping gates (6/7, 85.7%). AC-07 issue reconciliation and final document verification remains IN PROGRESS. These gate statuses mean the source/test/control map is complete to the documented scope; they do not certify that all controls are implemented or effective.
+
+The audit reviewed all 12 financial modules and shared accounting/ledger/identity/outbox boundaries. It records preventive, detective and recovery controls separately, including explicit evidence limitations. The suite-level CI evidence is [run #51926024250](https://github.com/chrissherlock/entry/actions/runs/51926024250), successful on source commit `c9b0582`; subsequent audit commits were documentation-only.
+
+### New focused findings under #796
+
+- [#936 — Enforce controlled Tax period transitions and locked-period integrity](https://github.com/chrissherlock/entry/issues/936) owns the Tax period status graph, locked-period write protection and audited exceptional correction/reopening.
+- [#937 — Prevent Payables invoices from reusing the same receipt evidence](https://github.com/chrissherlock/entry/issues/937) owns durable receipt-to-invoice allocation, three-way-match no-reuse/concurrency and recovery. It depends on #934 and is separate from #934's supplier/PO/receipt ownership and #229's payment settlement.
+
+### Existing implementation owners updated with audit evidence
+
+- [#129](https://github.com/chrissherlock/entry/issues/129): shared outbox/command conformance, Stock core inventory cross-database posting, detective control-balance populations and adapter test gaps.
+- [#133](https://github.com/chrissherlock/entry/issues/133): concrete object-level book/entity/ledger scoping candidates across satellite modules.
+- [#141](https://github.com/chrissherlock/entry/issues/141): Stock core inventory/Books transaction separation and warehouse transfer race.
+- [#229](https://github.com/chrissherlock/entry/issues/229): Payables control-balance endpoint population and true AP settlement reconciliation.
+- [#230](https://github.com/chrissherlock/entry/issues/230): Leasing contract transition graph and duplicate reversal race.
+
+Other existing owners remain in place: #126, #131, #134, #135, #180–#183, #228, #231–#233, #247, #248, #613, #615, #617, #924, #927, #933 and #934. The matrix records the exact boundaries and reasons no duplicate issues were created.
+
+### Assurance limitations
+
+No targeted direct-SQL bypass, cross-book attack, two-connection race, process-kill, uncertain-commit or cross-database partial-commit reproduction was executed by this audit. These remain explicitly unverified and are assigned to the focused implementation/test issues or the remaining AC-07 reconciliation. The successful general CI run is not evidence that these missing adversarial scenarios have been tested.
