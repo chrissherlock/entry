@@ -228,7 +228,7 @@ export function createLeasingRouter({
     }
 
     const tokenHeader = req.headers['x-entry-identity'] || '';
-    const bearer = String(req.headers.authorization || '').replace(/^Bearer\\s+/i, '').trim();
+    const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
     const candidate = tokenHeader || bearer;
     if (candidate && typeof verifyContextToken === 'function') {
       let claims = null;
