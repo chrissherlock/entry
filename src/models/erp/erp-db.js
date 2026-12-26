@@ -80,6 +80,13 @@ export function normalizeAppKeyToModuleType(appKey) {
 const ERP_GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const erpCreationCapabilities = new WeakMap();
 
+export function isErpIdentityOpenError(error) {
+  const code = String(error?.code || '');
+  return code.startsWith('ERP_IDENTITY_')
+    || code === 'ERP_DATABASE_UNSAFE'
+    || code === 'ERP_DATABASE_CHANGED_DURING_OPEN';
+}
+
 function erpIdentityError(code, message) {
   return new LedgerError(message, 409, code);
 }
