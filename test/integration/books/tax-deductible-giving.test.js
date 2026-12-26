@@ -15,7 +15,7 @@ test('Tax-Deductible Giving & Donations: Australian FY boundaries, DGR defaults,
     db = createDatabase(':memory:', {
       initialAdmin: { username: 'admin.test', password: 'AdminPassword123!' },
     });
-bootstrapTestLocalErpIdentity(db);
+    bootstrapTestLocalErpIdentity(db);
     const ledger = createLedger(db);
     const cashAcc = ledger.listAccounts(1).find((a) => a.type === 'asset');
 
