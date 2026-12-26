@@ -273,13 +273,13 @@ test('ERP identity failures remain explicit through tenant session and service-t
       assert.match(payload.traceId, /^[a-f0-9]{32}$/);
       results.push({ requestId: payload.requestId, traceId: payload.traceId });
     }
-    for (const headers of [
-      { Cookie: f.tenantACookie },
-      { Authorization: `Bearer ${f.tenantAServiceToken}` },
+    for (const attempt of [
+      { mode: 'tenant-cookie', headers: { Cookie: f.tenantACookie } },
+      { mode: 'service-token', headers: { Authorization: `Bearer ${f.tenantAServiceToken}` } },
     ]) {
-      const response = await fetch(`${f.baseUrl}/api/v1/auth/me`, { headers });
+      const response = await fetch(`${f.baseUrl}/api/v1/auth/me`, { headers: attempt.headers });
       const payload = await response.json();
-      assert.equal(response.status, 409);
+      assert.equal(response.status, 409, `${attempt.mode} must preserve the ERP identity rejection`);
       assert.equal(payload.code, 'ERP_IDENTITY_MISMATCH');
       assert.match(payload.requestId, /^req_[a-f0-9]+$/);
       assert.match(payload.traceId, /^[a-f0-9]{32}$/);
