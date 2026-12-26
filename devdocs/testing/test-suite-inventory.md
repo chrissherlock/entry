@@ -152,6 +152,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/core/core-audit.test.js`
 - `test/integration/core/core-db-schema.test.js`
 - `test/integration/core/database-schema-transactions.test.js` — real SQLite DDL commit/rollback and nested savepoint behavior across Books and satellite schemas.
+- `test/integration/core/core-membership-provisioning.test.js` — trusted first-owner bootstrap; independently resolved book tenant and target principal; active exact-book OWNER/ADMIN grantor; non-authorising PENDING requests; server-derived capability policy; principal/profile limits; idempotent replay and duplicate rejection; stale-version denial; append-only audit verification and atomic rollback on audit failure.
 - `test/integration/core/core-governance.test.js`
 - `test/integration/core/core-idempotency.test.js`
 - `test/integration/core/core-onboarding-cutover.test.js`
