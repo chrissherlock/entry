@@ -154,7 +154,7 @@ test('restore-as-new rejects a generation that becomes stale after reservation a
 
     assert.throws(
       () => catalog.restoreSystemFromZip(backup.buffer, restoreOptions('ac08-stale-generation'), 'admin'),
-      (error) => ['STALE_RESTORE_GENERATION', 'PROVISIONING_GENERATION_INVALID', 'GENERATION_STATE_INVALID'].includes(error.code),
+      (error) => error.status === 409 && /path generation is not in the provisioning state/i.test(error.message),
       'a restore must revalidate its exact generation before the first target write',
     );
 
