@@ -418,6 +418,9 @@ The historical staged-retirement tests remain classified as temporary legacy imp
 
 ### Shared identity token cutover — #939
 
+| Generic service tokens without a durable typed principal cannot mint a shared context token. | `src/app.js` GET/POST `/api/v1/identity/context` pre-issuance guard | `test/integration/catalog/request-tracing-auth.test.js` | Catalog + Books HTTP integration | Both identity-context issuance attempts return 403 `TYPED_PRINCIPAL_REQUIRED`; generic service-token Core denial remains separately asserted. |
+
+
 | Invariant | Enforcement boundary | Evidence suite | Test layer | Assurance limit |
 |---|---|---|---|---|
 | Shared context-token issuance requires the trusted server-resolved tenant GUID and typed principal envelope; missing identity cannot issue a token. | `packages/shared-identity/index.js` issuer; `src/app.js` GET/POST `/api/v1/identity/context` | `test/integration/cross-module/master-plan-unification.test.js`; shared identity tests | Shared identity + Books HTTP integration | New-format assertions exercise human issuance and direct integration-principal issuance; managed integration HTTP issuance still requires its own focused coverage before the gate is accepted. |
