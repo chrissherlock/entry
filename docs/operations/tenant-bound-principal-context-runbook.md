@@ -86,6 +86,6 @@ This runbook does not authorise a clone, restore, overwrite, Catalog migration, 
 
 ## 7. Verification and implementation evidence
 
-The implementation is covered by test/integration/books/local-erp-identity.test.js and included in npm run test:erp-identity. The suite covers schema-only startup, missing-row denial, explicit bootstrap, human principal binding, caller-supplied X-ERP-Id rejection, immutable identity/audit rows, unexpected GUID change detection, atomic rollback, CLI confirmation, repeat refusal and Catalog-managed path refusal.
+The implementation is covered by test/integration/books/local-erp-identity.test.js and included in npm run test:erp-identity. The suite covers schema-only startup, missing-row denial, explicit bootstrap, human principal binding, caller-supplied X-ERP-Id rejection, immutable identity/audit rows, unexpected GUID change detection, atomic rollback and process-kill interruption, CLI confirmation, ineligible database refusal, repeat refusal, Catalog-managed path refusal and symlinked-path refusal.
 
 Use the exact-head CI evidence linked from issue #643 before treating the implementation as released. A passing test suite does not authorise running this command against a live database.
