@@ -161,6 +161,37 @@ test('untrusted, malformed and unsupported principal contexts fail closed before
   }
 });
 
+test('supported integration principals receive only their persisted read-only membership capabilities', () => {
+  const f = setup({
+    principal: {
+      tenantErpGuid: TENANT_A,
+      principalType: 'integration',
+      principalId: '7',
+      isActive: true,
+    },
+  });
+  try {
+    insertGrant(f.db, {
+      principalType: 'integration',
+      principalId: '7',
+      roleKey: 'VIEWER',
+    });
+    const result = f.lookup.lookupMembership({
+      bookId: 'book-1',
+      identityContext: identity('integration', '7'),
+    });
+    assert.equal(result.authorized, true);
+    assert.deepEqual(result.roles, ['VIEWER']);
+    assert.deepEqual(result.capabilities, {
+      canPrepare: false,
+      canApprove: false,
+      canReleaseFunds: false,
+    });
+  } finally {
+    f.db.close();
+  }
+});
+
 test('missing, disabled, cross-tenant or mismatched principals fail closed', () => {
   for (const principalState of [
     null,
@@ -199,6 +230,33 @@ test('pending, suspended, revoked and expired grants never authorize', () => {
     } finally {
       f.db.close();
     }
+  }
+});
+
+test('revocation of an active grant is visible on the very next lookup', () => {
+  const f = setup();
+  try {
+    insertGrant(f.db);
+    assert.equal(
+      f.lookup.lookupMembership({ bookId: 'book-1', identityContext: identity() }).authorized,
+      true
+    );
+    f.db.prepare(`
+      UPDATE book_memberships
+      SET membership_status = 'REVOKED',
+          is_active = 0,
+          membership_version = membership_version + 1,
+          updated_at = ?
+      WHERE membership_id = 'mem-1'
+    `).run(NOW);
+    const afterRevocation = f.lookup.lookupMembership({
+      bookId: 'book-1',
+      identityContext: identity(),
+    });
+    assert.equal(afterRevocation.authorized, false);
+    assert.equal(afterRevocation.reasonCode, 'CORE_MEMBERSHIP_NOT_ACTIVE');
+  } finally {
+    f.db.close();
   }
 });
 

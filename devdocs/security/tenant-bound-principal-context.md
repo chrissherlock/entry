@@ -254,7 +254,7 @@ The #643 receiver foundation is complete for the currently supported human and i
 
 ### 1.9 Core book-membership authority — #641 contract
 
-The principal envelope identifies the authenticated actor; it does not grant access to a Core book. [The Core book-membership governance contract](core-book-membership-governance-contract.md) defines the separate exact-book grant, typed-principal binding, server-derived capabilities, maker-checker, owner succession, revocation and audit requirements. A service-account principal remains a non-human actor under #639 and cannot administer its own membership. Legacy free-form membership actor IDs remain unresolved/denied until #640 provides evidence-based reconciliation. The contract is design-only; #635 owns route enforcement.
+The principal envelope identifies the authenticated actor; it does not grant access to a Core book. [The Core book-membership governance contract](core-book-membership-governance-contract.md) defines the separate exact-book grant, typed-principal binding, server-derived capabilities, maker-checker, owner succession, revocation and audit requirements. The typed persistence, bounded trusted provisioning and read-only exact-book lookup foundation is implemented under #956–#958; #955 records integrated legacy/principal-class/tenant-isolation/revocation assurance. A service-account principal remains a non-human actor under #639 and cannot administer its own membership. Legacy free-form membership actor IDs remain unresolved/denied until #640 provides evidence-based reconciliation. #635 owns route enforcement and replacement of the transitional actor-string consumer; the broader governed lifecycle remains unimplemented.
 
 
 ### 1.11 Core membership subject binding — #641

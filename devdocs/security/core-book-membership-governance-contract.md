@@ -1,6 +1,6 @@
 # Core book-membership governance contract
 
-**Status:** Policy/design contract for #641; typed persistence schema and alpha migration implemented under #956; bounded internal trusted provisioning implemented under #957. Typed lookup, invitation/approval/activation and governed lifecycle execution remain separate implementation work.  
+**Status:** Policy/design contract for #641; typed persistence schema and alpha migration implemented under #956; bounded internal trusted provisioning implemented under #957; read-only exact-book lookup implemented under #958. #955 AC-04 provides integrated legacy/principal-class/tenant-isolation/revocation assurance. Invitation/approval/activation and governed lifecycle execution remain unimplemented.  
 **Owner:** [#641 — Define governed Core book-membership provisioning, change and revocation](https://github.com/chrissherlock/entry/issues/641), under [#637](https://github.com/chrissherlock/entry/issues/637).  
 **Consumers:** [#638](https://github.com/chrissherlock/entry/issues/638) typed principal contract; [#639](https://github.com/chrissherlock/entry/issues/639) service-account contract; [#636](https://github.com/chrissherlock/entry/issues/636) Core-book authority; [#635](https://github.com/chrissherlock/entry/issues/635) route enforcement.
 
@@ -30,9 +30,9 @@ The membership target is not a username, email, display name, token ID, token na
 - Unknown, deleted, disabled, suspended or ambiguous principals deny access; no fallback to username, email, slug, credential ID or another principal class is permitted.
 - A signed token or valid credential proves only the supported authenticated principal; it does not create or imply membership.
 - A client-supplied `actor_id`, `principalId`, `principalType`, tenant value or membership/capability flag is never authoritative.
-- Existing free-form `book_memberships.actor_id` values are legacy evidence only. #640 owns inventory and any evidence-based mapping. A mapping requires independent source evidence, reviewer and approval, and an immutable audit record. No username/email/display-name/fuzzy match is permitted. Until an individual mapping is verified and approved under #640 and a separately approved implementation applies it, the legacy row remains unresolved and must grant no access under the typed membership contract. The pre-existing actor-string governance consumer remains a transitional gap for #958/#635 to remove. The original actor string and source membership history must be preserved.
+- Existing free-form `book_memberships.actor_id` values are legacy evidence only. #640 owns inventory and any evidence-based mapping. A mapping requires independent source evidence, reviewer and approval, and an immutable audit record. No username/email/display-name/fuzzy match is permitted. Until an individual mapping is verified and approved under #640 and a separately approved implementation applies it, the legacy row remains unresolved and must grant no access under the typed membership contract. The pre-existing actor-string governance consumer remains a transitional gap for #635 to remove; #958 provides the typed lookup but does not wire it into the HTTP routes. The original actor string and source membership history must be preserved.
 
-The policy and lifecycle rules in this document remain a design contract; they do not by themselves authorise membership creation, production data migration, new HTTP routes or permission changes. The separately authorised #956 implementation adds only the typed persistence schema and deterministic alpha schema-shape migration described below. It does not implement a membership writer, typed lookup, lifecycle transitions, legacy actor mapping, production data changes or route authorisation.
+The policy and lifecycle rules in this document remain a design contract; they do not by themselves authorise production data migration, new HTTP routes or permission changes. The separately authorised #956–#958 implementation provides typed persistence, bounded trusted provisioning and a read-only exact-book lookup as described below. It does not implement invitation acceptance, independent approval, activation, general lifecycle transitions, legacy actor mapping, production membership changes or route authorisation.
 
 ## 1.1 Persisted schema foundation — #956
 
@@ -60,7 +60,7 @@ The writer enforces these boundaries:
 - Requests use the Core idempotency registry and the `core.membership.provision` scope. A duplicate key with a changed payload is rejected; a second key cannot create a duplicate non-terminal grant. The write runs under the shared `BEGIN IMMEDIATE` transaction helper and the schema's unique exact-subject index.
 - Membership insertion, idempotency record and append-only audit event commit atomically. Audit failure rolls back the membership and idempotency record. The writer exposes no update method; grants start at version 1, and later state/capability transitions are not silently overwritten.
 
-The first-owner bootstrap is invoked atomically by the existing authenticated `POST /api/v1/core/books` creation handler; the pending-grant request writer remains an internal-only primitive. The bootstrap creates only a typed membership and does not synthesize a legacy `actor_id` row. The pre-existing actor-string governance consumer is therefore still transitional: #958 supplies the typed lookup, while #635 must replace the route's legacy consumer path; no legacy actor mapping is inferred. This does not add a public membership-administration route, invitation workflow, independent-approval workflow, production membership mutation or legacy actor mapping.
+The first-owner bootstrap is invoked atomically by the existing authenticated `POST /api/v1/core/books` creation handler; the pending-grant request writer remains an internal-only primitive. The bootstrap creates only a typed membership and does not synthesize a legacy `actor_id` row. The pre-existing actor-string governance consumer is still transitional: #958 supplies the typed lookup, while #635 must replace the route's legacy consumer path; no legacy actor mapping is inferred. This does not add a public membership-administration route, invitation workflow, independent-approval workflow, production membership mutation or legacy actor mapping.
 
 
 ## 1.3 Read-only exact-book lookup contract — #958
@@ -231,14 +231,11 @@ The following are planned implementation tests, not existing passing tests.
 
 ## 11. Implementation and approval boundary
 
-This contract does not itself add routes, grant memberships, migrate legacy actor strings, or change runtime authorisation. The typed persistence schema and schema-shape migration are implemented separately under #956. Remaining implementation should be separately scoped for:
-- trusted typed-principal provisioning and book-tenant binding;
-- exact-book typed membership lookup and route-level enforcement;
-- invitation/acceptance and grant/change/approval/suspension/revocation endpoints;
-- server-derived role capabilities and maker identity;
-- owner/personal-book/archive rules;
-- atomic audit and complete idempotency/concurrency controls (the schema supplies only the membership version and uniqueness foundation);
-- exact-book route enforcement integration with #635;
-- the full verification matrix above.
+This contract does not itself add public membership-administration routes, grant memberships outside the bounded trusted bootstrap/pending-request writer, migrate legacy actor strings, or complete runtime lifecycle governance. The typed persistence schema/migration, bounded trusted provisioning and read-only exact-book lookup are implemented under #956–#958, with cross-cutting assurance recorded in #955. Remaining implementation is separately bounded to:
+- wiring the typed lookup into #635 route authorization, including denial/non-enumeration and idempotent replay checks;
+- replacing the transitional actor-string governance consumer in the Core HTTP path;
+- any separately authorised invitation/acceptance, independent approval, activation, suspension/reinstatement, revocation and owner-succession workflows;
+- cache/session invalidation only if a future consumer introduces caching (the current lookup reads persisted state on every call);
+- any future evidence-based legacy actor reconciliation under #640, with a separately approved data operation.
 
 No production membership migration or data repair is authorised by this design.

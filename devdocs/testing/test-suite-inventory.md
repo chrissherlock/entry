@@ -1297,13 +1297,23 @@ The future #639 implementation must add service-account credential-to-principal,
 
 `test/integration/core/core-membership-schema-migration.test.js` verifies typed membership subject constraints, canonical tenant/principal validation, exact book/tenant composite foreign-key enforcement, role-grant uniqueness, immutable membership subjects and terminal grants, required revision increments, no-delete history protection, immutable book tenant binding, newer-schema preflight rejection and the legacy alpha upgrade. The migration fixture proves that legacy membership IDs, actor strings, role/capability flags, active flag and creation timestamp are preserved while the typed fields remain null and status is `UNRESOLVED`. It also verifies a timestamped pre-migration backup, transactional rollback on corrupt legacy references and idempotent reopen.
 
-These are schema/migration tests only. They do not establish that the legacy actor writer is safe, that typed membership provisioning or lookup is implemented, that legacy actors have been reconciled, or that production databases were inspected or migrated.
+The migration fixture now also binds the migrated book through trusted test setup and passes a typed human identity to `createCoreMembershipLookup()`. A preserved legacy row whose `actor_id` is exactly `42` remains `UNRESOLVED` and is denied to typed principal ID `42`; this is an end-to-end migration-to-lookup denial proof, not actor reconciliation. No production database is inspected or migrated.
 
 ## Exact-book typed Core membership lookup — #958
 
-`test/integration/core/core-membership-lookup.test.js` verifies the read-only `createCoreMembershipLookup()` contract: exact book/tenant/principal tuple matching; multiple active role aggregation and persisted capability output; active, pending, suspended, revoked, expired and effective-window handling; disabled/missing/cross-tenant principal denial; legacy actor-only `UNRESOLVED` exclusion; unsupported capability-policy and duplicate-role fail-closed behaviour; archived-book, malformed identity, invalid-clock, asynchronous-resolver and database-error denial. It also proves that persisted suspension and principal disablement are visible on the next lookup.
+`test/integration/core/core-membership-lookup.test.js` verifies the read-only `createCoreMembershipLookup()` contract: exact book/tenant/principal tuple matching; multiple active role aggregation and persisted capability output; active, pending, suspended, revoked, expired and effective-window handling; disabled/missing/cross-tenant principal denial; legacy actor-only `UNRESOLVED` exclusion; unsupported capability-policy and duplicate-role fail-closed behaviour; archived-book, malformed identity, invalid-clock, asynchronous-resolver and database-error denial. It proves that persisted suspension, an active-to-REVOKED transition and principal disablement are visible on the next lookup.
 
 The suite exercises the Core SQLite/service boundary only. It does not claim route authorization, HTTP denial/non-enumeration, idempotency replay checks, cache/session invalidation, legacy actor reconciliation or service-account support; those remain separately owned by #635, #640 and #639.
+
+## Cross-cutting typed Core membership assurance — #955 AC-04
+
+The #955 AC-04 integration evidence spans the three implementation children rather than duplicating their implementation work:
+
+- `core-membership-schema-migration.test.js` proves a legacy numeric actor string survives migration as unresolved and cannot authorize through the typed lookup, even when it equals the authenticated principal ID.
+- `core-membership-provisioning.test.js` proves only supported human/integration targets are accepted, service-account targets are rejected, caller and target tenant mismatches fail closed, and integration grants remain read-only.
+- `core-membership-lookup.test.js` proves supported integration principals can resolve only persisted read-only capabilities, while unsupported service-account identity contexts, wrong-book/wrong-tenant subjects, disabled principals, ineffective grants and invalid persisted state deny; an active-to-REVOKED transition is visible on the next lookup.
+
+Together these tests verify the foundation's legacy, principal-class, tenant/book-isolation and revocation invariants at the schema/migration, writer and lookup boundaries. They do not implement evidence-based legacy mapping (#640), governed invitation/approval/activation workflows (#641), or Core HTTP route, replay, cache or session enforcement (#635).
 
 ## Planned Core book-membership governance coverage — #641
 
