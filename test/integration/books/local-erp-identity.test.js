@@ -135,7 +135,7 @@ test('local identity and bootstrap audit are immutable; an unexpected GUID chang
       () => resolveLocalErpIdentity(db),
       (error) => error.code === 'ERP_IDENTITY_CONFLICT'
     );
-    assert.notEqual(resolveLocalErpIdentitySafe(db), identity.erpGuid);
+    assert.equal(resolveLocalErpIdentitySafe(db), 'ERP_IDENTITY_CONFLICT');
   } finally {
     db.close();
   }
@@ -203,6 +203,39 @@ test('local bootstrap CLI requires explicit operator confirmation and refuses re
       const identity = resolveLocalErpIdentity(verifyDb);
       assert.match(identity.erpGuid, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
       assert.equal(Number(verifyDb.prepare('SELECT COUNT(*) AS count FROM erp_identity_bootstrap_audit').get().count), 1);
+    } finally {
+      verifyDb.close();
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('local bootstrap CLI refuses a Catalog-managed systems database path', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-local-identity-catalog-'));
+  const systemsDirectory = path.join(directory, 'systems');
+  fs.mkdirSync(systemsDirectory, { recursive: true });
+  const databasePath = path.join(systemsDirectory, 'books.db');
+  const db = createDatabase(databasePath, { seedDefaultAdmin: true });
+  db.close();
+  try {
+    const result = spawnSync(process.execPath, [
+      SCRIPT_PATH,
+      '--database', databasePath,
+      '--actor', 'cli-test-operator',
+      '--reason', 'This target belongs to Catalog.',
+      '--confirm',
+    ], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Catalog-managed systems\/ERP directory/);
+    const verifyDb = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      assert.equal(
+        Number(verifyDb.prepare(
+          "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = 'erp_metadata'"
+        ).get().count),
+        0
+      );
     } finally {
       verifyDb.close();
     }
