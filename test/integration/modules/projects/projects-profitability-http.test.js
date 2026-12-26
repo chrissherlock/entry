@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { bootstrapTestLocalErpIdentity } from '../../../helpers/local-erp-identity.js';\nimport { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +12,7 @@ describe('Issue #29: Projects Job Costing, Dimensional Profitability & Rolling C
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-issue29-'));
       const db = createDatabase(path.join(tmpDir, 'books.db'), {
         initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
-      });
+      });\nbootstrapTestLocalErpIdentity(db);
       const app = createApp(db);
       const server = app.listen(0);
       const base = `http://127.0.0.1:${server.address().port}`;
