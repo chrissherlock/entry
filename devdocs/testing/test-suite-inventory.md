@@ -1256,3 +1256,17 @@ The local identity suite is deliberately separate from Catalog ERP metadata veri
 
 | `test/integration/modules/leasing/entry-leasing-module-http.test.js` | HTTP/API + database integration | Leasing shared-identity receiver tenant binding | Matching signed tenant accepted; cross-tenant token rejected; missing receiver tenant resolver fails closed; configured standalone receiver independently resolves its tenant | `createLeasingRouter()` token guard in `apps/leasing/app.js` and Catalog/local resolver injection in `src/app.js` | Verified and merged in #643 AC-04.2, PR [#941](https://github.com/chrissherlock/entry/pull/941); exact-head CI [#51935647606](https://github.com/chrissherlock/entry/actions/runs/51935647606) passed. Pre-attached actor enforcement is separate AC-04.3 coverage. |
 | `test/integration/modules/leasing/entry-leasing-module-http.test.js` | HTTP/API + database integration | Leasing shared-identity receiver rejects pre-attached actors without trusted envelopes | Absent, forged and partially populated pre-attached actor; frozen-but-untrusted partial envelope; stale tenant envelope; actor/principal mismatch; valid trusted human and integration upstream envelopes; mounted host-authenticated route; existing signed-tenant match/mismatch and missing-resolver cases | `apps/leasing/app.js` auth guard; `packages/shared-identity/index.js` trusted-context factory; `src/app.js` host identity binders | Added for #643 AC-04.3. Exact-head CI pending. |
+
+
+## AC-05.2 evidence — actor spoofing, replay and identity stability
+
+The following existing integration suites now include explicit exact-value assertions for AC-05.2:
+
+- `test/integration/catalog/request-tracing-auth.test.js`
+  - `Core actor resolution ignores caller-supplied identity fields in the request body`: caller body identity fields and `X-User-Id`, `X-Principal-Id`, `X-External-Actor` are adversarial inputs; the authenticated actor remains tenant-B admin and the exact identity envelope is asserted as tenant-B GUID + `human` + persisted user-row ID.
+  - `integration principal remains stable across credential rotation and disabled integrations fail closed`: old credential is rejected, new credential ID differs, and the exact tenant GUID + `integration` + stable integration-record ID envelope is asserted after rotation.
+- `test/integration/cross-module/master-plan-unification.test.js`
+  - The descriptive `activeSystemSlug` context-switch regression asserts before/after equality of tenant GUID, principal type and principal ID.
+  - The real signed tenant-A token replayed at a receiver independently resolving tenant B returns HTTP 401 `TENANT_IDENTITY_MISMATCH`; the fixture now explicitly asserts the two tenant GUIDs differ.
+
+**Coverage limit:** the slug test changes descriptive `activeSystemSlug` metadata, not Catalog `systems.slug`; the latter is a storage/routing key and no rename operation is claimed. Run both files with `node --test test/integration/catalog/request-tracing-auth.test.js test/integration/cross-module/master-plan-unification.test.js`.
