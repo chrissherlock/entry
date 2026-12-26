@@ -17,6 +17,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint-governance:
+    name: STE and AI directive governance
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Select pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+      - name: Check AI directive governance
+        run: npm run lint:ai-directives
+      - name: Check standalone guide
+        run: node scripts/check-ste.js docs/guides/ste-writing-and-ai-directives.md
+      # Keep the full historical scan visible while the accepted baseline is reduced.
+      - name: Report Simplified Technical English baseline
+        continue-on-error: true
+        run: npm run lint:ste
+
   test:
     name: Node.js test suite (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04

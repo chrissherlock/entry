@@ -74,3 +74,8 @@ The [aggregation of marginal gains for testing](testing/aggregation-of-marginal-
 ### Application performance profiling
 
 - [Application Performance Profiling Guide](testing/performance-profiling.md) — Node.js and Chromium CPU profiles, browser timeline, request waterfall and profiling artifact requirements.
+
+
+## Writing and AI directive governance
+
+The [STE Writing and AI Directive Governance Guide](../docs/guides/ste-writing-and-ai-directives.md) defines the 80% ASD-STE100-informed writing target, controlled vocabulary, cross-AI pointers and automated checks. The authoritative rules remain in the root `AGENTS.md`.
