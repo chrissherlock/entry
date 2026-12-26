@@ -1414,7 +1414,7 @@ test('restore rejects unsupported identity provenance versions and operation mar
         : { operation, overwriteSystemId: target.id };
       assert.throws(
         () => restoreSystemFromZip(catalog, futureArchiveVersion, options, 'admin'),
-        /newer version of Entry\\.ERP/i,
+        /newer version of Entry\.ERP/i,
         `future archive format must be rejected for ${operation}`,
       );
       assert.deepEqual(snapshot(), before, `future archive format / ${operation} must not mutate Catalog state`);
