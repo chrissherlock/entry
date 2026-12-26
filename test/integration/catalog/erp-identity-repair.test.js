@@ -455,6 +455,9 @@ test('post-commit interruption is non-successful and reconciles from the immutab
   const pending = f.catalog.repairErpIdentity(repairArgs(f));
   assert.equal(pending.status, 'committed_audit_pending');
   assert.equal(pending.code, 'ERP_IDENTITY_REPAIR_AUDIT_PENDING');
+  const retry = f.catalog.repairErpIdentity(repairArgs(f));
+  assert.equal(retry.status, 'rejected');
+  assert.equal(retry.code, 'ERP_IDENTITY_REPAIR_RECONCILIATION_REQUIRED');
   const generationBefore = f.catalog.pathReservations.read({
     generationId: f.system.pathGenerationId,
     erpGuid: f.system.erpGuid,
