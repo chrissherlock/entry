@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createDatabase,
@@ -16,7 +16,7 @@ test('HTTP ledger-events requires a matching signed producer and persists replay
   let app = null;
   let server = null;
   try {
-    db = createDatabase(':memory:', { seedDefaultAdmin: true });
+    db = createDatabase(':memory:', { seedDefaultAdmin: true });\nbootstrapTestLocalErpIdentity(db);
     const ledger = createLedger(db);
     const events = createLedgerEventsService(db, ledger);
     app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
