@@ -24,7 +24,7 @@ function digest(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
-function createEvidenceResolver({ level = 'A', approverId = 202 } = {}) {
+function createEvidenceResolver({ level = 'A', approverId = 202, defect = null } = {}) {
   const attestation = crypto.generateKeyPairSync('ed25519');
   const sources = [
     crypto.generateKeyPairSync('ed25519'),
@@ -37,7 +37,7 @@ function createEvidenceResolver({ level = 'A', approverId = 202 } = {}) {
       catalogSystemId: Number(context.systemId),
       erpGuid: String(context.erpGuid).toLowerCase(),
       generationId: context.generationId,
-      contentDigest: context.contentDigest,
+      contentDigest: defect === 'content-mismatch' ? 'f'.repeat(64) : context.contentDigest,
       assuranceLevel: level,
     };
     if (level === 'A') {
@@ -51,8 +51,10 @@ function createEvidenceResolver({ level = 'A', approverId = 202 } = {}) {
       return {
         ...payload,
         verified: true,
-        attestationVerified,
-        digest: digest(canonical({ payload, signature: signature.toString('base64') })),
+        attestationVerified: defect === 'forged' ? false : attestationVerified,
+        verified: defect === 'stale' ? false : true,
+        packageId: defect === 'incomplete' ? '' : payload.packageId,
+        digest: defect === 'incomplete' ? '' : digest(canonical({ payload, signature: signature.toString('base64') })),
         limitations: [],
       };
     }
@@ -76,8 +78,10 @@ function createEvidenceResolver({ level = 'A', approverId = 202 } = {}) {
       return {
         ...payload,
         verified: true,
-        independentSourcesVerified: corroborations.every((source) => source.verified),
-        sources: corroborations.map(({ sourceId, independent }) => ({ sourceId, independent })),
+        independentSourcesVerified: defect === 'conflicting' ? false : corroborations.every((source) => source.verified),
+        sources: defect === 'conflicting'
+          ? [{ sourceId: 'synthetic-conflicting-source', independent: false }, { sourceId: 'synthetic-conflicting-source', independent: false }]
+          : corroborations.map(({ sourceId, independent }) => ({ sourceId, independent })),
         weakerAssuranceAcknowledged: true,
         approval: { approverId, approverVerified: true, approverRole: 'catalog_admin', decision: 'approved' },
         digest: digest(canonical({ payload, corroborations, approverId })),
@@ -160,6 +164,7 @@ function assertFilesEqual(actual, expected) {
 async function fixture(t, {
   evidenceLevel = 'A',
   approverId = 202,
+  evidenceDefect = null,
   faultInjector = null,
   receiptSchema = true,
   resolverEnabled = true,
@@ -172,7 +177,7 @@ async function fixture(t, {
   });
 
   const evidenceResolver = resolverEnabled
-    ? createEvidenceResolver({ level: evidenceLevel, approverId })
+    ? createEvidenceResolver({ level: evidenceLevel, approverId, defect: evidenceDefect })
     : null;
   catalog = createTestCatalog(dataDir, {
     skipAutoSeed: true,
@@ -325,6 +330,26 @@ test('Level B self-approval and Level C evidence are rejected before ERP mutatio
   assert.equal(resultC.status, 'rejected');
   assert.equal(resultC.code, 'ERP_IDENTITY_REPAIR_EVIDENCE_REJECTED');
   assertFilesEqual(captureFiles(levelC.erpDbPath), beforeC);
+});
+
+test('forged, stale, incomplete, conflicting and content-mismatched evidence is rejected before ERP writes', async (t) => {
+  const cases = [
+    { name: 'forged Level A signature', evidenceLevel: 'A', evidenceDefect: 'forged' },
+    { name: 'stale Level A package', evidenceLevel: 'A', evidenceDefect: 'stale' },
+    { name: 'incomplete Level A package', evidenceLevel: 'A', evidenceDefect: 'incomplete' },
+    { name: 'conflicting Level B sources', evidenceLevel: 'B', evidenceDefect: 'conflicting' },
+    { name: 'content-mismatched Level A package', evidenceLevel: 'A', evidenceDefect: 'content-mismatch' },
+  ];
+  for (const item of cases) {
+    const f = await fixture(t, item);
+    const before = captureFiles(f.erpDbPath);
+    const result = f.catalog.repairErpIdentity(repairArgs(f, 'synthetic:' + item.evidenceDefect));
+    assert.equal(result.status, 'rejected', item.name);
+    assert.equal(result.code, item.evidenceDefect === 'conflicting'
+      ? 'ERP_IDENTITY_REPAIR_LEVEL_B_APPROVAL_REQUIRED'
+      : 'ERP_IDENTITY_REPAIR_EVIDENCE_REJECTED', item.name);
+    assertFilesEqual(captureFiles(f.erpDbPath), before);
+  }
 });
 
 test('pre-commit repair failures roll back identity and receipt completely', async (t) => {
