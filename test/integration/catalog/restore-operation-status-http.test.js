@@ -13,6 +13,7 @@ test('restore operation status API survives Catalog restart, is read-only and re
   let server = null;
   let failAfterBooksSwitch = false;
   let failDuringRollback = false;
+  let failAfterSystemRegistration = false;
   const catalogOptions = {
     skipAutoSeed: true,
     restoreFaultInjector(phase) {
@@ -23,6 +24,10 @@ test('restore operation status API survives Catalog restart, is read-only and re
       if (failDuringRollback && phase === 'during_rollback_mutation') {
         failDuringRollback = false;
         throw new Error('Injected restore rollback failure for manual-repair audit verification.');
+      }
+      if (failAfterSystemRegistration && phase === 'after_system_registration') {
+        failAfterSystemRegistration = false;
+        throw new Error('Injected restore-as-new registration failure for audit verification.');
       }
     },
   };
@@ -380,6 +385,58 @@ test('restore operation status API survives Catalog restart, is read-only and re
   assert.equal(manualRepairStatus.phase, 'manual_repair');
   assert.equal(manualRepairStatus.disposition, 'rollback_failed_manual_repair_fence_retained');
   assert.equal(manualRepairStatus.terminal, true);
+  assert.equal((await (await request('/api/v1/catalog/audit-events/integrity', {
+    headers: { Cookie: cookie },
+  })).json()).valid, true);
+
+  const restoreAsNewFailureReason = 'Verify restore-as-new cleanup is correlated in the audit event';
+  const restoreAsNewBootstrapPassword = 'Another-strong-bootstrap-password-456';
+  failAfterSystemRegistration = true;
+  const failedRestoreAsNew = await request(
+    '/api/v1/catalog/systems/restore?operation=restore_as_new&name=Restore%20Status%20Failed%20Copy',
+    {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/zip',
+        'x-operation-reason': restoreAsNewFailureReason,
+        'x-bootstrap-username': 'failed-restore-bootstrap',
+        'x-bootstrap-password': restoreAsNewBootstrapPassword,
+      },
+      body: archive,
+    },
+  );
+  assert.equal(failedRestoreAsNew.status, 500);
+  const restoreAsNewFailureAuditResponse = await request('/api/v1/catalog/audit-events?limit=100', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(restoreAsNewFailureAuditResponse.status, 200);
+  const restoreAsNewFailureAudit = await restoreAsNewFailureAuditResponse.json();
+  const restoreAsNewFailureEvent = restoreAsNewFailureAudit.events.find((event) =>
+    event.action === 'catalog.restore_credential_disposition'
+      && event.outcome === 'failure'
+      && event.details?.operation === 'restore_as_new'
+      && event.details?.reason === restoreAsNewFailureReason
+  );
+  assert.ok(restoreAsNewFailureEvent);
+  assert.equal(restoreAsNewFailureEvent.targetType, 'restore-operation');
+  assert.equal(restoreAsNewFailureEvent.targetId, restoreAsNewFailureEvent.details.operationId);
+  assert.ok(restoreAsNewFailureEvent.details.targetGenerationId);
+  assert.ok(restoreAsNewFailureEvent.details.targetErpGuid);
+  assert.equal(restoreAsNewFailureEvent.details.journalPhase, 'rolled_back');
+  assert.equal(restoreAsNewFailureEvent.details.journalDisposition, 'owned_targets_removed_and_generation_retired');
+  assert.equal(restoreAsNewFailureEvent.details.credentialDispositionStatus, 'started');
+  assert.doesNotMatch(JSON.stringify(restoreAsNewFailureEvent), new RegExp(restoreAsNewBootstrapPassword));
+  const restoreAsNewFailureStatusResponse = await request('/api/v1/catalog/restore-operations?limit=10', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(restoreAsNewFailureStatusResponse.status, 200);
+  const restoreAsNewFailureStatus = (await restoreAsNewFailureStatusResponse.json()).operations.find((entry) =>
+    entry.operationId === restoreAsNewFailureEvent.details.operationId
+  );
+  assert.ok(restoreAsNewFailureStatus);
+  assert.equal(restoreAsNewFailureStatus.phase, 'rolled_back');
+  assert.equal(restoreAsNewFailureStatus.disposition, 'owned_targets_removed_and_generation_retired');
   assert.equal((await (await request('/api/v1/catalog/audit-events/integrity', {
     headers: { Cookie: cookie },
   })).json()).valid, true);
