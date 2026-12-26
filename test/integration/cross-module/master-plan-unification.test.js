@@ -162,8 +162,10 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     null,
     'missing expiry is rejected'
   );
+  const [integrationVersion, integrationEncoded, integrationSignature] = integrationContextToken.split('.');
+  const changedSignature = `${integrationSignature[0] === 'A' ? 'B' : 'A'}${integrationSignature.slice(1)}`;
   assert.equal(
-    standaloneIdentity.verifyContextToken(`${integrationContextToken.slice(0, -1)}x`),
+    standaloneIdentity.verifyContextToken(`${integrationVersion}.${integrationEncoded}.${changedSignature}`),
     null,
     'invalid signatures are rejected'
   );
