@@ -32,6 +32,7 @@ import {
   resolveUiRelease,
 } from './models/shared/compatibility.js';
 import { createErpShellRouter } from '../apps/shell/index.js';
+import { isErpIdentityOpenError } from './models/erp/erp-db.js';
 import { createLeaseApp } from '../apps/leases/app.js';
 import { createTreasuryApp } from '../apps/treasury/app.js';
 import { createLoanApp } from '../apps/loans/app.js';
@@ -92,13 +93,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 const MANUAL_DIR = path.resolve(__dirname, '..', 'docs', 'manual');
 const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
-
-function isErpIdentityOpenFailure(error) {
-  const code = String(error?.code || '');
-  return code.startsWith('ERP_IDENTITY_')
-    || code === 'ERP_DATABASE_UNSAFE'
-    || code === 'ERP_DATABASE_CHANGED_DURING_OPEN';
-}
 
 function recordErpIdentityOpenFailure(requestTracing, system, error) {
   // The trace is the operator-facing diagnostic reference. Store only the
@@ -460,7 +454,7 @@ export function createApp(dbOrCatalog, options = {}) {
           ctxStore.run(ctx, () => next());
           return;
         } catch (error) {
-          if (isErpIdentityOpenFailure(error)) {
+          if (isErpIdentityOpenError(error)) {
             recordErpIdentityOpenFailure(requestTracing, sys, error);
             next(error);
             return;
@@ -525,7 +519,7 @@ export function createApp(dbOrCatalog, options = {}) {
             return;
           }
         } catch (error) {
-          if (isErpIdentityOpenFailure(error)) {
+          if (isErpIdentityOpenError(error)) {
             recordErpIdentityOpenFailure(requestTracing, sys, error);
             next(error);
             return;
