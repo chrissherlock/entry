@@ -119,6 +119,8 @@ async function fixture() {
     tenantBHumanUserId: tenantLogin.user.id,
     tenantBAdminUserId: tenantBAdmin.id,
     tenantBErpPath,
+    tenantBIntegrationId: tenantBIntegration.integration.id,
+    tenantBIntegrationCredentialId: tenantBIntegration.credential.id,
     tenantBIntegrationToken: tenantBIntegration.token,
     catalogCookie: cookie(catalogLogin.token, 'catalog'),
     tenantCookie: cookie(tenantLogin.token, `sys.${tenantB.slug}`),
