@@ -107,4 +107,37 @@ test('restore operation status API is Catalog-admin-only, read-only and redacts 
     headers: { Cookie: cookie },
   });
   assert.equal(invalidLimit.status, 400);
+
+  const bootstrapPassword = 'A-different-strong-bootstrap-password-123';
+  const rejectedRestore = await request('/api/v1/catalog/systems/restore?operation=restore_as_new', {
+    method: 'POST',
+    headers: {
+      Cookie: cookie,
+      'Content-Type': 'application/zip',
+      'x-operation-reason': 'Verify rejected restore attempts are auditable',
+      'x-bootstrap-username': 'restore-bootstrap-admin',
+      'x-bootstrap-password': bootstrapPassword,
+    },
+    body: Buffer.from('not-a-valid-zip-archive'),
+  });
+  assert.equal(rejectedRestore.status, 400);
+
+  const auditResponse = await request('/api/v1/catalog/audit-events?limit=100', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(auditResponse.status, 200);
+  const auditPayload = await auditResponse.json();
+  const rejectedEvent = auditPayload.events.find((event) =>
+    event.action === 'catalog.restore_credential_disposition'
+      && event.outcome === 'rejected'
+      && event.details?.operation === 'restore_as_new'
+  );
+  assert.ok(rejectedEvent);
+  assert.equal(rejectedEvent.actor, 'catalog-admin:restore-status-admin');
+  assert.equal(rejectedEvent.reasonCode, 'RESTORE_ZIP_INVALID');
+  assert.match(rejectedEvent.details.operationId, /^[0-9a-f-]{36}$/i);
+  assert.equal(rejectedEvent.details.reason, 'Verify rejected restore attempts are auditable');
+  assert.equal(rejectedEvent.details.targetGenerationId, null);
+  assert.equal(rejectedEvent.details.targetErpGuid, null);
+  assert.doesNotMatch(JSON.stringify(rejectedEvent), new RegExp(bootstrapPassword));
 });
