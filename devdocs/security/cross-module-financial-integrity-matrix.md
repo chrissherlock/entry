@@ -500,7 +500,7 @@ AC-04 VERIFIED does not certify that every amount/quantity is correct or that al
 
 ### 12.5 AC-05 status
 
-AC-05 is **IN PROGRESS**. The first source map identifies state guards, transactional state transitions, concurrency preconditions, recovery patterns and missing race/failure tests. Before verifying the gate:
+AC-05 source and test-coverage mapping is complete. The following candidate residuals proceed to AC-07 reconciliation:
 
 1. Complete route-to-state-machine tracing for the candidate Leasing, Tax, Projects, Payables and Stock operations.
 2. Confirm transaction semantics for each competing operation, including which reads occur before the transaction and whether writes use compare-and-set/affected-row checks.
@@ -549,3 +549,9 @@ AC-06 is **IN PROGRESS**. The initial classification is complete for all 12 modu
 5. Reconcile all residuals against existing issues and avoid treating a neighbouring control as proof.
 
 No targeted fault-injection, process-kill, direct-SQL bypass or cross-database recovery test was executed during this classification pass.
+
+### 12.6 AC-05 completion conclusion
+
+AC-05 is complete as a **lifecycle/concurrency/recovery source and test-coverage map**. It records the state transitions and enforcement boundaries found in each module, identifies reads performed before versus inside transactions, notes conditional-update/affected-row protections, maps existing retry/replay/correction/settlement mechanisms and lists missing race/fault-injection cases.
+
+AC-05 VERIFIED does not mean the candidate races or invalid transitions are fixed or reproduced. The Stock transfer, Tax period, Leasing status/reversal, Payables receipt reuse, Assets depreciation, Investments FIFO and Stock core cross-database findings remain explicit residuals for AC-07. The available CI run is suite-level evidence only; no new concurrent, process-kill or uncertain-commit reproduction was performed.
