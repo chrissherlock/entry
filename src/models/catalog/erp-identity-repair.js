@@ -500,10 +500,14 @@ export function createErpIdentityRepairService({
       inject('after_prepare_append', { operationId, systemId, generationId: plan.generationId });
 
       const committed = pathReservations.runFencedMutation(claim, ({ generation, fencingToken }) => {
-        if (generation.generationId !== plan.generationId ||
+        const fencedSystem = getSystemById(systemId);
+        if (!fencedSystem || fencedSystem.isArchived ||
+            fencedSystem.erpGuid !== plan.erpGuid ||
+            fencedSystem.pathGenerationId !== plan.generationId ||
+            generation.generationId !== plan.generationId ||
             generation.lifecycleState !== target.generation.lifecycleState ||
             fencingToken !== claim.fencingToken) {
-          throw repairError('ERP_IDENTITY_REPAIR_FENCE_STALE', 'The ERP identity repair fence changed before commit.');
+          throw repairError('ERP_IDENTITY_REPAIR_FENCE_STALE', 'The Catalog tenant or ERP identity repair fence changed before commit.');
         }
         inject('before_erp_write', { operationId, systemId, generationId: plan.generationId });
         const writeDb = new DatabaseSync(target.dbPath);
