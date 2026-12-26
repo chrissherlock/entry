@@ -1290,6 +1290,13 @@ No executable service-account principal or credential-lifecycle test suite is cl
 The future #639 implementation must add service-account credential-to-principal, multiple-credential rotation/revocation, principal disablement, exact-book membership, non-impersonation, tenant replay and receiver-status tests. These are planned coverage requirements in [the service-account principal contract](../security/service-account-principal-contract.md), not existing test names or completed verification. Keep them separately identifiable in the authentication, Core HTTP and satellite receiver suites.
 
 
+## Core typed membership schema and alpha migration — #956
+
+`test/integration/core/core-db-schema.test.js` verifies that Core schema v1 is applied and recorded in the shared migration ledger while retaining the existing Core domain tables and append-only audit triggers.
+
+`test/integration/core/core-membership-schema-migration.test.js` verifies typed membership subject constraints, canonical tenant/principal validation, exact book/tenant composite foreign-key enforcement, role-grant uniqueness, terminal re-grant, immutable book tenant binding, and the legacy alpha upgrade. The migration fixture proves that legacy membership IDs, actor strings, role/capability flags, active flag and creation timestamp are preserved while the typed fields remain null and status is `UNRESOLVED`. It also verifies a timestamped pre-migration backup and idempotent reopen.
+
+These are schema/migration tests only. They do not establish that the legacy actor writer is safe, that typed membership provisioning or lookup is implemented, that legacy actors have been reconciled, or that production databases were inspected or migrated.
 ## Planned Core book-membership governance coverage — #641
 
 No governed membership administration HTTP suite currently exists. Existing `test/integration/core/core-governance.test.js` covers the current basic MULTI_USER_SOD self-approval, SOLE_TRADER self-attestation and PERSONAL_BOOK behaviour; the PERSONAL_BOOK case currently asserts authorization without creating a membership. `test/integration/core/core-audit.test.js` covers the append-only hash-chain service independently, not atomic coupling to membership mutations.
