@@ -113,6 +113,7 @@ async function fixture() {
     dataDir,
     tenantAId: tenantA.id,
     tenantASlug: tenantA.slug,
+    tenantAExpectedGuid: tenantAIdentity.erpGuid,
     tenantAErpPath,
     tenantACookie: cookie(tenantALogin.token, `sys.${tenantA.slug}`),
     tenantAServiceToken: tenantAServiceToken.token,
