@@ -209,6 +209,7 @@ export function ensureLocalErpIdentitySchema(db) {
  * @returns {{ erpGuid: string }}
  */
 export function resolveLocalErpIdentity(db) {
+  assertEligibleLocalBooksDatabase(db);
   assertLocalErpIdentitySchema(db);
   let rows;
   let auditRows;
