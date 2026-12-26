@@ -96,7 +96,7 @@ function assertLocalErpIdentitySchema(db) {
   const triggerRows = db.prepare(
     "SELECT name, sql FROM sqlite_master WHERE type = 'trigger'"
   ).all();
-  const triggers = new Map(triggerRows.map((row) => [row.name, String(row.sql || '').replace(/\\s+/g, ' ').toUpperCase()]));
+  const triggers = new Map(triggerRows.map((row) => [row.name, String(row.sql || '').replace(/\s+/g, ' ').toUpperCase()]));
   const requiredTriggers = [
     ['trg_local_erp_metadata_no_update', 'BEFORE UPDATE ON ERP_METADATA', 'LOCAL ERP IDENTITY IS IMMUTABLE'],
     ['trg_local_erp_metadata_no_delete', 'BEFORE DELETE ON ERP_METADATA', 'LOCAL ERP IDENTITY CANNOT BE DELETED'],
