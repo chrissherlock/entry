@@ -55,6 +55,10 @@ async function fixture() {
     password: 'Tenant-B-Admin-2026!',
     role: 'admin',
   });
+  const tenantBAdminLogin = tenantBContext.auth.login({
+    username: 'tenant_b_admin',
+    password: 'Tenant-B-Admin-2026!',
+  });
   const tenantBIntegration = tenantBContext.integrationIdentities.createIntegration(
     {
       name: 'ERP tenant identity test integration',
@@ -122,6 +126,7 @@ async function fixture() {
     tenantBIntegrationId: tenantBIntegration.integration.id,
     tenantBIntegrationCredentialId: tenantBIntegration.credential.id,
     tenantBIntegrationToken: tenantBIntegration.token,
+    tenantBAdminCookie: cookie(tenantBAdminLogin.token, `sys.${tenantB.slug}`),
     catalogCookie: cookie(catalogLogin.token, 'catalog'),
     tenantCookie: cookie(tenantLogin.token, `sys.${tenantB.slug}`),
     viewerCookie: cookie(viewerLogin.token, `sys.${tenantB.slug}`),
