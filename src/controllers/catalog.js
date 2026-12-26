@@ -498,6 +498,22 @@ export function createCatalogRouter(deps) {
     });
   });
 
+  router.get('/catalog/restore-operations', requireCatalogAuth, (req, res) => {
+    const rawLimit = req.query.limit === undefined ? '50' : String(req.query.limit);
+    if (!/^\d+$/.test(rawLimit)) {
+      throw new LedgerError('Restore operation status limit must be an integer between 1 and 100.', 400);
+    }
+    const limit = Number(rawLimit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new LedgerError('Restore operation status limit must be an integer between 1 and 100.', 400);
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      operations: catalog.listRestoreOperationStatuses({ limit }),
+      generatedAt: new Date().toISOString(),
+    });
+  });
+
   router.get('/catalog/systems/:id/backup', requireCatalogAuth, (req, res) => {
     const { filename, buffer } = catalog.backupSystemDatabase(
       req.params.id,
