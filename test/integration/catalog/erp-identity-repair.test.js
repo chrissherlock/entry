@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createTestCatalog } from '../../helpers/catalog-identity.js';
+import { createErpIdentityRepairService } from '../../../src/models/catalog/erp-identity-repair.js';
 
 process.env.NODE_ENV = 'test';
 
@@ -226,6 +227,38 @@ function repairArgs(fixture, evidenceRef = 'synthetic:level-a') {
     evidenceRef,
   };
 }
+
+test('synthetic evidence resolvers and fault injection cannot be configured outside test mode', () => {
+  const previous = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    assert.throws(() => createErpIdentityRepairService({
+      catalogDb: {},
+      dataDir: os.tmpdir(),
+      getSystemById: () => null,
+      getCatalogSessionUser: () => null,
+      getSystemErpDatabasePath: () => null,
+      pathReservations: {},
+      recordAudit: () => null,
+      verifyAudit: () => ({ valid: true }),
+      evidenceResolver: () => ({ verified: true }),
+    }), /test-only/);
+    assert.throws(() => createErpIdentityRepairService({
+      catalogDb: {},
+      dataDir: os.tmpdir(),
+      getSystemById: () => null,
+      getCatalogSessionUser: () => null,
+      getSystemErpDatabasePath: () => null,
+      pathReservations: {},
+      recordAudit: () => null,
+      verifyAudit: () => ({ valid: true }),
+      testOnlyFaultInjector: () => null,
+    }), /test-only/);
+  } finally {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  }
+});
 
 test('Level A synthetic attestation repairs only ERP identity, appends one linked immutable audit event and clears quarantine', async (t) => {
   const f = await fixture(t);
