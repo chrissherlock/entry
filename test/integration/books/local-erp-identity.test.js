@@ -142,6 +142,18 @@ test('single-database human sessions and managed integration bearers produce equ
         principalType: 'human',
         principalId: String(humanPayload.context.userId),
       });
+      const humanClaims = JSON.parse(
+        Buffer.from(humanPayload.contextToken.split('.')[1], 'base64url').toString('utf8')
+      );
+      assert.deepEqual(
+        {
+          tenantErpGuid: humanClaims.tenantErpGuid,
+          principalType: humanClaims.principalType,
+          principalId: humanClaims.principalId,
+        },
+        humanPayload.identityContext,
+        'human signed token claims must exactly match the trusted request envelope'
+      );
 
       const integrationResponse = await fetch(`${server.baseUrl}/api/v1/integrations`, {
         method: 'POST',
@@ -183,7 +195,9 @@ test('single-database human sessions and managed integration bearers produce equ
         'integration principal identity must not be the credential ID'
       );
 
-      const claims = JSON.parse(Buffer.from(integrationPayload.contextToken.split('.')[1], 'base64url').toString('utf8'));
+      const claims = JSON.parse(
+        Buffer.from(integrationPayload.contextToken.split('.')[1], 'base64url').toString('utf8')
+      );
       assert.deepEqual(
         {
           tenantErpGuid: claims.tenantErpGuid,
