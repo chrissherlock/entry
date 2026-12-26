@@ -239,6 +239,20 @@ test('ERP identity failures remain explicit through tenant session and service-t
   console.log = (...args) => capturedLogs.push(args.join(' '));
   console.error = (...args) => capturedLogs.push(args.join(' '));
   try {
+    for (const url of [
+      `${f.baseUrl}/api/v1/auth/systems`,
+      `${f.baseUrl}/api/v1/auth/systems/${f.tenantASlug}/logo`,
+    ]) {
+      const response = await fetch(url);
+      const payload = await response.json();
+      assert.equal(response.status, 409,
+        'system discovery/logo controllers must not turn an ERP identity failure into a successful empty-logo fallback');
+      assert.equal(payload.code, 'ERP_IDENTITY_MISMATCH');
+      assert.equal(JSON.stringify(payload).includes(conflictingGuid), false);
+      assert.match(payload.requestId, /^req_[a-f0-9]+$/);
+      assert.match(payload.traceId, /^[a-f0-9]{32}$/);
+      results.push({ requestId: payload.requestId, traceId: payload.traceId });
+    }
     for (const headers of [
       { Cookie: f.tenantACookie },
       { Authorization: `Bearer ${f.tenantAServiceToken}` },
