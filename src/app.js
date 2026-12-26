@@ -1071,6 +1071,10 @@ export function createApp(dbOrCatalog, options = {}) {
     systemLogger,
     isMultiDb,
     catalog,
+    // Core's tenant-bound books and memberships live in one shared core.db
+    // under the verified Catalog DATA_DIR. Direct single-DB callers may opt
+    // into durable Core storage with coreDataDir; tests can keep the memory default.
+    dataDir: catalog?.dataDir || options.coreDataDir || null,
     ledger,
     reports,
     reconciliation,
@@ -1287,12 +1291,14 @@ export function createApp(dbOrCatalog, options = {}) {
   app.use('/api/v1/auth/setup', authRateLimiter);
   app.use('/api/v1/auth/me/password', authRateLimiter);
   app.use('/api/v1/catalog/me/password', authRateLimiter);
+  const apiV1Router = createApiV1Router(apiV1Deps);
+  app.locals.coreDataDir = apiV1Deps.dataDir;
   app.use(
     '/api/v1',
     apiReadRateLimiter,
     apiWriteRateLimiter,
     enforceIdempotency,
-    createApiV1Router(apiV1Deps)
+    apiV1Router
   );
 
   // Entry.ERP Single-Origin Portal Shell, Shared Identity & Mounted Isolated Apps (ADR-0004 & Master Plan)
@@ -2376,6 +2382,7 @@ export function createApp(dbOrCatalog, options = {}) {
   }
   app.closeAll = async () => {
     closeSatelliteApps();
+    try { apiV1Router.closeAll?.(); } catch { /* ignore Core router shutdown errors */ }
     try {
       sharedIdentityDb.close();
     } catch {
