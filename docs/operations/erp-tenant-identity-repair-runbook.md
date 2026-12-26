@@ -1,6 +1,6 @@
 # ERP Tenant Identity Repair — Operator Runbook
 
-- **Status:** Design/runbook guidance; external invocation is not yet implemented
+- **Status:** Operator safety guidance; internal alpha repair mechanism is implemented and verified, but external invocation is not implemented and real-database repair remains disabled
 - **Date:** 2026-12-26
 - **Applies to:** Catalog Administrators and authorised support operators
 - **Governing decisions:** [ADR-0023](../adr/0023-erp-tenant-identity-verification-and-exceptional-repair.md), [ADR-0024](../adr/0024-catalog-erp-identity-repair-operator-interfaces.md)
@@ -9,7 +9,7 @@
 
 ## 1. Important current limitation
 
-**Do not attempt a real-database identity repair.** The internal Catalog repair service exists, but the supported HTTP endpoint, CLI command and operator scripts do not. AC-05.5 runtime acceptance is still in progress. Real-world Level A/Level B evidence-source qualification is deferred until after release, and any repair against a real ERP database must remain disabled and fail closed until that qualification is complete.
+**Do not attempt a real-database identity repair.** The internal Catalog repair service and its isolated alpha mechanism verification are complete, including rollback, immutable receipt/audit linkage and process-restart reconciliation. The supported HTTP endpoint, CLI command and operator scripts do not exist. Real-world Level A/Level B evidence-source qualification is deferred until after release, and any repair against a real ERP database must remain disabled and fail closed until that qualification is complete.
 
 This document records the safe operator workflow and the requirements for the future interface. It is not a set of executable repair instructions. Do not call internal JavaScript modules, edit SQLite files, or use ad hoc SQL to change `erp_metadata.erp_guid`.
 
@@ -135,8 +135,8 @@ Do not:
 | Canonical evidence and assurance policy | Documented |
 | Catalog Admin authority and audit contract | Documented |
 | Transaction, receipt and reconciliation design | Documented |
-| Internal Catalog repair service | Implemented; AC-05.5 acceptance still in progress |
-| Failure/rollback and process-restart proof | Not yet accepted |
+| Internal Catalog repair service | Implemented; AC-05.5 accepted for isolated alpha mechanism verification |
+| Failure/rollback and process-restart proof | Verified with synthetic test-only fixtures and disposable databases |
 | HTTP endpoint and OpenAPI contract | Designed; not implemented |
 | CLI command | Designed; not implemented |
 | Read-only operator scripts | Proposed; not implemented |
@@ -148,3 +148,4 @@ The API, CLI and helper-script implementation is subsequent work after [#646 AC-
 ## 10. Change history
 
 - **2026-12-26:** Initial runbook. Documents safe identity-mismatch response, evidence levels, authority controls, prohibited shortcuts and the future API/CLI workflow. Explicitly records that no external invocation interface is implemented and real-database repair remains disabled.
+- **2026-12-26:** Reconciled after AC-05.5 acceptance: isolated rollback, receipt/audit and process-restart mechanism verification is complete; real-world evidence qualification remains deferred and external invocation remains unimplemented.
