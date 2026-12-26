@@ -11,6 +11,16 @@ test('restore operation status API survives Catalog restart, is read-only and re
   let catalog = null;
   let app = null;
   let server = null;
+  let failAfterBooksSwitch = false;
+  const catalogOptions = {
+    skipAutoSeed: true,
+    restoreFaultInjector(phase) {
+      if (failAfterBooksSwitch && phase === 'after_books_database_switch') {
+        failAfterBooksSwitch = false;
+        throw new Error('Injected restore publication failure for audit verification.');
+      }
+    },
+  };
   t.after(async () => {
     server?.closeAllConnections?.();
     if (server?.listening) await new Promise((resolve) => server.close(resolve));
@@ -19,7 +29,7 @@ test('restore operation status API survives Catalog restart, is read-only and re
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
-  catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+  catalog = createTestCatalog(dataDir, catalogOptions);
   const password = 'A-strong-test-password-123';
   catalog.createCatalogAdmin({
     username: 'restore-status-admin',
@@ -35,6 +45,12 @@ test('restore operation status API survives Catalog restart, is read-only and re
 
   const sourceSystem = catalog.createSystem({
     name: 'Restore Status Source',
+    currency: 'AUD',
+    enabledModules: [],
+    provisionModulesNow: false,
+  }, 'restore-status-admin');
+  const rollbackTarget = catalog.createSystem({
+    name: 'Restore Status Rollback Target',
     currency: 'AUD',
     enabledModules: [],
     provisionModulesNow: false,
@@ -88,7 +104,7 @@ test('restore operation status API survives Catalog restart, is read-only and re
   // Reopen the same Catalog database to exercise startup reconciliation and
   // read the resulting interrupted/manual-repair disposition over HTTP.
   await catalog.closeAll();
-  catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+  catalog = createTestCatalog(dataDir, catalogOptions);
   const session = catalog.loginCatalogAdmin({
     username: 'restore-status-admin',
     password,
@@ -267,4 +283,53 @@ test('restore operation status API survives Catalog restart, is read-only and re
   assert.equal(published.phase, 'succeeded');
   assert.equal(published.terminal, true);
   assert.equal(published.interrupted, false);
+
+  const failureReason = 'Verify failed overwrite is audited after verified rollback';
+  failAfterBooksSwitch = true;
+  const failedOverwrite = await request(
+    `/api/v1/catalog/systems/restore?operation=overwrite_same_tenant&overwriteSystemId=${rollbackTarget.id}`,
+    {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/zip',
+        'x-operation-reason': failureReason,
+      },
+      body: archive,
+    },
+  );
+  assert.equal(failedOverwrite.status, 500);
+  const failedAuditResponse = await request('/api/v1/catalog/audit-events?limit=100', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(failedAuditResponse.status, 200);
+  const failedAudit = await failedAuditResponse.json();
+  const failureEvent = failedAudit.events.find((event) =>
+    event.action === 'catalog.restore_credential_disposition'
+      && event.outcome === 'failure'
+      && event.details?.operation === 'overwrite_same_tenant'
+      && event.details?.reason === failureReason
+  );
+  assert.ok(failureEvent);
+  assert.equal(failureEvent.actor, 'catalog-admin:restore-status-admin');
+  assert.equal(failureEvent.details.targetGenerationId, rollbackTarget.pathGenerationId);
+  assert.equal(failureEvent.details.targetErpGuid, rollbackTarget.erpGuid);
+  assert.match(failureEvent.details.operationId, /^[0-9a-f-]{36}$/i);
+  const failedStatusResponse = await request('/api/v1/catalog/restore-operations?limit=10', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(failedStatusResponse.status, 200);
+  const failedStatus = (await failedStatusResponse.json()).operations.find((entry) =>
+    entry.operationId === failureEvent.details.operationId
+  );
+  assert.ok(failedStatus);
+  assert.equal(failedStatus.phase, 'rolled_back');
+  assert.equal(failedStatus.disposition, 'prior_state_restored_and_verified');
+  assert.equal(failedStatus.terminal, true);
+  assert.equal(failedStatus.interrupted, false);
+  const failedIntegrity = await request('/api/v1/catalog/audit-events/integrity', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(failedIntegrity.status, 200);
+  assert.equal((await failedIntegrity.json()).valid, true);
 });
