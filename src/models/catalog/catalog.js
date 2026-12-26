@@ -1000,7 +1000,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     if (requireExistingIdentity) {
       if (existingOperational.size !== ERP_MODULE_TYPES.length || existingIdentities.size !== ERP_MODULE_TYPES.length) {
-        throw new LedgerError('Legacy system is missing one or more permanent module identities or operational module rows; startup will not generate or repair them.', 409, 'LEGACY_MODULE_IDENTITY_INCOMPLETE');
+        throw new LedgerError(`Legacy system module identity set is incomplete; expected ${ERP_MODULE_TYPES.length} types, found ${existingOperational.size} operational and ${existingIdentities.size} permanent identities (operational: ${[...existingOperational.keys()].join(',')}; identities: ${[...existingIdentities.keys()].join(',')}). Startup will not generate or repair them.`, 409, 'LEGACY_MODULE_IDENTITY_INCOMPLETE');
       }
     }
 
