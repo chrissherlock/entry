@@ -4,9 +4,8 @@
  * Provides a dedicated shared SQLite user/session store (`<dataDir>/identity.db`)
  * plus HMAC-SHA256 signed `erp2` context tokens carrying the canonical typed
  * identity envelope `{ tenantErpGuid, principalType, principalId }` alongside
- * descriptive session/context claims. Legacy `erp1` tokens remain verifiable
- * only for the separately sequenced compatibility/rejection work.
- * so `erp.books` and standalone Express satellite services (such as `erp.leasing`)
+ * descriptive session/context claims so `erp.books` and standalone Express
+ * satellite services (such as `erp.leasing`) share one consistent
  * share one consistent authentication and entity/ledger scoping boundary.
  */
 
@@ -161,17 +160,37 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
   function verifyContextToken(token) {
     if (typeof token !== 'string') return null;
     const parts = token.split('.');
-    if (parts.length !== 3 || !['erp1', 'erp2'].includes(parts[0])) return null;
-    const [version, encoded, sig] = parts;
+    if (parts.length !== 3 || parts[0] !== 'erp2') return null;
+    const [, encoded, sig] = parts;
+    if (!/^[A-Za-z0-9_-]+$/.test(encoded) || !/^[A-Za-z0-9_-]+$/.test(sig)) return null;
     const expected = base64UrlEncode(crypto.createHmac('sha256', secret).update(encoded).digest());
-    const a = Buffer.from(sig);
-    const b = Buffer.from(expected);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const suppliedSignature = Buffer.from(sig);
+    const expectedSignature = Buffer.from(expected);
+    if (
+      suppliedSignature.length !== expectedSignature.length ||
+      !crypto.timingSafeEqual(suppliedSignature, expectedSignature)
+    ) return null;
     try {
-      const payload = JSON.parse(base64UrlDecode(encoded));
-      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
-      if (version === 'erp2' && payload.tokenVersion !== 2) return null;
-      if (payload.exp && Math.floor(Date.now() / 1000) > Number(payload.exp)) return null;
+      const decoded = base64UrlDecode(encoded);
+      if (base64UrlEncode(decoded) !== encoded) return null;
+      const payload = JSON.parse(decoded);
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload) || payload.tokenVersion !== 2) {
+        return null;
+      }
+      const identity = normalizeTypedIdentityEnvelope(payload);
+      if (
+        payload.tenantErpGuid !== identity.tenantErpGuid ||
+        payload.principalType !== identity.principalType ||
+        payload.principalId !== identity.principalId
+      ) return null;
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (
+        !Number.isSafeInteger(payload.iat) ||
+        !Number.isSafeInteger(payload.exp) ||
+        payload.iat > nowSec + 60 ||
+        payload.exp <= nowSec ||
+        payload.exp <= payload.iat
+      ) return null;
       return payload;
     } catch {
       return null;
