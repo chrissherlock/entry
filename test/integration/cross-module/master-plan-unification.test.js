@@ -1,4 +1,5 @@
 import test from 'node:test';
+import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -43,17 +44,40 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     defaultEntityId: 'entity-au-01',
     defaultLedgerId: 1,
   });
+  const localTenantGuid = '11111111-1111-4111-8111-111111111111';
   const authResult = standaloneIdentity.authenticate({
     username: 'sso.alice',
     password: 'StrongPassword#2026!',
     entityId: 'entity-au-01',
     ledgerId: 1,
+    identityContext: {
+      tenantErpGuid: localTenantGuid,
+      principalType: 'human',
+      principalId: String(shUser.userId),
+    },
   });
-  assert.ok(authResult && authResult.contextToken.startsWith('erp1.'));
+  assert.ok(authResult && authResult.contextToken.startsWith('erp2.'));
   const verifiedClaims = standaloneIdentity.verifyContextToken(authResult.contextToken);
   assert.equal(verifiedClaims.userId, shUser.userId);
+  assert.equal(verifiedClaims.tenantErpGuid, localTenantGuid);
+  assert.equal(verifiedClaims.principalType, 'human');
+  assert.equal(verifiedClaims.principalId, String(shUser.userId));
   assert.equal(verifiedClaims.activeEntityId, 'entity-au-01');
   assert.equal(verifiedClaims.activeLedgerId, 1);
+
+  const legacyPayload = Buffer.from(JSON.stringify({
+    userId: shUser.userId,
+    username: 'sso.alice',
+    activeEntityId: 'entity-au-01',
+    activeLedgerId: 1,
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  })).toString('base64url');
+  const legacySignature = crypto
+    .createHmac('sha256', identitySecret)
+    .update(legacyPayload)
+    .digest('base64url');
+  const legacyToken = `erp1.${legacyPayload}.${legacySignature}`;
+  assert.equal(standaloneIdentity.verifyContextToken(legacyToken), null);
 
   // 3. Spin up erp.books (Entry) server + a completely SEPARATE standalone erp.leasing Express server on its own port
   const catalog = createCatalog(tmpDir, {
@@ -124,7 +148,11 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     assert.equal(ctxRes.status, 200);
     const ctxBody = await ctxRes.json();
     assert.equal(ctxBody.context.activeEntityId, 'entity-au-hq');
-    assert.ok(ctxBody.contextToken.startsWith('erp1.'));
+    assert.ok(ctxBody.contextToken.startsWith('erp2.'));
+    const contextClaims = erpBooksApp.erpApps.sharedIdentity.verifyContextToken(ctxBody.contextToken);
+    assert.equal(contextClaims.tenantErpGuid, ctxBody.identityContext.tenantErpGuid);
+    assert.equal(contextClaims.principalType, 'human');
+    assert.equal(contextClaims.principalId, String(ctxBody.context.userId));
 
     // Verify Phase 3: Provisioning hook, /health, local /config, and Central Diagnostics
     const provRes = await fetch(`${erpBooksBase}/api/v1/erp/provision`, {
@@ -200,6 +228,15 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
       'X-Entity-Id': 'entity-au-hq',
       'X-Ledger-Id': '1',
     };
+    for (const legacyHeaders of [
+      { ...lsgHeaders, 'X-Entry-Identity': legacyToken },
+      { ...lsgHeaders, 'X-Entry-Identity': '', Authorization: `Bearer ${legacyToken}` },
+    ]) {
+      const rejectedLegacy = await fetch(`${leasingBase}/api/v1/contracts`, {
+        headers: legacyHeaders,
+      });
+      assert.equal(rejectedLegacy.status, 401, 'correctly signed legacy tokens are rejected at the receiver');
+    }
 
     // Create Master Lease contract in standalone erp.leasing
     const createContractRes = await fetch(`${leasingBase}/api/v1/contracts`, {
