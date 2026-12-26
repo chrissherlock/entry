@@ -145,6 +145,114 @@ test('restore operation status API survives Catalog restart, is read-only and re
   const cookie = `entry_session=${encodeURIComponent(`catalog.${session}`)}`;
   const tenantCookie = `entry_session=${encodeURIComponent(`sys.${tenantSystem.slug}.${tenantSession}`)}`;
 
+  // The restore mutation route is Catalog-plane authority, not tenant-admin
+  // authority. Rejected requests must not reserve generations or publish files.
+  const restoreBoundarySnapshot = () => ({
+    systems: catalog.listSystems({ includeArchived: true }).map((entry) => ({
+      id: entry.id,
+      erpGuid: entry.erpGuid,
+      slug: entry.slug,
+      isArchived: entry.isArchived,
+    })).sort((left, right) => left.id - right.id),
+    restoreOperations: catalog.catalogDb.prepare(
+      'SELECT operation_id, mode, generation_id, phase, disposition FROM catalog_restore_operations ORDER BY operation_id'
+    ).all(),
+    generations: catalog.catalogDb.prepare(
+      'SELECT generation_id, lifecycle_state, updated_at FROM catalog_path_generations ORDER BY generation_id'
+    ).all(),
+    // SQLite may lazily create transient WAL/SHM sidecars when the tenant-auth middleware resolves a tenant session; those are not restore publication or Catalog mutations.
+    systemFiles: fs.readdirSync(catalog.systemsDir).filter((name) => !/-wal$|-shm$/.test(name)).sort(),
+    erpDirectories: fs.readdirSync(path.join(dataDir, 'erps')).sort(),
+  });
+  const restoreBoundaryBefore = restoreBoundarySnapshot();
+  const unauthorizedRestoreOptions = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/zip' },
+    body: archive,
+  };
+  const anonymousRestore = await request('/api/v1/catalog/systems/restore?operation=restore_as_new', unauthorizedRestoreOptions);
+  assert.equal(anonymousRestore.status, 401, 'anonymous callers cannot invoke restore');
+  const tenantRestore = await request('/api/v1/catalog/systems/restore?operation=restore_as_new', {
+    ...unauthorizedRestoreOptions,
+    headers: { ...unauthorizedRestoreOptions.headers, Cookie: tenantCookie },
+  });
+  assert.equal(tenantRestore.status, 401, 'tenant Admin Duty is not Catalog Admin authority');
+  assert.deepEqual(restoreBoundarySnapshot(), restoreBoundaryBefore, 'unauthorized restore attempts must not mutate Catalog state');
+
+  const authorizedRestoreHeaders = {
+    Cookie: cookie,
+    'Content-Type': 'application/zip',
+    'x-operation-reason': 'Verify HTTP restore authority boundary',
+    'x-bootstrap-username': 'http-boundary-bootstrap',
+    'x-bootstrap-password': 'A-strong-http-boundary-password-123',
+  };
+  const invalidHttpOperations = [
+    ['', 'missing operation'],
+    ['backup_snapshot', 'backup provenance is not a restore operation'],
+    ['clone_as_new', 'clone intent is not a restore operation'],
+    ['unknown_operation', 'unknown operation'],
+  ];
+  for (const [operation, label] of invalidHttpOperations) {
+    const query = operation ? `?operation=${encodeURIComponent(operation)}` : '';
+    const rejected = await request(`/api/v1/catalog/systems/restore${query}`, {
+      method: 'POST',
+      headers: authorizedRestoreHeaders,
+      body: archive,
+    });
+    assert.equal(rejected.status, 400, `${label} must be rejected at the HTTP boundary`);
+    const payload = await rejected.json();
+    assert.equal(payload.code, 'RESTORE_OPERATION_INVALID', `${label} must expose a stable safe error code`);
+    assert.doesNotMatch(JSON.stringify(payload), /http-boundary-bootstrap|A-strong-http-boundary-password|private-tenant-target|recoveryRoot|planJson/);
+    assert.deepEqual(restoreBoundarySnapshot(), restoreBoundaryBefore, `${label} must not mutate restore targets or reserve a generation`);
+  }
+
+  const missingOverwriteTarget = await request('/api/v1/catalog/systems/restore?operation=overwrite_same_tenant', {
+    method: 'POST',
+    headers: authorizedRestoreHeaders,
+    body: archive,
+  });
+  assert.equal(missingOverwriteTarget.status, 400);
+  assert.equal((await missingOverwriteTarget.json()).code, 'RESTORE_OPERATION_INVALID');
+  assert.deepEqual(restoreBoundarySnapshot(), restoreBoundaryBefore, 'overwrite without an explicit target must not mutate Catalog state');
+
+  const incompatibleRestoreTarget = await request(
+    `/api/v1/catalog/systems/restore?operation=restore_as_new&overwriteSystemId=${sourceSystem.id}`,
+    { method: 'POST', headers: authorizedRestoreHeaders, body: archive },
+  );
+  assert.equal(incompatibleRestoreTarget.status, 400);
+  assert.equal((await incompatibleRestoreTarget.json()).code, 'RESTORE_OPERATION_INVALID');
+  assert.deepEqual(restoreBoundarySnapshot(), restoreBoundaryBefore, 'restore-as-new with an overwrite target must not mutate Catalog state');
+
+  const missingBootstrap = await request('/api/v1/catalog/systems/restore?operation=restore_as_new', {
+    method: 'POST',
+    headers: {
+      Cookie: cookie,
+      'Content-Type': 'application/zip',
+      'x-operation-reason': 'Verify mandatory bootstrap credential evidence',
+    },
+    body: archive,
+  });
+  assert.equal(missingBootstrap.status, 400);
+  assert.equal((await missingBootstrap.json()).code, 'BOOTSTRAP_ADMIN_USERNAME_INVALID');
+  assert.deepEqual(restoreBoundarySnapshot(), restoreBoundaryBefore, 'restore-as-new without bootstrap credentials must not mutate Catalog state');
+
+  for (const reason of ['', 'too short']) {
+    const missingReason = await request('/api/v1/catalog/systems/restore?operation=restore_as_new', {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/zip',
+        'x-operation-reason': reason,
+        'x-bootstrap-username': 'http-boundary-bootstrap',
+        'x-bootstrap-password': 'A-strong-http-boundary-password-123',
+      },
+      body: archive,
+    });
+    assert.equal(missingReason.status, 400, 'operator evidence reason must be 10–500 characters');
+    assert.doesNotMatch(await missingReason.text(), /A-strong-http-boundary-password-123|http-boundary-bootstrap/);
+    assert.deepEqual(restoreBoundarySnapshot(), restoreBoundaryBefore, 'restore without adequate operator evidence must not mutate Catalog state');
+  }
+
   const anonymous = await request('/api/v1/catalog/restore-operations');
   assert.equal(anonymous.status, 401);
   const tenantCaller = await request('/api/v1/catalog/restore-operations', {
