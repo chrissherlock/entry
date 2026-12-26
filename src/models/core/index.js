@@ -10,6 +10,7 @@ import { createCoreReferenceDataService } from './reference-data.js';
 import { createCoreAuditService } from './audit.js';
 import { createOnboardingService } from './onboarding.js';
 export { createCoreMembershipProvisioner } from './membership-provisioning.js';
+export { createCoreMembershipLookup } from './membership-lookup.js';
 
 export { openCoreDatabase, ensureCoreSchema, CoreError };
 
