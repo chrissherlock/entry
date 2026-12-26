@@ -14,12 +14,12 @@ function identity(principalType = 'human', principalId = '42', tenantErpGuid = T
   return createTrustedIdentityContext({ tenantErpGuid, principalType, principalId });
 }
 
-function setup({ tenantGuid = TENANT_A, principal = undefined, now = () => NOW } = {}) {
+function setup({ tenantGuid = TENANT_A, persistedTenantGuid = TENANT_A, principal = undefined, now = () => NOW } = {}) {
   const db = openCoreDatabase(':memory:');
   const governance = createCoreGovernanceService(db);
   governance.createBook({ bookId: 'book-1', name: 'Lookup test book' });
   governance.createBook({ bookId: 'book-2', name: 'Other book' });
-  db.prepare('UPDATE books SET tenant_erp_guid = ? WHERE book_id IN (?, ?)').run(TENANT_A, 'book-1', 'book-2');
+  db.prepare('UPDATE books SET tenant_erp_guid = ? WHERE book_id IN (?, ?)').run(persistedTenantGuid, 'book-1', 'book-2');
   const principalState = principal === undefined
     ? { tenantErpGuid: TENANT_A, principalType: 'human', principalId: '42', isActive: true }
     : principal;
@@ -131,9 +131,8 @@ test('book tenant must independently resolve and match both persisted book bindi
 });
 
 test('persisted book tenant binding must match the independently resolved tenant', () => {
-  const f = setup();
+  const f = setup({ persistedTenantGuid: TENANT_B });
   try {
-    f.db.prepare('UPDATE books SET tenant_erp_guid = ? WHERE book_id = ?').run(TENANT_B, 'book-1');
     assert.equal(
       f.lookup.lookupMembership({ bookId: 'book-1', identityContext: identity() }).reasonCode,
       'CORE_BOOK_TENANT_MISMATCH'
