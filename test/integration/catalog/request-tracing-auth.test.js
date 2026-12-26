@@ -177,6 +177,69 @@ test('Catalog tenant GUID is bound from the trusted Catalog system for human and
   }
 });
 
+test('integration principal remains stable across credential rotation and disabled integrations fail closed', async () => {
+  const f = sharedFixture;
+  const initial = f.tenantBContext.auth.authenticateServiceToken(f.tenantBIntegrationToken);
+  assert.equal(initial.principalType, 'integration');
+  assert.equal(initial.integrationId, f.tenantBIntegrationId);
+  assert.equal(initial.tokenId, f.tenantBIntegrationCredentialId);
+
+  const rotateResponse = await fetch(
+    `${f.baseUrl}/integrations/${f.tenantBIntegrationId}/rotate`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'fetch',
+        Cookie: f.tenantBAdminCookie,
+      },
+      body: JSON.stringify({
+        revokePrevious: true,
+        reason: 'Verify stable principal identity across credential rotation',
+      }),
+    }
+  );
+  assert.equal(rotateResponse.status, 201);
+  const rotated = await rotateResponse.json();
+  assert.notEqual(rotated.token, f.tenantBIntegrationToken);
+
+  const rotatedAuth = f.tenantBContext.auth.authenticateServiceToken(rotated.token);
+  assert.equal(rotatedAuth.principalType, 'integration');
+  assert.equal(rotatedAuth.integrationId, f.tenantBIntegrationId);
+  assert.notEqual(rotatedAuth.tokenId, initial.tokenId);
+
+  const oldCredential = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+    headers: { Authorization: `Bearer ${f.tenantBIntegrationToken}` },
+  });
+  assert.equal(oldCredential.status, 401);
+
+  const rotatedContext = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+    headers: { Authorization: `Bearer ${rotated.token}` },
+  });
+  assert.equal(rotatedContext.status, 200);
+  const rotatedPayload = await rotatedContext.json();
+  assert.equal(rotatedPayload.identityContext.principalType, 'integration');
+  assert.equal(rotatedPayload.identityContext.principalId, String(f.tenantBIntegrationId));
+
+  const revokeResponse = await fetch(
+    `${f.baseUrl}/integrations/${f.tenantBIntegrationId}/revoke`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'fetch',
+        Cookie: f.tenantBAdminCookie,
+      },
+      body: JSON.stringify({ reason: 'Verify disabled integration principal rejection' }),
+    }
+  );
+  assert.equal(revokeResponse.status, 200);
+  const disabledCredential = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+    headers: { Authorization: `Bearer ${rotated.token}` },
+  });
+  assert.equal(disabledCredential.status, 401);
+});
+
 test('human principal comes from the authenticated tenant-local user row, not caller identity claims', async () => {
   const f = sharedFixture;
   const response = await fetch(
