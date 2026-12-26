@@ -313,10 +313,11 @@ export function createErpIdentityRepairService({
   }
 
   function appendAudit(actor, action, outcome, systemId, details, reasonCode = '') {
+    const systemActor = actor?.type === 'system';
     return recordAudit({
       actorId: actor ? String(actor.id) : '',
-      actor: actor ? 'catalog-admin:' + actor.id : 'anonymous',
-      authMethod: actor ? 'catalog-session' : 'unknown',
+      actor: systemActor ? 'system:' + actor.id : actor ? 'catalog-admin:' + actor.id : 'anonymous',
+      authMethod: actor?.authMethod || (actor ? 'catalog-session' : 'unknown'),
       action,
       targetType: 'erp-identity-repair',
       targetId: String(systemId),
@@ -643,7 +644,7 @@ export function createErpIdentityRepairService({
     if (!receiptState) {
       const prepareEvent = findAuditEvent('catalog.erp_identity_repair.prepared', operationId);
       if (!prepareEvent) return { status: 'not_found', operationId };
-      appendAudit({ id: 'system:catalog-repair-reconciler' }, 'catalog.erp_identity_repair.aborted', 'failure', systemId, {
+      appendAudit({ id: 'catalog-repair-reconciler', type: 'system', authMethod: 'system-recovery' }, 'catalog.erp_identity_repair.aborted', 'failure', systemId, {
         operationId, prepareEventId: prepareEvent.id, prepareEventHash: prepareEvent.eventHash,
         reasonCode: 'ERP_RECEIPT_ABSENT',
       }, 'ERP_RECEIPT_ABSENT');
