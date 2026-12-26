@@ -170,6 +170,7 @@ test('Catalog tenant GUID is bound from the trusted Catalog system for human and
     } else {
       assert.equal(payload.identityContext.principalType, 'integration');
       assert.equal(payload.identityContext.principalId, String(f.tenantBIntegrationId));
+      assert.notEqual(payload.identityContext.principalId, String(f.tenantBIntegrationCredentialId));
     }
     assert.notEqual(payload.identityContext.tenantErpGuid, '11111111-1111-4111-8111-111111111111');
     assert.notEqual(payload.identityContext.tenantErpGuid, '33333333-3333-4333-8333-333333333333');
