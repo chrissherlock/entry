@@ -26,6 +26,7 @@ function setup({ profileMode = 'MULTI_USER_SOD', tenantGuid = TENANT_A } = {}) {
     [`human:1:${TENANT_A}`, { tenantErpGuid: TENANT_A, principalType: 'human', principalId: '1', isActive: true }],
     [`human:2:${TENANT_A}`, { tenantErpGuid: TENANT_A, principalType: 'human', principalId: '2', isActive: true }],
     [`human:3:${TENANT_A}`, { tenantErpGuid: TENANT_A, principalType: 'human', principalId: '3', isActive: false }],
+    [`human:4:${TENANT_A}`, { tenantErpGuid: TENANT_B, principalType: 'human', principalId: '4', isActive: true }],
     [`integration:7:${TENANT_A}`, { tenantErpGuid: TENANT_A, principalType: 'integration', principalId: '7', isActive: true }],
     [`service_account:9:${TENANT_A}`, { tenantErpGuid: TENANT_A, principalType: 'service_account', principalId: '9', isActive: true }],
   ]);
@@ -164,6 +165,10 @@ test('provisioning creates a non-authorising PENDING grant with server-derived c
       membershipVersion: 1,
     });
     assert.equal(f.db.prepare('SELECT COUNT(*) AS count FROM idempotency_records WHERE scope_key = ?').get('core.membership.provision').count, 1);
+    assert.throws(
+      () => f.db.prepare('UPDATE book_memberships SET can_approve = 1 WHERE membership_id = ?').run(result.body.membershipId),
+      /membership_version/
+    );
     assert.equal(createCoreAuditService(f.db).verifyAuditChain('book-1').valid, true);
   } finally {
     f.db.close();
@@ -202,6 +207,10 @@ test('disabled, unknown, cross-tenant and unsupported target principals fail clo
     );
     assert.throws(
       () => request(f, { principalId: '404', idempotencyKey: 'unknown' }),
+      (error) => error.code === 'CORE_PRINCIPAL_UNAVAILABLE'
+    );
+    assert.throws(
+      () => request(f, { principalId: '4', idempotencyKey: 'cross-tenant-target' }),
       (error) => error.code === 'CORE_PRINCIPAL_UNAVAILABLE'
     );
     assert.throws(
