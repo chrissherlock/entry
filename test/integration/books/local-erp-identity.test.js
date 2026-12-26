@@ -173,6 +173,12 @@ test('single-database human sessions and managed integration bearers produce equ
       });
       assert.equal(integrationResponse.status, 201);
       const created = await integrationResponse.json();
+      // Force distinct record IDs so the principal/credential separation assertion
+      // cannot pass or fail merely because independent AUTOINCREMENT tables both start at 1.
+      const distinctCredentialId = created.credential.id + 1000;
+      db.prepare('UPDATE api_tokens SET id = ? WHERE id = ?')
+        .run(distinctCredentialId, created.credential.id);
+      created.credential.id = distinctCredentialId;
 
       const bearerResponse = await fetch(`${server.baseUrl}/api/v1/identity/context`, {
         headers: { Authorization: `Bearer ${created.token}` },
