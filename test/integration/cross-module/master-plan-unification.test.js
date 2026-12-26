@@ -121,6 +121,53 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
   assert.equal(integrationClaims.principalType, 'integration');
   assert.equal(integrationClaims.principalId, '73');
 
+  const nowSec = Math.floor(Date.now() / 1000);
+  const validTokenPayload = {
+    tokenVersion: 2,
+    tenantErpGuid: localTenantGuid,
+    principalType: 'human',
+    principalId: String(shUser.userId),
+    iat: nowSec,
+    exp: nowSec + 3600,
+  };
+  const signPayload = (payload, version = 'erp2') => {
+    const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const signature = crypto.createHmac('sha256', identitySecret).update(encoded).digest('base64url');
+    return `${version}.${encoded}.${signature}`;
+  };
+  assert.ok(standaloneIdentity.verifyContextToken(signPayload(validTokenPayload)));
+  assert.equal(standaloneIdentity.verifyContextToken(signPayload(validTokenPayload, 'erp3')), null);
+  assert.equal(
+    standaloneIdentity.verifyContextToken(signPayload({ ...validTokenPayload, exp: nowSec - 1 })),
+    null,
+    'expired tokens are rejected'
+  );
+  assert.equal(
+    standaloneIdentity.verifyContextToken(signPayload({ ...validTokenPayload, tenantErpGuid: 'not-a-guid' })),
+    null,
+    'malformed tenant identity is rejected'
+  );
+  assert.equal(
+    standaloneIdentity.verifyContextToken(signPayload({ ...validTokenPayload, principalType: 'service_token' })),
+    null,
+    'unsupported principal classes are rejected'
+  );
+  assert.equal(
+    standaloneIdentity.verifyContextToken(signPayload({ ...validTokenPayload, principalId: '0' })),
+    null,
+    'non-positive principal IDs are rejected'
+  );
+  assert.equal(
+    standaloneIdentity.verifyContextToken(signPayload({ ...validTokenPayload, exp: undefined })),
+    null,
+    'missing expiry is rejected'
+  );
+  assert.equal(
+    standaloneIdentity.verifyContextToken(`${integrationContextToken.slice(0, -1)}x`),
+    null,
+    'invalid signatures are rejected'
+  );
+
   // 3. Spin up erp.books (Entry) server + a completely SEPARATE standalone erp.leasing Express server on its own port
   const catalog = createCatalog(tmpDir, {
     initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
