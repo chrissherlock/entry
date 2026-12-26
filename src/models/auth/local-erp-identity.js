@@ -18,12 +18,6 @@ function tableExists(db, name) {
   ).get(name));
 }
 
-function triggerNames(db) {
-  return new Set(db.prepare(
-    "SELECT name FROM sqlite_master WHERE type = 'trigger'"
-  ).all().map((row) => row.name));
-}
-
 function assertTableShape(db, tableName, requiredColumns) {
   if (!tableExists(db, tableName)) {
     throw identityError(
