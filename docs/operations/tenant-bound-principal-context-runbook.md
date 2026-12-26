@@ -23,7 +23,7 @@ Before running the command:
 
 1. Confirm the target is the intended single-database Books SQLite file and is not managed by a Catalog.
 2. Confirm the application is stopped and take a normal, independently verified backup using the approved operational backup procedure.
-3. Confirm the target is an existing regular file, not a symlink.
+3. Confirm the target is an existing regular file and that no component of its absolute path traverses a symlink.
 4. Confirm it contains the Books accounts, journal_entries and users tables.
 5. Confirm there is no existing local identity row or conflicting erp_metadata schema. Do not manually edit or remove an existing identity to make the command succeed.
 6. Identify the operator name to record and write a concise reason for the bootstrap.
