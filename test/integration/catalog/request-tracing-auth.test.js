@@ -240,6 +240,47 @@ test('integration principal remains stable across credential rotation and disabl
   assert.equal(disabledCredential.status, 401);
 });
 
+test('missing and cross-tenant integration records cannot establish an integration principal', async () => {
+  const f = sharedFixture;
+  const createResponse = await fetch(`${f.baseUrl}/integrations`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'fetch',
+      Cookie: f.tenantBAdminCookie,
+    },
+    body: JSON.stringify({
+      name: 'Tenant-local integration boundary fixture',
+      slug: 'tenant-local-integration-boundary-fixture',
+      capabilityTier: 'read',
+      permissions: ['audit.view'],
+      reason: 'Verify integration principal tenant-local lookup and missing-record rejection',
+    }),
+  });
+  assert.equal(createResponse.status, 201);
+  const created = await createResponse.json();
+
+  const tenantBAuth = f.tenantBContext.auth.authenticateServiceToken(created.token);
+  assert.equal(tenantBAuth.principalType, 'integration');
+  assert.equal(tenantBAuth.integrationId, created.integration.id);
+
+  const tenantAContext = f.catalog.getSystemContext(f.tenantASlug);
+  assert.equal(tenantAContext.auth.authenticateServiceToken(created.token), null);
+
+  const db = f.tenantBContext.db;
+  try {
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.prepare('DELETE FROM integrations WHERE id = ?').run(created.integration.id);
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+
+  const orphanedCredential = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+    headers: { Authorization: `Bearer ${created.token}` },
+  });
+  assert.equal(orphanedCredential.status, 401);
+});
+
 test('human principal comes from the authenticated tenant-local user row, not caller identity claims', async () => {
   const f = sharedFixture;
   const response = await fetch(
