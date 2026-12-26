@@ -1323,7 +1323,9 @@ export function createApp(dbOrCatalog, options = {}) {
   app.get('/api/v1/identity/context', requireAuth, (req, res) => {
     const activeLedger = ledger.resolveLedger(getLedgerId(req));
     const slug = isMultiDb ? req.system?.slug || 'default' : 'default';
-    const erpGuid = isMultiDb ? req.system?.erpGuid || '' : '';
+    const erpGuid = String(
+      req.identityContext?.tenantErpGuid || (isMultiDb ? req.system?.erpGuid : '') || ''
+    ).trim().toLowerCase();
     const erpStore = req.ctx?.erpStore || null;
     const grants = erpStore ? erpStore.getUserGrants(req.user.id) : null;
     const activeEntityId = String(req.headers['x-entity-id'] || erpGuid || slug);
