@@ -94,7 +94,7 @@ const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 const MANUAL_DIR = path.resolve(__dirname, '..', 'docs', 'manual');
 const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
 
-function bindCatalogTenantIdentity(req, system, context) {
+function bindCatalogTenantIdentity(req, system, context, authenticatedHuman = null) {
   // Catalog systems.erp_guid is the authority. The ERP metadata row is only
   // accepted as a verified mirror by getSystemContext()/openErpDatabase().
   const tenantErpGuid = String(system?.erpGuid ?? '').trim().toLowerCase();
@@ -108,8 +108,25 @@ function bindCatalogTenantIdentity(req, system, context) {
       'ERP_IDENTITY_MISMATCH'
     );
   }
+  const identityContext = { tenantErpGuid };
+  if (authenticatedHuman !== null) {
+    const userId = Number(authenticatedHuman?.id);
+    if (
+      !Number.isSafeInteger(userId) ||
+      userId <= 0 ||
+      authenticatedHuman?.isDisabled !== false
+    ) {
+      throw new LedgerError(
+        'The authenticated tenant-local human principal could not be verified.',
+        401,
+        'HUMAN_PRINCIPAL_UNAVAILABLE'
+      );
+    }
+    identityContext.principalType = 'human';
+    identityContext.principalId = String(userId);
+  }
   Object.defineProperty(req, 'identityContext', {
-    value: Object.freeze({ tenantErpGuid }),
+    value: Object.freeze(identityContext),
     enumerable: true,
     configurable: false,
     writable: false,
@@ -533,7 +550,7 @@ export function createApp(dbOrCatalog, options = {}) {
           const ctx = catalog.getSystemContext(sys.slug);
           const user = ctx.auth.getSessionUser(parsed.token);
           if (user) {
-            bindCatalogTenantIdentity(req, sys, ctx);
+            bindCatalogTenantIdentity(req, sys, ctx, user);
             req.ctx = ctx;
             req.system = sys;
             req.user = user;
@@ -676,6 +693,13 @@ export function createApp(dbOrCatalog, options = {}) {
       req.system?.erpGuid &&
       req.identityContext?.tenantErpGuid === String(req.system.erpGuid).trim().toLowerCase()
     );
+    const hasTrustedHumanPrincipal = req.sessionMode !== 'system' || Boolean(
+      req.identityContext?.principalType === 'human' &&
+      req.identityContext?.principalId === String(req.user?.id ?? '') &&
+      Number.isSafeInteger(Number(req.user?.id)) &&
+      Number(req.user.id) > 0 &&
+      req.user?.isDisabled === false
+    );
     if (isMultiDb && req.user && !hasTrustedTenantIdentity) {
       requestTracing.record('auth.request.rejected', {
         reason: 'missing_or_mismatched_tenant_identity_context',
@@ -683,6 +707,16 @@ export function createApp(dbOrCatalog, options = {}) {
       res.status(401).json({
         error: 'Verified tenant identity context is required.',
         code: 'TENANT_IDENTITY_CONTEXT_REQUIRED',
+      });
+      return;
+    }
+    if (isMultiDb && req.sessionMode === 'system' && !hasTrustedHumanPrincipal) {
+      requestTracing.record('auth.request.rejected', {
+        reason: 'missing_or_mismatched_human_principal',
+      }, 'warn');
+      res.status(401).json({
+        error: 'Verified tenant human principal is required.',
+        code: 'HUMAN_PRINCIPAL_REQUIRED',
       });
       return;
     }

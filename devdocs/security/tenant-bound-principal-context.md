@@ -1,6 +1,6 @@
 # Tenant-bound principal context
 
-**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). This document records the verified Catalog-mode tenant-binding contract delivered incrementally by the acceptance gates. It must not be read as evidence that later principal typing, token-versioning or receiver-enforcement gates are complete.
+**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). Catalog tenant binding (AC-02.1) and Catalog-mode human principal resolution (AC-02.2) are implemented on the feature branch; exact-head verification and merge are pending. Integration principal typing, token-versioning and receiver-enforcement gates remain incomplete.
 
 ## 1. Authority model
 
@@ -35,23 +35,47 @@ The actual implementation additionally requires the attached ERP metadata mirror
 
 The identity-context HTTP response exposes this server-resolved `identityContext` separately from the existing context token. This AC-02.1 response field is not itself a claim that the existing `erp1` signed-token format is tenant-bound; signed token versioning and claim binding are owned by AC-03.
 
+### 1.4 Human principal resolution — AC-02.2
+
+For the Catalog-mode human-session path, the authentication service resolves the session using a tenant-local SQL join from `sessions.user_id` to `users.id`. The query returns the persisted user row ID; the session resolver rejects expired sessions and disabled users before returning the mapped user. The mapped `req.user.id` is the authoritative human principal source.
+
+The request identity context now carries:
+
+```js
+{
+  tenantErpGuid: system.erpGuid,
+  principalType: 'human',
+  principalId: String(req.user.id),
+}
+```
+
+The principal ID is the canonical decimal representation of the immutable tenant-local `users.id` value. It is not the session token, token hash, username, email, display name or any caller-provided value. The binder rejects a missing, non-positive, unsafe or disabled user identity. The authentication guard independently verifies that the envelope principal ID equals the currently authenticated `req.user.id` before authorising the human session.
+
+An orphaned session whose referenced user row no longer exists cannot pass the inner join; disabled, expired, missing-user and invalid sessions fail closed and do not receive a human principal. Caller-supplied identity-like headers and query parameters are ignored for principal construction. This gate does not yet claim that integration bearers have a typed principal; AC-02.3 owns the stable integration-record principal ID.
+
+
 ## 2. Boundaries and exclusions
 
 - This contract applies to Catalog multi-database tenant authentication.
 - Catalog Admin is a separate authority plane and does not receive a tenant Core-principal envelope through this path.
 - Single-database local-installation identity is a separate authority case owned by AC-02.6 through AC-02.8.
-- Human principal ID and integration principal ID are defined by AC-02.2 and AC-02.3 respectively; this document does not yet claim those typed-principal gates complete.
+- **Human principal (AC-02.2):** For a Catalog-mode human session, the principal is resolved only after `ctx.auth.getSessionUser(parsed.token)` has joined the tenant-local `sessions.user_id` to the tenant-local `users.id`, checked session expiry and rejected disabled users. The mapped `req.user.id` is the persisted numeric user-row ID. The request envelope encodes it as the canonical decimal string `principalId`, with `principalType: 'human'`. The binder rejects missing, non-positive, unsafe or disabled user IDs, and `requireAuth` independently checks that the envelope's human principal ID equals the authenticated `req.user.id`. Username, email, display name, caller headers, query parameters and request body fields cannot substitute for the row ID. A missing user row, disabled user or invalid session produces no human principal and the request is denied.
+- Integration principal ID remains owned by AC-02.3; generic service tokens remain excluded by AC-02.4.
 - Generic service-token principals remain unsupported for Core membership and are explicitly denied by AC-02.4; generic service-account support belongs to #639.
 - Signed-token versioning, legacy-token rejection and independent receiver validation remain AC-03 and AC-04 work.
 
 ## 3. Implementation and verification evidence
 
-**Implementation branch:** `feat/643-tenant-bound-identity-context`
+**Implementation branches:** `feat/643-tenant-bound-identity-context` (AC-02.1, merged) and `feat/643-human-principal-context` (AC-02.2, pending verification/merge).
 
-**Current implementation commits:**
-- `0bd4cda0d11f2cae8fad67c0db190d4119d2425d` — bind Catalog tenant GUID to authenticated request context.
-- `56d0f1c808ff8a0ff3ad37d03467f3a91f77c51e` — make the verified Catalog identity context mandatory for authenticated multi-database requests and prevent request-property replacement.
-- `f26e52f0651928920869a251d7be4ef43c15c77b` — finalise human/integration request-binding and metadata-mismatch regression coverage.
+**AC-02.1 merged commit:** `844c08812ef465f85f14e9060e65351a144262a9`.
+
+**AC-02.2 implementation commits:**
+- `dd4bae8c04eec39e2214c5f576e204f68e1fddd8` — bind the authenticated tenant-local human principal and enforce request-principal equality.
+- `6ea1cb39ff6560ae9de81b3bdf8426109afb8cfc` — add valid, caller-spoofing, disabled-user and orphaned-session regression coverage.
+- `ecdc547ed475ec1e0463f3fc4573b5a96cdb368d` — document the human principal contract.
+- `9879d6959a76b1dc4c107d9bd310ed694bcac53f` — update the invariant matrix and current evidence.
+- `fade5987c7b888066fd554570a3653bc2d848d8c` — correct the orphaned-session test to operate on the active tenant context database.
 
 **Changed source and test paths:**
 - `src/app.js`
@@ -59,4 +83,4 @@ The identity-context HTTP response exposes this server-resolved `identityContext
 
 The focused HTTP regression test exercises both a tenant human session and a managed integration bearer, checks that the request identity GUID equals the fixture's Catalog `systems.erp_guid`, and supplies conflicting caller identity headers to prove they do not override it. The existing ERP metadata mismatch test now exercises the managed integration bearer path as well as the human-session path.
 
-**Execution status:** Tests have been added but have not yet been run on this branch. Do not mark AC-02.1 verified until the focused test and required repository test gates have passed on the exact implementation head and their results are recorded in #643.
+**Execution status:** AC-02.1 is verified and merged; exact-head CI run [51917817283](https://github.com/chrissherlock/entry/actions/runs/51917817283) passed the full four-shard Node suite and `npm run test:erp-identity`. AC-02.2 initial exact-head CI [run 51918427532](https://github.com/chrissherlock/entry/actions/runs/51918427532) exposed one fixture-only failure: the orphaned-session test opened a guessed ERP DB path instead of the active tenant context DB. Corrected in commit `fade5987c7b888066fd554570a3653bc2d848d8c`; replacement exact-head CI [run 51918671805](https://github.com/chrissherlock/entry/actions/runs/51918671805) is queued. AC-02.2 must remain IN PROGRESS until the focused tests and required repository gates pass and the change is merged.
