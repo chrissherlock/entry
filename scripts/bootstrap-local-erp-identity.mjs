@@ -12,10 +12,12 @@ function parseArguments(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--confirm') {
+      if (flags.has(arg)) throw new Error(`Argument ${arg} may be supplied only once.`);
       flags.add(arg);
       continue;
     }
     if (arg === '--help' || arg === '-h') {
+      if (flags.has('--help')) throw new Error('Help may be requested only once.');
       flags.add('--help');
       continue;
     }
@@ -118,6 +120,9 @@ export function runLocalErpIdentityBootstrap(argv = process.argv.slice(2)) {
   }
   if (databaseArgument === ':memory:') {
     throw new Error('A persistent on-disk Books database is required; :memory: cannot be bootstrapped.');
+  }
+  if (!path.isAbsolute(databaseArgument)) {
+    throw new Error('--database must be an absolute path to the existing Books database.');
   }
   const databasePath = path.resolve(databaseArgument);
   rejectCatalogManagedBooksPath(databasePath);
