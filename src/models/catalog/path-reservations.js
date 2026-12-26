@@ -887,18 +887,34 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
       throw new CatalogPathReservationError('REPAIR_COMPLETION_PROOF_REQUIRED', 'A durable repair receipt and Catalog audit completion proof are required.', 409);
     }
     const operationId = typeof completionProof.operationId === 'string' ? completionProof.operationId.trim() : '';
+    const receiptId = typeof completionProof.receiptId === 'string' ? completionProof.receiptId.trim() : '';
     const receiptDigest = typeof completionProof.receiptDigest === 'string' ? completionProof.receiptDigest.trim() : '';
     const auditEventId = Number(completionProof.auditEventId);
     const auditEventHash = typeof completionProof.auditEventHash === 'string' ? completionProof.auditEventHash.trim() : '';
-    if (!/^[0-9a-f-]{36}$/i.test(operationId) || !/^[0-9a-f]{64}$/i.test(receiptDigest) ||
+    if (!/^[0-9a-f-]{36}$/i.test(operationId) || !/^[0-9a-f-]{36}$/i.test(receiptId) ||
+        !/^[0-9a-f]{64}$/i.test(receiptDigest) ||
         !Number.isSafeInteger(auditEventId) || auditEventId <= 0 || !/^[0-9a-f]{64}$/i.test(auditEventHash)) {
-      throw new CatalogPathReservationError('REPAIR_COMPLETION_PROOF_INVALID', 'Repair completion proof must bind the operation, receipt digest and durable audit event.', 400);
+      throw new CatalogPathReservationError('REPAIR_COMPLETION_PROOF_INVALID', 'Repair completion proof must bind the operation, receipt, receipt digest and durable audit event.', 400);
+    }
+
+    const auditEvent = catalogDb.prepare(
+      'SELECT action, event_hash, details_json FROM catalog_audit_events WHERE id = ?'
+    ).get(auditEventId);
+    let auditDetails = null;
+    try { auditDetails = JSON.parse(auditEvent?.details_json || 'null'); } catch { /* invalid event payload */ }
+    if (!auditEvent || auditEvent.action !== 'catalog.erp_identity_repair.completed' ||
+        auditEvent.event_hash !== auditEventHash ||
+        auditDetails?.operationId !== operationId ||
+        auditDetails?.receiptId !== receiptId ||
+        auditDetails?.receiptDigest !== receiptDigest) {
+      throw new CatalogPathReservationError('REPAIR_COMPLETION_AUDIT_PROOF_INVALID', 'The supplied repair completion proof does not match the append-only Catalog audit event.', 409);
     }
 
     const active = assertCurrentMutationClaimInTransaction(claim, true);
     if (active.mutationKind !== 'erp_identity_repair' ||
-        !['active', 'manual_repair'].includes(active.generation.lifecycleState)) {
-      throw new CatalogPathReservationError('MUTATION_GENERATION_STATE_INVALID', 'Only the current ERP identity repair owner may complete an eligible repair generation.', 409);
+        !['active', 'manual_repair'].includes(active.generation.lifecycleState) ||
+        active.generation.claims.some((item) => item.state !== active.generation.lifecycleState)) {
+      throw new CatalogPathReservationError('MUTATION_GENERATION_STATE_INVALID', 'Only the current ERP identity repair owner may complete a consistent eligible repair generation.', 409);
     }
 
     if (active.generation.lifecycleState === 'manual_repair') {
