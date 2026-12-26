@@ -180,6 +180,33 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     null,
     'missing expiry is rejected'
   );
+
+  const missingAndUnsupportedClaims = [
+    [{ ...validTokenPayload, tenantErpGuid: undefined }, 'missing tenant identity is rejected'],
+    [{ ...validTokenPayload, principalType: undefined }, 'missing principal type is rejected'],
+    [{ ...validTokenPayload, principalId: undefined }, 'missing principal ID is rejected'],
+    [{ ...validTokenPayload, iat: undefined }, 'missing issued-at claim is rejected'],
+    [{ ...validTokenPayload, tokenVersion: 3 }, 'unsupported tokenVersion is rejected'],
+    [{ ...validTokenPayload, iat: 'not-a-timestamp' }, 'malformed issued-at claim is rejected'],
+    [{ ...validTokenPayload, exp: 'not-a-timestamp' }, 'malformed expiry claim is rejected'],
+  ];
+  for (const [payload, message] of missingAndUnsupportedClaims) {
+    assert.equal(standaloneIdentity.verifyContextToken(signPayload(payload)), null, message);
+  }
+  const malformedJson = Buffer.from('{not-json').toString('base64url');
+  const malformedJsonSignature = crypto.createHmac('sha256', identitySecret)
+    .update(malformedJson)
+    .digest('base64url');
+  const malformedCompactTokens = [
+    'erp2',
+    'erp2.only-two-parts',
+    'erp2..signature',
+    'erp2.@@@.signature',
+    `erp2.${malformedJson}.${malformedJsonSignature}`,
+  ];
+  for (const token of malformedCompactTokens) {
+    assert.equal(standaloneIdentity.verifyContextToken(token), null, `malformed compact token is rejected: ${token}`);
+  }
   const [integrationVersion, integrationEncoded, integrationSignature] = integrationContextToken.split('.');
   const changedSignature = `${integrationSignature[0] === 'A' ? 'B' : 'A'}${integrationSignature.slice(1)}`;
   assert.equal(
@@ -387,6 +414,26 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
         headers: legacyHeaders,
       });
       assert.equal(rejectedLegacy.status, 401, 'correctly signed legacy tokens are rejected at the receiver');
+    }
+
+    const [contextTokenVersion, contextTokenPayload, contextTokenSignature] = ctxBody.contextToken.split('.');
+    const tamperedContextSignature = `${contextTokenSignature[0] === 'A' ? 'B' : 'A'}${contextTokenSignature.slice(1)}`;
+    const invalidReceiverTokens = [
+      ['unsupported tokenVersion', signPayload({ ...contextClaims, tokenVersion: 3 })],
+      ['expired signed token', signPayload({ ...contextClaims, exp: Math.floor(Date.now() / 1000) - 1 })],
+      ['missing principal claim', signPayload({ ...contextClaims, principalId: undefined })],
+      ['tampered signature', `${contextTokenVersion}.${contextTokenPayload}.${tamperedContextSignature}`],
+      ['malformed compact token', 'erp2.not-a-compact-token'],
+    ];
+    for (const [description, token] of invalidReceiverTokens) {
+      for (const headers of [
+        { ...lsgHeaders, 'X-Entry-Identity': token },
+        { ...lsgHeaders, 'X-Entry-Identity': '', Authorization: `Bearer ${token}` },
+      ]) {
+        const rejected = await fetch(`${leasingBase}/api/v1/contracts`, { headers });
+        assert.equal(rejected.status, 401, `${description} must be rejected by the receiver`);
+        assert.equal((await rejected.json()).code, 'INVALID_IDENTITY_TOKEN', `${description} must fail before authorisation`);
+      }
     }
 
     // Create Master Lease contract in standalone erp.leasing

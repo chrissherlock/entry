@@ -1,6 +1,6 @@
 # Tenant-bound principal context
 
-**Status:** AC-02.1–AC-02.8 of [#643](https://github.com/chrissherlock/entry/issues/643) are verified and merged in PRs #909, #910, #912, #914, #916 and [#938](https://github.com/chrissherlock/entry/pull/938). The complete token cutover and legacy-format retirement is tracked by [#939](https://github.com/chrissherlock/entry/issues/939) and is in progress on `feat/643-shared-identity-token-v2`; do not treat the new token/receiver contract as released until the child issue's exact-head tests and CI pass and its deliverable is accepted.
+**Status:** #643 AC-02 through AC-04 are verified and merged; the signed `erp2` token cutover and legacy-format retirement were completed by child [#939](https://github.com/chrissherlock/entry/issues/939), merged in [PR #940](https://github.com/chrissherlock/entry/pull/940). AC-05 regression, operational documentation and handoff remain in progress; this contract's negative-token matrix is being completed under AC-05.1.
 
 ## 1. Authority model
 
@@ -33,7 +33,7 @@ req.identityContext = Object.freeze({
 
 The actual implementation additionally requires the attached ERP metadata mirror to be present and equal to the Catalog GUID. If it is missing or differs, the request fails with the safe `ERP_IDENTITY_MISMATCH` identity error. No caller-provided header, body field, query parameter, slug, display name or database filename supplies or overrides this value.
 
-The identity-context HTTP response exposes this server-resolved `identityContext` separately from the signed context token. Token issuance must pass this trusted envelope into the issuer; the issuer must not infer it from descriptive context fields or caller-controlled values. The complete signed-token cutover, including rejection and removal of the legacy format, is owned by [#939](https://github.com/chrissherlock/entry/issues/939).
+The identity-context HTTP response exposes this server-resolved `identityContext` separately from the signed context token. Token issuance must pass this trusted envelope into the issuer; the issuer must not infer it from descriptive context fields or caller-controlled values. The signed-token cutover, including rejection and removal of the legacy format, was completed by [#939](https://github.com/chrissherlock/entry/issues/939) and merged in [PR #940](https://github.com/chrissherlock/entry/pull/940).
 
 ### 1.4 Human principal resolution — AC-02.2
 
@@ -164,7 +164,7 @@ The HTTP regression coverage is split by operating mode: `test/integration/catal
 - **Human principal (AC-02.2):** For a Catalog-mode human session, the principal is resolved only after `ctx.auth.getSessionUser(parsed.token)` has joined the tenant-local `sessions.user_id` to the tenant-local `users.id`, checked session expiry and rejected disabled users. The mapped `req.user.id` is the persisted numeric user-row ID. The request envelope encodes it as the canonical decimal string `principalId`, with `principalType: 'human'`. The binder rejects missing, non-positive, unsafe or disabled user IDs, and `requireAuth` independently checks that the envelope's human principal ID equals the authenticated `req.user.id`. Username, email, display name, caller headers, query parameters and request body fields cannot substitute for the row ID. A missing user row, disabled user or invalid session produces no human principal and the request is denied.
 - **Integration principal (AC-02.3):** A Catalog-mode integration bearer is resolved by token hash and its non-null `api_tokens.integration_id` must resolve to an enabled row in the same tenant-local `integrations` table. The request envelope uses that persisted row ID as `principalId`, not the credential/token ID. Rotation changes credentials without changing the integration record/principal ID. Missing, disabled, malformed or cross-tenant references fail closed. Generic service tokens remain excluded by AC-02.4.
 - Generic service-token principals remain unsupported for Core membership and are explicitly denied by AC-02.4; generic service-account support belongs to #639.
-- Signed-token versioning, legacy-token rejection and independent receiver validation remain AC-03 and AC-04 work.
+- Signed-token versioning and legacy-token retirement are verified in AC-03 and #939/PR #940; independent receiver tenant and trusted-envelope enforcement are verified in AC-04. The exhaustive negative-token matrix, including malformed/missing claims and receiver-level invalid-token rejection over both transports, is completed under AC-05.1.
 
 ## 3. Implementation and verification evidence
 
@@ -220,3 +220,10 @@ A signed source-tenant erp2 context token must not authenticate against a clone-
 Same-tenant recovery is a distinct positive case, not a fallback for a new tenant. It is accepted only against the exact ACTIVE target and exact path generation with matching source/target ERP and module identity maps. The target ERP GUID, module GUIDs and path-generation ID remain unchanged; the generation stays ACTIVE and its exclusive mutation claim is released after successful recovery. A source erp2 token remains valid only against that same canonical tenant identity. A tombstoned ERP/module identity is permanently ineligible for overwrite or reactivation; archive recovery after tombstoning must use restore-as-new with fresh identities. The tombstone regression is in test/integration/catalog/restore-books-identity-references.test.js.
 
 The AC-04.4 cross-module regression in test/integration/cross-module/master-plan-unification.test.js issues a real signed source-tenant erp2 token, verifies it against the source receiver, rejects it against the actual clone-as-new and restore-as-new target GUIDs, and accepts it again after exact same-tenant recovery. All Catalog operations use disposable test fixtures; no live clone, restore, overwrite or tenant mutation is performed.
+
+### Negative token and receiver matrix — #643 AC-05.1
+
+The verifier accepts only a three-part compact `erp2` token with canonical base64url payload/signature encoding, a valid HMAC-SHA256 signature, a JSON object payload, `tokenVersion: 2`, a canonical tenant UUID, a supported typed principal (`human` or `integration`) with a positive safe decimal principal ID, and safe-integer `iat`/`exp` claims satisfying the bounded future-issued-at allowance and unexpired ordering. Missing tenant, principal type/ID, issue time or expiry; malformed tenant/principal/time claims; unsupported token prefix or tokenVersion; malformed segment count/encoding/JSON; invalid signature; and expired tokens all return no claims. No invalid token reaches authorisation.
+
+The Leasing receiver returns HTTP 401 `INVALID_IDENTITY_TOKEN` for invalid signed-context tokens over both `X-Entry-Identity` and Bearer transports, before tenant or route authorisation. A correctly signed token for another independently resolved tenant is separately rejected with HTTP 401 `TENANT_IDENTITY_MISMATCH`. The retired, correctly signed `erp1` fixture is rejected over both transports. The executable cases are in `test/integration/cross-module/master-plan-unification.test.js`; this is cross-module HTTP integration evidence, not merely direct verifier testing.
+
