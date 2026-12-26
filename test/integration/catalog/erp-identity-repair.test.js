@@ -308,6 +308,14 @@ test('Level A synthetic attestation repairs only ERP identity, appends one linke
   assert.equal(completed[0].details.operationId, result.operationId);
   assert.equal(completed[0].details.receiptId, result.receiptId);
   assert.equal(completed[0].details.receiptDigest, result.receiptDigest);
+  assert.throws(
+    () => f.catalog.catalogDb.prepare('UPDATE catalog_audit_events SET details_json = ? WHERE id = ?').run('{}', completed[0].id),
+    /append-only|immutable/i
+  );
+  assert.throws(
+    () => f.catalog.catalogDb.prepare('DELETE FROM catalog_audit_events WHERE id = ?').run(completed[0].id),
+    /append-only|immutable/i
+  );
   assert.equal(f.catalog.verifyCatalogAuditChain().valid, true);
   const generation = f.catalog.pathReservations.read({
     generationId: f.system.pathGenerationId,
