@@ -78,7 +78,7 @@ function createEvidenceResolver({ level = 'A', approverId = 202 } = {}) {
         independentSourcesVerified: corroborations.every((source) => source.verified),
         sources: corroborations.map(({ sourceId, independent }) => ({ sourceId, independent })),
         weakerAssuranceAcknowledged: true,
-        approval: { approverId, decision: 'approved' },
+        approval: { approverId, approverVerified: true, approverRole: 'catalog_admin', decision: 'approved' },
         digest: digest(canonical({ payload, corroborations, approverId })),
         limitations: ['Synthetic corroboration only; not real-world provenance.'],
       };
@@ -102,6 +102,7 @@ function createReceiptSchema(db) {
       generation_id TEXT NOT NULL,
       fencing_token INTEGER NOT NULL,
       actor_id TEXT NOT NULL,
+      approver_id INTEGER,
       assurance_level TEXT NOT NULL CHECK (assurance_level IN ('A', 'B')),
       evidence_package_id TEXT NOT NULL,
       evidence_version TEXT NOT NULL,
@@ -236,6 +237,7 @@ test('Level A synthetic attestation repairs only ERP identity, appends one linke
     assert.equal(receipts.length, 1);
     assert.equal(receipts[0].operation_id, result.operationId);
     assert.equal(receipts[0].assurance_level, 'A');
+    assert.equal(receipts[0].approver_id, null);
     assert.equal(receipts[0].catalog_system_id, f.system.id);
     assert.equal(receipts[0].generation_id, f.system.pathGenerationId);
     assert.equal(receipts[0].prepare_event_hash.length, 64);
@@ -273,6 +275,11 @@ test('Level B synthetic corroboration requires distinct-principal approval and r
   assert.equal(result.assuranceLevel, 'B');
   const events = f.catalog.listCatalogAuditEvents({ action: 'catalog.erp_identity_repair.prepared', limit: 20 }).events;
   assert.equal(events.length, 1);
+  assert.equal(events[0].details.assuranceLevel, 'B');
+  const receiptDb = new DatabaseSync(f.erpDbPath, { readOnly: true });
+  try {
+    assert.equal(receiptDb.prepare('SELECT approver_id FROM erp_identity_repair_receipts').get().approver_id, 202);
+  } finally { receiptDb.close(); }
   assert.equal(events[0].details.assuranceLevel, 'B');
   assert.equal(events[0].details.approverId, 202);
   assert.equal(events[0].details.sourceIds.length, 2);
