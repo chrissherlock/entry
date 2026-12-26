@@ -879,7 +879,10 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
     });
   }
 
-  function completeErpIdentityRepairMutationClaim(claim, completionProof) {
+  function completeErpIdentityRepairMutationClaimInTransaction(claim, completionProof) {
+    if (!catalogDb.isTransaction) {
+      throw new CatalogPathReservationError('CATALOG_TRANSACTION_REQUIRED', 'ERP identity repair completion must share the durable Catalog audit transaction.', 500);
+    }
     if (!completionProof || typeof completionProof !== 'object' || Array.isArray(completionProof)) {
       throw new CatalogPathReservationError('REPAIR_COMPLETION_PROOF_REQUIRED', 'A durable repair receipt and Catalog audit completion proof are required.', 409);
     }
@@ -892,58 +895,63 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
       throw new CatalogPathReservationError('REPAIR_COMPLETION_PROOF_INVALID', 'Repair completion proof must bind the operation, receipt digest and durable audit event.', 400);
     }
 
-    return withCatalogTransaction(() => {
-      const active = assertCurrentMutationClaimInTransaction(claim, true);
-      if (active.mutationKind !== 'erp_identity_repair' ||
-          !['active', 'manual_repair'].includes(active.generation.lifecycleState)) {
-        throw new CatalogPathReservationError('MUTATION_GENERATION_STATE_INVALID', 'Only the current ERP identity repair owner may complete an eligible repair generation.', 409);
-      }
+    const active = assertCurrentMutationClaimInTransaction(claim, true);
+    if (active.mutationKind !== 'erp_identity_repair' ||
+        !['active', 'manual_repair'].includes(active.generation.lifecycleState)) {
+      throw new CatalogPathReservationError('MUTATION_GENERATION_STATE_INVALID', 'Only the current ERP identity repair owner may complete an eligible repair generation.', 409);
+    }
 
-      if (active.generation.lifecycleState === 'manual_repair') {
-        const claimUpdate = catalogDb.prepare(
-          "UPDATE catalog_path_claims SET claim_state = 'active', updated_at = ? WHERE generation_id = ? AND claim_state = 'manual_repair'"
-        ).run(new Date().toISOString(), active.generationId);
-        if (Number(claimUpdate.changes) !== active.generation.claims.length) {
-          throw new CatalogPathReservationError('CLAIM_STATE_INCONSISTENT', 'Not every quarantined path claim could be restored after identity repair.', 409);
-        }
-        const metadata = JSON.stringify({
-          ...active.generation.terminalMetadata,
-          identityRepair: {
-            operationId,
-            receiptDigest,
-            auditEventId,
-            auditEventHash,
-            completedAt: new Date().toISOString(),
-          },
-        });
-        const generationUpdate = catalogDb.prepare(
-          "UPDATE catalog_path_generations SET lifecycle_state = 'active', updated_at = ?, terminal_metadata_json = ? WHERE generation_id = ? AND erp_guid = ? AND lifecycle_state = 'manual_repair'"
-        ).run(new Date().toISOString(), metadata, active.generationId, active.erpGuid);
-        if (Number(generationUpdate.changes) !== 1) {
-          throw new CatalogPathReservationError('STALE_GENERATION_STATE', 'The quarantined generation changed before repair completion.', 409);
-        }
-      } else {
-        const metadata = JSON.stringify({
-          ...active.generation.terminalMetadata,
-          identityRepair: {
-            operationId,
-            receiptDigest,
-            auditEventId,
-            auditEventHash,
-            completedAt: new Date().toISOString(),
-          },
-        });
-        catalogDb.prepare(
-          'UPDATE catalog_path_generations SET updated_at = ?, terminal_metadata_json = ? WHERE generation_id = ? AND erp_guid = ? AND lifecycle_state = ?'
-        ).run(new Date().toISOString(), metadata, active.generationId, active.erpGuid, 'active');
+    if (active.generation.lifecycleState === 'manual_repair') {
+      const claimUpdate = catalogDb.prepare(
+        "UPDATE catalog_path_claims SET claim_state = 'active', updated_at = ? WHERE generation_id = ? AND claim_state = 'manual_repair'"
+      ).run(new Date().toISOString(), active.generationId);
+      if (Number(claimUpdate.changes) !== active.generation.claims.length) {
+        throw new CatalogPathReservationError('CLAIM_STATE_INCONSISTENT', 'Not every quarantined path claim could be restored after identity repair.', 409);
       }
-
+      const metadata = JSON.stringify({
+        ...active.generation.terminalMetadata,
+        identityRepair: {
+          operationId,
+          receiptDigest,
+          auditEventId,
+          auditEventHash,
+          completedAt: new Date().toISOString(),
+        },
+      });
+      const generationUpdate = catalogDb.prepare(
+        "UPDATE catalog_path_generations SET lifecycle_state = 'active', updated_at = ?, terminal_metadata_json = ? WHERE generation_id = ? AND erp_guid = ? AND lifecycle_state = 'manual_repair'"
+      ).run(new Date().toISOString(), metadata, active.generationId, active.erpGuid);
+      if (Number(generationUpdate.changes) !== 1) {
+        throw new CatalogPathReservationError('STALE_GENERATION_STATE', 'The quarantined generation changed before repair completion.', 409);
+      }
+    } else {
+      const metadata = JSON.stringify({
+        ...active.generation.terminalMetadata,
+        identityRepair: {
+          operationId,
+          receiptDigest,
+          auditEventId,
+          auditEventHash,
+          completedAt: new Date().toISOString(),
+        },
+      });
       catalogDb.prepare(
-        'UPDATE catalog_path_mutation_claims SET owner_id = NULL, mutation_kind = NULL, lease_expires_at = NULL, updated_at = ? WHERE generation_id = ? AND owner_id = ? AND fencing_token = ?'
-      ).run(new Date().toISOString(), active.generationId, active.ownerId, active.fencingToken);
-      return readGenerationInTransaction(catalogDb, active.generationId, active.erpGuid);
-    });
+        'UPDATE catalog_path_generations SET updated_at = ?, terminal_metadata_json = ? WHERE generation_id = ? AND erp_guid = ? AND lifecycle_state = ?'
+      ).run(new Date().toISOString(), metadata, active.generationId, active.erpGuid, 'active');
+    }
+
+    catalogDb.prepare(
+      'UPDATE catalog_path_mutation_claims SET owner_id = NULL, mutation_kind = NULL, lease_expires_at = NULL, updated_at = ? WHERE generation_id = ? AND owner_id = ? AND fencing_token = ?'
+    ).run(new Date().toISOString(), active.generationId, active.ownerId, active.fencingToken);
+    return readGenerationInTransaction(catalogDb, active.generationId, active.erpGuid);
   }
+
+  function completeErpIdentityRepairMutationClaim(claim, completionProof) {
+    return withCatalogTransaction(() =>
+      completeErpIdentityRepairMutationClaimInTransaction(claim, completionProof)
+    );
+  }
+
 
   function releaseMutationClaim(claim) {
     if (!claim || typeof claim !== 'object') {
@@ -988,5 +996,5 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
     }
   }
 
-  return Object.freeze({ acquire, read, readByOperationKey, transition, transitionInTransaction, releaseProvisioning, acquireMutationClaim, runFencedMutation, completeCleanupMutationClaim, completeErpIdentityRepairMutationClaim, markMutationManualRepair, releaseMutationClaim, readMutationClaim });
+  return Object.freeze({ acquire, read, readByOperationKey, transition, transitionInTransaction, releaseProvisioning, acquireMutationClaim, runFencedMutation, completeCleanupMutationClaim, completeErpIdentityRepairMutationClaim, completeErpIdentityRepairMutationClaimInTransaction, markMutationManualRepair, releaseMutationClaim, readMutationClaim });
 }
