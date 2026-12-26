@@ -129,7 +129,7 @@ test('restore operation status API is Catalog-admin-only, read-only and redacts 
   const auditPayload = await auditResponse.json();
   const rejectedEvent = auditPayload.events.find((event) =>
     event.action === 'catalog.restore_credential_disposition'
-      && event.outcome === 'rejected'
+      && event.outcome === 'denied'
       && event.details?.operation === 'restore_as_new'
   );
   assert.ok(rejectedEvent);
