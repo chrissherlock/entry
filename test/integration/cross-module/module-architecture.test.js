@@ -1,10 +1,10 @@
-import test from 'node:test';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createApp } from '../../../src/app.js';
 import { runSamplePosSync } from '../../../examples/sample-pos-module.mjs';
 test('#23 Hybrid Module Architecture: registers external module, posts via sample POS integration, and preserves financial history when module is disabled', async () => {
-  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });\nbootstrapTestLocalErpIdentity(db);
   const app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
