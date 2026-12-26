@@ -144,6 +144,11 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     );
 
     const newCtx = cat.getSystemContext(restoredNew.system.slug);
+    assert.equal(
+      newCtx.erpStore.db.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get().erp_guid,
+      restoredNew.system.erpGuid,
+      'ordinary final attachment must verify the freshly rebound restore identity without a creation capability',
+    );
     const newEntries = newCtx.ledger.listJournalEntries(1);
     assert.equal(newEntries.length, 1);
     assert.equal(newEntries[0].description, 'Morning espresso sales');
@@ -199,6 +204,11 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     assert.equal(cat.pathReservations.read({ generationId: targetSys.pathGenerationId, erpGuid: targetSys.erpGuid }).lifecycleState, 'active');
     assert.equal(cat.pathReservations.readMutationClaim({ generationId: targetSys.pathGenerationId }).ownerId, null, 'successful overwrite must release its exclusive mutation claim');
     const targetCtx = cat.getSystemContext(targetSys.slug);
+    assert.equal(
+      targetCtx.erpStore.db.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get().erp_guid,
+      targetSys.erpGuid,
+      'same-tenant overwrite must preserve the exact active Catalog ERP identity on ordinary reopen',
+    );
     assert.equal(targetCtx.ledger.listJournalEntries(1).length, 1);
     const overwrittenLeasingDb = openLeasingDatabase(
       path.join(tmpDir, 'apps', 'leasing', `${targetSys.slug}.db`)
