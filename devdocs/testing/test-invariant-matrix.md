@@ -507,3 +507,21 @@ These are design requirements, not existing implementation or passing tests. The
 | REVOKED and EXPIRED grants are terminal. | A later grant receives a new membership ID and independent approval/audit trail. | Re-activating a revoked/expired row, stale session/cache, access at/after effective end. | Core service + database/HTTP | Planned; no lifecycle implementation exists. |
 | Invitation acceptance is exact-target, single-use and version-bound. | Correct principal accepts current invitation for its exact book and role-policy version. | Different tenant/principal/book, replay, changed role/policy, consumed/expired/revoked request. | Core HTTP | Planned; no invitation endpoint exists. |
 | Service-account acceptance remains accountable and disabled pending implementation. | Accountable human owner/issuer acts for a service-account grant after required independent approval. | Service-account actor self-acceptance/approval, creator-permission inheritance, generic service token as principal. | Core service + HTTP | Design only under #639/#641; current receivers do not support service_account. |
+
+
+## Core exact-book party and evidence HTTP authorization — #635 AC-03/AC-04
+
+These are executable route-boundary invariants implemented on the #635 branch. They are distinct from the #958 membership lookup contract tests and #955 membership foundation tests.
+
+| Invariant | Enforcement boundary | Executable regression coverage | Expected result |
+|---|---|---|---|
+| A party/evidence read requires active membership for the exact book, tenant and typed principal. | Core collection GET routes before service reads | Authorized exact book; another book; cross-tenant book; nonexistent book | Only exact active membership reads; inaccessible and nonexistent targets return the same 404 response. |
+| Request actor fields cannot select the authorising principal or forge evidence uploader attribution. | Trusted identity context, authenticated-principal resolver and evidence controller | Caller sends another member's actor ID while authenticated as an ungranted principal; authorised caller supplies a forged `uploaded_by_actor_id` | Denied writes have no side effects; successful evidence records the authenticated request user, not the body value. |
+| Party/evidence writes require the persisted server-owned prepare capability. | Core collection POST routes before idempotency lookup | OWNER/PREPARER positive path; read-only integration VIEWER negative path | Prepare-capable member may write; read-only membership cannot write. |
+| Broad ERP administrator or all-ledger access does not imply Core membership or capability. | Core membership guard, independent of Books/ERP RBAC | Authenticated `admin` with `allSystemsAccess: true` but no exact-book membership attempts party/evidence access | Denied with the same non-enumerating book response; no protected service call or mutation. |
+| Party reads protect embedded roles and payment-rail disclosure. | Party collection GET route | Exact-book read and cross-book denial | Roles and payment rails are returned only after exact-book membership succeeds. |
+| Evidence list access is subject to the same exact-book check as party reads. | Evidence collection GET route | Exact-book read and cross-book/cross-tenant/nonexistent denial | No evidence list service call on denial. |
+| Idempotent POST replay uses current authority, not the authority held when the original request succeeded. | Party/evidence POST route before `executeIdempotent()` | Create once, revoke membership, repeat identical request/key | Replay denied with the same non-enumerating 404; stored response is not returned and no second mutation occurs. |
+| Membership revocation and principal eligibility are evaluated without a positive route cache. | Per-request typed membership lookup | Immediate active-to-REVOKED lookup followed by route replay | Next request observes revocation. |
+
+The executable suite is `test/integration/core/core-route-authorization.test.js`. It complements the exact-book lookup suite and the trusted provisioning suite; it does not claim service-account support, governed membership lifecycle, legacy actor reconciliation or cross-book disclosure.

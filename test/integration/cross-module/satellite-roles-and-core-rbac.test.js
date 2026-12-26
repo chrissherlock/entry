@@ -153,13 +153,13 @@ test('#84 & #85: Satellite operationalRole/domainRole enforcement and /api/v1/co
     const bkAuditBody = await bkAudit.json();
     assert.equal(bkAuditBody.code || bkAuditBody.error?.code, 'AUDIT_APPEND_FORBIDDEN');
 
-    // #85: Cross-tenant book_id IDOR targeting Tenant B from Tenant A session is blocked
+    // #85: Cross-tenant book_id IDOR is denied with the same non-enumerating response as a missing book.
     const idorRes = await fetch(`${base}/api/v1/core/parties?book_id=${sysB.slug}`, {
       headers: { Cookie: cCookie },
     });
-    assert.equal(idorRes.status, 403);
+    assert.equal(idorRes.status, 404);
     const idorBody = await idorRes.json();
-    assert.equal(idorBody.code || idorBody.error?.code, 'CROSS_TENANT_BOOK_FORBIDDEN');
+    assert.equal(idorBody.code || idorBody.error?.code, 'CORE_BOOK_NOT_FOUND');
   } finally {
     server.close();
     await catalog.closeAll();

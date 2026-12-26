@@ -6,7 +6,7 @@
  */
 
 import path from 'node:path';
-import { openCoreDatabase, createEntryCoreService, createCoreMembershipProvisioner, CoreError } from '../models/core/index.js';
+import { openCoreDatabase, createEntryCoreService, createCoreMembershipProvisioner, createCoreMembershipLookup, CoreError } from '../models/core/index.js';
 import { withTransaction } from '../models/ledger/db.js';
 import { formatCentsToDecimal } from '../models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../models/auth/permissions.js';
@@ -100,6 +100,69 @@ export function createCoreRouter({
       }
     }
     return clean;
+  }
+
+  function assertCoreBookMembership(req, svc, candidateBookId, { requirePrepare = false } = {}) {
+    const bookId = String(candidateBookId ?? '').trim();
+    const inaccessible = () => new CoreError('Core book not found.', 404, 'CORE_BOOK_NOT_FOUND');
+    if (!bookId) throw inaccessible();
+
+    const identityContext = req.identityContext;
+    const lookup = createCoreMembershipLookup(svc.db, {
+      resolveBookTenant: ({ bookId: targetBookId }) => {
+        const row = svc.db.prepare(
+          'SELECT tenant_erp_guid AS tenantErpGuid FROM books WHERE book_id = ?'
+        ).get(targetBookId);
+        const identityTenant = String(identityContext?.tenantErpGuid ?? '').trim().toLowerCase();
+        const systemTenant = String(req.system?.erpGuid ?? '').trim().toLowerCase();
+        if (!row?.tenantErpGuid || !identityTenant || (systemTenant && systemTenant !== identityTenant)) {
+          return null;
+        }
+        return row.tenantErpGuid;
+      },
+      resolvePrincipal: ({ tenantErpGuid, principalType, principalId }) => {
+        if (
+          String(identityContext?.tenantErpGuid ?? '').trim().toLowerCase() !== tenantErpGuid ||
+          identityContext?.principalType !== principalType ||
+          identityContext?.principalId !== principalId
+        ) return null;
+
+        if (principalType === 'human') {
+          const userId = Number(req.user?.id);
+          if (
+            !Number.isSafeInteger(userId) ||
+            userId <= 0 ||
+            String(userId) !== principalId ||
+            req.user?.isDisabled !== false
+          ) return null;
+          return { tenantErpGuid, principalType, principalId, isActive: true };
+        }
+
+        if (principalType === 'integration') {
+          const integrationId = Number(req.user?.integrationId);
+          if (
+            req.user?.isServiceToken !== true ||
+            req.user?.isIntegration !== true ||
+            req.user?.principalType !== 'integration' ||
+            !Number.isSafeInteger(integrationId) ||
+            integrationId <= 0 ||
+            String(integrationId) !== principalId ||
+            req.user?.integrationIsDisabled !== false
+          ) return null;
+          return { tenantErpGuid, principalType, principalId, isActive: true };
+        }
+
+        return null;
+      },
+    });
+
+    const decision = lookup.lookupMembership({ bookId, identityContext });
+    if (
+      !decision.authorized ||
+      (requirePrepare && decision.capabilities?.canPrepare !== true)
+    ) throw inaccessible();
+
+    return bookId;
   }
 
   function resolveServerActorId(req, fallbackBodyActor) {
@@ -202,10 +265,9 @@ export function createCoreRouter({
   // 5.2 Upsert Universal Party & Roles (requires Idempotency-Key)
   router.post('/core/parties', authMw, (req, res) => {
     try {
-      assertCoreWriteAllowed(req);
       const svc = getService();
       const b = req.body || {};
-      const bookId = assertCoreBookTenant(req, b.book_id ?? b.bookId);
+      const bookId = assertCoreBookMembership(req, svc, b.book_id ?? b.bookId, { requirePrepare: true });
       const idemKey = req.headers['idempotency-key'] || b.idempotencyKey || '';
       const out = svc.idempotency.executeIdempotent({
         bookId,
@@ -240,7 +302,7 @@ export function createCoreRouter({
   router.get('/core/parties', authMw, (req, res) => {
     try {
       const svc = getService();
-      const bookId = assertCoreBookTenant(req, req.query.book_id || req.query.bookId || '');
+      const bookId = assertCoreBookMembership(req, svc, req.query.book_id ?? req.query.bookId ?? '');
       const roleType = req.query.role_type || req.query.roleType || null;
       const parties = svc.parties.listParties(bookId, { roleType });
       res.json({ parties });
@@ -252,10 +314,9 @@ export function createCoreRouter({
   // 5.3 Register Evidence Document (requires Idempotency-Key)
   router.post('/core/evidence', authMw, (req, res) => {
     try {
-      assertCoreWriteAllowed(req);
       const svc = getService();
       const b = req.body || {};
-      const bookId = assertCoreBookTenant(req, b.book_id ?? b.bookId);
+      const bookId = assertCoreBookMembership(req, svc, b.book_id ?? b.bookId, { requirePrepare: true });
       const idemKey = req.headers['idempotency-key'] || b.idempotencyKey || '';
       const out = svc.idempotency.executeIdempotent({
         bookId,
@@ -275,7 +336,7 @@ export function createCoreRouter({
             fileSizeBytes: b.file_size_bytes ?? b.fileSizeBytes ?? 0,
             sha256Hex: b.sha256_hex ?? b.sha256Hex,
             documentDate: b.document_date ?? b.documentDate ?? null,
-            uploadedByActorId: resolveServerActorId(req, b.uploaded_by_actor_id ?? b.uploadedByActorId),
+            uploadedByActorId: resolveServerActorId(req, null),
             requestId: req.requestId || null,
           });
           return { resourceId: doc.evidenceDocId, body: doc };
@@ -291,7 +352,7 @@ export function createCoreRouter({
   router.get('/core/evidence', authMw, (req, res) => {
     try {
       const svc = getService();
-      const bookId = req.query.book_id || req.query.bookId || '';
+      const bookId = assertCoreBookMembership(req, svc, req.query.book_id ?? req.query.bookId ?? '');
       const docCategory = req.query.doc_category || req.query.docCategory || null;
       const documents = svc.referenceData.listEvidenceDocuments(bookId, { docCategory });
       res.json({ documents });
