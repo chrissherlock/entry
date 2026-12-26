@@ -1,10 +1,10 @@
-import test from 'node:test';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 
 test('Novated Lease Vehicle Editing (#5): updateLease returns before/after diffs and PATCH records diff-based audit log', async () => {
   const { createApp } = await import('../../../src/app.js');
-  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });\nbootstrapTestLocalErpIdentity(db);
   const app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
