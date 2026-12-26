@@ -1,0 +1,99 @@
+# ADR-0023: ERP Tenant Identity Verification and Exceptional Repair
+
+- **Status:** Accepted & Implementing
+- **Date:** 2026-12-26
+- **Tracks:** [Issue #646](https://github.com/chrissherlock/entry/issues/646), under parent [#642](https://github.com/chrissherlock/entry/issues/642)
+- **Extends:** [ADR-0005](0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0021](0021-catalog-database-inventory-and-read-api.md), [ADR-0022](0022-durable-catalog-security-audit-events.md)
+- **Related:** [ADR-0024](0024-catalog-erp-identity-repair-operator-interfaces.md), [ERP Tenant Identity Repair Evidence Policy](../../devdocs/security/erp-tenant-identity-repair-evidence.md), [operator runbook](../operations/erp-tenant-identity-repair-runbook.md)
+
+## Context
+
+Entry stores the canonical tenant identity in Catalog and mirrors the ERP GUID in each tenant ERP database. An existing database must not have its identity overwritten during ordinary open, initialisation, provisioning, clone or restore. A mismatch may indicate a wrong-tenant database, stale restore, copied database or other provenance failure. Automatically adopting the Catalog GUID would destroy the evidence needed to detect that condition.
+
+Issue #646 establishes a fail-closed identity verification boundary and a narrowly controlled exceptional repair mechanism. The repair decision is unusually sensitive: a technically valid database write is not sufficient unless independent evidence establishes that the actual database belongs to the exact intended Catalog tenant. The repair also crosses separate Catalog and ERP SQLite persistence boundaries, so a single local transaction cannot honestly be described as cross-database ACID atomicity.
+
+The evidence policy, privileged invocation, audit schema and transactional protocol were designed in AC-05.1–AC-05.4. AC-05.5 implements and verifies the runtime failure, rollback, receipt, audit and recovery behaviour. The alpha implementation uses synthetic test-only evidence fixtures because a concrete real-world Level A or Level B evidence source has not yet been qualified.
+
+## Decision
+
+### 1. Catalog is the identity authority; ERP identity is verified, never silently adopted
+
+- Catalog's immutable system record, canonical ERP GUID and non-reusable path/identity generation define the intended tenant identity.
+- Before an existing ERP database is trusted or any schema, table, column or descriptive metadata is changed, the application must inspect and verify the stored ERP identity against the Catalog identity.
+- Existing missing, malformed, mismatched or ambiguous identity fails closed. A path, slug, display name, inode, file owner, caller assertion or database-local identifier is not tenant-ownership evidence.
+- Only a positively established new-store creation path may initialise identity for the first time.
+- Ordinary open, startup, health checks, provisioning, clone and restore must never repair, adopt or overwrite an established identity.
+
+### 2. Exceptional repair is a distinct Catalog-owned command
+
+- Repair is a separately invoked operation, not a recovery side effect of normal ERP opening.
+- The Catalog Administrator session is the authority boundary. The server derives the actor from the authenticated Catalog session, resolves the immutable Catalog system record and generation itself, and independently rechecks the target lifecycle before mutation.
+- The service validates evidence against both the exact intended tenant and a fresh, transactionally consistent view of the actual database contents, including WAL-visible committed state.
+- The evidence contract has three assurance levels:
+  - **Level A — independently attested:** a trusted external signer/anchor binds the exact Catalog tenant, generation and current database content. Preferred.
+  - **Level B — independently corroborated:** multiple genuinely independent sources establish the tenant and provenance chain, and current content is bound. A digital signature is not mandatory, but weaker assurance must be explicit, acknowledged and approved by a distinct Catalog Administrator.
+  - **Level C — unsubstantiated:** caller assertion, database-local identity, path/name, unsigned manifest alone, dependent sources, conflict, incompleteness or unverifiable material. Rejected.
+- Level B must never be described as cryptographically attested or equivalent to Level A. Neither assurance level permits ambiguous or conflicting evidence.
+- The repair service performs only a narrow compare-and-swap update of the ERP identity field. It must not modify business data or unrelated metadata.
+
+### 3. Mutation fencing, receipt and audit are mandatory
+
+- Repair acquires a distinct durable Catalog path-generation mutation claim of kind `erp_identity_repair`; it must not alias `restore_overwrite` or `cleanup`.
+- The target must be the same eligible ACTIVE Catalog system and generation. A quarantined `manual_repair` path-generation may be repaired only through this distinct fenced operation; tombstoned or superseded generations cannot be resurrected.
+- A pre-provisioned immutable ERP operation receipt is committed in the same ERP transaction as the identity change. The repair command does not create or migrate that receipt schema.
+- Catalog records a prepare event and a durable completion event linked to the ERP receipt. Unknown commit and audit-pending states are reconciled from the receipt; the identity update is never blindly re-executed.
+- The service does not report success until durable completion audit evidence exists. If the audit store cannot durably record the outcome, the service fails closed or returns an explicit pending/indeterminate state.
+- Every attempt, including denial and rejection, is auditable. Audit events are append-only and protected by the Catalog audit access boundary in ADR-0022.
+- The protocol must not claim cross-database ACID atomicity. It must state and test the prepare, commit, receipt, completion and restart-reconciliation states.
+
+### 4. Alpha test evidence is synthetic; real repair remains disabled
+
+- Alpha mechanism development and verification may use explicitly test-only synthetic Level A, Level B and Level C fixtures and disposable Catalog/ERP databases.
+- Test issuers, private keys, fixture identifiers, resolvers and bypasses must be impossible to load or trust in production configuration.
+- Synthetic fixtures prove verifier and workflow mechanics only. They do not prove real tenant ownership.
+- Selection and qualification of real-world Level A/Level B evidence sources is deferred until after release. This is not an alpha implementation blocker.
+- Until that post-release evidence qualification is complete, any repair against a real ERP database must remain disabled and fail closed.
+- The additive Catalog mutation-claim schema migration for the distinct repair claim kind is tested only against disposable Catalog databases. No live Catalog migration or production repair is authorised by this ADR.
+
+### 5. Implementation and acceptance boundary
+
+- AC-05.1–AC-05.4 define the evidence, authority, audit and transaction contracts.
+- AC-05.5 must prove failure injection, byte-for-byte rollback/non-mutation, receipt/audit linkage, append-only integrity, access control, concurrency and process-restart recovery before the repair mechanism is accepted.
+- External HTTP and CLI/operator interfaces are governed separately by ADR-0024. Their implementation is subsequent work after AC-05.5 is resolved.
+- The canonical normative evidence and transaction detail remains in [the repair evidence policy](../../devdocs/security/erp-tenant-identity-repair-evidence.md); this ADR records the durable architectural decisions rather than duplicating every implementation detail.
+
+## Consequences
+
+### Positive
+
+- A tenant identity mismatch cannot be silently erased by ordinary application activity.
+- Exceptional repair has a clear authority, evidence, fencing, transaction, receipt and audit boundary.
+- Level B remains possible where a digital signature is unavailable, without pretending that weaker corroboration has Level A assurance.
+- Alpha implementation can proceed with synthetic fixtures without weakening the production ownership standard.
+- Future API and CLI tools have one canonical service contract and cannot invent alternate repair paths.
+
+### Trade-offs and limitations
+
+- Repair is intentionally unavailable for real databases until real-world evidence qualification and the complete runtime acceptance gate are satisfied.
+- The protocol is more complex than a direct metadata update because it spans two databases and must recover safely from uncertain commits.
+- A pre-provisioned receipt schema is a separate deployment prerequisite; the repair operation cannot create it opportunistically.
+- Hash-chained audit is tamper-evident within its stated trust boundary, not an independent external trust anchor.
+
+### Implementation status at decision time
+
+- The internal Catalog-owned repair service and synthetic-fixture integration tests are implemented in [PR #899](https://github.com/chrissherlock/entry/pull/899), merged to `main`.
+- The additive mutation-claim schema migration is included in that PR and was tested against disposable Catalog databases only.
+- The service is not exposed through an HTTP endpoint or CLI.
+- AC-05.5 remains open pending complete repair-specific runtime proof, including process-restart recovery. [PR #900](https://github.com/chrissherlock/entry/pull/900) is the current restart-recovery work; its latest CI run [#51906080112](https://github.com/chrissherlock/entry/actions/runs/51906080112) failed the Node.js test shard and is not acceptance evidence.
+- No real-world evidence source is qualified, no production repair is enabled, and no live Catalog/ERP migration or repair has been performed.
+
+## References
+
+- [Issue #646](https://github.com/chrissherlock/entry/issues/646)
+- [PR #891 — preserve ERP identity failures and safe diagnostics](https://github.com/chrissherlock/entry/pull/891)
+- [PR #894 — specify repair audit contract](https://github.com/chrissherlock/entry/pull/894)
+- [PR #895 — specify transactional repair](https://github.com/chrissherlock/entry/pull/895)
+- [PR #899 — implement fenced ERP identity repair](https://github.com/chrissherlock/entry/pull/899)
+- [PR #900 — prove process-restart recovery](https://github.com/chrissherlock/entry/pull/900)
+- [ERP Tenant Identity Repair Evidence Policy](../../devdocs/security/erp-tenant-identity-repair-evidence.md)
+- [ERP Tenant Identity Repair Operator Runbook](../operations/erp-tenant-identity-repair-runbook.md)
