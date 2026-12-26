@@ -709,7 +709,7 @@ export function createErpIdentityRepairService({
     if (prepareDetails.operationId !== operationId ||
         prepareDetails.planDigest !== receipt.plan_digest ||
         prepareDetails.generationId !== receipt.generation_id ||
-        Number(prepareDetails.fencingToken) !== Number(receipt.fencing_token) ||
+        Number(prepareDetails.fencingSequence) !== Number(receipt.fencing_token) ||
         prepareDetails.evidencePackageId !== receipt.evidence_package_id ||
         prepareDetails.evidenceVersion !== receipt.evidence_version ||
         prepareDetails.evidenceDigest !== receipt.evidence_digest ||
