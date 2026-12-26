@@ -1,9 +1,9 @@
-# Tenant-bound principal context — single-database bootstrap runbook
+# Tenant-bound principal context — operator runbook
 
-**Status:** Implemented on the #643 single-database identity branch; verify against the merged release before using against an operational database.
+**Status:** Current operator guidance for the merged #643 tenant-bound identity controls. The documented bootstrap is an explicit database write and has not been run against a live database; its preconditions and test evidence do not authorise production execution.
 **Owner:** Entry application operator.
-**Related issues:** [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643); [#939 — Remove all legacy shared-identity tokens and compatibility paths](https://github.com/chrissherlock/entry/issues/939).
-**Authority contract:** The single-database erp_metadata.erp_guid row is the immutable identity of that local installation. It is not a Catalog tenant record and is not used as authority in Catalog/multi-database mode.
+**Related issues:** [#642 — Canonical tenant identity integrity](https://github.com/chrissherlock/entry/issues/642); [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643); [#639 — Durable service-account identity](https://github.com/chrissherlock/entry/issues/639); [#645 — Clone/restore credential isolation](https://github.com/chrissherlock/entry/issues/645); [#939 — Remove all legacy shared-identity tokens and compatibility paths](https://github.com/chrissherlock/entry/issues/939).
+**Authority contract:** Catalog/multi-database mode uses Catalog systems.erp_guid as canonical tenant identity and verifies the tenant database erp_metadata.erp_guid mirror. Single-database mode uses the immutable, audited erp_metadata.erp_guid row in the same Books SQLite database. Both modes produce the same typed tenantErpGuid/principalType/principalId envelope.
 
 ## 1. Purpose and safety boundary
 
@@ -17,7 +17,17 @@ This runbook describes an explicit operator bootstrap. The command generates the
 
 No live database bootstrap was executed while implementing #643.
 
-## 2. Preconditions
+## 2. Tenant and principal authority
+
+- **Catalog mode:** systems.erp_guid is the tenant authority. The tenant-local erp_metadata.erp_guid value is a mirror and must match; it must never override the Catalog value.
+- **Single-database mode:** the validated singleton erp_metadata.erp_guid and matching bootstrap-audit row in the same Books database are authoritative. Normal startup may create schema-only guards but never generates or repairs the identity row.
+- **Human:** supported as principalType human, with principalId from the authenticated tenant-local users.id.
+- **Managed integration:** supported as principalType integration, with principalId from the authenticated tenant-local integrations.id; the API credential/token ID is not the principal ID.
+- **Generic service token:** not a supported typed principal. It has no principalId; identity-context issuance is denied with TYPED_PRINCIPAL_REQUIRED, and Core membership is denied with CORE_PRINCIPAL_REQUIRED. Durable service-account identity remains owned by #639. Do not convert token ID, name or owner metadata into a principal.
+- **Catalog Admin:** a separate platform authority. It is not a tenant ERP/Core principal and is rejected at those boundaries with CATALOG_ADMIN_NOT_TENANT_PRINCIPAL; use its dedicated Catalog Admin routes for platform administration.
+- X-External-Actor is attribution metadata only. It never replaces or enters the trusted identity envelope.
+
+## 3. Preconditions
 
 Before running the command:
 
@@ -30,7 +40,7 @@ Before running the command:
 
 If the file is not clearly eligible, stop. Do not copy a GUID from another database, infer identity from a slug/name/path/filename, or use this command as a repair tool.
 
-## 3. Explicit one-time bootstrap
+## 4. Explicit one-time bootstrap
 
 Run from the repository root, substituting the absolute path and operator details:
 
@@ -53,7 +63,7 @@ The command:
 
 The command does not create a missing database file, does not initialise a Books schema, does not change a Catalog record, and does not repair or replace an existing identity.
 
-## 4. Durable audit and immutability
+## 5. Durable audit and immutability
 
 The bootstrap audit event is LOCAL_ERP_IDENTITY_BOOTSTRAPPED. It records the generated GUID, operator attribution, reason and timestamp. Both singleton rows are protected by database triggers against UPDATE and DELETE.
 
@@ -67,7 +77,7 @@ At request time, the resolver validates:
 
 The audit row is an independent consistency check. If an identity GUID is changed outside the normal application path, the resolver detects a mismatch and fails closed. Do not drop triggers or alter either row.
 
-## 5. Repeat, interruption and failure behaviour
+## 6. Repeat, interruption and failure behaviour
 
 - **Repeat invocation:** Refused with ERP_IDENTITY_ALREADY_INITIALIZED; the existing GUID and audit record are not replaced.
 - **Conflicting partial state:** Refused with ERP_IDENTITY_CONFLICT; no attempt is made to infer which value is correct.
@@ -78,27 +88,48 @@ The audit row is an independent consistency check. If an identity GUID is change
 
 Do not delete an audit record, manually insert a replacement GUID, or retry after an unexplained partial state. Preserve the database and escalate through the identity-integrity review process.
 
-## 6. Clone and restore boundary
+## 7. Clone and restore boundary
 
-Any future single-database clone-as-new or restore-as-new workflow must receive a fresh local tenant GUID and must not import usable source credentials, sessions or bearer tokens. Same-tenant recovery is permitted only under the exact identity/generation checks defined by the accepted #642 contract. Tombstoned identities are never reactivated.
+Catalog clone-as-new and restore-as-new allocate fresh ERP and module GUIDs. A signed source-tenant erp2 token is rejected by the new target receiver with TENANT_IDENTITY_MISMATCH. Source Books sessions and service/API bearer tokens are not transferred as usable credentials: copied sessions/API tokens are cleared, copied accounts are disabled and password hashes discarded, copied integration principals are disabled, and webhook subscriptions are deactivated with signing secrets cleared. These controls are covered by the #645 clone/restore integration suites and the #643 AC-04.4 source-token replay regression.
 
-This runbook does not authorise a clone, restore, overwrite, Catalog migration, production mutation or identity repair.
+Same-tenant recovery is distinct from clone/restore-as-new. It is permitted only for the exact active target and exact path generation with matching ERP/module identity maps; those identities and the path-generation ID remain unchanged. Tombstoned identities are terminal and cannot be overwritten or reactivated. See the canonical security contract, sections 10 and 13.
 
-## 7. Shared context-token cutover
+This runbook does not provide or authorise a single-database clone/restore command, Catalog migration, production clone/restore, overwrite, identity repair or tenant mutation. All #643/#645 verification described here used disposable fixtures; no live clone, restore or overwrite was performed.
 
-The supported signed shared-identity context token is the tenant-bound typed-principal format defined in `devdocs/security/tenant-bound-principal-context.md`. A token is issued only after fresh authentication has resolved the tenant GUID and principal ID from trusted server-side records.
+## 8. Shared context-token cutover
 
-During the #939 cutover:
-- Existing legacy context bearer tokens are rejected; they are not translated or upgraded.
-- A stale-token rejection requires the caller to authenticate again through the supported human-session or integration flow and request a fresh context token.
-- The token's tenant GUID and typed principal claims are signed. A receiver must validate the signature, version, expiry and claims before constructing an actor, then compare the tenant claim with its independently resolved tenant.
-- Bearer and `X-Entry-Identity` transports have identical validation requirements. No prefix-based compatibility dispatch is supported.
-- Do not copy legacy descriptive claims into a new token, manually edit token contents, or treat a successful signature check as proof of tenant authorisation.
+The #939 cutover is complete and merged in PR #940. The only supported shared context token is erp2 with tokenVersion 2, signed using HMAC-SHA256 and carrying the canonical tenantErpGuid, principalType (human or integration) and positive decimal-string principalId, together with integer iat and exp claims.
 
-The #939 implementation is in progress. Until its exact-head verification and parent acceptance are recorded, treat the cutover as not yet released. This runbook does not provide a token migration command because these context tokens are ephemeral bearer values rather than durable database records.
+- The verifier checks the exact token prefix/version, canonical compact/base64url encoding, signature, payload shape, tenant UUID, supported principal type/ID and issue/expiry times.
+- Legacy erp1 tokens are rejected; they are not translated, upgraded or accepted through a compatibility path. Invalid, malformed, unsupported, expired or tampered tokens are rejected before authorisation.
+- Leasing validates Bearer and X-Entry-Identity transports with the same verifier and independently resolves its receiving tenant before constructing an actor. A tenant mismatch returns TENANT_IDENTITY_MISMATCH.
+- After a legacy/invalid-token rejection, authenticate again using the supported human-session or managed-integration flow and obtain a fresh erp2 token. Do not copy legacy claims, edit token contents or use a token issued for another tenant.
 
-## 8. Verification and implementation evidence
+No token migration command exists or is needed: these context tokens are ephemeral bearer values, not durable database records. Never paste bearer tokens into tickets, logs or support messages.
 
-The implementation is covered by test/integration/books/local-erp-identity.test.js and included in npm run test:erp-identity. The suite covers schema-only startup, missing-row request denial, malformed-schema startup rejection, malformed/duplicate metadata rejection, explicit bootstrap, human principal binding, caller-supplied header/query identity rejection, immutable identity/audit rows, unexpected GUID change detection, atomic rollback and process-kill interruption, CLI confirmation, ineligible database refusal, repeat refusal, Catalog-managed path refusal and symlinked-path refusal.
+## 9. Diagnose tenant and principal context failures
 
-Use the exact-head CI evidence linked from issue #643 before treating the implementation as released. A passing test suite does not authorise running this command against a live database.
+Use the returned error code to identify the failed trust boundary. Do not work around an identity failure by editing a database GUID, changing a token, attaching a request actor or substituting caller-supplied identity fields.
+
+| Error code | Meaning / boundary | Safe operator response |
+|---|---|---|
+| ERP_IDENTITY_MISSING | Required Catalog mirror or local identity row/schema is absent. | Stop authenticated use. For a clearly eligible single-database legacy Books file only, follow the explicit bootstrap preconditions in sections 3–6. Do not bootstrap a Catalog-managed database or infer an identity. |
+| ERP_IDENTITY_MALFORMED, ERP_IDENTITY_CONFLICT, ERP_IDENTITY_MISMATCH | Identity metadata, singleton/audit state or Catalog-to-ERP mirror is invalid or inconsistent. | Preserve the database and logs; do not edit rows, drop guards, copy a GUID or retry as a repair. Escalate through the identity-integrity review process. |
+| ERP_IDENTITY_ALREADY_INITIALIZED | The one-time local bootstrap has already been completed. | Do not rerun or replace the existing identity. Verify the audit record and stop if the target was unexpected. |
+| RECEIVER_TENANT_UNAVAILABLE | Leasing cannot independently resolve a valid receiving tenant identity. | Check the receiver trusted resolver configuration and tenant availability. Do not accept the token without receiver-side resolution or supply a guessed GUID. |
+| TENANT_IDENTITY_MISMATCH | The signed token tenant differs from the independently resolved receiver tenant. | Treat as a cross-tenant credential/context rejection. Authenticate to the intended tenant and request a fresh token; never replay the source token against another tenant. |
+| INVALID_IDENTITY_TOKEN | Token is malformed, unsupported, expired, incorrectly signed or legacy. | Authenticate again and obtain a fresh erp2 token. Do not edit or translate the token. |
+| TYPED_PRINCIPAL_REQUIRED | The identity-context issuer has no supported human or managed-integration principal. | Use an authenticated human session or managed-integration bearer where authorised. Generic service tokens are not eligible. |
+| CORE_PRINCIPAL_REQUIRED | A generic service token attempted Core membership/authorisation. | Stop; token ID/name/owner metadata cannot create Core identity. Durable service-account support is owned by #639. |
+| CATALOG_ADMIN_NOT_TENANT_PRINCIPAL | A Catalog Admin session attempted a tenant ERP/Core identity path. | Use a tenant human session for tenant work; use dedicated Catalog Admin routes for platform administration. |
+| PRINCIPAL_CONTEXT_MISMATCH | The authenticated actor does not match the trusted typed principal envelope. | Reauthenticate as the intended tenant-local human or managed integration. Do not attach or substitute an actor manually. |
+
+Safe diagnostics must not disclose bearer tokens, token signatures or credential secrets. Record the error code, request/correlation ID, operating mode and non-secret operational context only.
+
+## 10. Verification and implementation evidence
+
+The single-database implementation and bootstrap command were merged in PR #938 as ac27e4bbc10f2a16e21ae5d5c5fe3bf7645fae4a; exact-head required CI #51930944839 and full-suite profiling #51930944835 passed. The suite covers schema-only startup, missing-row request denial, malformed schema/metadata rejection, explicit bootstrap, human and managed-integration binding, caller-supplied identity rejection, immutable identity/audit rows, unexpected GUID change detection, atomic rollback and process-kill interruption, CLI confirmation, ineligible database refusal, repeat refusal, Catalog-managed path refusal and symlinked-path refusal.
+
+The shared erp2 cutover was merged in PR #940 (CI #51933414352); receiver tenant binding, trusted-envelope enforcement and clone/restore replay boundaries were verified in PRs #941, #944 and #945. AC-05.1–AC-05.3 are verified in PRs #946, #949 and #950. The canonical contract and test evidence are linked from issue #643.
+
+A passing test suite does not authorise running the bootstrap command against an operational database. No live database bootstrap, clone, restore, overwrite or identity repair was performed.
