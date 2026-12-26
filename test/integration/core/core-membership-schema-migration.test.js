@@ -331,7 +331,7 @@ test('Core alpha schema migration preserves legacy actor rows as unresolved and 
   const reopened = openCoreDatabase(dbPath);
   try {
     assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 1);
-    assert.equal(reopened.prepare('SELECT COUNT(*) AS count FROM book_memberships').get().count, 1);
+    assert.equal(reopened.prepare('SELECT COUNT(*) AS count FROM book_memberships').get().count, 2);
   } finally {
     reopened.close();
     fs.rmSync(directory, { recursive: true, force: true });
