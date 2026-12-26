@@ -94,7 +94,7 @@ const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 const MANUAL_DIR = path.resolve(__dirname, '..', 'docs', 'manual');
 const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
 
-function bindCatalogTenantIdentity(req, system, context, authenticatedHuman = null) {
+function bindCatalogTenantIdentity(req, system, context, authenticatedHuman = null, authenticatedIntegration = null) {
   // Catalog systems.erp_guid is the authority. The ERP metadata row is only
   // accepted as a verified mirror by getSystemContext()/openErpDatabase().
   const tenantErpGuid = String(system?.erpGuid ?? '').trim().toLowerCase();
@@ -124,6 +124,31 @@ function bindCatalogTenantIdentity(req, system, context, authenticatedHuman = nu
     }
     identityContext.principalType = 'human';
     identityContext.principalId = String(userId);
+  }
+  if (authenticatedIntegration !== null) {
+    if (authenticatedHuman !== null) {
+      throw new LedgerError(
+        'A request cannot bind more than one authenticated principal.',
+        401,
+        'PRINCIPAL_CONTEXT_AMBIGUOUS'
+      );
+    }
+    const integrationId = Number(authenticatedIntegration?.integrationId);
+    if (
+      authenticatedIntegration?.principalType !== 'integration' ||
+      authenticatedIntegration?.isIntegration !== true ||
+      authenticatedIntegration?.integrationIsDisabled !== false ||
+      !Number.isSafeInteger(integrationId) ||
+      integrationId <= 0
+    ) {
+      throw new LedgerError(
+        'The authenticated tenant-local integration principal could not be verified.',
+        401,
+        'INTEGRATION_PRINCIPAL_UNAVAILABLE'
+      );
+    }
+    identityContext.principalType = 'integration';
+    identityContext.principalId = String(integrationId);
   }
   Object.defineProperty(req, 'identityContext', {
     value: Object.freeze(identityContext),
@@ -486,7 +511,7 @@ export function createApp(dbOrCatalog, options = {}) {
           const extActor = String(req.headers['x-external-actor'] || '').trim().slice(0, 120);
           if (extActor) tokenUser.externalActor = extActor;
           tokenUser.requestId = req.requestId || null;
-          bindCatalogTenantIdentity(req, sys, ctx);
+          bindCatalogTenantIdentity(req, sys, ctx, null, tokenUser.isIntegration ? tokenUser : null);
           req.ctx = ctx;
           req.system = sys;
           req.user = tokenUser;
@@ -700,6 +725,17 @@ export function createApp(dbOrCatalog, options = {}) {
       Number(req.user.id) > 0 &&
       req.user?.isDisabled === false
     );
+    const claimsIntegrationPrincipal =
+      req.user?.principalType === 'integration' || req.user?.isIntegration === true;
+    const hasTrustedIntegrationPrincipal = !claimsIntegrationPrincipal || Boolean(
+      req.user?.principalType === 'integration' &&
+      req.user?.isIntegration === true &&
+      req.identityContext?.principalType === 'integration' &&
+      req.identityContext?.principalId === String(req.user?.integrationId ?? '') &&
+      Number.isSafeInteger(Number(req.user?.integrationId)) &&
+      Number(req.user.integrationId) > 0 &&
+      req.user?.integrationIsDisabled === false
+    );
     if (isMultiDb && req.user && !hasTrustedTenantIdentity) {
       requestTracing.record('auth.request.rejected', {
         reason: 'missing_or_mismatched_tenant_identity_context',
@@ -717,6 +753,16 @@ export function createApp(dbOrCatalog, options = {}) {
       res.status(401).json({
         error: 'Verified tenant human principal is required.',
         code: 'HUMAN_PRINCIPAL_REQUIRED',
+      });
+      return;
+    }
+    if (isMultiDb && req.sessionMode === 'token' && claimsIntegrationPrincipal && !hasTrustedIntegrationPrincipal) {
+      requestTracing.record('auth.request.rejected', {
+        reason: 'missing_or_mismatched_integration_principal',
+      }, 'warn');
+      res.status(401).json({
+        error: 'Verified tenant integration principal is required.',
+        code: 'INTEGRATION_PRINCIPAL_REQUIRED',
       });
       return;
     }
