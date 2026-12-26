@@ -1275,6 +1275,7 @@ test('ERP identity repair can exclusively clear only the manual-repair quarantin
   assert.throws(
     () => api.completeErpIdentityRepairMutationClaim(claim, {
       operationId: 'not-an-operation-id',
+      receiptId: '223e4567-e89b-42d3-a456-426614174000',
       receiptDigest: 'a'.repeat(64),
       auditEventId: 1,
       auditEventHash: 'b'.repeat(64),
@@ -1282,11 +1283,25 @@ test('ERP identity repair can exclusively clear only the manual-repair quarantin
     (error) => error.code === 'REPAIR_COMPLETION_PROOF_INVALID',
   );
 
+  const operationId = '123e4567-e89b-42d3-a456-426614174000';
+  const receiptId = '223e4567-e89b-42d3-a456-426614174000';
+  const receiptDigest = 'a'.repeat(64);
+  const auditEvent = catalog.recordCatalogAuditEvent({
+    actorId: 'catalog-admin:17',
+    actor: 'catalog-admin:17',
+    authMethod: 'catalog-session',
+    action: 'catalog.erp_identity_repair.completed',
+    targetType: 'erp-identity-repair',
+    targetId: '17',
+    outcome: 'success',
+    details: { operationId, receiptId, receiptDigest },
+  });
   const completed = api.completeErpIdentityRepairMutationClaim(claim, {
-    operationId: '123e4567-e89b-42d3-a456-426614174000',
-    receiptDigest: 'a'.repeat(64),
-    auditEventId: 17,
-    auditEventHash: 'b'.repeat(64),
+    operationId,
+    receiptId,
+    receiptDigest,
+    auditEventId: auditEvent.id,
+    auditEventHash: auditEvent.eventHash,
   });
   assert.equal(completed.lifecycleState, 'active');
   assert.ok(completed.claims.every((item) => item.state === 'active'));
