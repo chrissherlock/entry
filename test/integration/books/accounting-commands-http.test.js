@@ -6,7 +6,7 @@ import { createApp } from '../../../src/app.js';
 
 test('#18: HTTP POST /api/v1/accounting/commands supports contracts discovery and idempotent replay', async () => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
-bootstrapTestLocalErpIdentity(db);
+  bootstrapTestLocalErpIdentity(db);
   const app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
