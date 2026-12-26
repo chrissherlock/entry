@@ -200,7 +200,6 @@ test('Core alpha schema migration preserves legacy actor rows as unresolved and 
     }
   } finally {
     db.close();
-    fs.rmSync(directory, { recursive: true, force: true });
   }
 
   const reopened = openCoreDatabase(dbPath);
