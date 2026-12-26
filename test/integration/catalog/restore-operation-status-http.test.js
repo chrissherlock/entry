@@ -134,7 +134,7 @@ test('restore operation status API is Catalog-admin-only, read-only and redacts 
   );
   assert.ok(rejectedEvent);
   assert.equal(rejectedEvent.actor, 'catalog-admin:restore-status-admin');
-  assert.equal(rejectedEvent.reasonCode, 'RESTORE_ZIP_INVALID');
+  assert.equal(rejectedEvent.reasonCode, 'RESTORE_REJECTED');
   assert.match(rejectedEvent.details.operationId, /^[0-9a-f-]{36}$/i);
   assert.equal(rejectedEvent.details.reason, 'Verify rejected restore attempts are auditable');
   assert.equal(rejectedEvent.details.targetGenerationId, null);
