@@ -581,7 +581,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   function ensureSystemErpRegistration(sysRow, { pathGenerationId, moduleGuidsByType } = {}) {
     if (!sysRow || !sysRow.id) return;
-    const erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim();
+    const erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim().toLowerCase();
     const erpDbFilename = String(sysRow.erp_db_filename || sysRow.erpDbFilename || '').trim();
     const slug = String(sysRow.slug || '').trim();
     if (!pathGenerationId || !erpGuid || !erpDbFilename || !slug || !moduleGuidsByType) {
@@ -847,7 +847,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     for (const row of catalogDb
       .prepare('SELECT id, slug, erp_guid, erp_db_filename, db_filename, enabled_modules_json, path_generation_id FROM systems')
       .all()) {
-      if (!row.path_generation_id) ensureLegacySystemErpRegistration(row);
+      if (!row.path_generation_id) ensureLegacySystemErpRegistration(row, { requireExistingIdentity: true });
     }
 
     // Ensure persistent catalog HMAC signing secret exists for signed Change Packages
@@ -945,52 +945,65 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     };
   }
 
-  function ensureLegacySystemErpRegistration(sysRow) {
+  function ensureLegacySystemErpRegistration(sysRow, { requireExistingIdentity = false } = {}) {
     if (!sysRow || !sysRow.id) return;
-    const erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim() || crypto.randomUUID();
-    const slug = String(sysRow.slug || '').trim() || 'default';
-    const erpDbFilename = String(sysRow.erp_db_filename || sysRow.erpDbFilename || '').trim() || `erps/${erpGuid}/erp.db`;
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const erpGuid = String(sysRow.erp_guid || sysRow.erpGuid || '').trim();
+    if (!uuidPattern.test(erpGuid)) {
+      throw new LedgerError('Legacy system must already have a canonical ERP GUID; startup will not generate or replace one.', 409, 'LEGACY_ERP_IDENTITY_MISSING_OR_INVALID');
+    }
+    const slug = String(sysRow.slug || '').trim();
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+      throw new LedgerError('Legacy system must have a valid registered slug before module filenames can be derived.', 409, 'LEGACY_SYSTEM_SLUG_INVALID');
+    }
+    const erpDbFilename = String(sysRow.erp_db_filename || sysRow.erpDbFilename || '').trim();
+    const booksDbFilename = String(sysRow.db_filename || sysRow.dbFilename || '').trim();
+    if (!erpDbFilename || !booksDbFilename) {
+      throw new LedgerError('Legacy system is missing an explicit ERP or Books database filename.', 409, 'LEGACY_SYSTEM_FILENAME_MISSING');
+    }
     const nowTs = utcNowIso();
 
-    // Legacy Catalog migration is the one trusted path that creates new
-    // identity history for imported system files. The ERP identity must exist
-    // before the operational system row is rebound to it.
+    // Existing-system startup is validation-only: #648 migration must already
+    // have established every immutable identity. New legacy-file registration
+    // may add the module identities for its newly created system, but neither
+    // path may invent or replace the system ERP GUID.
     const existingErpIdentity = catalogDb.prepare(
       'SELECT lifecycle_state, origin_system_id AS originSystemId FROM catalog_erp_identities WHERE erp_guid = ?'
     ).get(erpGuid);
-    if (!existingErpIdentity) {
-      catalogDb.prepare(
-        `INSERT INTO catalog_erp_identities (
-          erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id
-        ) VALUES (?, ?, 'ACTIVE', NULL, ?)`
-      ).run(erpGuid, nowTs, Number(sysRow.id));
-    } else if (existingErpIdentity.lifecycle_state !== 'ACTIVE' ||
-      (existingErpIdentity.originSystemId !== null &&
-        Number(existingErpIdentity.originSystemId) !== Number(sysRow.id))) {
-      throw new LedgerError('Legacy system ERP identity is already retired or belongs to another Catalog system.', 409, 'LEGACY_ERP_IDENTITY_CONFLICT');
+    if (!existingErpIdentity || existingErpIdentity.lifecycle_state !== 'ACTIVE' ||
+        Number(existingErpIdentity.originSystemId) !== Number(sysRow.id)) {
+      throw new LedgerError('Legacy system ERP identity is missing, retired or owned by another Catalog system.', 409, 'LEGACY_ERP_IDENTITY_CONFLICT');
     }
 
-    catalogDb.prepare('UPDATE systems SET erp_guid = ?, erp_db_filename = ? WHERE id = ?')
-      .run(erpGuid, erpDbFilename, sysRow.id);
-
+    const enabledModulesRaw = sysRow.enabled_modules_json || sysRow.enabledModulesJson || '["leases","loans","stock","payroll"]';
     let enabledSet;
     try {
-      const parsed = JSON.parse(sysRow.enabled_modules_json || sysRow.enabledModulesJson || '["leases","loans","stock","payroll"]');
-      enabledSet = new Set(Array.isArray(parsed) ? parsed : ['leases', 'loans', 'stock', 'payroll']);
+      const parsed = JSON.parse(enabledModulesRaw);
+      if (!Array.isArray(parsed) || parsed.some((value) => typeof value !== 'string' || !ERP_MODULE_TYPES.includes(value))) {
+        throw new Error('Invalid enabled module list.');
+      }
+      enabledSet = new Set(parsed);
     } catch {
-      enabledSet = new Set(['leases', 'loans', 'stock', 'payroll']);
+      throw new LedgerError('Legacy system enabled-module configuration is invalid; startup will not repair it.', 409, 'LEGACY_ENABLED_MODULES_INVALID');
     }
 
     const existingOperational = new Map(
       catalogDb.prepare(
-        'SELECT module_guid AS moduleGuid, module_type AS moduleType FROM erp_modules WHERE erp_guid = ?'
+        'SELECT module_guid AS moduleGuid, module_type AS moduleType FROM erp_modules WHERE erp_guid COLLATE NOCASE = ?'
       ).all(erpGuid).map((row) => [row.moduleType, row])
     );
     const existingIdentities = new Map(
       catalogDb.prepare(
-        'SELECT module_guid AS moduleGuid, module_type AS moduleType, lifecycle_state AS lifecycleState FROM catalog_module_identities WHERE erp_guid = ?'
+        'SELECT module_guid AS moduleGuid, module_type AS moduleType, lifecycle_state AS lifecycleState FROM catalog_module_identities WHERE erp_guid COLLATE NOCASE = ?'
       ).all(erpGuid).map((row) => [row.moduleType, row])
     );
+
+    if (requireExistingIdentity) {
+      if (existingOperational.size !== ERP_MODULE_TYPES.length || existingIdentities.size !== ERP_MODULE_TYPES.length) {
+        throw new LedgerError(`Legacy system module identity set is incomplete; expected ${ERP_MODULE_TYPES.length} types, found ${existingOperational.size} operational and ${existingIdentities.size} permanent identities (operational: ${[...existingOperational.keys()].join(',')}; identities: ${[...existingIdentities.keys()].join(',')}). Startup will not generate or repair them.`, 409, 'LEGACY_MODULE_IDENTITY_INCOMPLETE');
+      }
+    }
+
     const insertIdentity = catalogDb.prepare(
       `INSERT INTO catalog_module_identities (
         module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at
@@ -1006,21 +1019,32 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     for (const moduleType of ERP_MODULE_TYPES) {
       const operational = existingOperational.get(moduleType);
       const identity = existingIdentities.get(moduleType);
+      if (requireExistingIdentity && (!operational || !identity)) {
+        throw new LedgerError(`Legacy ${moduleType} module identity is missing; startup will not generate or repair it.`, 409, 'LEGACY_MODULE_IDENTITY_INCOMPLETE');
+      }
       if (identity && identity.lifecycleState !== 'ACTIVE') {
         throw new LedgerError(`Legacy ${moduleType} module identity is retired and cannot be reactivated.`, 409, 'LEGACY_MODULE_IDENTITY_CONFLICT');
       }
-      if (operational && identity &&
-        String(operational.moduleGuid).toLowerCase() !== String(identity.moduleGuid).toLowerCase()) {
+      const identityGuid = String(identity?.moduleGuid || '').trim();
+      const operationalGuid = String(operational?.moduleGuid || '').trim();
+      if (identity && !uuidPattern.test(identityGuid)) {
+        throw new LedgerError(`Legacy ${moduleType} module identity is malformed.`, 409, 'LEGACY_MODULE_IDENTITY_INVALID');
+      }
+      if (operational && !uuidPattern.test(operationalGuid)) {
+        throw new LedgerError(`Legacy ${moduleType} operational module GUID is malformed.`, 409, 'LEGACY_MODULE_IDENTITY_INVALID');
+      }
+      if (identity && operational && identityGuid.toLowerCase() !== operationalGuid.toLowerCase()) {
         throw new LedgerError(`Legacy ${moduleType} module identity does not match its operational row.`, 409, 'LEGACY_MODULE_IDENTITY_CONFLICT');
       }
 
-      const moduleGuid = String(identity?.moduleGuid || operational?.moduleGuid || crypto.randomUUID()).trim();
+      const moduleGuid = identityGuid || operationalGuid || crypto.randomUUID();
+      if (requireExistingIdentity) continue;
       if (!identity) insertIdentity.run(moduleGuid, erpGuid, moduleType, nowTs);
       if (operational) continue;
 
       const appFolder = moduleType === 'leases' ? 'leasing' : moduleType;
       const dbFilename = moduleType === 'books'
-        ? String(sysRow.db_filename || sysRow.dbFilename || '')
+        ? booksDbFilename
         : `apps/${appFolder}/${slug}.db`;
       insertModule.run(
         moduleGuid,
@@ -3084,6 +3108,34 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         attachmentsDirname !== provisioningReservation.attachmentsDirname) {
       throw new LedgerError('System registration paths do not match the reserved target manifest.', 409);
     }
+
+    // Registration accepts only the exact canonical identity set held by the
+    // active path-generation reservation. Do not repair, regenerate or
+    // normalise an unknown identity during publication.
+    const canonicalGuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    const erpGuid = String(provisioningReservation.erpGuid || '').trim().toLowerCase();
+    if (!canonicalGuidPattern.test(erpGuid) ||
+        String(generation.erpGuid || '').trim().toLowerCase() !== erpGuid) {
+      throw new LedgerError('System registration requires the canonical ERP GUID owned by its path-generation reservation.', 409, 'ERP_IDENTITY_INVALID');
+    }
+    const rawModuleGuidsByType = provisioningReservation.moduleGuidsByType || {};
+    const requiredModuleTypes = [...ERP_MODULE_TYPES].sort();
+    const providedModuleTypes = Object.keys(rawModuleGuidsByType).sort();
+    if (providedModuleTypes.length !== requiredModuleTypes.length ||
+        providedModuleTypes.some((moduleType, index) => moduleType !== requiredModuleTypes[index])) {
+      throw new LedgerError('System registration requires exactly one reserved GUID for every supported module type.', 409, 'MODULE_IDENTITY_MAP_INVALID');
+    }
+    const normalizedModuleGuidsByType = {};
+    const reservedModuleGuidSet = new Set();
+    for (const moduleType of ERP_MODULE_TYPES) {
+      const moduleGuid = String(rawModuleGuidsByType[moduleType] || '').trim().toLowerCase();
+      if (!canonicalGuidPattern.test(moduleGuid) || reservedModuleGuidSet.has(moduleGuid)) {
+        throw new LedgerError(`System registration requires a unique canonical GUID for module ${moduleType}.`, 409, 'MODULE_IDENTITY_INVALID');
+      }
+      reservedModuleGuidSet.add(moduleGuid);
+      normalizedModuleGuidsByType[moduleType] = moduleGuid;
+    }
+
     const cleanEnv = normalizeEnvironment(environment);
     const cleanPipelineId = pipelineId ? Number(pipelineId) : null;
     const validOptionalModules = ERP_MODULE_TYPES.filter((moduleType) => moduleType !== 'books');
@@ -3108,30 +3160,40 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (registryTables.length !== 2) {
         throw new LedgerError('Catalog ERP identity migration #648 must be applied before restore-as-new registration.', 409, 'RESTORE_IDENTITY_REGISTRY_UNAVAILABLE');
       }
-      const moduleGuidsByType = provisioningReservation.moduleGuidsByType || {};
-      const reservedModuleGuidSet = new Set();
-      for (const moduleType of ERP_MODULE_TYPES) {
-        const moduleGuid = String(moduleGuidsByType[moduleType] || '').trim().toLowerCase();
-        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(moduleGuid) ||
-            reservedModuleGuidSet.has(moduleGuid)) {
-          throw new LedgerError('Restore-as-new requires a complete, unique reserved module identity map.', 409, 'RESTORE_TARGET_IDENTITY_MAP_INVALID');
-        }
-        reservedModuleGuidSet.add(moduleGuid);
-      }
       const sequence = catalogDb.prepare(
         "SELECT seq FROM sqlite_sequence WHERE name = 'systems'"
       ).get();
       const maximum = catalogDb.prepare('SELECT COALESCE(MAX(id), 0) AS maximum FROM systems').get();
       const expectedSystemId = Math.max(Number(sequence?.seq || 0), Number(maximum?.maximum || 0)) + 1;
+
+      const existingErpIdentity = catalogDb.prepare(
+        'SELECT lifecycle_state, origin_system_id FROM catalog_erp_identities WHERE erp_guid = ?'
+      ).get(erpGuid);
+      if (existingErpIdentity) {
+        throw new LedgerError('The reserved ERP GUID is already owned by an immutable Catalog identity.', 409, 'ERP_IDENTITY_COLLISION');
+      }
+      const existingSystemOwner = catalogDb.prepare(
+        'SELECT id FROM systems WHERE erp_guid = ?'
+      ).get(erpGuid);
+      if (existingSystemOwner) {
+        throw new LedgerError('The reserved ERP GUID is already bound to another Catalog system.', 409, 'ERP_IDENTITY_OWNER_CONFLICT');
+      }
+      const existingIdentityForSystem = catalogDb.prepare(
+        'SELECT erp_guid FROM catalog_erp_identities WHERE origin_system_id = ?'
+      ).get(expectedSystemId);
+      if (existingIdentityForSystem) {
+        throw new LedgerError('The new Catalog system row ID is already owned by a different immutable ERP identity.', 409, 'ERP_IDENTITY_OWNER_CONFLICT');
+      }
+
       const identityCreatedAt = utcNowIso();
       catalogDb.prepare(
         "INSERT INTO catalog_erp_identities (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id) VALUES (?, ?, 'ACTIVE', NULL, ?)"
-      ).run(provisioningReservation.erpGuid, identityCreatedAt, expectedSystemId);
+      ).run(erpGuid, identityCreatedAt, expectedSystemId);
       const insertModuleIdentity = catalogDb.prepare(
         "INSERT INTO catalog_module_identities (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at) VALUES (?, ?, ?, ?, 'ACTIVE', NULL)"
       );
       for (const moduleType of ERP_MODULE_TYPES) {
-        insertModuleIdentity.run(moduleGuidsByType[moduleType], provisioningReservation.erpGuid, moduleType, identityCreatedAt);
+        insertModuleIdentity.run(normalizedModuleGuidsByType[moduleType], erpGuid, moduleType, identityCreatedAt);
       }
 
       const info = catalogDb.prepare(
@@ -3156,7 +3218,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         cleanEnv,
         cleanPipelineId,
         utcNowIso(),
-        provisioningReservation.erpGuid,
+        erpGuid,
         provisioningReservation.erpDbFilename,
         generation.generationId,
         enabledModulesJson
@@ -3168,7 +3230,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const sysRow = catalogDb.prepare('SELECT * FROM systems WHERE id = ?').get(id);
       ensureSystemErpRegistration(sysRow, {
         pathGenerationId: generation.generationId,
-        moduleGuidsByType: provisioningReservation.moduleGuidsByType,
+        moduleGuidsByType: normalizedModuleGuidsByType,
       });
       return id;
     });
