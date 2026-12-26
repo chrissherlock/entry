@@ -380,6 +380,64 @@ test('generic service tokens cannot obtain Core membership from token IDs, names
   assert.notEqual(tokenRecords[0].id, tokenRecords[1].id);
 });
 
+test('Core actor resolution ignores caller-supplied identity fields in the request body', async () => {
+  const f = sharedFixture;
+  const bookId = 'book_ac025_body_identity';
+  const createBook = await fetch(`${f.baseUrl}/api/v1/core/books`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: f.tenantBAdminCookie,
+    },
+    body: JSON.stringify({
+      book_id: bookId,
+      name: 'Caller Identity Boundary',
+      profile_mode: 'PERSONAL_BOOK',
+    }),
+  });
+  assert.equal(createBook.status, 201);
+
+  const response = await fetch(`${f.baseUrl}/api/v1/core/context/authorize`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: f.tenantBAdminCookie,
+    },
+    body: JSON.stringify({
+      book_id: bookId,
+      action_scope: 'IDENTITY_BOUNDARY_TEST',
+      actor_id: 'caller-controlled-actor',
+      userId: 999999,
+      principalId: 'caller-principal',
+      username: 'caller-user',
+      email: 'caller@example.invalid',
+      displayName: 'Caller Display',
+      slug: f.tenantASlug,
+      tokenName: 'caller-token',
+      credentialId: '777777',
+      integrationId: '888888',
+      externalActor: 'caller-external-actor',
+    }),
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.actorId, 'tenant_b_admin');
+  assert.notEqual(result.actorId, 'caller-controlled-actor');
+
+  const identityResponse = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+    headers: {
+      Cookie: f.tenantBAdminCookie,
+      'X-User-Id': '999999',
+      'X-Principal-Id': 'caller-principal',
+      'X-External-Actor': 'caller-external-actor',
+    },
+  });
+  assert.equal(identityResponse.status, 200);
+  const identity = await identityResponse.json();
+  assert.equal(identity.identityContext.principalType, 'human');
+  assert.equal(identity.identityContext.principalId, String(f.tenantBAdminUserId));
+});
+
 test('human principal comes from the authenticated tenant-local user row, not caller identity claims', async () => {
   const f = sharedFixture;
   const response = await fetch(
