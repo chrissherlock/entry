@@ -1212,6 +1212,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     catalogDb,
     dataDir: canonicalDataDir,
     getSystemById,
+    getCatalogSessionUser,
     getSystemErpDatabasePath,
     pathReservations,
     recordAudit: (event) => auditEvents.record(event),
