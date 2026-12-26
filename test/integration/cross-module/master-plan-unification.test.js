@@ -646,6 +646,11 @@ test('AC-04.4: source erp2 tokens are rejected by clone/restore-as-new tenants w
     }, 'admin');
     assert.notEqual(clone.system.erpGuid, source.erpGuid);
     assert.notEqual(clone.system.pathGenerationId, sourcePathGenerationId);
+    for (const sourceModule of sourceModules) {
+      const cloneModule = clone.system.modules.find((module) => module.moduleType === sourceModule.moduleType);
+      assert.ok(cloneModule, `clone-as-new must retain the ${sourceModule.moduleType} module type`);
+      assert.notEqual(cloneModule.moduleGuid, sourceModule.moduleGuid);
+    }
     const cloneReplay = await requestSourceTokenAtTenant(clone.system.erpGuid, sourceAuth.contextToken);
     assert.equal(cloneReplay.status, 401);
     assert.equal(cloneReplay.body.code, 'TENANT_IDENTITY_MISMATCH');
@@ -658,6 +663,11 @@ test('AC-04.4: source erp2 tokens are rejected by clone/restore-as-new tenants w
     }, 'admin');
     assert.notEqual(restored.system.erpGuid, source.erpGuid);
     assert.notEqual(restored.system.pathGenerationId, sourcePathGenerationId);
+    for (const sourceModule of sourceModules) {
+      const restoredModule = restored.system.modules.find((module) => module.moduleType === sourceModule.moduleType);
+      assert.ok(restoredModule, `restore-as-new must retain the ${sourceModule.moduleType} module type`);
+      assert.notEqual(restoredModule.moduleGuid, sourceModule.moduleGuid);
+    }
     const restoreReplay = await requestSourceTokenAtTenant(restored.system.erpGuid, sourceAuth.contextToken);
     assert.equal(restoreReplay.status, 401);
     assert.equal(restoreReplay.body.code, 'TENANT_IDENTITY_MISMATCH');
