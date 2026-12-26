@@ -37,9 +37,9 @@ function scalar(db, sql, ...params) {
 
 test('new system registration atomically creates canonical ERP/module identities and replays idempotently', async (t) => {
   const dataDir = tempDir();
-  const catalog = createTestCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  let catalog = createTestCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
   t.after(async () => {
-    await catalog.closeAll();
+    await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
@@ -102,6 +102,60 @@ test('new system registration atomically creates canonical ERP/module identities
   assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM catalog_erp_identities'), 1);
   assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM catalog_module_identities'), ERP_MODULE_TYPES.length);
   assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM erp_modules'), ERP_MODULE_TYPES.length);
+
+  await catalog.closeAll();
+  catalog = createTestCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM systems'), 1);
+  assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM catalog_erp_identities'), 1);
+  assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM catalog_module_identities'), ERP_MODULE_TYPES.length);
+  assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM erp_modules'), ERP_MODULE_TYPES.length);
+});
+
+test('malformed reserved ERP and module GUIDs are rejected before identity publication', async (t) => {
+  const dataDir = tempDir();
+  const catalog = createTestCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const originalRandomUUID = crypto.randomUUID.bind(crypto);
+  let calls = 0;
+  t.mock.method(crypto, 'randomUUID', () => {
+    calls += 1;
+    if (calls === 2) return 'not-a-canonical-erp-guid';
+    return originalRandomUUID();
+  });
+  assert.throws(
+    () => catalog.createSystem({ name: 'Issue 649 Malformed ERP GUID', provisionModulesNow: false }, 'admin'),
+    (error) => error.code === 'ERP_IDENTITY_INVALID'
+  );
+  assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM systems'), 0);
+  assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM catalog_erp_identities'), 0);
+  assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM catalog_module_identities'), 0);
+  assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM erp_modules'), 0);
+});
+
+test('a Catalog system row ID cannot be claimed by a second ERP identity', async (t) => {
+  const dataDir = tempDir();
+  const catalog = createTestCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  catalog.catalogDb.prepare(
+    "INSERT INTO catalog_erp_identities (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id) VALUES (?, ?, 'ACTIVE', NULL, 1)"
+  ).run('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', new Date().toISOString());
+
+  assert.throws(
+    () => catalog.createSystem({ name: 'Issue 649 Reused Origin System ID', provisionModulesNow: false }, 'admin'),
+    (error) => error.code === 'ERP_IDENTITY_OWNER_CONFLICT'
+  );
+  assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM systems'), 0);
+  assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM catalog_erp_identities'), 1);
+  assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM catalog_module_identities'), 0);
+  assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM erp_modules'), 0);
 });
 
 test('ERP and module identity collisions fail closed without reassigning or partially registering identities', async (t) => {

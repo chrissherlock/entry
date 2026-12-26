@@ -3084,6 +3084,34 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         attachmentsDirname !== provisioningReservation.attachmentsDirname) {
       throw new LedgerError('System registration paths do not match the reserved target manifest.', 409);
     }
+
+    // Registration accepts only the exact canonical identity set held by the
+    // active path-generation reservation. Do not repair, regenerate or
+    // normalise an unknown identity during publication.
+    const canonicalGuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    const erpGuid = String(provisioningReservation.erpGuid || '').trim().toLowerCase();
+    if (!canonicalGuidPattern.test(erpGuid) ||
+        String(generation.erpGuid || '').trim().toLowerCase() !== erpGuid) {
+      throw new LedgerError('System registration requires the canonical ERP GUID owned by its path-generation reservation.', 409, 'ERP_IDENTITY_INVALID');
+    }
+    const rawModuleGuidsByType = provisioningReservation.moduleGuidsByType || {};
+    const requiredModuleTypes = [...ERP_MODULE_TYPES].sort();
+    const providedModuleTypes = Object.keys(rawModuleGuidsByType).sort();
+    if (providedModuleTypes.length !== requiredModuleTypes.length ||
+        providedModuleTypes.some((moduleType, index) => moduleType !== requiredModuleTypes[index])) {
+      throw new LedgerError('System registration requires exactly one reserved GUID for every supported module type.', 409, 'MODULE_IDENTITY_MAP_INVALID');
+    }
+    const normalizedModuleGuidsByType = {};
+    const reservedModuleGuidSet = new Set();
+    for (const moduleType of ERP_MODULE_TYPES) {
+      const moduleGuid = String(rawModuleGuidsByType[moduleType] || '').trim().toLowerCase();
+      if (!canonicalGuidPattern.test(moduleGuid) || reservedModuleGuidSet.has(moduleGuid)) {
+        throw new LedgerError(`System registration requires a unique canonical GUID for module ${moduleType}.`, 409, 'MODULE_IDENTITY_INVALID');
+      }
+      reservedModuleGuidSet.add(moduleGuid);
+      normalizedModuleGuidsByType[moduleType] = moduleGuid;
+    }
+
     const cleanEnv = normalizeEnvironment(environment);
     const cleanPipelineId = pipelineId ? Number(pipelineId) : null;
     const validOptionalModules = ERP_MODULE_TYPES.filter((moduleType) => moduleType !== 'books');
@@ -3108,30 +3136,40 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (registryTables.length !== 2) {
         throw new LedgerError('Catalog ERP identity migration #648 must be applied before restore-as-new registration.', 409, 'RESTORE_IDENTITY_REGISTRY_UNAVAILABLE');
       }
-      const moduleGuidsByType = provisioningReservation.moduleGuidsByType || {};
-      const reservedModuleGuidSet = new Set();
-      for (const moduleType of ERP_MODULE_TYPES) {
-        const moduleGuid = String(moduleGuidsByType[moduleType] || '').trim().toLowerCase();
-        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(moduleGuid) ||
-            reservedModuleGuidSet.has(moduleGuid)) {
-          throw new LedgerError('Restore-as-new requires a complete, unique reserved module identity map.', 409, 'RESTORE_TARGET_IDENTITY_MAP_INVALID');
-        }
-        reservedModuleGuidSet.add(moduleGuid);
-      }
       const sequence = catalogDb.prepare(
         "SELECT seq FROM sqlite_sequence WHERE name = 'systems'"
       ).get();
       const maximum = catalogDb.prepare('SELECT COALESCE(MAX(id), 0) AS maximum FROM systems').get();
       const expectedSystemId = Math.max(Number(sequence?.seq || 0), Number(maximum?.maximum || 0)) + 1;
+
+      const existingErpIdentity = catalogDb.prepare(
+        'SELECT lifecycle_state, origin_system_id FROM catalog_erp_identities WHERE erp_guid = ?'
+      ).get(erpGuid);
+      if (existingErpIdentity) {
+        throw new LedgerError('The reserved ERP GUID is already owned by an immutable Catalog identity.', 409, 'ERP_IDENTITY_COLLISION');
+      }
+      const existingSystemOwner = catalogDb.prepare(
+        'SELECT id FROM systems WHERE erp_guid = ?'
+      ).get(erpGuid);
+      if (existingSystemOwner) {
+        throw new LedgerError('The reserved ERP GUID is already bound to another Catalog system.', 409, 'ERP_IDENTITY_OWNER_CONFLICT');
+      }
+      const existingIdentityForSystem = catalogDb.prepare(
+        'SELECT erp_guid FROM catalog_erp_identities WHERE origin_system_id = ?'
+      ).get(expectedSystemId);
+      if (existingIdentityForSystem) {
+        throw new LedgerError('The new Catalog system row ID is already owned by a different immutable ERP identity.', 409, 'ERP_IDENTITY_OWNER_CONFLICT');
+      }
+
       const identityCreatedAt = utcNowIso();
       catalogDb.prepare(
         "INSERT INTO catalog_erp_identities (erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id) VALUES (?, ?, 'ACTIVE', NULL, ?)"
-      ).run(provisioningReservation.erpGuid, identityCreatedAt, expectedSystemId);
+      ).run(erpGuid, identityCreatedAt, expectedSystemId);
       const insertModuleIdentity = catalogDb.prepare(
         "INSERT INTO catalog_module_identities (module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at) VALUES (?, ?, ?, ?, 'ACTIVE', NULL)"
       );
       for (const moduleType of ERP_MODULE_TYPES) {
-        insertModuleIdentity.run(moduleGuidsByType[moduleType], provisioningReservation.erpGuid, moduleType, identityCreatedAt);
+        insertModuleIdentity.run(normalizedModuleGuidsByType[moduleType], erpGuid, moduleType, identityCreatedAt);
       }
 
       const info = catalogDb.prepare(
@@ -3156,7 +3194,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         cleanEnv,
         cleanPipelineId,
         utcNowIso(),
-        provisioningReservation.erpGuid,
+        erpGuid,
         provisioningReservation.erpDbFilename,
         generation.generationId,
         enabledModulesJson
@@ -3168,7 +3206,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const sysRow = catalogDb.prepare('SELECT * FROM systems WHERE id = ?').get(id);
       ensureSystemErpRegistration(sysRow, {
         pathGenerationId: generation.generationId,
-        moduleGuidsByType: provisioningReservation.moduleGuidsByType,
+        moduleGuidsByType: normalizedModuleGuidsByType,
       });
       return id;
     });
