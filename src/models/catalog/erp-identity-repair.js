@@ -523,6 +523,9 @@ export function createErpIdentityRepairService({
               stableJson(writeIdentity) !== stableJson(plan.beforeIdentity)) {
             throw repairError('ERP_IDENTITY_REPAIR_CONTENT_CHANGED', 'The ERP database changed before the fenced repair transaction.');
           }
+          inject('before_compare_and_swap', {
+            operationId, systemId, generationId: plan.generationId, database: writeDb,
+          });
           const update = writeDb.prepare(
             'UPDATE erp_metadata SET erp_guid = ? WHERE id = 1 AND erp_guid IS ?'
           ).run(plan.erpGuid, plan.beforeIdentity.erp_guid ?? null);
