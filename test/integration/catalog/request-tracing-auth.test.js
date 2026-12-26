@@ -438,6 +438,39 @@ test('Core actor resolution ignores caller-supplied identity fields in the reque
   assert.equal(identity.identityContext.principalId, String(f.tenantBAdminUserId));
 });
 
+test('Catalog Admin sessions cannot become tenant ERP or Core principals', async () => {
+  const f = sharedFixture;
+  const identityResponse = await fetch(
+    `${f.baseUrl}/api/v1/identity/context?principalId=caller-principal&userId=999999`,
+    {
+      headers: {
+        Cookie: f.catalogCookie,
+        'X-User-Id': '999999',
+        'X-Principal-Id': 'caller-principal',
+      },
+    }
+  );
+  assert.equal(identityResponse.status, 401);
+  const identityError = await identityResponse.json();
+  assert.equal(identityError.code, 'CATALOG_ADMIN_NOT_TENANT_PRINCIPAL');
+
+  const coreResponse = await fetch(`${f.baseUrl}/api/v1/core/context/authorize`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: f.catalogCookie,
+    },
+    body: JSON.stringify({
+      book_id: 'book_catalog_admin_spoof',
+      actor_id: 'caller-admin-as-tenant',
+      principalId: 'caller-principal',
+    }),
+  });
+  assert.equal(coreResponse.status, 401);
+  const coreError = await coreResponse.json();
+  assert.equal(coreError.code, 'CATALOG_ADMIN_NOT_TENANT_PRINCIPAL');
+});
+
 test('human principal comes from the authenticated tenant-local user row, not caller identity claims', async () => {
   const f = sharedFixture;
   const response = await fetch(
