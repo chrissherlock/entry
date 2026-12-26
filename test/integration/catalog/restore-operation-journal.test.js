@@ -316,6 +316,34 @@ test('startup refuses a retired restore-as-new generation without complete clean
   assert.equal(journal.listIncomplete().length, 1);
 });
 
+test('restore operation status projection distinguishes staged, publishing, verified and rolled-back phases', () => {
+  const { db } = createFixture();
+  const journal = createCatalogRestoreOperationJournal(db);
+  const cases = [
+    { operationId: '00000000-0000-4000-8000-000000000012', phase: 'prepared', status: 'staged', terminal: false },
+    { operationId: '00000000-0000-4000-8000-000000000013', phase: 'publishing', status: 'publishing', terminal: false },
+    { operationId: '00000000-0000-4000-8000-000000000014', phase: 'verified', status: 'verified', terminal: false },
+    { operationId: '00000000-0000-4000-8000-000000000015', phase: 'rolled_back', status: 'rolled_back', terminal: true },
+  ];
+  for (const item of cases) {
+    journal.create({ ...record(), operationId: item.operationId });
+    if (item.phase !== 'prepared') {
+      journal.advance(item.operationId, item.phase, {
+        disposition: item.phase === 'rolled_back' ? 'prior_state_restored_and_verified' : null,
+      });
+    }
+  }
+  const statuses = journal.listStatuses({ limit: 10 });
+  for (const item of cases) {
+    const status = statuses.find((entry) => entry.operationId === item.operationId);
+    assert.ok(status);
+    assert.equal(status.status, item.status);
+    assert.equal(status.terminal, item.terminal);
+    assert.equal(status.interrupted, false);
+  }
+  db.close();
+});
+
 test('restore operation status projection is allowlisted, terminal-aware and bounded', () => {
   const { db } = createFixture();
   const journal = createCatalogRestoreOperationJournal(db);
