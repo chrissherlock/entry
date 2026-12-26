@@ -492,7 +492,7 @@ The following are design requirements, not claims of existing implementation or 
 | PERSONAL_BOOK operations still require active exact-book OWNER membership. | Governance authorization and #635 route guard | No membership, inactive/expired owner and wrong-book denial; valid owner allowed | Service + HTTP | Planned; current governance service bypasses membership for PERSONAL_BOOK and its existing test asserts that behaviour. |
 | Last-owner protection and owner succession preserve an active governance authority. | Membership transaction | Last-owner revoke/demote denied; atomic succession; recovery path and concurrent change | Database + HTTP | Planned; current schema has no owner-succession state. |
 | Membership mutation and append-only audit commit atomically. | Membership service + Core audit transaction | Hash-chain append; injected audit failure rolls back membership; before/after and approver attribution | Database integration | Planned; current upsertMembership does not call the audit service. |
-| Revocation is effective on the next request and cannot be bypassed by stale session/cache state. | Core authorization on every request | Revocation, expiry, suspension, stale cache/session and principal disable cases | Core HTTP | Planned; no governed revocation lifecycle exists. |
+| Route-level revocation, expiry, suspension, principal disablement and capability loss are observed on the next request without a positive membership cache. | Core authorization on every request | #968 verifies persisted membership/capability changes on the next HTTP request; broader governed membership lifecycle remains #641 | Core HTTP + governance | Route-level freshness is implemented and verified in #968; this does not claim a governed lifecycle API or a session-cache invalidation mechanism. |
 
 
 ## Planned canonical membership identity and lifecycle invariants — #641 AC-02
@@ -509,9 +509,9 @@ These are design requirements, not existing implementation or passing tests. The
 | Service-account acceptance remains accountable and disabled pending implementation. | Accountable human owner/issuer acts for a service-account grant after required independent approval. | Service-account actor self-acceptance/approval, creator-permission inheritance, generic service token as principal. | Core service + HTTP | Design only under #639/#641; current receivers do not support service_account. |
 
 
-## Core exact-book party and evidence HTTP authorization — #635 AC-03/AC-04
+## Core exact-book party and evidence HTTP authorization — #635 AC-03/AC-05
 
-These are executable route-boundary invariants implemented on the #635 branch. They are distinct from the #958 membership lookup contract tests and #955 membership foundation tests.
+These are executable route-boundary invariants implemented on `main` and independently reviewed through #967–#969. They are distinct from the #958 membership lookup contract tests and #955 membership foundation tests.
 
 | Invariant | Enforcement boundary | Executable regression coverage | Expected result |
 |---|---|---|---|
@@ -529,4 +529,4 @@ These are executable route-boundary invariants implemented on the #635 branch. T
 | Missing, malformed/untrusted and unsupported typed identity contexts fail closed. | Core trusted-principal resolver and typed membership lookup | Omitted identity context, malformed tenant envelope, unsupported `service_account` principal | Uniform inaccessible-book denial and zero protected service calls. |
 | Denial diagnostics remain correlatable without disclosing book existence. | HTTP request logger, request tracing and Core denial trace event | Verify request correlation, internal reason code, route/method and uniform denial body; assert no book, tenant or principal IDs are recorded in the denial event or returned to caller | Server operators can correlate by request/trace ID and safe reason code; caller sees only `CORE_BOOK_NOT_FOUND`. |
 
-The executable suite is `test/integration/core/core-route-authorization.test.js`. It complements the exact-book lookup suite and the trusted provisioning suite; it does not claim service-account support, governed membership lifecycle, legacy actor reconciliation or cross-book disclosure.
+The executable route suite is `test/integration/core/core-route-authorization.test.js`; production DATA_DIR wiring is separately exercised by `test/integration/core/core-app-database-wiring.test.js`. The exact-head CI evidence is PR #973 tested head `cd727e6bfd1c28a23da9ce0cb16bdd523b0c18d3`, merged to main as `e7cfcebaef11f3b69a98223ae9130a44646cd31b`; [run 51967146586](https://github.com/chrissherlock/entry/actions/runs/51967146586) passed all nine jobs, including four Node shards, accounting and compatibility release-gate steps, ERP tenant identity, Playwright, PDF extraction, Tesseract OCR, dependency security and directive governance. The route suite complements the exact-book lookup suite and trusted provisioning suite; it does not claim service-account support, governed membership lifecycle, legacy actor reconciliation or cross-book disclosure.

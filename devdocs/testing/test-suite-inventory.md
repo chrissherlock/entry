@@ -1322,15 +1322,21 @@ No governed membership administration HTTP suite currently exists. Existing `tes
 After separately approved implementation, add service/database and Core HTTP tests for canonical typed-principal binding, invitation acceptance, server-derived role capabilities, maker-checker, owner succession/last-owner protection, personal-book membership enforcement, archive freeze, immediate revocation, audit rollback, concurrency and idempotent replay. These are planned requirements in [the #641 contract](../security/core-book-membership-governance-contract.md), not existing test coverage.
 
 
-## Core exact-book party and evidence route authorization — #635 AC-03/AC-04
+## Core exact-book party and evidence route authorization — #635 AC-03/AC-05
 
-`test/integration/core/core-route-authorization.test.js` exercises the HTTP authorization boundary in `src/controllers/core.js` using an isolated Core SQLite database and trusted identity contexts.
+`test/integration/core/core-route-authorization.test.js` exercises the HTTP authorization boundary in `src/controllers/core.js` using an isolated Core SQLite database and trusted identity contexts. Production application wiring is covered separately by `test/integration/core/core-app-database-wiring.test.js`; configured-directory persistence across router instances is also exercised by the route suite.
 
 The suite verifies:
 - exact-book membership permits party and evidence collection reads, while another book, a cross-tenant book and a nonexistent book all receive the same non-enumerating 404 response;
 - a request-supplied `actor_id` cannot select a different membership principal; an ERP `admin` with `allSystemsAccess: true` still cannot substitute for exact-book membership; evidence uploader attribution ignores a forged body value; and denied party/evidence writes leave the respective tables unchanged;
 - untrusted identity envelopes, disabled human principals, generic service tokens and legacy actor-only unresolved memberships fail closed before protected reads or writes; inactive and deliberately ambiguous typed membership states are denied;
 - a supported integration principal with an active read-only VIEWER membership can read but cannot create parties or evidence;
-- both party and evidence idempotent POST paths re-check current membership before replay lookup, so an active-to-REVOKED transition denies an identical replay and does not repeat the mutation.
+- missing and malformed trusted identity context, disabled humans, generic service tokens, unsupported/legacy-unresolved principal states and authenticated-principal/tenant mismatches fail closed before protected access;
+- both party and evidence idempotent POST paths re-check current membership before replay lookup, so an active-to-REVOKED transition or loss of `canPrepare` denies an identical replay and does not repeat the mutation;
+- removing `canPrepare` denies subsequent writes while preserving exact-book reads, and denial tracing retains request correlation without disclosing book, tenant or principal identifiers.
 
-The route guard uses `createCoreMembershipLookup()` on each request. Read routes require an active exact-book membership; write routes require persisted `canPrepare`. The tests complement `core-membership-lookup.test.js` and `core-membership-provisioning.test.js`; they do not claim service-account support, membership lifecycle administration, legacy actor reconciliation or cross-book disclosure. Exact-head execution evidence is recorded in #635 after CI completes.
+The route guard uses `createCoreMembershipLookup()` on each request. Read routes require an active exact-book membership; write routes require persisted `canPrepare`. `createCoreMembershipLookup()` and the route tests complement `core-membership-lookup.test.js` and `core-membership-provisioning.test.js`; they do not claim service-account support, membership lifecycle administration, legacy actor reconciliation or cross-book disclosure.
+
+The production app wiring regression asserts that Catalog-backed `createApp()` passes its verified data directory into the API's Core router. The router persistence test proves a book/membership remains available after closing and reopening a router against the same configured directory. Both use isolated temporary directories and do not access or migrate a user's real DATA_DIR.
+
+Exact-head verification: PR #973 tested head `cd727e6bfd1c28a23da9ce0cb16bdd523b0c18d3`, merged as `e7cfcebaef11f3b69a98223ae9130a44646cd31b`; [CI run 51967146586](https://github.com/chrissherlock/entry/actions/runs/51967146586) passed all nine jobs. Four Node shards reported 1,384 tests (1,377 passed, 7 skipped, 0 failed); the accounting, compatibility and ERP tenant identity release-gate steps, Playwright, PDF extraction, Tesseract OCR, dependency security and directive governance also passed.
