@@ -572,6 +572,41 @@ test('Leasing receiver rejects a pre-attached stale trusted tenant context', asy
   }
 });
 
+test('Leasing receiver rejects a partially populated pre-attached actor even with a trusted envelope', async () => {
+  const tenant = '11111111-1111-4111-8111-111111111111';
+  const app = createLeasingAppWithPreAuth({
+    inMemory: true,
+    verifyContextToken: () => null,
+    resolveTenantErpGuid: () => tenant,
+    preAttach: (req, _res, next) => {
+      req.user = { username: 'partial.user', role: 'owner' };
+      Object.defineProperty(req, 'identityContext', {
+        value: createTrustedIdentityContext({
+          tenantErpGuid: tenant,
+          principalType: 'human',
+          principalId: '7',
+        }),
+        enumerable: true,
+        configurable: false,
+        writable: false,
+      });
+      next();
+    },
+    requireAuth: (_req, _res, next) => next(),
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const response = await fetch(`${base}/api/v1/contracts`);
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).code, 'PRINCIPAL_CONTEXT_MISMATCH');
+  } finally {
+    server.close();
+    app.closeAll?.();
+  }
+});
+
 test('Leasing receiver rejects a pre-attached actor that conflicts with the trusted principal', async () => {
   const tenant = '11111111-1111-4111-8111-111111111111';
   const app = createLeasingAppWithPreAuth({
