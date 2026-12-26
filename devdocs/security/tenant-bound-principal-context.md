@@ -1,6 +1,6 @@
 # Tenant-bound principal context
 
-**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). Catalog tenant binding (AC-02.1), human principal resolution (AC-02.2), integration principal binding (AC-02.3) and generic service-token denial at the Entry.Core boundary (AC-02.4) are verified and merged. AC-02.4 merged in [PR #914](https://github.com/chrissherlock/entry/pull/914), main commit `5d536ca0ead01b4904d92c2a5446c9bf9d1ad25b`; exact-head required CI [run 51920992754](https://github.com/chrissherlock/entry/actions/runs/51920992754) passed. Token-versioning, single-database identity and receiver-enforcement gates remain incomplete.
+**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). AC-02.1 through AC-02.4 are verified and merged. AC-02.5 caller-controlled identity rejection and Catalog Admin separation are implemented on `feat/643-reject-caller-controlled-identity`; exact-head CI and merge are pending. Token-versioning, single-database identity and receiver-enforcement gates remain incomplete.
 
 ## 1. Authority model
 
@@ -79,6 +79,14 @@ The Entry.Core router applies its own principal eligibility guard after normal a
 
 Durable service-account identity and any future Core eligibility for that principal type remain owned by [#639](https://github.com/chrissherlock/entry/issues/639). AC-02.4 deliberately does not invent a principal from generic token metadata; when #639 defines a durable service-account record and envelope, the Core guard must be explicitly extended to validate that record-backed principal.
 
+
+### 1.7 Caller-controlled identity and Catalog Admin separation — AC-02.5
+
+The tenant principal is constructed only from the trusted server-resolved tenant and authenticated tenant-local record. The binder does not read identity authority from request headers, query parameters or body fields. The resulting `req.identityContext` is a frozen object installed as a non-writable, non-configurable request property. Usernames, email addresses, display names, tenant slugs, token names, credential IDs, external actor values and caller-supplied actor IDs remain descriptive or attribution data; none can create or replace `principalType` or `principalId`.
+
+The `X-External-Actor` header may be retained on the authenticated token user as `externalActor` for attribution. It is not copied into the identity envelope and cannot replace the authenticated human or integration principal. Core actor resolution for a Catalog-mode request uses the server-authenticated request context rather than the body-supplied `actor_id`.
+
+Catalog Admin is a separate authority plane. A Catalog Admin session is resolved as `req.catalogUser`, not as a tenant `req.user`, and receives no tenant ERP identity context. The tenant `requireAuth` boundary explicitly rejects such a session with HTTP 401 `CATALOG_ADMIN_NOT_TENANT_PRINCIPAL`; it cannot be converted into an ERP/Core principal by supplying user, tenant, actor or principal fields. Catalog administration continues through its dedicated authorization middleware and APIs.
 
 ## 2. Boundaries and exclusions
 
