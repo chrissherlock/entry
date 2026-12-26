@@ -237,10 +237,12 @@ export function resolveLocalErpIdentity(db) {
     auditRows.length !== 1
     || Number(auditRows[0].id) !== 1
     || auditRows[0].event_type !== BOOTSTRAP_EVENT
-    || String(auditRows[0].erp_guid ?? '').trim().toLowerCase() !== erpGuid
+    || String(auditRows[0].erp_guid ?? '') !== erpGuid
     || !String(auditRows[0].actor ?? '').trim()
     || !String(auditRows[0].reason ?? '').trim()
     || !String(auditRows[0].created_at ?? '').trim()
+    || String(auditRows[0].created_at) !== String(rows[0].created_at)
+    || String(rows[0].updated_at) !== String(rows[0].created_at)
   ) {
     throw identityError(
       'ERP_IDENTITY_CONFLICT',
