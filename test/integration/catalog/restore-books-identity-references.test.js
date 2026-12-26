@@ -796,6 +796,9 @@ test('restore requires an explicit operation with a compatible target binding', 
       {},
       { operation: 'restore_as_new', overwriteSystemId: source.id },
       { operation: 'overwrite_same_tenant' },
+      // Archive provenance and clone intent are not restore operations.
+      { operation: 'backup_snapshot' },
+      { operation: 'clone_as_new' },
       { operation: 'unknown_operation' },
     ];
     for (const request of invalidRequests) {
@@ -1269,6 +1272,155 @@ test('restore-as-new completes generation cleanup when an owned-file unlink init
       catalog.catalogDb.prepare("SELECT COUNT(*) AS count FROM catalog_module_identities WHERE erp_guid = ? AND lifecycle_state != 'TOMBSTONED'").get(generationRow.erpGuid).count,
       0,
     );
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('backup emits canonical v3 backup_snapshot provenance and a complete identity map', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-backup-identity-provenance-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Backup Identity Provenance', provisionModulesNow: false }, 'admin');
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+    const entries = parseZipBuffer(backup.buffer);
+    const manifestEntry = entries.get('manifest.json');
+    assert.ok(manifestEntry, 'backup must include a manifest');
+    const manifest = JSON.parse(manifestEntry.toString('utf8'));
+
+    assert.equal(manifest.format, 'entry-system-backup-v3');
+    assert.ok(Number.isInteger(manifest.archiveFormatVersion) && manifest.archiveFormatVersion >= 1);
+    assert.equal(manifest.identityOperation, 'backup_snapshot');
+    assert.equal(manifest.identitySnapshotVersion, 1);
+    assert.equal(manifest.identity.sourceErpGuid, source.erpGuid.toLowerCase());
+    assert.equal(manifest.erpGuid.toLowerCase(), source.erpGuid.toLowerCase());
+    assert.equal(manifest.system.erpGuid.toLowerCase(), source.erpGuid.toLowerCase());
+    assert.equal(manifest.erpIncluded, true);
+    assert.equal(manifest.integrity.algorithm, 'sha256');
+
+    const expectedModules = source.modules
+      .map((module) => ({
+        moduleType: module.moduleType,
+        sourceModuleGuid: module.moduleGuid.toLowerCase(),
+      }))
+      .sort((left, right) => left.moduleType.localeCompare(right.moduleType));
+    const actualModules = manifest.identity.modules
+      .map((module) => ({
+        moduleType: module.moduleType,
+        sourceModuleGuid: module.sourceModuleGuid.toLowerCase(),
+      }))
+      .sort((left, right) => left.moduleType.localeCompare(right.moduleType));
+    assert.deepEqual(actualModules, expectedModules);
+    assert.equal(new Set(actualModules.map((module) => module.moduleType)).size, actualModules.length);
+    assert.equal(new Set(actualModules.map((module) => module.sourceModuleGuid)).size, actualModules.length);
+
+    const integrityNames = manifest.integrity.entries.map((entry) => entry.name);
+    assert.deepEqual(integrityNames, [...integrityNames].sort());
+    assert.ok(integrityNames.includes(source.dbFilename));
+    assert.ok(integrityNames.includes('erp/erp.db'));
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('restore rejects unsupported identity provenance versions and operation markers before mutation', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-identity-version-matrix-')));
+  let catalog = null;
+  try {
+    catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({ name: 'Identity Version Matrix Source', provisionModulesNow: false }, 'admin');
+    const target = catalog.createSystem({ name: 'Identity Version Matrix Target', provisionModulesNow: false }, 'admin');
+    installTestCatalogIdentityRegistry(catalog);
+    const backup = catalog.backupSystemDatabase(target.id, 'admin');
+    const targetBooksPath = path.join(dataDir, 'systems', target.dbFilename);
+
+    const cases = [
+      {
+        label: 'legacy v2 format',
+        mutate(manifest) {
+          manifest.format = 'entry-system-backup-v2';
+          manifest.archiveFormatVersion = 2;
+          delete manifest.identityOperation;
+          delete manifest.identitySnapshotVersion;
+          delete manifest.identity;
+          delete manifest.integrity;
+        },
+      },
+      {
+        label: 'unsupported future format marker',
+        mutate(manifest) { manifest.format = 'entry-system-backup-v4'; },
+      },
+      {
+        label: 'unsupported identity snapshot version',
+        mutate(manifest) { manifest.identitySnapshotVersion = 2; },
+      },
+      {
+        label: 'restore operation smuggled in as archive provenance',
+        mutate(manifest) { manifest.identityOperation = 'restore_as_new'; },
+      },
+      {
+        label: 'clone operation smuggled in as archive provenance',
+        mutate(manifest) { manifest.identityOperation = 'clone_as_new'; },
+      },
+      {
+        label: 'overwrite operation smuggled in as archive provenance',
+        mutate(manifest) { manifest.identityOperation = 'overwrite_same_tenant'; },
+      },
+    ];
+
+    const snapshot = () => ({
+      systems: catalog.listSystems({ includeArchived: true }).map((system) => ({
+        id: system.id,
+        erpGuid: system.erpGuid,
+        slug: system.slug,
+        isArchived: system.isArchived,
+      })).sort((left, right) => left.id - right.id),
+      erpIdentityCount: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_erp_identities').get().count,
+      moduleIdentityCount: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_module_identities').get().count,
+      generationCount: catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_path_generations').get().count,
+      targetBooks: fs.readFileSync(targetBooksPath),
+      systemFiles: fs.readdirSync(catalog.systemsDir).sort(),
+      erpDirectories: fs.readdirSync(path.join(dataDir, 'erps')).sort(),
+    });
+
+    const before = snapshot();
+    for (const entry of cases) {
+      const archive = rewriteManifest(backup.buffer, entry.mutate);
+      for (const operation of ['restore_as_new', 'overwrite_same_tenant']) {
+        const options = operation === 'restore_as_new'
+          ? { operation, nameOverride: `Rejected ${entry.label} ${operation}` }
+          : { operation, overwriteSystemId: target.id };
+        assert.throws(
+          () => restoreSystemFromZip(catalog, archive, options, 'admin'),
+          (error) => error.code === 'BACKUP_IDENTITY_MANIFEST_REQUIRED',
+          `${entry.label} must be rejected for ${operation}`,
+        );
+        assert.deepEqual(snapshot(), before, `${entry.label} / ${operation} must not mutate Catalog state or target files`);
+      }
+    }
+
+    // A future archive-format version is rejected by the compatibility guard,
+    // independently of the v3 identity-provenance guard.
+    const futureArchiveVersion = rewriteManifest(backup.buffer, (manifest) => {
+      manifest.archiveFormatVersion = 999;
+    });
+    for (const operation of ['restore_as_new', 'overwrite_same_tenant']) {
+      const options = operation === 'restore_as_new'
+        ? { operation, nameOverride: `Future Archive ${operation}` }
+        : { operation, overwriteSystemId: target.id };
+      assert.throws(
+        () => restoreSystemFromZip(catalog, futureArchiveVersion, options, 'admin'),
+        /newer version of Entry\\.ERP/i,
+        `future archive format must be rejected for ${operation}`,
+      );
+      assert.deepEqual(snapshot(), before, `future archive format / ${operation} must not mutate Catalog state`);
+    }
+
+    assert.ok(catalog.getSystemById(source.id), 'unrelated source tenant must remain present');
   } finally {
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
