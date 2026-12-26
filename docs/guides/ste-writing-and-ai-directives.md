@@ -71,7 +71,7 @@ Run both checks after edits to documentation, user-facing text or AI directives.
 
 1. Run `npm run lint:ste` to scan the documentation directories.
 2. Run `npm run lint:ai-directives` to check the source section, dictionary, scripts and pointers.
-3. Run `node scripts/check-ai-directives.js --fix` to repair missing or changed pointer files, the STE section, dictionary, STE checker and package scripts.
+3. Run `node scripts/check-ai-directives.js --fix` to restore the committed STE section, dictionary and STE checker, and to repair pointer files and package scripts.
 
 The direct checker command can scan one file:
 
