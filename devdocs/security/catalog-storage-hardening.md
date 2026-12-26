@@ -28,6 +28,14 @@ Exact tested head `27fc946605ea51f0c3b5e84250d6c86d26336737` passed [CI run #515
 
 **Boundary and remaining work:** restore-overwrite and deletion cleanup are not generation-fenced by #782; #783 owns that work. Exhaustive process-kill injection at every individual filesystem mutation boundary is separately tracked by #805. #782 covers critical registration, post-satellite, lazy-module, restore-preflight, idempotency, concurrency and restart cases. Eleven legacy module-path mismatches remain for explicit operator disposition; no import, path rewrite, move, rename or deletion was performed. The implementation does not claim general TOCTOU elimination or same-UID/privileged-actor protection.
 
+## Catalog restore identity and recovery boundary — 26 December 2026
+
+The restore-specific contract is maintained in [Catalog Restore Failure and Recovery Protocol](../architecture/catalog-restore-failure-recovery-protocol.md). That protocol is authoritative for explicit backup/clone/restore identity semantics, archive provenance, immutable target plans, recovery snapshots, generation/claim fencing, persisted journal phases, startup quarantine and operator status disclosure. This storage-hardening record remains authoritative for the cross-UID path-trust model; it does not replace or broaden the restore protocol.
+
+The restore implementation does not infer authority from a backup archive. The v3 `backup_snapshot` marker describes provenance only; `clone_as_new` is a separate Catalog clone operation; restore requests explicitly select `restore_as_new` or `overwrite_same_tenant`. The restore journal and read-only status projection expose allowlisted lifecycle information without returning archive/recovery digests, absolute paths, plans or payload contents. Interrupted operations that cannot be proven safe remain fenced for manual repair. See the protocol and [Catalog administration guide](../../docs/manual/07-catalog-and-system-administration.html#restore-from-backup) for the detailed contract and operator guidance.
+
+Verification is recorded in [#645](https://github.com/chrissherlock/entry/issues/645), including exact-head CI evidence. The documented assurance limit remains: durable phase-boundary process termination is tested, but exhaustive SIGKILL injection inside every individual filesystem writer is not claimed; that separate work remains tracked by [#805](https://github.com/chrissherlock/entry/issues/805).
+
 ## 1. Purpose
 
 Entry stores tenant accounting data and related files beneath a configured data root. Catalog operations create, clone, restore, reset, and delete parts of this storage. A path that is lexically inside the data root is not necessarily safe: a descendant may be a symlink, a writable directory, an object owned by an untrusted account, or an object with ACL permissions that allow another UID to interfere.

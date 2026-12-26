@@ -39,6 +39,16 @@ The implementation MUST maintain these invariants:
 9. **No false success:** acknowledgement MUST follow successful publication/activation and verification of the resulting state.
 10. **Evidence:** each injected failure MUST have a test that verifies both filesystem state and Catalog/generation state.
 
+### 2.1 Backup, clone and restore operation identity
+
+The three identity-bearing operations are distinct and MUST NOT be inferred from archive contents:
+
+- **Backup snapshot:** a backup archive is evidence of a source snapshot, not authority to select a later operation. The canonical v3 manifest records `identityOperation: "backup_snapshot"`, `identitySnapshotVersion: 1`, the source ERP GUID, the complete unique module identity map, and the sorted SHA-256 integrity inventory. The backup marker is not a restore mode.
+- **Clone-as-new:** cloning is a separate Catalog operation (`clone_as_new`) with its own endpoint, identity allocation and credential-disposition contract. It is not accepted as a restore request mode.
+- **Restore:** the operator MUST explicitly select exactly one supported mode: `restore_as_new` or `overwrite_same_tenant`. Restore mode and target binding are supplied by the authenticated request; manifest provenance cannot grant overwrite authority, choose a target, or turn a backup into a clone.
+
+Legacy v2 archives without the required identity map, unknown/future archive format markers, unsupported identity snapshot versions and manifests carrying restore/clone/overwrite operation markers are rejected before target publication. Both restore modes apply the same provenance rejection rules. These boundaries are covered by `test/integration/catalog/restore-books-identity-references.test.js`.
+
 ## 3. Operation lifecycle
 
 The logical lifecycle is:
@@ -384,6 +394,12 @@ A reconciled interrupted operation is exposed as `status: manual_repair_required
 The status endpoint returns only the bounded most-recent journal projection. Operators requiring deeper forensic evidence must use the separately authorised local recovery procedure; raw plans and filesystem paths are not returned over the status API.
 
 Issue #862 is complete and closed after its implementation, evidence and dependent PR stack were integrated. This protocol remains the authoritative restore contract; broader adoption by other Catalog lifecycle operations requires separately scoped work.
+
+### 13.2 Cross-gate verification record — 26 December 2026
+
+The restore identity, HTTP authority/status, collision/concurrency and failure-injection suites are reconciled in [the test-suite inventory](../testing/test-suite-inventory.md) and [the invariant matrix](../testing/test-invariant-matrix.md). Exact-head GitHub Actions CI for the completed implementation passed all eight required jobs on the merged restore stack: [AC-08.01 PR #881 / run #51886345121](https://github.com/chrissherlock/entry/actions/runs/51886345121), [AC-08.03 PR #883 / run #51887710493](https://github.com/chrissherlock/entry/actions/runs/51887710493), and [AC-08.04 PR #884 / run #51888345089](https://github.com/chrissherlock/entry/actions/runs/51888345089). AC-08.02 HTTP authority evidence is recorded in [#645](https://github.com/chrissherlock/entry/issues/645). The AC-08.04 exact PR-head commit was `e80a4083aa59b530e93b4e8de5d6dab497d6c6a3`; merge commit `67a406014ad85907be89d4fa108fef1b53d8fed8`. CI used `ubuntu-24.04` and pinned Node.js `v26.13.1`. Run summaries did not expose aggregate test-case totals; none are inferred. No local macOS run is claimed for this cross-gate record.
+
+These CI runs establish the listed test and workflow results, not exhaustive process termination inside every filesystem writer. The explicit limitation and separately scoped follow-up [#805](https://github.com/chrissherlock/entry/issues/805) remain.
 
 ## 14. Change control
 
