@@ -64,6 +64,26 @@ function assertTableShape(db, tableName, requiredColumns) {
   }
 }
 
+function assertEligibleLocalBooksDatabase(db) {
+  const tables = new Set(db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table'"
+  ).all().map((row) => row.name));
+  if (['systems', 'erp_modules', 'catalog_erp_identities'].some((name) => tables.has(name))) {
+    throw identityError(
+      'ERP_IDENTITY_NOT_LOCAL_BOOKS_DATABASE',
+      'The selected database is Catalog-managed and cannot receive a single-database local identity.'
+    );
+  }
+  for (const required of ['accounts', 'journal_entries', 'users']) {
+    if (!tables.has(required)) {
+      throw identityError(
+        'ERP_IDENTITY_NOT_LOCAL_BOOKS_DATABASE',
+        'A recognised single-database Books schema is required for local ERP identity.'
+      );
+    }
+  }
+}
+
 function assertLocalErpIdentitySchema(db) {
   assertTableShape(db, IDENTITY_TABLE, {
     id: { type: 'INTEGER', primaryKey: true },
@@ -79,17 +99,22 @@ function assertLocalErpIdentitySchema(db) {
     reason: { type: 'TEXT', notNull: true },
     created_at: { type: 'TEXT', notNull: true },
   });
-  const names = triggerNames(db);
-  for (const name of [
-    'trg_local_erp_metadata_no_update',
-    'trg_local_erp_metadata_no_delete',
-    'trg_local_erp_identity_bootstrap_audit_no_update',
-    'trg_local_erp_identity_bootstrap_audit_no_delete',
-  ]) {
-    if (!names.has(name)) {
+  const triggerRows = db.prepare(
+    "SELECT name, sql FROM sqlite_master WHERE type = 'trigger'"
+  ).all();
+  const triggers = new Map(triggerRows.map((row) => [row.name, String(row.sql || '').replace(/\\s+/g, ' ').toUpperCase()]));
+  const requiredTriggers = [
+    ['trg_local_erp_metadata_no_update', 'BEFORE UPDATE ON ERP_METADATA', 'LOCAL ERP IDENTITY IS IMMUTABLE'],
+    ['trg_local_erp_metadata_no_delete', 'BEFORE DELETE ON ERP_METADATA', 'LOCAL ERP IDENTITY CANNOT BE DELETED'],
+    ['trg_local_erp_identity_bootstrap_audit_no_update', 'BEFORE UPDATE ON ERP_IDENTITY_BOOTSTRAP_AUDIT', 'LOCAL ERP IDENTITY BOOTSTRAP AUDIT IS IMMUTABLE'],
+    ['trg_local_erp_identity_bootstrap_audit_no_delete', 'BEFORE DELETE ON ERP_IDENTITY_BOOTSTRAP_AUDIT', 'LOCAL ERP IDENTITY BOOTSTRAP AUDIT CANNOT BE DELETED'],
+  ];
+  for (const [name, event, message] of requiredTriggers) {
+    const sql = triggers.get(name) || '';
+    if (!sql.includes(event) || !sql.includes('RAISE(ABORT') || !sql.includes(message)) {
       throw identityError(
         'ERP_IDENTITY_MALFORMED',
-        'The local ERP identity immutability guards are missing; trusted context is unavailable.'
+        'The local ERP identity immutability guards are missing or have been altered; trusted context is unavailable.'
       );
     }
   }
@@ -105,6 +130,7 @@ export function ensureLocalErpIdentitySchema(db) {
   if (!db || typeof db.prepare !== 'function' || typeof db.exec !== 'function') {
     throw new TypeError('A local Books SQLite database connection is required.');
   }
+  assertEligibleLocalBooksDatabase(db);
   const hasIdentity = tableExists(db, IDENTITY_TABLE);
   const hasAudit = tableExists(db, AUDIT_TABLE);
   if (hasIdentity !== hasAudit) {
