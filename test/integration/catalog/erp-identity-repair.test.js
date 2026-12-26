@@ -284,6 +284,7 @@ test('Level A synthetic attestation repairs only ERP identity, appends one linke
   assert.equal(result.generationState, 'active');
 
   const verify = new DatabaseSync(f.erpDbPath);
+  let receiptFence;
   try {
     const after = verify.prepare('SELECT * FROM erp_metadata WHERE id = 1').get();
     assert.equal(after.erp_guid, f.system.erpGuid);
@@ -299,6 +300,7 @@ test('Level A synthetic attestation repairs only ERP identity, appends one linke
     assert.equal(receipts[0].catalog_system_id, f.system.id);
     assert.equal(receipts[0].generation_id, f.system.pathGenerationId);
     assert.equal(receipts[0].prepare_event_hash.length, 64);
+    receiptFence = Number(receipts[0].fencing_token);
     assert.throws(
       () => verify.prepare('UPDATE erp_identity_repair_receipts SET actor_id = ? WHERE operation_id = ?').run('tamper', result.operationId),
       /append-only/
@@ -313,8 +315,7 @@ test('Level A synthetic attestation repairs only ERP identity, appends one linke
 
   const prepared = f.catalog.listCatalogAuditEvents({ action: 'catalog.erp_identity_repair.prepared', limit: 20 }).events;
   assert.equal(prepared.length, 1);
-  const receiptFence = Number(verify.prepare('SELECT fencing_token FROM erp_identity_repair_receipts WHERE operation_id = ?').get(result.operationId).fencing_token);
-  assert.equal(prepared[0].details.fencingSequence, receiptFence);
+    assert.equal(prepared[0].details.fencingSequence, receiptFence);
   assert.equal(Number.isSafeInteger(prepared[0].details.fencingSequence), true);
 
   const completed = f.catalog.listCatalogAuditEvents({ action: 'catalog.erp_identity_repair.completed', limit: 20 }).events;
