@@ -33,7 +33,13 @@ test('restore operation status API survives Catalog restart, is read-only and re
     provisionModulesNow: false,
   }, 'restore-status-admin');
 
-  const archive = catalog.backupSystemDatabase(system.id, 'restore-status-admin').buffer;
+  const sourceSystem = catalog.createSystem({
+    name: 'Restore Status Source',
+    currency: 'AUD',
+    enabledModules: [],
+    provisionModulesNow: false,
+  }, 'restore-status-admin');
+  const archive = catalog.backupSystemDatabase(sourceSystem.id, 'restore-status-admin').buffer;
 
   const operationId = '00000000-0000-4000-8000-000000000011';
   const archiveSha256 = 'a'.repeat(64);
@@ -109,6 +115,7 @@ test('restore operation status API survives Catalog restart, is read-only and re
     createdAt: '2026-12-26T00:00:00.000Z',
     updatedAt: payload.operations[0].updatedAt,
   });
+  assert.ok(Date.parse(payload.operations[0].updatedAt) > Date.parse(payload.operations[0].createdAt));
   const serialized = JSON.stringify(payload);
   assert.doesNotMatch(serialized, /NEVER-RETURN-THIS-SECRET|private-tenant-target|restore-recovery/);
   assert.doesNotMatch(serialized, new RegExp(archiveSha256));
