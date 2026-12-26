@@ -299,10 +299,10 @@ test('ERP identity failures remain explicit through tenant and service-token aut
     assert.ok(recovered.erpStore, 'a later correctly identified open must recover after the failed attempt');
   }
 
-  // Keep each authentication mode in an independent temporary Catalog. A failed
-  // context attachment deliberately closes that context, so a second auth mode
-  // must not rely on sessions held by the failed context.
-  for (const mode of ['tenant-cookie', 'service-token']) {
+  // Each entry point gets an independent temporary Catalog. A failed
+  // attachment closes its context, so later checks must not depend on sessions
+  // or cache state left behind by another failure path.
+  for (const mode of ['tenant-cookie', 'service-token', 'system-discovery']) {
     const f = await fixture();
     const capturedLogs = [];
     const originalLog = console.log;
@@ -312,35 +312,27 @@ test('ERP identity failures remain explicit through tenant and service-token aut
       console.log = (...args) => capturedLogs.push(args.join(' '));
       console.error = (...args) => capturedLogs.push(args.join(' '));
 
+      const url = mode === 'system-discovery'
+        ? `${f.baseUrl}/api/v1/auth/systems`
+        : `${f.baseUrl}/api/v1/erp/diagnostics/traces`;
       const headers = mode === 'tenant-cookie'
         ? { Cookie: f.tenantCookie }
-        : { Authorization: `Bearer ${f.tenantBServiceToken}` };
-      const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces`, { headers });
+        : mode === 'service-token'
+          ? { Authorization: `Bearer ${f.tenantBServiceToken}` }
+          : undefined;
+      const response = await fetch(url, headers ? { headers } : undefined);
       const result = await assertSafeFailure(
         f,
         response,
-        `${mode} authentication must preserve the ERP identity rejection`,
+        mode === 'system-discovery'
+          ? 'system discovery must propagate ERP identity failure instead of returning an empty-logo fallback'
+          : `${mode} authentication must preserve the ERP identity rejection`,
         tamperedBytes,
         conflictingGuid
       );
       assert.equal(JSON.stringify(capturedLogs).includes(conflictingGuid), false,
         'application logs must not contain the conflicting tenant GUID');
       await assertOperatorTrace(f, result, conflictingGuid);
-
-      if (mode === 'tenant-cookie') {
-        // The discovery controller uses the same failing attachment boundary
-        // and must not convert the error to an empty-logo/success response.
-        const discovery = await fetch(`${f.baseUrl}/api/v1/auth/systems`);
-        const discoveryResult = await assertSafeFailure(
-          f,
-          discovery,
-          'system discovery must propagate ERP identity failure instead of returning an empty-logo fallback',
-          tamperedBytes,
-          conflictingGuid
-        );
-        await assertOperatorTrace(f, discoveryResult, conflictingGuid);
-      }
-
       await restoreAndProveRecovery(f, conflictingGuid);
     } finally {
       console.log = originalLog;
