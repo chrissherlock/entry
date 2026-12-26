@@ -79,6 +79,7 @@ import { actorHasPermission } from './models/auth/permissions.js';
 import { extractTextFromReceiptBuffer } from './models/ocr/ocr.js';
 import { parseReceiptOcr } from './models/ocr/receipt-parser.js';
 import { buildSystemContext } from './models/catalog/catalog.js';
+import { ensureLocalErpIdentitySchema, resolveLocalErpIdentity } from './models/auth/local-erp-identity.js';
 import { buildLivenessMiddleware, buildReadinessMiddleware } from './runtime.js';
 import { resolveTraceConfig } from './models/diagnostics/trace-config.js';
 import {
@@ -158,6 +159,69 @@ function bindCatalogTenantIdentity(req, system, context, authenticatedHuman = nu
   });
 }
 
+function bindLocalDatabaseTenantIdentity(req, db) {
+  const { erpGuid } = resolveLocalErpIdentity(db);
+  const identityContext = { tenantErpGuid: erpGuid };
+  const user = req.user;
+  if (req.sessionMode === 'token') {
+    const claimsIntegrationPrincipal =
+      user?.principalType === 'integration' || user?.isIntegration === true;
+    if (claimsIntegrationPrincipal) {
+      const integrationId = Number(user?.integrationId);
+      if (
+        user?.principalType !== 'integration' ||
+        user?.isIntegration !== true ||
+        user?.integrationIsDisabled !== false ||
+        !Number.isSafeInteger(integrationId) ||
+        integrationId <= 0
+      ) {
+        throw new LedgerError(
+          'The authenticated local integration principal could not be verified.',
+          401,
+          'INTEGRATION_PRINCIPAL_UNAVAILABLE'
+        );
+      }
+      identityContext.principalType = 'integration';
+      identityContext.principalId = String(integrationId);
+    } else if (user?.principalType && user.principalType !== 'service_token') {
+      throw new LedgerError(
+        'The authenticated local token principal type is unsupported.',
+        401,
+        'PRINCIPAL_TYPE_UNSUPPORTED'
+      );
+    }
+  } else {
+    const userId = Number(user?.id);
+    if (
+      !Number.isSafeInteger(userId) ||
+      userId <= 0 ||
+      user?.isDisabled !== false
+    ) {
+      throw new LedgerError(
+        'The authenticated local human principal could not be verified.',
+        401,
+        'HUMAN_PRINCIPAL_UNAVAILABLE'
+      );
+    }
+    identityContext.principalType = 'human';
+    identityContext.principalId = String(userId);
+  }
+  if (Object.prototype.hasOwnProperty.call(req, 'identityContext')) {
+    throw new LedgerError(
+      'A local tenant identity context was already attached before trusted resolution.',
+      401,
+      'IDENTITY_CONTEXT_PREATTACHED'
+    );
+  }
+  Object.defineProperty(req, 'identityContext', {
+    value: Object.freeze(identityContext),
+    enumerable: true,
+    configurable: false,
+    writable: false,
+  });
+  return identityContext;
+}
+
 function recordErpIdentityOpenFailure(requestTracing, system, error) {
   // The trace is the operator-facing diagnostic reference. Store only the
   // server-resolved Catalog record reference and safe failure category; never
@@ -224,6 +288,7 @@ export function createApp(dbOrCatalog, options = {}) {
   app.use(createSecurityHeadersMiddleware(options.securityHeaders));
   const isMultiDb = Boolean(dbOrCatalog?.isCatalog);
   const catalog = isMultiDb ? dbOrCatalog : null;
+  if (!isMultiDb) ensureLocalErpIdentitySchema(dbOrCatalog);
   const fallbackCtx = isMultiDb ? null : buildSystemContext(dbOrCatalog);
 
   app.get('/livez', buildLivenessMiddleware());
@@ -716,11 +781,67 @@ export function createApp(dbOrCatalog, options = {}) {
   }
 
   function requireAuth(req, res, next) {
-    const hasTrustedTenantIdentity = !isMultiDb || Boolean(
-      req.system?.erpGuid &&
-      req.identityContext?.tenantErpGuid === String(req.system.erpGuid).trim().toLowerCase()
-    );
-    const hasTrustedHumanPrincipal = req.sessionMode !== 'system' || Boolean(
+    // Catalog Admin authentication is a separate authority plane. Its req.catalogUser
+    // must never be promoted into a tenant ERP/Core principal.
+    if (isMultiDb && req.catalogUser && !req.user) {
+      requestTracing.record('auth.request.rejected', {
+        reason: 'catalog_admin_not_tenant_principal',
+      }, 'warn');
+      res.status(401).json({
+        error: 'Catalog Admin authentication is not a tenant ERP/Core principal.',
+        code: 'CATALOG_ADMIN_NOT_TENANT_PRINCIPAL',
+      });
+      return;
+    }
+
+    if (!isMultiDb && !req.user) {
+      const token = getSessionToken(req);
+      const user = auth.getSessionUser(token);
+      if (!user) {
+        requestTracing.record('auth.request.rejected', { reason: 'invalid_session' }, 'warn');
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      req.user = user;
+      req.sessionMode = 'session';
+    }
+
+    if (isMultiDb && (!req.user || !req.ctx)) {
+      requestTracing.record('auth.request.rejected', { reason: 'missing_tenant_session' }, 'warn');
+      res.status(401).json({ error: 'Authentication to a bookkeeping system is required.' });
+      return;
+    }
+    if (!req.user) {
+      requestTracing.record('auth.request.rejected', { reason: 'missing_authenticated_principal' }, 'warn');
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+
+    if (!isMultiDb) {
+      try {
+        bindLocalDatabaseTenantIdentity(req, dbOrCatalog);
+      } catch (error) {
+        requestTracing.record('auth.request.rejected', {
+          reason: 'local_tenant_identity_unavailable',
+          code: String(error?.code || 'ERP_IDENTITY_CONTEXT_REQUIRED'),
+        }, 'warn');
+        const status = Number.isInteger(error?.status) ? error.status : 409;
+        res.status(status).json({
+          error: 'Verified local tenant identity context is required.',
+          code: String(error?.code || 'ERP_IDENTITY_CONTEXT_REQUIRED'),
+        });
+        return;
+      }
+    }
+
+    const hasTrustedTenantIdentity = isMultiDb
+      ? Boolean(
+        req.system?.erpGuid &&
+        req.identityContext?.tenantErpGuid === String(req.system.erpGuid).trim().toLowerCase()
+      )
+      : Boolean(req.identityContext?.tenantErpGuid);
+    const requiresHumanPrincipal = req.sessionMode === 'system' || req.sessionMode === 'session';
+    const hasTrustedHumanPrincipal = !requiresHumanPrincipal || Boolean(
       req.identityContext?.principalType === 'human' &&
       req.identityContext?.principalId === String(req.user?.id ?? '') &&
       Number.isSafeInteger(Number(req.user?.id)) &&
@@ -738,19 +859,8 @@ export function createApp(dbOrCatalog, options = {}) {
       Number(req.user.integrationId) > 0 &&
       req.user?.integrationIsDisabled === false
     );
-    // Catalog Admin authentication is a separate authority plane. Its req.catalogUser
-    // must never be promoted into a tenant ERP/Core principal.
-    if (isMultiDb && req.catalogUser && !req.user) {
-      requestTracing.record('auth.request.rejected', {
-        reason: 'catalog_admin_not_tenant_principal',
-      }, 'warn');
-      res.status(401).json({
-        error: 'Catalog Admin authentication is not a tenant ERP/Core principal.',
-        code: 'CATALOG_ADMIN_NOT_TENANT_PRINCIPAL',
-      });
-      return;
-    }
-    if (isMultiDb && req.user && !hasTrustedTenantIdentity) {
+
+    if (!hasTrustedTenantIdentity) {
       requestTracing.record('auth.request.rejected', {
         reason: 'missing_or_mismatched_tenant_identity_context',
       }, 'warn');
@@ -760,7 +870,7 @@ export function createApp(dbOrCatalog, options = {}) {
       });
       return;
     }
-    if (isMultiDb && req.sessionMode === 'system' && !hasTrustedHumanPrincipal) {
+    if (requiresHumanPrincipal && !hasTrustedHumanPrincipal) {
       requestTracing.record('auth.request.rejected', {
         reason: 'missing_or_mismatched_human_principal',
       }, 'warn');
@@ -770,7 +880,7 @@ export function createApp(dbOrCatalog, options = {}) {
       });
       return;
     }
-    if (isMultiDb && req.sessionMode === 'token' && claimsIntegrationPrincipal && !hasTrustedIntegrationPrincipal) {
+    if (req.sessionMode === 'token' && claimsIntegrationPrincipal && !hasTrustedIntegrationPrincipal) {
       requestTracing.record('auth.request.rejected', {
         reason: 'missing_or_mismatched_integration_principal',
       }, 'warn');
@@ -780,18 +890,13 @@ export function createApp(dbOrCatalog, options = {}) {
       });
       return;
     }
-    if (req.sessionMode === 'token' && req.user) {
+    if (req.sessionMode === 'token') {
       requestTracing.setContext({ actorId: req.user.id ?? req.user.userId ?? null, duty: req.user.activeDuty ?? req.user.duty ?? null });
       requestTracing.record('auth.request.authorized', { sessionMode: 'token' });
       next();
       return;
     }
     if (isMultiDb) {
-      if (!req.user || !req.ctx) {
-        requestTracing.record('auth.request.rejected', { reason: 'missing_tenant_session' }, 'warn');
-        res.status(401).json({ error: 'Authentication to a bookkeeping system is required.' });
-        return;
-      }
       requestTracing.setContext({
         tenantSlug: req.system?.slug || null,
         databaseId: req.system?.slug ? `tenant:${req.system.slug}` : null,
@@ -802,19 +907,11 @@ export function createApp(dbOrCatalog, options = {}) {
       next();
       return;
     }
-    const token = getSessionToken(req);
-    const user = auth.getSessionUser(token);
-    if (!user) {
-      requestTracing.record('auth.request.rejected', { reason: 'invalid_session' }, 'warn');
-      res.status(401).json({ error: 'Authentication required.' });
-      return;
-    }
-    req.user = user;
     requestTracing.setContext({
       tenantSlug: 'single', databaseId: 'single-db',
-      actorId: user.id ?? user.userId ?? null, duty: user.activeDuty ?? user.duty ?? null,
+      actorId: req.user.id ?? req.user.userId ?? null, duty: req.user.activeDuty ?? req.user.duty ?? null,
     });
-    requestTracing.record('auth.request.authorized', { sessionMode: 'session' });
+    requestTracing.record('auth.request.authorized', { sessionMode: req.sessionMode || 'session' });
     next();
   }
 
