@@ -567,6 +567,7 @@ export function createErpIdentityRepairService({
         }
         pathReservations.completeErpIdentityRepairMutationClaimInTransaction(claim, {
           operationId,
+          receiptId: receipt.receipt_id,
           receiptDigest,
           auditEventId: completionEvent.id,
           auditEventHash: completionEvent.eventHash,
@@ -712,6 +713,7 @@ export function createErpIdentityRepairService({
       }
       pathReservations.completeErpIdentityRepairMutationClaimInTransaction(claim, {
         operationId,
+        receiptId: receipt.receipt_id,
         receiptDigest,
         auditEventId: completionEvent.id,
         auditEventHash: completionEvent.eventHash,
