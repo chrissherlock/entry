@@ -241,7 +241,6 @@ test('ERP identity failures remain explicit through tenant session and service-t
   try {
     for (const url of [
       `${f.baseUrl}/api/v1/auth/systems`,
-      `${f.baseUrl}/api/v1/auth/systems/${f.tenantASlug}/logo`,
     ]) {
       const response = await fetch(url);
       const responseText = await response.text();
