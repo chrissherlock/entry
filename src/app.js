@@ -94,6 +94,23 @@ const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 const MANUAL_DIR = path.resolve(__dirname, '..', 'docs', 'manual');
 const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
 
+function bindCatalogTenantIdentity(req, system, context) {
+  // Catalog systems.erp_guid is the authority. The ERP metadata row is only
+  // accepted as a verified mirror by getSystemContext()/openErpDatabase().
+  const tenantErpGuid = String(system?.erpGuid ?? '').trim().toLowerCase();
+  const mirroredErpGuid = String(
+    context?.erpStore?.getErpMetadata?.()?.erpGuid ?? ''
+  ).trim().toLowerCase();
+  if (!tenantErpGuid || !mirroredErpGuid || mirroredErpGuid !== tenantErpGuid) {
+    throw new LedgerError(
+      'The Catalog tenant identity could not be verified against ERP metadata.',
+      409,
+      'ERP_IDENTITY_MISMATCH'
+    );
+  }
+  req.identityContext = Object.freeze({ tenantErpGuid });
+}
+
 function recordErpIdentityOpenFailure(requestTracing, system, error) {
   // The trace is the operator-facing diagnostic reference. Store only the
   // server-resolved Catalog record reference and safe failure category; never
@@ -447,6 +464,7 @@ export function createApp(dbOrCatalog, options = {}) {
           const extActor = String(req.headers['x-external-actor'] || '').trim().slice(0, 120);
           if (extActor) tokenUser.externalActor = extActor;
           tokenUser.requestId = req.requestId || null;
+          bindCatalogTenantIdentity(req, sys, ctx);
           req.ctx = ctx;
           req.system = sys;
           req.user = tokenUser;
@@ -510,6 +528,7 @@ export function createApp(dbOrCatalog, options = {}) {
           const ctx = catalog.getSystemContext(sys.slug);
           const user = ctx.auth.getSessionUser(parsed.token);
           if (user) {
+            bindCatalogTenantIdentity(req, sys, ctx);
             req.ctx = ctx;
             req.system = sys;
             req.user = user;
@@ -1115,7 +1134,12 @@ export function createApp(dbOrCatalog, options = {}) {
       allowedAppKeys: Array.isArray(req.user.allowedAppKeys) ? req.user.allowedAppKeys : [],
     };
     const contextToken = sharedIdentity.issueContextToken(context);
-    res.json({ context, contextToken, requestId: req.requestId || '' });
+    res.json({
+      context,
+      contextToken,
+      identityContext: req.identityContext || null,
+      requestId: req.requestId || '',
+    });
   });
 
   // UI-Shaped Read Endpoints (Stage 2 UX Foundations — Entry UX Architecture Spec Section 3.2)
