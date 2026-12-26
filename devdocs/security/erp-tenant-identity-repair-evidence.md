@@ -129,7 +129,7 @@ The current source assessment has not established either:
 - a Level A signer/attestation binding the exact current ERP database contents to the immutable Catalog identity and generation; or
 - a concrete Level B package of genuinely independent external records corroborating the same tenant identity and a defensible provenance chain to the exact current database contents.
 
-Therefore no qualifying evidence package is currently established. The repair implementation remains blocked pending identification and verification of Level A or Level B evidence.
+Therefore no qualifying real-world evidence package is currently established. This blocks enabling or performing repair against real ERP databases, but does not block implementation or isolated mechanism testing with synthetic test-only fixtures. Such fixtures must be technically excluded from production trust configuration and cannot establish real tenant ownership.
 
 ## 6. Authority, mutation and audit contract
 
@@ -306,9 +306,26 @@ AC-05.4 is a design contract. AC-05.5 separately proves complete rollback/non-mu
 
 ## 7. Implementation and verification gates
 
-The policy is currently a design requirement, not an implemented assurance mechanism.
+The policy is a normative design contract. Real-world evidence availability and implementation/testing of the repair mechanism are separate concerns.
 
-Before repair implementation can be accepted, #646 MUST identify and verify a concrete Level A or Level B evidence source/package and demonstrate:
+### 7.1 Test implementation may proceed with synthetic fixtures
+
+#646 may implement and verify the repair mechanism using isolated disposable databases and synthetic, explicitly test-only evidence fixtures. These fixtures exercise the verifier and workflow; they do not prove that any real ERP database belongs to a particular tenant.
+
+The test suite MUST include:
+- synthetic Level A fixtures signed by a test-only issuer/key held exclusively by the test harness, with exact Catalog system ID, generation and current logical database-content binding;
+- synthetic Level B fixtures from multiple separately modelled provenance sources, with explicit source-independence assertions, content binding, recorded limitations, weaker-assurance acknowledgement and distinct-principal approval;
+- Level C fixtures for operator assertion, database-local identity, path/slug/name, unsigned manifest alone, dependent/copy-derived sources, stale or incomplete evidence, conflicts, forged signatures and content mismatch;
+- positive tests for the intended Level A and Level B verifier paths, and negative tests proving Level C and invalid variants are rejected before any writable ERP open;
+- end-to-end transaction, receipt, audit, rollback, crash-recovery, idempotency, concurrency, access-control and non-disclosure tests specified by AC-05.5.
+
+### 7.2 Production isolation is mandatory
+
+Test-only evidence MUST be unambiguously distinguishable from production evidence. Test private keys, issuers, fixture identifiers and trust configuration MUST exist only in test scope. Production builds and runtime configuration MUST NOT load or trust test issuers/keys, accept fixture references, expose a test-mode bypass, or allow caller-controlled assurance downgrades. Tests MUST prove these boundaries, including attempts to pass test fixtures through production evidence resolution. A synthetic Level A signature is only a test of cryptographic verification mechanics; it is not an independently trusted production attestation. Synthetic Level B sources are only a test of corroboration logic; they do not establish actual source independence or real-world provenance.
+
+### 7.3 Real repair remains gated on real evidence
+
+Before any repair can be enabled or performed against a real ERP database, #646 MUST identify and independently verify a concrete real-world Level A or Level B evidence source/package and demonstrate:
 - exact immutable tenant/generation binding;
 - current database-content binding, including SQLite WAL consistency where applicable;
 - independent source provenance and conflict detection;
@@ -319,9 +336,11 @@ Before repair implementation can be accepted, #646 MUST identify and verify a co
 - transactional success and append-only audit evidence; and
 - no ordinary open/provision/clone/restore path can invoke or fall back to repair.
 
-No production ERP database repair, Catalog migration, tombstone reactivation or live restore/overwrite is authorised by this policy.
+No production ERP database repair, Catalog migration, tombstone reactivation or live restore/overwrite is authorised by this policy. Passing synthetic-fixture tests MUST NOT be represented as satisfaction of the real-world evidence prerequisite.
 
 ## 8. Change history
+
+- **2026-12-26:** Clarified that synthetic Level A/B/C fixtures may be used only in isolated test environments to implement and verify the repair mechanism. Test fixtures cannot establish real tenant ownership or be trusted by production configuration. Real Level A/B evidence remains a hard prerequisite for enabling or performing any repair against a real ERP database.
 
 - **2026-12-26:** Defined AC-05.4 transactional repair and cross-database audit coupling: frozen evidence-bound plan, durable mutation fence, read-only snapshot including WAL, in-transaction revalidation, narrow compare-and-swap update, pre-provisioned immutable ERP operation receipt, and Catalog prepare/commit/reconcile state machine. Explicitly handles crash/unknown-commit and audit-outage windows without falsely claiming cross-database atomicity. Design only; no endpoint, receipt schema, migration or repair implementation is claimed.
 - **2026-12-26:** Defined AC-05.3 audit event schema and access controls: server-derived immutable actor identity; mandatory reason and resolved evidence references; exact before/after identity and content references; Level B distinct-principal maker/checker approval; least-privilege audit reads; append-only integrity and fail-closed audit availability. Design only; no repair endpoint or audit implementation is claimed.
