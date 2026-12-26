@@ -8,7 +8,7 @@ const ERP_GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-
 const SHA256_PATTERN = /^[0-9a-f]{64}$/i;
 const REQUIRED_RECEIPT_COLUMNS = [
   'receipt_id', 'operation_id', 'schema_version', 'catalog_system_id',
-  'generation_id', 'fencing_token', 'actor_id', 'assurance_level',
+  'generation_id', 'fencing_token', 'actor_id', 'approver_id', 'assurance_level',
   'evidence_package_id', 'evidence_version', 'evidence_digest',
   'before_identity_json', 'after_identity_json', 'before_content_digest',
   'after_content_digest', 'prepare_event_id', 'prepare_event_hash',
@@ -214,6 +214,7 @@ function validateEvidence(evidence, target, snapshot, actor) {
         evidence.weakerAssuranceAcknowledged !== true ||
         Number(approval.approverId) <= 0 ||
         Number(approval.approverId) === actor.id ||
+        approval.approverVerified !== true || approval.approverRole !== 'catalog_admin' ||
         approval.decision !== 'approved') {
       throw repairError('ERP_IDENTITY_REPAIR_LEVEL_B_APPROVAL_REQUIRED', 'Level B requires independent corroboration, explicit weaker-assurance acknowledgement and approval by a different Catalog Administrator.');
     }
@@ -540,6 +541,7 @@ export function createErpIdentityRepairService({
             generation_id: plan.generationId,
             fencing_token: Number(fencingToken),
             actor_id: String(actor.id),
+            approver_id: evidence.approverId,
             assurance_level: evidence.assuranceLevel,
             evidence_package_id: evidence.packageId,
             evidence_version: evidence.version,
