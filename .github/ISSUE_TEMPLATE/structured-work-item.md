@@ -145,3 +145,21 @@ labels: []
 | YYYY-MM-DD | Issue created / material update | — |
 
 <!-- Every independently actionable criterion/sub-gate must use the six numbered points: Objective, Bounded scope, Dependencies, Verification, Required evidence, Required documentation updates. Keep each concise; use None — reason where inapplicable. Shared dependencies/ownership may be stated once under the parent group and referenced by AC ID, but retain all six points on every gate. See sections 4 and 14 of the canonical issue standard. -->\n<!-- The six points are mandatory, not a maximum. Add further numbered or clearly labelled points whenever needed to clarify requirements, constraints, expected behaviour, edge cases, sequencing, exclusions or ownership boundaries. Preserve all six standard points in order; clarity and completeness take priority over an exact six-point limit. -->
+
+
+## Closure summary — YYYY-MM-DD
+<!-- Mandatory before closing; use the seven subsections in §10.1 of the canonical standard. The summary must explain the actual fix, not just list PRs or say all gates passed. Include concrete before/after behaviour, important source/migration/test/documentation paths, exact executed verification and commit SHAs, dependencies, exclusions/risks and final state. A closure comment alone is not sufficient. -->
+
+### 1. Disposition and completed scope
+
+### 2. True issue / root cause
+
+### 3. What was delivered (the fix)
+
+### 4. What was tested / verification evidence
+
+### 5. Merged PRs and dependencies
+
+### 6. Deferred/excluded work, residual risks and follow-ups
+
+### 7. Final state
