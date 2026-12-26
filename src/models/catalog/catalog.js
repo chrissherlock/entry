@@ -8424,6 +8424,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         options.restoreFaultInjector?.('after_books_database_switch', Object.freeze({
           operationId: restorePlan.operationId,
           generationId: targetGenerationPlan.generationId,
+          erpGuid: targetGenerationPlan.erpGuid,
+          slug: target.slug,
+          attachmentsDir: restorePlan.attachmentsDir,
         }));
         restoreOperationJournal.advance(restorePlan.operationId, 'books_published');
         writeAttachments(restorePlan, {
