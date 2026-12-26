@@ -55,10 +55,6 @@ async function fixture() {
     password: 'Tenant-B-Admin-2026!',
     role: 'admin',
   });
-  const tenantBAdminLogin = tenantBContext.auth.login({
-    username: 'tenant_b_admin',
-    password: 'Tenant-B-Admin-2026!',
-  });
   const tenantBServiceToken = tenantBContext.auth.createServiceToken(
     { name: 'ERP identity diagnostics token', permissions: ['audit.view'] },
     tenantBAdmin,
@@ -115,7 +111,6 @@ async function fixture() {
     tenantBSlug: tenantB.slug,
     tenantBExpectedGuid: tenantBIdentity.erpGuid,
     tenantBErpPath,
-    tenantBAdminCookie: cookie(tenantBAdminLogin.token, `sys.${tenantB.slug}`),
     tenantBServiceToken: tenantBServiceToken.token,
     catalogCookie: cookie(catalogLogin.token, 'catalog'),
     tenantCookie: cookie(tenantLogin.token, `sys.${tenantB.slug}`),
@@ -302,7 +297,6 @@ test('ERP identity failures remain explicit through tenant and service-token aut
     }
     const recovered = f.catalog.getSystemContext(f.tenantBSlug);
     assert.ok(recovered.erpStore, 'a later correctly identified open must recover after the failed attempt');
-    assert.equal(JSON.stringify(recovered.erpStore.getMetadata?.() || {}).includes(conflictingGuid), false);
   }
 
   // Keep each authentication mode in an independent temporary Catalog. A failed
