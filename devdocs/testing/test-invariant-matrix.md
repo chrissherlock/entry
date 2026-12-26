@@ -448,6 +448,8 @@ The historical staged-retirement tests remain classified as temporary legacy imp
 | Descriptive active-system slug changes do not mutate canonical tenant or principal identity. | Shared identity context switch and token issuer | `test/integration/cross-module/master-plan-unification.test.js` — before/after token claims assert exact tenant GUID, principal type and principal ID equality. | Shared identity contract/integration; does not rename Catalog storage slug. |
 | Integration credential rotation changes the credential identity but preserves the integration principal envelope. | Catalog integration rotation and identity-context endpoint | `test/integration/catalog/request-tracing-auth.test.js` — old credential rejected, replacement token ID differs, exact tenant GUID/type/integration-record ID envelope preserved. | HTTP + database integration. |
 
+**Execution evidence:** AC-05.2 was verified and merged in [PR #949](https://github.com/chrissherlock/entry/pull/949); exact-head required CI [#51942632358](https://github.com/chrissherlock/entry/actions/runs/51942632358) and full-suite profiling [#51942632372](https://github.com/chrissherlock/entry/actions/runs/51942632372) passed.
+
 ## #643 AC-05.3 — Principal-class boundary matrix
 
 | Principal class | Expected identity / disposition | Enforcement boundary | Executable evidence | Coverage boundary |
