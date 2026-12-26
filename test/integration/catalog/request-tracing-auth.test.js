@@ -92,7 +92,7 @@ async function fixture() {
   catalog.closeSystemContext(tenantA.slug);
   const tenantAIdentity = catalog.getSystemById(tenantA.id);
   assert.equal(tenantAIdentity.slug, tenantA.slug);
-  const tenantAErpPath = path.join(dataDir, 'erps', tenantAIdentity.erpGuid, 'erp.db');
+  const tenantAErpPath = path.join(dataDir, tenantAIdentity.erpDbFilename || `erps/${tenantAIdentity.erpGuid}/erp.db`);
   assert.equal(fs.existsSync(tenantAErpPath), true, 'the test must tamper the ERP file registered to tenant A');
   const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
   const { server, baseUrl } = await startServer(app);
