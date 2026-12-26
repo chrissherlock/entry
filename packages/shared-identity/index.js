@@ -2,9 +2,10 @@
  * Shared Identity & Unified Context Envelope (`packages/shared-identity/index.js`).
  *
  * Provides a dedicated shared SQLite user/session store (`<dataDir>/identity.db`)
- * plus HMAC-SHA256 signed context tokens carrying:
- *   { userId, username, activeEntityId, activeLedgerId, activeSystemSlug,
- *     duty, roles, allAppsAccess, allowedAppKeys }
+ * plus HMAC-SHA256 signed `erp2` context tokens carrying the canonical typed
+ * identity envelope `{ tenantErpGuid, principalType, principalId }` alongside
+ * descriptive session/context claims. Legacy `erp1` tokens remain verifiable
+ * only for the separately sequenced compatibility/rejection work.
  * so `erp.books` and standalone Express satellite services (such as `erp.leasing`)
  * share one consistent authentication and entity/ledger scoping boundary.
  */
@@ -84,6 +85,25 @@ export function openIdentityDatabase(dbPath) {
   return db;
 }
 
+function normalizeTypedIdentityEnvelope(identityContext) {
+  if (!identityContext || typeof identityContext !== 'object' || Array.isArray(identityContext)) {
+    throw new TypeError('A trusted tenant-bound principal identity context is required to issue an erp2 token.');
+  }
+  const tenantErpGuid = String(identityContext.tenantErpGuid ?? '').trim().toLowerCase();
+  const principalType = String(identityContext.principalType ?? '').trim();
+  const principalId = String(identityContext.principalId ?? '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(tenantErpGuid)) {
+    throw new TypeError('A canonical tenant UUIDv4 is required to issue an erp2 token.');
+  }
+  if (!['human', 'integration'].includes(principalType)) {
+    throw new TypeError('Only human and integration principals may receive an erp2 token.');
+  }
+  if (!/^[1-9][0-9]*$/.test(principalId) || !Number.isSafeInteger(Number(principalId))) {
+    throw new TypeError('A canonical positive tenant-local principal ID is required to issue an erp2 token.');
+  }
+  return Object.freeze({ tenantErpGuid, principalType, principalId });
+}
+
 export function createSharedIdentity(db, { signingSecret = '' } = {}) {
   const secret =
     String(signingSecret || process.env.ENTRY_IDENTITY_SECRET || '').trim() ||
@@ -111,9 +131,15 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
     };
   }
 
-  function issueContextToken(claims, ttlSeconds = 3600) {
+  function issueContextToken(claims, identityContext, ttlSeconds = 3600) {
+    const identity = normalizeTypedIdentityEnvelope(identityContext);
+    if (!claims || typeof claims !== 'object' || Array.isArray(claims)) {
+      throw new TypeError('Descriptive context claims are required to issue an erp2 token.');
+    }
     const nowSec = Math.floor(Date.now() / 1000);
     const payload = {
+      tokenVersion: 2,
+      ...identity,
       userId: claims.userId,
       username: claims.username,
       displayName: claims.displayName || claims.username,
@@ -129,21 +155,22 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
     };
     const encoded = base64UrlEncode(JSON.stringify(payload));
     const sig = base64UrlEncode(crypto.createHmac('sha256', secret).update(encoded).digest());
-    return `erp1.${encoded}.${sig}`;
+    return `erp2.${encoded}.${sig}`;
   }
 
   function verifyContextToken(token) {
-    if (typeof token !== 'string' || !token.startsWith('erp1.')) return null;
+    if (typeof token !== 'string') return null;
     const parts = token.split('.');
-    if (parts.length !== 3) return null;
-    const [, encoded, sig] = parts;
+    if (parts.length !== 3 || !['erp1', 'erp2'].includes(parts[0])) return null;
+    const [version, encoded, sig] = parts;
     const expected = base64UrlEncode(crypto.createHmac('sha256', secret).update(encoded).digest());
     const a = Buffer.from(sig);
     const b = Buffer.from(expected);
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
     try {
       const payload = JSON.parse(base64UrlDecode(encoded));
-      if (!payload || typeof payload !== 'object') return null;
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+      if (version === 'erp2' && payload.tokenVersion !== 2) return null;
       if (payload.exp && Math.floor(Date.now() / 1000) > Number(payload.exp)) return null;
       return payload;
     } catch {
@@ -247,7 +274,7 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
       .map(mapUser);
   }
 
-  function authenticate({ username, password, entityId, ledgerId, systemSlug = 'default', duty = 'operator' } = {}) {
+  function authenticate({ username, password, entityId, ledgerId, systemSlug = 'default', duty = 'operator', identityContext } = {}) {
     const row = db
       .prepare('SELECT id, password_hash AS passwordHash, is_disabled AS isDisabled FROM shared_users WHERE username = ?')
       .get(String(username || '').trim());
@@ -255,6 +282,7 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
     if (!verifyPassword(String(password || ''), row.passwordHash)) return null;
 
     const user = getUserById(row.id);
+    const trustedIdentity = normalizeTypedIdentityEnvelope(identityContext);
     const activeEntityId = String(entityId || user.defaultEntityId || 'default');
     const activeLedgerId = Number(ledgerId || user.defaultLedgerId || 1);
     const activeSystemSlug = String(systemSlug || 'default');
@@ -286,7 +314,7 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
 
     return {
       sessionToken: rawToken,
-      contextToken: issueContextToken(context),
+      contextToken: issueContextToken(context, trustedIdentity),
       context,
       expiresAt,
     };
@@ -324,9 +352,10 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
     };
   }
 
-  function switchContext(rawToken, { activeEntityId, activeLedgerId, activeSystemSlug } = {}) {
+  function switchContext(rawToken, { activeEntityId, activeLedgerId, activeSystemSlug, identityContext } = {}) {
     const current = resolveSession(rawToken);
     if (!current) return null;
+    const trustedIdentity = normalizeTypedIdentityEnvelope(identityContext);
     const nextEntity = activeEntityId !== undefined ? String(activeEntityId) : current.activeEntityId;
     const nextLedger = activeLedgerId !== undefined ? Number(activeLedgerId) : current.activeLedgerId;
     const nextSlug = activeSystemSlug !== undefined ? String(activeSystemSlug) : current.activeSystemSlug;
@@ -340,7 +369,7 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
     const updated = { ...current, activeEntityId: nextEntity, activeLedgerId: nextLedger, activeSystemSlug: nextSlug };
     return {
       context: updated,
-      contextToken: issueContextToken(updated),
+      contextToken: issueContextToken(updated, trustedIdentity),
     };
   }
 
