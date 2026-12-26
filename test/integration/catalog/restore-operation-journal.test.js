@@ -334,6 +334,7 @@ test('restore operation status projection is allowlisted, terminal-aware and bou
     phase: 'succeeded',
     disposition: 'published_and_verified',
     terminal: true,
+    interrupted: false,
     createdAt: statuses[0].createdAt,
     updatedAt: statuses[0].updatedAt,
   });
