@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { createCatalog } from '../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../helpers/catalog-identity.js';
 import { inventoryCatalogPaths } from '../../scripts/inventory-catalog-paths.mjs';
 
 function snapshotTree(root) {
@@ -109,6 +109,7 @@ test('Catalog path inventory detects duplicate attachment ownership and unsafe p
   const { dataDir, systems } = await createFixture(['Inventory Alpha', 'Inventory Beta']);
   try {
     const db = new DatabaseSync(path.join(dataDir, 'catalog.db'));
+    db.exec('PRAGMA foreign_keys = OFF'); // Deliberately create a corrupt persisted fixture for read-only inventory.
     try {
       // This fixture intentionally models a previously persisted/corrupted
       // Catalog whose path identities predate the current immutable guards.
@@ -117,6 +118,7 @@ test('Catalog path inventory detects duplicate attachment ownership and unsafe p
       db.exec(`
         DROP TRIGGER IF EXISTS trg_catalog_system_path_generation_immutable;
         DROP TRIGGER IF EXISTS trg_catalog_module_path_generation_immutable;
+        DROP TRIGGER IF EXISTS trg_catalog_module_identity_update;
       `);
       db.prepare('UPDATE systems SET attachments_dirname = ?, db_filename = ? WHERE id = ?')
         .run(systems[0].attachmentsDirname, '../outside-books.db', systems[1].id);

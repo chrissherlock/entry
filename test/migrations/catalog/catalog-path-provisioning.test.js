@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ensureCatalogPathProvisioningSchema } from '../../../src/models/catalog/path-provisioning.js';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-path-provisioning-'));
@@ -192,6 +192,7 @@ test('clone Idempotency-Key binds source, mode and selected-user policy', async 
     name: 'Idempotent Clone',
     cloneMode: 'structure_only',
     selectedUserIds: [sourceUser.id],
+    devAdminUsername: 'path-provisioning-operator',
     devPassword: 'StructureClonePass123!',
     provisioningOperationKey: 'clone-request-key',
   };
@@ -199,6 +200,11 @@ test('clone Idempotency-Key binds source, mode and selected-user policy', async 
   const replay = catalog.cloneSystem(source.id, { ...request, selectedUserIds: [sourceUser.id] }, 'admin');
   assert.equal(replay.system.id, first.system.id);
   assert.equal(replay.operationAlreadyCompleted, true);
+
+  assert.throws(
+    () => catalog.cloneSystem(source.id, { ...request, devPassword: 'DifferentClonePassword123!' }, 'admin'),
+    (error) => error.code === 'IDEMPOTENCY_CREDENTIAL_MISMATCH',
+  );
 
   assert.throws(
     () => catalog.cloneSystem(source.id, { ...request, cloneMode: 'deidentified' }, 'admin'),
@@ -453,7 +459,7 @@ test('lazy module provisioning failure fences the active generation for manual r
   assert.equal(fs.lstatSync(modulePath).isDirectory(), true, 'failed target remains visible for operator repair');
 });
 
-test('operational system and module rows cannot be inserted with a fabricated generation', async (t) => {
+test('operational system and module rows cannot be assigned a fabricated generation', async (t) => {
   const dataDir = tempDir();
   let catalog;
   t.after(async () => {
@@ -462,15 +468,40 @@ test('operational system and module rows cannot be inserted with a fabricated ge
   });
 
   catalog = createCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  const now = new Date().toISOString();
+  const erpGuid = '11111111-1111-4111-8111-111111111111';
+  const moduleGuid = '22222222-2222-4222-8222-222222222222';
+
+  catalog.catalogDb.prepare(`
+    INSERT INTO catalog_erp_identities (
+      erp_guid, created_at, lifecycle_state, tombstoned_at, origin_system_id
+    ) VALUES (?, ?, 'ACTIVE', NULL, NULL)
+  `).run(erpGuid, now);
+
   assert.throws(() => catalog.catalogDb.prepare(`
-    INSERT INTO systems (
-      slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename, path_generation_id
-    ) VALUES ('forged', 'Forged', 'forged.db', 'forged/attachments', 'erp-forged', 'erps/erp-forged/erp.db', 'missing-generation')
-  `).run(), /path generation does not match its ERP identity/i);
+    INSERT INTO systems (slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename, path_generation_id)
+    VALUES ('forged-generation', 'Forged Generation', 'forged-generation.db',
+      'forged-generation/attachments', ?, ?, 'missing-generation')
+  `).run(erpGuid, `erps/${erpGuid}/erp.db`), /path generation does not match its ERP identity/i);
+
+  // A blank generation is the supported legacy/unbound state. Register a
+  // matching system and module identity, then prove the module row cannot be
+  // bound to a fabricated generation either.
+  catalog.catalogDb.prepare(`
+    INSERT INTO systems (slug, name, db_filename, attachments_dirname, erp_guid, erp_db_filename, path_generation_id)
+    VALUES ('module-generation-owner', 'Module Generation Owner', 'module-generation-owner.db',
+      'module-generation-owner/attachments', ?, ?, '')
+  `).run(erpGuid, `erps/${erpGuid}/erp.db`);
+  catalog.catalogDb.prepare(`
+    INSERT INTO catalog_module_identities (
+      module_guid, erp_guid, module_type, created_at, lifecycle_state, tombstoned_at
+    ) VALUES (?, ?, 'leases', ?, 'ACTIVE', NULL)
+  `).run(moduleGuid, erpGuid, now);
 
   assert.throws(() => catalog.catalogDb.prepare(`
     INSERT INTO erp_modules (
       module_guid, erp_guid, module_type, display_name, status, db_filename, path_generation_id
-    ) VALUES ('module-forged', 'erp-forged', 'leases', 'Leases', 'active', 'apps/leasing/forged.db', 'missing-generation')
-  `).run(), /path generation does not match its ERP identity/i);
+    ) VALUES (?, ?, 'leases', 'Leases', 'active', 'apps/leasing/module-generation-owner.db', 'missing-generation')
+  `).run(moduleGuid, erpGuid), /path generation does not match its ERP identity/i);
+
 });

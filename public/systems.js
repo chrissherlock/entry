@@ -34,13 +34,20 @@ const els = {
   pwProdSource: document.getElementById('pw-prod-source'),
   pwFromProdName: document.getElementById('pw-from-prod-name'),
   pwCloneMode: document.getElementById('pw-clone-mode'),
-  pwSandboxPass: document.getElementById('pw-sandbox-pass'),
+  pwBootstrapDevWrap: document.getElementById('pw-bootstrap-dev-wrap'),
+  pwBootstrapDevUsername: document.getElementById('pw-bootstrap-dev-username'),
+  pwBootstrapDevPassword: document.getElementById('pw-bootstrap-dev-password'),
+  pwBootstrapTestWrap: document.getElementById('pw-bootstrap-test-wrap'),
+  pwBootstrapTestUsername: document.getElementById('pw-bootstrap-test-username'),
+  pwBootstrapTestPassword: document.getElementById('pw-bootstrap-test-password'),
+  pwBootstrapProdWrap: document.getElementById('pw-bootstrap-prod-wrap'),
+  pwBootstrapProdUsername: document.getElementById('pw-bootstrap-prod-username'),
+  pwBootstrapProdPassword: document.getElementById('pw-bootstrap-prod-password'),
   pwScratchName: document.getElementById('pw-scratch-name'),
   pwScratchCurrency: document.getElementById('pw-scratch-currency'),
   pwScratchMethod: document.getElementById('pw-scratch-method'),
   pwScratchAdminUser: document.getElementById('pw-scratch-admin-user'),
-  pwScratchProdPass: document.getElementById('pw-scratch-prod-pass'),
-  pwScratchSandboxPass: document.getElementById('pw-scratch-sandbox-pass'),
+  pwScratchProdWrap: document.getElementById('pw-scratch-prod-pass-wrap'),
   pipeWizCloseX: document.getElementById('pipe-wiz-close-x'),
   pipeWizCancel: document.getElementById('pipe-wiz-cancel'),
   pipeWizSubmit: document.getElementById('pipe-wiz-submit'),
@@ -733,8 +740,9 @@ els.tbody?.addEventListener('click', async (e) => {
       els.cloneEnv.value = 'dev';
       els.cloneMode.value = 'deidentified';
       els.cloneName.value = `${sys.name} (DEV)`;
-      const cloneDisableCb = document.getElementById('sys-clone-disable-until-confirmed');
-      if (cloneDisableCb) cloneDisableCb.checked = false;
+      const bootstrapUsernameInput = document.getElementById('sys-clone-bootstrap-username');
+      if (bootstrapUsernameInput) bootstrapUsernameInput.value = '';
+      if (els.clonePassword) els.clonePassword.value = '';
       loadMigrationUsersChecklist(
         sys.id,
         document.getElementById('sys-clone-users-list'),
@@ -951,9 +959,18 @@ els.defaultsForm?.addEventListener('submit', async (e) => {
   }
 });
 
-els.restoreTarget?.addEventListener('change', () => {
-  els.restoreNameWrap?.classList.toggle('hidden', Boolean(els.restoreTarget.value));
-});
+function syncRestoreBootstrapFields() {
+  const isOverwrite = Boolean(els.restoreTarget?.value);
+  const wrap = document.getElementById('sys-restore-bootstrap-wrap');
+  const username = document.getElementById('sys-restore-bootstrap-username');
+  const password = document.getElementById('sys-restore-bootstrap-password');
+  els.restoreNameWrap?.classList.toggle('hidden', isOverwrite);
+  wrap?.classList.toggle('hidden', isOverwrite);
+  if (username) username.required = !isOverwrite;
+  if (password) password.required = !isOverwrite;
+}
+els.restoreTarget?.addEventListener('change', syncRestoreBootstrapFields);
+syncRestoreBootstrapFields();
 
 els.restoreForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -964,6 +981,16 @@ els.restoreForm?.addEventListener('submit', async (e) => {
   }
   const overwriteId = els.restoreTarget?.value || '';
   const nameOverride = els.restoreName?.value.trim() || '';
+  const bootstrapAdminUsername = document.getElementById('sys-restore-bootstrap-username')?.value.trim() || '';
+  const bootstrapAdminPassword = document.getElementById('sys-restore-bootstrap-password')?.value || '';
+  if (!overwriteId && (bootstrapAdminUsername.length < 3 || bootstrapAdminUsername.length > 80 || /\s/.test(bootstrapAdminUsername))) {
+    showFeedback('Bootstrap administrator username must be 3–80 characters with no spaces.', 'err');
+    return;
+  }
+  if (!overwriteId && (bootstrapAdminPassword.length < 8 || bootstrapAdminPassword.length > 128)) {
+    showFeedback('Bootstrap administrator password must be 8–128 characters long.', 'err');
+    return;
+  }
   if (overwriteId) {
     const targetSys = allSystems.find((s) => String(s.id) === String(overwriteId));
     const confirmed = window.confirm(
@@ -972,9 +999,22 @@ els.restoreForm?.addEventListener('submit', async (e) => {
     if (!confirmed) return;
   }
 
+  const reasonInput = window.prompt('Reason for this restore (10–500 characters):');
+  if (reasonInput === null) return;
+  const operationReason = reasonInput.trim();
+  if (operationReason.length < 10 || operationReason.length > 500) {
+    showFeedback('Enter a restore reason between 10 and 500 characters.', 'err');
+    return;
+  }
+
   const params = new URLSearchParams();
-  if (overwriteId) params.set('overwriteSystemId', overwriteId);
-  else if (nameOverride) params.set('name', nameOverride);
+  if (overwriteId) {
+    params.set('operation', 'overwrite_same_tenant');
+    params.set('overwriteSystemId', overwriteId);
+  } else {
+    params.set('operation', 'restore_as_new');
+    if (nameOverride) params.set('name', nameOverride);
+  }
 
   if (els.restoreBtn) {
     els.restoreBtn.disabled = true;
@@ -986,7 +1026,14 @@ els.restoreForm?.addEventListener('submit', async (e) => {
     const res = await fetch(url, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/zip' },
+      headers: {
+        'Content-Type': 'application/zip',
+        'X-Operation-Reason': operationReason,
+        ...(overwriteId ? {} : {
+          'X-Bootstrap-Username': bootstrapAdminUsername,
+          'X-Bootstrap-Password': bootstrapAdminPassword,
+        }),
+      },
       body: buf,
     });
     const data = await res.json().catch(() => ({}));
@@ -995,6 +1042,7 @@ els.restoreForm?.addEventListener('submit', async (e) => {
     }
     allSystems = data.systems || allSystems;
     els.restoreForm.reset();
+    syncRestoreBootstrapFields();
     renderSystemsTable();
     const attText =
       data.attachmentsRestored > 0
@@ -1358,31 +1406,11 @@ function getSelectedMigrationUserIds(containerEl) {
 }
 
 function syncClonePasswordFieldVisibility() {
-  const mode = els.cloneMode?.value || 'deidentified';
-  const pwModeSel = document.getElementById('sys-clone-user-pw-mode');
   const pwWrap = document.getElementById('sys-clone-password-wrap');
   const pwLabel = document.getElementById('sys-clone-password-label');
-  const disableCb = document.getElementById('sys-clone-disable-until-confirmed');
-  const listEl = document.getElementById('sys-clone-users-list');
-  const selectedIds = getSelectedMigrationUserIds(listEl);
-
-  if (pwModeSel && mode === 'deidentified') {
-    pwModeSel.value = 'temp_password_force_change';
-  }
-  const pwMode = pwModeSel?.value || 'preserve_force_change';
-  const needsPassword =
-    mode === 'deidentified' ||
-    pwMode === 'temp_password_force_change' ||
-    (mode === 'structure_only' && (selectedIds.length === 0 || Boolean(disableCb?.checked)));
-
-  pwWrap?.classList.toggle('hidden', !needsPassword);
-  if (els.clonePassword) els.clonePassword.required = needsPassword;
-  if (pwLabel) {
-    pwLabel.textContent =
-      selectedIds.length === 0 && mode === 'structure_only'
-        ? 'Initial System Admin (Admin Duty) Password (min 8 chars)'
-        : 'Temporary Onboarding Password (min 8 chars — prompted to change on first sign-in)';
-  }
+  pwWrap?.classList.remove('hidden');
+  if (els.clonePassword) els.clonePassword.required = true;
+  if (pwLabel) pwLabel.textContent = 'New Bootstrap Administrator Password (8–128 characters)';
 }
 
 document.getElementById('sys-clone-users-all')?.addEventListener('click', () => {
@@ -1394,8 +1422,6 @@ document.getElementById('sys-clone-users-none')?.addEventListener('click', () =>
   syncClonePasswordFieldVisibility();
 });
 document.getElementById('sys-clone-users-list')?.addEventListener('change', syncClonePasswordFieldVisibility);
-document.getElementById('sys-clone-user-pw-mode')?.addEventListener('change', syncClonePasswordFieldVisibility);
-document.getElementById('sys-clone-disable-until-confirmed')?.addEventListener('change', syncClonePasswordFieldVisibility);
 els.cloneMode?.addEventListener('change', syncClonePasswordFieldVisibility);
 
 els.cloneForm?.addEventListener('submit', async (e) => {
@@ -1404,8 +1430,16 @@ els.cloneForm?.addEventListener('submit', async (e) => {
   if (!sourceId) return;
   const cloneMode = els.cloneMode.value;
   const selectedUserIds = getSelectedMigrationUserIds(document.getElementById('sys-clone-users-list'));
-  const userPasswordMode = document.getElementById('sys-clone-user-pw-mode')?.value || 'preserve_force_change';
-  const disableMigratedUntilConfirmed = Boolean(document.getElementById('sys-clone-disable-until-confirmed')?.checked);
+  const devAdminUsername = document.getElementById('sys-clone-bootstrap-username')?.value.trim() || '';
+  const devPassword = els.clonePassword?.value || '';
+  if (devAdminUsername.length < 3 || devAdminUsername.length > 80 || /\s/.test(devAdminUsername)) {
+    showFeedback('Bootstrap administrator username must be 3–80 characters with no spaces.', 'err');
+    return;
+  }
+  if (devPassword.length < 8 || devPassword.length > 128) {
+    showFeedback('Bootstrap administrator password must be 8–128 characters long.', 'err');
+    return;
+  }
   let confirmUnmaskedData = false;
   if (cloneMode === 'full_unmasked') {
     const src = allSystems.find((s) => Number(s.id) === sourceId);
@@ -1415,6 +1449,13 @@ els.cloneForm?.addEventListener('submit', async (e) => {
     const targetSummary = `${els.cloneName.value.trim() || 'Cloned System'} (${(els.cloneEnv.value || 'dev').toUpperCase()})`;
     confirmUnmaskedData = await confirmUnmaskedClone({ sourceLabel, targetSummary });
     if (!confirmUnmaskedData) return;
+  }
+  const reasonInput = window.prompt('Reason for this clone (10–500 characters):');
+  if (reasonInput === null) return;
+  const operationReason = reasonInput.trim();
+  if (operationReason.length < 10 || operationReason.length > 500) {
+    showFeedback('Enter a clone reason between 10 and 500 characters.', 'err');
+    return;
   }
   els.cloneSubmit.disabled = true;
   els.cloneSubmit.textContent = 'Cloning…';
@@ -1426,12 +1467,12 @@ els.cloneForm?.addEventListener('submit', async (e) => {
         name: els.cloneName.value.trim(),
         environment: els.cloneEnv.value,
         cloneMode,
+        reason: operationReason,
         confirmUnmaskedData,
         selectedUserIds,
-        userPasswordMode,
-        disableMigratedUntilConfirmed,
         pipelineId: clonePipeVal ? Number(clonePipeVal) : undefined,
-        devPassword: els.clonePassword.value,
+        devAdminUsername,
+        devPassword,
       }),
     });
     allSystems = data.systems || allSystems;
@@ -1492,94 +1533,18 @@ function syncFromExistingPipelineLabels() {
   const selectedUpper = selectedTargets.map((e) => e.toUpperCase());
   const descEl = document.getElementById('pw-from-existing-desc');
   const cloneLabelEl = document.getElementById('pw-clone-mode-label');
-  const passLabelEl = document.getElementById('pw-sandbox-pass-label');
-  const passHintEl = document.getElementById('pw-sandbox-pass-hint');
+  const stageCredentials = {
+    dev: { wrap: els.pwBootstrapDevWrap, username: els.pwBootstrapDevUsername, password: els.pwBootstrapDevPassword },
+    test: { wrap: els.pwBootstrapTestWrap, username: els.pwBootstrapTestUsername, password: els.pwBootstrapTestPassword },
+    prod: { wrap: els.pwBootstrapProdWrap, username: els.pwBootstrapProdUsername, password: els.pwBootstrapProdPassword },
+  };
+  for (const [stage, controls] of Object.entries(stageCredentials)) {
+    const required = selectedTargets.includes(stage);
+    controls.wrap?.classList.toggle('hidden', !required);
+    if (controls.username) controls.username.required = required;
+    if (controls.password) controls.password.required = required;
+  }
 
-  if (descEl) {
-    if (!chosen) {
-      descEl.innerHTML =
-        '<div class="offset-row"><span class="muted">Select a starting system (DEV, TEST, or PROD) to preview the linked stages.</span></div>';
-    } else {
-      const rawBase =
-        (els.pwFromProdName?.value || '').trim() ||
-        chosen.name.replace(/\s*\((DEV|TEST|PROD)\)\s*$/i, '').trim() ||
-        chosen.name;
-      const stages = [
-        { key: 'dev', label: 'DEV' },
-        { key: 'test', label: 'TEST' },
-        { key: 'prod', label: 'PROD' },
-      ];
-      descEl.innerHTML = stages
-        .map((st, idx) => {
-          const isExisting = st.key === env;
-          const willCreate = selectedTargets.includes(st.key);
-          const stageName = isExisting
-            ? chosen.name
-            : willCreate
-              ? `${rawBase} (${st.label})`
-              : 'Not created yet';
-          const statusHtml = isExisting
-            ? '<span class="badge badge-income">existing &mdash; kept as-is</span>'
-            : willCreate
-              ? '<span class="badge badge-asset">will be created</span>'
-              : '<span class="badge badge-system">deferred until ready</span>';
-          return `
-            <div class="offset-row" ${idx > 0 ? 'style="margin-top: 6px;"' : ''}>
-              <span><span class="env-pill env-${st.key}" style="margin-right: 6px;">${st.label}</span><strong>${escapeHtml(stageName)}</strong></span>
-              ${statusHtml}
-            </div>
-          `;
-        })
-        .join('');
-    }
-  }
-  const targetListLabel = selectedUpper.length ? selectedUpper.join(' & ') : 'new stage';
-  if (cloneLabelEl) {
-    cloneLabelEl.textContent = `How should ${targetListLabel} be seeded?`;
-  }
-  if (els.pwCloneMode && !els.pwCloneMode.dataset.userTouched) {
-    els.pwCloneMode.value = env === 'prod' ? 'deidentified' : 'structure_only';
-  }
-  const cloneMode = els.pwCloneMode?.value || 'deidentified';
-  const pwModeSel = document.getElementById('pw-user-pw-mode');
-  const pwWrap = document.getElementById('pw-sandbox-pass-wrap');
-  const disableCb = document.getElementById('pw-disable-until-confirmed');
-  const selectedIds = getSelectedMigrationUserIds(document.getElementById('pw-users-list'));
-
-  if (pwModeSel && cloneMode === 'deidentified') {
-    pwModeSel.value = 'temp_password_force_change';
-  }
-  const userPwMode = pwModeSel?.value || 'preserve_force_change';
-  const createsProd = selectedTargets.includes('prod');
-  const needsPassword =
-    selectedTargets.length > 0 &&
-    (cloneMode === 'deidentified' ||
-      userPwMode === 'temp_password_force_change' ||
-      (cloneMode === 'structure_only' && (selectedIds.length === 0 || Boolean(disableCb?.checked))));
-
-  pwWrap?.classList.toggle('hidden', !needsPassword);
-  if (passLabelEl) {
-    passLabelEl.textContent =
-      cloneMode === 'structure_only' && selectedIds.length === 0
-        ? `Initial System Admin (Admin Duty) Password for ${targetListLabel} (min 8 chars)`
-        : `Temporary Onboarding Password for ${targetListLabel} (min 8 chars)`;
-  }
-  if (passHintEl) {
-    passHintEl.innerHTML =
-      cloneMode === 'structure_only' && selectedIds.length === 0
-        ? `Creates an Admin-Duty-only <code>admin</code> account inside ${targetListLabel}. Sign in under <strong>Admin Duty</strong> to add Operational users.`
-        : `Migrated users will be prompted to change this password on first sign-in.`;
-  }
-  if (els.pwSandboxPass) {
-    els.pwSandboxPass.required = needsPassword;
-    if (createsProd) {
-      if (els.pwSandboxPass.value === 'dev-sandbox-pass') els.pwSandboxPass.value = '';
-      els.pwSandboxPass.placeholder = 'Enter a strong password (min 8 chars)';
-    } else {
-      if (!els.pwSandboxPass.value) els.pwSandboxPass.value = 'dev-sandbox-pass';
-      els.pwSandboxPass.placeholder = 'Sandbox password (min 8 chars)';
-    }
-  }
   if (els.pipeWizSubmit && activePipeWizMode === 'from_prod') {
     els.pipeWizSubmit.textContent = selectedUpper.length
       ? `Create ${selectedUpper.join(' & ')} & Link Pipeline`
@@ -1616,6 +1581,13 @@ function openPipelineWizard({ mode = 'from_prod', prodSystemId = null } = {}) {
 
   if (els.pwCloneMode) {
     delete els.pwCloneMode.dataset.userTouched;
+  }
+
+  for (const stage of ['dev', 'test', 'prod']) {
+    const username = document.getElementById(`pw-bootstrap-${stage}-username`);
+    const password = document.getElementById(`pw-bootstrap-${stage}-password`);
+    if (username) username.value = '';
+    if (password) password.value = '';
   }
 
   if (els.pwProdSource) {
@@ -1660,8 +1632,6 @@ document.getElementById('pw-users-select-none')?.addEventListener('click', () =>
   syncFromExistingPipelineLabels();
 });
 document.getElementById('pw-users-list')?.addEventListener('change', syncFromExistingPipelineLabels);
-document.getElementById('pw-user-pw-mode')?.addEventListener('change', syncFromExistingPipelineLabels);
-document.getElementById('pw-disable-until-confirmed')?.addEventListener('change', syncFromExistingPipelineLabels);
 
 els.pwFromProdName?.addEventListener('input', syncFromExistingPipelineLabels);
 els.pwCloneMode?.addEventListener('change', () => {
@@ -1675,8 +1645,11 @@ for (const key of ['dev', 'test', 'prod']) {
 
 document.getElementById('pw-scratch-create-prod')?.addEventListener('change', (e) => {
   const showProd = Boolean(e.target.checked);
-  document.getElementById('pw-scratch-prod-pass-wrap')?.classList.toggle('hidden', !showProd);
-  if (els.pwScratchProdPass) els.pwScratchProdPass.required = showProd;
+  els.pwScratchProdWrap?.classList.toggle('hidden', !showProd);
+  const username = document.getElementById('pw-scratch-prod-username');
+  const password = document.getElementById('pw-scratch-prod-password');
+  if (username) username.required = showProd;
+  if (password) password.required = showProd;
   if (els.pipeWizSubmit && activePipeWizMode === 'from_scratch') {
     els.pipeWizSubmit.textContent = showProd
       ? 'Create DEV, TEST & PROD Pipeline'
@@ -1763,11 +1736,24 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
           name: els.pwScratchName.value.trim(),
           currency: els.pwScratchCurrency.value,
           accountingMethod: els.pwScratchMethod.value,
-          prodAdminUsername: breakGlassAdmin.username,
           breakGlassAdmin,
           createProd,
-          prodAdminPassword: createProd ? els.pwScratchProdPass.value : '',
-          sandboxPassword: els.pwScratchSandboxPass.value,
+          bootstrapAdmins: {
+            dev: {
+              username: document.getElementById('pw-scratch-dev-username')?.value.trim() || '',
+              password: document.getElementById('pw-scratch-dev-password')?.value || '',
+            },
+            test: {
+              username: document.getElementById('pw-scratch-test-username')?.value.trim() || '',
+              password: document.getElementById('pw-scratch-test-password')?.value || '',
+            },
+            ...(createProd ? {
+              prod: {
+                username: document.getElementById('pw-scratch-prod-username')?.value.trim() || '',
+                password: document.getElementById('pw-scratch-prod-password')?.value || '',
+              },
+            } : {}),
+          },
         }),
       });
     } else {
@@ -1776,8 +1762,18 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
       const targetEnvironments = getSelectedPipelineTargetEnvs(srcEnvLower);
       const cloneMode = els.pwCloneMode.value;
       const selectedUserIds = getSelectedMigrationUserIds(document.getElementById('pw-users-list'));
-      const userPasswordMode = document.getElementById('pw-user-pw-mode')?.value || 'preserve_force_change';
-      const disableMigratedUntilConfirmed = Boolean(document.getElementById('pw-disable-until-confirmed')?.checked);
+      const bootstrapAdmins = {};
+      for (const stage of targetEnvironments) {
+        const username = document.getElementById(`pw-bootstrap-${stage}-username`)?.value.trim() || '';
+        const password = document.getElementById(`pw-bootstrap-${stage}-password`)?.value || '';
+        if (username.length < 3 || username.length > 80 || /\s/.test(username)) {
+          throw new Error(`Enter a named ${stage.toUpperCase()} bootstrap administrator username (3–80 characters, no spaces).`);
+        }
+        if (password.length < 8 || password.length > 128) {
+          throw new Error(`Enter a fresh ${stage.toUpperCase()} bootstrap administrator password (8–128 characters).`);
+        }
+        bootstrapAdmins[stage] = { username, password };
+      }
       let confirmUnmaskedData = false;
       if (cloneMode === 'full_unmasked' && targetEnvironments.length > 0) {
         const srcEnv = srcEnvLower.toUpperCase();
@@ -1801,9 +1797,7 @@ els.pipeWizForm?.addEventListener('submit', async (e) => {
           cloneMode,
           confirmUnmaskedData,
           selectedUserIds,
-          userPasswordMode,
-          disableMigratedUntilConfirmed,
-          sandboxPassword: els.pwSandboxPass.value,
+          bootstrapAdmins,
         }),
       });
     }
@@ -1871,8 +1865,6 @@ els.pipelinesList?.addEventListener('click', async (e) => {
       els.cloneEnv.value = targetEnv;
       els.cloneMode.value = targetEnv === 'prod' ? 'structure_only' : 'deidentified';
       els.cloneName.value = targetEnv === 'prod' ? `${pipeName} (PROD)` : `${pipeName} (${targetEnv.toUpperCase()})`;
-      const cloneDisableCb = document.getElementById('sys-clone-disable-until-confirmed');
-      if (cloneDisableCb) cloneDisableCb.checked = false;
       loadMigrationUsersChecklist(
         sys.id,
         document.getElementById('sys-clone-users-list'),

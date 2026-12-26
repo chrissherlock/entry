@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog, installTestCatalogIdentityRegistry } from '../../helpers/catalog-identity.js';
 import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 
 function tempDir(prefix) {
@@ -18,6 +18,7 @@ test('Issue #783: restore-overwrite rejects a cleanup-pending generation before 
     const source = cat.createSystem({ name: 'Pending Cleanup Source', provisionModulesNow: false }, 'admin');
     const target = cat.createSystem({ name: 'Pending Cleanup Target', provisionModulesNow: false }, 'admin');
     const backup = cat.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const targetDbPath = path.join(dataDir, 'systems', target.dbFilename);
     const original = fs.readFileSync(targetDbPath);
 
@@ -27,8 +28,8 @@ test('Issue #783: restore-overwrite rejects a cleanup-pending generation before 
       action: 'cleanup_pending',
     });
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
-      /not in the required active state for restore_overwrite/,
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }, 'admin'),
+      /missing or is not in an allowed lifecycle state/,
     );
     assert.deepEqual(fs.readFileSync(targetDbPath), original);
     assert.equal(

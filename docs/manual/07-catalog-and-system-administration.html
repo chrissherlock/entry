@@ -137,12 +137,12 @@
   <li><strong>Link Existing:</strong> Connects existing systems into a single pipeline.</li>
 </ol>
 
-<h3 id="selective-user-migration">Selective User Migration, Forced Password Change &amp; Pending Confirmation</h3>
-<p>When cloning a system or provisioning new stages from an existing system, Entry lets you control exactly how user accounts carry over:</p>
+<h3 id="selective-user-migration">Copied User Accounts &amp; Fresh Bootstrap Administrator</h3>
+<p>For every clone mode, copied user records are retained only where needed for historical references or where selected for structure-only migration. Copied accounts are disabled and both <code>password_hash</code> and <code>admin_password_hash</code> are cleared. Archived passwords are never preserved or replaced with a shared sandbox password.</p>
 <ul>
-  <li><strong>Users to Migrate Checklist:</strong> Choose which individual users from the source system should be migrated into the target database (unselected users on data clones are <em>disabled</em> rather than deleted so historical foreign keys stay intact).</li>
-  <li><strong>Migrated User Password Policy:</strong> Choose whether to keep migrated users' existing password hashes or assign a temporary onboarding password — in both cases, migrated users are flagged with <code>must_change_password</code> and prompted to set a new password on first sign-in.</li>
-  <li><strong>Disable Until Confirmed by Target Admin:</strong> Tick <em>Disable migrated users until confirmed by an Admin in the target system</em> to keep newly migrated accounts blocked (<code>Pending Confirmation</code>) until an existing Admin in the target system reviews and clicks <strong>Confirm &amp; Enable</strong> under <strong>Settings &rarr; Users</strong>.</li>
+  <li><strong>New Bootstrap Administrator:</strong> Before a clone or restore-as-new operation can activate, the operator must provide a new administrator username and password. This account is created separately in the target Books database and is the only initially enabled account.</li>
+  <li><strong>Copied Accounts:</strong> Review copied users after signing in as the bootstrap administrator. Re-enable individual accounts only after review and assign each account fresh credentials through the normal user-administration workflow.</li>
+  <li><strong>Restore-as-new:</strong> The restore form requires bootstrap credentials. The password is sent in a request header, never in the URL or the Catalog audit record.</li>
 </ul>
 
 <figure class="manual-figure">

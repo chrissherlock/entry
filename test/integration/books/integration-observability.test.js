@@ -36,6 +36,7 @@ test('#25 Integration Observability: end-to-end correlation tracing, external-re
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: adminCookie },
       body: JSON.stringify({
         name: 'POS Bridge',
+        reason: 'Integration observability acceptance test requires a scoped POS principal.',
         capabilityTier: 'command',
         permissions: ['ledger.view', 'journal.create'],
         allowedLedgerIds: [1],

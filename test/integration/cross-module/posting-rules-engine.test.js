@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { createApp } from '../../../src/app.js';
 import { signModuleDispatchHeader } from '../../../packages/shared-config/index.js';
 import { CONTROL_ACCOUNT_ERROR_CODES } from '../../../src/models/ledger/control-accounts.js';

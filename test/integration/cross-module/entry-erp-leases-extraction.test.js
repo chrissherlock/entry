@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { createApp } from '../../../src/app.js';
 
 test('Entry.ERP Shell & Entry.Lease Extraction: portal, isolated SQLite DB, automatic lossless migration, and Entry DB write isolation', async () => {

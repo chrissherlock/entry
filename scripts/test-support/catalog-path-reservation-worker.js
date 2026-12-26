@@ -2,7 +2,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { DatabaseSync } from 'node:sqlite';
 import { createCatalogPathReservations } from '../../src/models/catalog/path-reservations.js';
 
-const db = new DatabaseSync(workerData.catalogDbPath);
+const db = new DatabaseSync(workerData.catalogDbPath, { timeout: 10000 });
 db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 10000;');
 
 function withCatalogTransaction(callback) {

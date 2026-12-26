@@ -3,9 +3,27 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createCatalog } from '../../../src/models/catalog/catalog.js';
+import { createTestCatalog as createCatalog, installTestCatalogIdentityRegistry } from '../../helpers/catalog-identity.js';
 import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
+
+const restoreDebugEnabled = process.env.ENTRY_RESTORE_DEBUG === '1';
+const restoreDebug = (phase, details = {}) => {
+  if (!restoreDebugEnabled) return;
+  const memory = process.memoryUsage();
+  console.error('[restore-debug]', JSON.stringify({
+    phase,
+    at: new Date().toISOString(),
+    rssMiB: Math.round(memory.rss / 1024 / 1024),
+    heapUsedMiB: Math.round(memory.heapUsed / 1024 / 1024),
+    externalMiB: Math.round(memory.external / 1024 / 1024),
+    arrayBuffersMiB: Math.round(memory.arrayBuffers / 1024 / 1024),
+    ...details,
+  }));
+};
+
+test.beforeEach((context) => restoreDebug('test:start', { test: context.name }));
+test.afterEach((context) => restoreDebug('test:end', { test: context.name }));
 
 test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-trip DB + attachments', async () => {
   const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-zip-restore-test-')));
@@ -66,12 +84,15 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
 
     // 1. Create .zip backup
     const backup = cat.backupSystemDatabase(srcSys.id, 'admin');
+    const otherSource = cat.createSystem({ name: 'Different Backup Source', provisionModulesNow: false }, 'admin');
+    const otherBackup = cat.backupSystemDatabase(otherSource.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     assert.ok(backup.filename.endsWith('.zip'));
     assert.ok(backup.buffer.length > 100);
 
     // 2. Restore as a brand-new system (auto-appends "(Restored)" when name collides)
     const restoreKey = 'restore-idempotency-key';
-    const restoredNew = cat.restoreSystemFromZip(backup.buffer, { provisioningOperationKey: restoreKey }, 'admin');
+    const restoredNew = cat.restoreSystemFromZip(backup.buffer, { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', provisioningOperationKey: restoreKey }, 'admin');
     assert.equal(restoredNew.mode, 'new');
     assert.equal(restoredNew.system.name, 'Coffee Cart (Restored)');
     assert.ok(restoredNew.system.pathGenerationId);
@@ -83,18 +104,26 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
 
     const replayedRestore = cat.restoreSystemFromZip(
       backup.buffer,
-      { provisioningOperationKey: restoreKey },
+      { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', provisioningOperationKey: restoreKey },
       'admin'
     );
     assert.equal(replayedRestore.system.id, restoredNew.system.id);
     assert.equal(replayedRestore.operationAlreadyCompleted, true);
+    restoreDebug('rollback-test:before-restore', { backupBytes: backup.buffer.length });
+    assert.throws(
+      () => cat.restoreSystemFromZip(
+        backup.buffer,
+        { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'DifferentRestorePassword123!', provisioningOperationKey: restoreKey },
+        'admin'
+      ),
+      (error) => error.code === 'IDEMPOTENCY_CREDENTIAL_MISMATCH',
+      'restore replay must not accept a different bootstrap password',
+    );
 
-    const otherSource = cat.createSystem({ name: 'Different Backup Source', provisionModulesNow: false }, 'admin');
-    const otherBackup = cat.backupSystemDatabase(otherSource.id, 'admin');
     assert.throws(
       () => cat.restoreSystemFromZip(
         otherBackup.buffer,
-        { provisioningOperationKey: restoreKey },
+        { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', provisioningOperationKey: restoreKey },
         'admin'
       ),
       (error) => error.code === 'IDEMPOTENCY_KEY_REUSED',
@@ -130,10 +159,11 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     assert.deepEqual(fs.readFileSync(newAttPath), sampleReceipt);
 
     // 3. Overwrite an existing system and verify .pre-restore safety backup is created
-    const targetSys = cat.createSystem({ name: 'Target Slot', currency: 'AUD', provisionModulesNow: false }, 'admin');
+    // Same-tenant overwrite must use an archive exported from the ACTIVE target.
+    const targetSys = srcSys;
     const overwritten = cat.restoreSystemFromZip(
       backup.buffer,
-      { overwriteSystemId: targetSys.id },
+      { operation: 'overwrite_same_tenant', overwriteSystemId: targetSys.id },
       'admin'
     );
     assert.equal(overwritten.mode, 'overwrite');
@@ -170,6 +200,39 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
 });
 
 
+test('restore-overwrite rejects a different tenant identity before changing target files', async () => {
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-identity-mismatch-')));
+  let cat = null;
+  try {
+    cat = createCatalog(tmpDir, { skipAutoSeed: true });
+    const source = cat.createSystem({ name: 'Identity Source', provisionModulesNow: false }, 'admin');
+    const target = cat.createSystem({ name: 'Identity Target', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
+    const targetBooksPath = path.join(tmpDir, 'systems', target.dbFilename);
+    const targetErpPath = path.join(tmpDir, target.erpDbFilename);
+    const beforeBooks = fs.readFileSync(targetBooksPath);
+    const beforeErp = fs.readFileSync(targetErpPath);
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }, 'admin'),
+      (error) => error.code === 'RESTORE_IDENTITY_MISMATCH'
+    );
+    assert.deepEqual(fs.readFileSync(targetBooksPath), beforeBooks);
+    assert.deepEqual(fs.readFileSync(targetErpPath), beforeErp);
+    assert.ok(cat.getSystemById(target.id), 'the ACTIVE target Catalog row must remain');
+    assert.equal(
+      fs.readdirSync(cat.systemsDir).some((name) => name.startsWith(`${target.dbFilename}.pre-restore-`)),
+      false,
+      'identity mismatch must be rejected before a recovery snapshot or target replacement'
+    );
+  } finally {
+    await cat?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
 test('Issue #780: restore-as-new root preflight failure preserves the Catalog and filesystem', async () => {
   const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-new-preflight-')));
   let cat = null;
@@ -184,8 +247,18 @@ test('Issue #780: restore-as-new root preflight failure preserves the Catalog an
         dataDir: tmpDir,
         auditTargets(targets, { optionalTargets = [] } = {}) {
           auditCalls += 1;
-          assert.deepEqual(targets, [tmpDir]);
-          if (rejectNextAudit) throw unsafe;
+          const isRestorePreflight = targets.some((target) =>
+            target.includes(path.join('systems', 'new-restore-target')));
+          if (isRestorePreflight) {
+            assert.ok(targets.length > 1, 'restore-as-new trust preflight must cover the complete planned destination inventory');
+            assert.ok(targets.some((target) => target.includes(path.join('erps'))),
+              'restore-as-new trust inventory must include ERP storage destinations');
+            assert.ok(targets.some((target) => target.includes(path.join('apps'))),
+              'restore-as-new trust inventory must include module storage destinations');
+            assert.ok(optionalTargets.every((target) => targets.includes(target)),
+              'every optional destination must belong to the complete trust inventory');
+          }
+          if (isRestorePreflight && rejectNextAudit) throw unsafe;
           return auditCatalogStorageTargets({
             dataDir: tmpDir,
             targets,
@@ -197,16 +270,17 @@ test('Issue #780: restore-as-new root preflight failure preserves the Catalog an
     });
     const source = cat.createSystem({ name: 'New Restore Source', provisionModulesNow: false }, 'admin');
     const backup = cat.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const beforeSystems = fs.readdirSync(cat.systemsDir).sort();
     const beforeCount = cat.listSystems({ includeArchived: true }).length;
     const callsBeforeRestore = auditCalls;
     rejectNextAudit = true;
 
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { nameOverride: 'New Restore Target' }, 'admin'),
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', nameOverride: 'New Restore Target' }, 'admin'),
       (error) => error === unsafe
     );
-    assert.equal(auditCalls, callsBeforeRestore + 1, 'restore-as-new must run its root preflight before mutation');
+    assert.equal(auditCalls, callsBeforeRestore + 1, 'restore-as-new must run complete destination trust preflight before target mutation');
     assert.equal(cat.listSystems({ includeArchived: true }).length, beforeCount);
     assert.deepEqual(fs.readdirSync(cat.systemsDir).sort(), beforeSystems);
   } finally {
@@ -238,6 +312,7 @@ test('Issue #780: restore-as-new refuses a stale destination without deleting it
     });
     const source = cat.createSystem({ name: 'Collision Restore Source', provisionModulesNow: false }, 'admin');
     const backup = cat.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const staleDir = path.join(cat.systemsDir, 'stale-restore', 'attachments');
     fs.mkdirSync(staleDir, { recursive: true, mode: 0o700 });
     const sentinel = path.join(staleDir, 'operator-data.txt');
@@ -245,7 +320,7 @@ test('Issue #780: restore-as-new refuses a stale destination without deleting it
     const beforeCount = cat.listSystems({ includeArchived: true }).length;
 
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { nameOverride: 'Stale Restore' }, 'admin'),
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', nameOverride: 'Stale Restore' }, 'admin'),
       /Restore-as-new destination already exists; refusing to overwrite Catalog storage/
     );
     assert.equal(cat.listSystems({ includeArchived: true }).length, beforeCount);
@@ -275,13 +350,14 @@ test('Issue #780: restore-overwrite preflight failure preserves the target syste
     const source = cat.createSystem({ name: 'Restore Source', provisionModulesNow: false }, 'admin');
     const target = cat.createSystem({ name: 'Restore Target', provisionModulesNow: false }, 'admin');
     const backup = cat.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const targetDbPath = path.join(tmpDir, 'systems', target.dbFilename);
     const before = fs.readFileSync(targetDbPath);
     let listenerCalled = false;
     cat.onSystemDeleted(() => { listenerCalled = true; });
 
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }, 'admin'),
       (error) => error === unsafe
     );
     assert.ok(cat.getSystemById(target.id), 'target Catalog row must remain');
@@ -323,12 +399,14 @@ test('Issue #780: restore-overwrite validates an exact manifest again after clos
         },
       },
     });
-    const source = cat.createSystem({ name: 'Exact Restore Source', provisionModulesNow: false }, 'admin');
     const target = cat.createSystem({ name: 'Exact Restore Target', provisionModulesNow: false }, 'admin');
-    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    restoreDebug('rollback-test:before-backup');
+    const backup = cat.backupSystemDatabase(target.id, 'admin');
+    restoreDebug('rollback-test:after-backup', { backupBytes: backup.buffer.length });
+    installTestCatalogIdentityRegistry(cat);
     const restored = cat.restoreSystemFromZip(
       backup.buffer,
-      { overwriteSystemId: target.id },
+      { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
       'admin'
     );
     assert.equal(restored.mode, 'overwrite');
@@ -373,9 +451,10 @@ test('Issue #780: restore-overwrite refuses an existing pre-restore backup desti
     Date.now = () => 123456789;
     const backupCollisionPath = path.join(cat.systemsDir, `${target.dbFilename}.pre-restore-123456789.bak`);
     fs.writeFileSync(backupCollisionPath, 'operator backup must survive');
+    installTestCatalogIdentityRegistry(cat);
 
     assert.throws(
-      () => cat.restoreSystemFromZip(backup.buffer, { overwriteSystemId: target.id }, 'admin'),
+      () => cat.restoreSystemFromZip(backup.buffer, { operation: 'overwrite_same_tenant', overwriteSystemId: target.id }, 'admin'),
       /Pre-restore backup destination already exists; refusing to overwrite/
     );
     assert.equal(fs.readFileSync(backupCollisionPath, 'utf8'), 'operator backup must survive');
@@ -409,17 +488,15 @@ test('Issue #780 AC-16.9: restore-overwrite recreates removed attachment and sat
       },
     });
 
-    const source = cat.createSystem({ name: 'Directory Recreation Source', provisionModulesNow: false }, 'admin');
-    cat.provisionErpModules(source.id, ['leases'], 'admin');
-    const sourceAttachmentRoot = path.join(cat.systemsDir, source.attachmentsDirname);
-    const nestedAttachment = path.join(sourceAttachmentRoot, 'receipts', '2026', 'receipt.bin');
+    const target = cat.createSystem({ name: 'Directory Recreation Target', provisionModulesNow: false }, 'admin');
+    cat.provisionErpModules(target.id, ['leases'], 'admin');
+    const targetAttachmentRoot = path.join(cat.systemsDir, target.attachmentsDirname);
+    const nestedAttachment = path.join(targetAttachmentRoot, 'receipts', '2026', 'receipt.bin');
     fs.mkdirSync(path.dirname(nestedAttachment), { recursive: true });
     const attachmentBytes = Buffer.from('nested restore attachment survives directory recreation');
     fs.writeFileSync(nestedAttachment, attachmentBytes);
 
-    const backup = cat.backupSystemDatabase(source.id, 'admin');
-    const target = cat.createSystem({ name: 'Directory Recreation Target', provisionModulesNow: false }, 'admin');
-    const targetAttachmentRoot = path.join(cat.systemsDir, target.attachmentsDirname);
+    const backup = cat.backupSystemDatabase(target.id, 'admin');
     const targetSatelliteRoot = path.join(dataDir, 'apps', 'leasing');
 
     // Simulate optional restore destinations that disappeared after normal
@@ -427,10 +504,11 @@ test('Issue #780 AC-16.9: restore-overwrite recreates removed attachment and sat
     fs.rmSync(targetAttachmentRoot, { recursive: true, force: true });
     fs.rmSync(path.join(targetSatelliteRoot, `${target.slug}.db`), { force: true });
     fs.rmSync(targetSatelliteRoot, { recursive: true, force: true });
+    installTestCatalogIdentityRegistry(cat);
 
     const restored = cat.restoreSystemFromZip(
       backup.buffer,
-      { overwriteSystemId: target.id },
+      { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
       'admin'
     );
 
@@ -468,7 +546,7 @@ test('Catalog backup restore preserves only the explicit tutorial marker, never 
 
     const tutorialPrefixRestore = cat.restoreSystemFromZip(
       ordinaryBackup.buffer,
-      { nameOverride: 'Tutorial: Name-Only Restore' },
+      { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', nameOverride: 'Tutorial: Name-Only Restore' },
       'admin'
     );
     assert.equal(tutorialPrefixRestore.system.isTutorial, false,
@@ -476,7 +554,7 @@ test('Catalog backup restore preserves only the explicit tutorial marker, never 
 
     const mazoNameRestore = cat.restoreSystemFromZip(
       ordinaryBackup.buffer,
-      { nameOverride: 'Mazo Resells Name-Only Restore' },
+      { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', nameOverride: 'Mazo Resells Name-Only Restore' },
       'admin'
     );
     assert.equal(mazoNameRestore.system.isTutorial, false,
@@ -488,9 +566,10 @@ test('Catalog backup restore preserves only the explicit tutorial marker, never 
       provisionModulesNow: false,
     }, 'admin');
     const tutorialBackup = cat.backupSystemDatabase(tutorial.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
     const restoredTutorial = cat.restoreSystemFromZip(
       tutorialBackup.buffer,
-      { nameOverride: 'Ordinary-Looking Restored Tutorial' },
+      { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', nameOverride: 'Ordinary-Looking Restored Tutorial' },
       'admin'
     );
     assert.equal(restoredTutorial.system.isTutorial, true,
@@ -498,5 +577,654 @@ test('Catalog backup restore preserves only the explicit tutorial marker, never 
   } finally {
     await cat?.closeAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('AC-06.01/06.02/06.03/06.04: restore-as-new discards copied credentials and same-tenant overwrite never retains sessions', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-session-boundary-')));
+  let catalog = null;
+  try {
+    catalog = createCatalog(dataDir, { skipAutoSeed: true });
+    const source = catalog.createSystem({
+      name: 'Session Boundary Restore Source',
+      provisionModulesNow: false,
+      initialAdmin: {
+        username: 'session-admin',
+        givenName: 'Session',
+        familyName: 'Administrator',
+        password: 'SessionBoundaryPassword123',
+        adminRole: 'admin',
+      },
+    }, 'admin');
+    const sourceContext = catalog.getSystemContext(source.slug);
+    const sourceAdmin = sourceContext.auth.listUsers().find((user) => user.username === 'session-admin');
+    assert.ok(sourceAdmin, 'the fixture must contain its explicit administrator');
+
+    const archivedSession = sourceContext.auth.createSession(sourceAdmin.id, 'operator');
+    assert.ok(sourceContext.auth.getSessionUser(archivedSession.token), 'source session must be valid before backup');
+    const archivedServiceToken = sourceContext.auth.createServiceToken(
+      { name: 'Archived service token', permissions: ['audit.view'] },
+      sourceAdmin,
+      source.slug
+    );
+    assert.ok(
+      sourceContext.auth.authenticateServiceToken(archivedServiceToken.token),
+      'source service token must be valid before backup',
+    );
+    const integrationId = Number(sourceContext.db.prepare(
+      `INSERT INTO integrations (slug, name, application_name, owner_entity, capability_tier, permissions_json)
+       VALUES ('restore-connector', 'Restore Connector', 'External ERP', 'test-entity', 'command', '["ledger.view"]')`
+    ).run().lastInsertRowid);
+    const ledgerId = Number(sourceContext.db.prepare('SELECT id FROM ledgers ORDER BY id LIMIT 1').get().id);
+    const webhookId = Number(sourceContext.db.prepare(
+      `INSERT INTO webhook_subscriptions (ledger_id, name, target_url, event_types_json, signing_secret, previous_signing_secret)
+       VALUES (?, 'Restore Webhook', 'https://receiver.example.test/events', '["*"]', 'whsec_archived_current', 'whsec_archived_previous')`
+    ).run(ledgerId).lastInsertRowid);
+    const backup = catalog.backupSystemDatabase(source.id, 'admin');
+
+    const restored = catalog.restoreSystemFromZip(
+      backup.buffer,
+      { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', nameOverride: 'Session Boundary Restored' },
+      'admin'
+    );
+    const restoredContext = catalog.getSystemContext(restored.system.slug);
+    const restoredCopiedAdmin = restoredContext.db.prepare(
+      "SELECT is_disabled, password_hash, admin_password_hash FROM users WHERE username = 'session-admin'"
+    ).get();
+    assert.deepEqual({ ...restoredCopiedAdmin }, {
+      is_disabled: 1,
+      password_hash: '',
+      admin_password_hash: '',
+    }, 'restore-as-new must disable copied accounts and discard both password hashes');
+    assert.throws(
+      () => restoredContext.auth.login({ username: 'session-admin', password: 'SessionBoundaryPassword123' }),
+      /Invalid|disabled/i,
+      'the archived password must not authenticate after restore-as-new',
+    );
+    assert.equal(
+      restoredContext.auth.getSessionUser(archivedSession.token),
+      null,
+      'restore-as-new must not publish a session copied from the archive',
+    );
+    assert.equal(
+      restoredContext.db.prepare('SELECT COUNT(*) AS count FROM sessions').get().count,
+      0,
+      'restore-as-new target must start with no copied sessions',
+    );
+    assert.equal(
+      restoredContext.auth.authenticateServiceToken(archivedServiceToken.token),
+      null,
+      'restore-as-new must not restore an archived service bearer token',
+    );
+    assert.equal(
+      restoredContext.db.prepare('SELECT COUNT(*) AS count FROM api_tokens').get().count,
+      0,
+      'restore-as-new target must start without archived API tokens',
+    );
+    assert.equal(
+      restoredContext.db.prepare('SELECT is_disabled FROM integrations WHERE id = ?').get(integrationId)?.is_disabled,
+      1,
+      'restore-as-new must keep archived integration principals disabled',
+    );
+    const restoredWebhook = restoredContext.db.prepare(
+      'SELECT is_active, signing_secret, previous_signing_secret FROM webhook_subscriptions WHERE id = ?'
+    ).get(webhookId);
+    assert.deepEqual(
+      restoredWebhook && { ...restoredWebhook },
+      { is_active: 0, signing_secret: '', previous_signing_secret: '' },
+      'restore-as-new must deactivate archived webhook subscriptions and discard both signing secrets',
+    );
+
+
+    const restoredBootstrapLogin = restoredContext.auth.login({
+      username: 'restored-bootstrap',
+      password: 'RestoreBootstrapPassword123!',
+    });
+    assert.equal(restoredBootstrapLogin.user.username, 'restored-bootstrap');
+    const liveTargetSession = sourceContext.auth.createSession(sourceAdmin.id, 'operator');
+    assert.ok(sourceContext.auth.getSessionUser(liveTargetSession.token), 'target session must be valid before overwrite');
+    const liveTargetServiceToken = sourceContext.auth.createServiceToken(
+      { name: 'Target service token', permissions: ['audit.view'] },
+      sourceAdmin,
+      source.slug
+    );
+    assert.ok(
+      sourceContext.auth.authenticateServiceToken(liveTargetServiceToken.token),
+      'target service token must be valid before overwrite',
+    );
+
+    const overwritten = catalog.restoreSystemFromZip(
+      backup.buffer,
+      { operation: 'overwrite_same_tenant', overwriteSystemId: source.id },
+      'admin'
+    );
+    assert.equal(overwritten.mode, 'overwrite');
+    const overwrittenContext = catalog.getSystemContext(source.slug);
+    assert.equal(
+      overwrittenContext.auth.getSessionUser(archivedSession.token),
+      null,
+      'overwrite must not import an archived session from the backup',
+    );
+    assert.equal(
+      overwrittenContext.auth.getSessionUser(liveTargetSession.token),
+      null,
+      'overwrite must invalidate sessions that were active on the target before replacement',
+    );
+    assert.equal(
+      overwrittenContext.db.prepare('SELECT COUNT(*) AS count FROM sessions').get().count,
+      0,
+      'overwritten target must have no surviving sessions',
+    );
+    assert.equal(
+      overwrittenContext.auth.authenticateServiceToken(archivedServiceToken.token),
+      null,
+      'overwrite must not import an archived service bearer token',
+    );
+    assert.equal(
+      overwrittenContext.auth.authenticateServiceToken(liveTargetServiceToken.token),
+      null,
+      'overwrite must revoke target-side bearer tokens affected by Books database replacement',
+    );
+    assert.equal(
+      overwrittenContext.db.prepare('SELECT COUNT(*) AS count FROM api_tokens').get().count,
+      0,
+      'overwritten target must not retain archived or pre-replacement API tokens',
+    );
+    assert.equal(
+      overwrittenContext.db.prepare('SELECT is_disabled FROM integrations WHERE id = ?').get(integrationId)?.is_disabled,
+      1,
+      'same-tenant overwrite must not activate archived integration authority',
+    );
+    const overwrittenWebhook = overwrittenContext.db.prepare(
+      'SELECT is_active, signing_secret, previous_signing_secret FROM webhook_subscriptions WHERE id = ?'
+    ).get(webhookId);
+    assert.deepEqual(
+      overwrittenWebhook && { ...overwrittenWebhook },
+      { is_active: 0, signing_secret: '', previous_signing_secret: '' },
+      'same-tenant overwrite must not restore archived webhook signing secrets',
+    );
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('restore-as-new rejects a superseded provisioning generation before the first target mutation', async () => {
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-generation-fence-')));
+  let cat = null;
+  let injected = false;
+  let superseded = null;
+  try {
+    cat = createCatalog(tmpDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir: tmpDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          if (!injected && targets.some((target) =>
+            target.includes(path.join('systems', 'new-restore-target')))) {
+            const row = cat.catalogDb.prepare(
+              "SELECT generation_id AS generationId, erp_guid AS erpGuid FROM catalog_path_generations WHERE lifecycle_state = 'provisioning' ORDER BY created_at DESC LIMIT 1"
+            ).get();
+            assert.ok(row, 'restore preflight must already own its provisioning generation');
+            cat.pathReservations.transition({
+              generationId: row.generationId,
+              erpGuid: row.erpGuid,
+              action: 'manual_repair',
+            });
+            superseded = row;
+            injected = true;
+          }
+          return auditCatalogStorageTargets({
+            dataDir: tmpDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+    });
+    const source = cat.createSystem({ name: 'Restore Fence Source', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(backup.buffer, {
+        operation: 'restore_as_new',
+        nameOverride: 'New Restore Target',
+        bootstrapAdminUsername: 'restore-fence-admin',
+        bootstrapAdminPassword: 'RestoreFencePassword123!',
+        provisioningOperationKey: 'restore-generation-fence-key',
+      }, 'admin'),
+      /not in the provisioning state|target claims no longer match/i,
+    );
+    assert.equal(injected, true, 'the fault injector must supersede the reserved generation during preflight');
+    const generation = cat.pathReservations.read(superseded);
+    assert.equal(generation.lifecycleState, 'manual_repair');
+    for (const claim of generation.claims) {
+      const target = path.resolve(tmpDir, claim.relativePath);
+      assert.equal(fs.existsSync(target), false, 'a stale restore owner must not create or publish any reserved target');
+    }
+    assert.equal(
+      cat.catalogDb.prepare('SELECT COUNT(*) AS count FROM systems WHERE path_generation_id = ?')
+        .get(superseded.generationId).count,
+      0,
+      'a superseded restore must not register or activate a Catalog system',
+    );
+  } finally {
+    await cat?.closeAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+test('AC-03.01: restore-as-new failure removes only owned targets or retains manual-repair fencing', async () => {
+  for (const failurePoint of ['after_books_database_switch', 'after_attachments_switch', 'after_database_switches', 'after_system_registration', 'before_restore_activation']) {
+    const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-new-rollback-')));
+    let cat = null;
+    let failureContext = null;
+    const injected = new Error('injected restore-as-new failure: ' + failurePoint);
+    try {
+      cat = createCatalog(dataDir, {
+        requireStorageTrust: true,
+        storageTrustAuditor: {
+          dataDir,
+          auditTargets(targets, { optionalTargets = [] } = {}) {
+            return auditCatalogStorageTargets({
+              dataDir,
+              targets,
+              optionalTargets,
+              inspectObject: () => Object.freeze({ verified: true }),
+            });
+          },
+        },
+        restoreFaultInjector(point, context) {
+          if (point === failurePoint) {
+            failureContext = context;
+            throw injected;
+          }
+        },
+      });
+      const source = cat.createSystem({ name: 'Restore New Rollback Source', provisionModulesNow: false }, 'admin');
+      const backup = cat.backupSystemDatabase(source.id, 'admin');
+      installTestCatalogIdentityRegistry(cat);
+
+      assert.throws(
+        () => cat.restoreSystemFromZip(backup.buffer, {
+          operation: 'restore_as_new',
+          nameOverride: 'Restore New Rollback Target',
+          bootstrapAdminUsername: 'restore-rollback-admin',
+          bootstrapAdminPassword: 'RestoreRollbackPassword123!',
+          provisioningOperationKey: 'restore-new-rollback-' + failurePoint,
+        }, 'admin'),
+        (error) => error === injected,
+        'the requested restore-as-new failure boundary must be reached: ' + failurePoint,
+      );
+      assert.ok(failureContext?.generationId, 'fault context must identify the reserved generation');
+      const generation = cat.pathReservations.read({
+        generationId: failureContext.generationId,
+        erpGuid: failureContext.erpGuid,
+      });
+      assert.equal(generation.lifecycleState, 'retired', 'complete owned cleanup must release the failed provisioning generation');
+      assert.ok(generation.claims.every((claim) => claim.state === 'released'));
+      assert.equal(
+        cat.catalogDb.prepare('SELECT COUNT(*) AS count FROM systems WHERE path_generation_id = ?')
+          .get(failureContext.generationId).count,
+        0,
+        'failed restore must not leave an operational Catalog row',
+      );
+      for (const claim of generation.claims) {
+        assert.equal(
+          fs.existsSync(path.join(dataDir, claim.relativePath)),
+          false,
+          'failed restore must remove every operation-owned reserved target',
+        );
+      }
+    } finally {
+      await cat?.closeAll();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  }
+
+  // If an external/unowned file appears inside an operation-created directory,
+  // cleanup must preserve it and keep the generation fenced for manual repair.
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-new-unowned-')));
+  let cat = null;
+  let failureContext = null;
+  const injected = new Error('injected failure with an unowned attachment');
+  let sentinelPath = null;
+  try {
+    cat = createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+      restoreFaultInjector(point, context) {
+        if (point === 'after_attachments_switch') {
+          failureContext = context;
+          sentinelPath = path.join(context.attachmentsDir, 'operator-owned-sentinel.txt');
+          fs.writeFileSync(sentinelPath, 'must survive failed restore cleanup');
+          throw injected;
+        }
+      },
+    });
+    const source = cat.createSystem({ name: 'Restore New Unowned Source', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(source.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(backup.buffer, {
+        operation: 'restore_as_new',
+        nameOverride: 'Restore New Unowned Target',
+        bootstrapAdminUsername: 'restore-unowned-admin',
+        bootstrapAdminPassword: 'RestoreUnownedPassword123!',
+        provisioningOperationKey: 'restore-new-unowned-cleanup',
+      }, 'admin'),
+      (error) => error === injected,
+    );
+    const generation = cat.pathReservations.read({
+      generationId: failureContext.generationId,
+      erpGuid: failureContext.erpGuid,
+    });
+    assert.equal(fs.readFileSync(sentinelPath, 'utf8'), 'must survive failed restore cleanup');
+    assert.equal(generation.lifecycleState, 'manual_repair', 'unowned content must prevent release of the generation claims');
+    assert.equal(
+      cat.catalogDb.prepare('SELECT COUNT(*) AS count FROM systems WHERE path_generation_id = ?')
+        .get(failureContext.generationId).count,
+      0,
+      'failed restore must remove its operational Catalog row even when filesystem cleanup is incomplete',
+    );
+  } finally {
+    await cat?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('AC-03.01: restore-overwrite rolls back a partial switch and verifies the exact prior targets', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-rollback-verified-')));
+  let cat = null;
+  const previousUmask = process.umask();
+  const injected = new Error('injected failure after attachment publication');
+  restoreDebug('rollback-test:before-catalog-create');
+  try {
+    cat = createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+      restoreFaultInjector(point) {
+        if (point === 'after_attachments_switch') throw injected;
+      },
+    });
+    restoreDebug('rollback-test:after-catalog-create');
+    const target = cat.createSystem({ name: 'Rollback Target', provisionModulesNow: false }, 'admin');
+    restoreDebug('rollback-test:after-create-system');
+    const attachmentsDir = path.join(cat.systemsDir, target.attachmentsDirname);
+    fs.mkdirSync(attachmentsDir, { recursive: true });
+    fs.writeFileSync(path.join(attachmentsDir, 'archive.txt'), 'archive attachment');
+    fs.chmodSync(attachmentsDir, 0o750);
+    fs.chmodSync(path.join(attachmentsDir, 'archive.txt'), 0o640);
+    restoreDebug('rollback-test:before-backup');
+    const backup = cat.backupSystemDatabase(target.id, 'admin');
+    restoreDebug('rollback-test:after-backup', { backupBytes: backup.buffer.length });
+    const rollbackSentinel = path.join(attachmentsDir, 'operator-sentinel.txt');
+    fs.writeFileSync(rollbackSentinel, 'must survive failed restore');
+    const booksPath = path.join(cat.systemsDir, target.dbFilename);
+    // Closing the live SQLite context checkpoints its WAL into the main DB.
+    // Capture the rollback baseline only after that lifecycle boundary so the
+    // expected bytes match the stable on-disk target the restore snapshots.
+    cat.closeSystemContext(target.slug);
+    fs.chmodSync(booksPath, 0o640);
+    fs.chmodSync(rollbackSentinel, 0o604);
+    const booksBefore = fs.readFileSync(booksPath);
+    const sentinelBefore = fs.readFileSync(rollbackSentinel);
+    const booksModeBefore = fs.statSync(booksPath).mode & 0o7777;
+    const attachmentsModeBefore = fs.statSync(attachmentsDir).mode & 0o7777;
+    const archiveModeBefore = fs.statSync(path.join(attachmentsDir, 'archive.txt')).mode & 0o7777;
+    const sentinelModeBefore = fs.statSync(rollbackSentinel).mode & 0o7777;
+    installTestCatalogIdentityRegistry(cat);
+
+    restoreDebug('rollback-test:before-restore', { backupBytes: backup.buffer.length });
+    assert.throws(
+      () => cat.restoreSystemFromZip(
+        backup.buffer,
+        { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
+        'admin'
+      ),
+      (error) => error === injected
+    );
+    restoreDebug('rollback-test:after-restore');
+    const booksAfter = fs.readFileSync(booksPath);
+    restoreDebug('rollback-test:books-compared', {
+      beforeBytes: booksBefore.length,
+      afterBytes: booksAfter.length,
+      equal: booksBefore.equals(booksAfter),
+    });
+    assert.ok(booksAfter.equals(booksBefore), 'Books database bytes must be restored exactly');
+    assert.equal(fs.statSync(booksPath).mode & 0o7777, booksModeBefore, 'Books database POSIX mode must be restored');
+    restoreDebug('rollback-test:books-asserted');
+    const sentinelAfter = fs.readFileSync(rollbackSentinel);
+    assert.ok(sentinelAfter.equals(sentinelBefore), 'the pre-existing attachment tree must be restored exactly');
+    assert.equal(fs.statSync(attachmentsDir).mode & 0o7777, attachmentsModeBefore, 'attachments root POSIX mode must be restored');
+    assert.equal(fs.statSync(path.join(attachmentsDir, 'archive.txt')).mode & 0o7777, archiveModeBefore, 'archive attachment POSIX mode must be restored');
+    assert.equal(fs.statSync(rollbackSentinel).mode & 0o7777, sentinelModeBefore, 'operator sentinel POSIX mode must be restored');
+    restoreDebug('rollback-test:sentinel-asserted');
+    assert.equal(fs.readFileSync(path.join(attachmentsDir, 'archive.txt'), 'utf8'), 'archive attachment');
+    restoreDebug('rollback-test:archive-asserted');
+    const generation = cat.pathReservations.read({ generationId: target.pathGenerationId, erpGuid: target.erpGuid });
+    restoreDebug('rollback-test:generation-read', { lifecycleState: generation.lifecycleState });
+    assert.equal(generation.lifecycleState, 'active', 'verified rollback releases the mutation claim without poisoning the generation');
+    restoreDebug('rollback-test:generation-asserted');
+    assert.ok(cat.getSystemContext(target.slug), 'the prior tenant context must reopen after verified rollback');
+    restoreDebug('rollback-test:context-asserted');
+  } finally {
+    restoreDebug('rollback-test:cleanup-start');
+    await cat?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    restoreDebug('rollback-test:cleanup-end');
+  }
+});
+
+
+test('AC-03.01: overwrite rollback preserves unowned content added after the recovery snapshot', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-unowned-after-snapshot-')));
+  let cat = null;
+  let externalPath = null;
+  let generationId = null;
+  let erpGuid = null;
+  try {
+    cat = createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+      restoreFaultInjector(point, context) {
+        if (point === 'after_attachments_switch') {
+          externalPath = path.join(context.attachmentsDir, 'external-operator-content.txt');
+          generationId = context.generationId;
+          erpGuid = context.erpGuid;
+          fs.writeFileSync(externalPath, 'must not be removed by rollback');
+          throw new Error('injected failure after publication with unowned content present');
+        }
+      },
+    });
+    const target = cat.createSystem({ name: 'Unowned Rollback Target', provisionModulesNow: false }, 'admin');
+    const backup = cat.backupSystemDatabase(target.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(
+        backup.buffer,
+        { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
+        'admin'
+      ),
+      (error) => error instanceof AggregateError
+        && /rollback could not be verified/i.test(error.message),
+    );
+    assert.equal(fs.readFileSync(externalPath, 'utf8'), 'must not be removed by rollback');
+    const generation = cat.pathReservations.read({ generationId, erpGuid });
+    assert.equal(generation.lifecycleState, 'manual_repair');
+  } finally {
+    await cat?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('AC-03.01: restore-overwrite retains manual-repair fencing when rollback itself fails', async () => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-rollback-failed-')));
+  let cat = null;
+  const previousUmask = process.umask();
+  let rollbackFailureInjected = false;
+  try {
+    cat = createCatalog(dataDir, {
+      requireStorageTrust: true,
+      storageTrustAuditor: {
+        dataDir,
+        auditTargets(targets, { optionalTargets = [] } = {}) {
+          return auditCatalogStorageTargets({
+            dataDir,
+            targets,
+            optionalTargets,
+            inspectObject: () => Object.freeze({ verified: true }),
+          });
+        },
+      },
+      restoreFaultInjector(point) {
+        if (point === 'after_attachments_switch') throw new Error('injected publication failure');
+        if (point === 'during_rollback_mutation' && !rollbackFailureInjected) {
+          rollbackFailureInjected = true;
+          throw new Error('injected rollback failure');
+        }
+      },
+    });
+    const target = cat.createSystem({ name: 'Rollback Failure Target', provisionModulesNow: false }, 'admin');
+    const attachmentsDir = path.join(cat.systemsDir, target.attachmentsDirname);
+    fs.mkdirSync(attachmentsDir, { recursive: true });
+    fs.writeFileSync(path.join(attachmentsDir, 'operator-sentinel.txt'), 'pre-restore state');
+    const backup = cat.backupSystemDatabase(target.id, 'admin');
+    installTestCatalogIdentityRegistry(cat);
+
+    assert.throws(
+      () => cat.restoreSystemFromZip(
+        backup.buffer,
+        { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
+        'admin'
+      ),
+      (error) => error instanceof AggregateError
+        && /rollback could not be verified/i.test(error.message)
+    );
+    assert.equal(rollbackFailureInjected, true, 'the rollback fault boundary must be reached');
+    const generation = cat.pathReservations.read({ generationId: target.pathGenerationId, erpGuid: target.erpGuid });
+    assert.equal(generation.lifecycleState, 'manual_repair', 'unverified rollback must retain the generation manual-repair fence');
+    assert.ok(generation.claims.every((claim) => claim.state === 'manual_repair'));
+  } finally {
+    await cat?.closeAll();
+    process.umask(previousUmask);
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('AC-03.01: restore-overwrite recovers each publication boundary before acknowledgement', async () => {
+  const failurePoints = [
+    'after_books_database_switch',
+    'after_attachments_switch',
+    'after_database_switches',
+    'before_restore_acknowledgement',
+  ];
+  for (const failurePoint of failurePoints) {
+    restoreDebug('boundary:start', { failurePoint });
+    const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-switch-boundary-')));
+    let cat = null;
+    const previousUmask = process.umask();
+    const injected = new Error('injected restore boundary failure: ' + failurePoint);
+    try {
+      cat = createCatalog(dataDir, {
+        requireStorageTrust: true,
+        storageTrustAuditor: {
+          dataDir,
+          auditTargets(targets, { optionalTargets = [] } = {}) {
+            return auditCatalogStorageTargets({
+              dataDir,
+              targets,
+              optionalTargets,
+              inspectObject: () => Object.freeze({ verified: true }),
+            });
+          },
+        },
+        restoreFaultInjector(point) {
+          if (point === failurePoint) throw injected;
+        },
+      });
+      const target = cat.createSystem({ name: 'Boundary Restore Target', provisionModulesNow: false }, 'admin');
+      const attachmentsDir = path.join(cat.systemsDir, target.attachmentsDirname);
+      fs.mkdirSync(attachmentsDir, { recursive: true });
+      fs.writeFileSync(path.join(attachmentsDir, 'archive.txt'), 'archive state');
+      restoreDebug('boundary:before-backup', { failurePoint });
+      const backup = cat.backupSystemDatabase(target.id, 'admin');
+      restoreDebug('boundary:after-backup', { failurePoint, backupBytes: backup.buffer.length });
+      const sentinel = path.join(attachmentsDir, 'pre-restore-sentinel.txt');
+      fs.writeFileSync(sentinel, 'prior attachment state');
+      const booksPath = path.join(cat.systemsDir, target.dbFilename);
+      // Match the restore recovery boundary: checkpoint and close SQLite
+      // before recording the exact on-disk bytes expected after rollback.
+      cat.closeSystemContext(target.slug);
+      const booksBefore = fs.readFileSync(booksPath);
+      cat.catalogDb.prepare('UPDATE systems SET description = ? WHERE id = ?')
+        .run('pre-restore metadata: ' + failurePoint, target.id);
+      installTestCatalogIdentityRegistry(cat);
+
+      restoreDebug('boundary:before-restore', { failurePoint, backupBytes: backup.buffer.length });
+      assert.throws(
+        () => cat.restoreSystemFromZip(
+          backup.buffer,
+          { operation: 'overwrite_same_tenant', overwriteSystemId: target.id },
+          'admin'
+        ),
+        (error) => error === injected,
+        'the requested deterministic publication boundary must be reached: ' + failurePoint
+      );
+      assert.deepEqual(fs.readFileSync(booksPath), booksBefore, 'Books target must match its pre-restore bytes');
+      assert.equal(fs.readFileSync(sentinel, 'utf8'), 'prior attachment state', 'prior attachment tree must be restored');
+      assert.equal(
+        cat.getSystemById(target.id).description,
+        'pre-restore metadata: ' + failurePoint,
+        'pre-restore Catalog metadata must be restored'
+      );
+      const generation = cat.pathReservations.read({ generationId: target.pathGenerationId, erpGuid: target.erpGuid });
+      assert.equal(generation.lifecycleState, 'active', 'verified rollback must leave the generation active');
+    } finally {
+      restoreDebug('boundary:cleanup:start', { failurePoint });
+      await cat?.closeAll();
+      process.umask(previousUmask);
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      restoreDebug('boundary:end', { failurePoint });
+    }
   }
 });

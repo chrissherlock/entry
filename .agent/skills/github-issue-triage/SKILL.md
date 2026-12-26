@@ -103,6 +103,18 @@ When asked to audit or archive unused/stale GitHub labels:
 3. Present a dry-run table showing **Label**, **Open Issues**, **Closed Issues**, and **Proposed Action** (`Migrate to <replacement> & delete`, `Delete unused`, or `Rename to archived/<name>`), and wait for explicit user confirmation before mutating or deleting labels.
 
 
+## Five-part acceptance-criterion authoring (mandatory)
+
+When creating, triaging, restructuring or maintaining an issue, write every independently actionable acceptance criterion and granular sub-gate with these five numbered points, in this exact order:
+
+1. **Objective** — the observable outcome or invariant.
+2. **Bounded scope** — what this criterion includes and excludes, including ownership boundaries where needed.
+3. **Dependencies** — genuine blocking prerequisites only; write `None` when there are none.
+4. **Verification** — the checks and explicit pass/fail conditions that demonstrate the outcome.
+5. **Required evidence** — the results and artefacts that must be recorded to substantiate acceptance.
+
+Keep all five points concise and criterion-specific. If one genuinely does not apply, retain it and explain `None — [reason]`. Do not conflate verification methods with retained evidence. Parent/group criteria that are independently accepted outcomes use the same structure; non-acceptance organizational headings do not. Shared constraints or dependency lists may be stated once under the parent group and referenced by AC ID, but every granular criterion still has all five points and its own assessable pass condition. Preserve stable AC IDs, scope, exclusions, dependencies and existing evidence when normalizing older issues. If the acceptance contract changes, update the issue's `## Live granular acceptance-gate progress` section in the same work session. The canonical definitions and examples are in [section 4 and section 14 of the issue-tracking standard](../../../devdocs/development/issue-tracking-and-ai-workflow.md#4-acceptance-criteria-design).\n\n**The five points are a minimum, not a maximum.** Add further numbered or clearly labelled points whenever necessary to clarify requirements, constraints, expected behaviour, edge cases, sequencing, exclusions, ownership boundaries or other instructions. Keep all five standard points, in order, and do not force material detail into an unsuitable heading or omit it to preserve a five-point limit. Clarity, completeness and testability take precedence over a fixed point count.
+
 ## Acceptance gateway: group and granular checkboxes (mandatory)
 
 Every issue with hierarchical acceptance criteria must expose **two distinct acceptance checkbox levels** in the issue body:
