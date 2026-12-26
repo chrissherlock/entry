@@ -223,7 +223,7 @@ test('Level A synthetic attestation repairs only ERP identity, appends one linke
   assert.equal(result.assuranceLevel, 'A');
   assert.equal(result.generationState, 'active');
 
-  const verify = new DatabaseSync(f.erpDbPath, { readOnly: true });
+  const verify = new DatabaseSync(f.erpDbPath);
   try {
     const after = verify.prepare('SELECT * FROM erp_metadata WHERE id = 1').get();
     assert.equal(after.erp_guid, f.system.erpGuid);
@@ -354,12 +354,21 @@ test('post-commit interruption is non-successful and reconciles from the immutab
   assert.equal(f.catalog.listCatalogAuditEvents({ action: 'catalog.erp_identity_repair.completed', limit: 20 }).events.length, 1);
 });
 
-test('repair remains disabled without a configured evidence verifier and never provisions the receipt schema', async (t) => {
-  const f = await fixture(t, { receiptSchema: false, resolverEnabled: false });
+test('repair remains disabled without a configured evidence verifier', async (t) => {
+  const f = await fixture(t, { resolverEnabled: false });
   const before = captureFiles(f.erpDbPath);
   const result = f.catalog.repairErpIdentity(repairArgs(f));
   assert.equal(result.status, 'rejected');
   assert.equal(result.code, 'ERP_IDENTITY_REPAIR_EVIDENCE_UNAVAILABLE');
+  assertFilesEqual(captureFiles(f.erpDbPath), before);
+});
+
+test('repair requires a separately provisioned receipt schema and never creates it', async (t) => {
+  const f = await fixture(t, { receiptSchema: false });
+  const before = captureFiles(f.erpDbPath);
+  const result = f.catalog.repairErpIdentity(repairArgs(f));
+  assert.equal(result.status, 'rejected');
+  assert.equal(result.code, 'ERP_IDENTITY_REPAIR_RECEIPT_SCHEMA_UNAVAILABLE');
   assertFilesEqual(captureFiles(f.erpDbPath), before);
   const db = new DatabaseSync(f.erpDbPath, { readOnly: true });
   try {
