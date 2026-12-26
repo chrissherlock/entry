@@ -150,7 +150,7 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     assert.equal(ctxBody.context.activeEntityId, 'entity-au-hq');
     assert.ok(ctxBody.contextToken.startsWith('erp2.'));
     const contextClaims = erpBooksApp.erpApps.sharedIdentity.verifyContextToken(ctxBody.contextToken);
-    assert.equal(contextClaims.tenantErpGuid, ctxBody.identityContext.tenantErpGuid);
+    assert.equal(contextClaims.tenantErpGuid, ctxBody.context.erpGuid);
     assert.equal(contextClaims.principalType, 'human');
     assert.equal(contextClaims.principalId, String(ctxBody.context.userId));
 
