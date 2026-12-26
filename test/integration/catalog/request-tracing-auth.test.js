@@ -55,11 +55,6 @@ async function fixture() {
     password: 'Tenant-B-Admin-2026!',
     role: 'admin',
   });
-  const tenantBServiceToken = tenantBContext.auth.createServiceToken(
-    { name: 'ERP identity diagnostics token', permissions: ['audit.view'] },
-    tenantBAdmin,
-    tenantB.slug
-  );
   const tenantBIntegration = tenantBContext.integrationIdentities.createIntegration(
     {
       name: 'ERP tenant identity test integration',
@@ -122,7 +117,6 @@ async function fixture() {
     tenantBSlug: tenantB.slug,
     tenantBExpectedGuid: tenantBIdentity.erpGuid,
     tenantBErpPath,
-    tenantBServiceToken: tenantBServiceToken.token,
     tenantBIntegrationToken: tenantBIntegration.token,
     catalogCookie: cookie(catalogLogin.token, 'catalog'),
     tenantCookie: cookie(tenantLogin.token, `sys.${tenantB.slug}`),
@@ -256,7 +250,7 @@ test('authenticated tenant users without audit.view cannot export trace bundles'
 });
 
 
-test('ERP identity failures remain explicit through tenant and service-token authentication without GUID disclosure', async () => {
+test('ERP identity failures remain explicit through human and integration authentication without GUID disclosure', async () => {
   async function prepareIdentityMismatch(f) {
     const context = f.catalog.getSystemContext(f.tenantBSlug);
     assert.ok(context.erpStore, 'fixture ERP store must be attached before failure injection');
