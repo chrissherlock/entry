@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,7 +13,7 @@ function makeTempDir(prefix) {
 test('#7 + #11: Express API enforces first-run setup, returns X-Request-Id, and serves admin diagnostics + idempotent mutations', async () => {
   const dir = makeTempDir('entry-http-phase0-');
   const dbPath = path.join(dir, 'ledger.db');
-  const db = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+  const db = createDatabase(dbPath, { skipEnvInitialAdmin: true });\nbootstrapTestLocalErpIdentity(db);
   const app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
