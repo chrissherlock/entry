@@ -19,7 +19,7 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
   let server = null;
   try {
     db = createDatabase(':memory:', { seedDefaultAdmin: true });
-bootstrapTestLocalErpIdentity(db);
+    bootstrapTestLocalErpIdentity(db);
   const auth = createAuth(db);
   assert.equal(auth.hasUsers(), true); // seeded with default admin account
 
@@ -124,7 +124,7 @@ bootstrapTestLocalErpIdentity(db);
   let server = null;
   try {
     db = createDatabase(':memory:', { seedDefaultAdmin: true });
-bootstrapTestLocalErpIdentity(db);
+    bootstrapTestLocalErpIdentity(db);
     app = createApp(db);
 
     server = await startHttpServer(app);
