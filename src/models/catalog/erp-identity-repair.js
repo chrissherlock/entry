@@ -703,7 +703,15 @@ export function createErpIdentityRepairService({
     }
     if (prepareDetails.operationId !== operationId ||
         prepareDetails.planDigest !== receipt.plan_digest ||
-        prepareDetails.generationId !== receipt.generation_id) {
+        prepareDetails.generationId !== receipt.generation_id ||
+        Number(prepareDetails.fencingToken) !== Number(receipt.fencing_token) ||
+        prepareDetails.evidencePackageId !== receipt.evidence_package_id ||
+        prepareDetails.evidenceVersion !== receipt.evidence_version ||
+        prepareDetails.evidenceDigest !== receipt.evidence_digest ||
+        prepareDetails.assuranceLevel !== receipt.assurance_level ||
+        stableJson(prepareDetails.beforeIdentity) !== receipt.before_identity_json ||
+        stableJson(prepareDetails.afterIdentity) !== receipt.after_identity_json ||
+        prepareDetails.beforeContentDigest !== receipt.before_content_digest) {
       return { status: 'indeterminate', operationId, code: 'ERP_IDENTITY_REPAIR_PLAN_MISMATCH' };
     }
     const afterSnapshot = readSnapshot(target.dbPath);
