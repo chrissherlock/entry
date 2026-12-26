@@ -8,29 +8,71 @@
 
 A Core book membership is an explicit, tenant-local grant of a typed principal's authority in one exact Core book. It is separate from authentication, tenant identity, Books ledger access, party identity and cross-book disclosure.
 
-The authoritative principal is the trusted typed identity from #638, extended by #639 for a durable service-account principal:
+The authoritative principal is the canonical typed identity defined by #638 and extended for the durable service-account type by #639:
 
 `{ tenantErpGuid, principalType, principalId }`
 
-The membership target is this trusted principal, not a username, email, display name, token ID, token name, external-actor value, caller-supplied actor string or Books ledger ID. #640 owns evidence-based treatment of existing legacy actor strings. An unresolved legacy row does not confer access.
+| Field | Canonical source and meaning | Rejected substitutes |
+|---|---|---|
+| `tenantErpGuid` | Canonical immutable ERP tenant UUID resolved by trusted server-side tenant context and independently checked against the tenant that owns the target Core book. | Tenant slug, system name, database filename, request body/header value, token issuer metadata not independently verified, Books ledger ID. |
+| `principalType` | Closed typed discriminator: `human`, `integration` or `service_account`. The type must be supported by the receiving authentication path and resolved principal registry. | Free-form role/type, inferred type from token prefix, generic service token, caller-selected type. |
+| `principalId` | Stable tenant-local record ID for that principal class: authenticated human user row, managed integration record, or immutable service-account record. It is not a credential identifier. | Username, email, display name, API credential/token ID or hash, token prefix/name, external actor string, creator/owner metadata. |
+
+For human and integration principals, #638/#643 establish the current trusted envelope and stable tenant-local record ID. #639 defines the immutable service-account record ID and credential separation. **Current shared-token receivers support human and integration only; this contract does not enable `service_account` at a receiver.** Service-account membership remains unavailable until the separately scoped #639 implementation and receiver support are accepted and verified.
+
+The membership subject is the tuple **(exact Core book ID, tenantErpGuid, principalType, principalId)**. The server resolves the book and principal independently, verifies that the book belongs to the same tenant GUID, and verifies that the principal is an active, supported principal in that tenant. The tuple is never reconstructed from descriptive claims or client-provided actor values. Authentication establishes the principal; it does not grant book access. An independently active membership for that exact book is still required.
+
+The membership target is not a username, email, display name, token ID, token name, external-actor value, caller-supplied actor string or Books ledger ID. No cross-book inference is allowed: a membership in one book says nothing about another book, even within the same tenant.
+
+**Fail-closed resolution rules:**
+- Missing, malformed, non-canonical or unsupported tuple fields deny membership resolution.
+- A tenant GUID that differs from the target book's independently resolved tenant denies access before actor construction or membership lookup.
+- Unknown, deleted, disabled, suspended or ambiguous principals deny access; no fallback to username, email, slug, credential ID or another principal class is permitted.
+- A signed token or valid credential proves only the supported authenticated principal; it does not create or imply membership.
+- A client-supplied `actor_id`, `principalId`, `principalType`, tenant value or membership/capability flag is never authoritative.
+- Existing free-form `book_memberships.actor_id` values are legacy evidence only. #640 owns inventory and any evidence-based mapping. A mapping requires independent source evidence, reviewer and approval, and an immutable audit record. No username/email/display-name/fuzzy match is permitted. Until an individual mapping is verified and approved under #640 and a separately approved implementation applies it, the legacy row remains unresolved and grants no access. The original actor string and source membership history must be preserved.
 
 This is a design contract only. It does not authorise schema changes, membership creation, production data migration, new HTTP routes or permission changes. Those require separately scoped implementation after #637 accepts the contract.
 
 ## 2. Membership lifecycle
 
-Membership is an explicit relationship between one exact Core book and one canonical typed principal. A membership is never inferred from tenant membership, a Books ledger permission, role name, identity match, account owner, token scope or access to another book.
+Membership is an explicit, independently governed grant for one exact Core book and one canonical typed principal. The tenant/book/principal tuple defined in section 1 is immutable for the life of a membership grant. Changing the target principal or book is not an update; it requires revoking the old grant and creating a separately approved grant. A membership is never inferred from tenant membership, a Books ledger permission, role name, identity match, account owner, token scope or access to another book.
 
-The lifecycle states are:
+### 2.1 States and transition rules
 
-- **PENDING:** an invitation/grant request exists but conveys no access.
-- **ACTIVE:** accepted/approved, within its effective period and authorised for the specified book/capabilities.
-- **SUSPENDED:** temporarily denied; history and the membership identity remain.
-- **REVOKED:** terminal denial; a later grant creates a new membership record and does not reactivate the old record.
-- **EXPIRED:** effective end has passed; the grant is denied and retained for history.
+| Current state | Permitted next state | Conditions and authority | Access effect |
+|---|---|---|---|
+| No grant | PENDING | An authorised OWNER, or an ADMIN within its authority ceiling, creates a versioned request/invitation for one resolved principal, exact book and requested role. | Deny. A request is not membership authority. |
+| PENDING | ACTIVE | The exact target has accepted (where acceptance applies), every required independent approval is complete, the grant is within its effective window, and the principal/book remain eligible. | Allow only the approved role capabilities, subject to current policy and all other checks. |
+| PENDING | REVOKED | Requester/authorised OWNER cancels, or an authorised security authority rejects/withdraws the request; reason and actor recorded. | Deny; terminal. |
+| PENDING | EXPIRED | Invitation/request acceptance window or requested effective window ends before activation. | Deny; terminal. |
+| ACTIVE | SUSPENDED | Authorised OWNER or designated security authority suspends for a recorded reason; emergency suspension requires retrospective review. | Deny from the next authorization decision. |
+| SUSPENDED | ACTIVE | Explicit reinstatement with reason, current eligibility check and any approval required by the original privilege level; creates a new membership revision. | Allow only after successful commit and fresh authorization. |
+| ACTIVE or SUSPENDED | REVOKED | Authorised OWNER or designated security authority revokes; reason and actor recorded. | Deny from the next authorization decision; terminal. |
+| ACTIVE | EXPIRED | Server-side UTC evaluation reaches the exclusive effective end. Expiry is deterministic even if a background status updater has not run. | Deny at/after expiry. Terminal. |
 
-Every transition records the prior and resulting state, effective time, initiating principal, reason and approval evidence. Membership rows and audit history are not hard-deleted. A role/capability change is a governed transition, not an in-place silent overwrite.
+`REVOKED` and `EXPIRED` are terminal. They are never reactivated or overwritten; a later grant receives a new membership ID and a new approval/audit trail. `PENDING` and `SUSPENDED` convey no access. A disabled principal is denied regardless of membership state; re-enabling the principal does not revive a revoked/expired grant or bypass the membership's own effective dates.
 
-An invitation targets an already resolvable canonical principal. The target accepts while authenticated as that same principal; a caller cannot accept for another actor by submitting an actor ID. Pending invitations expire and never authorise access. Service accounts cannot interactively accept invitations: their accountable human owner/issuer requests and accepts the grant under the service-account-specific governance rules in #639.
+Every state change records the prior and resulting state, effective and recorded timestamps in UTC, initiating typed principal, target tuple, exact book, reason, request/version reference, approval evidence and correlation/idempotency identifiers. A change to role, capabilities, target, book or effective window is a versioned governed change with the applicable approvals; it is never a silent in-place overwrite. Membership and audit history are retained and never hard-deleted. Concurrent transitions must use compare-and-set/version checks so stale requests cannot overwrite a newer state.
+
+### 2.2 Invitation and acceptance protocol
+
+An invitation is a pending, non-authorising request bound server-side to:
+- exact Core book ID and its tenant GUID;
+- the full target typed-principal tuple;
+- requested role and server-defined capability-policy version;
+- initiating principal and any required approver(s);
+- request ID/version, creation time, effective window and invitation expiry.
+
+The invitee is resolved to a canonical principal before an invitation is created. The invitation must not be addressed or accepted solely by matching an email address, username, display name or caller-supplied actor string. Delivery metadata may be used to notify the target, but it is not identity proof.
+
+For human and integration principals, acceptance requires a fresh authenticated context whose tenant GUID, principal type and principal ID exactly equal the invitation's target tuple. The server verifies that the invitation is still pending, unexpired, unrevoked, on the current version, and bound to the same book, role and capability-policy version. Acceptance is single-use and atomic with the transition; duplicate identical submissions return the recorded result, while replay against a changed/consumed/expired request is rejected. A different principal, tenant, book, role or request version cannot accept it.
+
+Service accounts cannot interactively accept invitations. The accountable human owner/issuer identified under #639 must act through a separately authenticated human principal, and an independent approver is required for any privileged capability. The service-account principal itself never accepts, approves or administers its own membership. This does not enable service-account receiver support or issuance.
+
+Invitation secrets, if used by a later implementation, must be high-entropy, single-use, short-lived, stored only as a verifier/hash, and bound to the immutable request version. Possession of an invitation secret is not sufficient by itself: the accepting authenticated principal must still match the target tuple. Secrets and credential material must not be written to audit logs.
+
+A failed or partial acceptance must leave the request non-active. The pending-to-active transition and its audit event commit atomically. No access is granted until both required acceptance and approval conditions are satisfied and the transaction commits.
 
 ## 3. Authority and role/capability matrix
 
