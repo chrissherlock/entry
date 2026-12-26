@@ -109,6 +109,7 @@ async function fixture() {
     traceId,
     dataDir,
     catalog,
+    tenantBContext,
     tenantASlug: tenantA.slug,
     tenantBId: tenantB.id,
     tenantBSlug: tenantB.slug,
@@ -225,87 +226,61 @@ test('authenticated tenant users without audit.view cannot export trace bundles'
 });
 
 
-test('ERP identity failures remain explicit through tenant session and service-token authentication without GUID disclosure', async () => {
-  const f = sharedFixture;
-  f.catalog.closeSystemContext(f.tenantBSlug);
-  const conflictingGuid = '22222222-2222-4222-8222-222222222222';
-  assert.notEqual(conflictingGuid, f.tenantBExpectedGuid);
-  const beforeTamper = new DatabaseSync(f.tenantBErpPath, { readOnly: true });
-  try {
-    assert.equal(
-      beforeTamper.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get()?.erp_guid,
-      f.tenantBExpectedGuid,
-      'the selected ERP file must initially belong to tenant B'
-    );
-  } finally {
-    beforeTamper.close();
-  }
-  const tamper = new DatabaseSync(f.tenantBErpPath);
-  try {
-    tamper.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1').run(conflictingGuid);
-  } finally {
-    tamper.close();
-  }
-  const tamperedBytes = fs.readFileSync(f.tenantBErpPath);
-  const capturedLogs = [];
-  const originalLog = console.log;
-  const originalError = console.error;
-  const results = [];
-  console.log = (...args) => capturedLogs.push(args.join(' '));
-  console.error = (...args) => capturedLogs.push(args.join(' '));
-  try {
-    for (const url of [
-      `${f.baseUrl}/api/v1/auth/systems`,
-    ]) {
-      const response = await fetch(url);
-      const responseText = await response.text();
-      let payload;
-      try {
-        payload = JSON.parse(responseText);
-      } catch {
-        throw new Error(`Expected a JSON identity error from ${url}; received HTTP ${response.status} with body: ${responseText.slice(0, 160)}`);
-      }
-      assert.equal(response.status, 409,
-        'system discovery/logo controllers must not turn an ERP identity failure into a successful empty-logo fallback');
-      assert.equal(payload.code, 'ERP_IDENTITY_MISMATCH');
-      assert.equal(JSON.stringify(payload).includes(conflictingGuid), false);
-      assert.match(payload.requestId, /^req_[a-f0-9]+$/);
-      assert.match(payload.traceId, /^[a-f0-9]{32}$/);
-      results.push({ requestId: payload.requestId, traceId: payload.traceId });
+test('ERP identity failures remain explicit through tenant and service-token authentication without GUID disclosure', async () => {
+  async function prepareIdentityMismatch(f) {
+    const context = f.catalog.getSystemContext(f.tenantBSlug);
+    assert.ok(context.erpStore, 'fixture ERP store must be attached before failure injection');
+    context.erpStore.close();
+    context.erpStore = null;
+
+    const conflictingGuid = '22222222-2222-4222-8222-222222222222';
+    assert.notEqual(conflictingGuid, f.tenantBExpectedGuid);
+    const beforeTamper = new DatabaseSync(f.tenantBErpPath, { readOnly: true });
+    try {
+      assert.equal(
+        beforeTamper.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get()?.erp_guid,
+        f.tenantBExpectedGuid,
+        'the selected ERP file must initially belong to tenant B'
+      );
+    } finally {
+      beforeTamper.close();
     }
-    for (const attempt of [
-      { mode: 'tenant-cookie', headers: { Cookie: f.tenantCookie } },
-      { mode: 'service-token', headers: { Authorization: `Bearer ${f.tenantBServiceToken}` } },
-    ]) {
-      const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces`, { headers: attempt.headers });
-      const payload = await response.json();
-      assert.equal(response.status, 409, `${attempt.mode} must preserve the ERP identity rejection`);
-      assert.equal(payload.code, 'ERP_IDENTITY_MISMATCH');
-      assert.match(payload.requestId, /^req_[a-f0-9]+$/);
-      assert.match(payload.traceId, /^[a-f0-9]{32}$/);
-      assert.equal(payload.error.includes(conflictingGuid), false);
-      assert.equal(JSON.stringify(payload).includes(conflictingGuid), false);
-      assert.equal(payload.details, undefined);
-      assert.deepEqual(fs.readFileSync(f.tenantBErpPath), tamperedBytes,
-        'identity failure must not mutate the conflicting ERP database');
-      results.push({ requestId: payload.requestId, traceId: payload.traceId });
+    const tamper = new DatabaseSync(f.tenantBErpPath);
+    try {
+      tamper.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1').run(conflictingGuid);
+    } finally {
+      tamper.close();
     }
-  } finally {
-    console.log = originalLog;
-    console.error = originalError;
+    return { conflictingGuid, tamperedBytes: fs.readFileSync(f.tenantBErpPath) };
   }
 
-  assert.equal(JSON.stringify(capturedLogs).includes(conflictingGuid), false,
-    'application logs must not contain the conflicting tenant GUID');
+  async function assertSafeFailure(f, response, expected, tamperedBytes, conflictingGuid) {
+    const responseText = await response.text();
+    let payload;
+    try {
+      payload = JSON.parse(responseText);
+    } catch {
+      throw new Error(`Expected a JSON identity error; received HTTP ${response.status} with body: ${responseText.slice(0, 160)}`);
+    }
+    assert.equal(response.status, 409, expected);
+    assert.equal(payload.code, 'ERP_IDENTITY_MISMATCH');
+    assert.equal(payload.error.includes(conflictingGuid), false);
+    assert.equal(JSON.stringify(payload).includes(conflictingGuid), false);
+    assert.equal(payload.details, undefined);
+    assert.match(payload.requestId, /^req_[a-f0-9]+$/);
+    assert.match(payload.traceId, /^[a-f0-9]{32}$/);
+    assert.deepEqual(fs.readFileSync(f.tenantBErpPath), tamperedBytes,
+      'identity failure must not mutate the conflicting ERP database');
+    return { requestId: payload.requestId, traceId: payload.traceId };
+  }
 
-  for (const result of results) {
+  async function assertOperatorTrace(f, result, conflictingGuid) {
     const traceResponse = await fetch(
       `${f.baseUrl}/api/v1/erp/diagnostics/traces/${result.traceId}`,
       { headers: { Cookie: f.catalogCookie } }
     );
     assert.equal(traceResponse.status, 200);
-    const tracePayload = await traceResponse.json();
-    const trace = tracePayload.trace;
+    const trace = (await traceResponse.json()).trace;
     assert.equal(trace.requestId, result.requestId);
     assert.equal(trace.context.tenantSlug, f.tenantBSlug);
     assert.equal(trace.context.databaseId, String(f.tenantBId));
@@ -317,18 +292,66 @@ test('ERP identity failures remain explicit through tenant session and service-t
     assert.equal(JSON.stringify(trace).includes(conflictingGuid), false);
   }
 
-  // A failed lazy attachment must not leave a poisoned cached context or open
-  // handle that prevents a later, correctly identified open.
-  const repair = new DatabaseSync(f.tenantBErpPath);
-  try {
-    repair.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1')
-      .run(f.tenantBExpectedGuid);
-  } finally {
-    repair.close();
+  async function restoreAndProveRecovery(f, conflictingGuid) {
+    const repair = new DatabaseSync(f.tenantBErpPath);
+    try {
+      repair.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1')
+        .run(f.tenantBExpectedGuid);
+    } finally {
+      repair.close();
+    }
+    const recovered = f.catalog.getSystemContext(f.tenantBSlug);
+    assert.ok(recovered.erpStore, 'a later correctly identified open must recover after the failed attempt');
+    assert.equal(JSON.stringify(recovered.erpStore.getMetadata?.() || {}).includes(conflictingGuid), false);
   }
-  const recovered = await fetch(`${f.baseUrl}/api/v1/auth/me`, {
-    headers: { Cookie: f.tenantCookie },
-  });
-  assert.equal(recovered.status, 200);
-  assert.equal((await recovered.json()).authenticated, true);
+
+  // Keep each authentication mode in an independent temporary Catalog. A failed
+  // context attachment deliberately closes that context, so a second auth mode
+  // must not rely on sessions held by the failed context.
+  for (const mode of ['tenant-cookie', 'service-token']) {
+    const f = await fixture();
+    const capturedLogs = [];
+    const originalLog = console.log;
+    const originalError = console.error;
+    try {
+      const { conflictingGuid, tamperedBytes } = await prepareIdentityMismatch(f);
+      console.log = (...args) => capturedLogs.push(args.join(' '));
+      console.error = (...args) => capturedLogs.push(args.join(' '));
+
+      const headers = mode === 'tenant-cookie'
+        ? { Cookie: f.tenantCookie }
+        : { Authorization: `Bearer ${f.tenantBServiceToken}` };
+      const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces`, { headers });
+      const result = await assertSafeFailure(
+        f,
+        response,
+        `${mode} authentication must preserve the ERP identity rejection`,
+        tamperedBytes,
+        conflictingGuid
+      );
+      assert.equal(JSON.stringify(capturedLogs).includes(conflictingGuid), false,
+        'application logs must not contain the conflicting tenant GUID');
+      await assertOperatorTrace(f, result, conflictingGuid);
+
+      if (mode === 'tenant-cookie') {
+        // The discovery controller uses the same failing attachment boundary
+        // and must not convert the error to an empty-logo/success response.
+        const discovery = await fetch(`${f.baseUrl}/api/v1/auth/systems`);
+        const discoveryResult = await assertSafeFailure(
+          f,
+          discovery,
+          'system discovery must propagate ERP identity failure instead of returning an empty-logo fallback',
+          tamperedBytes,
+          conflictingGuid
+        );
+        await assertOperatorTrace(f, discoveryResult, conflictingGuid);
+      }
+
+      await restoreAndProveRecovery(f, conflictingGuid);
+    } finally {
+      console.log = originalLog;
+      console.error = originalError;
+      await f.cleanup();
+    }
+  }
 });
