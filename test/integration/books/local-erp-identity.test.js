@@ -56,6 +56,20 @@ test('single-database app creates only inert local identity schema and denies au
   }
 });
 
+test('single-database app startup fails when local identity schema guards are missing', () => {
+  const db = createDb();
+  try {
+    ensureLocalErpIdentitySchema(db);
+    db.exec('DROP TRIGGER trg_local_erp_identity_bootstrap_audit_no_delete;');
+    assert.throws(
+      () => createApp(db),
+      (error) => error.code === 'ERP_IDENTITY_MALFORMED'
+    );
+  } finally {
+    db.close();
+  }
+});
+
 test('explicit local bootstrap binds the persisted tenant GUID and authenticated human principal', async () => {
   const db = createDb();
   try {
@@ -101,7 +115,7 @@ test('explicit local bootstrap binds the persisted tenant GUID and authenticated
   }
 });
 
-test('local identity and bootstrap audit are immutable; an unexpected GUID change fails closed', () => {
+test('local identity and bootstrap audit are immutable; an unexpected GUID change fails closed', async () => {
   const db = createDb();
   try {
     const identity = bootstrapLocalErpIdentity(db, {
@@ -137,6 +151,28 @@ test('local identity and bootstrap audit are immutable; an unexpected GUID chang
       (error) => error.code === 'ERP_IDENTITY_CONFLICT'
     );
     assert.equal(resolveLocalErpIdentitySafe(db), 'ERP_IDENTITY_CONFLICT');
+    assert.equal(
+      db.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get().erp_guid,
+      '00000000-0000-4000-8000-000000000002',
+      'failed validation must not repair or replace the changed identity'
+    );
+    const app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
+    const server = await startHttpServer(app);
+    try {
+      const cookie = await login(server.baseUrl);
+      const response = await fetch(`${server.baseUrl}/api/v1/identity/context`, {
+        headers: { Cookie: cookie },
+      });
+      assert.equal(response.status, 409);
+      const body = await response.json();
+      assert.equal(body.code, 'ERP_IDENTITY_CONFLICT');
+      assert.equal(
+        db.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get().erp_guid,
+        '00000000-0000-4000-8000-000000000002'
+      );
+    } finally {
+      await server.close();
+    }
   } finally {
     db.close();
   }
