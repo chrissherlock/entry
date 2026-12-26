@@ -408,3 +408,15 @@ AC-04 is **IN PROGRESS**. The first source/test map covers the arithmetic bounda
 5. Reconcile all findings with #126, #247, #613, #615, #924, #927, #933 and #934 before proposing new work.
 
 The successful CI run from AC-02 is suite-level evidence for source commit `c9b0582`; no targeted test was separately run during AC-04 source mapping. Do not claim that each invariant is verified solely because the suite passed.
+
+### 9.8 Stock core inventory: separate Books and module database transactions
+
+A further direct-ledger path was confirmed in the Stock application:
+
+- `apps/stock/app.js:getStockContext` creates and caches a module-local `stockDb` under `dataDir/apps/stock/<systemSlug>.db`, separately resolves `sourceEntryDb` and `entryLedger`, and passes all three to `createInventory(stockDb, entryLedger, { entryDb: sourceEntryDb })`.
+- `apps/stock/inventory-service.js:182–230` (purchase), `:291–340` (sale), and `:347–465` (physical count) call `runInTransaction(db, ...)` on the Stock database and invoke `ledger.createJournalEntry(...)` through the separately resolved Books ledger before updating Stock quantities/value and inserting movement rows.
+- The Books journal transaction and Stock module transaction are independent database transactions. A failure after the Books journal commits but before the Stock mutation/movement commits can leave a posted journal without the corresponding Stock movement; a failure in the opposite ordering can also leave operational and ledger state inconsistent. The inspected path has no Stock Books outbox/saga/reconciliation record for these core inventory operations.
+- The Stock outbox described in section 9.2 belongs to the separate consumables engine; it must not be counted as recovery for `inventory-service.js`.
+- The four files under `test/integration/modules/stock` cover warehouse, consumables, valuation and landed-cost workflows. No dedicated core inventory purchase/sale/physical-count cross-database failure-injection test was found in that directory.
+
+This is a high-priority AC-02/AC-05 candidate for the final gap register. It is a static transaction-boundary finding, not a runtime fault-injection reproduction. Do not create a duplicate issue until AC-07 checks #129, #130, #133, #134 and existing Stock/Books work.
