@@ -486,7 +486,7 @@ test('Catalog completion-audit append failure leaves a committed receipt pending
     operationId: pending.operationId,
     catalogSessionToken: f.sessionToken,
   });
-  assert.equal(recovered.status, 'completed');
+  assert.equal(recovered.status, 'completed', JSON.stringify(recovered));
   assert.equal(f.catalog.listCatalogAuditEvents({ action: 'catalog.erp_identity_repair.completed', limit: 20 }).events.length, 1);
   assert.equal(f.catalog.pathReservations.read({
     generationId: f.system.pathGenerationId,
