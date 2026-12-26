@@ -326,3 +326,28 @@ AC-03 is **IN PROGRESS**. The first pass has identified positive patterns and mu
 5. Reconcile candidate work with #133, #617, #635, #934 and any newly discovered existing issues.
 
 No cross-book/ledger runtime attack or negative test was executed in this pass. Do not treat the source patterns as a reproduced exploit until the route/context preconditions are tested.
+
+### 10.5 Ownership test-source inspection
+
+The following test files were opened to determine whether existing tests actually assert book/entity/ledger boundaries:
+
+- `test/integration/modules/receivables/receivables-module.test.js` contains explicit ledger ownership, customer isolation, authorized-ledger outbox dispatch and ledger-scoped credit-exception review tests. This is positive evidence for Receivables.
+- `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js` verifies tenant-specific Receivables database/module-GUID resolution. It is a tenant-resolution test, not proof of every book-level predicate.
+- `test/integration/accounting/account-access-tier-scoping.test.js` covers Books chart-of-account access tiers and journal masking. It does not establish satellite record ownership.
+- `test/integration/modules/treasury/treasury-app-context.test.js` covers service-token actor attribution on statement routes; its named test does not establish cross-book account isolation.
+- `test/integration/modules/stock/multi-location-warehouse-workflow.test.js` covers warehouse/UOM/transfer/landed-cost workflow, not book-scope denial.
+- `test/integration/modules/loans/loan-audit-service.test.js` covers facility/schedule persistence and reconciliation; its named test does not establish cross-ledger corporate-facility denial.
+- `test/integration/modules/tax/employee-vehicle-tax-assessments.test.js` covers assessment evidence and independent approval, not cross-book tax-period isolation.
+- `test/integration/modules/projects/projects-wbs-job-costing.test.js` covers capitalization and costing calculations, not cross-book project/WBS access.
+- `test/integration/modules/investments/investments-stage1-mvp.test.js` covers FIFO and value conservation, not cross-book security/trade ownership.
+- `test/integration/modules/assets/assets-register-depreciation.test.js` covers depreciation/disposal calculations, not cross-book asset access.
+- `test/integration/modules/leasing/employee-vehicle-payroll-events.test.js` covers signed, immutable and scoped payroll acknowledgements; it does not prove every base contract CRUD route is entity/ledger scoped.
+- `test/integration/modules/payables/p2p-matching.test.js` covers three-way matching, duplicate invoice blocking, SoD approvals and Books acknowledgement provenance; it does not close the cross-owner relationship issue #934.
+
+This confirms a material test-coverage asymmetry: Receivables has explicit ledger-scoping tests, and selected shared identity/acknowledgement paths have scoped tests, while the candidate satellite book/entity/ledger gaps above are not covered by the inspected module test names.
+
+### 10.6 AC-03 completion conclusion
+
+AC-03 is complete as a **source and test-coverage map**. The map traces the ownership-bearing schema dimensions, representative route argument sources, service lookups/mutations, positive scoping patterns, ID-only access paths and existing test evidence across all 12 financial modules. It identifies concrete candidates for follow-up while preserving uncertainty where a two-book runtime reproduction has not been performed.
+
+AC-03 VERIFIED does not mean the candidate gaps are fixed or that an exploit has been reproduced. Those findings remain open, explicitly unverified and assigned for duplicate/ownership reconciliation in AC-07. The successful full CI run recorded under AC-02 is the available suite-level execution evidence; no targeted cross-book negative test was added or run by this audit.
