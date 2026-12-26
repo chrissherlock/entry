@@ -140,4 +140,58 @@ test('restore operation status API is Catalog-admin-only, read-only and redacts 
   assert.equal(rejectedEvent.details.targetGenerationId, null);
   assert.equal(rejectedEvent.details.targetErpGuid, null);
   assert.doesNotMatch(JSON.stringify(rejectedEvent), new RegExp(bootstrapPassword));
+
+  const archive = catalog.backupSystemDatabase(system.id, 'restore-status-admin').buffer;
+  const successReason = 'Verify successful restore audit correlation';
+  const successfulRestore = await request(
+    '/api/v1/catalog/systems/restore?operation=restore_as_new&name=Restore%20Status%20Tenant%20Copy',
+    {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/zip',
+        'x-operation-reason': successReason,
+        'x-bootstrap-username': 'restore-copy-admin',
+        'x-bootstrap-password': bootstrapPassword,
+      },
+      body: archive,
+    },
+  );
+  assert.equal(successfulRestore.status, 201);
+  const successfulPayload = await successfulRestore.json();
+  assert.match(successfulPayload.operationId, /^[0-9a-f-]{36}$/i);
+  assert.equal(successfulPayload.system.name, 'Restore Status Tenant Copy');
+  assert.ok(successfulPayload.system.pathGenerationId);
+  assert.ok(successfulPayload.system.erpGuid);
+
+  const successfulAuditResponse = await request('/api/v1/catalog/audit-events?limit=100', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(successfulAuditResponse.status, 200);
+  const successfulAudit = await successfulAuditResponse.json();
+  const successfulEvent = successfulAudit.events.find((event) =>
+    event.action === 'catalog.restore_credential_disposition'
+      && event.outcome === 'success'
+      && event.details?.operationId === successfulPayload.operationId
+  );
+  assert.ok(successfulEvent);
+  assert.equal(successfulEvent.actor, 'catalog-admin:restore-status-admin');
+  assert.equal(successfulEvent.details.reason, successReason);
+  assert.equal(successfulEvent.details.targetGenerationId, successfulPayload.system.pathGenerationId);
+  assert.equal(successfulEvent.details.targetErpGuid, successfulPayload.system.erpGuid);
+  assert.doesNotMatch(JSON.stringify(successfulEvent), new RegExp(bootstrapPassword));
+
+  const refreshedStatuses = await request('/api/v1/catalog/restore-operations?limit=10', {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(refreshedStatuses.status, 200);
+  const refreshedPayload = await refreshedStatuses.json();
+  const published = refreshedPayload.operations.find((entry) =>
+    entry.operationId === successfulPayload.operationId
+  );
+  assert.ok(published);
+  assert.equal(published.status, 'published');
+  assert.equal(published.phase, 'succeeded');
+  assert.equal(published.terminal, true);
+  assert.equal(published.interrupted, false);
 });
