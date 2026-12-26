@@ -202,6 +202,33 @@ test('pending, suspended, revoked and expired grants never authorize', () => {
   }
 });
 
+test('revocation of an active grant is visible on the very next lookup', () => {
+  const f = setup();
+  try {
+    insertGrant(f.db);
+    assert.equal(
+      f.lookup.lookupMembership({ bookId: 'book-1', identityContext: identity() }).authorized,
+      true
+    );
+    f.db.prepare(`
+      UPDATE book_memberships
+      SET membership_status = 'REVOKED',
+          is_active = 0,
+          membership_version = membership_version + 1,
+          updated_at = ?
+      WHERE membership_id = 'mem-1'
+    `).run(NOW);
+    const afterRevocation = f.lookup.lookupMembership({
+      bookId: 'book-1',
+      identityContext: identity(),
+    });
+    assert.equal(afterRevocation.authorized, false);
+    assert.equal(afterRevocation.reasonCode, 'CORE_MEMBERSHIP_NOT_ACTIVE');
+  } finally {
+    f.db.close();
+  }
+});
+
 test('future-effective and elapsed grants are denied using the current UTC instant', () => {
   for (const window of [
     { effectiveFrom: '2026-12-28T00:00:00.000Z' },
