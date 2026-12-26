@@ -108,7 +108,12 @@ function bindCatalogTenantIdentity(req, system, context) {
       'ERP_IDENTITY_MISMATCH'
     );
   }
-  req.identityContext = Object.freeze({ tenantErpGuid });
+  Object.defineProperty(req, 'identityContext', {
+    value: Object.freeze({ tenantErpGuid }),
+    enumerable: true,
+    configurable: false,
+    writable: false,
+  });
 }
 
 function recordErpIdentityOpenFailure(requestTracing, system, error) {
@@ -667,6 +672,20 @@ export function createApp(dbOrCatalog, options = {}) {
   }
 
   function requireAuth(req, res, next) {
+    const hasTrustedTenantIdentity = !isMultiDb || Boolean(
+      req.system?.erpGuid &&
+      req.identityContext?.tenantErpGuid === String(req.system.erpGuid).trim().toLowerCase()
+    );
+    if (isMultiDb && req.user && !hasTrustedTenantIdentity) {
+      requestTracing.record('auth.request.rejected', {
+        reason: 'missing_or_mismatched_tenant_identity_context',
+      }, 'warn');
+      res.status(401).json({
+        error: 'Verified tenant identity context is required.',
+        code: 'TENANT_IDENTITY_CONTEXT_REQUIRED',
+      });
+      return;
+    }
     if (req.sessionMode === 'token' && req.user) {
       requestTracing.setContext({ actorId: req.user.id ?? req.user.userId ?? null, duty: req.user.activeDuty ?? req.user.duty ?? null });
       requestTracing.record('auth.request.authorized', { sessionMode: 'token' });
