@@ -133,6 +133,60 @@ The current source assessment has not established either:
 
 Therefore no qualifying real-world evidence package is currently established. This blocks enabling or performing repair against real ERP databases, but does not block implementation or isolated mechanism testing with synthetic test-only fixtures. Such fixtures must be technically excluded from production trust configuration and cannot establish real tenant ownership.
 
+## 5.5 Clone, restore and legacy compatibility boundary (AC-06)
+
+This section defines the ERP-side identity contract consumed by #645. Clone/restore is not an exceptional repair path: each operation has an explicit identity mode, and the ERP verifier remains the final guard before an ERP database is opened or attached to a tenant context.
+
+### Clone-as-new
+
+- Catalog validates that the source ERP and complete module identity set are ACTIVE and internally consistent.
+- Catalog reserves a new immutable target system identity, path generation and fresh ERP/module GUIDs before target ERP initialisation.
+- The target ERP database is exclusively created as a new empty file with a one-use creation capability bound to its resolved path and filesystem object.
+- The shared attachment boundary passes that capability only for this proven new file. `openErpDatabase()` inserts the fresh target ERP GUID exactly once; it does not copy or adopt the source ERP metadata row.
+- Ordinary opens and any later reattachment omit the capability and must verify the stored target GUID against Catalog.
+- A missing, reused, modified or non-empty reserved target is rejected; the source identity is never used as a fallback.
+
+### Restore-as-new
+
+- A v3 backup manifest is mandatory and is treated as source provenance/integrity input, not authority to adopt its identity.
+- The restore operation reserves a fresh target ERP GUID, generation and module identity map before publication.
+- In the private operation-owned staging area, the ERP payload is opened through `openErpDatabase(stagePath, { erpGuid: sourceErpGuid })`. This verifies the embedded source identity before staged transformation; missing, malformed or mismatched identity rejects the restore.
+- Only the explicit `restore_as_new` staging transformation may compare-and-swap the staged `erp_metadata.erp_guid` from the verified source GUID to the reserved target GUID. Module references are rebound against the complete source/target module maps.
+- The transformed staged ERP database is reopened and verified against the target GUID before any final target publication. The final Catalog context is then opened without a creation capability and verifies the same target GUID again.
+- This bounded staging rebind is not repair/adoption of an existing live database: it operates only on the private restore copy, under the explicit restore-as-new operation and immutable plan. The source archive and any existing tenant database are not rewritten.
+
+### Same-tenant disaster recovery / overwrite
+
+- The requested operation must explicitly be `overwrite_same_tenant` and identify an existing target.
+- The target ERP identity and every module identity must be ACTIVE in the permanent Catalog identity registry; the target path generation must be the exact ACTIVE generation.
+- The source manifest ERP GUID and complete module map must exactly match the target Catalog ERP/module identities before recovery snapshot, context close or target replacement.
+- Staging verifies the embedded ERP identity against the target GUID and performs no ERP GUID rebind. After publication, the normal Catalog attachment path verifies the same target GUID.
+- The mutation claim serializes overwrite against competing lifecycle/identity operations. A second active owner, tombstoned identity, stale generation or any source/target mismatch is rejected; overwrite never creates a second owner or resurrects an identity.
+
+### Legacy ERP databases and archives without identity
+
+- An existing ERP database without the required `erp_metadata` table/row or with malformed identity is not a new store. Normal open returns the stable `ERP_IDENTITY_MISSING` or `ERP_IDENTITY_MALFORMED` failure and leaves the database unchanged.
+- A legacy archive without the required v3 identity manifest is rejected with `BACKUP_IDENTITY_MANIFEST_REQUIRED`; inconsistent source identity or module maps are rejected before target writes.
+- No generic compatibility/adoption path is provided. A one-off local/tutorial conversion, if ever needed, must be a separately approved migration with a documented source/target inventory, independent provenance linking the exact database to the intended Catalog tenant, read-only preflight, disposable-copy rehearsal, explicit backup and rollback plan, and post-conversion identity verification. It must not be folded into normal open, clone or restore.
+- If defensible provenance is absent, the legacy database remains quarantined/unopened. A path, slug, display name, operator assertion, unsigned manifest or database-local GUID is not sufficient to adopt it.
+
+### Shared call contract and failure semantics returned to #645
+
+The only normal ERP attachment contract is:
+
+`attachErpStoreToContext(ctx, sys, { creationCapability? })` → `openErpDatabase(erpDbPath, { erpGuid: sys.erpGuid, systemSlug: sys.slug, systemName: sys.name, creationCapability })` → `createErpStore(db, { erpGuid: sys.erpGuid, ... })`.
+
+The optional capability is one-use and may be supplied only by a Catalog operation that has exclusively created and reserved a new empty ERP database (system creation or clone-as-new). Restore-as-new does not use it for the copied ERP payload: it verifies and rebinds that payload in private staging, then final attachment uses the ordinary no-capability verification path. Same-tenant overwrite likewise uses the no-capability verification path.
+
+Required failure outcomes:
+- `ERP_IDENTITY_MISSING`, `ERP_IDENTITY_MALFORMED`, `ERP_IDENTITY_MISMATCH`, `ERP_IDENTITY_EXPECTED_INVALID` or `ERP_IDENTITY_INSPECTION_FAILED`: reject before writable open/DDL or metadata update; preserve existing database bytes.
+- `ERP_NEW_STORE_PROVENANCE_INVALID`: reject invalid/reused/modified creation capability or non-empty reserved target; do not adopt it.
+- `BACKUP_IDENTITY_MANIFEST_REQUIRED`, `BACKUP_IDENTITY_MANIFEST_INVALID`, `BACKUP_MODULE_IDENTITY_MAP_INVALID`, `RESTORE_IDENTITY_REFERENCE_MISMATCH`, `RESTORE_ERP_IDENTITY_REBIND_FAILED` or `RESTORE_IDENTITY_MISMATCH`: reject restore before final target publication; preserve source and existing target.
+- `RESTORE_TARGET_NOT_ACTIVE`, `RESTORE_TARGET_IDENTITY_MAP_INVALID`, `RESTORE_IDENTITY_REGISTRY_UNAVAILABLE` or stale-generation/fencing failures: reject same-tenant overwrite without a second active owner or tombstone resurrection.
+- Any failure after restore publication begins is governed by #645's operation journal, recovery snapshot, generation fencing and verified rollback/manual-repair disposition; it must not fall back to identity repair.
+
+This contract is implemented by the current shared ERP open/attachment boundary and #645 clone/restore implementation. It is not an authorisation for a live restore, overwrite, legacy conversion or Catalog migration.
+
 ## 6. Authority, mutation and audit contract
 
 The separately invoked repair operation MUST:
