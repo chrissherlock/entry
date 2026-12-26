@@ -476,6 +476,13 @@ test('restore operation status API survives Catalog restart, is read-only and re
   assert.equal((await (await request('/api/v1/catalog/audit-events/integrity', {
     headers: { Cookie: cookie },
   })).json()).valid, true);
+  const allAuditJson = JSON.stringify(restoreAsNewFailureAudit);
+  assert.doesNotMatch(
+    allAuditJson,
+    /NEVER-RETURN-THIS-SECRET|NEVER-RETURN-THIS-BEARER-TOKEN|ent_restore-status-tenant_|private-tenant-target|restore-recovery|planJson/,
+  );
+  assert.doesNotMatch(allAuditJson, new RegExp(archiveSha256));
+  assert.doesNotMatch(allAuditJson, new RegExp(recoveryManifestSha256));
   const restoreDebugText = restoreDebugOutput.join('');
   assert.ok(restoreDebugText.includes('[restore-pipeline]'));
   assert.doesNotMatch(
