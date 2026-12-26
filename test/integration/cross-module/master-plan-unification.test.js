@@ -78,6 +78,48 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     .digest('base64url');
   const legacyToken = `erp1.${legacyPayload}.${legacySignature}`;
   assert.equal(standaloneIdentity.verifyContextToken(legacyToken), null);
+  assert.throws(
+    () => standaloneIdentity.authenticate({
+      username: 'sso.alice',
+      password: 'StrongPassword#2026!',
+      entityId: 'entity-au-01',
+      ledgerId: 1,
+    }),
+    /trusted tenant-bound principal identity context/
+  );
+
+  const switchedContext = standaloneIdentity.switchContext(authResult.sessionToken, {
+    activeEntityId: 'entity-au-02',
+    identityContext: {
+      tenantErpGuid: localTenantGuid,
+      principalType: 'human',
+      principalId: String(shUser.userId),
+    },
+  });
+  assert.ok(switchedContext.contextToken.startsWith('erp2.'));
+  assert.equal(
+    standaloneIdentity.verifyContextToken(switchedContext.contextToken).activeEntityId,
+    'entity-au-02'
+  );
+  assert.throws(
+    () => standaloneIdentity.switchContext(authResult.sessionToken, { activeEntityId: 'entity-au-03' }),
+    /trusted tenant-bound principal identity context/
+  );
+
+  const integrationContextToken = standaloneIdentity.issueContextToken({
+    userId: null,
+    username: 'integration.billing',
+    activeEntityId: 'entity-au-01',
+    activeLedgerId: 1,
+    roles: ['operator'],
+  }, {
+    tenantErpGuid: localTenantGuid,
+    principalType: 'integration',
+    principalId: '73',
+  });
+  const integrationClaims = standaloneIdentity.verifyContextToken(integrationContextToken);
+  assert.equal(integrationClaims.principalType, 'integration');
+  assert.equal(integrationClaims.principalId, '73');
 
   // 3. Spin up erp.books (Entry) server + a completely SEPARATE standalone erp.leasing Express server on its own port
   const catalog = createCatalog(tmpDir, {
