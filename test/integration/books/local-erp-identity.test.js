@@ -81,7 +81,7 @@ test('explicit local bootstrap binds the persisted tenant GUID and authenticated
     const server = await startHttpServer(app);
     try {
       const cookie = await login(server.baseUrl);
-      const response = await fetch(`${server.baseUrl}/api/v1/identity/context`, {
+      const response = await fetch(`${server.baseUrl}/api/v1/identity/context?erpGuid=00000000-0000-4000-8000-000000000001&tenantErpGuid=00000000-0000-4000-8000-000000000001`, {
         headers: { Cookie: cookie, 'X-ERP-Id': '00000000-0000-4000-8000-000000000001' },
       });
       assert.equal(response.status, 200);
