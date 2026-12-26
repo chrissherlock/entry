@@ -217,3 +217,37 @@ test('createErpStore cannot overwrite an established tenant GUID', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test('reserved creation capability cannot initialise a file modified before first open', () => {
+  const dir = makeDirectory();
+  const dbPath = path.join(dir, 'erp.db');
+  try {
+    const capability = reserveNewErpDatabase(dbPath);
+    const intruder = new DatabaseSync(dbPath);
+    try {
+      intruder.exec('CREATE TABLE unexpected (value TEXT NOT NULL);');
+      intruder.prepare('INSERT INTO unexpected (value) VALUES (?)').run('pre-existing content');
+    } finally {
+      intruder.close();
+    }
+
+    const before = fs.readFileSync(dbPath);
+    assertIdentityError(
+      () => openErpDatabase(dbPath, {
+        erpGuid: A,
+        systemSlug: 'must-not-adopt',
+        systemName: 'Must Not Adopt',
+        creationCapability: capability,
+      }),
+      'ERP_NEW_STORE_PROVENANCE_INVALID'
+    );
+    assert.deepEqual(
+      fs.readFileSync(dbPath),
+      before,
+      'a reserved file modified before initialisation must remain byte-for-byte unchanged'
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
