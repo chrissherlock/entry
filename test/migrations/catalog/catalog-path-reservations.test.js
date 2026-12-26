@@ -1283,6 +1283,17 @@ test('ERP identity repair can exclusively clear only the manual-repair quarantin
     (error) => error.code === 'REPAIR_COMPLETION_PROOF_INVALID',
   );
 
+  assert.throws(
+    () => api.completeErpIdentityRepairMutationClaim(claim, {
+      operationId: '123e4567-e89b-42d3-a456-426614174000',
+      receiptId: '223e4567-e89b-42d3-a456-426614174000',
+      receiptDigest: 'a'.repeat(64),
+      auditEventId: 999999,
+      auditEventHash: 'b'.repeat(64),
+    }),
+    (error) => error.code === 'REPAIR_COMPLETION_AUDIT_PROOF_INVALID',
+  );
+
   const operationId = '123e4567-e89b-42d3-a456-426614174000';
   const receiptId = '223e4567-e89b-42d3-a456-426614174000';
   const receiptDigest = 'a'.repeat(64);
