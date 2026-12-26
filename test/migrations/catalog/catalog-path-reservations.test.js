@@ -1038,7 +1038,7 @@ test('transaction-aware generation transition participates in caller commit and 
 });
 
 
-test('Catalog path-reservation v7 widens mutation claims without losing existing claim state', async (t) => {
+test('Catalog mutation-claim schema migration preserves existing claim state without losing existing claim state', async (t) => {
   const dataDir = tempDir();
   let catalog;
   t.after(async () => {
@@ -1048,9 +1048,9 @@ test('Catalog path-reservation v7 widens mutation claims without losing existing
 
   catalog = openCatalog(dataDir);
   const generation = catalog.pathReservations.acquire({
-    operationKey: 'repair-fence-v7-migration',
-    erpGuid: 'erp-repair-fence-v7-migration',
-    targets: targets('systems/repair-fence-v7/books.db'),
+    operationKey: 'repair-fence-migration-migration',
+    erpGuid: 'erp-repair-fence-migration-migration',
+    targets: targets('systems/repair-fence-migration/books.db'),
   });
   catalog.pathReservations.transition({
     generationId: generation.generationId,
@@ -1069,14 +1069,14 @@ test('Catalog path-reservation v7 widens mutation claims without losing existing
   await catalog.closeAll();
   catalog = null;
 
-  // Recreate the v6 CHECK constraint in this disposable fixture, retaining
-  // the in-flight row exactly as it would exist in a pre-v7 Catalog.
+  // Recreate the legacy CHECK constraint in this disposable fixture, retaining
+  // the in-flight row exactly as it would exist in a pre-migration Catalog.
   const legacyDb = new DatabaseSync(catalogDbPath);
   try {
     legacyDb.exec('PRAGMA foreign_keys = ON; BEGIN IMMEDIATE;');
     legacyDb.exec(`
       DROP INDEX IF EXISTS idx_catalog_path_mutation_claims_lease;
-      CREATE TABLE catalog_path_mutation_claims_v6 (
+      CREATE TABLE catalog_path_mutation_claims_legacy (
         generation_id TEXT PRIMARY KEY
           REFERENCES catalog_path_generations(generation_id) ON DELETE RESTRICT,
         erp_guid TEXT NOT NULL,
@@ -1092,12 +1092,12 @@ test('Catalog path-reservation v7 widens mutation claims without losing existing
           (owner_id IS NOT NULL AND mutation_kind IS NOT NULL AND lease_expires_at IS NOT NULL)
         )
       );
-      INSERT INTO catalog_path_mutation_claims_v6
+      INSERT INTO catalog_path_mutation_claims_legacy
         (generation_id, erp_guid, owner_id, mutation_kind, fencing_token, lease_expires_at, created_at, updated_at)
       SELECT generation_id, erp_guid, owner_id, mutation_kind, fencing_token, lease_expires_at, created_at, updated_at
       FROM catalog_path_mutation_claims;
       DROP TABLE catalog_path_mutation_claims;
-      ALTER TABLE catalog_path_mutation_claims_v6 RENAME TO catalog_path_mutation_claims;
+      ALTER TABLE catalog_path_mutation_claims_legacy RENAME TO catalog_path_mutation_claims;
       CREATE INDEX idx_catalog_path_mutation_claims_lease
         ON catalog_path_mutation_claims(lease_expires_at);
       DELETE FROM catalog_path_mutation_claim_schema_migrations WHERE version = 1;
