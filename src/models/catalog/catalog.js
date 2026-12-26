@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { createCatalogAuditEvents } from './audit-events.js';
+import { createErpIdentityRepairService } from './erp-identity-repair.js';
 import { ensureCatalogPathClaimsSchema } from './path-claims-schema.js';
 import { createCatalogPathReservations, ensureCatalogPathReservationApiSchema } from './path-reservations.js';
 import { createImmutableRestorePlan } from './restore-plan.js';
@@ -1199,6 +1200,24 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   const pathReservations = Object.freeze({
     ...createCatalogPathReservations({ catalogDb, withCatalogTransaction }),
     ...createCatalogLegacyPathPlanner({ catalogDb }),
+  });
+
+  function getSystemErpDatabasePath(systemId) {
+    const system = getSystemById(systemId);
+    if (!system) return null;
+    return getSystemPaths(system).erpDbPath;
+  }
+
+  const erpIdentityRepairService = createErpIdentityRepairService({
+    catalogDb,
+    dataDir: canonicalDataDir,
+    getSystemById,
+    getSystemErpDatabasePath,
+    pathReservations,
+    recordAudit: (event) => auditEvents.record(event),
+    verifyAudit: () => auditEvents.verify(),
+    evidenceResolver: options.testOnlyErpIdentityRepairEvidenceResolver || null,
+    testOnlyFaultInjector: options.testOnlyErpIdentityRepairFaultInjector || null,
   });
 
   // Reconcile interrupted restore operations before any tenant context can be opened.
@@ -9134,6 +9153,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     getSystemBySlug,
     getSystemById,
     getSystemByErpGuid,
+    getSystemErpDatabasePath,
+    repairErpIdentity: erpIdentityRepairService.repair,
+    reconcileErpIdentityRepair: erpIdentityRepairService.reconcile,
     listErpModules,
     getSystemContext,
     closeSystemContext,
