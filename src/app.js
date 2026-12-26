@@ -47,7 +47,7 @@ import { createAssetsApp } from '../apps/assets/app.js';
 import { createLeasingRouter } from '../apps/leasing/app.js';
 import { assertTrustedServiceUrl } from '../packages/shared-config/index.js';
 import { createLedgerEventsRouter } from './controllers/ledger-events.js';
-import { openIdentityDatabase, createSharedIdentity } from '../packages/shared-identity/index.js';
+import { openIdentityDatabase, createSharedIdentity, createTrustedIdentityContext } from '../packages/shared-identity/index.js';
 import { openLoanDatabase } from '../apps/loans/db.js';
 import { openStockDatabase } from '../apps/stock/db.js';
 import { openPayrollDatabase } from '../apps/payroll/db.js';
@@ -152,7 +152,7 @@ function bindCatalogTenantIdentity(req, system, context, authenticatedHuman = nu
     identityContext.principalId = String(integrationId);
   }
   Object.defineProperty(req, 'identityContext', {
-    value: Object.freeze(identityContext),
+    value: createTrustedIdentityContext(identityContext),
     enumerable: true,
     configurable: false,
     writable: false,
@@ -214,7 +214,7 @@ function bindLocalDatabaseTenantIdentity(req, db) {
     );
   }
   Object.defineProperty(req, 'identityContext', {
-    value: Object.freeze(identityContext),
+    value: createTrustedIdentityContext(identityContext),
     enumerable: true,
     configurable: false,
     writable: false,
