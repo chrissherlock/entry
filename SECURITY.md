@@ -117,3 +117,13 @@ Entry applies defensive HTTP headers across responses via `createSecurityHeaders
 - **Set `ENTRY_TRUST_PROXY` Only Behind a Trusted Reverse Proxy:** Configure `ENTRY_TRUST_PROXY` (e.g., `1` or your proxy hop count/subnet) only when requests traverse a trusted reverse proxy that overwrites or sanitizes `X-Forwarded-For` and `X-Forwarded-Proto`.
 - **Rotate Default Credentials & Scope Tokens:** Change the initial `admin` password immediately, assign least-privilege roles and separate admin duty passwords where SoD applies, and scope service tokens to the minimum required permissions, ledger IDs, and expiration dates.
 - **Protect SQLite & Attachment Storage:** Restrict filesystem permissions on SQLite database files, WAL/SHM files, backups, and attachment directories (`data/`), and back them up regularly.
+
+## 8. Service-account principals and API credentials
+
+A generic API token is a credential, not a durable principal. It must not become a Core actor through its token ID, name, prefix, creator, owner metadata or permission scopes. The future `service_account` principal is a tenant-scoped immutable record identity, distinct from each credential bound to it. One service account may have multiple independently revocable credentials; disabling the principal blocks all of them, while revoking one credential does not revoke its siblings.
+
+A service-account identity token is not a resource permission. Core access requires an active exact-book membership and the required capability. Books ledger access, broad administrator roles, integration ownership and creator metadata do not grant Core membership. Existing integration principals remain distinct. Unknown, disabled, expired, revoked, orphaned or cross-tenant identities fail closed.
+
+**Current implementation boundary:** generic service tokens remain denied at the Core boundary. Shared-token receivers currently support human and integration principals; service-account receiver support is not enabled. Do not issue or enable service-account credentials for Core until the #639 contract is accepted and a separately scoped implementation has passed issuer, receiver, membership, revocation and audit tests.
+
+See [Service-account principal and credential contract](devdocs/security/service-account-principal-contract.md).
