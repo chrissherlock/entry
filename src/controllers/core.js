@@ -336,7 +336,7 @@ export function createCoreRouter({
             fileSizeBytes: b.file_size_bytes ?? b.fileSizeBytes ?? 0,
             sha256Hex: b.sha256_hex ?? b.sha256Hex,
             documentDate: b.document_date ?? b.documentDate ?? null,
-            uploadedByActorId: resolveServerActorId(req, b.uploaded_by_actor_id ?? b.uploadedByActorId),
+            uploadedByActorId: resolveServerActorId(req, null),
             requestId: req.requestId || null,
           });
           return { resourceId: doc.evidenceDocId, body: doc };
