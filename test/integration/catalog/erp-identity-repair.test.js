@@ -10,7 +10,6 @@ import { createTestCatalog } from '../../helpers/catalog-identity.js';
 process.env.NODE_ENV = 'test';
 
 const WRONG_GUID = '22222222-2222-4222-8222-222222222222';
-const SESSION_FINGERPRINT = crypto.createHash('sha256').update('synthetic-catalog-session').digest('hex');
 
 function canonical(value) {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
