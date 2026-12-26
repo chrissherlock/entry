@@ -57,10 +57,15 @@ function readIdentityRow(db) {
       throw repairError('ERP_IDENTITY_REPAIR_SCHEMA_INVALID', 'The ERP identity metadata schema is incomplete.');
     }
   }
-  const rows = db.prepare('SELECT * FROM erp_metadata ORDER BY id').all();
+  const rows = db.prepare(
+    'SELECT id, erp_guid, slug, name, created_at, updated_at FROM erp_metadata ORDER BY id'
+  ).all();
   if (rows.length !== 1 || Number(rows[0].id) !== 1) {
     throw repairError('ERP_IDENTITY_REPAIR_ROW_INVALID', 'The ERP identity metadata row is missing or ambiguous.');
   }
+  // Keep identity receipts and audit events limited to identity metadata;
+  // unrelated ERP metadata may contain secrets and remains covered only by
+  // the opaque whole-database content digest.
   return stableValue(rows[0]);
 }
 
