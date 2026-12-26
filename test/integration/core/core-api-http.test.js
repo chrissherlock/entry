@@ -57,7 +57,7 @@ test('entry.core HTTP integration: exercises all 6 spec acceptance tests end-to-
     });
     assert.equal(bk.status, 201);
     const bootstrappedOwner = db.prepare(`SELECT actor_id AS actorId, tenant_erp_guid AS tenantErpGuid, principal_type AS principalType, principal_id AS principalId, role_key AS roleKey, membership_status AS membershipStatus, is_active AS isActive FROM book_memberships WHERE book_id = ? AND principal_type IS NOT NULL`).get('book_01');
-    assert.deepEqual(bootstrappedOwner, {
+    assert.deepEqual({ ...bootstrappedOwner }, {
       actorId: null,
       tenantErpGuid: TEST_TENANT_GUID,
       principalType: 'human',
