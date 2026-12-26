@@ -143,7 +143,7 @@ Do not:
 | Real-world evidence-source qualification | Deferred until after release |
 | Real-database repair | Disabled; must fail closed |
 
-The API, CLI and helper-script implementation is subsequent work after [#646 AC-05.5](https://github.com/chrissherlock/entry/issues/646) is resolved. The real-world evidence-source qualification remains a separate post-release prerequisite even after those interfaces exist.
+The API, CLI and helper-script implementation is follow-on work tracked separately in [#903](https://github.com/chrissherlock/entry/issues/903), under #772. The AC-05.5 mechanism prerequisite is satisfied; the external interfaces are still not implemented. Real-world evidence-source qualification remains a separate post-release prerequisite even after those interfaces exist.
 
 ## 10. Change history
 
