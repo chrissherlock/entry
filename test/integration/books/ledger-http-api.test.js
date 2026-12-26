@@ -1,4 +1,5 @@
-import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';\nimport test from 'node:test';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractCookieHeader, startHttpServer } from '../../helpers/http.js';
 import { createDatabase } from '../../../src/models/ledger/db.js';
@@ -9,7 +10,8 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
   let app = null;
   let server = null;
   try {
-    db = createDatabase(':memory:', { seedDefaultAdmin: true });\nbootstrapTestLocalErpIdentity(db);
+    db = createDatabase(':memory:', { seedDefaultAdmin: true });
+bootstrapTestLocalErpIdentity(db);
     app = createApp(db);
 
     server = await startHttpServer(app);
@@ -147,7 +149,8 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
   let app = null;
   let server = null;
   try {
-    db = createDatabase(':memory:', { seedDefaultAdmin: true });\nbootstrapTestLocalErpIdentity(db);
+    db = createDatabase(':memory:', { seedDefaultAdmin: true });
+bootstrapTestLocalErpIdentity(db);
     app = createApp(db);
 
     server = await startHttpServer(app);
