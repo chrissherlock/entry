@@ -49,23 +49,21 @@ async function fixture() {
     provisionModulesNow: false,
   });
 
-  const tenantAContext = catalog.getSystemContext(tenantA.slug);
-  const tenantAAdmin = tenantAContext.auth.createUser({
-    username: 'tenant_a_admin',
-    password: 'Tenant-A-Admin-2026!',
+  const tenantBContext = catalog.getSystemContext(tenantB.slug);
+  const tenantBAdmin = tenantBContext.auth.createUser({
+    username: 'tenant_b_admin',
+    password: 'Tenant-B-Admin-2026!',
     role: 'admin',
   });
-  const tenantALogin = tenantAContext.auth.login({
-    username: 'tenant_a_admin',
-    password: 'Tenant-A-Admin-2026!',
+  const tenantBAdminLogin = tenantBContext.auth.login({
+    username: 'tenant_b_admin',
+    password: 'Tenant-B-Admin-2026!',
   });
-  const tenantAServiceToken = tenantAContext.auth.createServiceToken(
+  const tenantBServiceToken = tenantBContext.auth.createServiceToken(
     { name: 'ERP identity diagnostics token', permissions: ['audit.view'] },
-    tenantAAdmin,
-    tenantA.slug
+    tenantBAdmin,
+    tenantB.slug
   );
-
-  const tenantBContext = catalog.getSystemContext(tenantB.slug);
   tenantBContext.auth.createUser({
     username: 'tenant_auditor',
     password: 'Tenant-Auditor-2026!',
@@ -89,11 +87,10 @@ async function fixture() {
     password: adminPassword,
   });
 
-  catalog.closeSystemContext(tenantA.slug);
-  const tenantAIdentity = catalog.getSystemById(tenantA.id);
-  assert.equal(tenantAIdentity.slug, tenantA.slug);
-  const tenantAErpPath = path.join(dataDir, tenantAIdentity.erpDbFilename || `erps/${tenantAIdentity.erpGuid}/erp.db`);
-  assert.equal(fs.existsSync(tenantAErpPath), true, 'the test must tamper the ERP file registered to tenant A');
+  const tenantBIdentity = catalog.getSystemById(tenantB.id);
+  assert.equal(tenantBIdentity.slug, tenantB.slug);
+  const tenantBErpPath = path.join(dataDir, tenantBIdentity.erpDbFilename || `erps/${tenantBIdentity.erpGuid}/erp.db`);
+  assert.equal(fs.existsSync(tenantBErpPath), true, 'the test must tamper the ERP file registered to tenant B');
   const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
   const { server, baseUrl } = await startServer(app);
   const cleanup = async () => {
@@ -111,12 +108,13 @@ async function fixture() {
     baseUrl,
     traceId,
     dataDir,
-    tenantAId: tenantA.id,
-    tenantASlug: tenantA.slug,
-    tenantAExpectedGuid: tenantAIdentity.erpGuid,
-    tenantAErpPath,
-    tenantACookie: cookie(tenantALogin.token, `sys.${tenantA.slug}`),
-    tenantAServiceToken: tenantAServiceToken.token,
+    catalog,
+    tenantBId: tenantB.id,
+    tenantBSlug: tenantB.slug,
+    tenantBExpectedGuid: tenantBIdentity.erpGuid,
+    tenantBErpPath,
+    tenantBAdminCookie: cookie(tenantBAdminLogin.token, `sys.${tenantB.slug}`),
+    tenantBServiceToken: tenantBServiceToken.token,
     catalogCookie: cookie(catalogLogin.token, 'catalog'),
     tenantCookie: cookie(tenantLogin.token, `sys.${tenantB.slug}`),
     viewerCookie: cookie(viewerLogin.token, `sys.${tenantB.slug}`),
@@ -146,7 +144,7 @@ test('catalog administrator can search traces across tenants and retrieve anothe
   assert.equal(detail.status, 200);
   const detailBody = await detail.json();
   assert.equal(detailBody.trace.traceId, f.traceId);
-  assert.equal(detailBody.trace.context.tenantSlug, f.tenantASlug);
+  assert.equal(detailBody.trace.context.tenantSlug, f.tenantBSlug);
 });
 
 test('tenant user cannot search or retrieve another tenant trace by ID', async () => {
@@ -228,25 +226,26 @@ test('authenticated tenant users without audit.view cannot export trace bundles'
 
 test('ERP identity failures remain explicit through tenant session and service-token authentication without GUID disclosure', async () => {
   const f = sharedFixture;
+  f.catalog.closeSystemContext(f.tenantBSlug);
   const conflictingGuid = '22222222-2222-4222-8222-222222222222';
-  assert.notEqual(conflictingGuid, f.tenantAExpectedGuid);
-  const beforeTamper = new DatabaseSync(f.tenantAErpPath, { readOnly: true });
+  assert.notEqual(conflictingGuid, f.tenantBExpectedGuid);
+  const beforeTamper = new DatabaseSync(f.tenantBErpPath, { readOnly: true });
   try {
     assert.equal(
       beforeTamper.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get()?.erp_guid,
-      f.tenantAExpectedGuid,
-      'the selected ERP file must initially belong to tenant A'
+      f.tenantBExpectedGuid,
+      'the selected ERP file must initially belong to tenant B'
     );
   } finally {
     beforeTamper.close();
   }
-  const tamper = new DatabaseSync(f.tenantAErpPath);
+  const tamper = new DatabaseSync(f.tenantBErpPath);
   try {
     tamper.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1').run(conflictingGuid);
   } finally {
     tamper.close();
   }
-  const tamperedBytes = fs.readFileSync(f.tenantAErpPath);
+  const tamperedBytes = fs.readFileSync(f.tenantBErpPath);
   const capturedLogs = [];
   const originalLog = console.log;
   const originalError = console.error;
@@ -274,8 +273,8 @@ test('ERP identity failures remain explicit through tenant session and service-t
       results.push({ requestId: payload.requestId, traceId: payload.traceId });
     }
     for (const attempt of [
-      { mode: 'tenant-cookie', headers: { Cookie: f.tenantACookie } },
-      { mode: 'service-token', headers: { Authorization: `Bearer ${f.tenantAServiceToken}` } },
+      { mode: 'tenant-cookie', headers: { Cookie: f.tenantBAdminCookie } },
+      { mode: 'service-token', headers: { Authorization: `Bearer ${f.tenantBServiceToken}` } },
     ]) {
       const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces`, { headers: attempt.headers });
       const payload = await response.json();
@@ -286,7 +285,7 @@ test('ERP identity failures remain explicit through tenant session and service-t
       assert.equal(payload.error.includes(conflictingGuid), false);
       assert.equal(JSON.stringify(payload).includes(conflictingGuid), false);
       assert.equal(payload.details, undefined);
-      assert.deepEqual(fs.readFileSync(f.tenantAErpPath), tamperedBytes,
+      assert.deepEqual(fs.readFileSync(f.tenantBErpPath), tamperedBytes,
         'identity failure must not mutate the conflicting ERP database');
       results.push({ requestId: payload.requestId, traceId: payload.traceId });
     }
@@ -308,7 +307,7 @@ test('ERP identity failures remain explicit through tenant session and service-t
     const trace = tracePayload.trace;
     assert.equal(trace.requestId, result.requestId);
     assert.equal(trace.context.tenantSlug, f.tenantASlug);
-    assert.equal(trace.context.databaseId, String(f.tenantAId));
+    assert.equal(trace.context.databaseId, String(f.tenantBId));
     assert.equal(trace.context.module, 'entry.erp');
     const rejection = trace.events.find((event) => event.event === 'erp.identity.open.rejected');
     assert.ok(rejection, 'operator trace must include an explicit identity rejection event');
@@ -322,7 +321,7 @@ test('ERP identity failures remain explicit through tenant session and service-t
   const repair = new DatabaseSync(f.tenantAErpPath);
   try {
     repair.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1')
-      .run(f.tenantAExpectedGuid);
+      .run(f.tenantBExpectedGuid);
   } finally {
     repair.close();
   }
