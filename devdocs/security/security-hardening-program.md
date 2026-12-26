@@ -1077,3 +1077,8 @@ Focused coverage is test/integration/books/local-erp-identity.test.js, included 
 ### Tenant-bound shared identity receiver enforcement — #643 AC-04.2
 
 The active shared-token receiving boundary identified by the #643 source inventory is Leasing (apps/leasing/app.js), mounted by src/app.js at /leasing and /leases. The receiver now requires an independently resolved tenant GUID before constructing an actor from a verified token. Catalog mode re-resolves the system and verifies its ERP metadata mirror; single-database mode resolves the persisted local identity. Missing resolver/identity fails closed; signed tenant mismatch is rejected before actor construction. Focused regression coverage is in test/integration/modules/leasing/entry-leasing-module-http.test.js. Pre-attached actor bypass remains a separate open #643 AC-04.3 control; this entry does not imply that gate is complete.
+
+
+### Receiver-side pre-attached actor rejection — #643 AC-04.3
+
+The Leasing receiver no longer treats a pre-existing `req.user` as sufficient authentication. It re-runs the configured upstream `requireAuth` middleware and, for shared-identity receiver modes, requires an in-process trusted envelope created by `createTrustedIdentityContext()`. The receiver verifies the envelope's typed principal against the actor and independently compares the envelope tenant with the receiver's resolved tenant. Frozen-but-untrusted, partial, stale and conflicting actor/context objects are rejected. Token actors receive the same trusted envelope only after token and tenant verification. Mounted and configured standalone regression cases are tracked in the #643 test inventory; this gate remains open pending exact-head CI.
