@@ -141,7 +141,7 @@ test('ERP and module identity collisions fail closed without reassigning or part
           provisionModulesNow: false,
           provisioningOperationKey: rawKey,
         }, 'admin'),
-        /UNIQUE constraint failed/i
+        collision === 'erp' ? /ERP identity must be new|UNIQUE constraint failed/i : /Module identity must be new|UNIQUE constraint failed/i
       );
 
       assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM systems'), 0);
@@ -230,7 +230,9 @@ test('concurrent attempts to register the same ERP name cannot publish duplicate
   await bootstrapCatalog.closeAll();
 
   const workers = [spawnRegistrationWorker(dataDir), spawnRegistrationWorker(dataDir)];
+  let catalog = null;
   t.after(async () => {
+    await catalog?.closeAll();
     await Promise.all(workers.map(async ({ worker }) => {
       if (worker.threadId !== -1) await worker.terminate();
     }));
@@ -247,8 +249,7 @@ test('concurrent attempts to register the same ERP name cannot publish duplicate
   assert.equal(failures.length, 1, JSON.stringify(results));
   assert.match(failures[0].message, /UNIQUE constraint failed: systems\.name|already exists|PATH_NAMESPACE_CONFLICT/i);
 
-  const catalog = createTestCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
-  t.after(async () => catalog.closeAll());
+  catalog = createTestCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
   assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM systems'), 1);
   assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM catalog_erp_identities'), 1);
   assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM catalog_module_identities'), ERP_MODULE_TYPES.length);
