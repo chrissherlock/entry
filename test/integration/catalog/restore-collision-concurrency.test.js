@@ -172,9 +172,11 @@ test('restore-as-new rejects a generation that becomes stale after reservation a
       'SELECT lifecycle_state FROM catalog_path_generations WHERE generation_id = ?'
     ).get(injectedGenerationId);
     assert.equal(generation.lifecycle_state, 'retired');
-    assert.equal(catalog.catalogDb.prepare(
-      'SELECT COUNT(*) AS count FROM catalog_restore_operations WHERE generation_id = ?'
-    ).get(injectedGenerationId).count, 0, 'a stale generation must be rejected before creating the restore journal');
+    const journal = catalog.catalogDb.prepare(
+      'SELECT phase, disposition FROM catalog_restore_operations WHERE generation_id = ?'
+    ).get(injectedGenerationId);
+    assert.equal(journal.phase, 'manual_repair', 'the journal must preserve the rejected stale-generation outcome for explicit repair');
+    assert.equal(journal.disposition, 'cleanup_incomplete_or_unverified_manual_repair');
   } finally {
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
