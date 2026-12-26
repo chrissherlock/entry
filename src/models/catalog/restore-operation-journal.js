@@ -295,6 +295,27 @@ export function createCatalogRestoreOperationJournal(db) {
     });
   }
 
+  function getAuditIdentity(operationId) {
+    const id = String(operationId || '').trim();
+    if (!id) return null;
+    const row = db.prepare(`
+      SELECT operation_id AS operationId, mode,
+             generation_id AS generationId, erp_guid AS erpGuid,
+             phase, disposition
+      FROM catalog_restore_operations
+      WHERE operation_id = ?
+    `).get(id);
+    if (!row) return null;
+    return Object.freeze({
+      operationId: row.operationId,
+      mode: row.mode,
+      generationId: row.generationId,
+      erpGuid: row.erpGuid,
+      phase: PHASES.has(row.phase) ? row.phase : 'unknown',
+      disposition: SAFE_DISPOSITIONS.has(row.disposition) ? row.disposition : null,
+    });
+  }
+
   function listStatuses({ limit = 50 } = {}) {
     const requestedLimit = Number(limit);
     if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 100) {
@@ -326,5 +347,5 @@ export function createCatalogRestoreOperationJournal(db) {
     }));
   }
 
-  return Object.freeze({ create, advance, listIncomplete, listStatuses, reconcileIncomplete });
+  return Object.freeze({ create, advance, listIncomplete, listStatuses, getAuditIdentity, reconcileIncomplete });
 }
