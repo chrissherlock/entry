@@ -70,7 +70,7 @@ The shared call boundary is `attachErpStoreToContext(ctx, sys, { creationCapabil
 
 - AC-05.1–AC-05.4 define the evidence, authority, audit and transaction contracts.
 - AC-05.5 has verified and accepted failure injection, byte-for-byte rollback/non-mutation, receipt/audit linkage, append-only integrity, access control, concurrency and process-restart recovery using isolated synthetic test-only fixtures. This proves mechanism behaviour, not real tenant ownership.
-- External HTTP and CLI/operator interfaces are governed separately by ADR-0024. Their implementation is subsequent work after AC-05.5 is resolved.
+- External HTTP and CLI/operator interfaces are governed separately by ADR-0024. Following AC-05.5 acceptance, their implementation is tracked as the separately scoped follow-up in [#903](https://github.com/chrissherlock/entry/issues/903), under #772.
 - The canonical normative evidence and transaction detail remains in [the repair evidence policy](../../devdocs/security/erp-tenant-identity-repair-evidence.md); this ADR records the durable architectural decisions rather than duplicating every implementation detail.
 
 ## Consequences
