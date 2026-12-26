@@ -46,7 +46,22 @@ export function createCoreRouter({
     });
   }
 
-  const authMw = requireAuth || ((_req, _res, next) => next());
+  const authenticate = requireAuth || ((_req, _res, next) => next());
+  const authMw = (req, res, next) => {
+    authenticate(req, res, (err) => {
+      if (err) return next(err);
+      const isGenericServiceToken =
+        req.user?.isServiceToken === true && req.user?.isIntegration !== true;
+      if (isGenericServiceToken) {
+        return res.status(403).json({
+          error: 'Generic service tokens do not have a durable Entry.Core principal.',
+          code: 'CORE_PRINCIPAL_REQUIRED',
+          requestId: req.requestId || null,
+        });
+      }
+      next();
+    });
+  };
 
   function assertCoreWriteAllowed(req, { requirePrivilegedAudit = false } = {}) {
     if (!req.user) return; // standalone unit-test router without auth middleware

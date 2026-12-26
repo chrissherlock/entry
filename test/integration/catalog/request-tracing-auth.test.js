@@ -287,6 +287,68 @@ test('missing and cross-tenant integration records cannot establish an integrati
   assert.equal(orphanedCredential.status, 401);
 });
 
+test('generic service tokens cannot obtain Core membership from token IDs, names or owner metadata', async () => {
+  const f = sharedFixture;
+  const candidates = [
+    { name: 'Core Owner Service Token A', ownerEntity: 'owner-record-a' },
+    { name: 'Core Owner Service Token B', ownerEntity: 'owner-record-b' },
+  ];
+  const tokenRecords = [];
+
+  for (const candidate of candidates) {
+    const createResponse = await fetch(`${f.baseUrl}/api/v1/tokens`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'fetch',
+        Cookie: f.tenantBAdminCookie,
+      },
+      body: JSON.stringify({
+        ...candidate,
+        permissions: ['audit.view'],
+        reason: 'Verify generic service tokens cannot join Entry.Core',
+      }),
+    });
+    assert.equal(createResponse.status, 201);
+    const created = await createResponse.json();
+    tokenRecords.push(created.record);
+
+    const authenticated = f.tenantBContext.auth.authenticateServiceToken(created.token);
+    assert.equal(authenticated.principalType, 'service_token');
+    assert.equal(authenticated.isServiceToken, true);
+    assert.equal(authenticated.isIntegration, false);
+    assert.equal(authenticated.integrationId, null);
+    assert.equal(authenticated.tokenId, created.record.id);
+    assert.equal(authenticated.ownerEntity, null);
+
+    const identityResponse = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
+      headers: { Authorization: `Bearer ${created.token}` },
+    });
+    assert.equal(identityResponse.status, 200);
+    const identityPayload = await identityResponse.json();
+    assert.equal(identityPayload.identityContext.principalType, undefined);
+    assert.equal(identityPayload.identityContext.principalId, undefined);
+
+    const coreResponse = await fetch(`${f.baseUrl}/api/v1/core/context/authorize`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${created.token}`,
+      },
+      body: JSON.stringify({
+        book_id: 'book_generic_service_token',
+        actor_id: candidate.ownerEntity,
+        action_scope: 'LOAN_ADJUSTMENT',
+      }),
+    });
+    assert.equal(coreResponse.status, 403);
+    const corePayload = await coreResponse.json();
+    assert.equal(corePayload.code, 'CORE_PRINCIPAL_REQUIRED');
+  }
+
+  assert.notEqual(tokenRecords[0].id, tokenRecords[1].id);
+});
+
 test('human principal comes from the authenticated tenant-local user row, not caller identity claims', async () => {
   const f = sharedFixture;
   const response = await fetch(

@@ -1,6 +1,6 @@
 # Tenant-bound principal context
 
-**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). Catalog tenant binding (AC-02.1), Catalog-mode human principal resolution (AC-02.2) and Catalog-mode integration principal binding (AC-02.3) are verified and merged. AC-02.3 merged in [PR #912](https://github.com/chrissherlock/entry/pull/912), main commit `029bacb3ee68ff9962e69ea10db0441e39c160ac`; exact-head required CI [run 51919996214](https://github.com/chrissherlock/entry/actions/runs/51919996214) passed. Token-versioning, single-database identity and receiver-enforcement gates remain incomplete.
+**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). Catalog tenant binding (AC-02.1), human principal resolution (AC-02.2) and integration principal binding (AC-02.3) are verified and merged. Generic service-token denial at the Entry.Core boundary (AC-02.4) is implemented on `feat/643-deny-generic-core-tokens`; exact-head CI and merge are pending. Token-versioning, single-database identity and receiver-enforcement gates remain incomplete.
 
 ## 1. Authority model
 
@@ -70,6 +70,14 @@ The request identity context carries the stable integration-record ID:
 The principal ID is the canonical decimal representation of the persisted tenant-local `integrations.id`. It is not `api_tokens.id`, the token hash, token prefix, credential name, integration slug, application name or owner metadata. The authentication result retains `tokenId` separately as credential lifecycle metadata. The request binder accepts only the authenticated integration result, rejects invalid/disabled/ambiguous principal data, and freezes the envelope. The request guard independently checks the integration principal type and ID against that authenticated result.
 
 Credential rotation revokes/replaces the credential while retaining the integration record, so the principal ID remains stable across re-issue. Authentication occurs against the resolved tenant's own database; a credential looked up in another tenant database does not resolve. Missing, disabled and cross-tenant integration credentials fail closed. Generic service tokens with no `integration_id` do not receive an integration principal; their Core membership denial is owned by AC-02.4 and durable service-account identity remains in #639.
+
+### 1.6 Generic service-token denial at the Core boundary — AC-02.4
+
+Generic service-token authentication remains available for the non-Core scopes it is explicitly granted, but it does not establish a durable Core principal. The authentication result identifies such credentials as `principalType: service_token` with `isServiceToken: true`; `tokenId`, token name and owner metadata are credential/attribution data, not a principal identity. No `principalId` is added to the request identity context for a generic token.
+
+The Entry.Core router applies its own principal eligibility guard after normal authentication. A generic service token is denied with HTTP 403 and `CORE_PRINCIPAL_REQUIRED` before any Core controller resolves an actor, checks membership or mutates Core state. The denial is based on the authenticated credential class, not its numeric token ID, name, owner metadata or caller-supplied actor fields. Authenticated integration bearers with their AC-02.3 typed integration principal remain distinct and are not classified as generic service tokens.
+
+Durable service-account identity and any future Core eligibility for that principal type remain owned by [#639](https://github.com/chrissherlock/entry/issues/639). AC-02.4 deliberately does not invent a principal from generic token metadata; when #639 defines a durable service-account record and envelope, the Core guard must be explicitly extended to validate that record-backed principal.
 
 
 ## 2. Boundaries and exclusions
