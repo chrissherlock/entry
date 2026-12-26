@@ -125,11 +125,14 @@ export function runLocalErpIdentityBootstrap(argv = process.argv.slice(2)) {
     throw new Error('--database must be an absolute path to the existing Books database.');
   }
   const databasePath = path.resolve(databaseArgument);
-  rejectCatalogManagedBooksPath(databasePath);
   const before = fs.lstatSync(databasePath);
   if (before.isSymbolicLink() || !before.isFile()) {
     throw new Error('The selected database path must be an existing regular file, not a symlink.');
   }
+  if (fs.realpathSync(databasePath) !== databasePath) {
+    throw new Error('The selected database path must not traverse a symlinked or non-canonical directory.');
+  }
+  rejectCatalogManagedBooksPath(databasePath);
 
   const inspection = new DatabaseSync(databasePath, { readOnly: true, timeout: 5000 });
   try {
@@ -138,14 +141,14 @@ export function runLocalErpIdentityBootstrap(argv = process.argv.slice(2)) {
     inspection.close();
   }
   const afterInspection = fs.lstatSync(databasePath);
-  if (!sameFileIdentity(before, afterInspection)) {
+  if (fs.realpathSync(databasePath) !== databasePath || !sameFileIdentity(before, afterInspection)) {
     throw new Error('The Books database file changed during read-only eligibility inspection; bootstrap was refused.');
   }
 
   const db = new DatabaseSync(databasePath, { timeout: 5000 });
   try {
     const beforeWrite = fs.lstatSync(databasePath);
-    if (!sameFileIdentity(before, beforeWrite)) {
+    if (fs.realpathSync(databasePath) !== databasePath || !sameFileIdentity(before, beforeWrite)) {
       throw new Error('The Books database file changed before bootstrap; bootstrap was refused.');
     }
     inspectEligibleBooksDatabase(db);
