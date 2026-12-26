@@ -468,7 +468,7 @@ test('restore operation status API survives Catalog restart, is read-only and re
     headers: { Cookie: cookie },
   })).json()).valid, true);
   const restoreDebugText = restoreDebugOutput.join('');
-  assert.match(restoreDebugText, /\\[restore-pipeline\\]/);
+  assert.ok(restoreDebugText.includes('[restore-pipeline]'));
   assert.doesNotMatch(
     restoreDebugText,
     /A-different-strong-bootstrap-password-123|Another-strong-bootstrap-password-456|private-tenant-target|restore-recovery|planJson|recoveryManifestSha256/,
