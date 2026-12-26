@@ -2274,6 +2274,22 @@ export function createApp(dbOrCatalog, options = {}) {
     requirePermission,
     requireAppAccess,
     verifyContextToken: (token) => sharedIdentity.verifyContextToken(token),
+    resolveTenantErpGuid: (req) => {
+      if (isMultiDb) {
+        const slug = String(req?.system?.slug || '').trim();
+        if (!slug) throw new LedgerError('The receiving Catalog tenant is unavailable.', 503, 'RECEIVER_TENANT_UNAVAILABLE');
+        const system = catalog.getSystemBySlug(slug);
+        if (!system?.erpGuid) throw new LedgerError('The receiving Catalog tenant identity is unavailable.', 503, 'RECEIVER_TENANT_UNAVAILABLE');
+        const context = catalog.getSystemContext(slug);
+        const canonicalGuid = String(system.erpGuid).trim().toLowerCase();
+        const mirroredGuid = String(context?.erpStore?.getErpMetadata?.()?.erpGuid || '').trim().toLowerCase();
+        if (!canonicalGuid || canonicalGuid !== mirroredGuid) {
+          throw new LedgerError('The receiving Catalog tenant identity failed verification.', 503, 'RECEIVER_TENANT_UNAVAILABLE');
+        }
+        return canonicalGuid;
+      }
+      return resolveLocalErpIdentity(dbOrCatalog).erpGuid;
+    },
     getLedgerId,
   };
   const leaseApp = createLeaseApp(erpAppOpts);
