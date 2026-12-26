@@ -371,3 +371,60 @@ test('#75: Leasing blocks X-Leasing-Actor spoofing, non-admin /roles self-assign
     app.closeAll?.();
   }
 });
+
+
+test('Leasing shared-identity receiver compares signed tenant with independently resolved tenant', async () => {
+  const tenantA = '11111111-1111-4111-8111-111111111111';
+  const tenantB = '22222222-2222-4222-8222-222222222222';
+  const app = createStandaloneLeasingApp({
+    inMemory: true,
+    resolveTenantErpGuid: () => tenantA,
+    verifyContextToken: (token) => token === 'valid-token'
+      ? { tenantErpGuid: tenantA, principalType: 'human', principalId: '7' }
+      : token === 'cross-tenant-token'
+        ? { tenantErpGuid: tenantB, principalType: 'human', principalId: '7' }
+        : null,
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const matching = await fetch(`${base}/api/v1/contracts`, {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(matching.status, 200);
+
+    const mismatching = await fetch(`${base}/api/v1/contracts`, {
+      headers: { Authorization: 'Bearer cross-tenant-token' },
+    });
+    assert.equal(mismatching.status, 401);
+    assert.equal((await mismatching.json()).code, 'TENANT_IDENTITY_MISMATCH');
+  } finally {
+    server.close();
+    app.closeAll?.();
+  }
+});
+
+test('Leasing shared-identity receiver fails closed when its tenant cannot be resolved', async () => {
+  const app = createStandaloneLeasingApp({
+    inMemory: true,
+    verifyContextToken: () => ({
+      tenantErpGuid: '11111111-1111-4111-8111-111111111111',
+      principalType: 'human',
+      principalId: '7',
+    }),
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const response = await fetch(`${base}/api/v1/contracts`, {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).code, 'RECEIVER_TENANT_UNAVAILABLE');
+  } finally {
+    server.close();
+    app.closeAll?.();
+  }
+});

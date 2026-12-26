@@ -1072,3 +1072,8 @@ Implementation on branch feat/643-single-db-tenant-identity:
 Focused coverage is test/integration/books/local-erp-identity.test.js, included in npm run test:erp-identity. It covers schema-only startup, missing-row denial, local human principal binding, caller-supplied X-ERP-Id rejection, immutable rows, audit mismatch, atomic rollback, CLI confirmation, repeat refusal and Catalog-managed path refusal.
 
 **Verification status:** Source and tests have been added on the implementation branch. Exact-head CI and merge are pending; do not mark AC-02.6–AC-02.8 VERIFIED or use the bootstrap command against an operational database until that evidence is recorded. All tests use disposable databases; no live database bootstrap or tenant mutation was performed.
+
+
+### Tenant-bound shared identity receiver enforcement — #643 AC-04.2
+
+The active shared-token receiving boundary identified by the #643 source inventory is Leasing (apps/leasing/app.js), mounted by src/app.js at /leasing and /leases. The receiver now requires an independently resolved tenant GUID before constructing an actor from a verified token. Catalog mode re-resolves the system and verifies its ERP metadata mirror; single-database mode resolves the persisted local identity. Missing resolver/identity fails closed; signed tenant mismatch is rejected before actor construction. Focused regression coverage is in test/integration/modules/leasing/entry-leasing-module-http.test.js. Pre-attached actor bypass remains a separate open #643 AC-04.3 control; this entry does not imply that gate is complete.
