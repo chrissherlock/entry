@@ -132,6 +132,25 @@ function readSnapshot(dbPath) {
   }
 }
 
+function findPendingReceipt(dbPath, systemId, generationId, hasCompletionEvent) {
+  let db;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true });
+    db.exec('PRAGMA query_only = ON;');
+    assertReceiptSchema(db);
+    const rows = db.prepare(
+      'SELECT operation_id FROM ' + quoteIdentifier(RECEIPT_TABLE) +
+      ' WHERE catalog_system_id = ? AND generation_id = ? ORDER BY created_at'
+    ).all(Number(systemId), generationId);
+    return rows.find((row) => !hasCompletionEvent(String(row.operation_id))) || null;
+  } catch (error) {
+    if (error?.code) throw error;
+    throw repairError('ERP_IDENTITY_REPAIR_RECEIPT_READ_FAILED', 'The ERP repair receipt ledger could not be inspected safely.');
+  } finally {
+    try { db?.close(); } catch { /* preserve original result */ }
+  }
+}
+
 function readReceipt(dbPath, operationId = null) {
   let db;
   try {
@@ -371,6 +390,18 @@ export function createErpIdentityRepairService({
       const initialTarget = resolveTarget(systemId);
       const initialSnapshot = readSnapshot(initialTarget.dbPath);
       assertSameFile(initialTarget);
+      if (String(initialSnapshot.identity.erp_guid || '').trim().toLowerCase() === initialTarget.system.erpGuid) {
+        throw repairError('ERP_IDENTITY_REPAIR_NOT_REQUIRED', 'The ERP database already carries the canonical Catalog identity.');
+      }
+      const pendingReceipt = findPendingReceipt(
+        initialTarget.dbPath,
+        initialTarget.system.id,
+        initialTarget.generation.generationId,
+        (pendingOperationId) => Boolean(findAuditEvent('catalog.erp_identity_repair.completed', pendingOperationId))
+      );
+      if (pendingReceipt) {
+        throw repairError('ERP_IDENTITY_REPAIR_RECONCILIATION_REQUIRED', 'A previous repair has a committed receipt without a verified Catalog completion event.');
+      }
       const initialEvidence = evidenceResolver
         ? evidenceResolver(evidenceRef, Object.freeze({
           systemId: initialTarget.system.id,
@@ -464,6 +495,7 @@ export function createErpIdentityRepairService({
         }
         inject('before_erp_write', { operationId, systemId, generationId: plan.generationId });
         const writeDb = new DatabaseSync(target.dbPath);
+        assertSameFile(target);
         let erpCommitted = false;
         let receipt;
         try {
@@ -610,10 +642,15 @@ export function createErpIdentityRepairService({
     if (!receiptState) {
       const prepareEvent = findAuditEvent('catalog.erp_identity_repair.prepared', operationId);
       if (!prepareEvent) return { status: 'not_found', operationId };
-      appendAudit(null, 'catalog.erp_identity_repair.aborted', 'failure', systemId, {
+      appendAudit({ id: 'system:catalog-repair-reconciler' }, 'catalog.erp_identity_repair.aborted', 'failure', systemId, {
         operationId, prepareEventId: prepareEvent.id, prepareEventHash: prepareEvent.eventHash,
         reasonCode: 'ERP_RECEIPT_ABSENT',
       }, 'ERP_RECEIPT_ABSENT');
+      const abandonedClaim = pendingClaims.get(operationId);
+      if (abandonedClaim) {
+        try { pathReservations.releaseMutationClaim(abandonedClaim); } catch { /* an expired claim remains fenced */ }
+        pendingClaims.delete(operationId);
+      }
       return { status: 'aborted', operationId };
     }
 
@@ -641,7 +678,10 @@ export function createErpIdentityRepairService({
       return { status: 'indeterminate', operationId, code: 'ERP_IDENTITY_REPAIR_PLAN_MISMATCH' };
     }
     const existingCompletion = findAuditEvent('catalog.erp_identity_repair.completed', operationId);
-    if (existingCompletion) return { status: 'completed', operationId, auditEventId: existingCompletion.id };
+    if (existingCompletion) {
+      pendingClaims.delete(operationId);
+      return { status: 'completed', operationId, auditEventId: existingCompletion.id };
+    }
 
     let claim = pendingClaims.get(operationId) || null;
     if (!claim) {
@@ -662,7 +702,7 @@ export function createErpIdentityRepairService({
 
     const result = pathReservations.runFencedMutation(claim, () => {
       const receiptDigest = receiptState.digest;
-      const completionEvent = makeCompletionEvent(null, systemId, receipt, {
+      const completionEvent = makeCompletionEvent({ id: 'system:catalog-repair-reconciler' }, systemId, receipt, {
         id: Number(prepareEvent.id),
         eventHash: prepareEvent.event_hash,
       }, receiptDigest);
