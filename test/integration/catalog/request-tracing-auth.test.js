@@ -274,7 +274,7 @@ test('ERP identity failures remain explicit through tenant session and service-t
       results.push({ requestId: payload.requestId, traceId: payload.traceId });
     }
     for (const attempt of [
-      { mode: 'tenant-cookie', headers: { Cookie: f.tenantBAdminCookie } },
+      { mode: 'tenant-cookie', headers: { Cookie: f.tenantCookie } },
       { mode: 'service-token', headers: { Authorization: `Bearer ${f.tenantBServiceToken}` } },
     ]) {
       const response = await fetch(`${f.baseUrl}/api/v1/erp/diagnostics/traces`, { headers: attempt.headers });
@@ -327,7 +327,7 @@ test('ERP identity failures remain explicit through tenant session and service-t
     repair.close();
   }
   const recovered = await fetch(`${f.baseUrl}/api/v1/auth/me`, {
-    headers: { Cookie: f.tenantBAdminCookie },
+    headers: { Cookie: f.tenantCookie },
   });
   assert.equal(recovered.status, 200);
   assert.equal((await recovered.json()).authenticated, true);
