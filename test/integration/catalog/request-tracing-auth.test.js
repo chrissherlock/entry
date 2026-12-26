@@ -70,6 +70,12 @@ async function fixture() {
     tenantBAdmin,
     tenantB.slug
   );
+  // Give the credential row a deliberately distinct ID so token-ID substitution is observable.
+  const originalCredentialId = tenantBIntegration.credential.id;
+  const distinctCredentialId = originalCredentialId + 1000;
+  tenantBContext.db.prepare('UPDATE api_tokens SET id = ? WHERE id = ?')
+    .run(distinctCredentialId, originalCredentialId);
+  tenantBIntegration.credential.id = distinctCredentialId;
   tenantBContext.auth.createUser({
     username: 'tenant_auditor',
     password: 'Tenant-Auditor-2026!',
