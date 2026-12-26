@@ -7,7 +7,7 @@ test('entry.core schema: applies the typed-membership schema migration and enfor
   try {
     const uv = Number(db.prepare('PRAGMA user_version').get().user_version);
     assert.equal(uv, 1, 'Core typed membership schema is migration v1');
-    const migration = db.prepare('SELECT version, name FROM schema_migrations ORDER BY version').all();
+    const migration = db.prepare('SELECT version, name FROM schema_migrations ORDER BY version').all().map((row) => ({ ...row }));
     assert.deepEqual(migration, [{
       version: 1,
       name: 'typed_core_book_membership_subject_and_lifecycle_fields',
