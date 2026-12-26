@@ -1288,3 +1288,10 @@ The Catalog suite above is part of the exact-head full Node test suite and ERP t
 No executable service-account principal or credential-lifecycle test suite is claimed yet. The current `test/integration/catalog/request-tracing-auth.test.js` coverage verifies the existing boundary: generic service tokens have no durable Core principal and are denied before Core membership evaluation; human and integration principals are tenant-bound. Shared-token receiver tests currently cover human/integration identity and tenant mismatch, not service-account resolution.
 
 The future #639 implementation must add service-account credential-to-principal, multiple-credential rotation/revocation, principal disablement, exact-book membership, non-impersonation, tenant replay and receiver-status tests. These are planned coverage requirements in [the service-account principal contract](../security/service-account-principal-contract.md), not existing test names or completed verification. Keep them separately identifiable in the authentication, Core HTTP and satellite receiver suites.
+
+
+## Planned Core book-membership governance coverage — #641
+
+No governed membership administration HTTP suite currently exists. Existing `test/integration/core/core-governance.test.js` covers the current basic MULTI_USER_SOD self-approval, SOLE_TRADER self-attestation and PERSONAL_BOOK behaviour; the PERSONAL_BOOK case currently asserts authorization without creating a membership. `test/integration/core/core-audit.test.js` covers the append-only hash-chain service independently, not atomic coupling to membership mutations.
+
+After separately approved implementation, add service/database and Core HTTP tests for canonical typed-principal binding, invitation acceptance, server-derived role capabilities, maker-checker, owner succession/last-owner protection, personal-book membership enforcement, archive freeze, immediate revocation, audit rollback, concurrency and idempotent replay. These are planned requirements in [the #641 contract](../security/core-book-membership-governance-contract.md), not existing test coverage.
