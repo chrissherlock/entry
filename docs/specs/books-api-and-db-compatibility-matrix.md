@@ -17,7 +17,7 @@ API compatibility versions and SQLite database migration versions are **related 
 | **Books SQLite Schema (`books.db`)** | `v6` (`v1–v5` alpha databases consolidated by one forward migration) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.books.dbSchemaVersion`, `src/models/ledger/db.js` |
 | **Catalog SQLite Schema (`catalog.db`)** | `v1` | Idempotent schema initialisation; no empty migration ledger | `MODULE_MANIFESTS.catalog.dbSchemaVersion` |
 | **ERP Governance Schema (`erp.db`)** | `v1` | Idempotent schema initialisation; no empty migration ledger | `MODULE_MANIFESTS.erp.dbSchemaVersion` |
-| **Core Foundation Schema (`core.db`)** | `v1` | Idempotent schema initialisation; no empty migration ledger | `MODULE_MANIFESTS.core.dbSchemaVersion`, `src/models/core/db.js` |
+| **Core Foundation Schema (`core.db`)** | `v1` (`minSupported: v1`) | Monotonic `PRAGMA user_version` + `schema_migrations`; preflight rejection of newer schemas; timestamped pre-v1 backup and transactional alpha migration | `MODULE_MANIFESTS.core.dbSchemaVersion`, `src/models/core/db.js`, `test/integration/core/core-membership-schema-migration.test.js` |
 | **Core Foundation REST API (`core-api`)** | `1.0` | Semver (`major.minor`, served at `/api/v1/core/*`) | `MODULE_MANIFESTS.core.provides['core-api']` |
 | **Leasing SQLite Schema (`leasing.sqlite`)** | `v1` (`minSupported: v1`) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.leases.dbSchemaVersion` |
 | **Leases REST API (`leases-api`)** | `1.1` | Semver (`major.minor`) | `MODULE_MANIFESTS.leases.provides['leases-api']` |

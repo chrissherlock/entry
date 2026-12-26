@@ -1,6 +1,6 @@
 # Core book-membership governance contract
 
-**Status:** Design contract for #641; not implemented.  
+**Status:** Policy/design contract for #641; typed persistence schema and alpha schema migration implemented under #956. Trusted provisioning, typed lookup, governed lifecycle execution and route enforcement remain separate implementation work.  
 **Owner:** [#641 — Define governed Core book-membership provisioning, change and revocation](https://github.com/chrissherlock/entry/issues/641), under [#637](https://github.com/chrissherlock/entry/issues/637).  
 **Consumers:** [#638](https://github.com/chrissherlock/entry/issues/638) typed principal contract; [#639](https://github.com/chrissherlock/entry/issues/639) service-account contract; [#636](https://github.com/chrissherlock/entry/issues/636) Core-book authority; [#635](https://github.com/chrissherlock/entry/issues/635) route enforcement.
 
@@ -30,10 +30,21 @@ The membership target is not a username, email, display name, token ID, token na
 - Unknown, deleted, disabled, suspended or ambiguous principals deny access; no fallback to username, email, slug, credential ID or another principal class is permitted.
 - A signed token or valid credential proves only the supported authenticated principal; it does not create or imply membership.
 - A client-supplied `actor_id`, `principalId`, `principalType`, tenant value or membership/capability flag is never authoritative.
-- Existing free-form `book_memberships.actor_id` values are legacy evidence only. #640 owns inventory and any evidence-based mapping. A mapping requires independent source evidence, reviewer and approval, and an immutable audit record. No username/email/display-name/fuzzy match is permitted. Until an individual mapping is verified and approved under #640 and a separately approved implementation applies it, the legacy row remains unresolved and grants no access. The original actor string and source membership history must be preserved.
+- Existing free-form `book_memberships.actor_id` values are legacy evidence only. #640 owns inventory and any evidence-based mapping. A mapping requires independent source evidence, reviewer and approval, and an immutable audit record. No username/email/display-name/fuzzy match is permitted. Until an individual mapping is verified and approved under #640 and a separately approved implementation applies it, the legacy row remains unresolved and must grant no access under the typed membership contract. The pre-existing actor-string governance consumer remains a transitional gap for #958/#635 to remove. The original actor string and source membership history must be preserved.
 
-This is a design contract only. It does not authorise schema changes, membership creation, production data migration, new HTTP routes or permission changes. Those require separately scoped implementation after #637 accepts the contract.
+The policy and lifecycle rules in this document remain a design contract; they do not by themselves authorise membership creation, production data migration, new HTTP routes or permission changes. The separately authorised #956 implementation adds only the typed persistence schema and deterministic alpha schema-shape migration described below. It does not implement a membership writer, typed lookup, lifecycle transitions, legacy actor mapping, production data changes or route authorisation.
 
+## 1.1 Persisted schema foundation — #956
+
+The #956 schema migration establishes storage for the exact membership subject and the minimum lifecycle/version fields needed by later consumers:
+
+- `books.tenant_erp_guid` stores the canonical tenant GUID for a Core book. It is nullable for existing alpha books until a trusted provisioning path binds it, and immutable once set.
+- `book_memberships` stores `book_id`, `tenant_erp_guid`, `principal_type` and `principal_id` as separate typed subject fields. A composite foreign key binds the membership tenant to the tenant bound to that exact book. The principal discriminator is constrained to `human`, `integration` or `service_account`; storing the latter does not enable service-account authentication or membership provisioning.
+- The legacy `actor_id` column remains only to preserve historical actor strings. A legacy row has no typed subject and is marked `membership_status = 'UNRESOLVED'`; its original membership ID, actor string, role, capability flags, active flag and creation timestamp are preserved. It is not a typed membership and must never be selected by a typed-principal lookup. The pre-existing actor-string governance consumer is not retired by #956 and remains a known transitional authorization gap; #958/#635 must replace that path before exact-book enforcement is accepted. No actor string is mapped or inferred.
+- Typed rows carry a governed lifecycle status (`PENDING`, `ACTIVE`, `SUSPENDED`, `REVOKED` or `EXPIRED`), optional UTC effective bounds, a positive `membership_version`, a server-defined `capability_policy_version`, and update metadata. Terminal grants can coexist with a later grant; only one non-terminal grant per exact book/tenant/principal/role is permitted.
+- The schema enforces canonical UUIDv4 tenant formatting, supported principal types, positive decimal IDs for human/integration principals, complete-or-absent typed subject fields, tenant/book referential integrity, lifecycle/effective-window consistency and role-subject uniqueness. Book/principal/role identity is immutable, membership rows cannot be hard-deleted, terminal `REVOKED`/`EXPIRED` grants cannot be changed, and typed capability/lifecycle changes require exactly the next `membership_version`. Book deletion is restricted while membership history exists.
+
+The migration is Core schema version 1 and uses the shared forward-only migration ledger. The opener dry-run preflights the schema version before baseline initialization, so an older binary rejects a newer Core database without modifying it. Before upgrading an existing on-disk alpha Core database, the opener checkpoints the WAL and writes a timestamped pre-migration database backup; a failed backup prevents the migration from proceeding. The migration is transactional and repeatable. It is a schema migration only: it does not classify, rewrite, delete or authorise any legacy actor row. Existing books remain tenant-unbound until a later trusted provisioning operation binds them from independently verified tenant context.
 ## 2. Membership lifecycle
 
 Membership is an explicit, independently governed grant for one exact Core book and one canonical typed principal. The tenant/book/principal tuple defined in section 1 is immutable for the life of a membership grant. Changing the target principal or book is not an update; it requires revoking the old grant and creating a separately approved grant. A membership is never inferred from tenant membership, a Books ledger permission, role name, identity match, account owner, token scope or access to another book.
@@ -192,12 +203,13 @@ The following are planned implementation tests, not existing passing tests.
 
 ## 11. Implementation and approval boundary
 
-This contract does not add routes, alter `book_memberships`, migrate legacy actor strings, grant memberships, or change runtime authorisation. After #637 accepts the contract, implementation should be separately scoped for:
-- typed-principal membership persistence and legacy mapping handoff to #640;
+This contract does not itself add routes, grant memberships, migrate legacy actor strings, or change runtime authorisation. The typed persistence schema and schema-shape migration are implemented separately under #956. Remaining implementation should be separately scoped for:
+- trusted typed-principal provisioning and book-tenant binding;
+- exact-book typed membership lookup and route-level enforcement;
 - invitation/acceptance and grant/change/approval/suspension/revocation endpoints;
 - server-derived role capabilities and maker identity;
 - owner/personal-book/archive rules;
-- atomic audit and idempotency/concurrency controls;
+- atomic audit and complete idempotency/concurrency controls (the schema supplies only the membership version and uniqueness foundation);
 - exact-book route enforcement integration with #635;
 - the full verification matrix above.
 

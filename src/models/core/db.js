@@ -14,6 +14,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { runMigrations } from '../shared/migrations.js';
+import { APP_VERSION } from '../shared/compatibility.js';
+
 
 export class CoreError extends Error {
   constructor(message, status = 400, code = 'CORE_ERROR', details = null) {
@@ -23,6 +26,181 @@ export class CoreError extends Error {
     this.code = code;
     if (details) this.details = details;
   }
+}
+
+
+const CORE_TENANT_GUID_CHECK = `length(%1$s) = 36
+  AND %1$s = lower(%1$s)
+  AND %1$s GLOB '????????-????-4???-[89ab]???-????????????'
+  AND %1$s NOT GLOB '*[^0-9a-f-]*'`;
+
+function migrateTypedCoreMembershipSchema(db) {
+  const tenantGuidCheck = (column) => CORE_TENANT_GUID_CHECK.replaceAll('%1$s', column);
+  db.exec(`
+    ALTER TABLE books ADD COLUMN tenant_erp_guid TEXT NULL
+      CHECK (tenant_erp_guid IS NULL OR (${tenantGuidCheck('tenant_erp_guid')}));
+    CREATE UNIQUE INDEX idx_core_books_book_tenant
+      ON books(book_id, tenant_erp_guid);
+
+    CREATE TRIGGER trg_core_books_tenant_immutable
+    BEFORE UPDATE OF tenant_erp_guid ON books
+    WHEN OLD.tenant_erp_guid IS NOT NULL
+      AND NEW.tenant_erp_guid IS NOT OLD.tenant_erp_guid
+    BEGIN
+      SELECT RAISE(ABORT, 'Core book tenant identity is immutable once bound.');
+    END;
+
+    ALTER TABLE book_memberships RENAME TO book_memberships_legacy_v0;
+
+    CREATE TABLE book_memberships (
+      membership_id           TEXT PRIMARY KEY,
+      book_id                 TEXT NOT NULL,
+      actor_id                TEXT NULL,
+      tenant_erp_guid         TEXT NULL CHECK (
+        tenant_erp_guid IS NULL OR (${tenantGuidCheck('tenant_erp_guid')})
+      ),
+      principal_type          TEXT NULL CHECK (
+        principal_type IS NULL OR principal_type IN ('human', 'integration', 'service_account')
+      ),
+      principal_id            TEXT NULL CHECK (
+        principal_id IS NULL OR (
+          length(principal_id) > 0
+          AND principal_id = trim(principal_id)
+          AND (
+            principal_type NOT IN ('human', 'integration')
+            OR (
+              principal_id GLOB '[1-9]*'
+              AND principal_id NOT GLOB '*[^0-9]*'
+            )
+          )
+        )
+      ),
+      role_key                TEXT NOT NULL CHECK (role_key IN ('OWNER', 'ADMIN', 'PREPARER', 'APPROVER', 'TREASURER', 'AUDITOR', 'VIEWER')),
+      can_prepare             INTEGER NOT NULL DEFAULT 0 CHECK (can_prepare IN (0, 1)),
+      can_approve             INTEGER NOT NULL DEFAULT 0 CHECK (can_approve IN (0, 1)),
+      can_release_funds       INTEGER NOT NULL DEFAULT 0 CHECK (can_release_funds IN (0, 1)),
+      is_active               INTEGER NOT NULL DEFAULT 0 CHECK (is_active IN (0, 1)),
+      membership_status       TEXT NOT NULL DEFAULT 'UNRESOLVED'
+                                CHECK (membership_status IN ('UNRESOLVED', 'PENDING', 'ACTIVE', 'SUSPENDED', 'REVOKED', 'EXPIRED')),
+      effective_from          TEXT NULL,
+      effective_until         TEXT NULL,
+      membership_version      INTEGER NOT NULL DEFAULT 1 CHECK (membership_version >= 1),
+      capability_policy_version TEXT NULL,
+      created_at              TEXT NOT NULL,
+      updated_at              TEXT NULL,
+      FOREIGN KEY (book_id) REFERENCES books(book_id) ON DELETE RESTRICT,
+      FOREIGN KEY (book_id, tenant_erp_guid)
+        REFERENCES books(book_id, tenant_erp_guid) ON DELETE RESTRICT,
+      CHECK (
+        effective_until IS NULL
+        OR (effective_from IS NOT NULL AND effective_until > effective_from)
+      ),
+      CHECK (
+        (
+          tenant_erp_guid IS NULL
+          AND principal_type IS NULL
+          AND principal_id IS NULL
+          AND actor_id IS NOT NULL
+          AND membership_status = 'UNRESOLVED'
+        )
+        OR
+        (
+          tenant_erp_guid IS NOT NULL
+          AND principal_type IS NOT NULL
+          AND principal_id IS NOT NULL
+          AND actor_id IS NULL
+          AND membership_status <> 'UNRESOLVED'
+          AND capability_policy_version IS NOT NULL
+          AND length(trim(capability_policy_version)) > 0
+          AND is_active = CASE WHEN membership_status = 'ACTIVE' THEN 1 ELSE 0 END
+        )
+      )
+    );
+
+    INSERT INTO book_memberships (
+      membership_id, book_id, actor_id, tenant_erp_guid, principal_type, principal_id,
+      role_key, can_prepare, can_approve, can_release_funds, is_active,
+      membership_status, effective_from, effective_until, membership_version,
+      capability_policy_version, created_at, updated_at
+    )
+    SELECT
+      membership_id, book_id, actor_id, NULL, NULL, NULL,
+      role_key, can_prepare, can_approve, can_release_funds, is_active,
+      'UNRESOLVED', NULL, NULL, 1, NULL, created_at, NULL
+    FROM book_memberships_legacy_v0;
+
+    DROP TABLE book_memberships_legacy_v0;
+
+    CREATE UNIQUE INDEX idx_core_memberships_legacy_subject
+      ON book_memberships(book_id, actor_id, role_key)
+      WHERE actor_id IS NOT NULL;
+
+    CREATE UNIQUE INDEX idx_core_memberships_typed_current_subject
+      ON book_memberships(book_id, tenant_erp_guid, principal_type, principal_id, role_key)
+      WHERE tenant_erp_guid IS NOT NULL
+        AND membership_status IN ('PENDING', 'ACTIVE', 'SUSPENDED');
+
+    CREATE INDEX idx_core_memberships_exact_lookup
+      ON book_memberships(book_id, tenant_erp_guid, principal_type, principal_id, membership_status);
+
+    CREATE INDEX idx_core_memberships_book_status
+      ON book_memberships(book_id, membership_status, role_key);
+
+    CREATE TRIGGER trg_core_membership_subject_immutable
+    BEFORE UPDATE OF membership_id, book_id, actor_id, tenant_erp_guid,
+                     principal_type, principal_id, role_key
+    ON book_memberships
+    WHEN NEW.membership_id IS NOT OLD.membership_id
+      OR NEW.book_id IS NOT OLD.book_id
+      OR NEW.actor_id IS NOT OLD.actor_id
+      OR NEW.tenant_erp_guid IS NOT OLD.tenant_erp_guid
+      OR NEW.principal_type IS NOT OLD.principal_type
+      OR NEW.principal_id IS NOT OLD.principal_id
+      OR NEW.role_key IS NOT OLD.role_key
+    BEGIN
+      SELECT RAISE(ABORT, 'Core membership subject and role are immutable; create a new grant.');
+    END;
+
+    CREATE TRIGGER trg_core_membership_terminal_immutable
+    BEFORE UPDATE ON book_memberships
+    WHEN OLD.tenant_erp_guid IS NOT NULL
+      AND OLD.membership_status IN ('REVOKED', 'EXPIRED')
+    BEGIN
+      SELECT RAISE(ABORT, 'Terminal Core memberships are immutable.');
+    END;
+
+    CREATE TRIGGER trg_core_membership_version_required
+    BEFORE UPDATE ON book_memberships
+    WHEN OLD.tenant_erp_guid IS NOT NULL
+      AND OLD.membership_status NOT IN ('REVOKED', 'EXPIRED')
+      AND (
+        NEW.can_prepare IS NOT OLD.can_prepare
+        OR NEW.can_approve IS NOT OLD.can_approve
+        OR NEW.can_release_funds IS NOT OLD.can_release_funds
+        OR NEW.membership_status IS NOT OLD.membership_status
+        OR NEW.effective_from IS NOT OLD.effective_from
+        OR NEW.effective_until IS NOT OLD.effective_until
+        OR NEW.capability_policy_version IS NOT OLD.capability_policy_version
+      )
+      AND NEW.membership_version <> OLD.membership_version + 1
+    BEGIN
+      SELECT RAISE(ABORT, 'Core membership changes require the next membership_version.');
+    END;
+
+    CREATE TRIGGER trg_core_membership_version_monotonic
+    BEFORE UPDATE OF membership_version ON book_memberships
+    WHEN OLD.tenant_erp_guid IS NOT NULL
+      AND NEW.membership_version <> OLD.membership_version + 1
+    BEGIN
+      SELECT RAISE(ABORT, 'Core membership_version must advance by exactly one.');
+    END;
+
+    CREATE TRIGGER trg_core_membership_no_delete
+    BEFORE DELETE ON book_memberships
+    BEGIN
+      SELECT RAISE(ABORT, 'Core membership history is immutable and cannot be deleted.');
+    END;
+  `);
 }
 
 export function ensureCoreSchema(db) {
@@ -273,15 +451,52 @@ export function ensureCoreSchema(db) {
 }
 
 export function openCoreDatabase(dbPath = ':memory:') {
+  const existedBeforeOpen = dbPath !== ':memory:' && fs.existsSync(dbPath);
   if (dbPath !== ':memory:') {
     fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
   }
   const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec('PRAGMA busy_timeout = 5000;');
-  if (dbPath !== ':memory:') {
-    db.exec('PRAGMA journal_mode = WAL;');
+  try {
+    db.exec('PRAGMA foreign_keys = ON;');
+    db.exec('PRAGMA busy_timeout = 5000;');
+    if (dbPath !== ':memory:') {
+      db.exec('PRAGMA journal_mode = WAL;');
+    }
+
+    const hasExistingCoreSchema = Boolean(db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('books', 'book_memberships') LIMIT 1"
+    ).get());
+    const currentVersion = Number(db.prepare('PRAGMA user_version').get().user_version || 0);
+    if (existedBeforeOpen && hasExistingCoreSchema && currentVersion < 1) {
+      const checkpoint = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+      if (Number(checkpoint?.busy || 0) !== 0) {
+        throw new Error('Core membership schema backup could not obtain a complete SQLite WAL checkpoint.');
+      }
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const backupPath = `${dbPath}.pre-core-membership-v1-${timestamp}.bak`;
+      fs.copyFileSync(dbPath, backupPath, fs.constants.COPYFILE_EXCL);
+    }
+
+    const migrations = [{
+      version: 1,
+      name: 'typed_core_book_membership_subject_and_lifecycle_fields',
+      up: migrateTypedCoreMembershipSchema,
+    }];
+    const migrationOptions = {
+      dbName: 'core',
+      dbPath,
+      appVersion: APP_VERSION,
+      minSupported: 1,
+      migrations,
+    };
+    // Reject a database created by a newer binary before any idempotent
+    // baseline schema initialisation can modify it.
+    runMigrations(db, { ...migrationOptions, dryRun: true });
+    ensureCoreSchema(db);
+    runMigrations(db, migrationOptions);
+    return db;
+  } catch (error) {
+    try { db.close(); } catch { /* preserve the migration/backup failure */ }
+    throw error;
   }
-  ensureCoreSchema(db);
-  return db;
 }
