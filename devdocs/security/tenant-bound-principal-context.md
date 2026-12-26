@@ -66,12 +66,15 @@ An orphaned session whose referenced user row no longer exists cannot pass the i
 
 ## 3. Implementation and verification evidence
 
-**Implementation branch:** `feat/643-tenant-bound-identity-context`
+**Implementation branches:** `feat/643-tenant-bound-identity-context` (AC-02.1, merged) and `feat/643-human-principal-context` (AC-02.2, pending verification/merge).
 
-**Current implementation commits:**
-- `0bd4cda0d11f2cae8fad67c0db190d4119d2425d` — bind Catalog tenant GUID to authenticated request context.
-- `56d0f1c808ff8a0ff3ad37d03467f3a91f77c51e` — make the verified Catalog identity context mandatory for authenticated multi-database requests and prevent request-property replacement.
-- `f26e52f0651928920869a251d7be4ef43c15c77b` — finalise human/integration request-binding and metadata-mismatch regression coverage.
+**AC-02.1 merged commit:** `844c08812ef465f85f14e9060e65351a144262a9`.
+
+**AC-02.2 implementation commits:**
+- `dd4bae8c04eec39e2214c5f576e204f68e1fddd8` — bind the authenticated tenant-local human principal and enforce request-principal equality.
+- `6ea1cb39ff6560ae9de81b3bdf8426109afb8cfc` — add valid, caller-spoofing, disabled-user and orphaned-session regression coverage.
+- `ecdc547ed475ec1e0463f3fc4573b5a96cdb368d` — document the human principal contract.
+- `9879d6959a76b1dc4c107d9bd310ed694bcac53f` — update the invariant matrix and current evidence.
 
 **Changed source and test paths:**
 - `src/app.js`
@@ -79,4 +82,4 @@ An orphaned session whose referenced user row no longer exists cannot pass the i
 
 The focused HTTP regression test exercises both a tenant human session and a managed integration bearer, checks that the request identity GUID equals the fixture's Catalog `systems.erp_guid`, and supplies conflicting caller identity headers to prove they do not override it. The existing ERP metadata mismatch test now exercises the managed integration bearer path as well as the human-session path.
 
-**Execution status:** Tests have been added but have not yet been run on this branch. Do not mark AC-02.1 verified until the focused test and required repository test gates have passed on the exact implementation head and their results are recorded in #643.
+**Execution status:** AC-02.1 is verified and merged; exact-head CI run [51917817283](https://github.com/chrissherlock/entry/actions/runs/51917817283) passed the full four-shard Node suite and `npm run test:erp-identity`. AC-02.2 regression tests have been authored on `feat/643-human-principal-context`; its exact-head CI is currently running. AC-02.2 must remain IN PROGRESS until the focused tests and required repository gates pass and the change is merged.
