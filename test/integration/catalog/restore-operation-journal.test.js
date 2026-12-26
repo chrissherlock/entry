@@ -356,6 +356,40 @@ test('restore operation status projection maps every supported journal phase and
   db.close();
 });
 
+
+test('restore operation status projection allowlists every supported disposition', () => {
+  const { db } = createFixture();
+  const journal = createCatalogRestoreOperationJournal(db);
+  const cases = [
+    ['published_and_verified', false],
+    ['prior_state_restored_and_verified', false],
+    ['rollback_failed_manual_repair_fence_retained', false],
+    ['partial_or_ambiguous_manual_repair_fence_retained', false],
+    ['generation_fenced_manual_repair', true],
+    ['generation_already_manual_repair', true],
+    ['generation_missing_manual_review', true],
+    ['cleanup_verified_before_journal_terminal', true],
+    ['owned_targets_removed_and_generation_retired', false],
+    ['cleanup_incomplete_or_unverified_manual_repair', false],
+  ];
+  for (const [disposition, interrupted] of cases) {
+    const operationId = `00000000-0000-4000-8000-${String(cases.indexOf(cases.find((entry) => entry[0] === disposition)) + 40).padStart(12, '0')}`;
+    journal.create({ ...record(), operationId });
+    journal.advance(operationId, 'manual_repair', { disposition });
+    const projected = journal.listStatuses({ limit: 100 }).find((entry) => entry.operationId === operationId);
+    assert.equal(projected.status, 'manual_repair_required', disposition);
+    assert.equal(projected.disposition, disposition, disposition);
+    assert.equal(projected.interrupted, interrupted, disposition);
+  }
+  const unknownOperationId = '00000000-0000-4000-8000-000000000099';
+  journal.create({ ...record(), operationId: unknownOperationId });
+  journal.advance(unknownOperationId, 'manual_repair', { disposition: 'sensitive-path-or-secret' });
+  const unknown = journal.listStatuses({ limit: 100 }).find((entry) => entry.operationId === unknownOperationId);
+  assert.equal(unknown.disposition, null);
+  assert.equal(unknown.interrupted, false);
+  db.close();
+});
+
 test('restore operation status projection is allowlisted, terminal-aware and bounded', () => {
   const { db } = createFixture();
   const journal = createCatalogRestoreOperationJournal(db);
