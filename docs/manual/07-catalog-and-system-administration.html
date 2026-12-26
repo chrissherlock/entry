@@ -120,7 +120,25 @@
 
 <h4 id="inspect-restore-operation-status">Inspecting Restore Operation Status</h4>
 <p>Catalog Administrators can inspect durable restore-operation status through <code>GET /api/v1/catalog/restore-operations</code>. The endpoint requires a Catalog Administrator session; tenant sessions and Catalog read-only inventory tokens are not authorised. The optional <code>limit</code> query parameter defaults to 50 and accepts values from 1 to 100.</p>
-<p>The response distinguishes staged, publishing, verified, published, rolled-back and manual-repair-required operations. It includes the operation ID, restore mode, generation and ERP identity, lifecycle phase, safe disposition, terminal/interrupted flags and timestamps. It does not return archive or recovery digests, filesystem paths, internal plans, credentials or payload contents. Responses are marked <code>Cache-Control: no-store</code>.</p>
+<p>The durable restore journal has eleven allowlisted phase values. These are persisted implementation phases, distinct from the eight conceptual lifecycle states in the engineering protocol. The journal starts at <code>prepared</code> after staging and preflight; it does not persist separate planning, reservation or staging phases.</p>
+<table>
+  <thead><tr><th>Journal phase</th><th>Meaning</th><th>Public status</th></tr></thead>
+  <tbody>
+    <tr><td><code>prepared</code></td><td>Preflight and recovery evidence are complete; publication has not started.</td><td><code>staged</code></td></tr>
+    <tr><td><code>publishing</code></td><td>Fenced publication begins.</td><td><code>publishing</code></td></tr>
+    <tr><td><code>books_published</code></td><td>Books database written.</td><td><code>publishing</code></td></tr>
+    <tr><td><code>attachments_published</code></td><td>Attachments written.</td><td><code>publishing</code></td></tr>
+    <tr><td><code>databases_published</code></td><td>ERP and enabled-module databases written.</td><td><code>publishing</code></td></tr>
+    <tr><td><code>registered</code></td><td>Restore-as-new system registered in Catalog, not yet activated.</td><td><code>publishing</code></td></tr>
+    <tr><td><code>activated</code></td><td>Restore-as-new generation activated; final verification remains.</td><td><code>publishing</code></td></tr>
+    <tr><td><code>verified</code></td><td>Result and identity verified before terminal acknowledgement.</td><td><code>verified</code></td></tr>
+    <tr><td><code>succeeded</code></td><td>Terminal successful publication.</td><td><code>published</code></td></tr>
+    <tr><td><code>rolled_back</code></td><td>Terminal verified rollback or cleanup.</td><td><code>rolled_back</code></td></tr>
+    <tr><td><code>manual_repair</code></td><td>Terminal fail-closed disposition; the affected generation remains fenced.</td><td><code>manual_repair_required</code></td></tr>
+  </tbody>
+</table>
+<p>The normal restore-as-new order is <code>prepared → publishing → books_published → attachments_published → databases_published → registered → activated → verified → succeeded</code>. Same-tenant overwrite omits <code>registered</code> and <code>activated</code>. <code>rolled_back</code> and <code>manual_repair</code> are alternative terminal outcomes, not sequential phases. Startup quarantines incomplete operations as manual repair unless the narrowly defined restore-as-new cleanup proof establishes a verified rollback.</p>
+<p>The response includes the operation ID, restore mode, generation and ERP identity, lifecycle phase, safe disposition, terminal/interrupted flags and timestamps. It does not return archive or recovery digests, filesystem paths, internal plans, credentials or payload contents. Responses are marked <code>Cache-Control: no-store</code>.</p>
 <p>Status inspection is strictly read-only: it does not resume, adopt or repair an operation. An interrupted operation that cannot be proven safe is fenced during Catalog startup and reported as <strong>manual repair required</strong>. Do not attempt to make the tenant available by manually changing journal or generation records. Any repair requires separate explicit authority and an evidence-driven process; this status endpoint provides no repair action.</p>
 
 <hr />
