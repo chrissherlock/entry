@@ -222,12 +222,12 @@ test('orphaned sessions for unknown tenant-local users cannot establish a human 
     username: 'unknown_identity_user',
     password: 'Unknown-Identity-2026!',
   });
-  const db = new DatabaseSync(f.tenantBErpPath);
+  const db = f.tenantBContext.db;
   try {
     db.exec('PRAGMA foreign_keys = OFF');
     db.prepare('DELETE FROM users WHERE id = ?').run(unknownUser.id);
   } finally {
-    db.close();
+    db.exec('PRAGMA foreign_keys = ON');
   }
 
   const response = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
