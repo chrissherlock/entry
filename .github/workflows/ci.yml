@@ -36,6 +36,8 @@ jobs:
           echo "$node_bin" >> "$GITHUB_PATH"
       - name: Check AI directive governance
         run: npm run lint:ai-directives
+      - name: Check standalone guide
+        run: node scripts/check-ste.js docs/guides/ste-writing-and-ai-directives.md
       - name: Check Simplified Technical English
         run: npm run lint:ste
 
