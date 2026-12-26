@@ -391,9 +391,6 @@ export function createErpIdentityRepairService({
       const initialTarget = resolveTarget(systemId);
       const initialSnapshot = readSnapshot(initialTarget.dbPath);
       assertSameFile(initialTarget);
-      if (String(initialSnapshot.identity.erp_guid || '').trim().toLowerCase() === initialTarget.system.erpGuid) {
-        throw repairError('ERP_IDENTITY_REPAIR_NOT_REQUIRED', 'The ERP database already carries the canonical Catalog identity.');
-      }
       const pendingReceipt = findPendingReceipt(
         initialTarget.dbPath,
         initialTarget.system.id,
@@ -402,6 +399,9 @@ export function createErpIdentityRepairService({
       );
       if (pendingReceipt) {
         throw repairError('ERP_IDENTITY_REPAIR_RECONCILIATION_REQUIRED', 'A previous repair has a committed receipt without a verified Catalog completion event.');
+      }
+      if (String(initialSnapshot.identity.erp_guid || '').trim().toLowerCase() === initialTarget.system.erpGuid) {
+        throw repairError('ERP_IDENTITY_REPAIR_NOT_REQUIRED', 'The ERP database already carries the canonical Catalog identity.');
       }
       const initialEvidence = evidenceResolver
         ? evidenceResolver(evidenceRef, Object.freeze({
@@ -679,10 +679,36 @@ export function createErpIdentityRepairService({
         prepareDetails.generationId !== receipt.generation_id) {
       return { status: 'indeterminate', operationId, code: 'ERP_IDENTITY_REPAIR_PLAN_MISMATCH' };
     }
+    const afterSnapshot = readSnapshot(target.dbPath);
+    let receiptAfterIdentity;
+    let receiptBeforeIdentity;
+    try {
+      receiptAfterIdentity = JSON.parse(receipt.after_identity_json);
+      receiptBeforeIdentity = JSON.parse(receipt.before_identity_json);
+    } catch {
+      return { status: 'indeterminate', operationId, code: 'ERP_IDENTITY_REPAIR_RECEIPT_INVALID' };
+    }
+    if (String(receiptAfterIdentity.erp_guid || '').trim().toLowerCase() !== target.system.erpGuid ||
+        String(receiptBeforeIdentity.erp_guid || '').trim().toLowerCase() === target.system.erpGuid ||
+        afterSnapshot.contentDigest !== receipt.after_content_digest ||
+        String(afterSnapshot.identity.erp_guid || '').trim().toLowerCase() !== target.system.erpGuid) {
+      return { status: 'indeterminate', operationId, code: 'ERP_IDENTITY_REPAIR_AFTER_STATE_MISMATCH' };
+    }
+
     const existingCompletion = findAuditEvent('catalog.erp_identity_repair.completed', operationId);
     if (existingCompletion) {
       pendingClaims.delete(operationId);
+      if (existingCompletion.details.receiptId !== receipt.receipt_id ||
+          existingCompletion.details.receiptDigest !== receiptState.digest ||
+          existingCompletion.details.generationId !== receipt.generation_id ||
+          !verifyAudit()?.valid ||
+          target.generation.lifecycleState !== 'active') {
+        return { status: 'indeterminate', operationId, code: 'ERP_IDENTITY_REPAIR_COMPLETION_EVENT_MISMATCH' };
+      }
       return { status: 'completed', operationId, auditEventId: existingCompletion.id };
+    }
+    if (!verifyAudit()?.valid) {
+      return { status: 'indeterminate', operationId, code: 'ERP_IDENTITY_REPAIR_AUDIT_CHAIN_INVALID' };
     }
 
     let claim = pendingClaims.get(operationId) || null;
@@ -703,8 +729,13 @@ export function createErpIdentityRepairService({
     }
 
     const result = pathReservations.runFencedMutation(claim, () => {
+      const reconciledSnapshot = readSnapshot(target.dbPath);
+      if (reconciledSnapshot.contentDigest !== receipt.after_content_digest ||
+          String(reconciledSnapshot.identity.erp_guid || '').trim().toLowerCase() !== target.system.erpGuid) {
+        throw repairError('ERP_IDENTITY_REPAIR_AFTER_STATE_MISMATCH', 'The ERP database no longer matches the committed repair receipt.');
+      }
       const receiptDigest = receiptState.digest;
-      const completionEvent = makeCompletionEvent({ id: 'system:catalog-repair-reconciler' }, systemId, receipt, {
+      const completionEvent = makeCompletionEvent({ id: 'catalog-repair-reconciler', type: 'system', authMethod: 'system-recovery' }, systemId, receipt, {
         id: Number(prepareEvent.id),
         eventHash: prepareEvent.event_hash,
       }, receiptDigest);
