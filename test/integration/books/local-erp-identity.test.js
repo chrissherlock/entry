@@ -108,6 +108,7 @@ test('local identity and bootstrap audit are immutable; an unexpected GUID chang
       actor: 'test-operator',
       reason: 'Verify immutable local identity.',
     });
+    assert.match(identity.erpGuid, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
     assert.throws(
       () => db.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1').run('00000000-0000-4000-8000-000000000002'),
       /Local ERP identity is immutable/
