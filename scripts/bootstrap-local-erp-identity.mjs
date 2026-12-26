@@ -64,6 +64,46 @@ function inspectEligibleBooksDatabase(db) {
   }
 }
 
+function rejectCatalogManagedBooksPath(databasePath) {
+  let directory = path.dirname(databasePath);
+  for (let depth = 0; depth < 8; depth += 1) {
+    if (['systems', 'erps'].includes(path.basename(directory).toLowerCase())) {
+      throw new Error('The selected database is inside a Catalog-managed systems/ERP directory.');
+    }
+    const catalogPath = path.join(directory, 'catalog.db');
+    if (fs.existsSync(catalogPath)) {
+      const stat = fs.lstatSync(catalogPath);
+      if (stat.isSymbolicLink() || !stat.isFile()) {
+        throw new Error('An ancestor Catalog database path is unsafe; bootstrap was refused.');
+      }
+      const catalogDb = new DatabaseSync(catalogPath, { readOnly: true, timeout: 5000 });
+      try {
+        const hasSystems = Boolean(catalogDb.prepare(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'systems'"
+        ).get());
+        if (hasSystems) {
+          const columns = new Set(catalogDb.prepare('PRAGMA table_info(systems)').all().map((row) => row.name));
+          if (!columns.has('db_filename')) {
+            throw new Error('An ancestor Catalog database has an unsupported systems schema; bootstrap was refused.');
+          }
+          const rows = catalogDb.prepare('SELECT db_filename FROM systems').all();
+          const isManaged = rows.some((row) => (
+            path.resolve(directory, 'systems', String(row.db_filename || '')) === databasePath
+          ));
+          if (isManaged) {
+            throw new Error('The selected Books database is registered to an ancestor Catalog; local bootstrap is prohibited.');
+          }
+        }
+      } finally {
+        catalogDb.close();
+      }
+    }
+    const parent = path.dirname(directory);
+    if (parent === directory) break;
+    directory = parent;
+  }
+}
+
 export function runLocalErpIdentityBootstrap(argv = process.argv.slice(2)) {
   const { values, flags } = parseArguments(argv);
   if (flags.has('--help')) {
@@ -80,6 +120,7 @@ export function runLocalErpIdentityBootstrap(argv = process.argv.slice(2)) {
     throw new Error('A persistent on-disk Books database is required; :memory: cannot be bootstrapped.');
   }
   const databasePath = path.resolve(databaseArgument);
+  rejectCatalogManagedBooksPath(databasePath);
   const before = fs.lstatSync(databasePath);
   if (before.isSymbolicLink() || !before.isFile()) {
     throw new Error('The selected database path must be an existing regular file, not a symlink.');
