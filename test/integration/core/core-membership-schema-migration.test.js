@@ -252,3 +252,62 @@ test('Core alpha schema migration preserves legacy actor rows as unresolved and 
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test('Core membership schema migration rolls back schema changes when legacy references violate integrity', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-core-membership-rollback-'));
+  const dbPath = path.join(directory, 'core.db');
+  const legacy = new DatabaseSync(dbPath);
+  try {
+    legacy.exec(`
+      CREATE TABLE books (
+        book_id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        base_currency TEXT NOT NULL,
+        profile_mode TEXT NOT NULL,
+        fiscal_year_start_md TEXT NOT NULL DEFAULT '07-01',
+        status TEXT NOT NULL DEFAULT 'ACTIVE',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE book_memberships (
+        membership_id TEXT PRIMARY KEY,
+        book_id TEXT NOT NULL REFERENCES books(book_id),
+        actor_id TEXT NOT NULL,
+        role_key TEXT NOT NULL,
+        can_prepare INTEGER NOT NULL DEFAULT 0,
+        can_approve INTEGER NOT NULL DEFAULT 0,
+        can_release_funds INTEGER NOT NULL DEFAULT 0,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO book_memberships (
+        membership_id, book_id, actor_id, role_key, created_at
+      ) VALUES ('orphan_mem', 'missing_book', 'legacy-actor', 'VIEWER', '${NOW}');
+    `);
+  } finally {
+    legacy.close();
+  }
+
+  assert.throws(() => openCoreDatabase(dbPath), /FOREIGN KEY constraint failed/i);
+
+  const recovered = new DatabaseSync(dbPath);
+  try {
+    assert.equal(recovered.prepare('PRAGMA user_version').get().user_version, 0);
+    const bookColumns = new Set(recovered.prepare('PRAGMA table_info(books)').all().map((column) => column.name));
+    const membershipColumns = new Set(recovered.prepare('PRAGMA table_info(book_memberships)').all().map((column) => column.name));
+    assert.equal(bookColumns.has('tenant_erp_guid'), false, 'book tenant column must roll back with the failed migration');
+    assert.equal(membershipColumns.has('principal_type'), false, 'typed membership table rebuild must roll back');
+    assert.equal(
+      recovered.prepare('SELECT actor_id FROM book_memberships WHERE membership_id = ?').get('orphan_mem').actor_id,
+      'legacy-actor'
+    );
+    assert.ok(
+      fs.readdirSync(directory).some((name) => name.startsWith('core.db.pre-core-membership-v1-')),
+      'pre-migration backup must remain available after rollback'
+    );
+  } finally {
+    recovered.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
