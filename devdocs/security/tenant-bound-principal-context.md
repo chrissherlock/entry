@@ -1,6 +1,6 @@
 # Tenant-bound principal context
 
-**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). AC-02.1 through AC-02.4 are verified and merged. AC-02.5 caller-controlled identity rejection and Catalog Admin separation are implemented on `feat/643-reject-caller-controlled-identity`; exact-head CI and merge are pending. Token-versioning, single-database identity and receiver-enforcement gates remain incomplete.
+**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). AC-02.1 through AC-02.5 are verified and merged. AC-02.5 merged in [PR #916](https://github.com/chrissherlock/entry/pull/916), main commit `a13e3efadf103f72976fc1e5cc93746326039691`; exact-head required CI [run 51921796859](https://github.com/chrissherlock/entry/actions/runs/51921796859) passed. Single-database identity, token-versioning and receiver-enforcement gates remain incomplete.
 
 ## 1. Authority model
 
