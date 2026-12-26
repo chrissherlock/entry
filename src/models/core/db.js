@@ -477,18 +477,23 @@ export function openCoreDatabase(dbPath = ':memory:') {
       fs.copyFileSync(dbPath, backupPath, fs.constants.COPYFILE_EXCL);
     }
 
-    ensureCoreSchema(db);
-    runMigrations(db, {
+    const migrations = [{
+      version: 1,
+      name: 'typed_core_book_membership_subject_and_lifecycle_fields',
+      up: migrateTypedCoreMembershipSchema,
+    }];
+    const migrationOptions = {
       dbName: 'core',
       dbPath,
       appVersion: APP_VERSION,
       minSupported: 1,
-      migrations: [{
-        version: 1,
-        name: 'typed_core_book_membership_subject_and_lifecycle_fields',
-        up: migrateTypedCoreMembershipSchema,
-      }],
-    });
+      migrations,
+    };
+    // Reject a database created by a newer binary before any idempotent
+    // baseline schema initialisation can modify it.
+    runMigrations(db, { ...migrationOptions, dryRun: true });
+    ensureCoreSchema(db);
+    runMigrations(db, migrationOptions);
     return db;
   } catch (error) {
     try { db.close(); } catch { /* preserve the migration/backup failure */ }
