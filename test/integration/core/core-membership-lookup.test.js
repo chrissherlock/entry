@@ -161,6 +161,37 @@ test('untrusted, malformed and unsupported principal contexts fail closed before
   }
 });
 
+test('supported integration principals receive only their persisted read-only membership capabilities', () => {
+  const f = setup({
+    principal: {
+      tenantErpGuid: TENANT_A,
+      principalType: 'integration',
+      principalId: '7',
+      isActive: true,
+    },
+  });
+  try {
+    insertGrant(f.db, {
+      principalType: 'integration',
+      principalId: '7',
+      roleKey: 'VIEWER',
+    });
+    const result = f.lookup.lookupMembership({
+      bookId: 'book-1',
+      identityContext: identity('integration', '7'),
+    });
+    assert.equal(result.authorized, true);
+    assert.deepEqual(result.roles, ['VIEWER']);
+    assert.deepEqual(result.capabilities, {
+      canPrepare: false,
+      canApprove: false,
+      canReleaseFunds: false,
+    });
+  } finally {
+    f.db.close();
+  }
+});
+
 test('missing, disabled, cross-tenant or mismatched principals fail closed', () => {
   for (const principalState of [
     null,
