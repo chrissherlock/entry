@@ -105,6 +105,8 @@ test('restore operation status API survives Catalog restart, is read-only and re
       operationId,
       absoluteTargetPath: path.join(dataDir, 'private-tenant-target'),
       bootstrapPassword: 'NEVER-RETURN-THIS-SECRET',
+      bearerToken: 'Bearer NEVER-RETURN-THIS-BEARER-TOKEN',
+      serviceToken: 'ent_restore-status-tenant_12345678901234567890123456789012',
     }),
     path.join(dataDir, 'backups', 'restore-recovery', operationId),
     recoveryManifestSha256,
@@ -193,7 +195,10 @@ test('restore operation status API survives Catalog restart, is read-only and re
   });
   assert.ok(Date.parse(payload.operations[0].updatedAt) > Date.parse(payload.operations[0].createdAt));
   const serialized = JSON.stringify(payload);
-  assert.doesNotMatch(serialized, /NEVER-RETURN-THIS-SECRET|private-tenant-target|restore-recovery/);
+  assert.doesNotMatch(
+    serialized,
+    /NEVER-RETURN-THIS-SECRET|NEVER-RETURN-THIS-BEARER-TOKEN|ent_restore-status-tenant_|private-tenant-target|restore-recovery/,
+  );
   assert.doesNotMatch(serialized, new RegExp(archiveSha256));
   assert.doesNotMatch(serialized, new RegExp(recoveryManifestSha256));
   assert.equal(Object.hasOwn(payload.operations[0], 'planJson'), false);
@@ -250,6 +255,9 @@ test('restore operation status API survives Catalog restart, is read-only and re
   assert.equal(rejectedEvent.details.journalDisposition, null);
   assert.equal(rejectedEvent.details.credentialDispositionStatus, 'not_started');
   assert.doesNotMatch(JSON.stringify(rejectedEvent), new RegExp(bootstrapPassword));
+  assert.doesNotMatch(JSON.stringify(auditPayload), /NEVER-RETURN-THIS-SECRET|NEVER-RETURN-THIS-BEARER-TOKEN|ent_restore-status-tenant_|private-tenant-target|restore-recovery/);
+  assert.doesNotMatch(JSON.stringify(auditPayload), new RegExp(archiveSha256));
+  assert.doesNotMatch(JSON.stringify(auditPayload), new RegExp(recoveryManifestSha256));
 
   const successReason = 'Verify successful restore audit correlation';
   const successfulRestore = await request(
@@ -472,7 +480,7 @@ test('restore operation status API survives Catalog restart, is read-only and re
   assert.ok(restoreDebugText.includes('[restore-pipeline]'));
   assert.doesNotMatch(
     restoreDebugText,
-    /A-different-strong-bootstrap-password-123|Another-strong-bootstrap-password-456|NEVER-RETURN-THIS-SECRET|private-tenant-target|restore-recovery|planJson|recoveryManifestSha256/,
+    /A-different-strong-bootstrap-password-123|Another-strong-bootstrap-password-456|NEVER-RETURN-THIS-SECRET|NEVER-RETURN-THIS-BEARER-TOKEN|ent_restore-status-tenant_|private-tenant-target|restore-recovery|planJson|recoveryManifestSha256/,
   );
   assert.doesNotMatch(restoreDebugText, new RegExp(archiveSha256));
   assert.doesNotMatch(restoreDebugText, new RegExp(recoveryManifestSha256));
