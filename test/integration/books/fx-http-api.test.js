@@ -11,7 +11,7 @@ import { FX_RATE_IDENTITY_NANOS, createFx } from '../../../src/models/finance/fx
 
 test('Mounted /api/v1 FX endpoints work end-to-end through createApp with auth and audit logging', async () => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
-bootstrapTestLocalErpIdentity(db);
+  bootstrapTestLocalErpIdentity(db);
   const ledger = createLedger(db);
   const activeLedger = ledger.resolveLedger();
   const baseCode = activeLedger.baseCurrency || activeLedger.currency || 'AUD';
@@ -162,7 +162,7 @@ bootstrapTestLocalErpIdentity(db);
 
 test('FX router RBAC middleware enforces ledger.view on reads and fx.rates.manage on writes', async () => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
-bootstrapTestLocalErpIdentity(db);
+  bootstrapTestLocalErpIdentity(db);
   const ledger = createLedger(db);
   const fx = createFx(db, ledger);
   const activeLedger = ledger.resolveLedger();
