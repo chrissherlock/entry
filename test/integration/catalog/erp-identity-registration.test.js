@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 
 import { ERP_MODULE_TYPES } from '../../../src/models/erp/erp-db.js';
 import { createTestCatalog } from '../../helpers/catalog-identity.js';
@@ -314,4 +315,127 @@ test('concurrent attempts to register the same ERP name cannot publish duplicate
   assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM catalog_erp_identities'), 1);
   assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM catalog_module_identities'), ERP_MODULE_TYPES.length);
   assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM erp_modules'), ERP_MODULE_TYPES.length);
+});
+
+
+function registerLegacyFixture(dataDir, catalog) {
+  const systemsDir = path.join(dataDir, 'systems');
+  fs.mkdirSync(systemsDir, { recursive: true });
+  fs.writeFileSync(path.join(systemsDir, 'legacy-safe.db'), 'isolated legacy Books fixture');
+  catalog.registerLegacySystemFile({
+    slug: 'legacy-safe',
+    name: 'Issue 649 Legacy Registration',
+    dbFilename: 'legacy-safe.db',
+    attachmentsDirname: 'legacy-safe/attachments',
+    enabledModules: ['leases'],
+  });
+  return catalog.catalogDb.prepare(
+    'SELECT id, erp_guid FROM systems WHERE slug = ?'
+  ).get('legacy-safe');
+}
+
+function legacyIdentitySnapshot(db, erpGuid) {
+  return {
+    system: db.prepare('SELECT id, slug, erp_guid, erp_db_filename, db_filename, path_generation_id FROM systems WHERE erp_guid = ?').get(erpGuid),
+    erpIdentity: db.prepare('SELECT erp_guid, lifecycle_state, origin_system_id FROM catalog_erp_identities WHERE erp_guid = ?').get(erpGuid),
+    moduleIdentities: db.prepare('SELECT module_guid, erp_guid, module_type, lifecycle_state FROM catalog_module_identities WHERE erp_guid = ? ORDER BY module_type').all(erpGuid),
+    modules: db.prepare('SELECT module_guid, erp_guid, module_type, status, db_filename, path_generation_id FROM erp_modules WHERE erp_guid = ? ORDER BY module_type').all(erpGuid),
+  };
+}
+
+test('legacy startup validates existing ERP/module identities without generating or changing identity data', async (t) => {
+  const dataDir = tempDir();
+  let catalog = createTestCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const system = registerLegacyFixture(dataDir, catalog);
+  const before = legacyIdentitySnapshot(catalog.catalogDb, system.erp_guid);
+  assert.equal(before.moduleIdentities.length, ERP_MODULE_TYPES.length);
+  assert.equal(before.modules.length, ERP_MODULE_TYPES.length);
+  assert.equal(before.system.path_generation_id, '');
+
+  await catalog.closeAll();
+  catalog = createTestCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  const after = legacyIdentitySnapshot(catalog.catalogDb, system.erp_guid);
+  assert.deepEqual(after, before);
+  assert.ok(after.modules.every((row) => !row.db_filename.includes('/default.db')));
+  assert.equal(after.modules.find((row) => row.module_type === 'leases').db_filename, 'apps/leasing/legacy-safe.db');
+  assert.equal(after.modules.find((row) => row.module_type === 'books').db_filename, 'legacy-safe.db');
+});
+
+test('legacy startup fails closed when an existing module row is missing instead of generating a replacement identity', async (t) => {
+  const dataDir = tempDir();
+  let catalog = createTestCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  t.after(async () => {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const system = registerLegacyFixture(dataDir, catalog);
+  catalog.catalogDb.prepare(
+    "DELETE FROM erp_modules WHERE erp_guid = ? AND module_type = 'leases'"
+  ).run(system.erp_guid);
+  const before = legacyIdentitySnapshot(catalog.catalogDb, system.erp_guid);
+  assert.equal(before.moduleIdentities.length, ERP_MODULE_TYPES.length);
+  assert.equal(before.modules.length, ERP_MODULE_TYPES.length - 1);
+
+  await catalog.closeAll();
+  assert.throws(
+    () => createTestCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true }),
+    (error) => error.code === 'LEGACY_MODULE_IDENTITY_INCOMPLETE'
+  );
+
+  const verify = new DatabaseSync(path.join(dataDir, 'catalog.db'), { readOnly: true });
+  try {
+    const after = legacyIdentitySnapshot(verify, system.erp_guid);
+    assert.deepEqual(after, before, 'failed startup must not repair or generate identity rows');
+  } finally {
+    verify.close();
+  }
+});
+
+test('legacy registration rejects missing or blank slugs and derives module filenames only from a valid registered slug', async (t) => {
+  const dataDir = tempDir();
+  const catalog = createTestCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
+  t.after(async () => {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const systemsDir = path.join(dataDir, 'systems');
+  fs.mkdirSync(systemsDir, { recursive: true });
+  fs.writeFileSync(path.join(systemsDir, 'legacy-safe.db'), 'isolated legacy Books fixture');
+
+  for (const slug of [undefined, '']) {
+    assert.throws(
+      () => catalog.registerLegacySystemFile({
+        slug,
+        name: `Issue 649 Invalid Legacy Slug ${slug === undefined ? 'missing' : 'blank'}`,
+        dbFilename: 'legacy-safe.db',
+        attachmentsDirname: 'legacy-safe/attachments',
+      }),
+      /Legacy system registration paths must match the generated system slug/
+    );
+  }
+  assert.equal(scalar(catalog.catalogDb, 'SELECT COUNT(*) AS count FROM systems'), 0);
+
+  const system = catalog.registerLegacySystemFile({
+    slug: 'legacy-safe',
+    name: 'Issue 649 Safe Legacy Slug',
+    dbFilename: 'legacy-safe.db',
+    attachmentsDirname: 'legacy-safe/attachments',
+  });
+  const row = catalog.catalogDb.prepare(
+    'SELECT erp_guid FROM systems WHERE id = ?'
+  ).get(system.id);
+  const modules = catalog.catalogDb.prepare(
+    'SELECT module_type, db_filename FROM erp_modules WHERE erp_guid = ?'
+  ).all(row.erp_guid);
+  assert.equal(modules.length, ERP_MODULE_TYPES.length);
+  assert.equal(modules.find((module) => module.module_type === 'books').db_filename, 'legacy-safe.db');
+  assert.equal(modules.find((module) => module.module_type === 'leases').db_filename, 'apps/leasing/legacy-safe.db');
+  assert.ok(modules.every((module) => !module.db_filename.includes('default')));
 });
