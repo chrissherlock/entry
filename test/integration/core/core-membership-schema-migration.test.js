@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { createTrustedIdentityContext } from '../../../packages/shared-identity/index.js';
 import { openCoreDatabase } from '../../../src/models/core/db.js';
+import { createCoreMembershipLookup } from '../../../src/models/core/membership-lookup.js';
 
 const TENANT_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const TENANT_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -229,6 +231,10 @@ test('Core alpha schema migration preserves legacy actor rows as unresolved and 
         membership_id, book_id, actor_id, role_key, can_prepare, can_approve,
         can_release_funds, is_active, created_at
       ) VALUES ('legacy_mem', 'legacy_book', 'usr_alice', 'VIEWER', 1, 0, 0, 1, '${NOW}');
+      INSERT INTO book_memberships (
+        membership_id, book_id, actor_id, role_key, can_prepare, can_approve,
+        can_release_funds, is_active, created_at
+      ) VALUES ('legacy_numeric_actor', 'legacy_book', '42', 'OWNER', 1, 1, 1, 1, '${NOW}');
     `);
   } finally {
     legacy.close();
@@ -260,6 +266,40 @@ test('Core alpha schema migration preserves legacy actor rows as unresolved and 
       created_at: NOW,
     });
     assert.equal(db.prepare('SELECT tenant_erp_guid FROM books WHERE book_id = ?').get('legacy_book').tenant_erp_guid, null);
+    const numericLegacy = db.prepare(`
+      SELECT actor_id, tenant_erp_guid, principal_type, principal_id, membership_status
+      FROM book_memberships WHERE membership_id = 'legacy_numeric_actor'
+    `).get();
+    assert.deepEqual({ ...numericLegacy }, {
+      actor_id: '42',
+      tenant_erp_guid: null,
+      principal_type: null,
+      principal_id: null,
+      membership_status: 'UNRESOLVED',
+    });
+
+    // Even when a legacy actor string exactly resembles the authenticated
+    // principal ID, migration must not turn it into a typed authorization grant.
+    db.prepare('UPDATE books SET tenant_erp_guid = ? WHERE book_id = ?').run(TENANT_A, 'legacy_book');
+    const lookup = createCoreMembershipLookup(db, {
+      resolveBookTenant: () => TENANT_A,
+      resolvePrincipal: () => ({
+        tenantErpGuid: TENANT_A,
+        principalType: 'human',
+        principalId: '42',
+        isActive: true,
+      }),
+      now: () => NOW,
+    });
+    const identityContext = createTrustedIdentityContext({
+      tenantErpGuid: TENANT_A,
+      principalType: 'human',
+      principalId: '42',
+    });
+    assert.equal(
+      lookup.lookupMembership({ bookId: 'legacy_book', identityContext }).authorized,
+      false
+    );
     assert.throws(
       () => db.prepare("UPDATE book_memberships SET actor_id = 'mapped-human' WHERE membership_id = 'legacy_mem'").run(),
       /subject and role are immutable/i
