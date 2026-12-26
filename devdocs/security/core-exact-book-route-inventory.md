@@ -41,7 +41,7 @@ The trusted tenant GUID must match the authenticated Catalog system GUID when `r
 - Read routes require an active, effective, unambiguous membership for the exact tuple `(book_id, tenant_erp_guid, principal_type, principal_id)`. A read-only VIEWER/AUDITOR or integration membership can read only its granted book.
 - Write routes require the persisted server-owned `canPrepare` capability. The route does not infer write authority from an ERP role, broad administrator status, creator metadata or a caller-supplied capability flag.
 - OWNER bootstrap carries the persisted prepare capability; PREPARER grants carry `canPrepare`; VIEWER/AUDITOR and supported integration grants remain read-only.
-- Membership is looked up on every request. There is no positive membership cache; a revocation, suspension, expiry or principal disablement is visible on the next request.
+- Membership is looked up on every request. There is no positive membership cache; a revocation, suspension, expiry, principal disablement or capability change is visible on the next request. HTTP request logging and request tracing retain request/trace correlation identifiers and the denial status; the caller receives only the uniform `CORE_BOOK_NOT_FOUND` response for inaccessible book outcomes.
 - The existing Books ledger permission model and Books ledger IDs do not confer Core membership.
 
 ## Denial and replay ordering
@@ -53,10 +53,13 @@ For both POST routes, the exact-book membership and capability decision runs bef
 ## Executable coverage
 
 `test/integration/core/core-route-authorization.test.js` covers:
-- exact-book read success and wrong-book, cross-tenant and nonexistent-book denial with identical responses;
+- exact-book read success and wrong-book, cross-tenant, inactive, ambiguous and nonexistent-book denial with identical status/body and stable response headers across both GET routes;
+- equivalent inaccessible-versus-nonexistent denial contracts for both POST routes, including content type and idempotent replay header disposition;
 - caller-supplied actor spoofing denial and side-effect-free party/evidence write denial;
 - read-only integration membership read access and write denial;
-- party and evidence replay denial after membership revocation, before stored responses are returned.
+- party and evidence replay denial after membership revocation or loss of `canPrepare`, before stored responses are returned;
+- next-request capability freshness: removing `canPrepare` denies both writes while retaining exact-book reads;
+- missing, malformed/untrusted and unsupported typed identity contexts, disabled humans, generic service tokens and unresolved legacy memberships fail closed before protected service access.
 
 This route suite complements, but does not replace, `core-membership-lookup.test.js` (typed membership data contract) and `core-membership-provisioning.test.js` (trusted bootstrap and bounded grant writer). Production DATA_DIR wiring and durable storage lifecycle are additionally exercised by `core-app-database-wiring.test.js` and the configured-directory persistence test.
 
