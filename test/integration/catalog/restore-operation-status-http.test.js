@@ -128,6 +128,17 @@ test('restore operation status API survives Catalog restart, is read-only and re
   });
   const baseURL = `http://127.0.0.1:${server.address().port}`;
   const request = (route, options = {}) => fetch(new URL(route, baseURL), options);
+  const previousRestoreDebug = process.env.ENTRY_RESTORE_DEBUG;
+  process.env.ENTRY_RESTORE_DEBUG = '1';
+  const restoreDebugOutput = [];
+  t.mock.method(process.stderr, 'write', (chunk) => {
+    restoreDebugOutput.push(String(chunk));
+    return true;
+  });
+  t.after(() => {
+    if (previousRestoreDebug === undefined) delete process.env.ENTRY_RESTORE_DEBUG;
+    else process.env.ENTRY_RESTORE_DEBUG = previousRestoreDebug;
+  });
   const cookie = `entry_session=${encodeURIComponent(`catalog.${session}`)}`;
   const tenantCookie = `entry_session=${encodeURIComponent(`sys.${tenantSystem.slug}.${tenantSession}`)}`;
 
@@ -456,4 +467,10 @@ test('restore operation status API survives Catalog restart, is read-only and re
   assert.equal((await (await request('/api/v1/catalog/audit-events/integrity', {
     headers: { Cookie: cookie },
   })).json()).valid, true);
+  const restoreDebugText = restoreDebugOutput.join('');
+  assert.match(restoreDebugText, /\\[restore-pipeline\\]/);
+  assert.doesNotMatch(
+    restoreDebugText,
+    /A-different-strong-bootstrap-password-123|Another-strong-bootstrap-password-456|private-tenant-target|restore-recovery|planJson|recoveryManifestSha256/,
+  );
 });
