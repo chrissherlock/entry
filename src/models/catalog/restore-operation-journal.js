@@ -1,6 +1,32 @@
 import crypto from 'node:crypto';
 
 const TERMINAL_STATES = new Set(['succeeded', 'rolled_back', 'manual_repair']);
+const SAFE_DISPOSITIONS = new Set([
+  'published_and_verified',
+  'prior_state_restored_and_verified',
+  'rollback_failed_manual_repair_fence_retained',
+  'partial_or_ambiguous_manual_repair_fence_retained',
+  'generation_fenced_manual_repair',
+  'generation_already_manual_repair',
+  'generation_missing_manual_review',
+  'cleanup_verified_before_journal_terminal',
+  'owned_targets_removed_and_generation_retired',
+  'cleanup_incomplete_or_unverified_manual_repair',
+]);
+const STATUS_BY_PHASE = Object.freeze({
+  prepared: 'staged',
+  publishing: 'publishing',
+  books_published: 'publishing',
+  attachments_published: 'publishing',
+  databases_published: 'publishing',
+  registered: 'publishing',
+  activated: 'publishing',
+  verified: 'verified',
+  succeeded: 'published',
+  rolled_back: 'rolled_back',
+  manual_repair: 'manual_repair_required',
+});
+
 const PHASES = new Set([
   'prepared',
   'publishing',
@@ -263,5 +289,35 @@ export function createCatalogRestoreOperationJournal(db) {
     });
   }
 
-  return Object.freeze({ create, advance, listIncomplete, reconcileIncomplete });
+  function listStatuses({ limit = 50 } = {}) {
+    const requestedLimit = Number(limit);
+    if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 100) {
+      throw new TypeError('Restore operation status limit must be an integer between 1 and 100.');
+    }
+    const rows = db.prepare(`
+      SELECT operation_id AS operationId, mode, generation_id AS generationId,
+             erp_guid AS erpGuid, phase, disposition,
+             created_at AS createdAt, updated_at AS updatedAt
+      FROM catalog_restore_operations
+      ORDER BY created_at DESC, operation_id DESC
+      LIMIT ?
+    `).all(requestedLimit);
+    return Object.freeze(rows.map((row) => {
+      const status = STATUS_BY_PHASE[row.phase] || 'unknown';
+      return Object.freeze({
+        operationId: row.operationId,
+        mode: row.mode,
+        generationId: row.generationId,
+        erpGuid: row.erpGuid,
+        status,
+        phase: row.phase,
+        disposition: SAFE_DISPOSITIONS.has(row.disposition) ? row.disposition : null,
+        terminal: TERMINAL_STATES.has(row.phase),
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      });
+    }));
+  }
+
+  return Object.freeze({ create, advance, listIncomplete, listStatuses, reconcileIncomplete });
 }
