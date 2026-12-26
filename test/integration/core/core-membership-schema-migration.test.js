@@ -163,6 +163,7 @@ test('Core alpha schema migration preserves legacy actor rows as unresolved and 
   const dbPath = path.join(directory, 'core.db');
   const legacy = new DatabaseSync(dbPath);
   try {
+    legacy.exec('PRAGMA foreign_keys = OFF;');
     legacy.exec(`
       CREATE TABLE books (
         book_id TEXT PRIMARY KEY,
