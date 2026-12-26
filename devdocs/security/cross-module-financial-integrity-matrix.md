@@ -234,3 +234,32 @@ This does **not** mark any financial invariant as VERIFIED. No test file was ope
 - Existing issue ownership: #129 shared contract conformance; #131 Payroll lifecycle; #134 cross-module stable idempotency; #248 Loan outbox trust boundary. #183 is closed and owns Receivables posting-rule account-role validation, not delivery semantics.
 
 No test files were executed and no CI workflow was run during this source map. Candidate test names are not proof of coverage. AC-02 remains IN PROGRESS pending a full producer/consumer registry, inspection of the candidate tests' assertions, and reconciliation of the key/Payroll/Leases/Loan gaps with existing work.
+
+### 9.5 Candidate test assertion inspection (static only)
+
+The following test files were opened and their named test cases inspected. This confirms that scenarios are present in test source; it does not establish that the tests pass on the current commit because none were executed.
+
+| Test file | Scenarios explicitly named in source | Limits / missing evidence |
+|---|---|---|
+| `test/integration/shared/shared-outbox-and-stock-dispatch.test.js` | Malformed payload and 4xx dead-lettering; exhausted attempts; expired Leasing leases; detached dispatch; exclusive claims; stale worker protection; malformed Books acknowledgements; reserved-header protection; aggregate ordering; timeout-after-commit replay preserving both Books IDs; destination-neutral adapter; retry-policy persistence and safe failure. | Shared-mechanism tests do not prove every module adapter invokes the shared mechanism correctly or that each producer's operation is atomically coupled to its outbox row. |
+| `test/unit/shared/shared-outbox-recovery.test.js` | Recovery projection preserves distinct source outbox, Books event and journal IDs; pre-acknowledgement IDs remain null. | Pure projection tests only. |
+| `test/integration/modules/leasing/outbox-recovery.test.js` | Timeout-after-commit and duplicate delivery; permanent rejection followed by rule fix and controlled replay; locked-period rejection and linked correction; expired lease reclaim; authoritative Books event ID; per-attempt request ID with stable idempotency key; malformed acknowledgement; stale-worker fencing. | Strong module lifecycle coverage by test definition; execution still required. |
+| `test/integration/modules/loans/loan-outbox-reconciliation.test.js` | Interest event dispatch, owner-mismatch dead-letter, malformed payload, attempt cap, malformed success acknowledgement, concurrent worker fencing and per-facility order. | Named tests do not cover timeout-after-commit replay or public HTTP enqueue/dispatch authorization; #248 owns the latter. |
+| `test/integration/payroll/payroll-acknowledgement-dispatch.test.js` | Signed scoped delivery, acknowledgement-only posted state, timeout-after-commit replay, lease reclaim, permanent rejection, immutable delivery/response evidence and exhausted-attempt recovery. | These are Payroll-to-Leasing acknowledgement tests, not Payroll-to-Books posting tests. |
+| `test/integration/payroll/payroll-posting-recovery.test.js` | Resumes a persisted posting intent when Books committed but the response was lost. | One named scenario; does not establish the full statutory/pay-run workflow or all concurrent duplicate cases. #131 owns broader lifecycle. |
+| `test/integration/modules/payables/p2p-matching.test.js` | Three-way PO/receipt matching, duplicate invoice blocking, segregation-of-duties payment-batch approvals, and persistence of both Books acknowledgement identities. | #129 records no Payables-specific permanent rejection, correction/replay, timeout-after-commit or full acknowledgement-projection test in the reviewed suite. |
+| `test/integration/modules/treasury/treasury-outbox-forecast.test.js` | Posted-event dispatch, non-retryable dead-letter, atomic claim against concurrent dispatchers and stale-failure protection. | Does not by itself cover all Treasury statement settlement/replay workflows. |
+
+The candidate inventory therefore has real shared and module-specific recovery coverage, but it is uneven. In particular, Leasing has the broadest explicitly named lifecycle matrix among the inspected modules; Loans and Payables have narrower module-specific cases; Payroll's acknowledgement path is better covered than its separate Books posting lifecycle.
+
+### 9.6 AC-02 status and next source checks
+
+AC-02 remains **IN PROGRESS**. The source map currently covers the common dispatcher and all 12 modules at the initial workflow level, but the following checks remain before this gate can be verified:
+
+1. Reconcile every outbox-producing route and operation against the API-wide idempotency requirement and #134's closed implementation, especially current Investments, Projects and Stock random-suffix keys, record-ID-derived Receivables/Payables keys, and the Payroll UUID fallback.
+2. Confirm the exact Books command/transaction ownership and crash-recovery boundary for Payroll and the direct-ledger Novated Lease opening-balance flow; update #131's stale source references as part of issue reconciliation, not by assuming its prose is current.
+3. Inspect the remaining module adapter and cross-module tests for Assets, Investments, Projects and Receivables; establish which test cases exercise producer atomicity, actual delivery, acknowledgement projection and recovery.
+4. Reconcile the Loans HTTP outbox route to #248 and ensure helper-level tests are not counted as HTTP trust-boundary evidence.
+5. Record which workflows are genuinely non-producers (e.g. Tax assessments/workpapers) and which direct-ledger paths are intentionally outside the outbox contract, with explicit rationale.
+
+No implementation or new issue has been created from these candidate observations. Any new follow-up must wait until the existing issue ownership and current main-branch source have been reconciled.
