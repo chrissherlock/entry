@@ -193,7 +193,7 @@ test('a module-identity insert failure rolls back the entire Catalog registratio
 });
 
 function spawnRegistrationWorker(dataDir) {
-  const worker = new Worker(new URL('../../helpers/catalog-registration-worker.js', import.meta.url), {
+  const worker = new Worker(new URL('../../../scripts/test-fixtures/catalog-registration-worker.mjs', import.meta.url), {
     workerData: { dataDir, name: 'Issue 649 Concurrent Registration' },
   });
   let readyResolve;

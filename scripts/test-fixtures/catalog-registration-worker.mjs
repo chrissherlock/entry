@@ -1,5 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { createTestCatalog } from './catalog-identity.js';
+import { createTestCatalog } from '../../test/helpers/catalog-identity.js';
 
 let catalog;
 try {
