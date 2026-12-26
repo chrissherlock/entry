@@ -19,12 +19,17 @@ function main() {
   let agents = read('AGENTS.md');
   if (agents === null) findings.push('AGENTS.md is missing');
   else {
-    const expected = agents.includes(START) && agents.includes(END)
-      ? agents.replace(new RegExp(START + '[\\\\s\\\\S]*?' + END), BLOCK)
-      : agents.trimEnd() + '\\n\\n' + BLOCK;
+    const blockStart = agents.indexOf(START);
+    const blockEnd = agents.indexOf(END, blockStart);
+    const expected = blockStart >= 0 && blockEnd >= 0
+      ? agents.slice(0, blockStart) + BLOCK + agents.slice(blockEnd + END.length)
+      : agents.trimEnd() + String.fromCharCode(10, 10) + BLOCK;
     if (agents !== expected) {
       findings.push('AGENTS.md STE section is missing or differs from the canonical block');
-      if (fix) { agents = expected.endsWith('\\n') ? expected : expected + '\\n'; write('AGENTS.md', agents); }
+      if (fix) {
+        agents = expected.endsWith(String.fromCharCode(10)) ? expected : expected + String.fromCharCode(10);
+        write('AGENTS.md', agents);
+      }
     }
   }
   if (read('.ste-dictionary.yaml') !== DICTIONARY) {
