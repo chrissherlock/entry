@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
@@ -190,6 +191,18 @@ test('mandatory-trust full-data clone creates a new isolated target successfully
     assert.equal(fullClone.cloneMode, 'full_unmasked');
     assert.equal(fs.statSync(path.join(dataDir, fullClone.system.erpDbFilename)).isFile(), true,
       'full-data cloning must reserve and initialize its ERP database');
+    assert.notEqual(fullClone.system.erpGuid, source.erpGuid,
+      'clone-as-new must allocate a fresh canonical ERP identity');
+    const sourceErp = new DatabaseSync(path.join(dataDir, source.erpDbFilename), { readOnly: true });
+    const clonedErp = new DatabaseSync(path.join(dataDir, fullClone.system.erpDbFilename), { readOnly: true });
+    try {
+      assert.equal(sourceErp.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get().erp_guid, source.erpGuid);
+      assert.equal(clonedErp.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get().erp_guid, fullClone.system.erpGuid,
+        'the new ERP store must be initialised with the fresh Catalog identity, not the source identity');
+    } finally {
+      sourceErp.close();
+      clonedErp.close();
+    }
     assert.deepEqual(
       fs.readFileSync(path.join(catalog.systemsDir, fullClone.system.slug, 'attachments', 'source-receipt.bin')),
       attachmentBytes

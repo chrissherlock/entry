@@ -24,6 +24,17 @@ The evidence policy, privileged invocation, audit schema and transactional proto
 - Only a positively established new-store creation path may initialise identity for the first time.
 - Ordinary open, startup, health checks, provisioning, clone and restore must never repair, adopt or overwrite an established identity.
 
+### 1.1 Explicit clone, restore and legacy identity modes (AC-06)
+
+Clone and restore are not repair operations. Their identity behaviour is explicit and owned by #645:
+
+- **Clone-as-new:** Catalog validates the ACTIVE source identity set, reserves a fresh target ERP GUID and generation, exclusively creates a new empty ERP database, and passes its one-use creation capability through the shared attachment boundary. The new ERP metadata row is initialised with the fresh target GUID; the source ERP identity is not copied into the new ERP database.
+- **Restore-as-new:** a v3 manifest and complete source identity map are mandatory. The embedded ERP database is first verified against its source GUID in private staging. Only the explicit restore-as-new transformation may rebind that staged copy to the newly reserved target GUID. The transformed database is verified against the target GUID before publication and again through the ordinary no-capability Catalog open path. This is a bounded staged identity transformation, not repair/adoption of a live database.
+- **Same-tenant disaster recovery:** the exact target ERP and module identities must remain ACTIVE in the Catalog identity registry and belong to the exact ACTIVE path generation. The archive ERP/module map must match exactly. Staging verifies the same GUID and does not rebind it. A tombstoned, stale, ambiguous or differently owned identity is rejected.
+- **Legacy databases:** an existing ERP database with a missing/malformed identity row is not a new store and remains unopened. There is no implicit legacy adoption. Any one-off local/tutorial conversion requires separate approval, independent provenance for the exact database-to-tenant relationship, a disposable-copy rehearsal and a rollback plan. Without defensible provenance, the database remains quarantined.
+
+The shared call boundary is `attachErpStoreToContext(ctx, sys, { creationCapability? })`, which opens the ERP database using the Catalog's canonical `sys.erpGuid` and then creates the ERP store only after identity verification. The one-use capability is permitted only for a Catalog-reserved new empty database (system creation/clone-as-new). Restore-as-new verifies/rebinds only its private staged copy; final attachment and same-tenant overwrite use the ordinary verification path without a creation capability. Exact error categories and byte-preservation semantics are normative in the [repair evidence policy §5.5](../../devdocs/security/erp-tenant-identity-repair-evidence.md#55-clone-restore-and-legacy-compatibility-boundary-ac-06).
+
 ### 2. Exceptional repair is a distinct Catalog-owned command
 
 - Repair is a separately invoked operation, not a recovery side effect of normal ERP opening.

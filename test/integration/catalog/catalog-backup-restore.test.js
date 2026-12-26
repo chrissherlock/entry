@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createTestCatalog as createCatalog, installTestCatalogIdentityRegistry } from '../../helpers/catalog-identity.js';
 import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
@@ -95,6 +96,18 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     const restoredNew = cat.restoreSystemFromZip(backup.buffer, { operation: 'restore_as_new', bootstrapAdminUsername: 'restored-bootstrap', bootstrapAdminPassword: 'RestoreBootstrapPassword123!', provisioningOperationKey: restoreKey }, 'admin');
     assert.equal(restoredNew.mode, 'new');
     assert.equal(restoredNew.system.name, 'Coffee Cart (Restored)');
+    assert.notEqual(restoredNew.system.erpGuid, srcSys.erpGuid,
+      'restore-as-new must allocate a fresh canonical ERP identity');
+    const sourceErpIdentityDb = new DatabaseSync(path.join(tmpDir, srcSys.erpDbFilename), { readOnly: true });
+    const restoredErpIdentityDb = new DatabaseSync(path.join(tmpDir, restoredNew.system.erpDbFilename), { readOnly: true });
+    try {
+      assert.equal(sourceErpIdentityDb.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get().erp_guid, srcSys.erpGuid);
+      assert.equal(restoredErpIdentityDb.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get().erp_guid, restoredNew.system.erpGuid,
+        'the staged restore must rebind embedded ERP metadata before publication');
+    } finally {
+      sourceErpIdentityDb.close();
+      restoredErpIdentityDb.close();
+    }
     assert.ok(restoredNew.system.pathGenerationId);
     assert.notEqual(restoredNew.system.pathGenerationId, srcSys.pathGenerationId);
     assert.equal(cat.pathReservations.read({ generationId: restoredNew.system.pathGenerationId, erpGuid: restoredNew.system.erpGuid }).lifecycleState, 'active');
@@ -168,6 +181,20 @@ test('Database-Per-System Catalog backup (.zip) and restoreSystemFromZip round-t
     );
     assert.equal(overwritten.mode, 'overwrite');
     assert.equal(overwritten.system.id, targetSys.id);
+    assert.equal(overwritten.system.erpGuid, targetSys.erpGuid,
+      'same-tenant disaster recovery must preserve the existing canonical ERP identity');
+    const overwrittenErpIdentityDb = new DatabaseSync(path.join(tmpDir, targetSys.erpDbFilename), { readOnly: true });
+    try {
+      assert.equal(overwrittenErpIdentityDb.prepare('SELECT erp_guid FROM erp_metadata WHERE id = 1').get().erp_guid, targetSys.erpGuid);
+      assert.equal(
+        cat.catalogDb.prepare("SELECT COUNT(*) AS count FROM catalog_erp_identities WHERE erp_guid = ? AND lifecycle_state = 'ACTIVE'")
+          .get(targetSys.erpGuid).count,
+        1,
+        'same-tenant overwrite must retain exactly one ACTIVE Catalog owner for the ERP identity',
+      );
+    } finally {
+      overwrittenErpIdentityDb.close();
+    }
     assert.equal(overwritten.system.pathGenerationId, targetSys.pathGenerationId, 'restore-overwrite must retain the target generation for #783 fencing');
     assert.equal(cat.pathReservations.read({ generationId: targetSys.pathGenerationId, erpGuid: targetSys.erpGuid }).lifecycleState, 'active');
     assert.equal(cat.pathReservations.readMutationClaim({ generationId: targetSys.pathGenerationId }).ownerId, null, 'successful overwrite must release its exclusive mutation claim');
