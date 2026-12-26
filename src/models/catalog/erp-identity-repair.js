@@ -169,15 +169,23 @@ function readReceipt(dbPath, operationId = null) {
   }
 }
 
-function validateActor(actor) {
-  const id = Number(actor?.id);
-  const username = typeof actor?.username === 'string' ? actor.username.trim() : '';
-  const fingerprint = typeof actor?.sessionFingerprint === 'string' ? actor.sessionFingerprint.trim() : '';
+function resolveCatalogActor(rawSessionToken, getCatalogSessionUser) {
+  if (typeof rawSessionToken !== 'string' || !rawSessionToken ||
+      typeof getCatalogSessionUser !== 'function') {
+    throw repairError('CATALOG_ADMIN_SESSION_REQUIRED', 'An authenticated Catalog Administrator session is required.', 401);
+  }
+  const user = getCatalogSessionUser(rawSessionToken);
+  const id = Number(user?.id);
+  const username = typeof user?.username === 'string' ? user.username.trim() : '';
   if (!Number.isSafeInteger(id) || id <= 0 || !username || username.length > 160 ||
-      actor?.role !== 'catalog_admin' || actor?.isDisabled === true || !SHA256_PATTERN.test(fingerprint)) {
+      user?.role !== 'catalog_admin' || user?.isDisabled === true) {
     throw repairError('CATALOG_ADMIN_SESSION_REQUIRED', 'An authenticated, enabled Catalog Administrator session is required.', 401);
   }
-  return Object.freeze({ id, username, sessionFingerprint: fingerprint.toLowerCase() });
+  return Object.freeze({
+    id,
+    username,
+    sessionFingerprint: sha256(rawSessionToken),
+  });
 }
 
 function validateEvidence(evidence, target, snapshot, actor) {
@@ -243,6 +251,7 @@ export function createErpIdentityRepairService({
   catalogDb,
   dataDir,
   getSystemById,
+  getCatalogSessionUser,
   getSystemErpDatabasePath,
   pathReservations,
   recordAudit,
@@ -251,6 +260,7 @@ export function createErpIdentityRepairService({
   testOnlyFaultInjector = null,
 } = {}) {
   if (!catalogDb || typeof getSystemById !== 'function' ||
+      typeof getCatalogSessionUser !== 'function' ||
       typeof getSystemErpDatabasePath !== 'function' ||
       !pathReservations || typeof recordAudit !== 'function' ||
       typeof verifyAudit !== 'function') {
@@ -378,14 +388,14 @@ export function createErpIdentityRepairService({
     });
   }
 
-  function repair({ systemId, actor: rawActor, reason: rawReason, evidenceRef: rawEvidenceRef } = {}) {
+  function repair({ systemId, catalogSessionToken, reason: rawReason, evidenceRef: rawEvidenceRef } = {}) {
     const operationId = crypto.randomUUID();
     let actor = null;
     let target = null;
     let claim = null;
     let prepared = false;
     try {
-      actor = validateActor(rawActor);
+      actor = resolveCatalogActor(catalogSessionToken, getCatalogSessionUser);
       const reason = validateReason(rawReason);
       const evidenceRef = validateEvidenceRef(rawEvidenceRef);
       const initialTarget = resolveTarget(systemId);
@@ -635,16 +645,17 @@ export function createErpIdentityRepairService({
     }
   }
 
-  function reconcile({ systemId, operationId } = {}) {
+  function reconcile({ systemId, operationId, catalogSessionToken } = {}) {
     if (typeof operationId !== 'string' || !/^[0-9a-f-]{36}$/i.test(operationId)) {
       throw repairError('ERP_IDENTITY_REPAIR_OPERATION_ID_INVALID', 'A valid repair operation ID is required.', 400);
     }
+    const actor = resolveCatalogActor(catalogSessionToken, getCatalogSessionUser);
     const target = resolveTarget(systemId);
     const receiptState = buildReceipt(target.dbPath, operationId);
     if (!receiptState) {
       const prepareEvent = findAuditEvent('catalog.erp_identity_repair.prepared', operationId);
       if (!prepareEvent) return { status: 'not_found', operationId };
-      appendAudit({ id: 'catalog-repair-reconciler', type: 'system', authMethod: 'system-recovery' }, 'catalog.erp_identity_repair.aborted', 'failure', systemId, {
+      appendAudit(actor, 'catalog.erp_identity_repair.aborted', 'failure', systemId, {
         operationId, prepareEventId: prepareEvent.id, prepareEventHash: prepareEvent.eventHash,
         reasonCode: 'ERP_RECEIPT_ABSENT',
       }, 'ERP_RECEIPT_ABSENT');
@@ -735,7 +746,7 @@ export function createErpIdentityRepairService({
         throw repairError('ERP_IDENTITY_REPAIR_AFTER_STATE_MISMATCH', 'The ERP database no longer matches the committed repair receipt.');
       }
       const receiptDigest = receiptState.digest;
-      const completionEvent = makeCompletionEvent({ id: 'catalog-repair-reconciler', type: 'system', authMethod: 'system-recovery' }, systemId, receipt, {
+      const completionEvent = makeCompletionEvent(actor, systemId, receipt, {
         id: Number(prepareEvent.id),
         eventHash: prepareEvent.event_hash,
       }, receiptDigest);
