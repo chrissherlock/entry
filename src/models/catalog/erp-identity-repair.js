@@ -380,7 +380,7 @@ export function createErpIdentityRepairService({
     return appendAudit(actor, 'catalog.erp_identity_repair.completed', 'success', systemId, {
       operationId: receipt.operation_id,
       generationId: receipt.generation_id,
-      fencingToken: Number(receipt.fencing_token),
+      fencingSequence: Number(receipt.fencing_token),
       prepareEventId: Number(prepareEvent.id),
       prepareEventHash: prepareEvent.eventHash,
       receiptId: receipt.receipt_id,
@@ -493,7 +493,7 @@ export function createErpIdentityRepairService({
       }
 
       const prepareEvent = appendAudit(actor, 'catalog.erp_identity_repair.prepared', 'success', systemId, {
-        operationId, generationId: plan.generationId, fencingToken: claim.fencingToken,
+        operationId, generationId: plan.generationId, fencingSequence: claim.fencingToken,
         planDigest, beforeIdentity, afterIdentity,
         beforeContentDigest: plan.beforeContentDigest,
         evidencePackageId: evidence.packageId, evidenceVersion: evidence.version,
