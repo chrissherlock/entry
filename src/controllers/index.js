@@ -76,7 +76,9 @@ export function createApiV1Router(deps) {
   router.use(createIntegrationsRouter(deps));
   router.use(createDimensionsRouter(deps));
   router.use(createPostingRulesRouter(deps));
-  router.use(createCoreRouter(deps));
+  const coreRouter = createCoreRouter(deps);
+  router.use(coreRouter);
+  router.closeAll = () => coreRouter.closeAll?.();
   router.use(createCommercialRouter(deps));
 
   return router;
