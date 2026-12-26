@@ -5,6 +5,8 @@
 **Tracking:** [#646 — Verify ERP database tenant identity before opening or updating metadata](https://github.com/chrissherlock/entry/issues/646), under [#642 — Enforce canonical ERP tenant identity integrity across Catalog, ERP metadata and clone/restore](https://github.com/chrissherlock/entry/issues/642).
 **Related contract:** [#645 — Define explicit ERP clone, backup and restore identity modes](https://github.com/chrissherlock/entry/issues/645).
 **Global security programme:** [Entry application-wide security hardening programme](security-hardening-program.md).
+**Architecture decisions:** [ADR-0023 — ERP Tenant Identity Verification and Exceptional Repair](../../docs/adr/0023-erp-tenant-identity-verification-and-exceptional-repair.md); [ADR-0024 — Catalog ERP Identity Repair Operator Interfaces](../../docs/adr/0024-catalog-erp-identity-repair-operator-interfaces.md).
+**Operator guidance:** [ERP Tenant Identity Repair Operator Runbook](../../docs/operations/erp-tenant-identity-repair-runbook.md).
 
 > This document defines the evidence and authority policy for exceptional repair of an ERP database's tenant identity. It is a design contract, not evidence that a qualifying source, verifier or repair implementation exists. A documented policy does not authorise a production repair.
 
