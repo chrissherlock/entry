@@ -245,6 +245,17 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     assert.equal(contextClaims.principalType, 'human');
     assert.equal(contextClaims.principalId, String(ctxBody.context.userId));
 
+    const getCtxRes = await fetch(`${erpBooksBase}/api/v1/identity/context`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(getCtxRes.status, 200);
+    const getCtxBody = await getCtxRes.json();
+    assert.ok(getCtxBody.contextToken.startsWith('erp2.'));
+    const getContextClaims = erpBooksApp.erpApps.sharedIdentity.verifyContextToken(getCtxBody.contextToken);
+    assert.equal(getContextClaims.tenantErpGuid, getCtxBody.identityContext.tenantErpGuid);
+    assert.equal(getContextClaims.principalType, 'human');
+    assert.equal(getContextClaims.principalId, String(getCtxBody.context.userId));
+
     // Verify Phase 3: Provisioning hook, /health, local /config, and Central Diagnostics
     const provRes = await fetch(`${erpBooksBase}/api/v1/erp/provision`, {
       method: 'POST',
