@@ -94,6 +94,28 @@ const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 const MANUAL_DIR = path.resolve(__dirname, '..', 'docs', 'manual');
 const SCREENSHOTS_DIR = path.resolve(__dirname, '..', 'docs', 'screenshots');
 
+function bindCatalogTenantIdentity(req, system, context) {
+  // Catalog systems.erp_guid is the authority. The ERP metadata row is only
+  // accepted as a verified mirror by getSystemContext()/openErpDatabase().
+  const tenantErpGuid = String(system?.erpGuid ?? '').trim().toLowerCase();
+  const mirroredErpGuid = String(
+    context?.erpStore?.getErpMetadata?.()?.erpGuid ?? ''
+  ).trim().toLowerCase();
+  if (!tenantErpGuid || !mirroredErpGuid || mirroredErpGuid !== tenantErpGuid) {
+    throw new LedgerError(
+      'The Catalog tenant identity could not be verified against ERP metadata.',
+      409,
+      'ERP_IDENTITY_MISMATCH'
+    );
+  }
+  Object.defineProperty(req, 'identityContext', {
+    value: Object.freeze({ tenantErpGuid }),
+    enumerable: true,
+    configurable: false,
+    writable: false,
+  });
+}
+
 function recordErpIdentityOpenFailure(requestTracing, system, error) {
   // The trace is the operator-facing diagnostic reference. Store only the
   // server-resolved Catalog record reference and safe failure category; never
@@ -447,6 +469,7 @@ export function createApp(dbOrCatalog, options = {}) {
           const extActor = String(req.headers['x-external-actor'] || '').trim().slice(0, 120);
           if (extActor) tokenUser.externalActor = extActor;
           tokenUser.requestId = req.requestId || null;
+          bindCatalogTenantIdentity(req, sys, ctx);
           req.ctx = ctx;
           req.system = sys;
           req.user = tokenUser;
@@ -510,6 +533,7 @@ export function createApp(dbOrCatalog, options = {}) {
           const ctx = catalog.getSystemContext(sys.slug);
           const user = ctx.auth.getSessionUser(parsed.token);
           if (user) {
+            bindCatalogTenantIdentity(req, sys, ctx);
             req.ctx = ctx;
             req.system = sys;
             req.user = user;
@@ -648,6 +672,20 @@ export function createApp(dbOrCatalog, options = {}) {
   }
 
   function requireAuth(req, res, next) {
+    const hasTrustedTenantIdentity = !isMultiDb || Boolean(
+      req.system?.erpGuid &&
+      req.identityContext?.tenantErpGuid === String(req.system.erpGuid).trim().toLowerCase()
+    );
+    if (isMultiDb && req.user && !hasTrustedTenantIdentity) {
+      requestTracing.record('auth.request.rejected', {
+        reason: 'missing_or_mismatched_tenant_identity_context',
+      }, 'warn');
+      res.status(401).json({
+        error: 'Verified tenant identity context is required.',
+        code: 'TENANT_IDENTITY_CONTEXT_REQUIRED',
+      });
+      return;
+    }
     if (req.sessionMode === 'token' && req.user) {
       requestTracing.setContext({ actorId: req.user.id ?? req.user.userId ?? null, duty: req.user.activeDuty ?? req.user.duty ?? null });
       requestTracing.record('auth.request.authorized', { sessionMode: 'token' });
@@ -1115,7 +1153,12 @@ export function createApp(dbOrCatalog, options = {}) {
       allowedAppKeys: Array.isArray(req.user.allowedAppKeys) ? req.user.allowedAppKeys : [],
     };
     const contextToken = sharedIdentity.issueContextToken(context);
-    res.json({ context, contextToken, requestId: req.requestId || '' });
+    res.json({
+      context,
+      contextToken,
+      identityContext: req.identityContext || null,
+      requestId: req.requestId || '',
+    });
   });
 
   // UI-Shaped Read Endpoints (Stage 2 UX Foundations — Entry UX Architecture Spec Section 3.2)
