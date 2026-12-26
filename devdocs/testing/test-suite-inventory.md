@@ -1328,7 +1328,7 @@ After separately approved implementation, add service/database and Core HTTP tes
 
 The suite verifies:
 - exact-book membership permits party and evidence collection reads, while another book, a cross-tenant book and a nonexistent book all receive the same non-enumerating 404 response;
-- a request-supplied `actor_id` cannot select a different membership principal, evidence uploader attribution ignores a forged body value, and denied party/evidence writes leave the respective tables unchanged;
+- a request-supplied `actor_id` cannot select a different membership principal; an ERP `admin` with `allSystemsAccess: true` still cannot substitute for exact-book membership; evidence uploader attribution ignores a forged body value; and denied party/evidence writes leave the respective tables unchanged;
 - untrusted identity envelopes, disabled human principals, generic service tokens and legacy actor-only unresolved memberships fail closed before protected reads or writes; inactive and deliberately ambiguous typed membership states are denied;
 - a supported integration principal with an active read-only VIEWER membership can read but cannot create parties or evidence;
 - both party and evidence idempotent POST paths re-check current membership before replay lookup, so an active-to-REVOKED transition denies an identical replay and does not repeat the mutation.
