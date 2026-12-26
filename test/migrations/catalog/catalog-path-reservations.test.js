@@ -1100,7 +1100,7 @@ test('Catalog path-reservation v7 widens mutation claims without losing existing
       ALTER TABLE catalog_path_mutation_claims_v6 RENAME TO catalog_path_mutation_claims;
       CREATE INDEX idx_catalog_path_mutation_claims_lease
         ON catalog_path_mutation_claims(lease_expires_at);
-      DELETE FROM catalog_path_schema_migrations WHERE version = 7;
+      DELETE FROM catalog_path_mutation_claim_schema_migrations WHERE version = 1;
     `);
     legacyDb.exec('COMMIT;');
   } catch (error) {
@@ -1115,7 +1115,11 @@ test('Catalog path-reservation v7 widens mutation claims without losing existing
   assert.deepEqual({ ...migrated }, { ...before });
   assert.equal(
     catalog.catalogDb.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get().version,
-    7,
+    6,
+  );
+  assert.equal(
+    catalog.catalogDb.prepare('SELECT MAX(version) AS version FROM catalog_path_mutation_claim_schema_migrations').get().version,
+    1,
   );
   const schemaSql = catalog.catalogDb.prepare(
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'catalog_path_mutation_claims'"
