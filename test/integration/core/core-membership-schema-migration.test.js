@@ -205,7 +205,7 @@ test('Core alpha schema migration preserves legacy actor rows as unresolved and 
              membership_status, membership_version, capability_policy_version, created_at
       FROM book_memberships WHERE membership_id = 'legacy_mem'
     `).get();
-    assert.deepEqual(row, {
+    assert.deepEqual({ ...row }, {
       membership_id: 'legacy_mem',
       book_id: 'legacy_book',
       actor_id: 'usr_alice',
