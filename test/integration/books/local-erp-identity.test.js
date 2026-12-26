@@ -243,3 +243,79 @@ test('local bootstrap CLI refuses a Catalog-managed systems database path', () =
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('malformed GUIDs, duplicate metadata rows and missing guards fail closed', () => {
+  const malformedGuidDb = createDb();
+  try {
+    bootstrapLocalErpIdentity(malformedGuidDb, {
+      actor: 'test-operator',
+      reason: 'Verify malformed local identity rejection.',
+    });
+    malformedGuidDb.exec('DROP TRIGGER trg_local_erp_metadata_no_update;');
+    malformedGuidDb.prepare('UPDATE erp_metadata SET erp_guid = ? WHERE id = 1').run('not-a-uuid');
+    malformedGuidDb.exec(`
+      CREATE TRIGGER trg_local_erp_metadata_no_update
+      BEFORE UPDATE ON erp_metadata
+      BEGIN
+        SELECT RAISE(ABORT, 'Local ERP identity is immutable');
+      END;
+    `);
+    assert.throws(
+      () => resolveLocalErpIdentity(malformedGuidDb),
+      (error) => error.code === 'ERP_IDENTITY_MALFORMED'
+    );
+  } finally {
+    malformedGuidDb.close();
+  }
+
+  const missingGuardDb = createDb();
+  try {
+    bootstrapLocalErpIdentity(missingGuardDb, {
+      actor: 'test-operator',
+      reason: 'Verify missing local identity guard rejection.',
+    });
+    missingGuardDb.exec('DROP TRIGGER trg_local_erp_metadata_no_delete;');
+    assert.throws(
+      () => resolveLocalErpIdentity(missingGuardDb),
+      (error) => error.code === 'ERP_IDENTITY_MALFORMED'
+    );
+  } finally {
+    missingGuardDb.close();
+  }
+
+  const duplicateDb = new DatabaseSync(':memory:');
+  try {
+    duplicateDb.exec(`
+      CREATE TABLE accounts (id INTEGER PRIMARY KEY);
+      CREATE TABLE journal_entries (id INTEGER PRIMARY KEY);
+      CREATE TABLE users (id INTEGER PRIMARY KEY);
+      CREATE TABLE erp_metadata (
+        id INTEGER,
+        erp_guid TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK (id = 1)
+      );
+      CREATE TABLE erp_identity_bootstrap_audit (
+        id INTEGER,
+        event_type TEXT NOT NULL,
+        erp_guid TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        CHECK (id = 1)
+      );
+      INSERT INTO erp_metadata VALUES
+        (1, '00000000-0000-4000-8000-000000000001', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'),
+        (1, '00000000-0000-4000-8000-000000000002', '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z');
+      INSERT INTO erp_identity_bootstrap_audit VALUES
+        (1, 'LOCAL_ERP_IDENTITY_BOOTSTRAPPED', '00000000-0000-4000-8000-000000000001', 'test-operator', 'duplicate fixture', '2026-12-26T00:00:00.000Z');
+    `);
+    assert.throws(
+      () => resolveLocalErpIdentity(duplicateDb),
+      (error) => error.code === 'ERP_IDENTITY_MALFORMED'
+    );
+  } finally {
+    duplicateDb.close();
+  }
+});
