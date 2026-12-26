@@ -29,7 +29,9 @@ Keep this brief and proportional to task complexity.
 |---|---|---|
 | In scope | Proceed autonomously | Implement requested behaviour, add required tests, update the task's existing progress record |
 | Necessary correction | Proceed, narrowly | Fix a regression introduced by the change or a defect that genuinely prevents acceptance |
-| Scope expansion | Obtain explicit approval first | Opportunistic refactoring, unrelated fixes, new issues, roadmap changes, broad documentation updates, extra assurance programmes |
+| Scope expansion | Obtain explicit approval first | Opportunistic refactoring, unrelated fixes, new issues, roadmap changes, broad or unrelated documentation sweeps, extra assurance programmes |
+
+Documentation updates explicitly identified in the active issue's `## Documentation impact and required updates` register and acceptance-criterion point 6 are part of that issue's authorised deliverables. Complete those updates without seeking a second approval. This does not authorise unrelated documentation changes or a broader documentation sweep.
 
 A change is not "necessary" merely because it is beneficial, prudent, nearby or easy to perform.
 
@@ -53,7 +55,7 @@ Keep *implemented*, *reviewed*, *executed* and *verified* as distinct states. Co
 ## 3.2 Make acceptance gates execution-ready and batch efficiently
 
 For issues with granular acceptance gates, the agent must:
-- Ensure each gate has a clear objective, bounded scope, dependencies, verification method and required evidence. State shared details once at the parent group when appropriate.
+- Ensure each gate has the six required points: objective, bounded scope, dependencies, verification method, required evidence and exact required documentation updates (or a reasoned `None`). Ensure the issue-level documentation register appears immediately before Acceptance criteria. State shared details once at the parent group when appropriate.
 - Choose meaningful granularity: split materially independent outcomes; keep coherent invariants together. Do not create artificial per-file/per-test gates or inflate progress.
 - Establish a brief execution plan before implementation, covering inspection, likely change boundary, existing/missing coverage, dependencies, actual execution capability and required evidence.
 - Inspect and plan coherent consecutive gates together; batch related implementation and focused verification when safe. Preserve authored order and record evidence/status independently for every gate.
