@@ -60,7 +60,7 @@ The writer enforces these boundaries:
 - Requests use the Core idempotency registry and the `core.membership.provision` scope. A duplicate key with a changed payload is rejected; a second key cannot create a duplicate non-terminal grant. The write runs under the shared `BEGIN IMMEDIATE` transaction helper and the schema's unique exact-subject index.
 - Membership insertion, idempotency record and append-only audit event commit atomically. Audit failure rolls back the membership and idempotency record. The writer exposes no update method; grants start at version 1, and later state/capability transitions are not silently overwritten.
 
-The first-owner bootstrap and request writer are internal primitives only. No public membership administration route, invitation workflow, independent-approval workflow, production membership mutation or legacy actor mapping is introduced by #957.
+The first-owner bootstrap is invoked atomically by the existing authenticated `POST /api/v1/core/books` creation handler; the pending-grant request writer remains an internal-only primitive. This does not add a public membership-administration route, invitation workflow, independent-approval workflow, production membership mutation or legacy actor mapping.
 
 ## 2. Membership lifecycle
 
