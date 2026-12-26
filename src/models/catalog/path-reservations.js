@@ -231,13 +231,18 @@ export function ensureCatalogPathReservationApiSchema(db) {
     db.exec("ALTER TABLE catalog_path_operations ADD COLUMN request_hmac TEXT NOT NULL DEFAULT ''");
   }
 
+  const currentVersion = Number(db.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get()?.version || 0);
+  if (currentVersion > 7) {
+    throw new Error('Catalog path-reservation schema version ' + currentVersion + ' is newer than this application supports.');
+  }
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS catalog_path_mutation_claims (
       generation_id TEXT PRIMARY KEY
         REFERENCES catalog_path_generations(generation_id) ON DELETE RESTRICT,
       erp_guid TEXT NOT NULL,
       owner_id TEXT,
-      mutation_kind TEXT CHECK (mutation_kind IS NULL OR mutation_kind IN ('cleanup', 'restore_overwrite')),
+      mutation_kind TEXT CHECK (mutation_kind IS NULL OR mutation_kind IN ('cleanup', 'restore_overwrite', 'erp_identity_repair')),
       fencing_token INTEGER NOT NULL DEFAULT 0 CHECK (fencing_token >= 0),
       lease_expires_at TEXT,
       created_at TEXT NOT NULL,
@@ -251,6 +256,46 @@ export function ensureCatalogPathReservationApiSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_catalog_path_mutation_claims_lease
       ON catalog_path_mutation_claims(lease_expires_at);
   `);
+
+  // Version 7 adds a distinct repair fence without changing existing claim
+  // rows, generation identities, fencing tokens, leases or timestamps.
+  // Rebuild the CHECK-constrained table inside createCatalog()'s startup
+  // transaction; SQLite cannot widen this CHECK constraint with ALTER TABLE.
+  const mutationClaimsSql = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'catalog_path_mutation_claims'"
+  ).get()?.sql || '';
+  if (!mutationClaimsSql.includes("'erp_identity_repair'")) {
+    if (currentVersion >= 7) {
+      throw new Error('Catalog path-reservation schema version 7 is recorded but the repair mutation fence constraint is missing.');
+    }
+    db.exec(`
+      DROP INDEX IF EXISTS idx_catalog_path_mutation_claims_lease;
+      CREATE TABLE catalog_path_mutation_claims_v7 (
+        generation_id TEXT PRIMARY KEY
+          REFERENCES catalog_path_generations(generation_id) ON DELETE RESTRICT,
+        erp_guid TEXT NOT NULL,
+        owner_id TEXT,
+        mutation_kind TEXT CHECK (mutation_kind IS NULL OR mutation_kind IN ('cleanup', 'restore_overwrite', 'erp_identity_repair')),
+        fencing_token INTEGER NOT NULL DEFAULT 0 CHECK (fencing_token >= 0),
+        lease_expires_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK (
+          (owner_id IS NULL AND mutation_kind IS NULL AND lease_expires_at IS NULL)
+          OR
+          (owner_id IS NOT NULL AND mutation_kind IS NOT NULL AND lease_expires_at IS NOT NULL)
+        )
+      );
+      INSERT INTO catalog_path_mutation_claims_v7
+        (generation_id, erp_guid, owner_id, mutation_kind, fencing_token, lease_expires_at, created_at, updated_at)
+      SELECT generation_id, erp_guid, owner_id, mutation_kind, fencing_token, lease_expires_at, created_at, updated_at
+      FROM catalog_path_mutation_claims;
+      DROP TABLE catalog_path_mutation_claims;
+      ALTER TABLE catalog_path_mutation_claims_v7 RENAME TO catalog_path_mutation_claims;
+      CREATE INDEX idx_catalog_path_mutation_claims_lease
+        ON catalog_path_mutation_claims(lease_expires_at);
+    `);
+  }
 
   // Existing records predate request fingerprints. Bind them to their existing
   // manifest fingerprint, so legacy API callers can still retry the exact
@@ -270,13 +315,10 @@ export function ensureCatalogPathReservationApiSchema(db) {
     );
   }
 
-  const currentVersion = Number(db.prepare('SELECT MAX(version) AS version FROM catalog_path_schema_migrations').get()?.version || 0);
-  if (currentVersion > 6) {
-    throw new Error('Catalog path-reservation schema version ' + currentVersion + ' is newer than this application supports.');
-  }
   db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (2, ?)').run(new Date().toISOString());
   db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (5, ?)').run(new Date().toISOString());
   db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (6, ?)').run(new Date().toISOString());
+  db.prepare('INSERT OR IGNORE INTO catalog_path_schema_migrations (version, applied_at) VALUES (7, ?)').run(new Date().toISOString());
 }
 
 export function createCatalogPathReservations({ catalogDb, withCatalogTransaction }) {
@@ -564,8 +606,8 @@ export function createCatalogPathReservations({ catalogDb, withCatalogTransactio
   }
 
   function validateMutationKind(value) {
-    if (!['cleanup', 'restore_overwrite'].includes(value)) {
-      throw validationError('Mutation kind must be cleanup or restore_overwrite.');
+    if (!['cleanup', 'restore_overwrite', 'erp_identity_repair'].includes(value)) {
+      throw validationError('Mutation kind must be cleanup, restore_overwrite or erp_identity_repair.');
     }
     return value;
   }
