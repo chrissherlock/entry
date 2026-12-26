@@ -1031,7 +1031,7 @@ The initial audit findings linked above are not evidence that all modules or wor
 
 The bounded audit workstream is tracked in [#935 — Build a cross-module financial integrity and assurance matrix](https://github.com/chrissherlock/entry/issues/935), under parent #796. Its evidence matrix is maintained at [cross-module-financial-integrity-matrix.md](https://github.com/chrissherlock/entry/blob/main/devdocs/security/cross-module-financial-integrity-matrix.md).
 
-**Progress:** AC-01 through AC-06 are VERIFIED as source/test mapping gates (6/7, 85.7%). AC-07 issue reconciliation and final document verification remains IN PROGRESS. These gate statuses mean the source/test/control map is complete to the documented scope; they do not certify that all controls are implemented or effective.
+**Progress:** AC-01 through AC-07 are VERIFIED as source/test mapping and issue-reconciliation gates (7/7, 100%). This is completion of the audit deliverable, not implementation or certification of the identified controls. These gate statuses mean the source/test/control map is complete to the documented scope; they do not certify that all controls are implemented or effective.
 
 The audit reviewed all 12 financial modules and shared accounting/ledger/identity/outbox boundaries. It records preventive, detective and recovery controls separately, including explicit evidence limitations. The suite-level CI evidence is [run #51926024250](https://github.com/chrissherlock/entry/actions/runs/51926024250), successful on source commit `c9b0582`; subsequent audit commits were documentation-only.
 
@@ -1053,3 +1053,6 @@ Other existing owners remain in place: #126, #131, #134, #135, #180–#183, #228
 ### Assurance limitations
 
 No targeted direct-SQL bypass, cross-book attack, two-connection race, process-kill, uncertain-commit or cross-database partial-commit reproduction was executed by this audit. These remain explicitly unverified and are assigned to the focused implementation/test issues or the remaining AC-07 reconciliation. The successful general CI run is not evidence that these missing adversarial scenarios have been tested.
+
+
+**Audit completion update — 2026-12-26:** [#935](https://github.com/chrissherlock/entry/issues/935) is complete as an audit deliverable (7/7 gates). The final prioritised register is in [cross-module-financial-integrity-matrix.md](https://github.com/chrissherlock/entry/blob/main/devdocs/security/cross-module-financial-integrity-matrix.md), section 14. New focused children #936 and #937 are linked from parent #796. Existing implementation owners have been updated with evidence. All implementation issues remain open until their own acceptance criteria and verification gates are completed.
