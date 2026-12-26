@@ -677,9 +677,16 @@ export function createErpIdentityRepairService({
     }
 
     const receipt = receiptState.row;
-    if (Number(receipt.catalog_system_id) !== Number(target.system.id) ||
+    if (Number(receipt.schema_version) !== 1 ||
+        Number(receipt.catalog_system_id) !== Number(target.system.id) ||
         receipt.generation_id !== target.generation.generationId ||
-        receipt.prepare_event_id <= 0 ||
+        !Number.isSafeInteger(Number(receipt.fencing_token)) || Number(receipt.fencing_token) <= 0 ||
+        !String(receipt.actor_id || '') ||
+        !['A', 'B'].includes(receipt.assurance_level) ||
+        !SHA256_PATTERN.test(receipt.evidence_digest) ||
+        !SHA256_PATTERN.test(receipt.before_content_digest) ||
+        !SHA256_PATTERN.test(receipt.after_content_digest) ||
+        Number(receipt.prepare_event_id) <= 0 ||
         !SHA256_PATTERN.test(receipt.prepare_event_hash) ||
         !SHA256_PATTERN.test(receipt.plan_digest)) {
       return { status: 'indeterminate', operationId, code: 'ERP_IDENTITY_REPAIR_RECEIPT_CONFLICT' };
