@@ -1,6 +1,6 @@
 # Core book-membership governance contract
 
-**Status:** Policy/design contract for #641; typed persistence schema and alpha schema migration implemented under #956. Trusted provisioning, typed lookup, governed lifecycle execution and route enforcement remain separate implementation work.  
+**Status:** Policy/design contract for #641; typed persistence schema and alpha migration implemented under #956; bounded internal trusted provisioning implemented under #957. Typed lookup, invitation/approval/activation and governed lifecycle execution remain separate implementation work.  
 **Owner:** [#641 — Define governed Core book-membership provisioning, change and revocation](https://github.com/chrissherlock/entry/issues/641), under [#637](https://github.com/chrissherlock/entry/issues/637).  
 **Consumers:** [#638](https://github.com/chrissherlock/entry/issues/638) typed principal contract; [#639](https://github.com/chrissherlock/entry/issues/639) service-account contract; [#636](https://github.com/chrissherlock/entry/issues/636) Core-book authority; [#635](https://github.com/chrissherlock/entry/issues/635) route enforcement.
 
