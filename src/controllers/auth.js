@@ -1,5 +1,6 @@
 import { createSystemLogger } from '../middleware/logger.js';
 import { isDevelopmentWeakPasswordMode } from '../models/auth/password-policy.js';
+import { isErpIdentityOpenError } from '../models/erp/erp-db.js';
 const authLogger = createSystemLogger({ service: 'entry' });
 /**
  * Express router for system/catalog discovery, authentication, session lifecycle,
@@ -23,6 +24,22 @@ export function createAuthRouter(deps) {
     parseAndValidateLogoDataUrl,
   } = deps;
   const router = express.Router();
+
+  function recordAndPropagateErpIdentityFailure(req, system, error) {
+    if (!isErpIdentityOpenError(error)) return false;
+    const tracing = req.app?.locals?.requestTracing;
+    tracing?.setContext({
+      tenantSlug: system.slug,
+      databaseId: system.id,
+      module: 'entry.erp',
+    });
+    tracing?.record('erp.identity.open.rejected', {
+      database: 'erp',
+      code: String(error?.code || 'ERP_IDENTITY_OPEN_FAILED'),
+      statusCode: Number.isInteger(error?.status) ? error.status : 409,
+    }, 'warn');
+    return true;
+  }
 
   function computeSetupRequired() {
     if (isMultiDb) {
@@ -80,7 +97,7 @@ export function createAuthRouter(deps) {
     });
   });
 
-  router.get('/auth/systems', (_req, res) => {
+  router.get('/auth/systems', (req, res) => {
     const setupRequired = computeSetupRequired();
     if (isMultiDb) {
       const defaultSystemId = catalog.getDefaultSystemId();
@@ -89,7 +106,8 @@ export function createAuthRouter(deps) {
         try {
           const ctx = catalog.getSystemContext(s.slug);
           hasLogo = Boolean(ctx?.auth?.getSystemSettings()?.logoDataUrl);
-        } catch {
+        } catch (error) {
+          if (recordAndPropagateErpIdentityFailure(req, s, error)) throw error;
           hasLogo = false;
         }
         return {
@@ -150,7 +168,8 @@ export function createAuthRouter(deps) {
       try {
         const ctx = catalog.getSystemContext(sys.slug);
         logoDataUrl = ctx?.auth?.getSystemSettings()?.logoDataUrl || '';
-      } catch {
+      } catch (error) {
+        if (recordAndPropagateErpIdentityFailure(req, sys, error)) throw error;
         logoDataUrl = '';
       }
     } else {
