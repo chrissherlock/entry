@@ -1,6 +1,6 @@
 # Cross-module financial integrity and assurance matrix
 
-**Status:** AC-01 through AC-06 source/test maps VERIFIED; AC-07 prioritised gap register and issue reconciliation IN PROGRESS  
+**Status:** AC-01 through AC-07 VERIFIED as a source-grounded audit and issue-reconciliation deliverable; implementation and targeted adversarial verification remain assigned to linked issues  
 **Audit issue:** [#935 — Build a cross-module financial integrity and assurance matrix](https://github.com/chrissherlock/entry/issues/935)  
 **Parent programme:** [#796 — Establish application-wide security hardening and assurance](https://github.com/chrissherlock/entry/issues/796)  
 **Repository ref inspected:** `main`  
@@ -115,7 +115,7 @@ Existing issue descriptions are inputs to the map, not independent verification 
 - AC-06 classifies preventive, detective and recovery controls separately, including detective population/scope limits and residual evidence states.
 - CI run [#51926024250](https://github.com/chrissherlock/entry/actions/runs/51926024250) passed all four Node.js test shards and release gates on source commit `c9b0582`. Later commits in this audit sequence changed only documentation.
 - No targeted direct-SQL bypass, cross-book attack, two-connection race, process-kill, uncertain-commit or cross-database partial-commit reproduction was executed by this audit.
-- AC-07 is IN PROGRESS: existing issues have been reconciled, two independently actionable issues (#936 and #937) were created, and the final priority/dependency register is being completed.
+- AC-07 is VERIFIED: existing owners were reconciled, two independently actionable issues (#936 and #937) were created, and the final priority/dependency register is linked to #796 and the global security programme.
 - The audit is not an implementation project. No application source, runtime database or production data was changed. No claim is made that identified controls are all effective or fixed.
 
 ## 7. Update log
@@ -623,6 +623,43 @@ Both issues use the full repository issue standard, have the mandatory documenta
 
 ### 14.4 Final audit status and limitations
 
-AC-07 remains **IN PROGRESS** until the matrix, global programme document and issue cross-links are verified together. The gap register is source-grounded and duplicate-checked against the existing issues listed above. The two new issues were created only where the existing owner explicitly excluded the independent invariant or no owner existed.
+AC-07 is **VERIFIED**. The matrix, global programme document, parent #796 child checklist, new issues #936/#937 and updated existing issue owners have been cross-checked. The gap register is source-grounded and duplicate-checked against the existing issues listed above. The two new issues were created only where the existing owner explicitly excluded the independent invariant or no owner existed.
 
 The audit has not implemented fixes. It has not run targeted new tests, reproduced a race or partial commit, or changed application code/data. CI run #51926024250 is suite-level evidence on source commit `c9b0582`; it does not prove the newly identified negative/concurrency/failure scenarios. All residuals remain open in their named implementation issues.
+
+## 15. Audit completion record
+
+**Audit workstream:** [#935](https://github.com/chrissherlock/entry/issues/935)  
+**Parent:** [#796](https://github.com/chrissherlock/entry/issues/796)  
+**Status:** 7 / 7 acceptance gates VERIFIED (100%) as an audit/mapping deliverable.
+
+### Completed outputs
+
+- Inventory and source/test maps for all 12 financial modules and shared accounting, ledger, identity and outbox boundaries.
+- Transaction/event/outbox producer and consumer map, including direct-ledger/command paths and recovery distinctions.
+- Tenant/book/entity/ledger isolation map with positive patterns and candidate bypasses.
+- Monetary and quantity conservation map with precision, rounding, safe-integer and aggregate-boundary differences.
+- Lifecycle, concurrency and recovery map with state transitions, transaction placement, race preconditions and missing tests.
+- Preventive/detective/recovery classification, including detective population limits and controls that exist only at service level.
+- Duplicate-checked priority/dependency register with existing owners updated and two new focused children created.
+- Global security hardening programme and parent child checklist updated.
+
+### CI and execution evidence
+
+CI run [#51926024250](https://github.com/chrissherlock/entry/actions/runs/51926024250) passed all four Node.js test shards and release gates on source commit `c9b0582`. The subsequent commits in this audit sequence changed documentation only.
+
+No targeted direct-SQL bypass, cross-book attack, two-connection race, process-kill, uncertain-commit or cross-database partial-commit reproduction was executed. The successful general CI run is not evidence that these missing adversarial scenarios have been tested.
+
+### Implementation hand-off
+
+The audit did not change application source or runtime data. Implementation remains in the linked issues, prioritised in section 14. In particular:
+- Books journal persistence integrity: #924/#927.
+- Cross-module object-level book/entity/ledger isolation: #133.
+- Investments FIFO concurrency: #933.
+- Payables ownership and receipt allocation: #934/#937.
+- Tax locked-period lifecycle: #936.
+- Stock inventory accounting and warehouse transfer integrity: #141.
+- Leasing lifecycle-to-Books contract: #230.
+- Payroll, Loans, Treasury, precision and other module work remains with the existing owners listed in section 14.
+
+**Completion meaning:** AC-01–AC-07 verify the audit inventory, mapping, evidence classification and issue reconciliation. They do not assert that the identified implementation gaps have been fixed or that Entry has passed every adversarial financial-integrity test.
