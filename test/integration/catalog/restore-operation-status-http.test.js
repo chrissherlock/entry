@@ -85,6 +85,7 @@ test('restore operation status API survives Catalog restart, is read-only and re
     duty: 'admin',
   }).token;
   const archive = catalog.backupSystemDatabase(sourceSystem.id, 'restore-status-admin').buffer;
+  const rollbackArchive = catalog.backupSystemDatabase(rollbackTarget.id, 'restore-status-admin').buffer;
 
   const operationId = '00000000-0000-4000-8000-000000000011';
   const archiveSha256 = 'a'.repeat(64);
@@ -319,7 +320,7 @@ test('restore operation status API survives Catalog restart, is read-only and re
         'Content-Type': 'application/zip',
         'x-operation-reason': failureReason,
       },
-      body: archive,
+      body: rollbackArchive,
     },
   );
   assert.equal(failedOverwrite.status, 500);
@@ -374,7 +375,7 @@ test('restore operation status API survives Catalog restart, is read-only and re
         'Content-Type': 'application/zip',
         'x-operation-reason': manualRepairReason,
       },
-      body: archive,
+      body: rollbackArchive,
     },
   );
   assert.equal(failedRollback.status, 500);
