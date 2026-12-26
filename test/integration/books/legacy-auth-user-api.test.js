@@ -1,3 +1,4 @@
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDatabase } from '../../../src/models/ledger/db.js';
@@ -18,6 +19,7 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
   let server = null;
   try {
     db = createDatabase(':memory:', { seedDefaultAdmin: true });
+    bootstrapTestLocalErpIdentity(db);
   const auth = createAuth(db);
   assert.equal(auth.hasUsers(), true); // seeded with default admin account
 
@@ -122,6 +124,7 @@ test('auth hashes passwords with scrypt, supports login/logout, and shares books
   let server = null;
   try {
     db = createDatabase(':memory:', { seedDefaultAdmin: true });
+    bootstrapTestLocalErpIdentity(db);
     app = createApp(db);
 
     server = await startHttpServer(app);

@@ -2,7 +2,7 @@
 
 > **Status:** Current file-level inventory and evidence register for the implemented hybrid test-suite layout. The 228-file snapshot recorded on 21 December was subsequently extended. The additional Node test files in the live-tree reconciliations are mapped below to their production enforcement points; the four browser/support files remain separately classified. Zero provisional source-symbol mappings remain.  
 > **Baseline:** 138 Node.js test files before the first hybrid-layout relocation batch (20 December 2026).  
-> **Current snapshot:** 314 Node.js `.test.js` files under `test/` and 4 Playwright browser/support files under `tests/browser/` (26 December 2026).  
+> **Current snapshot:** 315 Node.js `.test.js` files under `test/` and 4 Playwright browser/support files under `tests/browser/` (26 December 2026).  
 > **Tracking:** [#250 — Implement and complete the hybrid test-suite reorganisation](https://github.com/chrissherlock/entry/issues/250), originating from [#243 — Review and consolidate the Entry test-suite architecture](https://github.com/chrissherlock/entry/issues/243).
 
 ## 1. Scope and baseline
@@ -10,7 +10,7 @@
 The [Specialist Calculation Reference](specialist-calculation-reference.md) documents the current specialist calculation contracts and worked examples. This inventory remains the evidence/navigation index, not the calculation specification.
 
 
-The initial 20 December baseline contained **138 Node.js test files**. Current `main` (26 December 2026) contains **314 Node.js `.test.js` files recursively under `test/`** and **4 Playwright browser files** under `tests/browser/`; there are now **zero root-level `test/*.test.js` files**. These are file counts, not individual test-case counts.
+The initial 20 December baseline contained **138 Node.js test files**. Current `main` (26 December 2026) contains **315 Node.js `.test.js` files recursively under `test/`** and **4 Playwright browser files** under `tests/browser/`; there are now **zero root-level `test/*.test.js` files**. These are file counts, not individual test-case counts.
 
 The current pull-request CI has six independent required jobs: three Node.js test shards, PDF receipt text extraction, Playwright browser acceptance and dependency security audit. Each Node shard runs the package's `scripts.test` command with its own `--test-shard=N/3` partition and concurrency 8. The PDF text-layer test is excluded from the Node shards and run once in its dedicated Poppler-enabled job. Per-file diagnostics run only after a Node shard fails; they are not a second full pass on successful CI. The diagnostic script recursively discovers nested paths with null-delimited sorting and excludes both the PDF text-layer and local OCR-engine tests. The separate full-suite/V8 profiling workflow excludes the PDF test for the same reason and captures CPU profiles and per-file timing summaries.
 
@@ -1236,4 +1236,12 @@ The current live tree contains the following restore-specific suites. These are 
 | `test/integration/catalog/catalog-restore-path-preflight.test.js` | Catalog filesystem integration | Restore path trust preflight | Rejects untrusted/unsafe restore targets before destructive work. | Catalog storage trust auditor and restore target preflight. | Cross-UID/path trust boundary; same-UID/privileged actor and general TOCTOU protection are not claimed. |
 | `test/migrations/backup-restore/system-multidb-backup-restore.test.js` | Migration/recovery integration | Multi-database backup and restore | Preserves primary ERP and enabled satellite database content across archive/restore. | Catalog backup/restore and Receivables satellite DB opener. | Does not replace identity-operation, restore HTTP, or journal recovery suites. |
 
-The inventory snapshot was reconciled against the recursive `main` Git tree on 26 December 2026: **314 Node.js `.test.js` files** and **4 Playwright browser/support files**. These are file counts, not test-case or assertion totals. CI run summaries used for AC-08 did not expose aggregate test totals, so this inventory does not infer them.
+The inventory snapshot was reconciled against the recursive `main` Git tree on 26 December 2026: **315 Node.js `.test.js` files** and **4 Playwright browser/support files**. These are file counts, not test-case or assertion totals. CI run summaries used for AC-08 did not expose aggregate test totals, so this inventory does not infer them.
+
+### #643 single-database tenant identity and explicit bootstrap — 26 December 2026
+
+| Suite | Test layer | Domain / invariant | Production enforcement point(s) | Coverage and limits |
+|---|---|---|---|---|
+| `test/integration/books/local-erp-identity.test.js` | Books SQLite + HTTP + subprocess/CLI integration | Single-database local tenant identity authority, inert schema creation, fail-closed missing identity, human principal binding, immutable identity/audit, unexpected GUID change detection, atomic bootstrap rollback and process-kill interruption, explicit CLI confirmation, ineligible database refusal, repeat refusal, Catalog-managed path rejection and symlinked-path refusal. | `src/models/auth/local-erp-identity.js`; `src/app.js` single-database `requireAuth` and `/api/v1/identity/context`; `scripts/bootstrap-local-erp-identity.mjs`. | Disposable databases only. It does not bootstrap a live Books database or verify production operator execution. Included in `npm run test:erp-identity`. |
+
+The local identity suite is deliberately separate from Catalog ERP metadata verification: Catalog `systems.erp_guid` remains authoritative in multi-database mode, while this suite exercises the persisted same-database local authority. Schema-only setup is not counted as identity bootstrap evidence.

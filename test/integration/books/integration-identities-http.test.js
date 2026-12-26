@@ -1,3 +1,4 @@
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDatabase } from '../../../src/models/ledger/db.js';
@@ -5,6 +6,7 @@ import { createApp } from '../../../src/app.js';
 
 test('#20 Integration Identities: distinct principals, scope/ledger denial, self-escalation prevention, rotation, revocation, expiry, and audit attribution', async () => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  bootstrapTestLocalErpIdentity(db);
   const app = createApp(db, { disableRateLimit: true, disableAuthLockout: true });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));

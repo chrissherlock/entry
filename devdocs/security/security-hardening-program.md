@@ -1056,3 +1056,19 @@ No targeted direct-SQL bypass, cross-book attack, two-connection race, process-k
 
 
 **Audit completion update — 2026-12-26:** [#935](https://github.com/chrissherlock/entry/issues/935) is complete as an audit deliverable (7/7 gates). The final prioritised register is in [cross-module-financial-integrity-matrix.md](https://github.com/chrissherlock/entry/blob/main/devdocs/security/cross-module-financial-integrity-matrix.md), section 14. New focused children #936 and #937 are linked from parent #796. Existing implementation owners have been updated with evidence. All implementation issues remain open until their own acceptance criteria and verification gates are completed.
+
+## #643 — Single-database tenant identity authority and explicit bootstrap — 26 December 2026
+
+The #643 implementation stream now includes the single-database local identity path. Catalog/multi-database authority is unchanged: Catalog systems.erp_guid remains canonical and the separate ERP metadata record remains a verified mirror. In single-database mode, the immutable local installation GUID is persisted in erp_metadata in the same SQLite database used by Books.
+
+Implementation on branch feat/643-single-db-tenant-identity:
+
+- Schema-only setup creates the singleton identity table, singleton bootstrap-audit table and immutable guards; it never inserts the identity row.
+- Authenticated single-database requests resolve the persisted UUIDv4 and construct the frozen typed principal envelope from the authenticated human or integration record.
+- Missing identity, malformed schema, missing guards, ambiguous rows or identity/audit mismatch fail closed. No normal startup generation, replacement or repair is permitted.
+- The explicit identity:bootstrap-local command requires an existing eligible Books database, explicit operator/reason/confirmation, generates the GUID internally and commits the identity and audit rows atomically. It refuses known Catalog-managed Books paths and repeat bootstrap.
+- The operator procedure is documented in docs/operations/tenant-bound-principal-context-runbook.md.
+
+Focused coverage is test/integration/books/local-erp-identity.test.js, included in npm run test:erp-identity. It covers schema-only startup, missing-row denial, local human principal binding, caller-supplied X-ERP-Id rejection, immutable rows, audit mismatch, atomic rollback, CLI confirmation, repeat refusal and Catalog-managed path refusal.
+
+**Verification status:** Source and tests have been added on the implementation branch. Exact-head CI and merge are pending; do not mark AC-02.6–AC-02.8 VERIFIED or use the bootstrap command against an operational database until that evidence is recorded. All tests use disposable databases; no live database bootstrap or tenant mutation was performed.

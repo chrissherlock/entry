@@ -1,3 +1,4 @@
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractCookieHeader, startHttpServer } from '../../helpers/http.js';
@@ -10,6 +11,7 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
   let server = null;
   try {
     db = createDatabase(':memory:', { seedDefaultAdmin: true });
+    bootstrapTestLocalErpIdentity(db);
     app = createApp(db);
 
     server = await startHttpServer(app);
@@ -148,6 +150,7 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
   let server = null;
   try {
     db = createDatabase(':memory:', { seedDefaultAdmin: true });
+    bootstrapTestLocalErpIdentity(db);
     app = createApp(db);
 
     server = await startHttpServer(app);
