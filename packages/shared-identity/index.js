@@ -84,6 +84,46 @@ export function openIdentityDatabase(dbPath) {
   return db;
 }
 
+const trustedRequestIdentityContexts = new WeakSet();
+
+export function createTrustedIdentityContext(identityContext) {
+  if (!identityContext || typeof identityContext !== 'object' || Array.isArray(identityContext)) {
+    throw new TypeError('A trusted request identity context must be an object.');
+  }
+  const tenantErpGuid = String(identityContext.tenantErpGuid ?? '').trim().toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(tenantErpGuid)) {
+    throw new TypeError('A canonical tenant UUIDv4 is required for a trusted request identity context.');
+  }
+  const normalized = { tenantErpGuid };
+  const principalType = identityContext.principalType == null
+    ? ''
+    : String(identityContext.principalType).trim();
+  const principalId = identityContext.principalId == null
+    ? ''
+    : String(identityContext.principalId).trim();
+  if (principalType || principalId) {
+    if (!['human', 'integration'].includes(principalType)) {
+      throw new TypeError('Only human and integration principals may enter a trusted request identity context.');
+    }
+    if (!/^[1-9][0-9]*$/.test(principalId) || !Number.isSafeInteger(Number(principalId))) {
+      throw new TypeError('A canonical positive tenant-local principal ID is required.');
+    }
+    normalized.principalType = principalType;
+    normalized.principalId = principalId;
+  }
+  const context = Object.freeze(normalized);
+  trustedRequestIdentityContexts.add(context);
+  return context;
+}
+
+export function isTrustedIdentityContext(identityContext) {
+  return Boolean(
+    identityContext &&
+    typeof identityContext === 'object' &&
+    trustedRequestIdentityContexts.has(identityContext)
+  );
+}
+
 function normalizeTypedIdentityEnvelope(identityContext) {
   if (!identityContext || typeof identityContext !== 'object' || Array.isArray(identityContext)) {
     throw new TypeError('A trusted tenant-bound principal identity context is required to issue an erp2 token.');

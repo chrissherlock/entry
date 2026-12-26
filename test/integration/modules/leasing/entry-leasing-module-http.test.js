@@ -1,6 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createStandaloneLeasingApp } from '../../../../apps/leasing/app.js';
+import expressPkg from 'express';
+import { createLeasingRouter, createStandaloneLeasingApp } from '../../../../apps/leasing/app.js';
+import { createTrustedIdentityContext } from '../../../../packages/shared-identity/index.js';
+
+function createLeasingAppWithPreAuth({ preAttach, ...options }) {
+  const app = expressPkg();
+  app.use(expressPkg.json({ limit: '1mb' }));
+  const router = createLeasingRouter({
+    ...options,
+    express: {
+      Router: () => {
+        const mountedRouter = expressPkg.Router();
+        mountedRouter.use(preAttach);
+        return mountedRouter;
+      },
+      static: expressPkg.static,
+    },
+  });
+  app.use(router);
+  app.closeAll = router.closeAll;
+  return app;
+}
+
 
 test('Entry Leasing Module: RBAC & Segregation of Duties (all 5 guardrails + BOOK_OWNER)', async () => {
   // Test-only auth stub simulating authenticated session users for the standalone router
@@ -423,6 +445,273 @@ test('Leasing shared-identity receiver fails closed when its tenant cannot be re
     });
     assert.equal(response.status, 503);
     assert.equal((await response.json()).code, 'RECEIVER_TENANT_UNAVAILABLE');
+  } finally {
+    server.close();
+    app.closeAll?.();
+  }
+});
+
+
+
+test('Leasing receiver rejects an absent upstream actor and identity envelope', async () => {
+  const tenant = '11111111-1111-4111-8111-111111111111';
+  const app = createLeasingAppWithPreAuth({
+    inMemory: true,
+    verifyContextToken: () => null,
+    resolveTenantErpGuid: () => tenant,
+    preAttach: (_req, _res, next) => next(),
+    requireAuth: (_req, _res, next) => next(),
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const response = await fetch(`${base}/api/v1/contracts`);
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).code, 'TRUSTED_IDENTITY_CONTEXT_REQUIRED');
+  } finally {
+    server.close();
+    app.closeAll?.();
+  }
+});
+
+test('Leasing receiver revalidates a pre-attached forged actor and rejects it without a trusted envelope', async () => {
+  const tenant = '11111111-1111-4111-8111-111111111111';
+  let upstreamAuthCalls = 0;
+  const app = createLeasingAppWithPreAuth({
+    inMemory: true,
+    verifyContextToken: () => null,
+    resolveTenantErpGuid: () => tenant,
+    preAttach: (req, _res, next) => {
+      req.user = { id: 7, username: 'forged.user', role: 'owner' };
+      next();
+    },
+    requireAuth: (_req, _res, next) => {
+      upstreamAuthCalls += 1;
+      next();
+    },
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const response = await fetch(`${base}/api/v1/contracts`);
+    assert.equal(upstreamAuthCalls, 1, 'pre-attached actors must pass through upstream authentication');
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).code, 'TRUSTED_IDENTITY_CONTEXT_REQUIRED');
+  } finally {
+    server.close();
+    app.closeAll?.();
+  }
+});
+
+test('Leasing receiver rejects a pre-attached frozen but untrusted partial identity context', async () => {
+  const tenant = '11111111-1111-4111-8111-111111111111';
+  const app = createLeasingAppWithPreAuth({
+    inMemory: true,
+    verifyContextToken: () => null,
+    resolveTenantErpGuid: () => tenant,
+    preAttach: (req, _res, next) => {
+      req.user = { id: 7, username: 'partial.user', role: 'owner' };
+      Object.defineProperty(req, 'identityContext', {
+        value: Object.freeze({ tenantErpGuid: tenant }),
+        enumerable: true,
+        configurable: false,
+        writable: false,
+      });
+      next();
+    },
+    requireAuth: (_req, _res, next) => next(),
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const response = await fetch(`${base}/api/v1/contracts`);
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).code, 'TRUSTED_IDENTITY_CONTEXT_REQUIRED');
+  } finally {
+    server.close();
+    app.closeAll?.();
+  }
+});
+
+test('Leasing receiver rejects a pre-attached stale trusted tenant context', async () => {
+  const tenantA = '11111111-1111-4111-8111-111111111111';
+  const tenantB = '22222222-2222-4222-8222-222222222222';
+  const app = createLeasingAppWithPreAuth({
+    inMemory: true,
+    verifyContextToken: () => null,
+    resolveTenantErpGuid: () => tenantA,
+    preAttach: (req, _res, next) => {
+      req.user = { id: 7, username: 'stale.user', role: 'owner' };
+      Object.defineProperty(req, 'identityContext', {
+        value: createTrustedIdentityContext({
+          tenantErpGuid: tenantB,
+          principalType: 'human',
+          principalId: '7',
+        }),
+        enumerable: true,
+        configurable: false,
+        writable: false,
+      });
+      next();
+    },
+    requireAuth: (_req, _res, next) => next(),
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const response = await fetch(`${base}/api/v1/contracts`);
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).code, 'TENANT_IDENTITY_MISMATCH');
+  } finally {
+    server.close();
+    app.closeAll?.();
+  }
+});
+
+test('Leasing receiver rejects a partially populated pre-attached actor even with a trusted envelope', async () => {
+  const tenant = '11111111-1111-4111-8111-111111111111';
+  const app = createLeasingAppWithPreAuth({
+    inMemory: true,
+    verifyContextToken: () => null,
+    resolveTenantErpGuid: () => tenant,
+    preAttach: (req, _res, next) => {
+      req.user = { username: 'partial.user', role: 'owner' };
+      Object.defineProperty(req, 'identityContext', {
+        value: createTrustedIdentityContext({
+          tenantErpGuid: tenant,
+          principalType: 'human',
+          principalId: '7',
+        }),
+        enumerable: true,
+        configurable: false,
+        writable: false,
+      });
+      next();
+    },
+    requireAuth: (_req, _res, next) => next(),
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const response = await fetch(`${base}/api/v1/contracts`);
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).code, 'PRINCIPAL_CONTEXT_MISMATCH');
+  } finally {
+    server.close();
+    app.closeAll?.();
+  }
+});
+
+test('Leasing receiver rejects a pre-attached actor that conflicts with the trusted principal', async () => {
+  const tenant = '11111111-1111-4111-8111-111111111111';
+  const app = createLeasingAppWithPreAuth({
+    inMemory: true,
+    verifyContextToken: () => null,
+    resolveTenantErpGuid: () => tenant,
+    preAttach: (req, _res, next) => {
+      req.user = { id: 8, username: 'conflicting.user', role: 'owner' };
+      Object.defineProperty(req, 'identityContext', {
+        value: createTrustedIdentityContext({
+          tenantErpGuid: tenant,
+          principalType: 'human',
+          principalId: '7',
+        }),
+        enumerable: true,
+        configurable: false,
+        writable: false,
+      });
+      next();
+    },
+    requireAuth: (_req, _res, next) => next(),
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const response = await fetch(`${base}/api/v1/contracts`);
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).code, 'PRINCIPAL_CONTEXT_MISMATCH');
+  } finally {
+    server.close();
+    app.closeAll?.();
+  }
+});
+
+test('Leasing receiver accepts a pre-attached human actor only with a trusted matching envelope', async () => {
+  const tenant = '11111111-1111-4111-8111-111111111111';
+  const app = createLeasingAppWithPreAuth({
+    inMemory: true,
+    verifyContextToken: () => null,
+    resolveTenantErpGuid: () => tenant,
+    preAttach: (req, _res, next) => {
+      req.user = { id: 7, username: 'trusted.user', role: 'owner' };
+      Object.defineProperty(req, 'identityContext', {
+        value: createTrustedIdentityContext({
+          tenantErpGuid: tenant,
+          principalType: 'human',
+          principalId: '7',
+        }),
+        enumerable: true,
+        configurable: false,
+        writable: false,
+      });
+      next();
+    },
+    requireAuth: (_req, _res, next) => next(),
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const response = await fetch(`${base}/api/v1/contracts`);
+    assert.equal(response.status, 200);
+  } finally {
+    server.close();
+    app.closeAll?.();
+  }
+});
+
+test('Leasing receiver validates a pre-attached integration actor against the integration principal ID', async () => {
+  const tenant = '11111111-1111-4111-8111-111111111111';
+  const app = createLeasingAppWithPreAuth({
+    inMemory: true,
+    verifyContextToken: () => null,
+    resolveTenantErpGuid: () => tenant,
+    preAttach: (req, _res, next) => {
+      req.user = {
+        id: 99,
+        integrationId: 7,
+        principalType: 'integration',
+        isIntegration: true,
+        integrationIsDisabled: false,
+        username: 'trusted.integration',
+        role: 'owner',
+      };
+      Object.defineProperty(req, 'identityContext', {
+        value: createTrustedIdentityContext({
+          tenantErpGuid: tenant,
+          principalType: 'integration',
+          principalId: '7',
+        }),
+        enumerable: true,
+        configurable: false,
+        writable: false,
+      });
+      next();
+    },
+    requireAuth: (_req, _res, next) => next(),
+  });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const response = await fetch(`${base}/api/v1/contracts`);
+    assert.equal(response.status, 200);
   } finally {
     server.close();
     app.closeAll?.();

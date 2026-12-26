@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import expressPkg from 'express';
 import { LedgerError } from '../../src/models/ledger/ledger.js';
+import { createTrustedIdentityContext, isTrustedIdentityContext } from '../../packages/shared-identity/index.js';
 import { withTransaction } from '../../src/models/ledger/db.js';
 import {
   getLocalConfig,
@@ -111,70 +112,185 @@ export function createLeasingRouter({
     next();
   });
 
-  // Optional shared-identity context token verification for standalone mode
+  // Shared-identity receiver guard. A pre-attached actor is never trusted by
+  // itself: mounted requests must pass the host requireAuth envelope checks,
+  // and configured standalone auth callbacks must return a marked trusted envelope.
+  const sharedIdentityConfigured =
+    typeof verifyContextToken === 'function' || typeof resolveTenantErpGuid === 'function';
+  const validTenantGuid = (value) =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+  const unavailableTenant = (res, req) => res.status(503).json({
+    error: 'The receiving tenant identity could not be resolved.',
+    code: 'RECEIVER_TENANT_UNAVAILABLE',
+    requestId: req.requestId || null,
+  });
+  const rejectIdentity = (res, req, code, error) => res.status(401).json({
+    error,
+    code,
+    requestId: req.requestId || null,
+  });
+
+  const validateUpstreamIdentity = (req) => {
+    const identityContext = req.identityContext;
+    if (!isTrustedIdentityContext(identityContext) || !Object.isFrozen(identityContext)) {
+      return {
+        status: 401,
+        code: 'TRUSTED_IDENTITY_CONTEXT_REQUIRED',
+        error: 'A trusted, server-created identity context is required.',
+      };
+    }
+    if (!req.user) {
+      return {
+        status: 401,
+        code: 'AUTHENTICATED_PRINCIPAL_REQUIRED',
+        error: 'An authenticated tenant principal is required.',
+      };
+    }
+    const principalType = identityContext.principalType;
+    const principalId = identityContext.principalId;
+    if (
+      !['human', 'integration'].includes(principalType) ||
+      !/^[1-9][0-9]*$/.test(String(principalId || ''))
+    ) {
+      return {
+        status: 401,
+        code: 'TYPED_PRINCIPAL_REQUIRED',
+        error: 'A trusted human or integration principal is required.',
+      };
+    }
+    const actorPrincipalId = principalType === 'integration'
+      ? String(req.user.integrationId ?? req.user.id ?? '')
+      : String(req.user.id ?? '');
+    if (
+      actorPrincipalId !== principalId ||
+      (principalType === 'integration' && req.user.principalType !== 'integration' && req.user.isIntegration !== true) ||
+      (principalType === 'human' && (req.user.principalType === 'integration' || req.user.isIntegration === true))
+    ) {
+      return {
+        status: 401,
+        code: 'PRINCIPAL_CONTEXT_MISMATCH',
+        error: 'The authenticated actor does not match the trusted principal context.',
+      };
+    }
+    if (typeof resolveTenantErpGuid !== 'function') {
+      return {
+        status: 503,
+        code: 'RECEIVER_TENANT_UNAVAILABLE',
+        error: 'The receiving tenant identity could not be resolved.',
+      };
+    }
+    let receiverTenantErpGuid;
+    try {
+      receiverTenantErpGuid = String(resolveTenantErpGuid(req) || '').trim().toLowerCase();
+    } catch {
+      return {
+        status: 503,
+        code: 'RECEIVER_TENANT_UNAVAILABLE',
+        error: 'The receiving tenant identity could not be resolved.',
+      };
+    }
+    if (!validTenantGuid(receiverTenantErpGuid)) {
+      return {
+        status: 503,
+        code: 'RECEIVER_TENANT_UNAVAILABLE',
+        error: 'The receiving tenant identity is invalid.',
+      };
+    }
+    if (identityContext.tenantErpGuid !== receiverTenantErpGuid) {
+      return {
+        status: 401,
+        code: 'TENANT_IDENTITY_MISMATCH',
+        error: 'The identity context does not belong to the receiving tenant.',
+      };
+    }
+    return null;
+  };
+
+  const runUpstreamAuth = (req, res, next) => requireAuth(req, res, (error) => {
+    if (error) return next(error);
+    if (!sharedIdentityConfigured) return next();
+    const failure = validateUpstreamIdentity(req);
+    if (failure) {
+      return res.status(failure.status).json({
+        error: failure.error,
+        code: failure.code,
+        requestId: req.requestId || null,
+      });
+    }
+    return next();
+  });
+
   const authGuard = (req, res, next) => {
-    if (req.user) return next();
+    // Existing actors must be revalidated by the configured upstream auth
+    // middleware; they cannot short-circuit the receiver's trust boundary.
+    if (req.user || Object.prototype.hasOwnProperty.call(req, 'identityContext')) {
+      return runUpstreamAuth(req, res, next);
+    }
+
     const tokenHeader = req.headers['x-entry-identity'] || '';
     const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
     const candidate = tokenHeader || bearer;
     if (candidate && typeof verifyContextToken === 'function') {
-      const claims = verifyContextToken(candidate);
-      if (claims) {
-        // A valid signature is not sufficient: bind the signed tenant to the
-        // tenant this receiver independently resolves before creating an actor.
-        if (typeof resolveTenantErpGuid !== 'function') {
-          return res.status(503).json({
-            error: 'The receiving tenant identity could not be resolved.',
-            code: 'RECEIVER_TENANT_UNAVAILABLE',
-            requestId: req.requestId || null,
-          });
-        }
-        let receiverTenantErpGuid = null;
-        try {
-          receiverTenantErpGuid = resolveTenantErpGuid(req);
-        } catch {
-          return res.status(503).json({
-            error: 'The receiving tenant identity could not be resolved.',
-            code: 'RECEIVER_TENANT_UNAVAILABLE',
-            requestId: req.requestId || null,
-          });
-        }
-        const signedTenantErpGuid = String(claims.tenantErpGuid || '').trim().toLowerCase();
-        const resolvedTenantErpGuid = String(receiverTenantErpGuid || '').trim().toLowerCase();
-        const validGuid = (value) =>
-          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
-        if (!validGuid(resolvedTenantErpGuid)) {
-          return res.status(503).json({
-            error: 'The receiving tenant identity is invalid.',
-            code: 'RECEIVER_TENANT_UNAVAILABLE',
-            requestId: req.requestId || null,
-          });
-        }
-        if (
-          !validGuid(signedTenantErpGuid) ||
-          signedTenantErpGuid !== resolvedTenantErpGuid
-        ) {
-          return res.status(401).json({
-            error: 'The identity token does not belong to the receiving tenant.',
-            code: 'TENANT_IDENTITY_MISMATCH',
-            requestId: req.requestId || null,
-          });
-        }
-        req.user = {
-          id: claims.principalId,
-          principalType: claims.principalType,
-          tenantErpGuid: claims.tenantErpGuid,
-          username: claims.username,
-          role: claims.roles?.[0] || 'owner',
-          activeDuty: claims.duty || 'operator',
-          allAppsAccess: claims.allAppsAccess,
-          allowedAppKeys: claims.allowedAppKeys,
-        };
-        req.context = claims;
-        return next();
+      let claims = null;
+      try {
+        claims = verifyContextToken(candidate);
+      } catch {
+        claims = null;
       }
+      if (!claims) {
+        return rejectIdentity(res, req, 'INVALID_IDENTITY_TOKEN', 'The shared identity token is invalid.');
+      }
+      if (typeof resolveTenantErpGuid !== 'function') return unavailableTenant(res, req);
+      let receiverTenantErpGuid = null;
+      try {
+        receiverTenantErpGuid = String(resolveTenantErpGuid(req) || '').trim().toLowerCase();
+      } catch {
+        return unavailableTenant(res, req);
+      }
+      const signedTenantErpGuid = String(claims.tenantErpGuid || '').trim().toLowerCase();
+      if (!validTenantGuid(receiverTenantErpGuid)) return unavailableTenant(res, req);
+      if (!validTenantGuid(signedTenantErpGuid) || signedTenantErpGuid !== receiverTenantErpGuid) {
+        return rejectIdentity(
+          res,
+          req,
+          'TENANT_IDENTITY_MISMATCH',
+          'The identity token does not belong to the receiving tenant.'
+        );
+      }
+      let identityContext;
+      try {
+        identityContext = createTrustedIdentityContext(claims);
+      } catch {
+        return rejectIdentity(
+          res,
+          req,
+          'TYPED_PRINCIPAL_REQUIRED',
+          'A trusted human or integration principal is required.'
+        );
+      }
+      req.user = {
+        id: claims.principalId,
+        principalType: claims.principalType,
+        ...(claims.principalType === 'integration'
+          ? { integrationId: claims.principalId, isIntegration: true, integrationIsDisabled: false }
+          : { isDisabled: false }),
+        tenantErpGuid: claims.tenantErpGuid,
+        username: claims.username,
+        role: claims.roles?.[0] || 'owner',
+        activeDuty: claims.duty || 'operator',
+        allAppsAccess: claims.allAppsAccess,
+        allowedAppKeys: claims.allowedAppKeys,
+      };
+      Object.defineProperty(req, 'identityContext', {
+        value: identityContext,
+        enumerable: true,
+        configurable: false,
+        writable: false,
+      });
+      req.context = claims;
+      return next();
     }
-    return requireAuth(req, res, next);
+    return runUpstreamAuth(req, res, next);
   };
 
   const checkAppAccess = requireAppAccess
