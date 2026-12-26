@@ -323,6 +323,15 @@ test('archived books, invalid clocks, asynchronous resolvers and database failur
       asyncLookup.lookupMembership({ bookId: 'book-1', identityContext: identity() }).authorized,
       false
     );
+    const rejectedAsyncLookup = createCoreMembershipLookup(g.db, {
+      resolveBookTenant: async () => { throw new Error('resolver unavailable'); },
+      resolvePrincipal: () => ({ tenantErpGuid: TENANT_A, principalType: 'human', principalId: '42', isActive: true }),
+      now: () => NOW,
+    });
+    assert.equal(
+      rejectedAsyncLookup.lookupMembership({ bookId: 'book-1', identityContext: identity() }).authorized,
+      false
+    );
   } finally {
     g.db.close();
   }
