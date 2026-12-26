@@ -1320,7 +1320,23 @@ export function createApp(dbOrCatalog, options = {}) {
   );
 
   // Unified Identity & Context Envelope endpoints
+  const requireSharedIdentityPrincipal = (req, res) => {
+    const identity = req.identityContext;
+    if (
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(identity?.tenantErpGuid || '')) &&
+      ['human', 'integration'].includes(identity?.principalType) &&
+      /^[1-9][0-9]*$/.test(String(identity?.principalId || '')) &&
+      Number.isSafeInteger(Number(identity.principalId))
+    ) return true;
+    res.status(403).json({
+      error: 'A tenant-bound human or integration principal is required for a shared identity context token.',
+      code: 'TYPED_PRINCIPAL_REQUIRED',
+    });
+    return false;
+  };
+
   app.get('/api/v1/identity/context', requireAuth, (req, res) => {
+    if (!requireSharedIdentityPrincipal(req, res)) return;
     const activeLedger = ledger.resolveLedger(getLedgerId(req));
     const slug = isMultiDb ? req.system?.slug || 'default' : 'default';
     const erpGuid = String(
@@ -1345,7 +1361,7 @@ export function createApp(dbOrCatalog, options = {}) {
       allAppsAccess: req.user.allAppsAccess !== false,
       allowedAppKeys: Array.isArray(req.user.allowedAppKeys) ? req.user.allowedAppKeys : [],
     };
-    const contextToken = sharedIdentity.issueContextToken(context);
+    const contextToken = sharedIdentity.issueContextToken(context, req.identityContext);
     res.json({
       context,
       contextToken,
@@ -1467,6 +1483,7 @@ export function createApp(dbOrCatalog, options = {}) {
   });
 
   app.post('/api/v1/identity/context', requireAuth, (req, res) => {
+    if (!requireSharedIdentityPrincipal(req, res)) return;
     const body = req.body ?? {};
     // Enforce authorized ledger & server-derived system slug (#87)
     const authorizedLedgerId = resolveAuthorizedLedgerId(req.user, body.activeLedgerId || getLedgerId(req));
@@ -1482,7 +1499,7 @@ export function createApp(dbOrCatalog, options = {}) {
       });
     }
     const slug = String(serverSlug);
-    const erpGuid = isMultiDb ? req.system?.erpGuid || '' : '';
+    const erpGuid = String(req.identityContext?.tenantErpGuid || '').trim().toLowerCase();
     const erpStore = req.ctx?.erpStore || null;
     const grants = erpStore ? erpStore.getUserGrants(req.user.id) : null;
     const activeEntityId = String(body.activeEntityId || erpGuid || slug);
@@ -1502,7 +1519,7 @@ export function createApp(dbOrCatalog, options = {}) {
       allAppsAccess: req.user.allAppsAccess !== false,
       allowedAppKeys: Array.isArray(req.user.allowedAppKeys) ? req.user.allowedAppKeys : [],
     };
-    const contextToken = sharedIdentity.issueContextToken(context);
+    const contextToken = sharedIdentity.issueContextToken(context, req.identityContext);
     res.json({ context, contextToken, requestId: req.requestId || '' });
   });
 

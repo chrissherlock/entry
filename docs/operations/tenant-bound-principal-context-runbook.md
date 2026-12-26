@@ -2,7 +2,7 @@
 
 **Status:** Implemented on the #643 single-database identity branch; verify against the merged release before using against an operational database.
 **Owner:** Entry application operator.
-**Related issue:** [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643).
+**Related issues:** [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643); [#939 — Remove all legacy shared-identity tokens and compatibility paths](https://github.com/chrissherlock/entry/issues/939).
 **Authority contract:** The single-database erp_metadata.erp_guid row is the immutable identity of that local installation. It is not a Catalog tenant record and is not used as authority in Catalog/multi-database mode.
 
 ## 1. Purpose and safety boundary
@@ -84,7 +84,20 @@ Any future single-database clone-as-new or restore-as-new workflow must receive 
 
 This runbook does not authorise a clone, restore, overwrite, Catalog migration, production mutation or identity repair.
 
-## 7. Verification and implementation evidence
+## 7. Shared context-token cutover
+
+The supported signed shared-identity context token is the tenant-bound typed-principal format defined in `devdocs/security/tenant-bound-principal-context.md`. A token is issued only after fresh authentication has resolved the tenant GUID and principal ID from trusted server-side records.
+
+During the #939 cutover:
+- Existing legacy context bearer tokens are rejected; they are not translated or upgraded.
+- A stale-token rejection requires the caller to authenticate again through the supported human-session or integration flow and request a fresh context token.
+- The token's tenant GUID and typed principal claims are signed. A receiver must validate the signature, version, expiry and claims before constructing an actor, then compare the tenant claim with its independently resolved tenant.
+- Bearer and `X-Entry-Identity` transports have identical validation requirements. No prefix-based compatibility dispatch is supported.
+- Do not copy legacy descriptive claims into a new token, manually edit token contents, or treat a successful signature check as proof of tenant authorisation.
+
+The #939 implementation is in progress. Until its exact-head verification and parent acceptance are recorded, treat the cutover as not yet released. This runbook does not provide a token migration command because these context tokens are ephemeral bearer values rather than durable database records.
+
+## 8. Verification and implementation evidence
 
 The implementation is covered by test/integration/books/local-erp-identity.test.js and included in npm run test:erp-identity. The suite covers schema-only startup, missing-row request denial, malformed-schema startup rejection, malformed/duplicate metadata rejection, explicit bootstrap, human principal binding, caller-supplied header/query identity rejection, immutable identity/audit rows, unexpected GUID change detection, atomic rollback and process-kill interruption, CLI confirmation, ineligible database refusal, repeat refusal, Catalog-managed path refusal and symlinked-path refusal.
 

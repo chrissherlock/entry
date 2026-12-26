@@ -1,6 +1,6 @@
 # Tenant-bound principal context
 
-**Status:** In progress under [#643 — Propagate verified ERP tenant identity and typed principals through authentication context](https://github.com/chrissherlock/entry/issues/643). AC-02.1 through AC-02.5 are verified and merged. AC-02.5 merged in [PR #916](https://github.com/chrissherlock/entry/pull/916), main commit `a13e3efadf103f72976fc1e5cc93746326039691`; exact-head required CI [run 51921796859](https://github.com/chrissherlock/entry/actions/runs/51921796859) passed. AC-02.6 through AC-02.8 single-database identity implementation is in progress on `feat/643-single-db-tenant-identity`; exact-head verification and merge are pending. Token-versioning and receiver-enforcement gates remain incomplete.
+**Status:** AC-02.1–AC-02.8 of [#643](https://github.com/chrissherlock/entry/issues/643) are verified and merged in PRs #909, #910, #912, #914, #916 and [#938](https://github.com/chrissherlock/entry/pull/938). The complete token cutover and legacy-format retirement is tracked by [#939](https://github.com/chrissherlock/entry/issues/939) and is in progress on `feat/643-shared-identity-token-v2`; do not treat the new token/receiver contract as released until the child issue's exact-head tests and CI pass and its deliverable is accepted.
 
 ## 1. Authority model
 
@@ -33,7 +33,7 @@ req.identityContext = Object.freeze({
 
 The actual implementation additionally requires the attached ERP metadata mirror to be present and equal to the Catalog GUID. If it is missing or differs, the request fails with the safe `ERP_IDENTITY_MISMATCH` identity error. No caller-provided header, body field, query parameter, slug, display name or database filename supplies or overrides this value.
 
-The identity-context HTTP response exposes this server-resolved `identityContext` separately from the existing context token. This AC-02.1 response field is not itself a claim that the existing `erp1` signed-token format is tenant-bound; signed token versioning and claim binding are owned by AC-03.
+The identity-context HTTP response exposes this server-resolved `identityContext` separately from the signed context token. Token issuance must pass this trusted envelope into the issuer; the issuer must not infer it from descriptive context fields or caller-controlled values. The complete signed-token cutover, including rejection and removal of the legacy format, is owned by [#939](https://github.com/chrissherlock/entry/issues/939).
 
 ### 1.4 Human principal resolution — AC-02.2
 
@@ -102,7 +102,43 @@ The implementation contract is:
 - The explicit one-time command is `npm run identity:bootstrap-local -- --database "/absolute/path/to/books.db" --actor "operator" --reason "reason" --confirm`. It requires an existing eligible Books database, rejects Catalog-managed targets, generates the UUID internally and atomically commits the identity and operator audit rows.
 - Repeat bootstrap is refused. If identity/audit insertion fails, both rows roll back. The schema-only tables may remain; an empty, consistent schema can be bootstrapped explicitly after the failure is understood.
 
-The implementation is on branch `feat/643-single-db-tenant-identity`. Do not treat these source changes as verified until exact-head focused/full CI passes and the implementation is merged. The operator runbook is `docs/operations/tenant-bound-principal-context-runbook.md`.
+The single-database identity implementation was merged in [PR #938](https://github.com/chrissherlock/entry/pull/938) as commit `ac27e4bbc10f2a16e21ae5d5c5fe3bf7645fae4a`; exact-head CI [run 51930944839](https://github.com/chrissherlock/entry/actions/runs/51930944839) passed. The operator runbook is `docs/operations/tenant-bound-principal-context-runbook.md`.
+
+### 1.9 Single supported signed context-token contract — #939
+
+The sole supported shared-identity context-token format is the signed `erp2` format. Its HMAC-SHA256-protected payload includes:
+
+```json
+{
+  "tokenVersion": 2,
+  "tenantErpGuid": "<canonical tenant UUIDv4>",
+  "principalType": "human | integration",
+  "principalId": "<canonical positive tenant-local record ID>",
+  "iat": 0,
+  "exp": 0
+}
+```
+
+The payload may also carry descriptive session/context claims such as username, display name, active entity/ledger, system slug, duty, roles and app entitlements. Those descriptive claims do not replace the typed identity envelope. For a human principal, the principal ID is the authenticated tenant-local user row ID; for an integration principal, it is the stable authenticated integration-record ID, not the API credential ID.
+
+Issuer requirements:
+- Every issuer requires the frozen, server-resolved `req.identityContext` (or an equivalent trusted server-created envelope) and signs all identity claims into the payload.
+- `authenticate()` and `switchContext()` must receive the trusted envelope explicitly; missing or malformed identity fails closed.
+- GET and POST `/api/v1/identity/context` pass the request's trusted envelope to the shared issuer.
+- No issuer may reconstruct tenant or principal identity from legacy claims, usernames, slugs, token IDs, request bodies or headers.
+
+Verifier requirements:
+- Accept exactly the current token version; reject unknown/retired versions before returning claims.
+- Validate canonical base64url encoding, HMAC signature using constant-time comparison, required integer issue/expiry times, expiry, token version and the complete typed envelope.
+- Reject missing, malformed, unsupported or non-canonical tenant/principal claims.
+- A legacy token is never translated, upgraded or silently renewed. A user must complete fresh authentication and server-side identity resolution to receive a new token.
+
+Receiver requirements:
+- Every receiver validates the token before constructing an actor and independently compares its tenant claim with the tenant it serves. Signature validity alone is not tenant authorisation.
+- Bearer and `X-Entry-Identity` transports use the same strict verifier; no prefix-only dispatch or alternate compatibility path is permitted.
+- Mounted receivers may use only the authenticated, frozen upstream request identity; caller-pre-attached actor state is not a substitute for receiver validation.
+
+The #939 cutover is not yet verified. The current feature branch contains the new issuer, strict new-version verifier, migrated Books issuance routes and initial Leasing/test changes; exhaustive receiver enforcement, full negative tests, final documentation review and exact-head CI remain required before this contract can be described as fully implemented.
 
 ## 2. Boundaries and exclusions
 

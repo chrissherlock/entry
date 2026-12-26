@@ -115,12 +115,14 @@ export function createLeasingRouter({
     if (req.user) return next();
     const tokenHeader = req.headers['x-entry-identity'] || '';
     const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
-    const candidate = tokenHeader || (bearer.startsWith('erp1.') ? bearer : '');
+    const candidate = tokenHeader || bearer;
     if (candidate && typeof verifyContextToken === 'function') {
       const claims = verifyContextToken(candidate);
       if (claims) {
         req.user = {
-          id: claims.userId,
+          id: claims.principalId,
+          principalType: claims.principalType,
+          tenantErpGuid: claims.tenantErpGuid,
           username: claims.username,
           role: claims.roles?.[0] || 'owner',
           activeDuty: claims.duty || 'operator',

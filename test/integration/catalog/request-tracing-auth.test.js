@@ -199,6 +199,13 @@ test('Catalog tenant GUID is bound from the trusted Catalog system for human and
     const payload = await response.json();
     assert.equal(payload.identityContext.tenantErpGuid, f.tenantBExpectedGuid, item.name);
     assert.equal(payload.context.erpGuid, f.tenantBExpectedGuid, item.name);
+    const tokenParts = String(payload.contextToken || '').split('.');
+    assert.equal(tokenParts.length, 3, item.name);
+    assert.equal(tokenParts[0], 'erp2', item.name);
+    const tokenClaims = JSON.parse(Buffer.from(tokenParts[1], 'base64url').toString('utf8'));
+    assert.equal(tokenClaims.tenantErpGuid, f.tenantBExpectedGuid, item.name);
+    assert.equal(tokenClaims.principalType, payload.identityContext.principalType, item.name);
+    assert.equal(tokenClaims.principalId, payload.identityContext.principalId, item.name);
     if (item.name === 'human session') {
       assert.equal(payload.identityContext.principalType, 'human');
       assert.equal(payload.identityContext.principalId, String(f.tenantBHumanUserId));
@@ -355,10 +362,9 @@ test('generic service tokens cannot obtain Core membership from token IDs, names
     const identityResponse = await fetch(`${f.baseUrl}/api/v1/identity/context`, {
       headers: { Authorization: `Bearer ${created.token}` },
     });
-    assert.equal(identityResponse.status, 200);
+    assert.equal(identityResponse.status, 403);
     const identityPayload = await identityResponse.json();
-    assert.equal(identityPayload.identityContext.principalType, undefined);
-    assert.equal(identityPayload.identityContext.principalId, undefined);
+    assert.equal(identityPayload.code, 'TYPED_PRINCIPAL_REQUIRED');
 
     const coreResponse = await fetch(`${f.baseUrl}/api/v1/core/context/authorize`, {
       method: 'POST',
