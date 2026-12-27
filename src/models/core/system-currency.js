@@ -199,7 +199,7 @@ export function createCoreSystemCurrencyService(db) {
             status, created_at, updated_at, tenant_erp_guid
           ) VALUES (?, ?, ?, ?, '07-01', 'ACTIVE', ?, ?, ?)
         `).run(bookId, String(name || bookId).trim().slice(0, 160) || bookId,
-          system.currency, String(profileMode || 'MULTI_USER_SOD').toUpperCase() === 'PERSONAL_BOOK'
+          system.currency, ['PERSONAL', 'PERSONAL_BOOK'].includes(String(profileMode || '').toUpperCase())
             ? 'PERSONAL_BOOK' : 'MULTI_USER_SOD', now, now, system.erpGuid);
       }
       return db.prepare(`
