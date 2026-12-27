@@ -22,7 +22,7 @@ Every ADR in this directory follows a lightweight, consistent structure:
 ### Lifecycle Rules
 - **Numbered sequentially:** `0001-<slug>.md`, `0002-<slug>.md`, etc. ADR-0013 records the accepted line-level Receivables tax contract; ADR-0014 records correlated request tracing; ADR-0015 records effective-dated tax-code provenance and is proposed in [PR #190](https://github.com/chrissherlock/entry/pull/190).
 - **Immutable history:** Once accepted, an ADR is never silently rewritten to contradict its original decision. If the architecture evolves, write a new ADR that explicitly marks the older one as `Superseded by ADR-XXXX`.
-- **Status is meaningful:** Proposed ADRs document decisions awaiting acceptance; accepted ADRs are binding architectural records. Mark implementation status accurately.
+- **Status is meaningful:** Use `Proposed` for a decision awaiting acceptance; `Accepted — architecture only (not implemented)` when the decision is binding but implementation has not been authorised or delivered; `Accepted & Implementing` or `Accepted & Implemented` when delivery status supports those claims; and `Superseded by ADR-XXXX` when replaced. Accepted ADRs are binding architectural records; acceptance never implies implementation authority.
 
 ---
 
