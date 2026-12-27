@@ -1026,6 +1026,14 @@ Books and Catalog publish the exclusive, private token file **before** committin
 
 If an older installation has a committed token hash but no token file, set `ENTRY_SETUP_TOKEN` to the **original raw token** and restart. Entry recreates the file only when that value matches the committed hash. A missing value, mismatched value, unsafe file, or file/hash mismatch is rejected without changing the stored hash or overwriting an existing entry. If the original token is unavailable, stop and preserve the database and data directory for controlled recovery; do not clear the hash or invent a replacement while delivery of the original token is uncertain.
 
+#### Legacy Books users-schema upgrade and atomic bootstrap
+
+A legacy Books database may need its `users.role` or `users.theme` table constraint rebuilt. SQLite requires `PRAGMA foreign_keys = OFF` to be set outside an active transaction, so Entry performs the additive users-column preparation and the required role/theme table rebuilds as migration-only preflight steps before the main Books schema transaction. These preflight steps do not seed the initial administrator or initialize the `system_settings` row or setup-token hash.
+
+The main Books schema transaction then runs auth/bootstrap. Initial administrator insertion, `system_settings` initialization and setup-token hash changes commit together or roll back together. If bootstrap fails, the already-completed schema migration remains valid and restartable, but no partial administrator/settings/token-hash bootstrap is left behind. Restart retries the bootstrap against the migrated schema.
+
+If the setup-token file was published before a database transaction failure, keep it in place: the interrupted-publication recovery procedure above validates and adopts that same private file on restart. Do not manually remove or replace it, edit the users table, or copy database files as a recovery shortcut.
+
 #### Books token-file retirement after administrator creation
 
 After Books first-run setup commits the initial administrator, the setup token is no longer accepted because an administrator now exists. Entry then verifies that the private token file is the same credential represented by the stored hash and removes that file. The hash is retained only as a cleanup-verification marker until deletion succeeds or the file is confirmed absent.
