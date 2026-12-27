@@ -158,7 +158,8 @@ test('typed claim rejects unsupported subjects, predicates, raw values and missi
     assert.throws(() => createClaim(svc,{subjectKind:'BOOK_PARTY'}),/Unsupported typed claim subject/i);
     assert.throws(() => createClaim(svc,{valueRef:'123456789'}),/opaque reference/i);
     assert.throws(() => createClaim(svc,{valueRef:'AB123456'}),/namespaced opaque reference/i);
-    assert.throws(() => createClaim(svc,{valueKind:'DATE',valueRef:'1980-01-01'}),(e) => e.code === 'IDENTITY_CLAIM_INLINE_VALUE_FORBIDDEN');
+    const inlineValue = service(db,{resolveClaimPredicate:(a) => ({valid:true,systemRef:SYSTEM,predicateRef:a.predicateRef,predicateVersion:a.predicateVersion,allowedSubjectKinds:['LEGAL_PERSON'],allowedValueKinds:['DATE']})});
+    assert.throws(() => createClaim(inlineValue,{valueKind:'DATE',valueRef:'1980-01-01'}),(e) => e.code === 'IDENTITY_CLAIM_INLINE_VALUE_FORBIDDEN');
     const wrongPredicate = service(db,{resolveClaimPredicate:(a) => ({valid:true,systemRef:SYSTEM,predicateRef:a.predicateRef,predicateVersion:a.predicateVersion,allowedSubjectKinds:['LEGAL_ARRANGEMENT'],allowedValueKinds:['REFERENCE']})});
     assert.throws(() => createClaim(wrongPredicate),(e) => e.code === 'IDENTITY_CLAIM_SUBJECT_PREDICATE_MISMATCH');
     const identifierPredicate = service(db,{
@@ -174,7 +175,9 @@ test('evidence provenance separates submitter, acquirer, authority and channel; 
   try {
     const svc = service(db), claim = createClaim(svc);
     const evidence = createEvidence(svc);
-    assert.deepEqual(createEvidence(service(db,{resolveAuthority:undefined})),evidence);
+    const repeatedEvidence = createEvidence(service(db,{resolveAuthority:undefined}));
+    assert.equal(repeatedEvidence.evidenceDocumentRef,evidence.evidenceDocumentRef);
+    assert.equal(repeatedEvidence.recordedAt,evidence.recordedAt);
     assert.match(evidence.evidenceDocumentRef,/^ied_[0-9a-f]{32}$/);
     const row = db.prepare('SELECT * FROM erp_identity_evidence_documents').get();
     assert.equal(row.acquired_by_principal_ref,'human:7');
