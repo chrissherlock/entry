@@ -89,6 +89,15 @@ function resolved(result, expected, name) {
   }
   return result;
 }
+function hasOpenDispute(events, includeTarget = false) {
+  const open = new Set();
+  for (const event of events) {
+    const key = (includeTarget ? event.targetKind + '|' + event.targetRef + '|' : '') + String(event.affectedPurpose || '');
+    if (event.eventType === 'DISPUTE_OPENED') open.add(key);
+    if (event.eventType === 'DISPUTE_RESOLVED') open.delete(key);
+  }
+  return open.size > 0;
+}
 function effective(result, at, name) {
   const t = Date.parse(at);
   if ((result.validFrom && t < Date.parse(result.validFrom)) || (result.validTo && t >= Date.parse(result.validTo))) {
@@ -359,15 +368,10 @@ export function createIdentityVerificationService(db, {
     if (!claimRecord) fail('IDENTITY_CLAIM_NOT_FOUND', 'Identity claim not found.', 404);
     if (Number(claimRecord.currentVersion) !== version) fail('IDENTITY_CLAIM_VERSION_STALE', 'A decision cannot be created for a superseded claim version.');
     const claimRow = claimVersion(claim, version);
-    const claimLifecycle = db.prepare("SELECT event_type AS eventType FROM erp_identity_lifecycle_events WHERE system_ref=? AND target_kind='CLAIM' AND target_ref=? AND affected_purpose IN ('IDENTITY_REVIEW','LEGAL_ENTITY_OWNER_ASSIGNMENT') AND effective_at<=? ORDER BY effective_at,recorded_at,rowid")
+    const claimLifecycle = db.prepare("SELECT event_type AS eventType,affected_purpose AS affectedPurpose FROM erp_identity_lifecycle_events WHERE system_ref=? AND target_kind='CLAIM' AND target_ref=? AND affected_purpose IN ('IDENTITY_REVIEW','LEGAL_ENTITY_OWNER_ASSIGNMENT') AND effective_at<=? ORDER BY effective_at,recorded_at,rowid")
       .all(system, claim, from);
     if (claimLifecycle.some((e) => ['WITHDRAWN','SUPERSEDED','INVALIDATED'].includes(e.eventType))) fail('IDENTITY_CLAIM_NOT_RELIABLE', 'A withdrawn, superseded or invalidated claim cannot receive a new decision.');
-    let claimDisputed = false;
-    for (const event of claimLifecycle) {
-      if (event.eventType === 'DISPUTE_OPENED') claimDisputed = true;
-      if (event.eventType === 'DISPUTE_RESOLVED') claimDisputed = false;
-    }
-    if (claimDisputed) fail('IDENTITY_CLAIM_DISPUTED', 'A claim with an unresolved dispute cannot receive a new decision.');
+    if (hasOpenDispute(claimLifecycle)) fail('IDENTITY_CLAIM_DISPUTED', 'A claim with an unresolved dispute cannot receive a new decision.');
 
     const ctx = { systemRef: system, effectiveAt: from };
     const profile = resolved(adapter(resolveJurisdictionProfile, '#627 jurisdiction profile')({
@@ -407,17 +411,12 @@ export function createIdentityVerificationService(db, {
       if ((link.sourceValidFrom && from < link.sourceValidFrom) || (link.sourceValidTo && from >= link.sourceValidTo)) {
         fail('IDENTITY_EVIDENCE_OUTSIDE_VALIDITY', 'An evidence source is not valid at the decision effective time.');
       }
-      const evidenceLifecycle = db.prepare("SELECT event_type AS eventType FROM erp_identity_lifecycle_events WHERE system_ref=? AND target_kind='EVIDENCE' AND target_ref=? AND affected_purpose IN ('IDENTITY_REVIEW','LEGAL_ENTITY_OWNER_ASSIGNMENT') AND effective_at<=? ORDER BY effective_at,recorded_at,rowid")
+      const evidenceLifecycle = db.prepare("SELECT event_type AS eventType,affected_purpose AS affectedPurpose FROM erp_identity_lifecycle_events WHERE system_ref=? AND target_kind='EVIDENCE' AND target_ref=? AND affected_purpose IN ('IDENTITY_REVIEW','LEGAL_ENTITY_OWNER_ASSIGNMENT') AND effective_at<=? ORDER BY effective_at,recorded_at,rowid")
         .all(system, evidenceRef, from);
       if (evidenceLifecycle.some((e) => ['INVALIDATED','REVOKED','EXPIRED'].includes(e.eventType))) {
         fail('IDENTITY_EVIDENCE_NOT_CURRENT', 'The evidence set contains an invalidated, revoked or expired source.');
       }
-      let evidenceDisputed = false;
-      for (const event of evidenceLifecycle) {
-        if (event.eventType === 'DISPUTE_OPENED') evidenceDisputed = true;
-        if (event.eventType === 'DISPUTE_RESOLVED') evidenceDisputed = false;
-      }
-      if (evidenceDisputed) fail('IDENTITY_EVIDENCE_DISPUTED', 'Disputed evidence cannot support a new decision until the dispute is resolved.');
+      if (hasOpenDispute(evidenceLifecycle)) fail('IDENTITY_EVIDENCE_DISPUTED', 'Disputed evidence cannot support a new decision until the dispute is resolved.');
       if (method === 'INDEPENDENT_AUTHORITY_CONFIRMATION' &&
           (link.sourceAuthorityRef !== authorityRef || link.sourceAuthorityVersion !== authorityVer ||
            link.verificationChannelRef !== channelRef || link.channelVersion !== channelVer)) {
@@ -518,19 +517,14 @@ export function createIdentityVerificationService(db, {
     }
     if (row.finding !== 'SUPPORTED') fail('IDENTITY_DECISION_NOT_SUPPORTED', 'Only a current SUPPORTED decision can satisfy this resolver.');
     if (at < row.effective_from || (row.effective_to && at >= row.effective_to)) fail('IDENTITY_DECISION_OUTSIDE_VALIDITY', 'The decision is not effective at the requested business time.');
-    const lifecycle = db.prepare('SELECT target_kind AS targetKind,target_ref AS targetRef,event_type AS eventType FROM erp_identity_lifecycle_events WHERE system_ref=? AND affected_purpose IN (?,\'IDENTITY_REVIEW\') AND effective_at<=? AND ((target_kind=\'CLAIM\' AND target_ref=?) OR (target_kind=\'DECISION\' AND target_ref=?) OR (target_kind=\'EVIDENCE\' AND target_ref IN (SELECT evidence_document_ref FROM erp_identity_decision_evidence WHERE system_ref=? AND decision_ref=?))) ORDER BY effective_at,recorded_at,rowid')
+    const lifecycle = db.prepare('SELECT target_kind AS targetKind,target_ref AS targetRef,event_type AS eventType,affected_purpose AS affectedPurpose FROM erp_identity_lifecycle_events WHERE system_ref=? AND affected_purpose IN (?,\'IDENTITY_REVIEW\') AND effective_at<=? AND ((target_kind=\'CLAIM\' AND target_ref=?) OR (target_kind=\'DECISION\' AND target_ref=?) OR (target_kind=\'EVIDENCE\' AND target_ref IN (SELECT evidence_document_ref FROM erp_identity_decision_evidence WHERE system_ref=? AND decision_ref=?))) ORDER BY effective_at,recorded_at,rowid')
       .all(system,purpose,at,claim,decisionRef,system,decisionRef);
     const terminal = lifecycle.find((e) =>
       (e.targetKind === 'CLAIM' && ['WITHDRAWN','SUPERSEDED','INVALIDATED'].includes(e.eventType)) ||
       (e.targetKind === 'DECISION' && ['REVOKED','EXPIRED','SUPERSEDED'].includes(e.eventType)) ||
       (e.targetKind === 'EVIDENCE' && ['INVALIDATED','REVOKED','EXPIRED'].includes(e.eventType)));
     if (terminal) fail('IDENTITY_DECISION_NOT_RELIABLE', 'The claim, decision or evidence set has a lifecycle event preventing reliance.');
-    let disputed = false;
-    for (const event of lifecycle) {
-      if (event.eventType === 'DISPUTE_OPENED') disputed = true;
-      if (event.eventType === 'DISPUTE_RESOLVED') disputed = false;
-    }
-    if (disputed) fail('IDENTITY_DECISION_DISPUTED', 'The claim, decision or evidence set is subject to an unresolved dispute.');
+    if (hasOpenDispute(lifecycle, true)) fail('IDENTITY_DECISION_DISPUTED', 'The claim, decision or evidence set is subject to an unresolved dispute.');
     const profile = resolved(adapter(resolveJurisdictionProfile, '#627 profile')({ systemRef: system,jurisdictionProfileRef: row.jurisdiction_profile_ref,profileVersion: row.profile_version,effectiveAt: at }), { systemRef: system,jurisdictionProfileRef: row.jurisdiction_profile_ref,profileVersion: row.profile_version }, '#627 profile');
     const authority = resolved(adapter(resolveAuthority, '#627 authority')({ systemRef: system,authorityRef: row.authority_ref,authorityVersion: row.authority_version,effectiveAt: at,jurisdictionProfileRef: row.jurisdiction_profile_ref,profileVersion: row.profile_version }), { systemRef: system,authorityRef: row.authority_ref,authorityVersion: row.authority_version }, '#627 authority');
     const channel = resolved(adapter(resolveVerificationChannel, '#627 channel')({ systemRef: system,verificationChannelRef: row.verification_channel_ref,channelVersion: row.channel_version,authorityRef: row.authority_ref,authorityVersion: row.authority_version,effectiveAt: at,jurisdictionProfileRef: row.jurisdiction_profile_ref,profileVersion: row.profile_version }), { systemRef: system,verificationChannelRef: row.verification_channel_ref,channelVersion: row.channel_version,authorityRef: row.authority_ref,authorityVersion: row.authority_version }, '#627 channel');
