@@ -425,8 +425,8 @@ export function slugifySystemName(name) {
   return base || 'system';
 }
 
-export function buildSystemContext(db, { taxOptions = {} } = {}) {
-  const ledger = createLedger(db);
+export function buildSystemContext(db, { taxOptions = {}, requireBookSystemIdentity = false } = {}) {
+  const ledger = createLedger(db, { requireBookSystemIdentity });
   const reports = createReports(db, ledger);
   const reconciliation = createReconciliation(db, ledger);
   const budgets = createBudgets(db, ledger);
