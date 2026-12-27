@@ -61,6 +61,7 @@ process.on('message', async (message) => {
           role,
           ok: true,
           observedState: binding.provisioningState,
+          firstLedgerCreated: binding.firstLedgerCreated,
           updateRejected: true,
           rejection: error?.message || String(error),
         };
