@@ -60,13 +60,16 @@ test('Payroll operational summary counts only persisted runs in the requested le
       ) VALUES (1, 'pending-1', 'hash', '{}', 'PENDING_BOOKS', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')
     `).run();
 
-    db.prepare(`
+    const insertAcknowledgement = db.prepare(`
       INSERT INTO payroll_acknowledgement_outbox (
         event_id, idempotency_key, entity_id, ledger_id, event_type, payload_json,
         status, created_at
-      ) VALUES ('event-1', 'ack-1', 'entity-1', 1, 'PAYROLL_DEDUCTION_ACKNOWLEDGED', '{}',
-        'pending', '2026-12-01T00:00:00.000Z')
-    `).run();
+      ) VALUES (?, ?, 'entity-1', 1, 'PAYROLL_DEDUCTION_ACKNOWLEDGED', '{}', ?, '2026-12-01T00:00:00.000Z')
+    `);
+    insertAcknowledgement.run('event-pending', 'ack-pending', 'pending');
+    insertAcknowledgement.run('event-failed', 'ack-failed', 'failed');
+    insertAcknowledgement.run('event-dead-letter', 'ack-dead-letter', 'dead_letter');
+    insertAcknowledgement.run('event-posted', 'ack-posted', 'posted');
 
     const result = buildPayrollControlBalanceReconciliation(db, {
       ledgerId: 1,
@@ -80,7 +83,7 @@ test('Payroll operational summary counts only persisted runs in the requested le
     assert.equal(result.operationalSummary.missingJournalIdentityRunCount, 1);
     assert.equal(result.operationalSummary.grossPayrollCents, 200000);
     assert.equal(result.operationalSummary.pendingBooksPostingOperationCount, 1);
-    assert.equal(result.operationalSummary.unresolvedLeasingAcknowledgementCount, 1);
+    assert.equal(result.operationalSummary.unresolvedLeasingAcknowledgementCount, 3);
     assert.equal(result.scope.ledgerId, 1);
     assert.equal(result.scope.asOfDate, '2026-12-22');
     assert.equal(result.scope.currency, null);
@@ -97,6 +100,23 @@ test('Payroll reconciliation rejects invalid as-of dates', () => {
       () => buildPayrollControlBalanceReconciliation(db, { ledgerId: 1, asOfDate: '2026-02-30' }),
       (error) => error.status === 400 && error.code === 'INVALID_RECONCILIATION_DATE'
     );
+  } finally {
+    db.close();
+  }
+});
+
+test('Payroll operational backlog metrics remain null when their optional source tables are absent', () => {
+  const db = openPayrollDatabase(':memory:');
+  try {
+    db.exec('DROP TABLE payroll_posting_operations; DROP TABLE payroll_acknowledgement_outbox;');
+    const result = buildPayrollControlBalanceReconciliation(db, {
+      ledgerId: 1,
+      asOfDate: '2026-12-22',
+    });
+    assert.equal(result.operationalSummary.pendingBooksPostingOperationCount, null);
+    assert.equal(result.operationalSummary.unresolvedLeasingAcknowledgementCount, null);
+    assert.equal(result.reconciliationStatus, 'UNAVAILABLE');
+    assert.deepEqual(result.balances, []);
   } finally {
     db.close();
   }
