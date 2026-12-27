@@ -155,8 +155,8 @@ export function createIdentityVerificationService(db, {
       origin, assertedAt: at, actorPrincipalRef: principal,
       reasonCode: clean(input.reasonCode, 'reasonCode', 80), reason: rationale(input.reason),
     };
-    resolveTyped(data, at);
     return idempotent('CLAIM_CREATE', input.requestRef, data, () => {
+      resolveTyped(data, at);
       const claim = newRef('ic'), recorded = new Date().toISOString();
       db.prepare('INSERT INTO erp_identity_claims (claim_ref,system_ref,current_version,created_at) VALUES (?,?,1,?)').run(claim, system, recorded);
       db.prepare('INSERT INTO erp_identity_claim_versions (claim_ref,version,system_ref,subject_kind,subject_ref,predicate_ref,predicate_version,value_kind,value_ref,value_version,identifier_type_ref,identifier_type_version,origin,asserting_principal_ref,asserted_at,recorded_at,reason_code,reason,supersedes_version) VALUES (?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)')
@@ -403,7 +403,7 @@ export function createIdentityVerificationService(db, {
     });
   }
 
-  function getCurrentDecision(input = {}) {
+  function getCurrentDecisionInternal(input = {}) {
     const claim = clean(input.claimRef, 'claimRef'), decisionRef = clean(input.verificationDecisionRef, 'verificationDecisionRef');
     const purpose = clean(input.purpose || 'IDENTITY_REVIEW', 'purpose', 80);
     if (!PURPOSES.has(purpose)) throw new TypeError('Unsupported resolver purpose.');
@@ -412,7 +412,6 @@ export function createIdentityVerificationService(db, {
     const row = db.prepare('SELECT d.*,c.current_version AS currentClaimVersion,p.decision_ref AS currentDecisionRef FROM erp_identity_verification_decisions d JOIN erp_identity_claims c ON c.system_ref=d.system_ref AND c.claim_ref=d.claim_ref JOIN erp_identity_current_decisions p ON p.system_ref=d.system_ref AND p.claim_ref=d.claim_ref AND p.claim_version=d.claim_version WHERE d.system_ref=? AND d.claim_ref=? AND d.decision_ref=?')
       .get(system,claim,decisionRef);
     if (!row || Number(row.currentClaimVersion) !== Number(row.claim_version) || row.currentDecisionRef !== decisionRef) {
-      audit(input.actor, 'erp.identity.verification.resolution.denied', 'identity_claim', claim, { systemRef: system,purpose,actorPrincipalRef: principal,reasonCode: 'STALE_OR_MISSING_REFERENCE' });
       fail('IDENTITY_DECISION_NOT_CURRENT', 'The exact claim or verification decision is missing, stale or superseded.');
     }
     if (row.finding !== 'SUPPORTED') fail('IDENTITY_DECISION_NOT_SUPPORTED', 'Only a current SUPPORTED decision can satisfy this resolver.');
@@ -459,6 +458,25 @@ export function createIdentityVerificationService(db, {
       verifierPrincipalRef: row.verifier_principal_ref,effectiveFrom: row.effective_from,effectiveTo: row.effective_to,
       evidenceRefs,
     };
+  }
+
+  function getCurrentDecision(input = {}) {
+    try {
+      return getCurrentDecisionInternal(input);
+    } catch (error) {
+      try {
+        audit(input.actor, 'erp.identity.verification.resolution.denied', 'identity_verification_decision',
+          String(input.verificationDecisionRef || 'unresolved'), {
+            systemRef: system,
+            purpose: String(input.purpose || 'IDENTITY_REVIEW'),
+            actorPrincipalRef: String(input.actorPrincipalRef || 'unresolved'),
+            reasonCode: String(error?.code || 'RESOLUTION_DENIED'),
+          });
+      } catch {
+        // The resolver already failed closed; preserve that denial if audit is unavailable.
+      }
+      throw error;
+    }
   }
 
   function resolveForAccountingEntity(input = {}) {
