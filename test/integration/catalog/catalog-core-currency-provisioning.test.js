@@ -48,7 +48,7 @@ test('Catalog provisioning binds Core currency before creating the primary Books
   assert.equal(anchor.firstLedgerCreated, 1);
   assert.equal(ctx.ledger.resolveLedger(1).currency, 'USD');
 
-  const secondary = ctx.ledger.createLedgerSystem({ name: 'Secondary USD ledger' });
+  const secondary = ctx.ledger.createLedgerSystem({ name: 'Secondary USD ledger', currency: 'USD' });
   assert.equal(secondary.currency, 'USD');
   assert.throws(
     () => ctx.ledger.createLedgerSystem({ name: 'Conflicting AUD ledger', currency: 'AUD' }),
@@ -60,4 +60,27 @@ test('Catalog provisioning binds Core currency before creating the primary Books
     erpGuid: system.erpGuid,
   });
   assert.equal(generation.lifecycleState, 'active');
+
+  // A different legal/accounting entity is a separate Bookkeeping System and
+  // may have a different functional currency without changing the USD system.
+  const separateSystem = catalog.createSystem({
+    name: 'Separate AUD Entity',
+    currency: 'AUD',
+    provisionModulesNow: false,
+  }, 'admin');
+  const separateBinding = core.systemCurrency.getSystemCurrency({
+    systemSlug: separateSystem.slug,
+    erpGuid: separateSystem.erpGuid,
+  });
+  assert.equal(separateBinding.currency, 'AUD');
+  const separateContext = catalog.getSystemContext(separateSystem.slug);
+  assert.equal(separateContext.ledger.resolveLedger(1).currency, 'AUD');
+  assert.equal(
+    separateContext.ledger.createLedgerSystem({ name: 'Secondary AUD ledger' }).currency,
+    'AUD'
+  );
+  assert.equal(
+    core.systemCurrency.getSystemCurrency({ systemSlug: system.slug, erpGuid: system.erpGuid }).currency,
+    'USD'
+  );
 });
