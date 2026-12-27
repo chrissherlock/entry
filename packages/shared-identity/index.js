@@ -170,15 +170,61 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
     };
   }
 
-  function issueContextToken(claims, identityContext, ttlSeconds = 3600) {
+  function normalizeAccountingScope(scope) {
+    if (scope === undefined || scope === null) return null;
+    if (typeof scope !== 'object' || Array.isArray(scope)) {
+      throw new TypeError('accountingScope must be an object when supplied.');
+    }
+    const version = Number(scope.version ?? 1);
+    const entityRef = String(scope.entityRef ?? '').trim();
+    const ledgerRef = String(scope.ledgerRef ?? '').trim();
+    const ownershipAssignmentRef = String(scope.ownershipAssignmentRef ?? '').trim();
+    const ownershipVersion = Number(scope.ownershipVersion);
+    if (version !== 1) {
+      throw new TypeError('Unsupported accountingScope version.');
+    }
+    if (!/^ae_[0-9a-f]{32}$/.test(entityRef)) {
+      throw new TypeError('accountingScope.entityRef must be a canonical accounting-entity reference (ae_<32 hex>).');
+    }
+    if (!ledgerRef || ledgerRef.length > 160) {
+      throw new TypeError('accountingScope.ledgerRef must be a non-empty ledger reference.');
+    }
+    if (!ownershipAssignmentRef || ownershipAssignmentRef.length > 160) {
+      throw new TypeError('accountingScope.ownershipAssignmentRef must be a non-empty ownership assignment reference.');
+    }
+    if (!Number.isSafeInteger(ownershipVersion) || ownershipVersion <= 0) {
+      throw new TypeError('accountingScope.ownershipVersion must be a positive integer.');
+    }
+    return {
+      version: 1,
+      entityRef,
+      ledgerRef,
+      ownershipAssignmentRef,
+      ownershipVersion,
+    };
+  }
+
+  function issueContextToken(claims, identityContext, ttlSeconds = 3600, options = {}) {
     const identity = normalizeTypedIdentityEnvelope(identityContext);
     if (!claims || typeof claims !== 'object' || Array.isArray(claims)) {
       throw new TypeError('Descriptive context claims are required to issue an erp2 token.');
     }
+    const audienceRaw = options.audience ?? claims.audience ?? null;
+    let audience = null;
+    if (audienceRaw !== null && audienceRaw !== undefined && String(audienceRaw).trim() !== '') {
+      audience = String(audienceRaw).trim();
+      if (audience === '*' || audience.length > 120) {
+        throw new TypeError('Token audience must be a specific non-wildcard module identifier.');
+      }
+    }
+    const accountingScope = normalizeAccountingScope(options.accountingScope ?? claims.accountingScope ?? null);
     const nowSec = Math.floor(Date.now() / 1000);
     const payload = {
       tokenVersion: 2,
+      jti: crypto.randomUUID(),
       ...identity,
+      ...(audience ? { audience } : {}),
+      ...(accountingScope ? { accountingScope } : {}),
       userId: claims.userId,
       username: claims.username,
       displayName: claims.displayName || claims.username,
@@ -433,6 +479,71 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
     };
   }
 
+  function verifyAccountingScopeToken(token, {
+    expectedTenantErpGuid,
+    expectedAudience = null,
+    expectedLedgerRef = null,
+    resolveAuthoritativeLedgerOwner = null,
+    now = null,
+  } = {}) {
+    const deny = (code, message, status = 403) => {
+      const error = new Error(message);
+      error.code = code;
+      error.status = status;
+      throw error;
+    };
+    const payload = verifyContextToken(token);
+    if (!payload) {
+      deny('ACCOUNTING_SCOPE_TOKEN_INVALID', 'The signed context token is invalid or expired.', 401);
+    }
+    if (!payload.jti || typeof payload.jti !== 'string') {
+      deny('ACCOUNTING_SCOPE_JTI_MISSING', 'The signed context token is missing a unique token identifier (jti).', 401);
+    }
+    const expectedTenant = String(expectedTenantErpGuid ?? '').trim().toLowerCase();
+    if (!expectedTenant || payload.tenantErpGuid !== expectedTenant) {
+      deny('ACCOUNTING_SCOPE_TENANT_MISMATCH', 'The signed context token does not match the receiving ERP tenant.', 403);
+    }
+    if (expectedAudience !== null && expectedAudience !== undefined) {
+      const expAud = String(expectedAudience).trim();
+      if (!expAud || expAud === '*' || payload.audience !== expAud) {
+        deny('ACCOUNTING_SCOPE_AUDIENCE_MISMATCH', 'The signed context token audience does not match this receiver.', 403);
+      }
+    }
+    let scope;
+    try {
+      scope = normalizeAccountingScope(payload.accountingScope);
+    } catch {
+      deny('ACCOUNTING_SCOPE_INVALID', 'The signed context token carries an invalid canonical accounting scope.', 403);
+    }
+    if (!scope) {
+      deny('ACCOUNTING_SCOPE_MISSING', 'The signed context token lacks a server-verified canonical accountingScope; descriptive claims cannot authorize accounting operations.', 403);
+    }
+    if (expectedLedgerRef !== null && expectedLedgerRef !== undefined &&
+        String(scope.ledgerRef) !== String(expectedLedgerRef).trim()) {
+      deny('ACCOUNTING_SCOPE_LEDGER_MISMATCH', 'The signed accounting scope ledgerRef does not match the target ledger.', 403);
+    }
+    if (typeof resolveAuthoritativeLedgerOwner !== 'function') {
+      deny('ACCOUNTING_SCOPE_RESOLVER_UNAVAILABLE', 'The authoritative #620 ledger-owner resolver is unavailable; receiver validation fails closed.', 503);
+    }
+    const live = resolveAuthoritativeLedgerOwner({
+      ledgerId: scope.ledgerRef,
+      bookkeepingSystemRef: payload.tenantErpGuid,
+      expectedOwnerVersion: scope.ownershipVersion,
+      now,
+    });
+    if (!live ||
+        live.accountingEntityRef !== scope.entityRef ||
+        live.ownerEventRef !== scope.ownershipAssignmentRef ||
+        Number(live.ownerVersion) !== Number(scope.ownershipVersion)) {
+      deny('ACCOUNTING_SCOPE_OWNERSHIP_STALE', 'The signed accounting scope no longer matches the current authoritative ledger owner.', 409);
+    }
+    return {
+      ...payload,
+      accountingScope: scope,
+      verifiedOwnership: live,
+    };
+  }
+
   return {
     upsertUser,
     getUserById,
@@ -442,5 +553,6 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
     switchContext,
     issueContextToken,
     verifyContextToken,
+    verifyAccountingScopeToken,
   };
 }

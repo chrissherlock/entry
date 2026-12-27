@@ -1353,6 +1353,42 @@ export function createApp(dbOrCatalog, options = {}) {
     const erpStore = req.ctx?.erpStore || null;
     const grants = erpStore ? erpStore.getUserGrants(req.user.id) : null;
     const activeEntityId = String(req.headers['x-entity-id'] || erpGuid || slug);
+    const requestedAccountingEntityRef = String(req.headers['x-accounting-entity-ref'] || '').trim();
+    const requireAccountingScope = String(req.query?.requireAccountingScope || '').toLowerCase() === 'true';
+    let accountingScope = null;
+    if (erpStore?.resolveAuthoritativeLedgerOwner && erpGuid) {
+      try {
+        const resolved = erpStore.resolveAuthoritativeLedgerOwner({
+          ledgerId: String(activeLedger.id),
+          bookkeepingSystemRef: erpGuid,
+        });
+        if (requestedAccountingEntityRef && requestedAccountingEntityRef !== resolved.accountingEntityRef) {
+          return res.status(403).json({
+            error: 'Requested accounting entity does not match the server-resolved Books ledger owner.',
+            code: 'ACCOUNTING_SCOPE_ENTITY_MISMATCH',
+          });
+        }
+        accountingScope = {
+          version: 1,
+          entityRef: resolved.accountingEntityRef,
+          ledgerRef: String(activeLedger.id),
+          ownershipAssignmentRef: resolved.ownerEventRef,
+          ownershipVersion: resolved.ownerVersion,
+        };
+      } catch (error) {
+        if (requireAccountingScope || requestedAccountingEntityRef) {
+          return res.status(error?.status || 409).json({
+            error: error.message || 'Active ledger legal-entity ownership is unresolved.',
+            code: error?.code || 'LEDGER_OWNER_UNRESOLVED',
+          });
+        }
+      }
+    } else if (requireAccountingScope) {
+      return res.status(503).json({
+        error: 'Authoritative ledger-owner resolver is unavailable.',
+        code: 'ACCOUNTING_SCOPE_RESOLVER_UNAVAILABLE',
+      });
+    }
     if (erpGuid) res.setHeader('X-ERP-Id', erpGuid);
     const context = {
       userId: req.user.id,
@@ -1360,6 +1396,7 @@ export function createApp(dbOrCatalog, options = {}) {
       displayName: req.user.formattedName || req.user.displayName || req.user.username,
       erpGuid,
       activeEntityId,
+      ...(accountingScope ? { accountingScope } : {}),
       activeLedgerId: Number(activeLedger.id),
       activeSystemSlug: slug,
       duty: req.user.activeDuty || 'operator',
@@ -1511,6 +1548,43 @@ export function createApp(dbOrCatalog, options = {}) {
     const erpStore = req.ctx?.erpStore || null;
     const grants = erpStore ? erpStore.getUserGrants(req.user.id) : null;
     const activeEntityId = String(body.activeEntityId || erpGuid || slug);
+    const requestedAccountingEntityRef = String(body.accountingEntityRef || '').trim();
+    const requireAccountingScope = body.requireAccountingScope === true;
+    const requestedAudience = body.audience ? String(body.audience).trim() : null;
+    let accountingScope = null;
+    if (erpStore?.resolveAuthoritativeLedgerOwner && erpGuid) {
+      try {
+        const resolved = erpStore.resolveAuthoritativeLedgerOwner({
+          ledgerId: String(activeLedger.id),
+          bookkeepingSystemRef: erpGuid,
+        });
+        if (requestedAccountingEntityRef && requestedAccountingEntityRef !== resolved.accountingEntityRef) {
+          return res.status(403).json({
+            error: 'Requested accounting entity does not match the server-resolved Books ledger owner.',
+            code: 'ACCOUNTING_SCOPE_ENTITY_MISMATCH',
+          });
+        }
+        accountingScope = {
+          version: 1,
+          entityRef: resolved.accountingEntityRef,
+          ledgerRef: String(activeLedger.id),
+          ownershipAssignmentRef: resolved.ownerEventRef,
+          ownershipVersion: resolved.ownerVersion,
+        };
+      } catch (error) {
+        if (requireAccountingScope || requestedAccountingEntityRef) {
+          return res.status(error?.status || 409).json({
+            error: error.message || 'Active ledger legal-entity ownership is unresolved.',
+            code: error?.code || 'LEDGER_OWNER_UNRESOLVED',
+          });
+        }
+      }
+    } else if (requireAccountingScope) {
+      return res.status(503).json({
+        error: 'Authoritative ledger-owner resolver is unavailable.',
+        code: 'ACCOUNTING_SCOPE_RESOLVER_UNAVAILABLE',
+      });
+    }
     if (erpGuid) res.setHeader('X-ERP-Id', erpGuid);
     const context = {
       userId: req.user.id,
@@ -1518,6 +1592,8 @@ export function createApp(dbOrCatalog, options = {}) {
       displayName: req.user.formattedName || req.user.displayName || req.user.username,
       erpGuid,
       activeEntityId,
+      ...(accountingScope ? { accountingScope } : {}),
+      ...(requestedAudience ? { audience: requestedAudience } : {}),
       activeLedgerId: Number(activeLedger.id),
       activeSystemSlug: slug,
       duty: req.user.activeDuty || 'operator',

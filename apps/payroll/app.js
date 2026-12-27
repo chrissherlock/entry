@@ -204,10 +204,27 @@ export function createPayrollApp({
     const active = ctx.ledger.resolveLedger(getLedgerId(req));
     const idempotencyKey = String(req.headers['idempotency-key'] || '').trim();
     if (!idempotencyKey) return res.status(400).json({ error: 'Idempotency-Key is required to post a calculated payroll run.' });
+    const verifiedScope = req.context?.accountingScope || null;
+    if (verifiedScope) {
+      if (String(verifiedScope.ledgerRef) !== String(active.id)) {
+        return res.status(403).json({
+          error: 'Verified accounting scope ledgerRef does not match the active Books ledger.',
+          code: 'PAYROLL_LEDGER_SCOPE_MISMATCH',
+        });
+      }
+      const callerEntityOverride = String(req.body?.entityId || req.headers['x-entity-id'] || '').trim();
+      if (callerEntityOverride && callerEntityOverride !== verifiedScope.entityRef) {
+        return res.status(403).json({
+          error: 'Caller-supplied entityId conflicts with the verified canonical accountingScope.entityRef.',
+          code: 'PAYROLL_ENTITY_SCOPE_MISMATCH',
+        });
+      }
+    }
+    const entityId = verifiedScope?.entityRef || req.context?.activeEntityId || 'default';
     const result = ctx.service.createPayrollRunFromCalculationBatch({
       calculationBatchId: req.params.id,
       idempotencyKey,
-      entityId: req.context?.activeEntityId || 'default',
+      entityId,
     }, active.id, req.user);
     // Best-effort immediate delivery. The durable outbox remains authoritative;
     // the dispatch endpoint and expired-lease recovery handle retries.
