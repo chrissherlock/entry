@@ -787,8 +787,12 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
           verification.claimRef !== pending.claim_ref ||
           verification.verificationDecisionRef !== pending.verification_decision_ref ||
           verification.accountingEntityRef !== pending.accounting_entity_ref ||
+          (verification.relatedAccountingEntityRef ?? null) !== (pending.related_accounting_entity_ref ?? null) ||
           verification.finding !== 'SUPPORTED' ||
-          !Array.isArray(verification.evidenceRefs) || verification.evidenceRefs.length === 0) {
+          !Array.isArray(verification.evidenceRefs) || verification.evidenceRefs.length === 0 ||
+          verification.evidenceRefs.some((evidence) => !evidence ||
+            ['evidenceDocumentRef','evidenceRoleRef','evidenceRoleVersion']
+              .some((key) => typeof evidence[key] !== 'string' || !evidence[key].trim()))) {
         const error = new Error('The exact lifecycle claim and verification decision could not be independently resolved as current and supported.');
         error.status = 409;
         error.code = 'VERIFICATION_DECISION_NOT_ACCEPTABLE';
