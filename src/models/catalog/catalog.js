@@ -3696,6 +3696,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let ctx = null;
     let provisioningReservation = null;
     let registered = null;
+    let coreBookProvisioned = false;
+    let coreSystemBook = null;
+    let systemIdentity = null;
     try {
       if (Array.isArray(enabledModules)) {
         for (const rawModule of enabledModules) {
@@ -3795,7 +3798,28 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       reserveNewCatalogDatabase(dbPath, createPlan.createdFiles);
       erpCreationCapability = reserveNewErpDatabase(erpDbPath, createPlan.createdFiles);
-      db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false, skipEnvInitialAdmin: true });
+
+      // Establish the canonical Core currency authority before the first Books ledger exists.
+      coreSystemBook = getCoreService().governance.ensureCatalogSystemBook({
+        systemSlug: slug,
+        tenantErpGuid: erpGuid,
+        baseCurrency: cleanCurrency,
+        pathGenerationId: provisioningReservation.generationId,
+        name: cleanName,
+      });
+      coreBookProvisioned = true;
+      systemIdentity = {
+        systemSlug: slug,
+        erpGuid,
+        baseCurrency: coreSystemBook.baseCurrency,
+        pathGenerationId: coreSystemBook.catalogPathGenerationId,
+      };
+      db = createDatabase(dbPath, {
+        attachmentsDir,
+        writeSetupTokenFile: false,
+        skipEnvInitialAdmin: true,
+        bookSystemIdentity: systemIdentity,
+      });
       // Apply global catalog regional defaults to the new system's system_settings
       db.prepare(
         `UPDATE system_settings
@@ -3824,10 +3848,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       db.prepare(
         `UPDATE ledgers
-         SET name = ?, currency = ?, fiscal_year_start_month = ?, fiscal_year_start = ?,
+         SET name = ?, fiscal_year_start_month = ?, fiscal_year_start = ?,
              fiscal_year_end = ?, accounting_method = ?, description = ?
          WHERE id = 1`
-      ).run(cleanName, cleanCurrency, fyMonth, fyStart, fyEnd, cleanMethod, String(description || ''));
+      ).run(cleanName, fyMonth, fyStart, fyEnd, cleanMethod, String(description || ''));
+      const primaryCurrency = String(db.prepare('SELECT currency FROM ledgers WHERE id = 1').get()?.currency || '').toUpperCase();
+      if (primaryCurrency !== coreSystemBook.baseCurrency) {
+        throw new LedgerError('The primary Books ledger does not match the canonical Core Book currency.', 409, 'BOOKS_CORE_CURRENCY_MISMATCH');
+      }
 
       // Configure Break-Glass System Administrator (with Admin Duties enabled) inside the new system DB
       if (adminSpec) {
@@ -3970,7 +3998,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         }
       }
 
-      ctx = buildSystemContext(db, { taxOptions });
+      ctx = buildSystemContext(db, { taxOptions, requireBookSystemIdentity: true });
       // Post opening balances if provided
       if (Array.isArray(openingBalances) && openingBalances.length > 0) {
         const sysAccounts = ctx.ledger.listAccounts(1);
@@ -4003,6 +4031,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
 
       const ledgerMeta = ctx.ledger.resolveLedger(1);
+      if (ledgerMeta.currency !== coreSystemBook.baseCurrency) {
+        throw new LedgerError('Books primary ledger currency does not match the canonical Core Book.', 409, 'BOOKS_CORE_CURRENCY_MISMATCH');
+      }
       registered = registerExistingSystemFile({
         slug,
         name: cleanName,
@@ -4080,10 +4111,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (createPlan) {
         rollbackNewCatalogPaths(createPlan.createdFiles, createPlan.createdDirectories);
       }
-      cleanupProvisioningGeneration(provisioningReservation, {
-        createdFiles: createPlan?.createdFiles || [],
-        createdDirectories: createPlan?.createdDirectories || [],
-      });
+      if (coreBookProvisioned && provisioningReservation) {
+        // Core committed an identity-bearing currency authority. Do not retire its
+        // Catalog generation while leaving that authority orphaned; fence for repair.
+        try {
+          markGenerationManualRepair(provisioningReservation);
+        } catch {
+          // Preserve the original provisioning failure; the generation remains fail-closed.
+        }
+      } else {
+        cleanupProvisioningGeneration(provisioningReservation, {
+          createdFiles: createPlan?.createdFiles || [],
+          createdDirectories: createPlan?.createdDirectories || [],
+        });
+      }
       if (err?.code === 'PROVISIONING_TARGET_EXISTS') {
         throw new LedgerError('New system creation destination already exists; refusing to adopt or overwrite Catalog storage.', 409);
       }
