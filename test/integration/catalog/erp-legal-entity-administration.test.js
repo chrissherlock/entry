@@ -231,6 +231,7 @@ test('owner proposal approval validates exact supported claim and commits basis,
       actorPrincipalRef: 'human:8',
       actor: { id: 8, username: 'independent-checker' },
       reason: 'Independent approval.',
+      hasPostedHistory: () => false,
       resolveVerificationDecision: (refs) => ({
         valid: true,
         finding: 'SUPPORTED',
@@ -297,6 +298,7 @@ test('owner proposal decision and owner mutation roll back together when audit p
       proposalRef: proposal.proposalRef, decision: 'APPROVED',
       actorPrincipalRef: 'human:8', actor: { id: 8, username: 'checker' },
       reason: 'Audit failure.',
+      hasPostedHistory: () => false,
       resolveVerificationDecision: (refs) => ({ valid: true, finding: 'SUPPORTED', ...refs, basisRelationship }),
     }), /synthetic audit failure/i);
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 0);
