@@ -7830,7 +7830,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         ).get();
         if (validatedCurrencyAnchor.currency !== row.currency ||
             validatedCurrencyAnchor.systemSlug !== manifest?.system?.slug ||
-            validatedCurrencyAnchor.erpGuid !== sourceErpGuidFromManifest(manifest) ||
+            validatedCurrencyAnchor.erpGuid !== sourceErpGuid ||
             (manifest?.system?.pathGenerationId &&
               validatedCurrencyAnchor.pathGenerationId !== manifest.system.pathGenerationId) ||
             !validatedCurrencyAnchor.firstLedgerCreated ||
