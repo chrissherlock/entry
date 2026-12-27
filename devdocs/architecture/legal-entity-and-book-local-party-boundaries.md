@@ -139,10 +139,10 @@ No current Core field is a substitute for the typed references owned by #627/#62
 
 ### 6.2 Evidence and claim interface — #630
 
-**Proposed consumer boundary:**
+**Accepted project-level consumer boundary:**
 
 - Evidence documents, identity claims and verification decisions are distinct records with distinct opaque references.
-- A claim subject is a typed legal/accounting/capacity subject. For `HAS_REGISTRATION_IDENTIFIER`, #629's `identifier_assignment_ref` is the typed claim value/target, not a second claim subject.
+- A claim subject is a typed legal/accounting/capacity subject. For `HAS_REGISTRATION_IDENTIFIER`, #629's `identifier_assignment_ref` is the typed claim value/target, not a second claim subject. The project owner accepted this consumer mapping as part of the #628 v1 boundary.
 - A verification decision binds to the exact claim version and exact evidence set and records the actual source/authority, channel, verifier/eligibility rule, method, finding, rationale, effective interval and provenance.
 - Claim origin, claim lifecycle, dispute overlay, assessment method/assurance, decision finding and current decision validity are separate dimensions.
 - Historical findings remain reconstructable. Expiry, revocation, dispute, supersession and reassessment affect current reliance only under explicit owner-defined rules.
@@ -234,13 +234,13 @@ The scenario matrix is conceptual. #627 must validate jurisdictional effects and
 |---|---|
 | #627 | Complete its remaining jurisdiction-specific personality/legal-form/arrangement/branch/capacity classifications with authoritative sources, review the #628 scenario/relationship matrix, and explicitly accept the consolidated #628 boundary as immediate parent. The v1 profile contract is already project-owner accepted. |
 | #623 | Complete its remaining accounting-entity legal-basis/profile-cardinality and owner authority/approval/effective-time/correction evidence, then explicitly accept the integrated #628 handoff. The ADR-0002-compatible system owner/ledger-inheritance v1 contract is already project-owner accepted. |
-| #629 | Complete remaining granular identifier-type, permitted-subject, sensitivity, uniqueness, protected-value and assignment-lifecycle gates with authoritative sources, and confirm the #628 consumer interface. The v1 assignment/protected-value contract is project-owner accepted. |
-| #630 | Complete remaining granular claim/evidence/decision, provenance, verifier authority, dispute and current-reliance gates, and confirm the #628 consumer interface. The v1 claim/evidence/decision contract is project-owner accepted. |
+| #629 | Complete remaining granular identifier-type, permitted-subject, sensitivity, uniqueness, protected-value and assignment-lifecycle gates with authoritative sources. The v1 assignment/protected-value contract and its #628 consumer reference mapping are project-owner accepted. |
+| #630 | Complete remaining granular claim/evidence/decision, provenance, verifier authority, dispute and current-reliance gates. The v1 claim/evidence/decision contract and its #628 consumer reference mapping are project-owner accepted. |
 | #626 | **Complete — closed 8/8.** Source/persistence and producer/consumer inventory, provenance/immutable-history analysis, evidence-based mapping design and staged compatibility handoff accepted for #620/#623. No real legacy values were mapped. |
 | #627 (immediate parent) | Explicitly accept the consolidated #628 boundary after the above owner contracts are reconciled. |
 | #623 (higher-level integrator) | Accept the returned consolidated contract and reconcile it with the broader legal-entity and Books-ledger ownership model. |
 
-The remaining granular evidence and explicit #627/#623 parent decisions are tracked in #628. Project-owner acceptance of the v1 draft does not itself change the issue's 9/16 verified-gate count; the issue dashboard remains authoritative.
+The remaining granular evidence and explicit #627/#623 parent decisions are tracked in #628. Project-owner acceptance of the v1 draft does not itself change the issue's **11/16 verified-gate count**; AC-03.3 and AC-03.5 are verified, while AC-03.1, AC-03.2 and AC-03.4 remain open. The issue dashboard remains authoritative.
 
 ## 13. Explicit non-goals and implementation gate
 
