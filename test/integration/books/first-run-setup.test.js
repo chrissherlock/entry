@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import cryptoForTest from 'node:crypto';
 import { createDatabase, writeFirstRunSetupTokenFile } from '../../../src/models/ledger/db.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 
@@ -197,3 +199,117 @@ test('Books first-run setup-token creation removes only its own partial file aft
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test('Books recovers a token file left behind before the database hash was committed', () => {
+  const dir = makeTempDir('entry-books-token-file-first-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const token = 'books-recovery-token-2026';
+  const tokenPath = path.join(dir, '.first-run-setup-token');
+  try {
+    fs.writeFileSync(tokenPath, `${token}\\n`, { mode: 0o600 });
+    const db = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+    try {
+      const hash = db.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
+      assert.equal(hash, (awaitlessHash(token)));
+      assert.equal(fs.readFileSync(tokenPath, 'utf8'), `${token}\\n`);
+    } finally {
+      db.close();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Books republishes only the configured token matching an existing hash after restart', () => {
+  const dir = makeTempDir('entry-books-token-republish-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const token = 'books-configured-recovery-token';
+  try {
+    const first = createDatabase(dbPath, {
+      skipEnvInitialAdmin: true,
+      setupToken: token,
+      writeSetupTokenFile: false,
+    });
+    const originalHash = first.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
+    first.close();
+
+    const recovered = createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: token });
+    try {
+      assert.equal(recovered.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, originalHash);
+      assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\\n`);
+    } finally {
+      recovered.close();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Books refuses to replace a committed setup-token hash when the configured recovery token differs', () => {
+  const dir = makeTempDir('entry-books-token-mismatch-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const token = 'books-original-recovery-token';
+  try {
+    const first = createDatabase(dbPath, {
+      skipEnvInitialAdmin: true,
+      setupToken: token,
+      writeSetupTokenFile: false,
+    });
+    const originalHash = first.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
+    first.close();
+
+    assert.throws(
+      () => createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: 'different-recovery-token' }),
+      /does not match the committed first-run setup token hash/i,
+    );
+    const probe = new DatabaseSync(dbPath);
+    try {
+      assert.equal(probe.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, originalHash);
+      assert.equal(fs.existsSync(path.join(dir, '.first-run-setup-token')), false);
+    } finally {
+      probe.close();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Books token publication failure leaves no committed hash and restart can complete setup-token publication', () => {
+  const dir = makeTempDir('entry-books-token-publication-retry-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const tokenPath = path.join(dir, '.first-run-setup-token');
+  const token = 'books-publication-retry-token';
+  try {
+    fs.mkdirSync(tokenPath);
+    assert.throws(
+      () => createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: token }),
+      /must be a regular, non-symlink file/i,
+    );
+    const probe = new DatabaseSync(dbPath);
+    try {
+      const hash = probe.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
+      assert.equal(hash, '');
+    } finally {
+      probe.close();
+    }
+    fs.rmSync(tokenPath, { recursive: true, force: true });
+    const recovered = createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: token });
+    try {
+      assert.equal(recovered.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, (awaitlessHash(token)));
+      assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\\n`);
+    } finally {
+      recovered.close();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function awaitlessHash(token) {
+  return createHashForTest(token);
+}
+
+function createHashForTest(token) {
+  return cryptoForTest.createHash('sha256').update(token).digest('hex');
+}
