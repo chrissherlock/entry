@@ -113,6 +113,49 @@ export const PERMISSIONS = [
     label: 'View Audit Trail',
     description: 'Inspect immutable system, user, period, and journal audit logs.',
   },
+  // Identity Claims, Evidence & Verification
+  {
+    key: 'identity.claim.create',
+    group: 'Identity Governance',
+    label: 'Create Identity Claims',
+    description: 'Record typed identity assertions against an exact system-scoped subject and predicate.',
+  },
+  {
+    key: 'identity.claim.correct',
+    group: 'Identity Governance',
+    label: 'Correct Identity Claims',
+    description: 'Append a new version to an existing identity claim without rewriting prior assertions.',
+  },
+  {
+    key: 'identity.evidence.register',
+    group: 'Identity Governance',
+    label: 'Register Evidence Provenance',
+    description: 'Register non-payload evidence metadata and attributable acquisition provenance.',
+  },
+  {
+    key: 'identity.evidence.link',
+    group: 'Identity Governance',
+    label: 'Associate Evidence with Claims',
+    description: 'Append an exact evidence-role association to one immutable claim version.',
+  },
+  {
+    key: 'identity.verification.decide',
+    group: 'Identity Governance',
+    label: 'Record Verification Decisions',
+    description: 'Record attributable verification findings after independent verifier-eligibility checks.',
+  },
+  {
+    key: 'identity.verification.resolve',
+    group: 'Identity Governance',
+    label: 'Resolve Current Identity Verification',
+    description: 'Resolve exact current supported decisions for an authorised, purpose-bound consumer.',
+  },
+  {
+    key: 'identity.lifecycle.manage',
+    group: 'Identity Governance',
+    label: 'Manage Identity Claim and Decision Lifecycle',
+    description: 'Append authorised withdrawal, dispute, invalidation, revocation, expiry and supersession events.',
+  },
   // Administration
   {
     key: 'users.manage',
