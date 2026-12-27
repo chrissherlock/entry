@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createDatabase, writeFirstRunSetupTokenFile } from '../../../src/models/ledger/db.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 
 function makeTempDir(prefix) {
@@ -25,6 +25,9 @@ test('#11: fresh single-DB installation has no default admin/admin and enforces 
     // One-time setup token file exists with 0600 permissions, and DB stores only its hash
     const tokenFile = path.join(dir, '.first-run-setup-token');
     assert.equal(fs.existsSync(tokenFile), true);
+    const tokenStat = fs.lstatSync(tokenFile);
+    assert.equal(tokenStat.isSymbolicLink(), false);
+    if (process.platform !== 'win32') assert.equal(tokenStat.mode & 0o077, 0);
     const rawToken = fs.readFileSync(tokenFile, 'utf8').trim();
     assert.ok(rawToken.length >= 24);
     const storedHash = db.prepare('SELECT first_run_setup_token_hash AS h FROM system_settings WHERE id = 1').get().h;
@@ -83,6 +86,114 @@ test('#11: fresh single-DB installation has no default admin/admin and enforces 
     );
   } finally {
     db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('Books first-run setup-token creation refuses to overwrite an existing regular file', () => {
+  const dir = makeTempDir('entry-first-run-token-existing-');
+  const tokenFile = path.join(dir, '.first-run-setup-token');
+  const sentinel = 'operator-owned-token-file\\n';
+  try {
+    fs.writeFileSync(tokenFile, sentinel, { mode: 0o600 });
+    assert.throws(
+      () => writeFirstRunSetupTokenFile(dir, 'new-secret-token'),
+      (error) => error.code === 'EEXIST',
+    );
+    assert.equal(fs.readFileSync(tokenFile, 'utf8'), sentinel);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Books first-run setup-token creation refuses symlink destinations without writing through them', (t) => {
+  if (process.platform === 'win32') t.skip('Symlink creation requires platform-specific privileges on Windows.');
+  const dir = makeTempDir('entry-first-run-token-symlink-');
+  const outsideDir = makeTempDir('entry-first-run-token-outside-');
+  const tokenFile = path.join(dir, '.first-run-setup-token');
+  const outsideFile = path.join(outsideDir, 'operator-sentinel.txt');
+  const sentinel = 'do-not-overwrite\\n';
+  try {
+    fs.writeFileSync(outsideFile, sentinel);
+    try {
+      fs.symlinkSync(outsideFile, tokenFile);
+    } catch (error) {
+      if (['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP'].includes(error.code)) {
+        t.skip(`Symlink creation is unavailable: ${error.code}`);
+        return;
+      }
+      throw error;
+    }
+    assert.throws(
+      () => writeFirstRunSetupTokenFile(dir, 'new-secret-token'),
+      (error) => error.code === 'EEXIST',
+    );
+    assert.equal(fs.readFileSync(outsideFile, 'utf8'), sentinel);
+    assert.equal(fs.lstatSync(tokenFile).isSymbolicLink(), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test('Books first-run setup-token creation refuses dangling symlink destinations', (t) => {
+  if (process.platform === 'win32') t.skip('Symlink creation requires platform-specific privileges on Windows.');
+  const dir = makeTempDir('entry-first-run-token-dangling-');
+  const tokenFile = path.join(dir, '.first-run-setup-token');
+  try {
+    try {
+      fs.symlinkSync(path.join(dir, 'missing-target'), tokenFile);
+    } catch (error) {
+      if (['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP'].includes(error.code)) {
+        t.skip(`Symlink creation is unavailable: ${error.code}`);
+        return;
+      }
+      throw error;
+    }
+    assert.throws(
+      () => writeFirstRunSetupTokenFile(dir, 'new-secret-token'),
+      (error) => error.code === 'EEXIST',
+    );
+    assert.equal(fs.lstatSync(tokenFile).isSymbolicLink(), true);
+    assert.equal(fs.existsSync(path.join(dir, 'missing-target')), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Books first-run setup-token creation refuses a directory at the destination', () => {
+  const dir = makeTempDir('entry-first-run-token-directory-');
+  const tokenFile = path.join(dir, '.first-run-setup-token');
+  try {
+    fs.mkdirSync(tokenFile);
+    assert.throws(
+      () => writeFirstRunSetupTokenFile(dir, 'new-secret-token'),
+      (error) => error.code === 'EEXIST' || error.code === 'EISDIR',
+    );
+    assert.equal(fs.lstatSync(tokenFile).isDirectory(), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Books first-run setup-token creation removes only its own partial file after a write failure', () => {
+  const dir = makeTempDir('entry-first-run-token-write-failure-');
+  const tokenFile = path.join(dir, '.first-run-setup-token');
+  const writeFailure = new Error('injected token write failure');
+  const originalWriteFileSync = fs.writeFileSync;
+  try {
+    fs.writeFileSync = function patchedWriteFileSync(target, ...args) {
+      if (typeof target === 'number') throw writeFailure;
+      return originalWriteFileSync.call(this, target, ...args);
+    };
+    assert.throws(
+      () => writeFirstRunSetupTokenFile(dir, 'new-secret-token'),
+      (error) => error === writeFailure,
+    );
+    assert.equal(fs.existsSync(tokenFile), false);
+  } finally {
+    fs.writeFileSync = originalWriteFileSync;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
