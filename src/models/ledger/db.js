@@ -121,7 +121,7 @@ export function writeFirstRunSetupTokenFile(dirPath, token) {
       // resolving the pathname again after creation.
       fs.fchmodSync(fd, 0o600);
     }
-    fs.writeFileSync(fd, `${token}\\n`);
+    fs.writeFileSync(fd, `${token}\n`);
   } catch (error) {
     writeError = error;
   }
