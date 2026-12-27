@@ -30,8 +30,8 @@ GET /payroll/api/v1/reconciliation/control-balances?asOf=YYYY-MM-DD
 | `journalLinkedRunCount` | `SUM(CASE WHEN journal_entry_id IS NOT NULL THEN 1 ELSE 0 END)` over the same rows | runs | Run rows carrying a journal-entry reference; not proof that the referenced journal lines reconcile. |
 | `missingJournalIdentityRunCount` | `SUM(CASE WHEN journal_entry_id IS NULL THEN 1 ELSE 0 END)` over the same rows | runs | Missing run-level journal identity; investigate as a provenance gap. Never infer a reference from account codes or defaults. |
 | `grossPayrollCents` | `COALESCE(SUM(total_gross_cents), 0)` over the same rows | integer cents | Operational gross-payroll total only. It is not a GL balance or a Payroll clearing balance. |
-| `pendingBooksPostingOperationCount` | `COUNT(*)` from `payroll_posting_operations` where `ledger_id = ? AND status = 'PENDING_BOOKS'` | current operations | Current posting operations awaiting Books completion; not a payment or settlement backlog. | The count is not filtered by `asOf`.
-| `unresolvedLeasingAcknowledgementCount` | `COUNT(*)` from `payroll_acknowledgement_outbox` where `ledger_id = ? AND status != 'posted'` | current outbox rows | Current pending, failed or dead-letter Payroll-to-Leasing notification delivery; not provider remittance or liability settlement. | The count is not filtered by `asOf`.
+| `pendingBooksPostingOperationCount` | `COUNT(*)` from `payroll_posting_operations` where `ledger_id = ? AND status = 'PENDING_BOOKS'` | current operations | Current posting operations awaiting Books completion; not a payment or settlement backlog. Not filtered by `asOf`. |
+| `unresolvedLeasingAcknowledgementCount` | `COUNT(*)` from `payroll_acknowledgement_outbox` where `ledger_id = ? AND status != 'posted'` | current outbox rows | Current pending, failed or dead-letter Payroll-to-Leasing notification delivery; not provider remittance or liability settlement. Not filtered by `asOf`. |
 
 ### Exact source queries
 
