@@ -445,4 +445,4 @@ See the dedicated [Entry.Pay v1 API reference](../../api/payroll-v1.md) for the 
 | `0.3` | `2026-12-22` | Clarified Payroll source-of-truth, evidence-backed calculation snapshots, and Novated deduction acknowledgement contract. | `#529`, `#530`, `#541` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
-| `1.2` | `2026-12-27` | Documented the truthful Payroll reconciliation availability contract, dedicated API reference and operator runbook. | `#613`, PR `#984`, current #613 implementation PR |
+| `1.2` | `2026-12-27` | Documented the truthful Payroll reconciliation availability contract, dedicated API reference and operator runbook. | `#613`, PRs `#984` and `#985` |
