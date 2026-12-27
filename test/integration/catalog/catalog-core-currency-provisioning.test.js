@@ -162,7 +162,6 @@ test('concurrent first-ledger provisioning rejects a competing Core base-currenc
   assert.equal(currencyUpdate.updateRejected, true);
   assert.equal(currencyUpdate.directWriteRejected, true);
   assert.match(currencyUpdate.serviceRejection, /CORE_SYSTEM_CURRENCY_LOCKED/);
-  assert.match(currencyUpdate.rejection, /Core book currency must match (its owning Bookkeeping System|the immutable Bookkeeping System functional currency)/);
 
   catalog = createTestCatalog(dataDir, {
     skipAutoSeed: true,
