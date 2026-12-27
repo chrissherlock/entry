@@ -42,7 +42,17 @@ async function withServer(role, activeDuty, run, options = {}) {
     requireAuth: (req, _res, next) => {
       const requestRole = String(req.headers['x-test-role'] || role);
       const id = requestRole === 'controller' ? 8 : 7;
-      req.user = { id, username: requestRole + '-user', role: requestRole, activeDuty, isDisabled: options.isDisabled ?? false };
+      const permissions = requestRole === 'controller' && Array.isArray(options.controllerPermissions)
+        ? options.controllerPermissions
+        : undefined;
+      req.user = {
+        id,
+        username: requestRole + '-user',
+        role: requestRole,
+        activeDuty,
+        isDisabled: options.isDisabled ?? false,
+        ...(permissions ? { permissions } : {}),
+      };
       req.identityContext = {
         tenantErpGuid: options.tenantErpGuid || 'test-erp-guid',
         principalType: options.principalType || 'human',
@@ -168,6 +178,44 @@ test('disabled, integration and wrong-system principals cannot enumerate legal e
 
 
 test('tenant ERP store supplies the #1000 resolver with the authenticated checker context', async () => {
+  let resolverCalls = 0;
+  await withServer('owner', 'operator', async (base, db) => {
+    const created = await fetch(base + '/legal-entities', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ displayLabel: 'Unauthorised checker entity', reason: 'Synthetic missing-capability check.' }),
+    });
+    const entity = await created.json();
+    const proposalResponse = await fetch(base + '/legal-entities/owner-proposals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        accountingEntityRef: entity.accountingEntityRef,
+        expectedOwnerVersion: 0,
+        effectiveAt: '2000-01-01T00:00:00.000Z',
+        claimRef: 'claim:http:no-cap',
+        verificationDecisionRef: 'decision:http:no-cap',
+        reason: 'Synthetic resolver proposal without capability.',
+      }),
+    });
+    assert.equal(proposalResponse.status, 201);
+    const proposal = await proposalResponse.json();
+    const denied = await fetch(base + '/legal-entities/owner-proposals/' + proposal.proposalRef + '/decision', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-test-role': 'controller' },
+      body: JSON.stringify({ decision: 'APPROVED', reason: 'Checker lacking resolve capability.' }),
+    });
+    assert.equal(denied.status, 403);
+    assert.equal((await denied.json()).code, 'LEGAL_ENTITY_PERMISSION_REQUIRED');
+    assert.equal(resolverCalls, 0);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 0);
+  }, {
+    resolveIdentityVerification: () => {
+      resolverCalls += 1;
+      throw new Error('Should not be called without identity.verification.resolve.');
+    },
+  });
+
   let resolverInput = null;
   await withServer('owner', 'operator', async (base, db) => {
     const created = await fetch(base + '/legal-entities', {
@@ -197,11 +245,12 @@ test('tenant ERP store supplies the #1000 resolver with the authenticated checke
     });
     assert.equal(response.status, 503);
     assert.equal((await response.json()).code, 'IDENTITY_REFERENCE_RESOLVER_UNAVAILABLE');
-    assert.equal(resolverInput.actorPrincipalRef, '8');
+    assert.equal(resolverInput.actorPrincipalRef, 'human:8');
     assert.equal(resolverInput.actor.identityContext.tenantErpGuid, 'test-erp-guid');
     assert.equal(resolverInput.purpose, 'LEGAL_ENTITY_OWNER_ASSIGNMENT');
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 0);
   }, {
+    controllerPermissions: ['legal_entity.view', 'legal_entity.owner.approve', 'identity.verification.resolve'],
     resolveIdentityVerification: (input) => {
       resolverInput = input;
       const error = new Error('The owning #627/#629 reference resolvers are not configured.');
