@@ -142,6 +142,11 @@ test('posting re-resolves ledger currency and rejects a stale batch before creat
       },
     });
     const batch = payroll.createPayrollCalculationBatch(calculationInput('currency-stale-at-posting'), 1, actor);
+    assert.throws(
+      () => payrollDb.prepare('UPDATE payroll_calculation_batches SET currency = ? WHERE id = ?').run('USD', batch.id),
+      /immutable/i,
+      'a calculation batch currency cannot be altered after creation'
+    );
     ledgerCurrency = 'USD';
 
     assert.throws(
