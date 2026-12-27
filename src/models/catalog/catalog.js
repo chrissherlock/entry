@@ -2520,6 +2520,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError('The registered attachments directory is missing; refusing to recreate it outside the provisioning preflight.', 409);
     }
 
+    let systemIdentity;
+    try {
+      systemIdentity = resolveSystemBookIdentity(sys, dbPath);
+    } catch (error) {
+      markGenerationManualRepair(generation);
+      throw error;
+    }
+
     if (contextCache.has(sys.slug)) {
       const entry = contextCache.get(sys.slug);
       entry.lastAccess = Date.now();
@@ -2527,6 +2535,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       contextCache.set(sys.slug, entry);
       entry.ctx.system = sys;
       try {
+        assertBooksSystemCurrency(entry.ctx.db, systemIdentity);
         attachErpStoreToContext(entry.ctx, sys);
         return entry.ctx;
       } catch (error) {
@@ -2543,8 +2552,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let db = null;
     let ctx = null;
     try {
-      db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false });
-      ctx = buildSystemContext(db, { taxOptions });
+      db = createDatabase(dbPath, {
+        attachmentsDir,
+        writeSetupTokenFile: false,
+        bookSystemIdentity: systemIdentity,
+      });
+      ctx = buildSystemContext(db, { taxOptions, requireBookSystemIdentity: true });
       attachErpStoreToContext(ctx, sys);
       ctx.system = sys;
       contextCache.set(sys.slug, { ctx, lastAccess: Date.now() });
