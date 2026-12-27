@@ -111,6 +111,21 @@ test('partial new, partial legacy and metadata-only environment configuration fa
   });
 });
 
+test('bootstrap accepts the documented minimum and maximum valid field lengths', () => {
+  withInitialAdminEnv({
+    ENTRY_INITIAL_ADMIN_USERNAME: 'u'.repeat(80),
+    ENTRY_INITIAL_ADMIN_PASSWORD: '1234567890',
+    ENTRY_INITIAL_ADMIN_NAME: 'N'.repeat(80),
+    ENTRY_INITIAL_ADMIN_EMAIL: `${'a'.repeat(108)}@example.com`,
+  }, () => {
+    const resolved = resolveInitialAdminFromEnv();
+    assert.equal(resolved.username.length, 80);
+    assert.equal(resolved.givenName.length, 80);
+    assert.equal(resolved.email.length, 120);
+    assert.equal(resolved.password.length, 10);
+  });
+});
+
 test('bootstrap username, email, names and password obey their documented bounds', () => {
   const cases = [
     [{ ...validEnv, ENTRY_INITIAL_ADMIN_USERNAME: 'ab' }, /Username must be 3–80 characters/],
@@ -164,6 +179,28 @@ test('options.initialAdmin uses the same username, email and name validation con
       }),
       /Username must be 3–80 characters/,
     );
+  });
+});
+
+test('valid initial administrator configuration seeds a fresh disposable Books database', () => {
+  withInitialAdminEnv(validEnv, () => {
+    const db = new DatabaseSync(':memory:');
+    try {
+      ensureAuthTables(db);
+      const user = db.prepare(
+        'SELECT username, email, given_name, role, must_change_password FROM users',
+      ).get();
+      assert.deepEqual(user, {
+        username: 'bootstrap.admin',
+        email: 'admin@example.com',
+        given_name: 'Bootstrap Admin',
+        role: 'admin',
+        must_change_password: 1,
+      });
+      assert.equal(db.isTransaction, false);
+    } finally {
+      db.close();
+    }
   });
 });
 
