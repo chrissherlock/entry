@@ -30,6 +30,69 @@ function filesystemEntryExists(targetPath) {
  * automatically splits every ledger in `ledger.db` into its own `systems/<slug>.db`
  * while preserving `ledger.db.pre-split.bak` untouched as a safety backup.
  */
+/**
+ * Enforce the #711 Books-to-Catalog administrator eligibility policy.
+ *
+ * Only enabled legacy Books accounts with primary operational `role = 'admin'`
+ * qualify for Catalog Administrator carry-over. Books Admin Duty (`admin_role`)
+ * is Books-scoped SoD only and NEVER qualifies a user for system-wide Catalog
+ * administration. Case-insensitive duplicate usernames are deduplicated
+ * deterministically by earliest `id ASC`.
+ */
+export function selectEligibleLegacyCatalogAdmins(legacyDb) {
+  const cols = new Set(
+    legacyDb.prepare('PRAGMA table_info(users)').all().map((col) => String(col.name))
+  );
+  const hasAdminRole = cols.has('admin_role');
+  const rows = legacyDb
+    .prepare(
+      `SELECT id, username, display_name AS displayName, password_hash AS passwordHash,
+              has_default_password AS hasDefaultPassword, role,
+              ${hasAdminRole ? 'admin_role' : 'NULL'} AS adminRole,
+              is_disabled AS isDisabled
+       FROM users ORDER BY id ASC`
+    )
+    .all();
+
+  const eligible = [];
+  const excluded = [];
+  const seenUsernames = new Set();
+
+  for (const row of rows) {
+    const normalizedUsername = String(row.username || '').trim().toLowerCase();
+    const isDisabled = Number(row.isDisabled) !== 0;
+    const isOperationalAdmin = String(row.role || '') === 'admin';
+    const hasBooksAdminDuty = Boolean(row.adminRole && String(row.adminRole).trim() !== '');
+
+    if (isDisabled) {
+      excluded.push({ id: Number(row.id), username: row.username, reason: 'DISABLED_ACCOUNT' });
+      continue;
+    }
+    if (!isOperationalAdmin) {
+      excluded.push({
+        id: Number(row.id),
+        username: row.username,
+        reason: hasBooksAdminDuty ? 'BOOKS_ADMIN_DUTY_NOT_CATALOG_ELIGIBLE' : 'NON_ADMIN_OPERATIONAL_ROLE',
+      });
+      continue;
+    }
+    if (seenUsernames.has(normalizedUsername)) {
+      excluded.push({ id: Number(row.id), username: row.username, reason: 'DUPLICATE_USERNAME_IGNORED' });
+      continue;
+    }
+    seenUsernames.add(normalizedUsername);
+    eligible.push({
+      id: Number(row.id),
+      username: row.username,
+      displayName: row.displayName,
+      passwordHash: row.passwordHash,
+      hasDefaultPassword: row.hasDefaultPassword,
+    });
+  }
+
+  return { eligible, excluded };
+}
+
 export function createCatalogMigrationOpener({
   onCheckpoint = () => {},
   createCatalogInstance = createCatalog,
@@ -242,13 +305,7 @@ export function createCatalogMigrationOpener({
       );
     }
 
-    legacyAdmins = legacyDb
-      .prepare(
-        `SELECT username, display_name AS displayName, password_hash AS passwordHash,
-                has_default_password AS hasDefaultPassword
-         FROM users WHERE role = 'admin' AND is_disabled = 0 ORDER BY id ASC`
-      )
-      .all();
+    legacyAdmins = selectEligibleLegacyCatalogAdmins(legacyDb).eligible;
 
     legacySysSettings = legacyDb
       .prepare(
