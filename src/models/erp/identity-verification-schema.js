@@ -220,7 +220,7 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
         supersedes_decision_ref TEXT,
         UNIQUE (system_ref, decision_ref),
         FOREIGN KEY (system_ref, claim_ref, claim_version) REFERENCES erp_identity_claim_versions(system_ref, claim_ref, version),
-        FOREIGN KEY (supersedes_decision_ref) REFERENCES erp_identity_verification_decisions(decision_ref),
+        FOREIGN KEY (system_ref, supersedes_decision_ref) REFERENCES erp_identity_verification_decisions(system_ref, decision_ref),
         CHECK ((legal_form_ref IS NULL) = (legal_form_version IS NULL)),
         CHECK (effective_to IS NULL OR effective_to > effective_from)
       );
