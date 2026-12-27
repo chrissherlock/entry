@@ -1,26 +1,31 @@
 # Payroll Functional-Currency Contract
 
-- **Status:** Proposed — pending Books/Core owner acceptance
+- **Status:** Accepted architecture — Books/Core implementation conformance tracked by [#1014](https://github.com/chrissherlock/entry/issues/1014)
 - **Owner:** Books/Core owns ledger currency provisioning and lifecycle; Payroll owns enforcement and provenance within Payroll.
 - **Tracking:** [#622 — Enforce Payroll currency against Books ledger functional currency](https://github.com/chrissherlock/entry/issues/622), under [#617 — Define authoritative Payroll ledger, entity and currency identity](https://github.com/chrissherlock/entry/issues/617)
 - **Related architecture:** [ADR-0002 — Accounting Entity, Ledger & Multi-Entity Boundaries](../../docs/adr/0002-accounting-entity-and-ledger-boundaries.md)
 
-> This document records the recommended contract endorsed by the project owner. It is deliberately **provisional** until Books/Core confirms the actual ledger-creation path and accepts ownership of the Books-side invariant. It does not authorise schema changes, migrations, production-data inspection, backfills or relabelling.
+> This is the accepted cross-module architecture. Books/Core is required to implement and demonstrate the Books-side invariants; #1014 tracks that conformance work. Acceptance of the architecture does not itself authorise production-data inspection, backfills, relabelling or destructive production operations.
 
 ## 1. Purpose
 
 Define one authoritative functional currency for Payroll calculations and postings, prevent caller-selected or stale currency from diverging from the Books ledger, and preserve historical currency provenance without inference.
 
-## 2. Proposed Books contract
+## 2. Accepted Books functional-currency contract
 
-1. `books.base_currency` is the source of truth used when a ledger is created.
-2. A newly created ledger inherits that value into its persisted `ledgers.currency` field.
-3. `ledgers.currency` is the ledger's functional currency and is immutable after ledger creation.
-4. A legitimate need for a different functional currency is met by a separately governed ledger/accounting environment, not by changing the currency of an existing ledger in place.
-5. Books/Core must enforce the invariant at the authoritative creation and update boundaries. Payroll must not attempt to repair or override Books ledger currency.
-6. If the Books/Core implementation currently permits caller-supplied currency or otherwise does not guarantee inheritance and immutability, this contract remains unaccepted until that discrepancy is resolved and verified.
+1. Each Bookkeeping System represents one legal/accounting entity and has one authoritative `books.base_currency`.
+2. Every ledger created within that Bookkeeping System snapshots that base currency into its persisted `ledgers.currency` field at creation.
+3. `ledgers.currency` is the ledger's functional currency and is immutable after ledger creation. All ledgers within the same Bookkeeping System share that functional currency; parallel ledgers provide alternative accounting bases, not a second functional currency.
+4. A legal entity or separately governed accounting environment with a different functional currency is represented by a separate Bookkeeping System with its own base currency and ledgers. A company-wide group may therefore contain multiple Bookkeeping Systems with different functional currencies.
+5. Changing `books.base_currency` must not cascade into or rewrite existing ledger currencies. A change in an entity's functional currency requires a separately governed accounting transition/environment, not an in-place ledger currency edit.
+6. Books/Core must enforce the invariant at authoritative creation and update boundaries, including administrative and supported direct-write paths. Payroll must not repair or override Books ledger currency.
 
-A correction to a Bookkeeping System's base currency after ledger creation must not silently rewrite existing ledger currencies. Any exceptional correction is a separately governed accounting change requiring explicit impact analysis, approval and audit evidence; it is not an ordinary currency update.
+The Books contract is deliberately distinct from transaction currency and presentation currency:
+- A ledger may record foreign-currency transactions. Those transactions are measured in the ledger's immutable functional currency using the applicable FX accounting rules and retained transaction-currency provenance.
+- Consolidated or group reports may translate separate entity ledgers into a presentation currency. Translation does not change any source ledger's functional currency.
+- No implicit FX conversion, netting, rounding substitution or relabelling is permitted by this contract.
+
+Any exceptional correction is a separately governed accounting change requiring explicit impact analysis, approval and audit evidence; it is not an ordinary currency update.
 
 ## 3. Payroll enforcement contract
 
@@ -43,7 +48,7 @@ A correction to a Bookkeeping System's base currency after ledger creation must 
 
 | Concern | Owner | Required responsibility |
 |---|---|---|
-| Base currency and ledger creation | Books/Core | Propagate `books.base_currency` into `ledgers.currency` |
+| Bookkeeping System base currency and ledger creation | Books/Core | Snapshot the system's authoritative `books.base_currency` into every new ledger's `ledgers.currency`; all ledgers in that system share the same functional currency |
 | Ledger currency lifecycle | Books/Core | Enforce immutability and govern exceptional corrections |
 | Ledger currency resolution | Books/Core | Expose the authoritative currency with the resolved ledger |
 | Calculation and posting validation | Payroll | Enforce exact equality at calculation and posting/retry |
@@ -63,19 +68,20 @@ A correction to a Bookkeeping System's base currency after ledger creation must 
 | Legacy record has no independently verified currency | Classify as `UNKNOWN`; do not infer or backfill |
 | Settlement, acknowledgement or reversal currency differs | Reject the cross-currency operation |
 
-## 7. Acceptance and implementation gates
+## 7. Implementation conformance and verification gates
 
-This proposal becomes the accepted cross-module contract only after Books/Core:
+The architecture is accepted. Books/Core must demonstrate:
 
-1. Confirms the actual `books.base_currency` to `ledgers.currency` provisioning path.
-2. Confirms that persisted ledger functional currency is immutable after creation, including all update/admin paths.
-3. Identifies and resolves any discrepancy between the documented ADR and current implementation.
-4. Accepts ownership of the Books-side invariant, with source and test evidence recorded in #617/#622.
+1. The actual `books.base_currency` to `ledgers.currency` provisioning path for every ledger-creation route.
+2. That every ledger in one Bookkeeping System inherits the same functional currency and that persisted ledger currency is immutable after creation, including administrative and supported direct-write paths.
+3. That changing the system base-currency setting cannot silently rewrite existing ledger currencies.
+4. That separate Bookkeeping Systems can retain different functional currencies without cross-system currency leakage.
+5. Source, test and documentation evidence recorded in [#1014](https://github.com/chrissherlock/entry/issues/1014) and linked to [#617](https://github.com/chrissherlock/entry/issues/617)/[#622](https://github.com/chrissherlock/entry/issues/622).
 
-After that acceptance, #622 may finalise its contract criterion and proceed with Payroll implementation, tests and documentation. Payroll-side schema/API work and any migration remain subject to their own acceptance criteria and explicit scope. This proposal alone is not implementation or migration approval.
+Payroll implementation remains blocked until Books/Core supplies the required invariant and evidence. Payroll-side schema/API work and any migration remain subject to their own acceptance criteria and explicit scope. This contract does not authorise production-data changes.
 
 ## 8. Related source and decisions
 
-- [ADR-0002](../../docs/adr/0002-accounting-entity-and-ledger-boundaries.md) currently describes ledger currency as inherited from the Bookkeeping System base currency; this document adds the proposed lifecycle rule but does not silently amend the accepted ADR.
+- [ADR-0002](../../docs/adr/0002-accounting-entity-and-ledger-boundaries.md) defines one legal/accounting entity per Bookkeeping System; this contract makes the inherited, immutable ledger-currency rule explicit and distinguishes separate-entity consolidation.
 - [#617](https://github.com/chrissherlock/entry/issues/617) tracks the cross-module identity contract and Books/Core owner decision.
 - [#622](https://github.com/chrissherlock/entry/issues/622) tracks Payroll currency equality, immutable provenance, legacy handling and verification.
