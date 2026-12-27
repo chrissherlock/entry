@@ -113,6 +113,30 @@ export const PERMISSIONS = [
     label: 'View Audit Trail',
     description: 'Inspect immutable system, user, period, and journal audit logs.',
   },
+  {
+    key: 'legal_entity.view',
+    group: 'Legal Entity Governance',
+    label: 'View Legal Entities & Ownership Proposals',
+    description: 'View canonical accounting-entity registry metadata and system-level ownership proposals without exposing protected identity evidence.',
+  },
+  {
+    key: 'legal_entity.manage',
+    group: 'Legal Entity Governance',
+    label: 'Create Legal Entities & Manage Descriptive Metadata',
+    description: 'Create canonical accounting-entity records and append non-identity descriptive metadata in operational duty.',
+  },
+  {
+    key: 'legal_entity.owner.propose',
+    group: 'Legal Entity Governance',
+    label: 'Propose System-Level Entity Ownership',
+    description: 'Submit evidence-referenced ownership proposals for independent approval; does not itself assign ownership.',
+  },
+  {
+    key: 'legal_entity.owner.approve',
+    group: 'Legal Entity Governance',
+    label: 'Approve System-Level Entity Ownership',
+    description: 'Independently approve or reject another principal’s ownership proposal after current claim and verification-decision resolution.',
+  },
   // Administration
   {
     key: 'users.manage',
@@ -249,6 +273,9 @@ export const PREDEFINED_ROLES = [
       'fx.revalue',
       'loan_audit.manage',
       'novated_leases.manage',
+      'legal_entity.view',
+      'legal_entity.manage',
+      'legal_entity.owner.propose',
     ],
   },
   {
@@ -279,6 +306,8 @@ export const PREDEFINED_ROLES = [
       'fx.revalue',
       'loan_audit.manage',
       'novated_leases.manage',
+      'legal_entity.view',
+      'legal_entity.owner.approve',
     ],
   },
   {
