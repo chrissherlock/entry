@@ -321,8 +321,8 @@ sequenceDiagram
         Outbox->>Books: POST /api/v1/ledger/events (Idempotency-Key)
         Books->>Books: Validate period, resolve asset roles, post balanced opening journal
         Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
+        Outbox->>Outbox: Mark ACKNOWLEDGED & store both Books IDs
     end
-    Outbox->>Outbox: Mark ACKNOWLEDGED & store both Books IDs
 ```
 
 ---
