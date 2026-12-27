@@ -150,8 +150,9 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     const rationale = cleanText(reason, 'reason', 500, { required: true });
     assertActorAuthority(actor, principal, 'legal_entity.manage');
     const expected = Number(expectedVersion);
-    if (!Number.isSafeInteger(expected) || expected < 1) {
-      throw new TypeError('A positive expectedVersion is required.');
+    if (expectedVersion === undefined || expectedVersion === null ||
+        !Number.isSafeInteger(expected) || expected < 0) {
+      throw new TypeError('A non-negative expectedVersion is required.');
     }
     return withTransaction(db, () => {
       const current = db.prepare(`
