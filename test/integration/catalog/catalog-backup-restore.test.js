@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createTestCatalog as createCatalog, installTestCatalogIdentityRegistry } from '../../helpers/catalog-identity.js';
+import { createZipBuffer, parseZipBuffer } from '../../../src/models/catalog/catalog.js';
 import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 
@@ -1378,4 +1379,80 @@ test('AC-03.01: restore-overwrite recovers each publication boundary before ackn
       restoreDebug('boundary:end', { failurePoint });
     }
   }
+});
+
+test('same-tenant overwrite refuses a backup whose Books currency differs from the active Core/Catalog/Books target', async (t) => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-currency-guard-')));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  t.after(async () => {
+    try { await catalog.closeAll(); } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  const target = catalog.createSystem({
+    name: 'Currency Guard Target',
+    currency: 'AUD',
+    provisionModulesNow: false,
+  }, 'admin');
+  installTestCatalogIdentityRegistry(catalog);
+  const backup = catalog.backupSystemDatabase(target.id, 'admin');
+  const entries = parseZipBuffer(backup.buffer);
+  const booksEntryName = [...entries.keys()].find((name) =>
+    name.toLowerCase().endsWith('.db') &&
+    !name.startsWith('erp/') &&
+    !name.startsWith('apps/')
+  );
+  assert.ok(booksEntryName, 'backup must contain one Books database');
+
+  const tamperedPath = path.join(dataDir, 'tampered-books.db');
+  fs.writeFileSync(tamperedPath, entries.get(booksEntryName));
+  const tamperedDb = new DatabaseSync(tamperedPath);
+  try {
+    tamperedDb.exec(`
+      DROP TRIGGER IF EXISTS trg_books_ledger_currency_anchor_update;
+      DROP TRIGGER IF EXISTS trg_books_currency_anchor_immutable;
+      UPDATE books SET currency = 'USD' WHERE 1 = 0;
+      UPDATE ledgers SET currency = 'USD' WHERE id = 1;
+      UPDATE books_system_currency_anchor
+      SET functional_currency = 'USD', updated_at = CURRENT_TIMESTAMP
+      WHERE id = 1;
+      PRAGMA wal_checkpoint(TRUNCATE);
+    `);
+  } finally {
+    tamperedDb.close();
+  }
+  for (const suffix of ['-wal', '-shm', '-journal']) {
+    fs.rmSync(tamperedPath + suffix, { force: true });
+  }
+  const tamperedBooks = fs.readFileSync(tamperedPath);
+  fs.rmSync(tamperedPath, { force: true });
+  entries.set(booksEntryName, tamperedBooks);
+
+  const manifest = JSON.parse(entries.get('manifest.json').toString('utf8'));
+  manifest.system.currency = 'USD';
+  const integrityEntry = manifest.integrity.entries.find((item) => item.name === booksEntryName);
+  assert.ok(integrityEntry, 'Books database must be covered by the integrity manifest');
+  integrityEntry.byteLength = tamperedBooks.length;
+  integrityEntry.sha256 = (await import('node:crypto')).createHash('sha256').update(tamperedBooks).digest('hex');
+  entries.set('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'));
+  const mismatchedBackup = createZipBuffer([...entries].map(([name, data]) => ({ name, data })));
+
+  assert.throws(
+    () => catalog.restoreSystemFromZip(mismatchedBackup, {
+      operation: 'overwrite_same_tenant',
+      overwriteSystemId: target.id,
+    }, 'admin'),
+    (error) => error.code === 'RESTORE_FUNCTIONAL_CURRENCY_MISMATCH'
+  );
+
+  assert.equal(catalog.getSystemContext(target.slug).ledger.resolveLedger(1).currency, 'AUD');
+  assert.equal(catalog.getCoreService().systemCurrency.getSystemCurrency({
+    systemSlug: target.slug,
+    erpGuid: target.erpGuid,
+  }).currency, 'AUD');
+  assert.equal(catalog.pathReservations.read({
+    generationId: target.pathGenerationId,
+    erpGuid: target.erpGuid,
+  }).lifecycleState, 'active');
 });
