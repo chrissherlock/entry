@@ -60,6 +60,8 @@ test('Entry.Pay resumes a persisted posting intent when Books committed but its 
     assert.equal(recovered.idempotentReplay, true);
     assert.ok(recovered.run.id > 0);
     assert.ok(recovered.journalEntry.id > 0);
+    assert.equal(recovered.run.currency, 'AUD', 'direct Payroll posting snapshots the resolved Books currency');
+    assert.equal(recovered.run.currencyVerified, 1);
     assert.equal(ctx.ledger.listJournalEntries(1).length, beforeJournals + 1);
     assert.equal(payroll.listPayrollRuns(1, actor).length, 1);
     assert.equal(

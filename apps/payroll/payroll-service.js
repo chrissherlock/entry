@@ -14,6 +14,7 @@ import {
   parsePositiveCents,
 } from '../../src/models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
+import { assertPayrollSettlementCurrencyMatch, classifyLegacyPayrollCurrency, normalizePayrollCurrency } from './payroll-currency.js';
 import { calculateEmployeePayLine } from './gross-to-net.js';
 import {
   listPayrollAccountRoleMappingHistory,
@@ -88,6 +89,22 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     return ledger.resolveLedger(ledgerId);
   }
 
+  function requireLedgerCurrency(activeLedger) {
+    const currency = normalizePayrollCurrency(activeLedger?.currency);
+    if (!currency) {
+      throw new LedgerError('The resolved Books ledger has no verified functional currency.', 409, 'PAYROLL_LEDGER_CURRENCY_UNAVAILABLE');
+    }
+    return currency;
+  }
+
+  function assertCurrencyMatch(sourceCurrency, targetCurrency) {
+    try {
+      return assertPayrollSettlementCurrencyMatch({ sourceCurrency, targetCurrency });
+    } catch (error) {
+      throw new LedgerError(error.message, 409, error.code || 'PAYROLL_CURRENCY_MISMATCH');
+    }
+  }
+
   function listPayrollRuns(ledgerId = null, actor = null) {
     if (actor && !actorHasPermission(actor, 'payroll.manage')) {
       throw new LedgerError('Permission "payroll.manage" is required to view payroll runs.', 403);
@@ -107,7 +124,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         SELECT
           id, ledger_id AS ledgerId, pay_period_start AS payPeriodStart,
           pay_period_end AS payPeriodEnd, pay_date AS payDate, description,
-          total_gross_cents AS totalGrossCents, total_employer_tax_cents AS totalEmployerTaxCents,
+          currency, currency_verified AS currencyVerified, total_gross_cents AS totalGrossCents, total_employer_tax_cents AS totalEmployerTaxCents,
           total_tax_withheld_cents AS totalTaxWithheldCents,
           total_super_benefit_cents AS totalSuperBenefitCents,
           total_net_pay_cents AS totalNetPayCents,
@@ -144,6 +161,9 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       payPeriodEnd: r.payPeriodEnd,
       payDate: r.payDate,
       description: r.description || '',
+      currency: r.currency || null,
+      currencyVerified: Number(r.currencyVerified || 0),
+      currencyStatus: classifyLegacyPayrollCurrency({ currency: r.currency, currencyVerified: r.currencyVerified }) === 'UNKNOWN' ? 'UNKNOWN' : 'VERIFIED',
       totalGrossCents: Number(r.totalGrossCents),
       totalEmployerTaxCents: Number(r.totalEmployerTaxCents),
       totalTaxWithheldCents: Number(r.totalTaxWithheldCents),
@@ -189,6 +209,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     }
 
     const activeLedger = resolveActiveLedger(ledgerId);
+    const ledgerCurrency = requireLedgerCurrency(activeLedger);
     const validStart = validateDate(payPeriodStart).slice(0, 10);
     const validEnd = validateDate(payPeriodEnd).slice(0, 10);
     const validPayDate = validateDate(payDate).slice(0, 10);
@@ -337,13 +358,13 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
           ledger_id, pay_period_start, pay_period_end, pay_date, description,
           total_gross_cents, total_employer_tax_cents, total_tax_withheld_cents, total_super_benefit_cents, total_net_pay_cents,
           cash_account_id, wages_expense_account_id, payroll_tax_expense_account_id, tax_payable_account_id, super_payable_account_id,
-          journal_entry_id, created_by_user_id, created_by_username, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+          journal_entry_id, created_by_user_id, created_by_username, created_at, currency, currency_verified
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
           activeLedger.id, validStart, validEnd, validPayDate, cleanDesc, totalGrossCents, totalEmployerTaxCents,
           totalTaxWithheldCents, totalSuperBenefitCents, totalNetPayCents, Number(cashAcc.id), Number(wagesAcc.id),
           payrollTaxExpAcc ? Number(payrollTaxExpAcc.id) : null, taxPayableAcc ? Number(taxPayableAcc.id) : null,
           superPayableAcc ? Number(superPayableAcc.id) : null, Number(journalEntry.id), actor && actor.id ? Number(actor.id) : null,
-          actor && actor.username || 'system', utcNowIso()
+          actor && actor.username || 'system', utcNowIso(), ledgerCurrency, 1
         );
         const runId = Number(info.lastInsertRowid);
         const insertLine = db.prepare('INSERT INTO payroll_lines (run_id, employee_name, gross_cents, employer_tax_cents, tax_withheld_cents, super_benefit_cents, net_pay_cents) VALUES (?, ?, ?, ?, ?, ?, ?)');
@@ -362,7 +383,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       payrollTaxExpenseAccountId: payrollTaxExpAcc ? Number(payrollTaxExpAcc.id) : null,
       taxPayableAccountId: taxPayableAcc ? Number(taxPayableAcc.id) : null,
       superPayableAccountId: superPayableAcc ? Number(superPayableAcc.id) : null,
-      lines: normalizedLines, journalLines: jeLines,
+      lines: normalizedLines, journalLines: jeLines, currency: ledgerCurrency,
     };
     const payloadHash = crypto.createHash('sha256').update(JSON.stringify(postingPayload)).digest('hex');
     const payloadJson = JSON.stringify(postingPayload);
@@ -393,13 +414,13 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         ledger_id, pay_period_start, pay_period_end, pay_date, description,
         total_gross_cents, total_employer_tax_cents, total_tax_withheld_cents, total_super_benefit_cents, total_net_pay_cents,
         cash_account_id, wages_expense_account_id, payroll_tax_expense_account_id, tax_payable_account_id, super_payable_account_id,
-        journal_entry_id, created_by_user_id, created_by_username, created_at, posting_operation_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        journal_entry_id, created_by_user_id, created_by_username, created_at, posting_operation_id, currency, currency_verified
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         activeLedger.id, validStart, validEnd, validPayDate, cleanDesc,
         totalGrossCents, totalEmployerTaxCents, totalTaxWithheldCents, totalSuperBenefitCents, totalNetPayCents,
         Number(cashAcc.id), Number(wagesAcc.id), payrollTaxExpAcc ? Number(payrollTaxExpAcc.id) : null,
         taxPayableAcc ? Number(taxPayableAcc.id) : null, superPayableAcc ? Number(superPayableAcc.id) : null,
-        Number(journalEntry.id), actor && actor.id ? Number(actor.id) : null, actor && actor.username || 'system', utcNowIso(), operation.id
+        Number(journalEntry.id), actor && actor.id ? Number(actor.id) : null, actor && actor.username || 'system', utcNowIso(), operation.id, ledgerCurrency, 1
       );
       const runId = Number(runInfo.lastInsertRowid);
       const insertLine = db.prepare('INSERT INTO payroll_lines (run_id, employee_name, gross_cents, employer_tax_cents, tax_withheld_cents, super_benefit_cents, net_pay_cents) VALUES (?, ?, ?, ?, ?, ?, ?)');
@@ -443,8 +464,12 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     ).get(batchId, activeLedger.id);
     if (!batch) throw new LedgerError('Payroll calculation batch not found.', 404);
     if (batch.status !== 'CALCULATED') throw new LedgerError('Only a completed immutable calculation batch can be posted.', 409);
-    const batchCurrency = String(batch.currency || '').trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(batchCurrency)) throw new LedgerError('Calculated Payroll batch has no valid ISO currency.', 422);
+    const batchCurrency = classifyLegacyPayrollCurrency({ currency: batch.currency, currencyVerified: batch.currency_verified });
+    if (batchCurrency === 'UNKNOWN') {
+      throw new LedgerError('Calculated Payroll batch has missing or unverified legacy currency; it cannot be posted or promoted automatically.', 422, 'PAYROLL_CURRENCY_UNKNOWN');
+    }
+    const ledgerCurrency = requireLedgerCurrency(activeLedger);
+    assertCurrencyMatch(ledgerCurrency, batchCurrency);
 
     const calculationLines = db.prepare(
       'SELECT * FROM payroll_calculation_lines WHERE batch_id = ? ORDER BY id'
@@ -565,6 +590,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
           employeeRef,
           effectiveDate: deduction.effectiveDate,
           sourceReference: deduction.sourceReference,
+          currency: batchCurrency,
           evidence,
         });
       }
@@ -604,7 +630,8 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         throw new LedgerError('Persisted Payroll posting intent is unreadable and requires administrator recovery.', 500);
       }
       if (postingPayload.calculationBatchHash !== batch.payload_hash ||
-          postingPayload.calculationBatchId !== batchId || postingPayload.entityId !== normalizedEntityId) {
+          postingPayload.calculationBatchId !== batchId || postingPayload.entityId !== normalizedEntityId ||
+          postingPayload.currency !== batchCurrency) {
         throw new LedgerError('Persisted Payroll posting intent no longer matches its immutable calculation batch.', 409);
       }
       operation = {
@@ -642,6 +669,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       postingPayload = {
         calculationBatchId: batchId,
         calculationBatchHash: batch.payload_hash,
+        currency: batchCurrency,
         entityId: normalizedEntityId,
         effectiveDate: batch.pay_date,
         description: cleanDesc,
@@ -700,13 +728,17 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     } catch {
       throw new LedgerError('Persisted Payroll posting intent is unreadable and requires administrator recovery.', 500);
     }
-    if (postingPayload.calculationBatchId !== batchId || postingPayload.calculationBatchHash !== batch.payload_hash || postingPayload.entityId !== normalizedEntityId) {
+    if (postingPayload.calculationBatchId !== batchId || postingPayload.calculationBatchHash !== batch.payload_hash ||
+        postingPayload.entityId !== normalizedEntityId || postingPayload.currency !== batchCurrency) {
       throw new LedgerError('Persisted Payroll posting intent no longer matches its immutable calculation batch.', 409);
     }
     if (!Array.isArray(postingPayload.acknowledgementFacts)) {
       throw new LedgerError('Persisted Payroll posting intent has no acknowledgement evidence snapshot.', 500);
     }
     acknowledgementFacts = postingPayload.acknowledgementFacts;
+    for (const acknowledgement of acknowledgementFacts) {
+      assertCurrencyMatch(batchCurrency, acknowledgement.currency);
+    }
     if (operation.completed) return { ...operation.completed, idempotentReplay: true };
 
     const commandResult = accountingCommands.executeCommand({
@@ -737,8 +769,8 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         ledger_id, pay_period_start, pay_period_end, pay_date, description,
         total_gross_cents, total_employer_tax_cents, total_tax_withheld_cents, total_super_benefit_cents, total_net_pay_cents,
         cash_account_id, wages_expense_account_id, payroll_tax_expense_account_id, tax_payable_account_id, super_payable_account_id,
-        journal_entry_id, created_by_user_id, created_by_username, created_at, posting_operation_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        journal_entry_id, created_by_user_id, created_by_username, created_at, posting_operation_id, currency, currency_verified
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         activeLedger.id, batch.pay_period_start, batch.pay_period_end, batch.pay_date, postingPayload.description,
         postingPayload.totals.grossCents, postingPayload.totals.employerTaxCents,
         postingPayload.totals.taxWithheldCents, postingPayload.totals.superBenefitCents, postingPayload.totals.netPayCents,
@@ -746,7 +778,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         roleAccountIds.PAYROLL_TAX_EXPENSE || roleAccountIds.EMPLOYER_SUPER_EXPENSE || null,
         roleAccountIds.PAYG_WITHHOLDING_PAYABLE || roleAccountIds.PAYROLL_TAX_PAYABLE || null,
         roleAccountIds.SUPER_PAYABLE || null,
-        Number(journalEntry.id), actor?.id ? Number(actor.id) : null, actor?.username || 'system', utcNowIso(), operation.id
+        Number(journalEntry.id), actor?.id ? Number(actor.id) : null, actor?.username || 'system', utcNowIso(), operation.id, batchCurrency, 1
       );
       const runId = Number(runInfo.lastInsertRowid);
       const linkInfo = db.prepare(
@@ -772,6 +804,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
             .update(`${acknowledgement.agreementId}|${acknowledgement.componentType}|${acknowledgement.sourceReference}`)
             .digest('hex');
           const acknowledgementKey = `entry.pay:${runId}:${payrollLineId}:${identityHash}`;
+          const acknowledgementCurrency = assertCurrencyMatch(batchCurrency, acknowledgement.currency);
           const envelope = {
             eventType: 'PAYROLL_DEDUCTION_ACKNOWLEDGED',
             schemaVersion: 1,
@@ -788,7 +821,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
               employeeRef: acknowledgement.employeeRef,
               componentType: acknowledgement.componentType,
               amountCents: acknowledgement.amountCents,
-              currency: batchCurrency,
+              currency: acknowledgementCurrency,
               effectiveDate: acknowledgement.effectiveDate,
               payDate: batch.pay_date,
               sourceReference: acknowledgement.sourceReference,
@@ -841,19 +874,27 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     if (!Array.isArray(workers) || workers.length === 0) {
       throw new LedgerError('At least one worker calculation is required.', 400);
     }
-    const normalizedCurrency = String(currency || activeLedger.currency || 'AUD').trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(normalizedCurrency)) throw new LedgerError('Payroll calculation currency must be a three-letter ISO currency code.', 400);
-    const legacyPayloadHash = crypto.createHash('sha256').update(JSON.stringify({
-      ledgerId: activeLedger.id, validStart, validEnd, validPayDate, description, calculationVersion, workers,
-    })).digest('hex');
+    const ledgerCurrency = requireLedgerCurrency(activeLedger);
+    let normalizedCurrency = ledgerCurrency;
+    if (currency !== null && currency !== undefined) {
+      if (typeof currency !== 'string' || !currency.trim()) {
+        throw new LedgerError('Payroll calculation currency must be omitted or a supported three-letter ISO currency code.', 400, 'PAYROLL_CURRENCY_INVALID');
+      }
+      normalizedCurrency = normalizePayrollCurrency(currency);
+      if (!normalizedCurrency) throw new LedgerError('Payroll calculation currency must be a supported three-letter ISO currency code.', 400, 'PAYROLL_CURRENCY_INVALID');
+      assertCurrencyMatch(ledgerCurrency, normalizedCurrency);
+    }
     const payloadHash = crypto.createHash('sha256').update(JSON.stringify({
       ledgerId: activeLedger.id, validStart, validEnd, validPayDate, description, calculationVersion, currency: normalizedCurrency, workers,
     })).digest('hex');
     const prior = db.prepare(
-      'SELECT id, payload_hash FROM payroll_calculation_batches WHERE ledger_id = ? AND idempotency_key = ?'
+      'SELECT id, payload_hash, currency, currency_verified FROM payroll_calculation_batches WHERE ledger_id = ? AND idempotency_key = ?'
     ).get(activeLedger.id, idem);
     if (prior) {
-      if (prior.payload_hash !== payloadHash && prior.payload_hash !== legacyPayloadHash) {
+      if (classifyLegacyPayrollCurrency({ currency: prior.currency, currencyVerified: prior.currency_verified }) === 'UNKNOWN') {
+        throw new LedgerError('Existing Payroll calculation batch has unverified legacy currency and cannot be replayed or promoted automatically; use a new idempotency key.', 409, 'PAYROLL_CURRENCY_UNKNOWN');
+      }
+      if (prior.payload_hash !== payloadHash) {
         throw new LedgerError('Idempotency-Key was already used for a different payroll calculation payload.', 409);
       }
       return { ...getPayrollCalculationBatch(Number(prior.id), activeLedger.id, actor), idempotentReplay: true };
@@ -1059,23 +1100,26 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
 
     return runInTransaction(db, () => {
       const priorInTransaction = db.prepare(
-        'SELECT id, payload_hash FROM payroll_calculation_batches WHERE ledger_id = ? AND idempotency_key = ?'
+        'SELECT id, payload_hash, currency, currency_verified FROM payroll_calculation_batches WHERE ledger_id = ? AND idempotency_key = ?'
       ).get(activeLedger.id, idem);
       if (priorInTransaction) {
-        if (priorInTransaction.payload_hash !== payloadHash && priorInTransaction.payload_hash !== legacyPayloadHash) {
+        if (classifyLegacyPayrollCurrency({ currency: priorInTransaction.currency, currencyVerified: priorInTransaction.currency_verified }) === 'UNKNOWN') {
+          throw new LedgerError('Existing Payroll calculation batch has unverified legacy currency and cannot be replayed or promoted automatically; use a new idempotency key.', 409, 'PAYROLL_CURRENCY_UNKNOWN');
+        }
+        if (priorInTransaction.payload_hash !== payloadHash) {
           throw new LedgerError('Idempotency-Key was already used for a different payroll calculation payload.', 409);
         }
         return { ...getPayrollCalculationBatch(Number(priorInTransaction.id), activeLedger.id, actor), idempotentReplay: true };
       }
       const info = db.prepare(
         'INSERT INTO payroll_calculation_batches (ledger_id, pay_period_start, pay_period_end, pay_date, description, ' +
-        'calculation_version, currency, idempotency_key, payload_hash, total_gross_cents, total_ote_cents, total_pre_tax_deductions_cents, ' +
+        'calculation_version, currency, currency_verified, idempotency_key, payload_hash, total_gross_cents, total_ote_cents, total_pre_tax_deductions_cents, ' +
         'total_taxable_gross_cents, total_payg_withheld_cents, total_help_withholding_cents, total_post_tax_deductions_cents, ' +
         'total_net_pay_cents, total_employer_super_cents, total_employer_payroll_tax_cents, total_leave_liability_delta_cents, ' +
-        'created_by_username, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        'created_by_username, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       ).run(
         activeLedger.id, validStart, validEnd, validPayDate, String(description || '').slice(0, 200),
-        String(calculationVersion), normalizedCurrency, idem, payloadHash, totals.gross, totals.ote, totals.preTax, totals.taxable,
+        String(calculationVersion), normalizedCurrency, 1, idem, payloadHash, totals.gross, totals.ote, totals.preTax, totals.taxable,
         totals.payg, totals.help, totals.postTax, totals.net, totals.super, totals.payrollTax, totals.leave,
         actor?.username || 'system', utcNowIso()
       );
@@ -1138,6 +1182,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       : null;
     return {
       ...batch,
+      currencyStatus: classifyLegacyPayrollCurrency({ currency: batch.currency, currencyVerified: batch.currency_verified }) === 'UNKNOWN' ? 'UNKNOWN' : 'VERIFIED',
       postedPayrollRunId: postedLink ? Number(postedLink.payrollRunId) : null,
       lines: lines.map((line) => ({
         ...line,

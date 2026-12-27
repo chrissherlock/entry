@@ -210,6 +210,18 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
     assert.equal(posted.run.calculationBatchId, batch.id);
     assert.ok(posted.run.id > 0);
     assert.ok(posted.journalEntry.id > 0);
+    assert.equal(posted.run.currency, 'AUD');
+    assert.equal(posted.run.currencyVerified, 1);
+    assert.equal(posted.run.currencyStatus, 'VERIFIED');
+    assert.equal(payrollDb.prepare('SELECT currency FROM payroll_runs WHERE id = ?').get(posted.run.id).currency, 'AUD');
+    assert.throws(
+      () => payrollDb.prepare('UPDATE payroll_runs SET currency = ? WHERE id = ?').run('USD', posted.run.id),
+      /currency is immutable/i
+    );
+    assert.throws(
+      () => payrollDb.prepare('UPDATE payroll_runs SET currency_verified = ? WHERE id = ?').run(0, posted.run.id),
+      /currency is immutable/i
+    );
     assert.equal(posted.run.lines.length, 1);
     assert.equal(posted.run.lines[0].calculationLineId, batchLine.id);
     assert.equal(posted.run.lines[0].grossCents, 100000);
@@ -241,6 +253,7 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
     assert.equal(ecmAck.payload.deedId, 27);
     assert.equal(ecmAck.payload.employeeRef, 'EMPLOYEE-001');
     assert.equal(ecmAck.payload.currency, 'AUD');
+    assert.equal(ecmAck.payload.currency, posted.run.currency, 'the acknowledgement currency matches the immutable Payroll run currency');
     assert.equal(ackRows.every((row) => row.status === 'pending' && row.entity_id === 'default' && Number(row.ledger_id) === 1), true);
     assert.equal(ackEnvelopes.some((event) => event.payload.amountCents === 0 || event.payload.sourceReference === 'novated-ecm-002'), false, 'zero-applied deductions and protected-floor shortfalls are never acknowledged');
     assert.throws(() => payrollDb.prepare('UPDATE payroll_acknowledgement_outbox SET payload_json = ? WHERE id = ?').run('{}', ackRows[0].id), /payload is immutable/i);

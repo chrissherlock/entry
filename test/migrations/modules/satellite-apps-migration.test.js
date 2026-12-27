@@ -219,6 +219,11 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
     assert.equal(legacyRunsInEntry, 1);
     const runsFromApp = await (await fetch(`${base}/payroll/api/v1/runs`, { headers: { Cookie: cookie } })).json();
     assert.equal(runsFromApp.runs.length, 2);
+    const migratedLegacyRun = runsFromApp.runs.find((run) => run.id === legacyPayroll.run.id);
+    assert.ok(migratedLegacyRun, 'the original Books Payroll run is present in Entry.Pay after migration');
+    assert.equal(migratedLegacyRun.currency, 'AUD');
+    assert.equal(migratedLegacyRun.currencyVerified, 1);
+    assert.equal(migratedLegacyRun.currencyStatus, 'VERIFIED', 'migration preserves currency only when the source run carries its verified marker');
     // Entry's authoritative ledger DID record the balanced payroll journal entry
     const postedPayJe = ctx.db
       .prepare('SELECT id FROM journal_entries WHERE id = ?')
