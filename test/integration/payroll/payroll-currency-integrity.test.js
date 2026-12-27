@@ -90,6 +90,43 @@ test('missing authoritative Books ledger currency fails closed before a calculat
   }
 });
 
+test('legacy calculation batches with the historical AUD default cannot be posted or promoted', () => {
+  const payrollDb = openPayrollDatabase(':memory:');
+  try {
+    const info = payrollDb.prepare(`
+      INSERT INTO payroll_calculation_batches (
+        ledger_id, pay_period_start, pay_period_end, pay_date, calculation_version,
+        idempotency_key, payload_hash, total_gross_cents, total_ote_cents,
+        total_pre_tax_deductions_cents, total_taxable_gross_cents, total_payg_withheld_cents,
+        total_help_withholding_cents, total_post_tax_deductions_cents, total_net_pay_cents,
+        total_employer_super_cents, total_employer_payroll_tax_cents,
+        total_leave_liability_delta_cents, created_at
+      ) VALUES (
+        1, '2025-12-01', '2025-12-14', '2025-12-15', 'ENTRY_PAY_GROSS_TO_NET_V1',
+        'legacy-default-key', 'legacy-payload-hash', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        '2025-12-15T00:00:00.000Z'
+      )
+    `).run();
+    const ledger = { resolveLedger: () => ({ id: 1, currency: 'AUD' }) };
+    const payroll = createPayroll(payrollDb, ledger, {
+      accountingCommands: { executeCommand() { throw new Error('Books must not be called for an UNKNOWN legacy batch.'); } },
+    });
+    const legacy = payrollDb.prepare('SELECT currency, currency_verified FROM payroll_calculation_batches WHERE id = ?').get(Number(info.lastInsertRowid));
+    assert.equal(legacy.currency, 'AUD');
+    assert.equal(legacy.currency_verified, 0);
+    assert.throws(
+      () => payroll.createPayrollRunFromCalculationBatch({
+        calculationBatchId: Number(info.lastInsertRowid),
+        idempotencyKey: 'legacy-default-posting-key',
+      }, 1, actor),
+      (error) => error.status === 422 && error.code === 'PAYROLL_CURRENCY_UNKNOWN'
+    );
+    assert.equal(payrollDb.prepare('SELECT COUNT(*) AS count FROM payroll_posting_operations').get().count, 0);
+  } finally {
+    payrollDb.close();
+  }
+});
+
 test('posting re-resolves ledger currency and rejects a stale batch before creating a posting intent', () => {
   const payrollDb = openPayrollDatabase(':memory:');
   try {
