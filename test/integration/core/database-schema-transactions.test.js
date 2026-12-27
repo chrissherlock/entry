@@ -640,7 +640,7 @@ test('createDatabase upgrades a legacy pre-column Books database losslessly', ()
     const upgraded = createDatabase(dbPath, { skipEnvInitialAdmin: true });
     try {
       assert.equal(upgraded.isTransaction, false);
-      assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version, 6);
+      assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version, 7);
       assert.equal(upgraded.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
 
       const ledgerCols = new Set(upgraded.prepare('PRAGMA table_info(ledgers)').all().map((c) => c.name));
