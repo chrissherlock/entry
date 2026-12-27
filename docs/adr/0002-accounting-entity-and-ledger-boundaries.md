@@ -24,12 +24,25 @@ To eliminate ambiguity across API contracts, permissions, and multi-entity workf
 
 | Attribute | Scoped To | Rationale |
 |---|---|---|
-| Base / Functional Currency | **Ledger** (default inherited from Bookkeeping System) | Every balanced journal entry posts in one functional currency (with multi-currency FX translation via `src/models/finance/fx.js`). |
+| Base Currency | **Bookkeeping System (legal/accounting entity)** | One authoritative entity base currency is snapshotted into each ledger created within that system. |
+| Functional Currency | **Ledger** (immutable snapshot of its Bookkeeping System base currency) | Every ledger has one functional currency; all ledgers within one Bookkeeping System share it. Foreign transaction currencies are handled separately through FX accounting. |
 | Chart of Accounts (CoA) | **Ledger** | Ensures account codes and taxonomy are unique and consistent within a book. |
 | Fiscal Calendar & Period Locks | **Ledger** | Closing a month or fiscal year locks posting cleanly per book. |
 | Tax Registration & Tax Codes (GST/VAT/Sales Tax) | **Ledger / Bookkeeping System** | Tax obligations belong to a legal/taxable entity. |
 | Users, RBAC, SoD & Service Tokens | **Bookkeeping System** | Strict tenant isolation: a credential or service token (`ent_<slug>_...`) is bound to one Bookkeeping System and explicit ledger/permission scopes. |
 | Branches, Locations, Departments, Projects | **Dimensions within a Ledger** | Enables branch/location P&L and departmental reporting without duplicating legal-entity charts or intercompany journals. |
+
+### 2.1 Functional-Currency Invariant Across Multiple Ledgers
+
+1. A Bookkeeping System represents one legal/accounting entity and has one authoritative `books.base_currency`.
+2. Every ledger created in that system snapshots the system base currency into `ledgers.currency`. That persisted value is the ledger's functional currency and is immutable after creation.
+3. All ledgers within one Bookkeeping System share the same functional currency. Multiple ledgers in that system may represent different accounting bases (for example statutory and management books), but they do not represent different functional currencies.
+4. A separate legal entity or separately governed accounting environment with a different functional currency is represented by a separate Bookkeeping System, with its own base currency and ledgers. A group of entities can therefore contain AUD-, USD- and GBP-functional Books systems.
+5. Foreign-currency transactions do not change ledger functional currency. They are measured and recorded under the applicable FX rules, retaining transaction-currency and rate provenance.
+6. Consolidated reporting may translate each entity's functional-currency financial statements into a group presentation currency and recognise the applicable translation differences. Translation is a reporting/consolidation operation; it never rewrites the source ledger's functional currency.
+7. Changing a Bookkeeping System's base-currency setting must not cascade into existing ledgers. A functional-currency change requires a separately governed accounting transition, not an ordinary update to an existing ledger.
+
+This boundary preserves the existing `1 Bookkeeping System = 1 Legal/Accounting Entity` model while allowing a multi-entity group to operate with multiple functional currencies. It does not imply that a single Bookkeeping System can contain ledgers with different functional currencies.
 
 ---
 
