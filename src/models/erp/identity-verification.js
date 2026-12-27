@@ -116,7 +116,14 @@ export function createIdentityVerificationService(db, {
   if (!db || typeof db.prepare !== 'function' || typeof db.exec !== 'function') throw new TypeError('An ERP SQLite database connection is required.');
   if (typeof recordAudit !== 'function') throw new TypeError('A same-database durable ERP audit writer is required.');
   const system = clean(systemRef, 'systemRef', 64).toLowerCase();
-  ensureIdentityVerificationSchemaV1(db, { systemRef: system });
+  const installed = db.prepare('SELECT name FROM erp_identity_schema_migrations WHERE version=1').get();
+  if (installed?.name !== 'system_scoped_identity_claims_evidence_verification_v1') {
+    fail('IDENTITY_SCHEMA_NOT_INSTALLED', 'The explicit identity-verification schema migration has not been installed for this ERP system.', 503);
+  }
+  const metadata = db.prepare('SELECT erp_guid FROM erp_metadata').all();
+  if (metadata.length !== 1 || String(metadata[0].erp_guid || '').toLowerCase() !== system) {
+    fail('ERP_IDENTITY_MISMATCH', 'Identity verification service system does not match the ERP database.', 409);
+  }
 
   function audit(actor, action, type, target, details) { recordAudit(actor, action, type, target, details); }
   function idempotent(operation, requestRef, payload, work, read) {
