@@ -8651,18 +8651,30 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         required: true,
         allowedStates: ['active'],
       });
-      const targetBooksContext = getSystemContext(target.slug);
-      const targetCurrencyAnchor = assertCatalogBooksCurrencyBinding(
-        targetBooksContext.db,
-        target,
-        activeTargetGeneration
-      );
-      if (validatedCurrencyAnchor.currency !== targetCurrencyAnchor.currency ||
-          validatedCurrencyAnchor.systemSlug !== target.slug ||
-          validatedCurrencyAnchor.erpGuid !== target.erpGuid ||
-          validatedCurrencyAnchor.pathGenerationId !== activeTargetGeneration.generationId) {
+      // Inspect the persisted Books currency binding without opening a
+      // tenant context. Context construction may migrate/write the database
+      // and requires the attachments directory to exist; restore-overwrite
+      // must be able to recover a missing attachment tree and must leave the
+      // target database byte-for-byte untouched until publication.
+      const { dbPath: targetBooksDbPath } = getSystemPaths(target);
+      let targetBooksDb = null;
+      let targetCurrencyAnchor;
+      try {
+        targetBooksDb = new DatabaseSync(targetBooksDbPath, { readOnly: true });
+        targetCurrencyAnchor = assertCatalogBooksCurrencyBinding(
+          targetBooksDb,
+          target,
+          activeTargetGeneration
+        );
+      } finally {
+        targetBooksDb?.close();
+      }
+      // Currency mismatch is reported here. Tenant identity mismatch is
+      // checked below against the complete ERP/module identity tuple so the
+      // established RESTORE_IDENTITY_MISMATCH result remains authoritative.
+      if (validatedCurrencyAnchor.currency !== targetCurrencyAnchor.currency) {
         throw new LedgerError(
-          'Same-tenant restore cannot replace the target Bookkeeping System functional currency or its Catalog identity.',
+          'Same-tenant restore cannot replace the target Bookkeeping System functional currency.',
           409,
           'RESTORE_FUNCTIONAL_CURRENCY_MISMATCH'
         );
