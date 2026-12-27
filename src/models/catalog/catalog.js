@@ -9549,7 +9549,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         restoreOperationJournal.advance(
           restorePlan.operationId,
           cleanupVerified ? 'rolled_back' : 'manual_repair',
-          { disposition: cleanupVerified ? 'owned_targets_removed_and_generation_retired' : 'cross_store_state_retained_or_cleanup_unverified_manual_repair' },
+          { disposition: cleanupVerified
+            ? 'owned_targets_removed_and_generation_retired'
+            : (coreBindingProvisioned
+              ? 'cross_store_state_retained_or_cleanup_unverified_manual_repair'
+              : 'cleanup_incomplete_or_unverified_manual_repair') },
         );
       }
       throw err;
