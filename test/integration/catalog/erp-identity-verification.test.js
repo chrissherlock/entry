@@ -268,6 +268,38 @@ test('decision requires exact linked evidence, profile, authority, channel and e
   } finally { db.close(); }
 });
 
+test('official evidence acquisition rejects inactive authority, invalid channel, bad intervals and source conflicts', () => {
+  const db = database();
+  try {
+    const expiredAuthority = service(db,{
+      resolveAuthority:(a) => ({valid:true,systemRef:SYSTEM,authorityRef:a.authorityRef,authorityVersion:a.authorityVersion,validTo:'2025-01-01T00:00:00.000Z'}),
+    });
+    assert.throws(() => createEvidence(expiredAuthority,{requestRef:'request:evidence:expired-authority'}),(e) => e.code === 'IDENTITY_REFERENCE_OUTSIDE_VALIDITY');
+    const invalidChannel = service(db,{
+      resolveVerificationChannel:(a) => ({valid:false,systemRef:SYSTEM,verificationChannelRef:a.verificationChannelRef,channelVersion:a.channelVersion,authorityRef:a.authorityRef,authorityVersion:a.authorityVersion}),
+    });
+    assert.throws(() => createEvidence(invalidChannel,{requestRef:'request:evidence:invalid-channel'}),(e) => e.code === 'IDENTITY_REFERENCE_NOT_ACCEPTABLE');
+    const svc = service(db), claim = createClaim(svc);
+    assert.throws(() => svc.registerEvidence({
+      evidenceKind:'DOCUMENT',sourceRecordRef:'source-record:bad-interval',
+      acquisitionMethod:'CUSTOMER_SUPPLIED',acquiredAt:'2026-01-02T00:00:00.000Z',
+      sourceValidFrom:'2026-01-04T00:00:00.000Z',sourceValidTo:'2026-01-03T00:00:00.000Z',
+      acquiredByPrincipalRef:'human:7',actorPrincipalRef:'human:7',actor:maker,
+      reasonCode:'BAD_INTERVAL',reason:'Invalid synthetic source interval.',requestRef:'request:evidence:bad-interval',
+    }),/sourceValidTo must be later/i);
+    const conflicting = createEvidence(svc,{
+      sourceAuthorityRef:'urn:entry:authority:AU:OTHER',verificationChannelRef:'urn:entry:verification-channel:AU:OTHER',
+      requestRef:'request:evidence:conflicting-source',
+    });
+    svc.linkEvidence({
+      claimRef:claim.claimRef,claimVersion:1,evidenceDocumentRef:conflicting.evidenceDocumentRef,
+      evidenceRoleRef:ROLE_SUPPORTS,actorPrincipalRef:'human:7',actor:maker,
+      reasonCode:'LINK',reason:'Link synthetic conflicting source.',requestRef:'request:link:conflict',
+    });
+    assert.throws(() => createDecision(svc,claim,conflicting,{requestRef:'request:decision:conflict'}),(e) => e.code === 'IDENTITY_EVIDENCE_SOURCE_CONTEXT_MISMATCH');
+  } finally { db.close(); }
+});
+
 test('current-reliance resolver returns exact #625 basis and fails closed for stale, expired, disputed or revoked state', () => {
   const db = database();
   try {
