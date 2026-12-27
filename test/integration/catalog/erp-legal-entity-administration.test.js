@@ -252,6 +252,8 @@ test('owner proposal approval validates exact supported claim and commits basis,
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM accounting_entity_basis_evidence_refs').get().count), 1);
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM erp_audit_logs').get().count), 3);
     assert.equal(service.listOwnerProposals()[0].decision, 'APPROVED');
+    assert.equal(service.getOwnershipDiagnostics().status, 'VALID');
+    assert.equal(service.getOwnershipDiagnostics().accountingEntityRef, entity.accountingEntityRef);
   } finally { db.close(); }
 });
 
