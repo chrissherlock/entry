@@ -178,6 +178,11 @@ npm start
 
 - Passwords must be at least 10 characters and cannot be `"admin"`.
 - Setup secrets and passwords are never written to structured logs or admin diagnostics.
+
+- The username must be 3–80 characters with no whitespace. The optional email must be a valid address of at most 120 characters; the optional name is limited to 80 characters.
+- If any initial-admin environment setting is supplied, provide the complete username/password pair. Partial settings fail startup instead of silently switching to setup-token mode.
+- The legacy `ENTRY_ADMIN_USERNAME` / `ENTRY_ADMIN_PASSWORD` pair remains supported. If both legacy and `ENTRY_INITIAL_ADMIN_*` credential pairs are set, they must match; conflicting pairs are rejected.
+- `ENTRY_INITIAL_ADMIN_MUST_CHANGE_PASSWORD`, when set, must be `0` or `1`.
 - Optionally pass `ENTRY_SETUP_TOKEN=<high-entropy-secret>` if you want to pre-provision the one-time browser setup token.
 
 ---
