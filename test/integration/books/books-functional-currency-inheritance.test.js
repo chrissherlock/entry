@@ -58,6 +58,10 @@ test('Books persistence rejects direct ledger currency inserts and updates', (t)
   db.prepare("UPDATE ledgers SET name = 'Renamed GBP ledger' WHERE id = 1").run();
   assert.equal(db.prepare('SELECT name FROM ledgers WHERE id = 1').get().name, 'Renamed GBP ledger');
   assert.equal(db.prepare('SELECT currency FROM ledgers WHERE id = 1').get().currency, 'GBP');
+
+  db.prepare("UPDATE system_settings SET default_currency = 'AUD' WHERE id = 1").run();
+  const ledger = createLedger(db);
+  assert.equal(ledger.resolveLedger(1).currency, 'GBP', 'the resolver must return the persisted ledger currency, not the current system default');
 });
 
 test('unbound legacy Books databases fail closed instead of inferring a currency', (t) => {
@@ -72,12 +76,41 @@ test('unbound legacy Books databases fail closed instead of inferring a currency
 
   const ledger = createLedger(db);
   assert.throws(
+    () => ledger.resolveLedger(1),
+    (error) => error instanceof LedgerError && error.code === 'LEDGER_CURRENCY_UNAVAILABLE'
+  );
+  assert.throws(
     () => ledger.createLedgerSystem({ name: 'Unbound secondary ledger' }),
     (error) => error instanceof LedgerError &&
       error.code === 'BOOKS_SYSTEM_CURRENCY_UNAVAILABLE' &&
       error.status === 409
   );
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledgers').get().count, 1);
+});
+
+test('ledger resolver fails closed when persisted currency is corrupt or conflicts with the Bookkeeping System anchor', (t) => {
+  const mismatchedDb = createBoundBooksDatabase('GBP');
+  const invalidDb = createBoundBooksDatabase('GBP');
+  t.after(() => {
+    mismatchedDb.close();
+    invalidDb.close();
+  });
+
+  // Simulate corruption below the supported persistence boundary so the
+  // resolver, rather than the write trigger, is responsible for failing closed.
+  mismatchedDb.exec('DROP TRIGGER IF EXISTS trg_books_ledger_currency_anchor_update;');
+  mismatchedDb.prepare("UPDATE ledgers SET currency = 'USD' WHERE id = 1").run();
+  assert.throws(
+    () => createLedger(mismatchedDb).resolveLedger(1),
+    (error) => error instanceof LedgerError && error.code === 'LEDGER_CURRENCY_AUTHORITY_MISMATCH'
+  );
+
+  invalidDb.exec('DROP TRIGGER IF EXISTS trg_books_ledger_currency_anchor_update;');
+  invalidDb.prepare("UPDATE ledgers SET currency = '' WHERE id = 1").run();
+  assert.throws(
+    () => createLedger(invalidDb).resolveLedger(1),
+    (error) => error instanceof LedgerError && error.code === 'LEDGER_CURRENCY_UNAVAILABLE'
+  );
 });
 
 test('standalone Books fixtures retain one AUD functional currency across secondary ledgers', (t) => {

@@ -498,7 +498,25 @@ export function createLedger(db, options = {}) {
   }
 
   function mapLedgerRow(row) {
-    const currency = row.currency || DEFAULT_CURRENCY;
+    let currency;
+    let systemCurrency;
+    try {
+      currency = validateCurrency(row.currency);
+      systemCurrency = resolveBooksSystemCurrency(db, { allowProvisioning: true }).currency;
+    } catch {
+      throw new LedgerError(
+        'Persisted ledger functional currency is missing, invalid or unbound.',
+        409,
+        'LEDGER_CURRENCY_UNAVAILABLE'
+      );
+    }
+    if (currency !== systemCurrency) {
+      throw new LedgerError(
+        'Persisted ledger functional currency does not match the authoritative Bookkeeping System currency.',
+        409,
+        'LEDGER_CURRENCY_AUTHORITY_MISMATCH'
+      );
+    }
     const createdAt = normalizeUtcTimestamp(row.createdAt);
     const fallbackFy = computeDefaultFiscalYear(currency, createdAt);
     return {
