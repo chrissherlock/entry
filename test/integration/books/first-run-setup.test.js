@@ -367,3 +367,45 @@ test('Books preserves an existing valid setup token file and matching hash acros
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test('Books injected token-file write failure rolls back the hash and permits restart recovery', () => {
+  const dir = makeTempDir('entry-books-token-write-injected-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const token = 'books-injected-write-failure-token';
+  const injectedFailure = new Error('injected Books token-file publication failure');
+  const originalWriteFileSync = fs.writeFileSync;
+  let recovered;
+  try {
+    fs.writeFileSync = function patchedWriteFileSync(target, ...args) {
+      if (typeof target === 'number') throw injectedFailure;
+      return originalWriteFileSync.call(this, target, ...args);
+    };
+    assert.throws(
+      () => createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: token }),
+      (error) => error === injectedFailure,
+    );
+  } finally {
+    fs.writeFileSync = originalWriteFileSync;
+  }
+
+  try {
+    const probe = new DatabaseSync(dbPath);
+    try {
+      const settingsTable = probe.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'system_settings'"
+      ).get();
+      assert.equal(settingsTable, undefined);
+      assert.equal(fs.existsSync(path.join(dir, '.first-run-setup-token')), false);
+    } finally {
+      probe.close();
+    }
+
+    recovered = createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: token });
+    assert.equal(recovered.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, hashSetupToken(token));
+    assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\\n`);
+  } finally {
+    recovered?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
