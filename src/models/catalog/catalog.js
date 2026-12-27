@@ -3655,7 +3655,17 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       reserveNewCatalogDatabase(dbPath, createPlan.createdFiles);
       erpCreationCapability = reserveNewErpDatabase(erpDbPath, createPlan.createdFiles);
-      db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false, skipEnvInitialAdmin: true });
+      db = createDatabase(dbPath, {
+        attachmentsDir,
+        writeSetupTokenFile: false,
+        skipEnvInitialAdmin: true,
+        bookkeepingSystemIdentity: {
+          systemSlug: slug,
+          erpGuid,
+          pathGenerationId: provisioningReservation.generationId,
+          functionalCurrency: cleanCurrency,
+        },
+      });
       // Apply global catalog regional defaults to the new system's system_settings
       db.prepare(
         `UPDATE system_settings
@@ -3684,10 +3694,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       db.prepare(
         `UPDATE ledgers
-         SET name = ?, currency = ?, fiscal_year_start_month = ?, fiscal_year_start = ?,
+         SET name = ?, fiscal_year_start_month = ?, fiscal_year_start = ?,
              fiscal_year_end = ?, accounting_method = ?, description = ?
          WHERE id = 1`
-      ).run(cleanName, cleanCurrency, fyMonth, fyStart, fyEnd, cleanMethod, String(description || ''));
+      ).run(cleanName, fyMonth, fyStart, fyEnd, cleanMethod, String(description || ''));
 
       // Configure Break-Glass System Administrator (with Admin Duties enabled) inside the new system DB
       if (adminSpec) {
@@ -3913,6 +3923,26 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       });
       const completedSystem = getSystemById(finalRegistered.id);
       if (!deferPathGenerationActivation) {
+        const anchorActivation = db.prepare(`
+          UPDATE books_system_currency_anchor
+          SET provisioning_state = 'ACTIVE', updated_at = ?
+          WHERE id = 1
+            AND system_slug = ?
+            AND erp_guid = ?
+            AND path_generation_id = ?
+            AND functional_currency = ?
+            AND provisioning_state = 'PROVISIONING'
+            AND first_ledger_created = 1
+        `).run(
+          utcNowIso(),
+          slug,
+          erpGuid,
+          provisioningReservation.generationId,
+          ledgerMeta.currency
+        );
+        if (Number(anchorActivation.changes) !== 1) {
+          throw new LedgerError('Books currency anchor could not be activated for the reserved Catalog system generation.', 409, 'BOOKS_CURRENCY_ANCHOR_ACTIVATION_FAILED');
+        }
         pathReservations.transition({
           generationId: provisioningReservation.generationId,
           erpGuid: provisioningReservation.erpGuid,
