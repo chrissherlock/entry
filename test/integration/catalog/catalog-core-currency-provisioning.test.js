@@ -13,7 +13,7 @@ test('Catalog provisioning binds Core currency before creating the primary Books
   const core = catalog.getCoreService();
   assert.ok(core);
 
-  t.after(() => {
+  t.after(async () => {
     try { await catalog.closeAll(); } finally {
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
