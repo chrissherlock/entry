@@ -8,10 +8,16 @@ test('entry.core schema: applies the typed-membership schema migration and enfor
     const uv = Number(db.prepare('PRAGMA user_version').get().user_version);
     assert.equal(uv, 2, 'Core schema v2 includes typed membership and Bookkeeping System currency binding migrations');
     const migration = db.prepare('SELECT version, name FROM schema_migrations ORDER BY version').all().map((row) => ({ ...row }));
-    assert.deepEqual(migration, [{
-      version: 1,
-      name: 'typed_core_book_membership_subject_and_lifecycle_fields',
-    }]);
+    assert.deepEqual(migration, [
+      {
+        version: 1,
+        name: 'typed_core_book_membership_subject_and_lifecycle_fields',
+      },
+      {
+        version: 2,
+        name: 'core_system_book_currency_binding',
+      },
+    ]);
 
     const tables = new Set(
       db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name)
