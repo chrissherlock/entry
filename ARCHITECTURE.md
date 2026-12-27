@@ -18,6 +18,7 @@ Entry is an **API-first accounting platform designed to serve as the financial s
 > - [ADR-0010: Transactional Outbox & Financial Event Delivery Lifecycle](docs/adr/0010-transactional-outbox-and-event-delivery-lifecycle.md) ([Developer Guide](devdocs/architecture/transactional-outbox-guide.md), [Commands vs. Trusted Events Boundary](docs/specs/commands-vs-trusted-events-boundary.md))
 > - [ADR-0011: Canonical Lease Module Consolidation](docs/adr/0011-canonical-lease-module-consolidation.md) (`#66`)
 > - [ADR-0012: Per-Module RBAC & Cross-Module SoD Conflict Matrix](docs/adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md) ([Discovery & Onboarding Wizard UI Spec](docs/specs/discovery-onboarding-wizard-ui.md), [Entry UX Architecture Spec](docs/specs/entry-ux-architecture-spec.md), [Permission Graph & Capabilities Guide](docs/guides/permission-graph-and-capabilities.md))
+> - [ADR-0026: Supported SQLite Persistence Profile, Limits and Import Boundary](docs/adr/0026-sqlite-persistence-profile-and-boundary.md) (`#926`, [Benchmark & Guard Guide](devdocs/testing/sqlite-persistence-benchmark-and-guard.md))
 > - **[Master ERP Roadmap](devdocs/plans/2026-12-10-entry_erp_unified_roadmap.md)** *(Single Authoritative Delivery Sequence — governed by [devdocs/README.md](devdocs/README.md), `#69`)*
 > - **[Master Plan: Unifying `erp.books`, Satellite Services, Identity & Configuration](devdocs/architecture/master-plan-unifying-erp-books.md)** *(Implemented & Verified)*
 
