@@ -162,6 +162,12 @@ export function createTutorial(db, ledger, auth) {
   }
 
   function createTutorialLedgerForUser(user, cur = MAZO_CURRICULUM) {
+    const systemCurrency = ledger.getBookSystemCurrency?.() || null;
+    const curriculumCurrency = String(cur.currency || '').trim().toUpperCase();
+    if (systemCurrency && curriculumCurrency && systemCurrency !== curriculumCurrency) {
+      throw new Error('Tutorial currency must match the owning Bookkeeping System functional currency.');
+    }
+    const resolvedCurrency = systemCurrency || curriculumCurrency || 'AUD';
     const spec = getTutorialSystemSpec(cur.key);
     const baseName = spec?.systemName || `Tutorial: ${cur.title}`;
     // In Database-Per-System mode, the dedicated tutorial DB already has its single primary ledger.
@@ -196,7 +202,7 @@ export function createTutorial(db, ledger, auth) {
         `)
         .run(
           candidate,
-          cur.currency || 'AUD',
+          resolvedCurrency,
           cur.fiscalYearStart,
           cur.fiscalYearEnd,
           `Interactive 12-Month Accounting Tutorial — ${cur.title}`,
