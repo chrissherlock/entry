@@ -80,6 +80,86 @@ function failAfterSchemaDdl(db, failureMarker) {
   });
 }
 
+
+function createLegacyAuthDatabase(db, { roleConstraint = true, themeConstraint = true, seedUser = false } = {}) {
+  const roleCheck = roleConstraint ? "CHECK (role IN ('admin', 'user'))" : '';
+  const themeCheck = themeConstraint ? "CHECK (theme IN ('light', 'dark'))" : '';
+  db.exec(`
+    CREATE TABLE users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      display_name TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user' ${roleCheck},
+      theme TEXT NOT NULL DEFAULT 'light' ${themeCheck},
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE system_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      country TEXT NOT NULL DEFAULT 'AU',
+      timezone TEXT NOT NULL DEFAULT 'Australia/Sydney',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  if (seedUser) {
+    db.prepare(
+      'INSERT INTO users (id, username, display_name, password_hash, role, theme) VALUES (1, ?, ?, ?, ?, ?)'
+    ).run('legacy.user', 'Legacy User', 'legacy-password-hash', 'admin', 'dark');
+  }
+}
+
+function createLegacyBooksCoreTables(db) {
+  db.exec(`
+    CREATE TABLE ledgers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE accounts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      code TEXT NOT NULL,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL CHECK (type IN ('asset', 'liability', 'equity', 'income', 'expense')),
+      is_system INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (ledger_id, code)
+    );
+    CREATE TABLE users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      display_name TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
+      theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE system_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      country TEXT NOT NULL DEFAULT 'AU',
+      timezone TEXT NOT NULL DEFAULT 'Australia/Sydney',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE journal_entries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+      entry_date TEXT NOT NULL,
+      description TEXT NOT NULL,
+      entry_type TEXT NOT NULL DEFAULT 'standard' CHECK (entry_type IN ('opening', 'standard')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE journal_lines (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
+      account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      debit_cents INTEGER NOT NULL DEFAULT 0,
+      credit_cents INTEGER NOT NULL DEFAULT 0,
+      memo TEXT NOT NULL DEFAULT ''
+    );
+    INSERT INTO ledgers (id, name) VALUES (1, 'Legacy Co');
+  `);
+}
+
 for (const schema of schemaInitialisers) {
   test(`${schema.name} schema initialisation commits on success`, () => {
     const db = new DatabaseSync(':memory:');
@@ -688,3 +768,158 @@ test('createCatalog upgrades legacy catalog schema losslessly and prepared audit
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('auth schema preflights legacy role/theme rebuilds then commits bootstrap transactionally', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    createLegacyAuthDatabase(db, { roleConstraint: true, themeConstraint: true, seedUser: true });
+    db.exec('PRAGMA foreign_keys = ON;');
+
+    ensureAuthTables(db, { skipEnvInitialAdmin: true });
+
+    assert.equal(db.isTransaction, false);
+    assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+    assert.equal(db.prepare('SELECT display_name FROM users WHERE id = 1').get().display_name, 'Legacy User');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM system_settings').get().count, 1);
+    db.prepare("UPDATE users SET role = 'bookkeeper', theme = 'auto' WHERE id = 1").run();
+    assert.deepEqual(
+      db.prepare('PRAGMA foreign_key_check').all(),
+      [],
+      'legacy users rebuild must preserve valid foreign-key relationships',
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('auth schema preflights a theme-only legacy users rebuild before transactional bootstrap', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    createLegacyAuthDatabase(db, { roleConstraint: false, themeConstraint: true, seedUser: true });
+    db.exec('PRAGMA foreign_keys = ON;');
+
+    ensureAuthTables(db, { skipEnvInitialAdmin: true });
+
+    assert.equal(db.isTransaction, false);
+    assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+    db.prepare("UPDATE users SET theme = 'auto' WHERE id = 1").run();
+    assert.equal(db.prepare('SELECT theme FROM users WHERE id = 1').get().theme, 'auto');
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+  } finally {
+    db.close();
+  }
+});
+
+test('legacy Books core preflight does not commit administrator/settings bootstrap before the main transaction', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    createLegacyBooksCoreTables(db);
+    db.exec('PRAGMA foreign_keys = ON;');
+    db.exec(`
+      CREATE TRIGGER fail_legacy_settings_insert
+      BEFORE INSERT ON system_settings
+      BEGIN
+        SELECT RAISE(ABORT, 'injected legacy settings insert failure');
+      END;
+    `);
+
+    assert.throws(
+      () => ensureBooksCoreSchema(db, {
+        dbPath: ':memory:',
+        attachmentsDir: path.join(os.tmpdir(), 'entry-707-attachments'),
+        initialAdmin: {
+          username: 'legacy.bootstrap.admin',
+          password: 'StrongPassword#2026!',
+          givenName: 'Legacy',
+          familyName: 'Bootstrap',
+        },
+      }),
+      /injected legacy settings insert failure/,
+    );
+
+    assert.equal(db.isTransaction, false);
+    assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM users').get().count, 0,
+      'initial administrator insert must roll back with settings initialization');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM system_settings').get().count, 0,
+      'system settings row must roll back with administrator insertion');
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+    const usersSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get().sql;
+    assert.doesNotMatch(usersSql, /CHECK\s*\(\s*role\s+IN\s*\(\s*'admin'\s*,\s*'user'\s*\)\s*\)/i,
+      'the independent legacy schema rebuild remains committed and restartable');
+  } finally {
+    db.close();
+  }
+});
+
+test('legacy setup-token hash failure rolls back bootstrap state and restart adopts the published file', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-707-token-recovery-'));
+  const dbPath = path.join(tmpDir, 'legacy-books.db');
+  const tokenPath = path.join(tmpDir, '.first-run-setup-token');
+  let db = new DatabaseSync(dbPath);
+  let restarted;
+  try {
+    createLegacyAuthDatabase(db, { roleConstraint: true, themeConstraint: true });
+    db.exec(`
+      CREATE TRIGGER fail_legacy_setup_token_hash
+      BEFORE UPDATE OF first_run_setup_token_hash ON system_settings
+      WHEN NEW.first_run_setup_token_hash != ''
+      BEGIN
+        SELECT RAISE(ABORT, 'injected legacy setup-token hash failure');
+      END;
+    `);
+
+    assert.throws(
+      () => ensureAuthTables(db, { dbPath, skipEnvInitialAdmin: true }),
+      /injected legacy setup-token hash failure/,
+    );
+    assert.equal(db.isTransaction, false);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM users').get().count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM system_settings').get().count, 0,
+      'settings row and token hash must roll back together');
+    assert.equal(fs.existsSync(tokenPath), true,
+      'file-first token publication remains available for restart recovery');
+    const publishedToken = fs.readFileSync(tokenPath, 'utf8').trim();
+    assert.ok(publishedToken.length >= 32);
+
+    db.close();
+    db = null;
+    restarted = new DatabaseSync(dbPath);
+    restarted.exec('DROP TRIGGER fail_legacy_setup_token_hash;');
+    ensureAuthTables(restarted, { dbPath, skipEnvInitialAdmin: true });
+
+    const hash = restarted.prepare(
+      'SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1'
+    ).get().hash;
+    assert.equal(hash, hashSetupToken(publishedToken));
+    assert.equal(fs.readFileSync(tokenPath, 'utf8'), `${publishedToken}\\n`);
+    assert.equal(restarted.isTransaction, false);
+  } finally {
+    try { db?.close(); } catch { /* already closed */ }
+    restarted?.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('auth schema rejects a legacy users rebuild inside a caller transaction before mutation', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    createLegacyAuthDatabase(db, { roleConstraint: true, themeConstraint: true });
+    db.exec('BEGIN;');
+    db.exec('CREATE TABLE caller_work (id INTEGER PRIMARY KEY);');
+    db.prepare('INSERT INTO caller_work (id) VALUES (7)').run();
+
+    assert.throws(
+      () => ensureAuthTables(db, { skipEnvInitialAdmin: true }),
+      /must complete before the auth\/bootstrap transaction begins/,
+    );
+    assert.equal(db.isTransaction, true);
+    assert.equal(tableExists(db, 'roles'), false, 'legacy preflight must fail before schema mutation');
+    assert.equal(db.prepare('SELECT id FROM caller_work').get().id, 7);
+    db.exec('ROLLBACK;');
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK;');
+    db.close();
+  }
+});
+
