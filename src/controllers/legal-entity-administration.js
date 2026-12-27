@@ -10,10 +10,14 @@ export function createLegalEntityAdministrationRouter({
   const router = express.Router();
   const authenticate = requireAuth || ((_req, _res, next) => next());
 
-  function service(req) {
-    const store = typeof resolveErpStore === 'function'
+  function erpStore(req) {
+    return typeof resolveErpStore === 'function'
       ? resolveErpStore(req)
       : req.ctx?.erpStore;
+  }
+
+  function service(req) {
+    const store = erpStore(req);
     if (!store?.legalEntityAdministration) {
       const error = new Error('The authenticated ERP administration store is unavailable.');
       error.status = 503;
@@ -147,7 +151,9 @@ export function createLegalEntityAdministrationRouter({
         actor: actor.actor,
         reason: body.reason,
         resolveVerificationDecision,
-        hasPostedHistory,
+        hasPostedHistory: typeof hasPostedHistory === 'function'
+          ? () => hasPostedHistory(req)
+          : () => erpStore(req)?.hasPostedHistory?.() ?? null,
       });
       res.json(result);
     } catch (error) { respondError(res, error); }
