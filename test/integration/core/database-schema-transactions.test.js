@@ -98,6 +98,10 @@ function createLegacyAuthDatabase(db, { roleConstraint = true, themeConstraint =
       id INTEGER PRIMARY KEY CHECK (id = 1),
       country TEXT NOT NULL DEFAULT 'AU',
       timezone TEXT NOT NULL DEFAULT 'Australia/Sydney',
+      locale TEXT NOT NULL DEFAULT 'en-US',
+      date_format TEXT NOT NULL DEFAULT 'YMD',
+      time_format TEXT NOT NULL DEFAULT '24h',
+      default_currency TEXT NOT NULL DEFAULT 'AUD',
       first_run_setup_token_hash TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -139,6 +143,10 @@ function createLegacyBooksCoreTables(db) {
       id INTEGER PRIMARY KEY CHECK (id = 1),
       country TEXT NOT NULL DEFAULT 'AU',
       timezone TEXT NOT NULL DEFAULT 'Australia/Sydney',
+      locale TEXT NOT NULL DEFAULT 'en-US',
+      date_format TEXT NOT NULL DEFAULT 'YMD',
+      time_format TEXT NOT NULL DEFAULT '24h',
+      default_currency TEXT NOT NULL DEFAULT 'AUD',
       first_run_setup_token_hash TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
