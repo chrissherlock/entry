@@ -251,12 +251,7 @@ export function createIdentityVerificationService(db, {
     const acquired = time(input.acquiredAt, 'acquiredAt');
     const issued = time(input.sourceIssuedAt, 'sourceIssuedAt', true), validFrom = time(input.sourceValidFrom, 'sourceValidFrom', true), validTo = time(input.sourceValidTo, 'sourceValidTo', true);
     if (validFrom && validTo && validTo <= validFrom) throw new TypeError('sourceValidTo must be later than sourceValidFrom.');
-    if (['OFFICIAL_PORTAL_RETRIEVAL','OFFICIAL_API_RETRIEVAL','DIRECT_AUTHORITY_CONFIRMATION'].includes(method)) {
-      if (!authorityRef || !channelRef) fail('IDENTITY_SOURCE_AUTHORITY_REQUIRED', 'Independent source acquisition requires exact authority and permitted channel references.');
-      const authorityResult = resolved(adapter(resolveAuthority, '#627 authority')({ systemRef: system, authorityRef, authorityVersion, effectiveAt: acquired }), { systemRef: system, authorityRef, authorityVersion }, '#627 authority');
-      const channelResult = resolved(adapter(resolveVerificationChannel, '#627 channel')({ systemRef: system, verificationChannelRef: channelRef, channelVersion, authorityRef, authorityVersion, effectiveAt: acquired }), { systemRef: system, verificationChannelRef: channelRef, channelVersion, authorityRef, authorityVersion }, '#627 channel');
-      effective(authorityResult, acquired, '#627 authority'); effective(channelResult, acquired, '#627 channel');
-    }
+
     const digestAlgorithm = input.digestAlgorithm ? String(input.digestAlgorithm).toLowerCase() : null;
     const contentDigest = input.contentDigest ? String(input.contentDigest).toLowerCase() : null;
     if ((digestAlgorithm === null) !== (contentDigest === null) || (digestAlgorithm && !['sha256','sha512'].includes(digestAlgorithm)) ||
@@ -271,6 +266,12 @@ export function createIdentityVerificationService(db, {
       reasonCode: clean(input.reasonCode, 'reasonCode', 80), reason: rationale(input.reason),
     };
     return idempotent('EVIDENCE_REGISTER', input.requestRef, data, () => {
+      if (['OFFICIAL_PORTAL_RETRIEVAL','OFFICIAL_API_RETRIEVAL','DIRECT_AUTHORITY_CONFIRMATION'].includes(method)) {
+        if (!authorityRef || !channelRef) fail('IDENTITY_SOURCE_AUTHORITY_REQUIRED', 'Independent source acquisition requires exact authority and permitted channel references.');
+        const authorityResult = resolved(adapter(resolveAuthority, '#627 authority')({ systemRef: system, authorityRef, authorityVersion, effectiveAt: acquired }), { systemRef: system, authorityRef, authorityVersion }, '#627 authority');
+        const channelResult = resolved(adapter(resolveVerificationChannel, '#627 channel')({ systemRef: system, verificationChannelRef: channelRef, channelVersion, authorityRef, authorityVersion, effectiveAt: acquired }), { systemRef: system, verificationChannelRef: channelRef, channelVersion, authorityRef, authorityVersion }, '#627 channel');
+        effective(authorityResult, acquired, '#627 authority'); effective(channelResult, acquired, '#627 channel');
+      }
       const evidence = newRef('ied'), recorded = new Date().toISOString();
       db.prepare('INSERT INTO erp_identity_evidence_documents (evidence_document_ref,system_ref,evidence_kind,source_record_ref,source_authority_ref,source_authority_version,verification_channel_ref,channel_version,acquisition_method,acquired_by_principal_ref,submitter_principal_ref,acquired_at,source_issued_at,source_valid_from,source_valid_to,digest_algorithm,content_digest,recorded_at,reason_code,reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
         .run(evidence,system,kind,data.sourceRecordRef,authorityRef,authorityVersion,channelRef,channelVersion,method,acquiredBy,data.submitterPrincipalRef,acquired,issued,validFrom,validTo,digestAlgorithm,contentDigest,recorded,data.reasonCode,data.reason);
