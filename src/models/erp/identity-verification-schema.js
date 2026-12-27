@@ -440,6 +440,13 @@ export function assertIdentityVerificationSchemaV1(db, { systemRef } = {}) {
     throw error;
   }
   verifyInstalled(db);
+  const invalidClaimPointer = db.prepare('SELECT 1 FROM erp_identity_claims c LEFT JOIN erp_identity_claim_versions v ON v.system_ref=c.system_ref AND v.claim_ref=c.claim_ref AND v.version=c.current_version WHERE v.claim_ref IS NULL LIMIT 1').get();
+  const invalidDecisionPointer = db.prepare('SELECT 1 FROM erp_identity_current_decisions p LEFT JOIN erp_identity_verification_decisions d ON d.system_ref=p.system_ref AND d.decision_ref=p.decision_ref AND d.claim_ref=p.claim_ref AND d.claim_version=p.claim_version WHERE d.decision_ref IS NULL LIMIT 1').get();
+  if (invalidClaimPointer || invalidDecisionPointer) {
+    const error = new Error('Identity verification current projections do not match their immutable history.');
+    error.code = 'ERP_IDENTITY_SCHEMA_PROJECTION_MISMATCH';
+    throw error;
+  }
   if (db.prepare('PRAGMA foreign_key_check').all().length) {
     const error = new Error('Identity verification schema contains foreign-key integrity violations.');
     error.code = 'ERP_IDENTITY_SCHEMA_FOREIGN_KEY_VIOLATION';
