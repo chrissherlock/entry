@@ -1007,6 +1007,14 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
       ORDER BY created_at, proposal_ref
     `).all();
     const future = pending.filter((proposal) => Date.parse(proposal.effectiveAt) > instant.getTime());
+    const lifecyclePending = db.prepare(`
+      SELECT lifecycle_proposal_ref AS proposalRef,accounting_entity_ref AS accountingEntityRef,
+             event_type AS eventType,effective_at AS effectiveAt
+      FROM accounting_entity_lifecycle_proposals_current
+      WHERE decision IS NULL
+      ORDER BY created_at,lifecycle_proposal_ref
+    `).all();
+    const futureLifecycle = lifecyclePending.filter((proposal) => Date.parse(proposal.effectiveAt) > instant.getTime());
     const reasons = [];
     let status = 'VALID';
     let basisRelationshipRef = null;
@@ -1015,6 +1023,29 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     if (!current) {
       status = 'UNASSIGNED';
       reasons.push('SYSTEM_OWNER_MISSING');
+      const latestOwnerEvent = db.prepare(`
+        SELECT owner_event_ref AS ownerEventRef,event_type AS eventType,
+               accounting_entity_ref AS accountingEntityRef,supersedes_event_ref AS supersedesEventRef
+        FROM bookkeeping_system_owner_history
+        WHERE NOT EXISTS (
+          SELECT 1 FROM bookkeeping_system_owner_history successor
+          WHERE successor.supersedes_event_ref = bookkeeping_system_owner_history.owner_event_ref
+        )
+        ORDER BY recorded_at DESC LIMIT 1
+      `).get();
+      if (latestOwnerEvent?.eventType === 'REVOCATION' && latestOwnerEvent.supersedesEventRef) {
+        const previous = db.prepare('SELECT accounting_entity_ref AS accountingEntityRef FROM bookkeeping_system_owner_history WHERE owner_event_ref = ?')
+          .get(latestOwnerEvent.supersedesEventRef);
+        const lifecycle = previous?.accountingEntityRef ? db.prepare(`
+          SELECT event_type AS eventType FROM accounting_entity_lifecycle_events
+          WHERE accounting_entity_ref = ? ORDER BY rowid DESC LIMIT 1
+        `).get(previous.accountingEntityRef) : null;
+        lifecycleState = lifecycle?.eventType || 'ACTIVE';
+        reasons.push('SYSTEM_OWNER_REVOKED');
+        if (lifecycleState === 'ARCHIVED' || lifecycleState === 'SUPERSEDED') {
+          reasons.push(lifecycleState === 'ARCHIVED' ? 'ENTITY_ARCHIVED' : 'ENTITY_SUPERSEDED');
+        }
+      }
     } else {
       const event = db.prepare(`
         SELECT owner_event_ref AS ownerEventRef, event_type AS eventType,
@@ -1074,6 +1105,8 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
       }
     }
 
+    if (lifecyclePending.length) reasons.push('ENTITY_LIFECYCLE_REVIEW_PENDING');
+    if (futureLifecycle.length) reasons.push('FUTURE_LIFECYCLE_EVENT_PENDING');
     if (pending.length > 1) {
       reasons.push('MULTIPLE_PENDING_OWNER_PROPOSALS');
       if (status === 'VALID' || status === 'UNASSIGNED') status = 'CONFLICT';
@@ -1102,6 +1135,9 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
       pendingProposalCount: pending.length,
       pendingProposalRefs: pending.map((proposal) => proposal.proposalRef),
       futureProposalRefs: future.map((proposal) => proposal.proposalRef),
+      pendingLifecycleProposalCount: lifecyclePending.length,
+      pendingLifecycleProposalRefs: lifecyclePending.map((proposal) => proposal.proposalRef),
+      futureLifecycleProposalRefs: futureLifecycle.map((proposal) => proposal.proposalRef),
       reasonCodes: [...new Set(reasons)],
       evaluatedAt: at,
     };
