@@ -17,7 +17,7 @@ This specification defines the source-grounded operator-state manifest, canonica
 
 ## 1.1 First-run setup-token publication and recovery
 
-Books and Catalog use separate database/hash and filesystem paths, but share this publication invariant: create the raw token file exclusively with private permissions before committing its SHA-256 hash. This ordering prevents a failed initial file write from leaving a newly committed, unrecoverable hash.
+Books and Catalog use separate database/hash and filesystem paths. Both share one publication invariant: create the raw token file exclusively with private permissions before committing its SHA-256 hash. This ordering prevents a failed initial file write from leaving a newly committed, unrecoverable hash.
 
 | Database state | Token-file state | Startup behaviour |
 |---|---|---|
@@ -27,7 +27,7 @@ Books and Catalog use separate database/hash and filesystem paths, but share thi
 | Existing setup hash | File missing | Require `ENTRY_SETUP_TOKEN` to contain the original raw token; verify it against the stored hash, then recreate the file exclusively. |
 | Existing setup hash | File exists but is unsafe or hash-mismatched | Fail closed. Do not overwrite, follow, rotate or invalidate the existing token. |
 
-A missing-file recovery never treats a newly supplied, non-matching token as permission to rotate the hash. If the original raw token is unavailable, retain the database and token-related state for controlled recovery; do not clear the hash while it is uncertain whether the original token was delivered. Token values must not appear in logs, issue comments or diagnostic bundles.
+A missing-file recovery never treats a newly supplied, non-matching token as permission to rotate the hash. If the original raw token is unavailable, retain the database and token-related state for controlled recovery. Never clear the hash while delivery of the original token is uncertain. Token values must not appear in logs, issue comments, or diagnostic bundles.
 
 ## 1.2 Initial Administrator Bootstrap Configuration (#708)
 
@@ -42,7 +42,13 @@ Books initial-administrator credentials are optional, but if any bootstrap field
 | `ENTRY_INITIAL_ADMIN_MUST_CHANGE_PASSWORD` | Optional; accepts only `0` or `1`. |
 | `ENTRY_ADMIN_USERNAME`, `ENTRY_ADMIN_PASSWORD` | Supported legacy aliases. They must be supplied together. If both legacy and new pairs are present, the trimmed usernames and exact passwords must match. |
 
-An explicitly supplied `options.initialAdmin` object takes precedence over process environment values and must itself contain a complete username/password pair; it never falls through to environment credentials when incomplete. Username, email and name validation share the ordinary Books account-creation rules. Partial pairs, conflicting aliases, invalid fields and invalid password values fail closed with secret-safe errors before schema mutation. If no initial-admin fields are supplied, first-run setup-token mode remains unchanged.
+An explicitly supplied `options.initialAdmin` object takes precedence over process environment values and must contain a complete username and password pair. It never falls through to environment credentials when incomplete. Username, email, and name validation share the ordinary Books account-creation rules. Partial pairs, conflicting aliases, invalid fields, and invalid password values fail closed with secret-safe errors before schema mutation. If no initial-admin fields are supplied, first-run setup-token mode remains unchanged.
+
+## 1.3 Books Administrator Recovery and Books-to-Catalog Migration Policy (`#709`, `#710`, `#711`)
+
+- **No silent startup promotion (`#709`):** `ensureAuthTables()` never grants `admin` to an existing user solely because zero administrators exist. Deliberate break-glass recovery uses `scripts/recover-books-admin.mjs` (`recoverBooksAdministrator`), which grants `admin_role = 'admin'` and writes an atomic `audit_logs` entry (`devdocs/security/books-administrator-recovery-policy.md`).
+- **Catalog administrator eligibility (`#711`):** `selectEligibleLegacyCatalogAdmins()` selects only enabled legacy Books accounts with primary `role = 'admin'`. Books Admin Duty (`admin_role`) never conveys system-wide Catalog Administrator eligibility (`devdocs/security/books-to-catalog-admin-eligibility-policy.md`).
+- **Catalog credential isolation (`#710`):** Eligible accounts carry over only their primary `users.password_hash` via `seedCatalogAdminFromHash()`. Books `admin_password_hash` is never copied or accepted by Catalog, blank hashes fail closed, and case-insensitive duplicates never overwrite existing `catalog_users` rows (`devdocs/security/books-to-catalog-admin-credential-mapping.md`).
 
 ## 2. Canonical Deployment Root and Immutable Release Layout (`AC-01.2`)
 
