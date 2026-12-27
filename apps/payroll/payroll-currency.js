@@ -1,7 +1,9 @@
+const SUPPORTED_CURRENCY_CODES = new Set(Intl.supportedValuesOf('currency'));
+
 export function normalizePayrollCurrency(value) {
   if (typeof value !== 'string') return null;
   const currency = value.trim().toUpperCase();
-  if (!/^[A-Z]{3}$/.test(currency)) return null;
+  if (!/^[A-Z]{3}$/.test(currency) || !SUPPORTED_CURRENCY_CODES.has(currency)) return null;
   try {
     new Intl.NumberFormat('en-US', { style: 'currency', currency });
     return currency;
