@@ -631,3 +631,36 @@ test('Books startup warns and preserves a legacy stale token file when its clean
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test('Books setup preserves a token file whose contents no longer match its cleanup hash', () => {
+  const dir = makeTempDir('entry-books-token-retirement-hash-mismatch-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const tokenPath = path.join(dir, '.first-run-setup-token');
+  const db = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+  const auth = createAuth(db);
+  const rawToken = fs.readFileSync(tokenPath, 'utf8').trim();
+  const originalWarn = console.warn;
+  const warnings = [];
+  try {
+    fs.writeFileSync(tokenPath, 'different-content\n', { mode: 0o600 });
+    console.warn = (...args) => warnings.push(args);
+    const result = auth.completeFirstRunSetup({
+      setupToken: rawToken,
+      username: 'books.mismatch.admin',
+      givenName: 'Books',
+      familyName: 'Mismatch',
+      password: 'StrongPassword#2026!',
+    });
+    assert.equal(result.user.username, 'books.mismatch.admin');
+    assert.equal(fs.readFileSync(tokenPath, 'utf8'), 'different-content\n');
+    assert.equal(db.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, hashSetupToken(rawToken));
+    const warningText = warnings.flat().map((value) => typeof value === 'string' ? value : JSON.stringify(value)).join(' ');
+    assert.match(warningText, /ERR_SETUP_TOKEN_FILE_HASH_MISMATCH/);
+    assert.doesNotMatch(warningText, new RegExp(rawToken));
+  } finally {
+    console.warn = originalWarn;
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
