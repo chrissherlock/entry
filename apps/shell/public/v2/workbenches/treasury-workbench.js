@@ -172,9 +172,39 @@ export async function renderTreasuryWorkbench(root, capPayload) {
         </div>
       </section>
       <section class="v2-metrics-strip" aria-label="Treasury Headline Metrics">
-        <div class="v2-metric-cell"><div class="v2-metric-label">Physical Bank Cash</div><div class="v2-metric-value">${esc(fmtMoney(physicalTotal, currency))}</div></div>
-        <div class="v2-metric-cell"><div class="v2-metric-label">Virtual Allocations</div><div class="v2-metric-value">${esc(fmtMoney(allocatedTotal, currency))}</div></div>
-        <div class="v2-metric-cell"><div class="v2-metric-label">Unallocated Cash</div><div class="v2-metric-value">${esc(fmtMoney(unallocatedCash, currency))}</div></div>
+        <div class="v2-metric-cell">
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">Physical Bank Cash</div>
+            <span class="v2-metric-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10h18M4 10V8l8-4 8 4v2M6 10v8M10 10v8M14 10v8M18 10v8M3 18h18"/></svg></span>
+          </div>
+          <div class="v2-metric-value">${esc(fmtMoney(physicalTotal, currency))}</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">Cleared statement balances</span>
+            <button type="button" class="v2-metric-link" data-treasury-tab="feeds">Bank Feeds &rarr;</button>
+          </div>
+        </div>
+        <div class="v2-metric-cell">
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">Virtual Allocations</div>
+            <span class="v2-metric-icon v2-metric-icon--info" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span>
+          </div>
+          <div class="v2-metric-value">${esc(fmtMoney(allocatedTotal, currency))}</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">Earmarked reserves &amp; buckets</span>
+            <button type="button" class="v2-metric-link" data-treasury-tab="allocations">Manage Buckets &rarr;</button>
+          </div>
+        </div>
+        <div class="v2-metric-cell">
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">Unallocated Cash</div>
+            <span class="v2-metric-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></span>
+          </div>
+          <div class="v2-metric-value">${esc(fmtMoney(unallocatedCash, currency))}</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">Available to reconcile or transfer</span>
+            <button type="button" class="v2-metric-link" data-treasury-tab="reconciliations">Reconciliations &rarr;</button>
+          </div>
+        </div>
       </section>
       <section class="v2-card">
         <div class="v2-segmented-tabs" role="tablist" aria-label="${esc(title)} views">

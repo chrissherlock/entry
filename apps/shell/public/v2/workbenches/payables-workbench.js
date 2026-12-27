@@ -328,9 +328,39 @@ export async function renderPayablesWorkbench(root, capPayload) {
           : ''
       }
       <section class="v2-metrics-strip" aria-label="Payables Headline Metrics">
-        <div class="v2-metric-cell"><div class="v2-metric-label">Total Billed</div><div class="v2-metric-value">${esc(fmtMoney(totalPayablesCents, currency))}</div></div>
-        <div class="v2-metric-cell"><div class="v2-metric-label">3-Way Matched / Hold</div><div class="v2-metric-value">${esc(matchedCount)} / ${esc(exceptionCount)}</div></div>
-        <div class="v2-metric-cell"><div class="v2-metric-label">Pending Batches</div><div class="v2-metric-value">${esc(pendingBatchesCount)}</div></div>
+        <div class="v2-metric-cell">
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">Total Billed</div>
+            <span class="v2-metric-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></span>
+          </div>
+          <div class="v2-metric-value">${esc(fmtMoney(totalPayablesCents, currency))}</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">${esc(bills.length)} bills &middot; ${esc(suppliers.length)} suppliers</span>
+            <button type="button" class="v2-metric-link" data-ap-tab="bills">View Bills &rarr;</button>
+          </div>
+        </div>
+        <div class="v2-metric-cell">
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">3-Way Matched / Hold</div>
+            <span class="v2-metric-icon ${exceptionCount > 0 ? 'v2-metric-icon--warn' : 'v2-metric-icon--info'}" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+          </div>
+          <div class="v2-metric-value">${esc(matchedCount)} / ${esc(exceptionCount)}</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">${exceptionCount > 0 ? `${esc(exceptionCount)} variance hold${exceptionCount === 1 ? '' : 's'}` : 'No match exceptions'}</span>
+            <button type="button" class="v2-metric-link" data-ap-tab="orders">POs &amp; Receipts &rarr;</button>
+          </div>
+        </div>
+        <div class="v2-metric-cell">
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">Pending Batches</div>
+            <span class="v2-metric-icon v2-metric-icon--info" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>
+          </div>
+          <div class="v2-metric-value">${esc(pendingBatchesCount)}</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">${esc(batches.length)} total payment batches</span>
+            <button type="button" class="v2-metric-link" data-ap-tab="batches">Payment Batches &rarr;</button>
+          </div>
+        </div>
       </section>
       <section class="v2-card">
         <div class="v2-segmented-tabs" role="tablist" aria-label="Entry.Payables sections">

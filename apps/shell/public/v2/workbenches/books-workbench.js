@@ -244,9 +244,39 @@ export async function renderBooksWorkbench(root, capPayload) {
         </div>
       </section>
       <section class="v2-metrics-strip" aria-label="Ledger Headline Metrics">
-        <div class="v2-metric-cell"><div class="v2-metric-label">Total Assets</div><div class="v2-metric-value">${esc(fmtMoney(totalAssets, currency))}</div></div>
-        <div class="v2-metric-cell"><div class="v2-metric-label">Total Liabilities</div><div class="v2-metric-value">${esc(fmtMoney(totalLiabilities, currency))}</div></div>
-        <div class="v2-metric-cell"><div class="v2-metric-label">Net Position</div><div class="v2-metric-value">${esc(fmtMoney(netWorth, currency))}</div></div>
+        <div class="v2-metric-cell">
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">Total Assets</div>
+            <span class="v2-metric-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10h18M5 6h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/></svg></span>
+          </div>
+          <div class="v2-metric-value">${esc(fmtMoney(totalAssets, currency))}</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">${esc(accounts.filter((a) => a.type === 'asset').length)} asset accounts</span>
+            <button type="button" class="v2-metric-link" data-books-tab="coa">Chart of Accounts &rarr;</button>
+          </div>
+        </div>
+        <div class="v2-metric-cell">
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">Total Liabilities</div>
+            <span class="v2-metric-icon v2-metric-icon--warn" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg></span>
+          </div>
+          <div class="v2-metric-value">${esc(fmtMoney(totalLiabilities, currency))}</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">${esc(accounts.filter((a) => a.type === 'liability').length)} liability accounts</span>
+            <button type="button" class="v2-metric-link" data-books-tab="coa">Inspect Balances &rarr;</button>
+          </div>
+        </div>
+        <div class="v2-metric-cell">
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">Net Position</div>
+            <span class="v2-metric-icon v2-metric-icon--info" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 3 5-6"/></svg></span>
+          </div>
+          <div class="v2-metric-value">${esc(fmtMoney(netWorth, currency))}</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">${esc(entries.length)} journal entries</span>
+            <button type="button" class="v2-metric-link" data-books-tab="transactions">View Ledger &rarr;</button>
+          </div>
+        </div>
       </section>
       <section class="v2-card">
         <div class="v2-segmented-tabs" role="tablist" aria-label="${esc(title)} views">

@@ -359,9 +359,43 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
           const activeLabel = moduleKey === 'leases' && isPersonal ? 'Novated Vehicles' : ml.active;
           const secondaryLabel = moduleKey === 'leases' && isPersonal ? null : ml.secondary;
           return `
-            <div class="v2-metric-cell"><div class="v2-metric-label">${esc(activeLabel)}</div><div class="v2-metric-value">${esc(activeCount)}</div></div>
-            <div class="v2-metric-cell"><div class="v2-metric-label">${esc(ml.value)}</div><div class="v2-metric-value">${esc(fmtMoney(totalAmountCents, currency))}</div></div>
-            ${secondaryLabel ? `<div class="v2-metric-cell"><div class="v2-metric-label">${esc(secondaryLabel)}</div><div class="v2-metric-value">${esc(secondaryList.length)}</div></div>` : ''}
+            <div class="v2-metric-cell">
+              <div class="v2-metric-head">
+                <div class="v2-metric-label">${esc(activeLabel)}</div>
+                <span class="v2-metric-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg></span>
+              </div>
+              <div class="v2-metric-value">${esc(activeCount)}</div>
+              <div class="v2-metric-foot">
+                <span class="v2-metric-sub">${esc(primaryList.length)} total in register</span>
+                <button type="button" class="v2-metric-link" data-sat-tab="primary">Open Register &rarr;</button>
+              </div>
+            </div>
+            <div class="v2-metric-cell">
+              <div class="v2-metric-head">
+                <div class="v2-metric-label">${esc(ml.value)}</div>
+                <span class="v2-metric-icon v2-metric-icon--info" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span>
+              </div>
+              <div class="v2-metric-value">${esc(fmtMoney(totalAmountCents, currency))}</div>
+              <div class="v2-metric-foot">
+                <span class="v2-metric-sub">Ties out to Entry.Books</span>
+                <a href="/v2/#books" class="v2-metric-link">View Ledger &rarr;</a>
+              </div>
+            </div>
+            ${
+              secondaryLabel
+                ? `<div class="v2-metric-cell">
+                    <div class="v2-metric-head">
+                      <div class="v2-metric-label">${esc(secondaryLabel)}</div>
+                      <span class="v2-metric-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+                    </div>
+                    <div class="v2-metric-value">${esc(secondaryList.length)}</div>
+                    <div class="v2-metric-foot">
+                      <span class="v2-metric-sub">Directory &amp; linked items</span>
+                      <button type="button" class="v2-metric-link" data-sat-tab="secondary">Open ${esc(secondaryLabel)} &rarr;</button>
+                    </div>
+                  </div>`
+                : ''
+            }
           `;
         })()}
       </section>
