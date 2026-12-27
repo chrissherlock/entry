@@ -325,66 +325,161 @@ export function createIdentityVerificationService(db, {
   function createVerificationDecision(input = {}) {
     const claim = clean(input.claimRef, 'claimRef'), version = Number(input.claimVersion);
     if (!Number.isSafeInteger(version) || version < 1) throw new TypeError('A positive claimVersion is required.');
-    const finding = String(input.finding || '').toUpperCase(), method = String(input.assessmentMethod || '').toUpperCase();
+    const finding = String(input.finding || '').toUpperCase();
+    const method = String(input.assessmentMethod || '').toUpperCase();
     if (!FINDINGS.has(finding) || !ASSESSMENTS.has(method)) throw new TypeError('Unsupported verification finding or assessment method.');
     if (!Array.isArray(input.evidenceRefs) || input.evidenceRefs.length === 0) fail('IDENTITY_DECISION_EVIDENCE_REQUIRED', 'A decision must bind a non-empty exact evidence set.');
     const principal = assertActor(input.actor, input.actorPrincipalRef, 'identity.verification.decide', system);
     const from = time(input.effectiveFrom, 'effectiveFrom'), to = time(input.effectiveTo, 'effectiveTo', true);
     if (to && to <= from) throw new TypeError('effectiveTo must be later than effectiveFrom.');
-    const profileRef = cleanOpaqueRef(input.jurisdictionProfileRef, 'jurisdictionProfileRef'), profileVer = clean(input.profileVersion, 'profileVersion', 40);
-    const authorityRef = cleanOpaqueRef(input.authorityRef, 'authorityRef'), authorityVer = clean(input.authorityVersion, 'authorityVersion', 40);
-    const channelRef = cleanOpaqueRef(input.verificationChannelRef, 'verificationChannelRef'), channelVer = clean(input.channelVersion, 'channelVersion', 40);
-    const ruleRef = cleanOpaqueRef(input.verifierEligibilityRuleRef, 'verifierEligibilityRuleRef'), ruleVer = clean(input.verifierRuleVersion, 'verifierRuleVersion', 40);
+    const profileRef = cleanOpaqueRef(input.jurisdictionProfileRef, 'jurisdictionProfileRef');
+    const profileVer = clean(input.profileVersion, 'profileVersion', 40);
+    const authorityRef = cleanOpaqueRef(input.authorityRef, 'authorityRef');
+    const authorityVer = clean(input.authorityVersion, 'authorityVersion', 40);
+    const channelRef = cleanOpaqueRef(input.verificationChannelRef, 'verificationChannelRef');
+    const channelVer = clean(input.channelVersion, 'channelVersion', 40);
+    const ruleRef = cleanOpaqueRef(input.verifierEligibilityRuleRef, 'verifierEligibilityRuleRef');
+    const ruleVer = clean(input.verifierRuleVersion, 'verifierRuleVersion', 40);
     const legalFormRef = input.legalFormRef ? cleanOpaqueRef(input.legalFormRef, 'legalFormRef') : null;
     const legalFormVer = input.legalFormVersion ? clean(input.legalFormVersion, 'legalFormVersion', 40) : null;
     if ((legalFormRef === null) !== (legalFormVer === null)) throw new TypeError('Legal-form reference and version must be paired.');
-    const reasonCode = clean(input.reasonCode, 'reasonCode', 80), reason = rationale(input.reason);
+    const reasonCode = clean(input.reasonCode, 'reasonCode', 80);
+    const reason = rationale(input.reason);
+    const evidence = [];
+    const seen = new Set();
+    for (const item of input.evidenceRefs) {
+      const evidenceDocumentRef = clean(item?.evidenceDocumentRef, 'evidenceDocumentRef');
+      const evidenceRoleRef = clean(item?.evidenceRoleRef, 'evidenceRoleRef');
+      const evidenceRoleVersion = clean(item?.evidenceRoleVersion, 'evidenceRoleVersion', 40);
+      if (!ROLES.has(evidenceRoleRef)) throw new TypeError('Unsupported #630 evidence role.');
+      const key = evidenceDocumentRef + '|' + evidenceRoleRef + '|' + evidenceRoleVersion;
+      if (seen.has(key)) throw new TypeError('Duplicate evidence reference in decision set.');
+      seen.add(key);
+      evidence.push({ evidenceDocumentRef, evidenceRoleRef, evidenceRoleVersion });
+    }
+    const assurance = method === 'DOCUMENT_REVIEW' ? 'DOCUMENT_REVIEWED' : 'INDEPENDENTLY_AUTHORITY_CONFIRMED';
+    const supersedes = input.supersedesDecisionRef ? clean(input.supersedesDecisionRef, 'supersedesDecisionRef') : null;
+    const payload = {
+      claim, version, evidence, finding, method, assurance, profileRef, profileVer,
+      authorityRef, authorityVer, channelRef, channelVer, ruleRef, ruleVer,
+      principal, from, to, legalFormRef, legalFormVer, supersedes, reasonCode, reason,
+    };
+    const readDecision = (key) => {
+      const row = db.prepare('SELECT decision_ref AS verificationDecisionRef,claim_ref AS claimRef,claim_version AS claimVersion,finding,assurance_level AS assuranceLevel,recorded_at AS recordedAt FROM erp_identity_verification_decisions WHERE system_ref=? AND decision_ref=?')
+        .get(system, key);
+      if (!row) fail('IDENTITY_IDEMPOTENCY_RESULT_MISSING', 'The prior decision result is unavailable.', 503);
+      return { ...row, claimVersion: Number(row.claimVersion) };
+    };
+    const prior = existingIdempotent('DECISION_CREATE', input.requestRef, payload, readDecision);
+    if (prior) return prior;
+
+    const claimRecord = db.prepare('SELECT current_version AS currentVersion FROM erp_identity_claims WHERE system_ref=? AND claim_ref=?')
+      .get(system, claim);
+    if (!claimRecord) fail('IDENTITY_CLAIM_NOT_FOUND', 'Identity claim not found.', 404);
+    if (Number(claimRecord.currentVersion) !== version) fail('IDENTITY_CLAIM_VERSION_STALE', 'A decision cannot be created for a superseded claim version.');
+    const claimRow = claimVersion(claim, version);
+    const claimLifecycle = db.prepare("SELECT event_type AS eventType FROM erp_identity_lifecycle_events WHERE system_ref=? AND target_kind='CLAIM' AND target_ref=? AND affected_purpose IN ('IDENTITY_REVIEW','LEGAL_ENTITY_OWNER_ASSIGNMENT') AND effective_at<=? ORDER BY effective_at,recorded_at,rowid")
+      .all(system, claim, from);
+    if (claimLifecycle.some((e) => ['WITHDRAWN','SUPERSEDED','INVALIDATED'].includes(e.eventType))) fail('IDENTITY_CLAIM_NOT_RELIABLE', 'A withdrawn, superseded or invalidated claim cannot receive a new decision.');
+    let claimDisputed = false;
+    for (const event of claimLifecycle) {
+      if (event.eventType === 'DISPUTE_OPENED') claimDisputed = true;
+      if (event.eventType === 'DISPUTE_RESOLVED') claimDisputed = false;
+    }
+    if (claimDisputed) fail('IDENTITY_CLAIM_DISPUTED', 'A claim with an unresolved dispute cannot receive a new decision.');
+
+    const ctx = { systemRef: system, effectiveAt: from };
+    const profile = resolved(adapter(resolveJurisdictionProfile, '#627 jurisdiction profile')({
+      ...ctx, jurisdictionProfileRef: profileRef, profileVersion: profileVer,
+      legalFormRef, legalFormVersion: legalFormVer,
+    }), { systemRef: system, jurisdictionProfileRef: profileRef, profileVersion: profileVer }, '#627 profile');
+    const authority = resolved(adapter(resolveAuthority, '#627 authority')({
+      ...ctx, authorityRef, authorityVersion: authorityVer,
+      jurisdictionProfileRef: profileRef, profileVersion: profileVer,
+    }), { systemRef: system, authorityRef, authorityVersion: authorityVer }, '#627 authority');
+    const channel = resolved(adapter(resolveVerificationChannel, '#627 channel')({
+      ...ctx, verificationChannelRef: channelRef, channelVersion: channelVer,
+      authorityRef, authorityVersion: authorityVer,
+      jurisdictionProfileRef: profileRef, profileVersion: profileVer,
+    }), { systemRef: system, verificationChannelRef: channelRef, channelVersion: channelVer,
+      authorityRef, authorityVersion: authorityVer }, '#627 channel');
+    const eligibility = resolved(adapter(resolveVerifierEligibility, '#627 verifier eligibility')({
+      ...ctx, verifierPrincipalRef: principal, verifierEligibilityRuleRef: ruleRef,
+      verifierRuleVersion: ruleVer, jurisdictionProfileRef: profileRef, profileVersion: profileVer,
+      authorityRef, authorityVersion: authorityVer, verificationChannelRef: channelRef,
+      channelVersion: channelVer, predicateRef: claimRow.predicateRef,
+      predicateVersion: claimRow.predicateVersion,
+    }), { systemRef: system, verifierPrincipalRef: principal,
+      verifierEligibilityRuleRef: ruleRef, verifierRuleVersion: ruleVer }, '#627 verifier eligibility');
+    for (const [result, name] of [[profile,'#627 profile'],[authority,'#627 authority'],[channel,'#627 channel'],[eligibility,'#627 verifier eligibility']]) {
+      effective(result, from, name);
+    }
+    if (eligibility.makerVerifierMustDiffer === true && principal === claimRow.assertingPrincipalRef) {
+      fail('IDENTITY_VERIFIER_MAKER_CONFLICT', 'The verifier must be independent from the claim asserting actor.', 403);
+    }
+
     for (const item of evidence) {
-      const ref = item.evidenceDocumentRef, role = item.evidenceRoleRef, roleVersion = item.evidenceRoleVersion;
-      const link = db.prepare('SELECT d.acquisition_method AS acquisitionMethod,d.source_authority_ref AS sourceAuthorityRef,d.source_authority_version AS sourceAuthorityVersion,d.verification_channel_ref AS verificationChannelRef,d.channel_version AS channelVersion,d.source_valid_from AS sourceValidFrom,d.source_valid_to AS sourceValidTo FROM erp_identity_claim_evidence_links l JOIN erp_identity_evidence_documents d ON d.system_ref=l.system_ref AND d.evidence_document_ref=l.evidence_document_ref WHERE l.system_ref=? AND l.claim_ref=? AND l.claim_version=? AND l.evidence_document_ref=? AND l.evidence_role_ref=? AND l.evidence_role_version=?')
-        .get(system, claim, version, ref, role, roleVersion);
+      const evidenceRef = item.evidenceDocumentRef;
+      const link = db.prepare('SELECT d.source_authority_ref AS sourceAuthorityRef,d.source_authority_version AS sourceAuthorityVersion,d.verification_channel_ref AS verificationChannelRef,d.channel_version AS channelVersion,d.source_valid_from AS sourceValidFrom,d.source_valid_to AS sourceValidTo FROM erp_identity_claim_evidence_links l JOIN erp_identity_evidence_documents d ON d.system_ref=l.system_ref AND d.evidence_document_ref=l.evidence_document_ref WHERE l.system_ref=? AND l.claim_ref=? AND l.claim_version=? AND l.evidence_document_ref=? AND l.evidence_role_ref=? AND l.evidence_role_version=?')
+        .get(system, claim, version, evidenceRef, item.evidenceRoleRef, item.evidenceRoleVersion);
       if (!link) fail('IDENTITY_DECISION_EVIDENCE_MISMATCH', 'The exact evidence set contains an unlinked, wrong-system or wrong-claim reference.');
-      if ((link.sourceValidFrom && from < link.sourceValidFrom) || (link.sourceValidTo && from >= link.sourceValidTo)) fail('IDENTITY_EVIDENCE_OUTSIDE_VALIDITY', 'An evidence source is not valid at the decision effective time.');
+      if ((link.sourceValidFrom && from < link.sourceValidFrom) || (link.sourceValidTo && from >= link.sourceValidTo)) {
+        fail('IDENTITY_EVIDENCE_OUTSIDE_VALIDITY', 'An evidence source is not valid at the decision effective time.');
+      }
       const evidenceLifecycle = db.prepare("SELECT event_type AS eventType FROM erp_identity_lifecycle_events WHERE system_ref=? AND target_kind='EVIDENCE' AND target_ref=? AND affected_purpose IN ('IDENTITY_REVIEW','LEGAL_ENTITY_OWNER_ASSIGNMENT') AND effective_at<=? ORDER BY effective_at,recorded_at,rowid")
-        .all(system, ref, from);
-      if (evidenceLifecycle.some((e) => ['INVALIDATED','REVOKED','EXPIRED'].includes(e.eventType))) fail('IDENTITY_EVIDENCE_NOT_CURRENT', 'The evidence set contains an invalidated, revoked or expired source.');
+        .all(system, evidenceRef, from);
+      if (evidenceLifecycle.some((e) => ['INVALIDATED','REVOKED','EXPIRED'].includes(e.eventType))) {
+        fail('IDENTITY_EVIDENCE_NOT_CURRENT', 'The evidence set contains an invalidated, revoked or expired source.');
+      }
       let evidenceDisputed = false;
       for (const event of evidenceLifecycle) {
         if (event.eventType === 'DISPUTE_OPENED') evidenceDisputed = true;
         if (event.eventType === 'DISPUTE_RESOLVED') evidenceDisputed = false;
       }
       if (evidenceDisputed) fail('IDENTITY_EVIDENCE_DISPUTED', 'Disputed evidence cannot support a new decision until the dispute is resolved.');
-      if (method === 'INDEPENDENT_AUTHORITY_CONFIRMATION' && (link.sourceAuthorityRef !== authorityRef || link.sourceAuthorityVersion !== authorityVer || link.verificationChannelRef !== channelRef || link.channelVersion !== channelVer)) {
+      if (method === 'INDEPENDENT_AUTHORITY_CONFIRMATION' &&
+          (link.sourceAuthorityRef !== authorityRef || link.sourceAuthorityVersion !== authorityVer ||
+           link.verificationChannelRef !== channelRef || link.channelVersion !== channelVer)) {
         fail('IDENTITY_EVIDENCE_SOURCE_CONTEXT_MISMATCH', 'Independent confirmation requires evidence from the exact decision authority and channel.');
       }
     }
     const supports = evidence.some((e) => e.evidenceRoleRef.endsWith(':SUPPORTS'));
     const contradicts = evidence.some((e) => e.evidenceRoleRef.endsWith(':CONTRADICTS'));
-    if (finding === 'SUPPORTED' && (!supports || contradicts)) fail('IDENTITY_DECISION_FINDING_EVIDENCE_CONFLICT', 'SUPPORTED requires supporting evidence and no unresolved contradicting evidence.');
+    if (finding === 'SUPPORTED' && (!supports || contradicts)) {
+      fail('IDENTITY_DECISION_FINDING_EVIDENCE_CONFLICT', 'SUPPORTED requires supporting evidence and no unresolved contradicting evidence.');
+    }
+
     return idempotent('DECISION_CREATE', input.requestRef, payload, () => {
-      const current = db.prepare('SELECT decision_ref AS decisionRef,version FROM erp_identity_current_decisions WHERE system_ref=? AND claim_ref=? AND claim_version=?').get(system,claim,version);
-      if ((current?.decisionRef || null) !== supersedes) fail('IDENTITY_DECISION_VERSION_CONFLICT', 'The current decision changed; explicitly supersede it.');
+      const current = db.prepare('SELECT decision_ref AS decisionRef,version FROM erp_identity_current_decisions WHERE system_ref=? AND claim_ref=? AND claim_version=?')
+        .get(system, claim, version);
+      if ((current?.decisionRef || null) !== supersedes) {
+        fail('IDENTITY_DECISION_VERSION_CONFLICT', 'The current decision changed; explicitly supersede it.');
+      }
       const decision = newRef('ivd'), recorded = new Date().toISOString();
       db.prepare('INSERT INTO erp_identity_verification_decisions (decision_ref,system_ref,claim_ref,claim_version,finding,assessment_method,assurance_level,jurisdiction_profile_ref,profile_version,legal_form_ref,legal_form_version,authority_ref,authority_version,verification_channel_ref,channel_version,verifier_eligibility_rule_ref,verifier_rule_version,verifier_principal_ref,rationale_code,rationale,effective_from,effective_to,recorded_at,supersedes_decision_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
         .run(decision,system,claim,version,finding,method,assurance,profileRef,profileVer,legalFormRef,legalFormVer,authorityRef,authorityVer,channelRef,channelVer,ruleRef,ruleVer,principal,reasonCode,reason,from,to,recorded,supersedes);
       const addEvidence = db.prepare('INSERT INTO erp_identity_decision_evidence (decision_ref,system_ref,claim_ref,claim_version,evidence_document_ref,evidence_version,evidence_role_ref,evidence_role_version) VALUES (?,?,?,?,?,1,?,?)');
-      for (const item of evidence) addEvidence.run(decision,system,claim,version,item.evidenceDocumentRef,item.evidenceRoleRef,item.evidenceRoleVersion);
+      for (const item of evidence) {
+        addEvidence.run(decision,system,claim,version,item.evidenceDocumentRef,item.evidenceRoleRef,item.evidenceRoleVersion);
+      }
       if (current) {
         db.prepare('UPDATE erp_identity_current_decisions SET decision_ref=?,version=version+1,updated_at=? WHERE system_ref=? AND claim_ref=? AND claim_version=? AND version=?')
           .run(decision,recorded,system,claim,version,Number(current.version));
         db.prepare("INSERT INTO erp_identity_lifecycle_events (event_ref,system_ref,target_kind,target_ref,event_type,affected_purpose,effective_at,recorded_at,actor_principal_ref,reason_code,reason,correlation_ref) VALUES (?,?,'DECISION',?,'SUPERSEDED','IDENTITY_REVIEW',?,?,?,?,?,?)")
           .run(newRef('ile'),system,current.decisionRef,from,recorded,principal,reasonCode,reason,clean(input.requestRef,'requestRef'));
-      } else db.prepare('INSERT INTO erp_identity_current_decisions (system_ref,claim_ref,claim_version,decision_ref,version,updated_at) VALUES (?,?,?,?,1,?)')
-        .run(system,claim,version,decision,recorded);
+      } else {
+        db.prepare('INSERT INTO erp_identity_current_decisions (system_ref,claim_ref,claim_version,decision_ref,version,updated_at) VALUES (?,?,?,?,1,?)')
+          .run(system,claim,version,decision,recorded);
+      }
       audit(input.actor, 'erp.identity.verification.decision.created', 'identity_verification_decision', decision, {
-        systemRef: system, claimRef: claim, claimVersion: version, finding, assessmentMethod: method,
-        assuranceLevel: assurance, evidenceRefs: evidence, verifierPrincipalRef: principal,
-        jurisdictionProfileRef: profileRef, profileVersion: profileVer, authorityRef, authorityVersion: authorityVer,
-        verificationChannelRef: channelRef, channelVersion: channelVer,
-        verifierEligibilityRuleRef: ruleRef, verifierRuleVersion: ruleVer,
-        effectiveFrom: from, effectiveTo: to, supersedesDecisionRef: supersedes, reasonCode,
+        systemRef: system,claimRef: claim,claimVersion: version,finding,assessmentMethod: method,
+        assuranceLevel: assurance,evidenceRefs: evidence,verifierPrincipalRef: principal,
+        jurisdictionProfileRef: profileRef,profileVersion: profileVer,authorityRef,authorityVersion,
+        verificationChannelRef: channelRef,channelVersion,verifierEligibilityRuleRef: ruleRef,
+        verifierRuleVersion: ruleVer,effectiveFrom: from,effectiveTo: to,
+        supersedesDecisionRef: supersedes,reasonCode,
       });
-      return { resultRef: decision, value: { verificationDecisionRef: decision, claimRef: claim, claimVersion: version, finding, assuranceLevel: assurance, recordedAt: recorded } };
+      return { resultRef: decision, value: { verificationDecisionRef: decision,claimRef: claim,claimVersion: version,finding,assuranceLevel: assurance,recordedAt: recorded } };
     }, readDecision);
   }
 
