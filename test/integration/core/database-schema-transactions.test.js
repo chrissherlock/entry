@@ -388,7 +388,7 @@ test('Books core schema rollback leaves a published token that restart safely ad
     assert.deepEqual(userTables(db), [], 'all earlier tables, roles and default ledger must be rolled back');
     assert.equal(fs.existsSync(tokenPath), true, 'file-first publication remains available for restart recovery');
     const publishedToken = fs.readFileSync(tokenPath, 'utf8');
-    assert.equal(publishedToken.endsWith('\\n'), true);
+    assert.equal(publishedToken.endsWith('\n'), true);
     if (process.platform !== 'win32') assert.equal(fs.statSync(tokenPath).mode & 0o077, 0);
     db.close();
 
