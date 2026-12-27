@@ -74,6 +74,7 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
     throw new TypeError('An ERP SQLite database connection is required.');
   }
   const ref = assertSystemIdentity(db, systemRef);
+  db.exec('PRAGMA foreign_keys = ON;');
   const migrationTable = db.prepare(
     "SELECT name FROM sqlite_master WHERE type='table' AND name='erp_identity_schema_migrations'"
   ).get();
@@ -170,6 +171,7 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
         CHECK ((source_authority_ref IS NULL) = (source_authority_version IS NULL)),
         CHECK ((verification_channel_ref IS NULL) = (channel_version IS NULL)),
         CHECK ((digest_algorithm IS NULL) = (content_digest IS NULL)),
+        CHECK (source_valid_to IS NULL OR source_valid_from IS NULL OR source_valid_to > source_valid_from),
         UNIQUE (system_ref, evidence_document_ref)
       );
 
@@ -216,6 +218,7 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
         effective_to TEXT,
         recorded_at TEXT NOT NULL,
         supersedes_decision_ref TEXT,
+        UNIQUE (system_ref, decision_ref),
         FOREIGN KEY (system_ref, claim_ref, claim_version) REFERENCES erp_identity_claim_versions(system_ref, claim_ref, version),
         FOREIGN KEY (supersedes_decision_ref) REFERENCES erp_identity_verification_decisions(decision_ref),
         CHECK ((legal_form_ref IS NULL) = (legal_form_version IS NULL)),
@@ -232,7 +235,7 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
         evidence_role_ref TEXT NOT NULL,
         evidence_role_version TEXT NOT NULL,
         PRIMARY KEY (decision_ref, evidence_document_ref, evidence_role_ref),
-        FOREIGN KEY (decision_ref) REFERENCES erp_identity_verification_decisions(decision_ref),
+        FOREIGN KEY (system_ref, decision_ref) REFERENCES erp_identity_verification_decisions(system_ref, decision_ref),
         FOREIGN KEY (system_ref, claim_ref, claim_version, evidence_document_ref, evidence_role_ref, evidence_role_version)
           REFERENCES erp_identity_claim_evidence_links(system_ref, claim_ref, claim_version, evidence_document_ref, evidence_role_ref, evidence_role_version),
         FOREIGN KEY (system_ref, evidence_document_ref) REFERENCES erp_identity_evidence_documents(system_ref, evidence_document_ref)
@@ -262,7 +265,7 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
         updated_at TEXT NOT NULL,
         PRIMARY KEY (system_ref, claim_ref, claim_version),
         FOREIGN KEY (system_ref, claim_ref, claim_version) REFERENCES erp_identity_claim_versions(system_ref, claim_ref, version),
-        FOREIGN KEY (decision_ref) REFERENCES erp_identity_verification_decisions(decision_ref)
+        FOREIGN KEY (system_ref, decision_ref) REFERENCES erp_identity_verification_decisions(system_ref, decision_ref)
       );
 
       CREATE INDEX IF NOT EXISTS erp_identity_claim_versions_subject_idx
