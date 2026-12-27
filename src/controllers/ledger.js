@@ -107,8 +107,8 @@ export function createLedgerRouter(deps) {
   router.patch(
     '/ledgers/:id/archive',
     requireAuth,
-    rejectLedgerCurrencyMutation,
     requirePermission('systems.delete'),
+    rejectLedgerCurrencyMutation,
     (req, res) => {
       if (!auth.userCanAccessLedger(req.user, req.params.id)) {
         throw new LedgerError('You do not have access to this bookkeeping system.', 403);
