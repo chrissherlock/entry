@@ -3257,6 +3257,27 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
             )
           `).run();
         },
+        {
+          version: 7,
+          name: 'bookkeeping_system_currency_anchor_and_ledger_guards',
+          up: (d) => {
+            const anchor = d.prepare(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'books_system_currency_anchor'"
+            ).get();
+            const requiredTriggers = [
+              'trg_books_ledger_currency_anchor_insert',
+              'trg_books_ledger_currency_anchor_update',
+              'trg_books_currency_anchor_immutable',
+              'trg_books_currency_anchor_identity_immutable',
+              'trg_books_currency_anchor_first_ledger_monotonic',
+            ];
+            if (!anchor || requiredTriggers.some((name) => !d.prepare(
+              "SELECT 1 AS present FROM sqlite_master WHERE type = 'trigger' AND name = ?"
+            ).get(name))) {
+              throw new Error('Books system currency anchor schema is incomplete.');
+            }
+          },
+        },
       }],
     });
   } catch (error) {
