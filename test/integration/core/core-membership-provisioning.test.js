@@ -130,8 +130,13 @@ test('book selection is exact and a membership in another book grants no provisi
       () => request(f, { bookId: 'missing-book', idempotencyKey: 'missing-book' }),
       (error) => error.code === 'CORE_BOOK_NOT_FOUND'
     );
-    f.governance.createBook({ bookId: 'book-2', name: 'Other book' });
-    f.db.prepare('UPDATE books SET tenant_erp_guid = ? WHERE book_id = ?').run(TENANT_A, 'book-2');
+    f.governance.createBook({
+      bookId: 'book-2',
+      name: 'Other book',
+      baseCurrency: 'AUD',
+      tenantErpGuid: TENANT_A,
+      systemBookId: 'book-1',
+    });
     f.db.prepare(`
       INSERT INTO book_memberships (
         membership_id, book_id, actor_id, tenant_erp_guid, principal_type, principal_id,
