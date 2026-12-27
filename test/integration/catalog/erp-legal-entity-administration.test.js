@@ -107,6 +107,7 @@ test('entity and audit writes roll back together when durable audit persistence 
   const db = database();
   try {
     const service = createLegalEntityAdministrationService(db, {
+      bookkeepingSystemRef: 'test-erp-guid',
       recordAudit() { throw new Error('synthetic audit persistence failure'); },
     });
     assert.throws(() => service.createAccountingEntity({
@@ -175,7 +176,7 @@ test('owner proposals require independent maker-checker and fail closed without 
       proposalRef: proposal.proposalRef,
       decision: 'APPROVED',
       actorPrincipalRef: 'human:8',
-      actor: { id: 8, username: 'checker' },
+      actor: { id: 8, username: 'checker', role: 'controller', activeDuty: 'operator' },
       reason: 'Runtime is unavailable.',
     }), (error) => error.code === 'VERIFICATION_RUNTIME_UNAVAILABLE');
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 0);
@@ -229,7 +230,7 @@ test('owner proposal approval validates exact supported claim and commits basis,
       proposalRef: proposal.proposalRef,
       decision: 'APPROVED',
       actorPrincipalRef: 'human:8',
-      actor: { id: 8, username: 'independent-checker' },
+      actor: { id: 8, username: 'independent-checker', role: 'controller', activeDuty: 'operator' },
       reason: 'Independent approval.',
       hasPostedHistory: () => false,
       resolveVerificationDecision: (refs) => ({
@@ -259,6 +260,7 @@ test('owner proposal decision and owner mutation roll back together when audit p
   try {
     let shouldFail = false;
     const service = createLegalEntityAdministrationService(db, {
+      bookkeepingSystemRef: 'test-erp-guid',
       recordAudit: (a, action, type, id, details) => {
         if (shouldFail && action.includes('proposal.approved')) throw new Error('synthetic audit failure');
         auditWriter(db)(a, action, type, id, details);
@@ -296,7 +298,7 @@ test('owner proposal decision and owner mutation roll back together when audit p
     shouldFail = true;
     assert.throws(() => service.decideOwnerProposal({
       proposalRef: proposal.proposalRef, decision: 'APPROVED',
-      actorPrincipalRef: 'human:8', actor: { id: 8, username: 'checker' },
+      actorPrincipalRef: 'human:8', actor: { id: 8, username: 'checker', role: 'controller', activeDuty: 'operator' },
       reason: 'Audit failure.',
       hasPostedHistory: () => false,
       resolveVerificationDecision: (refs) => ({ valid: true, finding: 'SUPPORTED', ...refs, basisRelationship, evidenceRefs: [{ evidenceDocumentRef: 'evidence:synthetic:rollback', evidenceRoleRef: 'urn:entry:evidence-role:SUPPORTS', evidenceRoleVersion: '1' }] }),
