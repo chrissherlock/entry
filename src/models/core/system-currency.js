@@ -167,9 +167,8 @@ export function createCoreSystemCurrencyService(db) {
     return Object.freeze({ systemSlug, erpGuid, currency: binding.currency });
   }
 
-  function ensureBookScope({
-    bookId: rawBookId, systemSlug, erpGuid, name = '',
-    profileMode = 'MULTI_USER_SOD', requestedCurrency = null,
+  function bindBookScope({
+    bookId: rawBookId, systemSlug, erpGuid, requestedCurrency = null,
   } = {}) {
     const bookId = requiredText(rawBookId, 'Core book ID', 160);
     return withTransaction(db, () => {
@@ -182,25 +181,16 @@ export function createCoreSystemCurrencyService(db) {
       const existing = db.prepare(
         'SELECT base_currency AS baseCurrency, tenant_erp_guid AS tenantErpGuid FROM books WHERE book_id = ?'
       ).get(bookId);
-      if (existing) {
-        if (existing.baseCurrency !== system.currency ||
-            (existing.tenantErpGuid && existing.tenantErpGuid !== system.erpGuid)) {
-          throw new CoreError('Core book conflicts with its owning Bookkeeping System currency or tenant.', 409, 'CORE_BOOK_CURRENCY_MISMATCH');
-        }
-        if (!existing.tenantErpGuid) {
-          db.prepare('UPDATE books SET tenant_erp_guid = ?, updated_at = ? WHERE book_id = ? AND tenant_erp_guid IS NULL')
-            .run(system.erpGuid, utcNowIso(), bookId);
-        }
-      } else {
-        const now = utcNowIso();
-        db.prepare(`
-          INSERT INTO books (
-            book_id, name, base_currency, profile_mode, fiscal_year_start_md,
-            status, created_at, updated_at, tenant_erp_guid
-          ) VALUES (?, ?, ?, ?, '07-01', 'ACTIVE', ?, ?, ?)
-        `).run(bookId, String(name || bookId).trim().slice(0, 160) || bookId,
-          system.currency, ['PERSONAL', 'PERSONAL_BOOK'].includes(String(profileMode || '').toUpperCase())
-            ? 'PERSONAL_BOOK' : 'MULTI_USER_SOD', now, now, system.erpGuid);
+      if (!existing) {
+        throw new CoreError('The Core governance book must be created through the audited governance service before tenant binding.', 404, 'CORE_BOOK_NOT_FOUND');
+      }
+      if (existing.baseCurrency !== system.currency ||
+          (existing.tenantErpGuid && existing.tenantErpGuid !== system.erpGuid)) {
+        throw new CoreError('Core book conflicts with its owning Bookkeeping System currency or tenant.', 409, 'CORE_BOOK_CURRENCY_MISMATCH');
+      }
+      if (!existing.tenantErpGuid) {
+        db.prepare('UPDATE books SET tenant_erp_guid = ?, updated_at = ? WHERE book_id = ? AND tenant_erp_guid IS NULL')
+          .run(system.erpGuid, utcNowIso(), bookId);
       }
       return db.prepare(`
         SELECT book_id AS bookId, name, base_currency AS baseCurrency,
@@ -222,6 +212,6 @@ export function createCoreSystemCurrencyService(db) {
 
   return Object.freeze({
     readBinding, provisionSystemBook, activateSystemBookBinding,
-    markSystemBookManualRepair, getSystemCurrency, ensureBookScope, assertNewBookCurrency,
+    markSystemBookManualRepair, getSystemCurrency, bindBookScope, assertNewBookCurrency,
   });
 }
