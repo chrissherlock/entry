@@ -107,7 +107,7 @@ To guarantee that General Ledger control balances (e.g., Lease Liability, Right-
 * **Legacy boundary:** The former v1–v5 migration chain and pre-multi-ledger single-ledger table-rebuild converter are removed. Existing multi-ledger alpha files are supported by the v7 transition; unbound existing files cannot create additional ledgers until a separately governed binding/reset. Pre-multi-ledger files must be backed up and recreated.
 * **Shared migration mechanism:** `src/models/shared/migrations.js` remains available for genuine schema evolution and continues to serve request-trace storage. Core, Catalog, ERP and Leasing no longer create empty baseline migration histories.
 * **Compatibility Contracts (`src/models/shared/compatibility.js`):** `Entry.Books` declares `dbSchemaVersion: 7`, `books-api: 1.2`, and `ledger-events: 1.1`. Core, Catalog, ERP and Leasing retain their manifest contract versions and initialise their schema idempotently. Verified in CI via `npm run check:compatibility`.
-## 9. `entry.core` Platform Foundation (`core.db` v1 / `/api/v1/core/*`)
+## 9. `entry.core` Platform Foundation (`core.db` v2 / `/api/v1/core/*`)
 
 Implemented in `src/models/core/` and exposed at `/api/v1/core/*` (`src/controllers/core.js`), `entry.core` provides five strictly bounded cross-cutting platform domains (with zero subledger business state or accounting rule execution):
 
