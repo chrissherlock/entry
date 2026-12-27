@@ -11,7 +11,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { hashPassword, verifyPassword } from '../auth/password.js';
-import { validateUsername, validateEmail, validateNamePart } from '../auth/identity-validation.js';
+import {
+  validateUsername,
+  validateEmail,
+  validateNamePart,
+} from '../auth/identity-validation.js';
 import { DEFAULT_USER_ROLE, PREDEFINED_ROLES } from '../auth/permissions.js';
 import { ensureFxSchema } from '../finance/fx-schema.js';
 import { ensureLoanAuditSchema } from '../finance/loan-audit-schema.js';
@@ -278,11 +282,19 @@ export function resolveInitialAdminFromEnv(options = {}) {
       throw new Error('Initial administrator configuration must be an object.');
     }
     const hasAnyOptionField = [
-      'username', 'password', 'displayName', 'givenName', 'familyName', 'email', 'mustChangePassword',
+      'username',
+      'password',
+      'displayName',
+      'givenName',
+      'familyName',
+      'email',
+      'mustChangePassword',
     ].some((key) => Object.prototype.hasOwnProperty.call(opt, key));
     if (!hasAnyOptionField || typeof opt.username !== 'string' || !opt.username.trim()
       || typeof opt.password !== 'string' || !opt.password) {
-      throw new Error('Initial administrator configuration is incomplete; provide both username and password.');
+      throw new Error(
+        'Initial administrator configuration is incomplete; provide both username and password.',
+      );
     }
     return validateInitialAdmin({
       username: opt.username,
@@ -318,18 +330,26 @@ export function resolveInitialAdminFromEnv(options = {}) {
   const newPairSupplied = newUsername !== undefined || newPassword !== undefined;
   const legacyPairSupplied = legacyUsername !== undefined || legacyPassword !== undefined;
   if (newPairSupplied && (newUsername === undefined || newPassword === undefined)) {
-    throw new Error('Initial administrator configuration is incomplete; ENTRY_INITIAL_ADMIN_USERNAME and ENTRY_INITIAL_ADMIN_PASSWORD must be supplied together.');
+    throw new Error(
+      'Initial administrator configuration is incomplete; ENTRY_INITIAL_ADMIN_USERNAME and ENTRY_INITIAL_ADMIN_PASSWORD must be supplied together.',
+    );
   }
   if (legacyPairSupplied && (legacyUsername === undefined || legacyPassword === undefined)) {
-    throw new Error('Legacy initial administrator configuration is incomplete; ENTRY_ADMIN_USERNAME and ENTRY_ADMIN_PASSWORD must be supplied together.');
+    throw new Error(
+      'Legacy initial administrator configuration is incomplete; ENTRY_ADMIN_USERNAME and ENTRY_ADMIN_PASSWORD must be supplied together.',
+    );
   }
   if (!newPairSupplied && !legacyPairSupplied) {
-    throw new Error('Initial administrator configuration is incomplete; provide a complete username/password pair.');
+    throw new Error(
+      'Initial administrator configuration is incomplete; provide a complete username/password pair.',
+    );
   }
   if (newPairSupplied && legacyPairSupplied
     && (String(newUsername).trim() !== String(legacyUsername).trim()
       || newPassword !== legacyPassword)) {
-    throw new Error('Conflicting initial administrator credentials were supplied through ENTRY_INITIAL_ADMIN_* and legacy ENTRY_ADMIN_* settings.');
+    throw new Error(
+      'Conflicting initial administrator credentials were supplied through ENTRY_INITIAL_ADMIN_* and legacy ENTRY_ADMIN_* settings.',
+    );
   }
 
   const username = newPairSupplied ? newUsername : legacyUsername;
@@ -356,11 +376,17 @@ function validateInitialAdmin(input) {
   const username = validateUsername(input.username);
   const password = input.password;
   if (typeof password !== 'string' || password.length < 10 || password.toLowerCase() === 'admin') {
-    throw new Error('Initial administrator password must be at least 10 characters and cannot be "admin".');
+    throw new Error(
+      'Initial administrator password must be at least 10 characters and cannot be "admin".',
+    );
   }
   const givenName = validateNamePart(input.givenName || username, 'First / given name', 80);
   const familyName = validateNamePart(input.familyName || '', 'Surname', 80);
-  const displayName = validateNamePart(input.displayName || givenName || username, 'Display name', 80);
+  const displayName = validateNamePart(
+    input.displayName || givenName || username,
+    'Display name',
+    80,
+  );
   const email = validateEmail(input.email || '').toLowerCase();
   return {
     username,
