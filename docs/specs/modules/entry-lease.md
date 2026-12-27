@@ -42,20 +42,20 @@ Under modern accounting standards (**AASB 16** in Australia, **IFRS 16** interna
 ```mermaid
 flowchart LR
     subgraph Upstream["Upstream & Peer Modules"]
-        PAY["Entry.Pay<br/>(Signed Deduction<br/>Acknowledgements)"]
-        TREAS["Entry.Treasury<br/>(Bank Remittances<br/>& Clearing)"]
+        PAY["Entry.Pay<br/>(Actual Deduction<br/>Acknowledgements)"]
+        TREAS["Entry.Treasury<br/>(Bank Payment &<br/>Statement Evidence)"]
         ASSETS["Entry.Assets<br/>(Owned Fixed Assets<br/>vs ROU Boundary)"]
     end
 
     LEASE["Entry.Lease<br/>(Contracts, Classifications,<br/>ROU/Liability Schedules &<br/>Novated Packaging Subledger)"]
 
     subgraph Downstream["Authoritative Ledger & Tax"]
-        BOOKS["Entry.Books<br/>(ROU Asset, Lease Liability,<br/>Interest, Amortisation &<br/>Clearing Journals)"]
+        BOOKS["Entry.Books<br/>(ROU Asset, Lease Liability,<br/>Interest, Amortisation &<br/>Approved Opening Journals)"]
         TAX["Entry.Tax<br/>(FBT, RFBA & GST<br/>Workpaper Inputs)"]
     end
 
     PAY -->|"Signed PAYROLL_DEDUCTION_ACKNOWLEDGED"| LEASE
-    TREAS -.->|"Provider remittance confirmation"| LEASE
+    TREAS -.->|"PROVIDER_REMITTANCE_ACKNOWLEDGED<br/>(contract only; no producer/receiver)"| LEASE
     LEASE -->|"Transactional Outbox<br/>(lease.* events)"| BOOKS
     BOOKS -->|"Ledger Event ID &<br/>Journal Entry ID Ack"| LEASE
     LEASE -->|"FBT / RFBA / ECM<br/>operational facts"| TAX
@@ -85,13 +85,15 @@ flowchart LR
 | `ADR-0010` & `#230` | All financial postings travel via a transactional outbox with separate storage of `outbox_id`, `books_event_id`, and `books_journal_entry_id` | Prevents silent double-posting and enables exact linked reversals referencing the original Books event ID. |
 | `#512`, `#523`, `#528` | Separate legal wrapper (full/split/partial novation) from employer accounting classification (`CONDUIT_PAYROLL_ONLY`, `EMPLOYER_LESSEE`, `HEAD_LEASE_AND_SUBLEASE`) using immutable, approved, effective-dated assessments | A "novated lease" label is never an accounting conclusion; material reclassifications require an approved successor assessment rather than in-place mutation. |
 | `#402` & `#508` | Profile-level deductions and packaging-pool movements belong to the **Packaging Profile** (with optional deed attribution), never duplicated across deeds; termination accounting is fact-specific with no universal wash-up journal | Prevents double-counting when one employee packages two vehicles; clearing balances must be reconciled rather than forcibly zeroed. |
-| `#531` & `#541` | Remove uncontracted pool-to-Books shortcuts and introduce a signed `Payroll → Leasing` deduction acknowledgement inbox | Payroll instructions are not proof of payroll execution; pool funding is recognised only on verified payroll deduction acknowledgement. |
+| `#531` & `#541` | Remove uncontracted pool-to-Books shortcuts and introduce a signed `Payroll → Leasing` deduction acknowledgement inbox | The signed acknowledgement confirms an actual withheld component only. It does not credit the operational profile pool or create a Books journal; any profile-pool movement is a separate evidenced operational event. |
 
 ### 2.2 Account & Ledger Decisions
 
 `Entry.Lease` never hardcodes chart-of-account numbers in business logic. All postings reference semantic **account roles** resolved by `Entry.Books`:
 - **Commercial Lessee Roles:** `lease.rou_asset` (e.g. `1550` Right-of-Use Asset), `lease.rou_accum_amortisation` (`1555`), `lease.liability_current` (`2410`), `lease.liability_non_current` (`2420`), `lease.interest_expense` (`5610`), `lease.amortisation_expense` (`5710`), `lease.termination_gain_loss` (`5910`).
-- **Novated / Conduit Roles:** `lease.novated_payroll_clearing` (`2260`), `lease.novated_pool_clearing` (`2265`), `lease.gst_input_credit` (`1150`).
+- **Novated opening-balance roles:** `NOVATED_PACKAGING_POOL` is the fixed profile-wide opening-pool **asset** control role; `NOVATED_RESIDUAL_ASSET` is an asset role selected per deed only where approved. The historical chart code `1260` is context, not role identity or a universal default.
+- **Payroll liability boundary:** `PRETAX_PACKAGING_CLEARING` is a Payroll-owned liability mapping key, not a Leasing role. `lease.novated_payroll_clearing` and `lease.novated_pool_clearing` are unsupported legacy labels and must not be aliased to either asset or Payroll liability roles. Operational profile-pool rows do not inherently represent a GL asset or liability.
+- **Other role:** `lease.gst_input_credit` (`1150`) remains subject to the approved Books tax-role contract.
 - **Control Account Enforcement (`ADR-0006`):** `lease.rou_asset`, `lease.liability_current`, and `lease.liability_non_current` are marked `owner_module_key = 'entry.lease'` in `Entry.Books`, blocking manual journal overrides outside approved break-glass controls.
 
 ### 2.3 Module Domain Decisions
@@ -197,8 +199,10 @@ stateDiagram-v2
 | `lease.payment_settled` | Contractual lease payment settled | `lease.liability_current` (+ `lease.gst_input_credit` if taxable) | `treasury.cash_at_bank` (or `payables.ap_control`) | `GST_INPUT` (where applicable) |
 | `lease.remeasured` | Approved CPI escalation or term/option change | `lease.rou_asset` (increase) or `lease.liability_*` (decrease) | `lease.liability_*` (increase) or `lease.rou_asset` (decrease) | `NONE` |
 | `lease.terminated` | Approved early termination / derecognition | `lease.liability_*` + `lease.rou_accum_amortisation` (+ loss if DR) | `lease.rou_asset` (+ gain if CR) | `NONE` |
-| `lease.novated_opening_posted` | Approved profile-scoped opening balance migration | Explicit configured opening clearing/asset role | Explicit configured opening clearing/liability role | `NONE` |
-| `lease.novated_remittance_posted` | Verified remittance to novated packaging provider | `lease.novated_payroll_clearing` (pre/post-tax withheld) | `treasury.cash_at_bank` | `GST_INPUT` (on eligible GST component) |
+| `LEASE_NOVATED_OPENING_RECORDED` | Approved profile-scoped opening balance migration | `NOVATED_PACKAGING_POOL` asset plus each approved deed-specific `NOVATED_RESIDUAL_ASSET` | `Opening Balance Equity` (explicit account ID; credit for total opening assets) | `NONE` |
+| `LEASE_NOVATED_OPENING_REVERSED` | Approved reversal linked to the original opening event | `Opening Balance Equity` (exact inverse of original credit) | `NOVATED_PACKAGING_POOL` and original deed-specific `NOVATED_RESIDUAL_ASSET` lines (exact inverse) | `NONE` |
+
+**Novated event boundary:** `PAYROLL_DEDUCTION_ACKNOWLEDGED` is not a Books posting event and does not move the operational profile pool. `PROVIDER_REMITTANCE_ACKNOWLEDGED` remains a declared contract without a producer/receiver; no current provider-remittance posting rule exists. `PACKAGING_POOL_MOVEMENT_RECORDED` and `EXTERNAL_SETTLEMENT_FACT_RECORDED` are operational/non-posting facts, not substitutes for a Books settlement contract.
 
 ---
 
@@ -297,7 +301,7 @@ erDiagram
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
 - **Outbound (`lease_events_outbox` → `Entry.Books`):** Uses the shared destination-neutral delivery lifecycle (`PENDING → LEASED → ACKNOWLEDGED | RETRY_WAIT | DEAD_LETTER`). Each row stores `outbox_id`, `idempotency_key`, `books_event_id`, and `books_journal_entry_id` separately.
-- **Inbound (`Entry.Pay` → `Entry.Lease`):** Signed HTTP inbox (`POST /leasing/api/v1/inbox/payroll-deduction-acknowledgements`) verifies HMAC signature, entity/ledger scope, and idempotency key before crediting a novated packaging profile's pool balance (`#541`).
+- **Inbound (`Entry.Pay` → `Entry.Lease`):** Signed HTTP inbox (`POST /leasing/api/v1/inbox/payroll-deduction-acknowledgements`) verifies HMAC signature, entity/ledger scope and idempotency key, then persists an immutable operational deduction acknowledgement. It does not credit a novated packaging profile's pool balance or create a Books journal (`#541`).
 
 ```mermaid
 sequenceDiagram
@@ -308,11 +312,12 @@ sequenceDiagram
 
     Pay->>Lease: POST /inbox/payroll-deduction-acknowledgements<br/>(Signed PAYROLL_DEDUCTION_ACKNOWLEDGED)
     Lease->>Lease: Verify signature, idempotency & profile/deed scope
-    Lease->>Lease: Credit novated_pool_transactions (immutable)
-    Lease-->>Pay: 200 OK (ack_id, pool_tx_id)
+    Lease->>Lease: Persist immutable operational acknowledgement (no pool movement)
+    Lease-->>Pay: 200 OK (ack_id)
 
-    Note over Lease,Books: Monthly / Remittance / Commencement Posting
-    Lease->>Outbox: Enqueue lease.* event in same DB transaction
+    Note over Pay,Books: Deduction acknowledgement creates no pool transaction or Books journal
+    Note over Lease,Books: Approved opening-balance posting is a separate workflow
+    Lease->>Outbox: Enqueue LEASE_NOVATED_OPENING_RECORDED / LEASE_NOVATED_OPENING_REVERSED
     Outbox->>Books: POST /api/v1/ledger/events (Idempotency-Key)
     Books->>Books: Validate period, resolve account roles, post balanced journal
     Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
