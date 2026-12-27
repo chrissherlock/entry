@@ -65,7 +65,7 @@ async function withServer(role, activeDuty, run) {
 }
 
 test('operational owner can create and view non-identity entity metadata over the tenant API', async () => {
-  await withServer('owner', 'operational', async (base) => {
+  await withServer('owner', 'operator', async (base) => {
     const created = await fetch(base + '/legal-entities', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -81,7 +81,7 @@ test('operational owner can create and view non-identity entity metadata over th
 });
 
 test('generic Admin role and Admin Duty cannot use legal-entity operational permissions', async () => {
-  await withServer('admin', 'operational', async (base) => {
+  await withServer('admin', 'operator', async (base) => {
     const response = await fetch(base + '/legal-entities');
     assert.equal(response.status, 403);
     assert.equal((await response.json()).code, 'LEGAL_ENTITY_OPERATIONAL_DUTY_REQUIRED');
@@ -94,7 +94,7 @@ test('generic Admin role and Admin Duty cannot use legal-entity operational perm
 });
 
 test('independent Controller checker cannot approve ownership until #630 verification runtime is connected', async () => {
-  await withServer('owner', 'operational', async (base, db) => {
+  await withServer('owner', 'operator', async (base, db) => {
     const created = await fetch(base + '/legal-entities', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
