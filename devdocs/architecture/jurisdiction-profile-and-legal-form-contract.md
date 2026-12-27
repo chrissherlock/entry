@@ -374,30 +374,31 @@ These are conceptual contract checks, not conclusions that a particular person's
 | Branch, merger or successor relationship | Record the exact branch/successor relationship and its supported scope; separately assess transfer/vesting of each authority, right or obligation. | Branch address, successor label or merger event automatically transfers all capacities, identifier assignments, evidence, contracts or ledger ownership. |
 
 The scenarios exercise the separation required by the accepted #630 model: relationship assertion, claim lifecycle, evidence set, assessment assurance, decision finding, dispute overlay and current decision validity remain independently traceable.
-### 9.6 AC-02.3 verification boundary and accepted relationship contract
+### 9.6 AC-02.3 capacity/authority, source-channel and verifier catalogue — verified design v1
 
-The typed relationship model, subject direction, authority scope/basis, jurisdiction/profile version, exact #630 claim/evidence/decision references, effective/recorded time distinction, append-only correction and revocation lifecycle, conflict handling and prohibited inferences have been reviewed against:
+The typed relationship model, subject direction, authority scope/basis, jurisdiction/profile version, exact #630 claim/evidence/decision references, effective/recorded time distinction, append-only correction/revocation lifecycle, conflict handling and prohibited inferences have been reviewed against:
 
-- #628 AC-03.1–AC-03.6, including its legal-person/arrangement/accounting-entity distinction, representative/capacity relationship matrix, profile cardinality/provenance rules and explicit unresolved jurisdiction-specific legal effects.
+- #628 AC-03.1–AC-03.6, including legal-person/arrangement/accounting-entity distinctions, representative/capacity relationship matrix, profile cardinality/provenance rules and explicit unresolved jurisdiction-specific legal effects.
 - The completed #630 contract, including exact claim/evidence/profile/authority/channel/verifier-rule version binding, separate claim/dispute/assessment/finding/current-validity dimensions, append-only decision history, and evidence access/redaction/retention safeguards.
-- The accepted eight-jurisdiction partnership/ILP/incorporated-association profile in AC-02.2 and its source-version register.
-- Bounded authority examples: NSW ordinary-partnership agency and authority provisions in *Partnership Act 1892* ss 5–6; Commonwealth company board, delegation and agent provisions in *Corporations Act 2001* ss 198A, 198C, 198D and 126, with the distinct replaceable-rule and appointment/cessation qualifications recorded in §9.3.
+- The accepted eight-jurisdiction partnership/ILP/incorporated-association profile in AC-02.2 and source-version register.
+- Bounded statutory authority examples: NSW ordinary-partnership agency and authority provisions in *Partnership Act 1892* ss 5–6; Commonwealth company board, delegation and agent provisions in *Corporations Act 2001* (Cth) ss 198A, 198C, 198D and 126, with the distinct replaceable-rule and appointment/cessation qualifications recorded in §9.3.
+- The stable profile, issuer/authority, verification-channel and verifier-eligibility catalogue in §5A, including the exact #629 candidate-type binding matrix.
 
-<badge>AC-02.3 — VERIFIED</badge>
+**AC-02.3 — VERIFIED (design-contract level).** The required relationship attributes and lifecycle rules are defined, and the authority/profile/channel/verifier references consumed by #629 are now explicit, versioned #627-owned records. The catalogue distinguishes legal-form profile from issuing authority, source channel and verifier eligibility. It does not treat an issuer, source document or registry hit as proof of legal personality or authority.
 
-**Verification outcome:** The jurisdiction-profile contract defines the required typed relationship and authority attributes and the source/evidence/decision conditions for relying on them. The #628 relationship model and #630 claim/evidence/decision contract provide the exact consumer boundaries. The design does not infer authority from a commercial role, title, identity match, registry identifier or document hash.
+**Exact #629 handoff:** The 13 candidate rows in §5A bind to exact profile and authority refs, allowed channels, verifier rules and subject-kind constraints. ABN is conditional on ABR entity type and the #627/#628 legal-form mapping; ACN is company-only; ARBN requires exact registered-body/home-law classification; ARSN is a registered-scheme subject and remains disabled pending #628/#623 acceptance of that distinct subject kind; NSW LP and ILP remain distinct arrangement/person types. ACT/Tasmania candidate identifier formats remain absent, and NT remains certificate/issuer-response only with disclosure/syntax unresolved. #629 must not mint or duplicate these references and must not enable a candidate merely because a binding exists.
+
+**Verifier controls:** All rules require an authenticated, attributable, purpose-authorised and conflict-free verifier who is separate from the subject and submitter. Public-register, issuer-document, authenticated-response, legislation and legal-instrument reviews have distinct competence and evidence requirements. High-risk, conflicting or ambiguous legal-instrument decisions require an independent second reviewer and qualified legal escalation; unresolved cases fail closed. No internal role name or permission is created by this design.
 
 **Explicit unresolved cases (not positive authority conclusions):**
 - Trustee authority, appointment/retirement/vesting and successor powers remain specific to the trust deed, applicable State/Territory law and any court order.
 - Power-of-attorney execution, commencement, scope, conditions, registration and revocation remain specific to the applicable State/Territory law and instrument.
-- Special statutory forms and any relationship/authority rule without an authoritative source remain unresolved. The profile must not populate a positive authority rule until its competent source, permitted channel and verifier-eligibility rule are established.
-- Concrete authority/channel/verifier catalogue entries remain #627-owned and are not inferred from the conceptual relationship model.
+- ACT and NT conventional-LP conflicts, NT association public-disclosure/syntax, ACT/Tasmania association identifier formats, ARSN syntax/uniqueness and any unlisted authority/channel/verifier rule remain unresolved.
+- No positive authority rule may be populated until the competent source, permitted channel, effective version and eligible verifier are established.
 
 **Parent/child disposition:** #627 has explicitly accepted #630's complete contract in [comment 8115134524](https://github.com/chrissherlock/entry/issues/627#issuecomment-8115134524); #630 is closed at 8/8 and its contract is merged via [PR #990](https://github.com/chrissherlock/entry/pull/990), commit `10829d424a7796555b34a6bc06b653c2b9f51012`. #628's six AC-03 design gates are verified and its relationship model was reviewed for AC-02.3, but #628's own immediate-parent acceptance remains a later #627 handoff gate; this AC-02.3 verification does not pre-empt that decision.
 
 No implementation, authority check against a real person, registry lookup, document/payload inspection, identifier storage, schema/API change, ledger assignment, migration or production-data operation is authorised.
-
-**Historical update (superseded):** The earlier 2026-12-27 entry recorded AC-02.2 as awaiting owner review and AC-02.3 as not verified while #630's detailed contract remained incomplete. AC-02.2 was subsequently accepted and merged in PR #987; #630 was completed, explicitly accepted by #627 and merged in PR #990. The current AC-02.3 disposition above supersedes that earlier status.
 
 ### 9.7 AC-02.2 owner acceptance and merge record
 
