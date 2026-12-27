@@ -462,6 +462,36 @@ test('Books setup keeps administrator creation committed and retries token retir
     db.close();
   }
 
+  const retryWarnings = [];
+  const originalRetryWarn = console.warn;
+  let failedRetry;
+  try {
+    fs.unlinkSync = function patchedRetryUnlinkSync(target, ...args) {
+      if (path.resolve(String(target)) === path.resolve(tokenPath)) {
+        const error = new Error('injected setup-token retirement I/O failure');
+        error.code = 'EIO';
+        throw error;
+      }
+      return originalUnlinkSync.call(this, target, ...args);
+    };
+    console.warn = (...args) => retryWarnings.push(args);
+    failedRetry = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+    assert.equal(fs.existsSync(tokenPath), true, 'an I/O failure preserves the expected token file for another retry');
+    assert.equal(
+      failedRetry.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash,
+      hashSetupToken(rawToken),
+    );
+    const retryWarningText = retryWarnings.flat().map((value) => (
+      typeof value === 'string' ? value : JSON.stringify(value)
+    )).join(' ');
+    assert.match(retryWarningText, /EIO/);
+    assert.doesNotMatch(retryWarningText, new RegExp(rawToken));
+  } finally {
+    fs.unlinkSync = originalUnlinkSync;
+    console.warn = originalRetryWarn;
+    if (failedRetry) failedRetry.close();
+  }
+
   const restarted = createDatabase(dbPath, { skipEnvInitialAdmin: true });
   try {
     assert.equal(fs.existsSync(tokenPath), false, 'startup retries and completes the matching token-file retirement');
