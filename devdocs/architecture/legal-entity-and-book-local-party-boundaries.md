@@ -232,15 +232,15 @@ The scenario matrix is conceptual. #627 must validate jurisdictional effects and
 
 | Owner | Required decision before #628 acceptance |
 |---|---|
-| #627 | Complete its remaining jurisdiction-specific personality/legal-form/arrangement/branch/capacity classifications with authoritative sources, review the #628 scenario/relationship matrix, and explicitly accept the consolidated #628 boundary as immediate parent. The v1 profile contract is already project-owner accepted. |
-| #623 | Complete its remaining accounting-entity legal-basis/profile-cardinality and owner authority/approval/effective-time/correction evidence, then explicitly accept the integrated #628 handoff. The ADR-0002-compatible system owner/ledger-inheritance v1 contract is already project-owner accepted. |
+| #627 | Complete its remaining jurisdiction-specific personality/legal-form/arrangement/branch/capacity classifications with authoritative sources, review the verified #628 scenario/relationship matrices and explicitly accept the consolidated boundary as immediate parent. The v1 profile contract is project-owner accepted. |
+| #623 | Complete its remaining accounting-entity legal-basis/profile-cardinality and owner authority/approval/effective-time/correction evidence, then explicitly accept the integrated #628 handoff after #627 parent acceptance. The ADR-0002-compatible system owner/ledger-inheritance v1 contract is project-owner accepted. |
 | #629 | Complete remaining granular identifier-type, permitted-subject, sensitivity, uniqueness, protected-value and assignment-lifecycle gates with authoritative sources. The v1 assignment/protected-value contract and its #628 consumer reference mapping are project-owner accepted. |
 | #630 | Complete remaining granular claim/evidence/decision, provenance, verifier authority, dispute and current-reliance gates. The v1 claim/evidence/decision contract and its #628 consumer reference mapping are project-owner accepted. |
 | #626 | **Complete — closed 8/8.** Source/persistence and producer/consumer inventory, provenance/immutable-history analysis, evidence-based mapping design and staged compatibility handoff accepted for #620/#623. No real legacy values were mapped. |
 | #627 (immediate parent) | Explicitly accept the consolidated #628 boundary after the above owner contracts are reconciled. |
 | #623 (higher-level integrator) | Accept the returned consolidated contract and reconcile it with the broader legal-entity and Books-ledger ownership model. |
 
-The remaining granular evidence and explicit #627/#623 parent decisions are tracked in #628. Project-owner acceptance of the v1 draft does not itself change the issue's **11/16 verified-gate count**; AC-03.3 and AC-03.5 are verified, while AC-03.1, AC-03.2 and AC-03.4 remain open. The issue dashboard remains authoritative.
+The remaining jurisdiction-specific review and explicit #627/#623 parent decisions are tracked in #628. The project owner accepted the v1 draft; all six AC-03 design gates are now verified (14/16 total). The AC-03 parent group remains open pending #627's disposition of jurisdiction-dependent rows and explicit acceptance; #623 integrated acceptance follows. The issue dashboard remains authoritative.
 
 ## 13. Explicit non-goals and implementation gate
 
