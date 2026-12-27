@@ -415,6 +415,8 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
         throw error;
       }
 
+      let ownerEventRef = null;
+      let basisRelationshipRef = null;
       if (decision === 'APPROVED') {
         assertEntityAssignable(latest.accounting_entity_ref);
         const basis = verification.basisRelationship;
@@ -458,7 +460,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
           basis.verificationDecisionRef, basis.validFrom, basis.validTo || null,
           basis.actorPrincipalRef, basis.reason, basis.supersedesRelationshipRef || null
         );
-        const basisRef = db.prepare('SELECT basis_relationship_ref FROM accounting_entity_basis_relationships ORDER BY rowid DESC LIMIT 1').get().basis_relationship_ref;
+        basisRelationshipRef = db.prepare('SELECT basis_relationship_ref FROM accounting_entity_basis_relationships ORDER BY rowid DESC LIMIT 1').get().basis_relationship_ref;
         for (const evidence of verification.evidenceRefs) {
           if (!evidence || ['evidenceDocumentRef', 'evidenceRoleRef', 'evidenceRoleVersion']
             .some((key) => typeof evidence[key] !== 'string' || !evidence[key].trim())) {
@@ -471,7 +473,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
             INSERT INTO accounting_entity_basis_evidence_refs
               (basis_relationship_ref,evidence_document_ref,evidence_role_ref,evidence_role_version)
             VALUES (?,?,?,?)
-          `).run(basisRef, evidence.evidenceDocumentRef, evidence.evidenceRoleRef, evidence.evidenceRoleVersion);
+          `).run(basisRelationshipRef, evidence.evidenceDocumentRef, evidence.evidenceRoleRef, evidence.evidenceRoleVersion);
         }
         const eventType = current ? 'CORRECTION' : 'ASSIGNMENT';
         const event = db.prepare(`
@@ -485,6 +487,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
           latest.maker_principal_ref, checker, rationale,
           latest.claim_ref, latest.verification_decision_ref, current?.ownerEventRef || null
         );
+        ownerEventRef = event.owner_event_ref;
         if (current) {
           db.prepare(`
             UPDATE bookkeeping_system_accounting_entity
@@ -536,6 +539,8 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
           decision,
           reason: rationale,
           ownerEventCreated: decision === 'APPROVED',
+          ownerEventRef,
+          basisRelationshipRef,
         });
       return {
         proposalRef: proposal,
