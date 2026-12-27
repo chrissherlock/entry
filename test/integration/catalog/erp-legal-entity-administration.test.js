@@ -596,5 +596,72 @@ test('lifecycle archive revokes current owner atomically and permits a later ind
     });
     assert.equal(db.prepare('SELECT accounting_entity_ref FROM bookkeeping_system_accounting_entity WHERE id = 1').get().accounting_entity_ref, second.accountingEntityRef);
     assert.equal(Number(db.prepare('SELECT version FROM bookkeeping_system_accounting_entity WHERE id = 1').get().version), 3);
+
+    const archivedEvent = db.prepare('SELECT lifecycle_event_ref AS ref FROM accounting_entity_lifecycle_events WHERE accounting_entity_ref = ? ORDER BY rowid DESC LIMIT 1').get(first.accountingEntityRef);
+    const reactivate = service.createLifecycleProposal({
+      accountingEntityRef: first.accountingEntityRef,
+      eventType: 'REACTIVATED',
+      expectedLifecycleEventRef: archivedEvent.ref,
+      effectiveAt: '2002-06-01T00:00:00.000Z',
+      claimRef: 'claim:lifecycle:reactivate',
+      verificationDecisionRef: 'decision:lifecycle:reactivate',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Synthetic reactivation.',
+      requestId: 'req:lifecycle:reactivate',
+    });
+    service.decideLifecycleProposal({
+      lifecycleProposalRef: reactivate.lifecycleProposalRef,
+      decision: 'APPROVED',
+      actorPrincipalRef: 'human:8',
+      actor: { id: 8, username: 'controller', role: 'controller', activeDuty: 'operator', isDisabled: false },
+      reason: 'Approve reactivation.',
+      resolveVerificationDecision: (refs) => ({
+        valid: true, finding: 'SUPPORTED', ...refs,
+        evidenceRefs: [{
+          evidenceDocumentRef: 'evidence:lifecycle:reactivate',
+          evidenceRoleRef: 'urn:entry:evidence-role:SUPPORTS',
+          evidenceRoleVersion: '1',
+        }],
+      }),
+    });
+    const reactivatedEvent = db.prepare('SELECT lifecycle_event_ref AS ref FROM accounting_entity_lifecycle_events WHERE accounting_entity_ref = ? ORDER BY rowid DESC LIMIT 1').get(first.accountingEntityRef);
+    const supersede = service.createLifecycleProposal({
+      accountingEntityRef: first.accountingEntityRef,
+      eventType: 'SUPERSEDED',
+      relatedAccountingEntityRef: second.accountingEntityRef,
+      expectedLifecycleEventRef: reactivatedEvent.ref,
+      effectiveAt: '2003-01-01T00:00:00.000Z',
+      claimRef: 'claim:lifecycle:supersede',
+      verificationDecisionRef: 'decision:lifecycle:supersede',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Synthetic predecessor/successor relationship.',
+      requestId: 'req:lifecycle:supersede',
+    });
+    const supersedeResult = service.decideLifecycleProposal({
+      lifecycleProposalRef: supersede.lifecycleProposalRef,
+      decision: 'APPROVED',
+      actorPrincipalRef: 'human:8',
+      actor: { id: 8, username: 'controller', role: 'controller', activeDuty: 'operator', isDisabled: false },
+      reason: 'Approve supersession.',
+      resolveVerificationDecision: (refs) => ({
+        valid: true, finding: 'SUPPORTED', ...refs,
+        evidenceRefs: [{
+          evidenceDocumentRef: 'evidence:lifecycle:supersede',
+          evidenceRoleRef: 'urn:entry:evidence-role:SUPPORTS',
+          evidenceRoleVersion: '1',
+        }],
+        lineageRelationship: {
+          predecessorAccountingEntityRef: first.accountingEntityRef,
+          successorAccountingEntityRef: second.accountingEntityRef,
+          relationshipTypeRef: 'urn:entry:entity-lineage:SUCCESSOR',
+          relationshipTypeVersion: '1',
+        },
+      }),
+    });
+    assert.ok(supersedeResult.lineageRelationshipRef);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM accounting_entity_lineage').get().count), 1);
+    assert.equal(service.getOwnershipDiagnostics().accountingEntityRef, second.accountingEntityRef);
   } finally { db.close(); }
 });
