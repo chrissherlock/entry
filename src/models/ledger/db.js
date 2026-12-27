@@ -3258,9 +3258,9 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   // Capture the actual on-disk alpha database before any ensure-schema helper
   // can make additive changes. The shared runner must not overwrite this copy.
   const startingSchemaVersion = getSchemaVersion(db);
-  if (existingAccountsTable && dbPath !== ':memory:' && startingSchemaVersion < 6) {
+  if (existingAccountsTable && dbPath !== ':memory:' && startingSchemaVersion < 7) {
     db.exec('PRAGMA wal_checkpoint(FULL);');
-    const preUpgradeBackup = `${dbPath}.pre-v6.bak`;
+    const preUpgradeBackup = `${dbPath}.pre-v7.bak`;
     if (!fs.existsSync(preUpgradeBackup)) {
       fs.copyFileSync(dbPath, preUpgradeBackup);
     }
