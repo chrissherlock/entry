@@ -392,9 +392,12 @@ export function createIdentityVerificationService(db, {
         .run(decision,system,claim,version,finding,method,assurance,profileRef,profileVer,legalFormRef,legalFormVer,authorityRef,authorityVer,channelRef,channelVer,ruleRef,ruleVer,principal,reasonCode,reason,from,to,recorded,supersedes);
       const addEvidence = db.prepare('INSERT INTO erp_identity_decision_evidence (decision_ref,system_ref,claim_ref,claim_version,evidence_document_ref,evidence_version,evidence_role_ref,evidence_role_version) VALUES (?,?,?,?,?,1,?,?)');
       for (const item of evidence) addEvidence.run(decision,system,claim,version,item.evidenceDocumentRef,item.evidenceRoleRef,item.evidenceRoleVersion);
-      if (current) db.prepare('UPDATE erp_identity_current_decisions SET decision_ref=?,version=version+1,updated_at=? WHERE system_ref=? AND claim_ref=? AND claim_version=? AND version=?')
-        .run(decision,recorded,system,claim,version,Number(current.version));
-      else db.prepare('INSERT INTO erp_identity_current_decisions (system_ref,claim_ref,claim_version,decision_ref,version,updated_at) VALUES (?,?,?,?,1,?)')
+      if (current) {
+        db.prepare('UPDATE erp_identity_current_decisions SET decision_ref=?,version=version+1,updated_at=? WHERE system_ref=? AND claim_ref=? AND claim_version=? AND version=?')
+          .run(decision,recorded,system,claim,version,Number(current.version));
+        db.prepare('INSERT INTO erp_identity_lifecycle_events (event_ref,system_ref,target_kind,target_ref,event_type,affected_purpose,effective_at,recorded_at,actor_principal_ref,reason_code,reason,correlation_ref) VALUES (?,?,\'DECISION\',\'' + current.decisionRef + '\',\'SUPERSEDED\',\'IDENTITY_REVIEW\',?,?,?,?,?,?)')
+          .run(newRef('ile'),system,from,recorded,principal,reasonCode,reason,clean(input.requestRef,'requestRef'));
+      } else db.prepare('INSERT INTO erp_identity_current_decisions (system_ref,claim_ref,claim_version,decision_ref,version,updated_at) VALUES (?,?,?,?,1,?)')
         .run(system,claim,version,decision,recorded);
       audit(input.actor, 'erp.identity.verification.decision.created', 'identity_verification_decision', decision, {
         systemRef: system, claimRef: claim, claimVersion: version, finding, assessmentMethod: method,
