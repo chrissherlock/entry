@@ -9183,8 +9183,22 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   if (!options.skipAutoSeed) {
-    ensureDefaultCatalogAdmin();
-    ensureDefaultSystemExists();
+    try {
+      ensureDefaultCatalogAdmin();
+      ensureDefaultSystemExists();
+    } catch (error) {
+      try {
+        catalogDb.close();
+      } catch {
+        // Preserve the original first-run startup error.
+      }
+      try {
+        Promise.resolve(traceStore?.close?.()).catch(() => {});
+      } catch {
+        // Diagnostics cleanup must not replace the original startup error.
+      }
+      throw error;
+    }
   }
 
   const catalogApi = {
