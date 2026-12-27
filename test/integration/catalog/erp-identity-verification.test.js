@@ -184,6 +184,11 @@ test('decision requires exact linked evidence, profile, authority, channel and e
     assert.equal(decision.assuranceLevel,'INDEPENDENTLY_AUTHORITY_CONFIRMED');
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS n FROM erp_identity_decision_evidence').get().n),1);
     assert.throws(() => db.prepare("UPDATE erp_identity_verification_decisions SET finding='NOT_SUPPORTED'").run(),/immutable/i);
+    const superseding = createDecision(svc,claim,evidence,{supersedesDecisionRef:decision.verificationDecisionRef,requestRef:'request:decision:2'});
+    assert.notEqual(superseding.verificationDecisionRef,decision.verificationDecisionRef);
+    assert.equal(db.prepare("SELECT event_type FROM erp_identity_lifecycle_events WHERE target_kind='DECISION' AND target_ref=?").get(decision.verificationDecisionRef).event_type,'SUPERSEDED');
+    assert.throws(() => svc.getCurrentDecision({claimRef:claim.claimRef,verificationDecisionRef:decision.verificationDecisionRef,effectiveAt:'2026-01-04T00:00:00.000Z',actorPrincipalRef:'human:9',actor:resolver}),(e) => e.code === 'IDENTITY_DECISION_NOT_CURRENT');
+    assert.equal(svc.getCurrentDecision({claimRef:claim.claimRef,verificationDecisionRef:superseding.verificationDecisionRef,effectiveAt:'2026-01-04T00:00:00.000Z',actorPrincipalRef:'human:9',actor:resolver}).valid,true);
     const sameMaker = service(db,{resolveVerifierEligibility:(a) => ({valid:true,systemRef:SYSTEM,verifierPrincipalRef:a.verifierPrincipalRef,verifierEligibilityRuleRef:a.verifierEligibilityRuleRef,verifierRuleVersion:a.verifierRuleVersion,makerVerifierMustDiffer:true})});
     assert.throws(() => createDecision(sameMaker,claim,evidence,{actorPrincipalRef:'human:7',actor:maker,requestRef:'request:decision:same-maker'}),(e) => e.code === 'IDENTITY_VERIFIER_MAKER_CONFLICT');
   } finally { db.close(); }
