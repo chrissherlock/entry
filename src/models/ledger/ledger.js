@@ -2485,7 +2485,8 @@ export function createLedger(db, options = {}) {
           jl.fx_rate AS fxRate,
           jl.fx_rate_date AS fxRateDate,
           jl.fx_rate_source AS fxRateSource,
-          jl.fx_rounding_cents AS fxRoundingCents
+          jl.fx_rounding_cents AS fxRoundingCents,
+          jl.source_correlation_ref AS sourceCorrelationRef
         FROM journal_lines jl
         JOIN accounts a ON a.id = jl.account_id
         LEFT JOIN departments d ON d.id = jl.department_id
@@ -2530,6 +2531,7 @@ export function createLedger(db, options = {}) {
           line.fxRoundingCents !== null && line.fxRoundingCents !== undefined
             ? Number(line.fxRoundingCents)
             : null,
+        sourceCorrelationRef: line.sourceCorrelationRef ?? null,
       }));
 
     const reversesEntryId = entry.reversesEntryId !== null ? Number(entry.reversesEntryId) : null;
@@ -2766,6 +2768,10 @@ export function createLedger(db, options = {}) {
           rawFxRound !== undefined && rawFxRound !== null && rawFxRound !== ''
             ? Math.round(Number(rawFxRound))
             : null;
+        const sourceCorrelationRef = normalizeOptText(
+          rawLine.sourceCorrelationRef ?? rawLine.source_correlation_ref ?? rawLine.payrollPostingLineRef,
+          120
+        );
 
         normalizedLines.push({
           accountId: Number(account.id),
@@ -2783,6 +2789,7 @@ export function createLedger(db, options = {}) {
           giftNotes,
           txCurrency,
           txAmountCents,
+          sourceCorrelationRef,
           fxRate,
           fxRateDate,
           fxRateSource,
@@ -2863,6 +2870,7 @@ export function createLedger(db, options = {}) {
       const hasMerchantCols = jlCols.has('merchant_name') && jlCols.has('merchant_category') && jlCols.has('receipt_ref');
       const hasGivingCols = jlCols.has('is_tax_deductible') && jlCols.has('gift_receipt_ref') && jlCols.has('gift_notes');
       const hasTxCurrencyCols = jlCols.has('tx_currency') && jlCols.has('tx_amount_cents') && jlCols.has('fx_rate');
+      const hasCorrelationCol = jlCols.has('source_correlation_ref');
 
       const insertCols = ['entry_id', 'account_id', 'debit_cents', 'credit_cents', 'memo', 'department_id'];
       if (hasDimCols) insertCols.push('project_id', 'location_id');
@@ -2871,6 +2879,7 @@ export function createLedger(db, options = {}) {
       if (hasTxCurrencyCols) {
         insertCols.push('tx_currency', 'tx_amount_cents', 'fx_rate', 'fx_rate_date', 'fx_rate_source', 'fx_rounding_cents');
       }
+      if (hasCorrelationCol) insertCols.push('source_correlation_ref');
       const insertLine = db.prepare(
         `INSERT INTO journal_lines (${insertCols.join(', ')}) VALUES (${insertCols.map(() => '?').join(', ')})`
       );
@@ -2898,6 +2907,7 @@ export function createLedger(db, options = {}) {
             line.fxRoundingCents
           );
         }
+        if (hasCorrelationCol) vals.push(line.sourceCorrelationRef ?? null);
         insertLine.run(...vals);
       }
 

@@ -290,6 +290,111 @@ export function ensurePayrollAppSchema(db) {
   db.exec(`CREATE TRIGGER IF NOT EXISTS trg_payroll_runs_currency_immutable_update
     BEFORE UPDATE OF currency, currency_verified ON payroll_runs
     BEGIN SELECT RAISE(ABORT, 'Payroll run currency is immutable; historical currency cannot be promoted or relabelled.'); END;`);
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS payroll_obligations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      obligation_ref TEXT NOT NULL UNIQUE,
+      ledger_id INTEGER NOT NULL,
+      entity_ref TEXT NOT NULL,
+      ownership_assignment_ref TEXT,
+      ownership_version INTEGER,
+      currency TEXT NOT NULL CHECK (length(currency) = 3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+      currency_verified INTEGER NOT NULL CHECK (currency_verified = 1),
+      payroll_run_id INTEGER NOT NULL REFERENCES payroll_runs(id) ON DELETE RESTRICT,
+      calculation_batch_id INTEGER NOT NULL REFERENCES payroll_calculation_batches(id) ON DELETE RESTRICT,
+      posting_operation_id INTEGER NOT NULL REFERENCES payroll_posting_operations(id) ON DELETE RESTRICT,
+      payroll_posting_line_ref TEXT NOT NULL,
+      mapping_snapshot_ref TEXT NOT NULL,
+      mapping_version INTEGER NOT NULL DEFAULT 1,
+      obligation_role_ref TEXT,
+      eligibility_state TEXT NOT NULL CHECK (eligibility_state IN ('ELIGIBLE_LIABILITY', 'PROVENANCE_ONLY', 'UNCLASSIFIED_INELIGIBLE')),
+      books_journal_entry_id INTEGER NOT NULL,
+      books_journal_line_id INTEGER NOT NULL,
+      account_id INTEGER NOT NULL,
+      posting_side TEXT NOT NULL CHECK (posting_side IN ('DEBIT', 'CREDIT')),
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      effective_date TEXT NOT NULL,
+      committed_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE (payroll_posting_line_ref, books_journal_line_id),
+      UNIQUE (posting_operation_id, payroll_posting_line_ref, books_journal_line_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_payroll_obligations_scope
+      ON payroll_obligations(ledger_id, eligibility_state, effective_date, id);
+    CREATE INDEX IF NOT EXISTS idx_payroll_obligations_books_line
+      ON payroll_obligations(books_journal_entry_id, books_journal_line_id);
+
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_obligations_immutable_update
+      BEFORE UPDATE ON payroll_obligations
+      BEGIN SELECT RAISE(ABORT, 'Payroll obligations are immutable; append a linked adjustment or reversal.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_obligations_immutable_delete
+      BEFORE DELETE ON payroll_obligations
+      BEGIN SELECT RAISE(ABORT, 'Payroll obligations cannot be deleted.'); END;
+
+    CREATE TABLE IF NOT EXISTS payroll_settlement_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      settlement_event_ref TEXT NOT NULL UNIQUE,
+      idempotency_key TEXT NOT NULL,
+      payload_hash TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      entity_ref TEXT NOT NULL,
+      currency TEXT NOT NULL CHECK (length(currency) = 3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+      currency_verified INTEGER NOT NULL CHECK (currency_verified = 1),
+      event_kind TEXT NOT NULL CHECK (event_kind IN ('SETTLEMENT', 'RETURN', 'REVERSAL', 'ADJUSTMENT', 'CANCELLATION', 'DISPUTE')),
+      status TEXT NOT NULL CHECK (status IN ('PENDING_EVIDENCE', 'VERIFIED', 'POSTED', 'DISPUTED', 'RETURNED', 'REVERSED', 'CANCELLED')),
+      source_authority_type TEXT NOT NULL,
+      source_transaction_ref TEXT NOT NULL,
+      acquisition_method TEXT NOT NULL,
+      verifier_ref TEXT NOT NULL,
+      value_date TEXT NOT NULL,
+      evidence_doc_ref TEXT,
+      predecessor_event_ref TEXT REFERENCES payroll_settlement_events(settlement_event_ref) ON DELETE RESTRICT,
+      books_settlement_entry_id INTEGER,
+      books_settlement_line_id INTEGER,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (fee_cents >= 0),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (ledger_id, idempotency_key)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_payroll_settlement_events_source
+      ON payroll_settlement_events(ledger_id, source_authority_type, source_transaction_ref);
+
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_settlement_events_core_immutable
+      BEFORE UPDATE OF settlement_event_ref, idempotency_key, payload_hash, ledger_id, entity_ref, currency, currency_verified, event_kind, source_authority_type, source_transaction_ref, acquisition_method, verifier_ref, value_date, predecessor_event_ref, amount_cents, fee_cents ON payroll_settlement_events
+      BEGIN SELECT RAISE(ABORT, 'Payroll settlement event core fields are immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_settlement_events_no_delete
+      BEFORE DELETE ON payroll_settlement_events
+      BEGIN SELECT RAISE(ABORT, 'Payroll settlement events cannot be deleted.'); END;
+
+    CREATE TABLE IF NOT EXISTS payroll_settlement_allocations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      settlement_allocation_ref TEXT NOT NULL UNIQUE,
+      settlement_event_id INTEGER NOT NULL REFERENCES payroll_settlement_events(id) ON DELETE RESTRICT,
+      obligation_id INTEGER NOT NULL REFERENCES payroll_obligations(id) ON DELETE RESTRICT,
+      obligation_ref TEXT NOT NULL,
+      books_liability_line_id INTEGER NOT NULL,
+      books_settlement_line_id INTEGER,
+      allocation_direction TEXT NOT NULL CHECK (allocation_direction IN ('REDUCE', 'RESTORE')),
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL CHECK (length(currency) = 3 AND currency GLOB '[A-Z][A-Z][A-Z]'),
+      created_at TEXT NOT NULL,
+      UNIQUE (settlement_event_id, obligation_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_payroll_settlement_allocations_obligation
+      ON payroll_settlement_allocations(obligation_id, id);
+
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_settlement_allocations_core_immutable
+      BEFORE UPDATE OF settlement_allocation_ref, settlement_event_id, obligation_id, obligation_ref, books_liability_line_id, allocation_direction, amount_cents, currency ON payroll_settlement_allocations
+      BEGIN SELECT RAISE(ABORT, 'Payroll settlement allocation core fields are immutable.'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_payroll_settlement_allocations_no_delete
+      BEFORE DELETE ON payroll_settlement_allocations
+      BEGIN SELECT RAISE(ABORT, 'Payroll settlement allocations cannot be deleted.'); END;
+  `);
 }
 
 export function openPayrollDatabase(dbPath) {

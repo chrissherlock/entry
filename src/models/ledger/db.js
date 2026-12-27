@@ -3034,6 +3034,9 @@ export function ensureBooksCoreSchema(db, options = {}) {
     if (!jlTaxCols.has('tax_amount_cents')) {
       db.exec('ALTER TABLE journal_lines ADD COLUMN tax_amount_cents INTEGER NOT NULL DEFAULT 0;');
     }
+    if (!jlTaxCols.has('source_correlation_ref')) {
+      db.exec('ALTER TABLE journal_lines ADD COLUMN source_correlation_ref TEXT DEFAULT NULL;');
+    }
     db.exec(`
       CREATE INDEX IF NOT EXISTS idx_journal_lines_tax_code ON journal_lines(tax_code_id);
       CREATE TABLE IF NOT EXISTS tutorial_progress (

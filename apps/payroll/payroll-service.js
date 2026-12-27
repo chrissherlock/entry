@@ -21,6 +21,14 @@ import {
   resolvePayrollAccountRoleMappings,
   savePayrollAccountRoleMappings,
 } from './accounting-configuration.js';
+import {
+  buildPostingLineCorrelationRef,
+  confirmPayrollSettlementBooksCommit,
+  correlateAndPersistObligations,
+  listPayrollObligations as listPayrollObligationsFromDb,
+  reconcilePayrollObligations as reconcilePayrollObligationsFromDb,
+  recordPayrollSettlementEvent as recordPayrollSettlementEventInDb,
+} from './obligation-subledger.js';
 
 function splitCsvRow(line) {
   const fields = [];
@@ -657,11 +665,13 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       const roleAccountIds = Object.fromEntries(
         Object.entries(resolvedAccounts).map(([role, account]) => [role, Number(account.id)])
       );
-      const journalLines = synthesisLines.map((line) => ({
+      const journalLines = synthesisLines.map((line, idx) => ({
         accountId: roleAccountIds[line.role],
         debit: line.side === 'DEBIT' ? formatCentsToDecimal(line.amountCents) : '0',
         credit: line.side === 'CREDIT' ? formatCentsToDecimal(line.amountCents) : '0',
         memo: `Payroll ${line.role}`,
+        mappingKey: line.role,
+        sourceCorrelationRef: buildPostingLineCorrelationRef(batchId, idx, line.role),
       }));
       if (journalLines.some((line) => !Number.isSafeInteger(Number(line.accountId)) || Number(line.accountId) <= 0)) {
         throw new LedgerError('A calculated journal role has no validated Books account mapping.', 409);
@@ -833,8 +843,17 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
           ).run(eventId, acknowledgementKey, postingPayload.entityId, activeLedger.id, JSON.stringify(envelope), utcNowIso());
         }
       }
+      const obligations = correlateAndPersistObligations(db, {
+        activeLedger,
+        runId,
+        batchId,
+        operationId: operation.id,
+        postingPayload,
+        journalEntry,
+        nowIso: utcNowIso(),
+      });
       const run = listPayrollRuns(activeLedger.id).find((item) => item.id === runId);
-      const response = { run, journalEntry };
+      const response = { run, journalEntry, obligations };
       db.prepare(
         "UPDATE payroll_posting_operations SET status = 'COMPLETED', journal_entry_id = ?, payroll_run_id = ?, response_json = ?, updated_at = ? WHERE id = ? AND status = 'PENDING_BOOKS'"
       ).run(Number(journalEntry.id), runId, JSON.stringify(response), utcNowIso(), operation.id);
@@ -1214,6 +1233,25 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     return resolvePayrollAccountRoleMappings(db, entryDb, activeLedger, effectiveDate, roles);
   }
 
+  function listPayrollObligations(ledgerId = null, options = {}) {
+    const activeLedger = resolveActiveLedger(ledgerId);
+    return listPayrollObligationsFromDb(db, activeLedger.id, options);
+  }
+
+  function recordPayrollSettlementEvent(payload, ledgerId = null) {
+    const activeLedger = resolveActiveLedger(ledgerId);
+    return runInTransaction(db, () => recordPayrollSettlementEventInDb(db, { ...payload, activeLedger }));
+  }
+
+  function confirmPayrollSettlementCommit(payload, ledgerId = null) {
+    const activeLedger = resolveActiveLedger(ledgerId);
+    return runInTransaction(db, () => confirmPayrollSettlementBooksCommit(db, { ...payload, ledgerId: activeLedger.id }));
+  }
+
+  function reconcilePayrollObligations(options = {}, ledgerId = null) {
+    return reconcilePayrollObligationsFromDb(db, entryDb, ledger, { ...options, ledgerId: ledgerId ?? options.ledgerId ?? null });
+  }
+
   return {
     listPayrollRuns,
     createPayrollRun,
@@ -1223,5 +1261,9 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     listPayrollAccountMappings,
     savePayrollAccountMappings,
     resolvePayrollAccountMappings,
+    listPayrollObligations,
+    recordPayrollSettlementEvent,
+    confirmPayrollSettlementCommit,
+    reconcilePayrollObligations,
   };
 }
