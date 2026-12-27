@@ -186,24 +186,6 @@ export function createLegalEntityAdministrationService(db, { recordAudit } = {})
         error.code = 'ACCOUNTING_ENTITY_NOT_FOUND';
         throw error;
       }
-      if (Date.parse(latest.effective_at) > Date.now()) {
-        const error = new Error('A future-effective owner proposal cannot update the current-owner projection before its effective time.');
-        error.status = 409;
-        error.code = 'FUTURE_OWNER_EFFECTIVE_DATE_NOT_ACTIVATABLE';
-        throw error;
-      }
-      if (typeof hasPostedHistory !== 'function') {
-        const error = new Error('Posted-history resolution is unavailable; ownership approval is blocked.');
-        error.status = 503;
-        error.code = 'POSTED_HISTORY_RESOLVER_UNAVAILABLE';
-        throw error;
-      }
-      if (hasPostedHistory() === true) {
-        const error = new Error('Ownership assignment or correction is blocked after posted accounting history unless a separately accepted exceptional-correction authority is supplied.');
-        error.status = 409;
-        error.code = 'POSTED_HISTORY_OWNERSHIP_CHANGE_FORBIDDEN';
-        throw error;
-      }
       const current = db.prepare('SELECT version,owner_event_ref AS ownerEventRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
       const currentVersion = Number(current?.version || 0);
       if (currentVersion !== expected || (current?.ownerEventRef || null) !== eventRef) {
@@ -327,6 +309,24 @@ export function createLegalEntityAdministrationService(db, { recordAudit } = {})
         const error = new Error('Owner proposal changed before the decision could be committed.');
         error.status = 409;
         error.code = 'OWNER_PROPOSAL_VERSION_CONFLICT';
+        throw error;
+      }
+      if (Date.parse(latest.effective_at) > Date.now()) {
+        const error = new Error('A future-effective owner proposal cannot update the current-owner projection before its effective time.');
+        error.status = 409;
+        error.code = 'FUTURE_OWNER_EFFECTIVE_DATE_NOT_ACTIVATABLE';
+        throw error;
+      }
+      if (typeof hasPostedHistory !== 'function') {
+        const error = new Error('Posted-history resolution is unavailable; ownership approval is blocked.');
+        error.status = 503;
+        error.code = 'POSTED_HISTORY_RESOLVER_UNAVAILABLE';
+        throw error;
+      }
+      if (hasPostedHistory() === true) {
+        const error = new Error('Ownership assignment or correction is blocked after posted accounting history unless a separately accepted exceptional-correction authority is supplied.');
+        error.status = 409;
+        error.code = 'POSTED_HISTORY_OWNERSHIP_CHANGE_FORBIDDEN';
         throw error;
       }
       const current = db.prepare('SELECT version,owner_event_ref AS ownerEventRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
