@@ -9,7 +9,7 @@ import { LedgerError } from '../../../src/models/ledger/ledger.js';
 
 test('Catalog provisioning binds Core currency before creating the primary Books ledger', (t) => {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-core-currency-provisioning-')));
-  const catalog = createTestCatalog(dataDir);
+  const catalog = createTestCatalog(dataDir, { withCoreCurrencyProvisioner: true });
   const core = catalog.getCoreService();
   assert.ok(core);
 
