@@ -214,7 +214,7 @@ export function createCatalogMigrationOpener({
   fs.copyFileSync(snapshotPath, workingDbPath, fs.constants.COPYFILE_EXCL);
 
   // Schema setup/migrations run only against the private working copy.
-  const legacyDb = createDatabase(workingDbPath, { attachmentsDir: workingAttachmentsDir });
+  const legacyDb = createDatabase(workingDbPath, { attachmentsDir: workingAttachmentsDir, writeSetupTokenFile: false });
   let legacyLedgers = [];
   let legacyAdmins = [];
   let legacySysSettings = null;
@@ -363,7 +363,7 @@ export function createCatalogMigrationOpener({
       // Clone legacy DB and prune everything belonging to other ledgers
       fs.copyFileSync(workingDbPath, targetDbPath);
       onCheckpoint('after-tenant-database-copy', { migrationId, ledgerId: Number(led.id), slug });
-      const sysDb = createDatabase(targetDbPath, { attachmentsDir: targetAttDir });
+      const sysDb = createDatabase(targetDbPath, { attachmentsDir: targetAttDir, writeSetupTokenFile: false });
       try {
         const keepId = Number(led.id);
         const otherIds = legacyLedgers
