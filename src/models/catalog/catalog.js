@@ -9279,7 +9279,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           expectedSystemSlug: manifest?.system?.slug || manifest?.system?.systemSlug || null,
           targetSystemSlug: slug,
           targetPathGenerationId: provisioningReservation.generationId,
-          targetBaseCurrency: validatedLedgerMeta.currency,
+          targetBaseCurrency: restoreBaseCurrency,
           rebind: true,
           label: 'Books',
           invalidateSessions: true,
