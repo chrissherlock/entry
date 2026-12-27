@@ -3066,14 +3066,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     assertLegacyPathDispositionComplete();
     const base = slugifySystemName(name);
-    const erpGuid = operationKey
-      ? deterministicProvisioningUuid(cleanOperationKey, 'erp')
-      : crypto.randomUUID();
+    // The durable operation reservation owns the generated UUIDv4 identities.
+    // Retries read and reuse the exact reserved tuple above; deterministic UUID
+    // derivation is unnecessary and would conflict with Core's UUIDv4 contract.
+    const erpGuid = crypto.randomUUID();
     const moduleGuidsByType = Object.fromEntries(
-      ERP_MODULE_TYPES.map((moduleType) => [
-        moduleType,
-        operationKey ? deterministicProvisioningUuid(cleanOperationKey, 'module:' + moduleType) : crypto.randomUUID(),
-      ])
+      ERP_MODULE_TYPES.map((moduleType) => [moduleType, crypto.randomUUID()])
     );
 
     for (let suffix = 1; suffix <= 1000; suffix += 1) {
