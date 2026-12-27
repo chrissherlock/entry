@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { createDatabase } from '../../../src/models/ledger/db.js';
+
 import {
   CoreError,
   createEntryCoreService,
@@ -22,29 +24,60 @@ test('Core canonical system book binds Catalog identity and one functional curre
   const pending = core.systemCurrency.provisionSystemBook(identity);
   assert.equal(pending.provisioningState, 'PROVISIONING');
   assert.equal(pending.currency, 'USD');
+  assert.equal(pending.firstLedgerCreated, false);
 
-  const active = core.systemCurrency.activateSystemBookBinding(identity);
+  const changed = core.systemCurrency.updateSystemCurrency({ ...identity, currency: 'GBP' });
+  assert.equal(changed.currency, 'GBP');
+  assert.equal(changed.firstLedgerCreated, false);
+  assert.equal(
+    db.prepare('SELECT base_currency AS baseCurrency FROM books WHERE book_id = ?').get(identity.systemSlug).baseCurrency,
+    'GBP',
+    'the canonical Core book must follow the pre-first-ledger currency change atomically'
+  );
+
+  const booksDb = createDatabase(':memory:', {
+    writeSetupTokenFile: false,
+    skipEnvInitialAdmin: true,
+    bookkeepingSystemIdentity: {
+      systemSlug: identity.systemSlug,
+      erpGuid: identity.erpGuid,
+      pathGenerationId: identity.pathGenerationId,
+      functionalCurrency: 'GBP',
+    },
+  });
+  t.after(() => booksDb.close());
+  assert.equal(booksDb.prepare('SELECT currency FROM ledgers WHERE id = 1').get().currency, 'GBP');
+
+  const active = core.systemCurrency.activateSystemBookBinding({ ...identity, currency: 'GBP' });
   assert.equal(active.provisioningState, 'ACTIVE');
   assert.equal(active.firstLedgerCreated, true);
+  assert.throws(
+    () => core.systemCurrency.updateSystemCurrency({ ...identity, currency: 'AUD' }),
+    (error) => error instanceof CoreError && error.code === 'CORE_SYSTEM_CURRENCY_LOCKED'
+  );
+  assert.throws(
+    () => db.prepare("UPDATE core_system_book_bindings SET currency = 'AUD' WHERE system_slug = ?").run(identity.systemSlug),
+    /Core system functional currency is locked after its first ledger/
+  );
 
   const canonical = core.systemCurrency.getSystemCurrency({
     systemSlug: identity.systemSlug,
     erpGuid: identity.erpGuid,
   });
-  assert.equal(canonical.currency, 'USD');
+  assert.equal(canonical.currency, 'GBP');
 
   const governanceBook = core.governance.createBook({
     bookId: 'northwind-us-management',
     name: 'Northwind Management',
-    baseCurrency: 'USD',
+    baseCurrency: 'GBP',
   });
   const boundGovernanceBook = core.systemCurrency.bindBookScope({
     bookId: governanceBook.bookId,
     systemSlug: identity.systemSlug,
     erpGuid: identity.erpGuid,
-    requestedCurrency: 'USD',
+    requestedCurrency: 'GBP',
   });
-  assert.equal(boundGovernanceBook.baseCurrency, 'USD');
+  assert.equal(boundGovernanceBook.baseCurrency, 'GBP');
 
   assert.throws(
     () => core.systemCurrency.assertNewBookCurrency({

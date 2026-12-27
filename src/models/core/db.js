@@ -257,6 +257,17 @@ function migrateCoreSystemCurrencyBindingSchema(db) {
       SELECT RAISE(ABORT, 'Core system functional currency is locked after its first ledger.');
     END;
 
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_currency_sync
+    AFTER UPDATE OF currency ON core_system_book_bindings
+    WHEN NEW.currency IS NOT OLD.currency
+      AND OLD.first_ledger_created = 0
+    BEGIN
+      UPDATE books
+      SET base_currency = NEW.currency, updated_at = NEW.updated_at
+      WHERE book_id = NEW.canonical_book_id
+        AND tenant_erp_guid = NEW.erp_guid;
+    END;
+
     CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_first_ledger_monotonic
     BEFORE UPDATE OF first_ledger_created ON core_system_book_bindings
     WHEN OLD.first_ledger_created = 1 AND NEW.first_ledger_created <> 1

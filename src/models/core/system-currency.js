@@ -100,6 +100,60 @@ export function createCoreSystemCurrencyService(db) {
     });
   }
 
+  function updateSystemCurrency(input = {}) {
+    const systemSlug = requiredText(input.systemSlug, 'Catalog system slug', 80).toLowerCase();
+    const erpGuid = requiredText(input.erpGuid, 'Catalog ERP GUID', 36).toLowerCase();
+    const currency = requiredText(input.currency, 'Functional currency', 3).toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) {
+      throw new CoreError('Functional currency must be a three-letter ISO currency code.', 400, 'INVALID_SYSTEM_CURRENCY_BINDING');
+    }
+
+    // This is the sole pre-first-ledger currency-change service. The Core
+    // transaction serializes it with activation, which commits the first-ledger
+    // boundary. A change after that boundary is rejected by both this service
+    // and the database triggers.
+    return withTransaction(db, () => {
+      const binding = readBinding(systemSlug);
+      if (!binding || binding.erpGuid !== erpGuid) {
+        throw new CoreError('Core system-book binding does not match the requested Catalog identity.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_CONFLICT');
+      }
+      if (binding.provisioningState === 'MANUAL_REPAIR') {
+        throw new CoreError('Core system-book binding is fenced for manual repair.', 409, 'CORE_SYSTEM_CURRENCY_MANUAL_REPAIR');
+      }
+      if (binding.provisioningState !== 'PROVISIONING' || binding.firstLedgerCreated) {
+        throw new CoreError('Core system functional currency is locked after its first ledger.', 409, 'CORE_SYSTEM_CURRENCY_LOCKED');
+      }
+
+      const canonical = db.prepare(
+        'SELECT base_currency AS baseCurrency, tenant_erp_guid AS tenantErpGuid FROM books WHERE book_id = ?'
+      ).get(binding.canonicalBookId);
+      if (!canonical || canonical.tenantErpGuid !== erpGuid || canonical.baseCurrency !== binding.currency) {
+        throw new CoreError('Canonical Core book is inconsistent with its currency binding.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
+      }
+      if (currency === binding.currency) return binding;
+
+      const update = db.prepare(`
+        UPDATE core_system_book_bindings
+        SET currency = ?, updated_at = ?
+        WHERE system_slug = ? AND erp_guid = ?
+          AND provisioning_state = 'PROVISIONING' AND first_ledger_created = 0
+      `).run(currency, utcNowIso(), systemSlug, erpGuid);
+      if (Number(update.changes) !== 1) {
+        throw new CoreError('Core system functional currency changed concurrently or is already locked.', 409, 'CORE_SYSTEM_CURRENCY_LOCKED');
+      }
+
+      const updatedCanonical = db.prepare(
+        'SELECT base_currency AS baseCurrency, tenant_erp_guid AS tenantErpGuid FROM books WHERE book_id = ?'
+      ).get(binding.canonicalBookId);
+      const updatedBinding = readBinding(systemSlug);
+      if (!updatedCanonical || updatedCanonical.baseCurrency !== currency ||
+          updatedCanonical.tenantErpGuid !== erpGuid || updatedBinding?.currency !== currency) {
+        throw new CoreError('Core canonical book currency did not follow the pre-first-ledger currency update.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
+      }
+      return updatedBinding;
+    });
+  }
+
   function activateSystemBookBinding(input = {}) {
     const identity = normalizeIdentity(input);
     return withTransaction(db, () => {
@@ -210,7 +264,7 @@ export function createCoreSystemCurrencyService(db) {
   }
 
   return Object.freeze({
-    readBinding, provisionSystemBook, activateSystemBookBinding,
+    readBinding, provisionSystemBook, updateSystemCurrency, activateSystemBookBinding,
     markSystemBookManualRepair, getSystemCurrency, bindBookScope, assertNewBookCurrency,
   });
 }
