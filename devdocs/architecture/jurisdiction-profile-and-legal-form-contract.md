@@ -182,7 +182,24 @@ These examples are intentionally bounded; they do not establish a complete natio
 10. No commercial Core role, login permission, tenant administrator role, payment-rail verification, name match, registry identifier or uploaded document hash proves legal capacity or authority.
 11. Do not collapse relationship-record status, legal-effective events, claim lifecycle, dispute state, assessment assurance, decision finding and current decision validity into one `lifecycle_state` or `active` flag. The relationship assertion points to #630's exact claim/decision versions; #630 remains authoritative for evidence and verification lifecycle.
 
-### 9.5 AC-02.3 verification boundary and remaining dependencies
+### 9.5 AC-02.3 representative lifecycle and authority scenarios
+
+These are conceptual contract checks, not conclusions that a particular person's authority exists. A jurisdiction profile and the governing instrument/statute must supply the actual legal result.
+
+| Scenario | Required relationship / claim / decision behaviour | Unsafe inference to reject |
+|---|---|---|
+| Trustee appointment and replacement | Create a distinct relationship assertion for each trustee/capacity and each appointment or cessation event. Bind each claim version and decision to the relevant deed, variation, vesting instrument or court order; preserve joint/several and successor conditions. | One trustee by default; trustee identity inferred from settlor/beneficiary/contact fields; successor automatically inherits every prior power. |
+| Ordinary partner joins or retires | Record partner subtype and effective admission/retirement event. Resolve authority under the exact partnership profile, agreement and governing law, including any limited post-dissolution winding-up authority. | One generic `is_partner` flag; retirement assumed to erase pre-retirement liabilities or all continuing authority. |
+| Company director appointment and board delegation | Keep director office, board authority, managing-director conferral and delegated authority as distinct relationship/basis records. Bind appointment, resolution, delegation, constitution and cessation evidence to the applicable claim/decision versions. | Director title alone proves authority for every act; delegated powers survive revocation or exceed their actual scope; replaceable rules assumed to apply unchanged. |
+| Power of attorney | Require exact State/Territory profile, instrument, commencement conditions, scope and revocation evidence before positive reliance. | A national default rule; attorney treated as the principal; authority assumed unlimited or effective immediately. |
+| Future-dated appointment | Preserve the proposed relationship and its legal commencement condition; do not treat it as currently exercisable before the supported effective time. | Recorded or approved date substituted for legal-effective date. |
+| Revocation after a historical transaction | Add a new effective-dated event/claim/decision; preserve the prior decision and the exact version relied upon for the historical transaction. | Rewrite the historical relationship or assume later revocation automatically determines the validity of every earlier act. |
+| Conflicting or disputed instruments | Preserve supporting and contradicting evidence in #630; record a separate dispute/current-reliance state and require an attributable reassessment. Fail closed for new reliance while unresolved. | Resolve conflict by newest upload, latest timestamp, most privileged role or a document hash. |
+| Correction of a historical effective date | Create a corrected claim/relationship assertion and new decision linked to the earlier versions; retain recorded-time history and the reason/source for correction. | In-place edit of `valid_from`/`valid_to` or silent rewriting of prior decisions. |
+| Branch, merger or successor relationship | Record the exact branch/successor relationship and its supported scope; separately assess transfer/vesting of each authority, right or obligation. | Branch address, successor label or merger event automatically transfers all capacities, identifier assignments, evidence, contracts or ledger ownership. |
+
+The scenarios exercise the separation required by the accepted #630 model: relationship assertion, claim lifecycle, evidence set, assessment assurance, decision finding, dispute overlay and current decision validity remain independently traceable.
+### 9.6 AC-02.3 verification boundary and remaining dependencies
 
 The relationship types, subject direction, scope attributes, effective/recorded time distinction, append-only correction semantics and prohibited inferences are drafted here and align with #628's verified AC-03.2 relationship matrix.
 
