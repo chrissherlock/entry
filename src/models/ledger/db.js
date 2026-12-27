@@ -1826,14 +1826,10 @@ export function ensureAuthTables(db, options = {}) {
           seededInitialAdmin = true;
         }
       } else {
-        const adminCount = Number(
-          db.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin' OR admin_role = 'admin'").get().count
-        );
-        if (adminCount === 0) {
-          db.exec(
-            "UPDATE users SET role = 'admin' WHERE id = (SELECT id FROM users ORDER BY id ASC LIMIT 1);"
-          );
-        }
+        // Security invariant (#709): zero-admin Books databases are valid states at startup
+        // (for example after deliberate demotion/deletion or an imported/restored DB).
+        // Ordinary startup must NEVER silently promote an existing user to administrator.
+        // Deliberate break-glass recovery must use explicit recoverBooksAdministrator().
       }
 
       const sysRow = db.prepare('SELECT id, first_run_setup_token_hash AS setupTokenHash FROM system_settings WHERE id = 1').get();
@@ -1962,6 +1958,103 @@ export function ensureAuthTables(db, options = {}) {
   } finally {
     timing.emit();
   }
+}
+
+/**
+ * Explicit, operator-controlled, transactionally audited Books administrator
+ * recovery (#709). Grants `admin_role = 'admin'` without overwriting the
+ * target user's operational `role` and records a durable `audit_logs` entry
+ * in the same SQLite transaction.
+ */
+export function recoverBooksAdministrator(db, {
+  targetUsername,
+  operatorActor,
+  reason,
+  allowWhenAdminExists = false,
+} = {}) {
+  const fail = (code, message, status = 409) => {
+    const error = new Error(message);
+    error.code = code;
+    error.status = status;
+    throw error;
+  };
+  if (!db || typeof db.prepare !== 'function') {
+    fail('BOOKS_RECOVERY_INVALID_INPUT', 'A Books SQLite database handle is required.', 400);
+  }
+  const cleanUsername = String(targetUsername ?? '').trim();
+  const cleanOperator = String(operatorActor ?? '').trim();
+  const cleanReason = String(reason ?? '').trim();
+  if (!cleanUsername || cleanUsername.length > 160 ||
+      !cleanOperator || cleanOperator.length > 120 ||
+      !cleanReason || cleanReason.length > 500) {
+    fail(
+      'BOOKS_RECOVERY_INVALID_INPUT',
+      'targetUsername, operatorActor, and reason (1..500 chars) are all required for administrator recovery.',
+      400,
+    );
+  }
+
+  return withTransaction(db, () => {
+    if (!allowWhenAdminExists) {
+      const activeAdminCount = Number(
+        db.prepare("SELECT COUNT(*) AS count FROM users WHERE is_disabled = 0 AND (role = 'admin' OR admin_role = 'admin')").get().count
+      );
+      if (activeAdminCount > 0) {
+        fail(
+          'BOOKS_ADMIN_ALREADY_EXISTS',
+          'An active Books administrator already exists; pass allowWhenAdminExists explicitly to override.',
+          409,
+        );
+      }
+    }
+
+    const target = db.prepare(
+      'SELECT id, username, role, admin_role AS adminRole, is_disabled AS isDisabled FROM users WHERE username = ? COLLATE NOCASE'
+    ).get(cleanUsername);
+    if (!target) {
+      fail('BOOKS_RECOVERY_TARGET_NOT_FOUND', `Target Books user "${cleanUsername}" was not found.`, 404);
+    }
+    if (Number(target.isDisabled) !== 0) {
+      fail('BOOKS_RECOVERY_TARGET_DISABLED', `Target Books user "${target.username}" is disabled and cannot be recovered as administrator.`, 409);
+    }
+    if (target.role === 'admin' || target.adminRole === 'admin') {
+      fail('BOOKS_RECOVERY_TARGET_ALREADY_ADMIN', `Target Books user "${target.username}" already holds administrator privileges.`, 409);
+    }
+
+    const recordedAt = utcNowIso();
+    db.prepare("UPDATE users SET admin_role = 'admin' WHERE id = ?").run(target.id);
+    const auditInfo = db.prepare(`
+      INSERT INTO audit_logs (
+        actor_user_id, actor_username, actor_duty, actor_role, actor_timezone, actor_tz_name,
+        action, target_type, target_id, target_label, details_json, created_at_local, created_at
+      ) VALUES (NULL, ?, 'admin', 'operator_recovery', 'UTC', 'UTC', 'books.admin.recover', 'user', ?, ?, ?, ?, ?)
+    `).run(
+      cleanOperator,
+      String(target.id),
+      target.username,
+      JSON.stringify({
+        previousRole: target.role,
+        previousAdminRole: target.adminRole ?? null,
+        nextAdminRole: 'admin',
+        reason: cleanReason,
+        operatorActor: cleanOperator,
+        recoveryChannel: 'explicit_operator_recovery',
+      }),
+      recordedAt,
+      recordedAt,
+    );
+
+    return {
+      recovered: true,
+      targetUserId: Number(target.id),
+      targetUsername: target.username,
+      previousRole: target.role,
+      previousAdminRole: target.adminRole ?? null,
+      nextAdminRole: 'admin',
+      auditLogId: Number(auditInfo.lastInsertRowid),
+      recordedAt,
+    };
+  });
 }
 
 function ensurePhase6FiscalPeriodsSchema(db) {
