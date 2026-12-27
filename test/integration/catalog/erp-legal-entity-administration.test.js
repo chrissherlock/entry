@@ -34,7 +34,7 @@ function auditWriter(db) {
   };
 }
 
-const actor = { id: 7, username: 'entity-maker', role: 'owner', activeDuty: 'operator' };
+const actor = { id: 7, username: 'entity-maker', role: 'owner', activeDuty: 'operator', isDisabled: false, permissions: ['legal_entity.manage', 'legal_entity.owner.propose', 'legal_entity.owner.approve'] };
 const principal = 'human:7';
 
 test('administration schema is additive, empty and idempotent', () => {
@@ -68,7 +68,7 @@ test('entity creation and descriptive metadata updates are append-only and versi
       description: 'Updated operator label.',
       expectedVersion: 1,
       actorPrincipalRef: 'human:8',
-      actor: { id: 8, username: 'entity-checker', role: 'controller', activeDuty: 'operator' },
+      actor: { id: 8, username: 'entity-checker', role: 'controller', activeDuty: 'operator', isDisabled: false },
       reason: 'Clarify internal display label.',
     });
     assert.equal(updated.displayLabel, 'Operating entity');
