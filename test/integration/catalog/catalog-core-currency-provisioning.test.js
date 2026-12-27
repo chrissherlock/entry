@@ -157,8 +157,9 @@ test('concurrent first-ledger provisioning rejects a competing Core base-currenc
   assert.equal(provision?.ok, true, JSON.stringify(results));
   assert.equal(currencyUpdate?.ok, true, JSON.stringify(results));
   assert.equal(currencyUpdate.observedState, 'PROVISIONING');
+  assert.equal(currencyUpdate.firstLedgerCreated, false, 'the competing update must occur before the first ledger is committed');
   assert.equal(currencyUpdate.updateRejected, true);
-  assert.match(currencyUpdate.rejection, /Core book currency must match its owning Bookkeeping System/);
+  assert.match(currencyUpdate.rejection, /Core book currency must match (its owning Bookkeeping System|the immutable Bookkeeping System functional currency)/);
 
   catalog = createTestCatalog(dataDir, {
     skipAutoSeed: true,
