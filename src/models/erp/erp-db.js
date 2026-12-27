@@ -1430,6 +1430,11 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     migrateFromBooksDb(booksDb);
   }
 
+  const hasPostedHistory = () => {
+    if (!booksDb || typeof booksDb.prepare !== 'function') return null;
+    return Boolean(booksDb.prepare('SELECT 1 FROM journal_entries LIMIT 1').get());
+  };
+
   const legalEntityAdministration = createLegalEntityAdministrationService(erpDb, { recordAudit: recordErpAudit, bookkeepingSystemRef: erpGuid });
 
   return {
@@ -1455,6 +1460,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     migrateFromBooksDb,
     recordErpAudit,
     legalEntityAdministration,
+    hasPostedHistory,
     listErpAuditLogs,
     close,
   };
