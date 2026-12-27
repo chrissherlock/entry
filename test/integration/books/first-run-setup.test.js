@@ -4,8 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import cryptoForTest from 'node:crypto';
-import { createDatabase, writeFirstRunSetupTokenFile } from '../../../src/models/ledger/db.js';
+import { createDatabase, hashSetupToken, writeFirstRunSetupTokenFile } from '../../../src/models/ledger/db.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 
 function makeTempDir(prefix) {
@@ -211,7 +210,7 @@ test('Books recovers a token file left behind before the database hash was commi
     const db = createDatabase(dbPath, { skipEnvInitialAdmin: true });
     try {
       const hash = db.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
-      assert.equal(hash, (awaitlessHash(token)));
+      assert.equal(hash, (hashSetupToken(token)));
       assert.equal(fs.readFileSync(tokenPath, 'utf8'), `${token}\\n`);
     } finally {
       db.close();
@@ -306,10 +305,3 @@ test('Books token publication failure leaves no committed hash and restart can c
   }
 });
 
-function awaitlessHash(token) {
-  return createHashForTest(token);
-}
-
-function createHashForTest(token) {
-  return cryptoForTest.createHash('sha256').update(token).digest('hex');
-}
