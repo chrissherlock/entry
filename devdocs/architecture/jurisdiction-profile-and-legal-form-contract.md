@@ -179,11 +179,11 @@ Before any row becomes a supported production profile decision, record:
 
 This document is an evidence-backed draft for owner review, not legal advice, a complete legal opinion, a deployed catalogue or authorisation to implement schema/API changes, store identifiers, assign ledgers, migrate data or inspect production records.
 
-## 8. AC-02.2 review status
+## 8. AC-02.2 review status and owner acceptance
 
 **Proposed result:** The statutory coverage matrix now identifies ordinary/limited partnership regimes, ILP regimes and incorporated-association incorporation effects for all eight Australian jurisdictions, alongside the Commonwealth sole-trader, trust, company, business-name and foreign-company baseline. The matrix distinguishes ordinary/limited partnerships from registered ILPs, records the corporate-personality effect for incorporated associations, and flags older official consolidations (Victoria and South Australia) for effective-date refresh before production reliance.
 
-**Not yet VERIFIED:** The jurisdiction evidence has been researched and documented, but AC-02.2 remains subject to explicit project-owner review of the expanded eight-jurisdiction profile and the per-jurisdiction source/version limitations. This is not legal certification. The remaining special-form catalogue, case-specific authority and AC-02.3 relationship rules are separate boundaries; AC-03 integration remains separate.
+**VERIFIED — project-owner accepted 2026-12-27:** The jurisdiction evidence for all eight Australian States and Territories has been reviewed and accepted. The matrix covers ordinary/general partnerships, conventional limited partnerships, incorporated limited partnerships and incorporated associations, with jurisdiction-specific source/version limitations and participant/authority rules. The ACT/NT ABLIS conventional-LP-registration conflicts and NT ESVCLP eligibility discrepancy remain explicitly unresolved pending authoritative clarification; acceptance does not convert those conflicts into positive or negative legal conclusions. This is not legal certification. The remaining special-form catalogue and case-specific authority questions remain outside this bounded matrix; AC-03 integration remains separate.
 
 
 ## 9. Effective-dated capacity and authority relationship contract — AC-02.3 draft
@@ -278,7 +278,7 @@ The relationship types, subject direction, scope attributes, effective/recorded 
 
 **AC-02.3 is not yet VERIFIED.** Remaining evidence/owner work:
 - The project owner has accepted #630's v1 claim/evidence/decision separation, including exact-version binding and distinct claim, dispute, assessment, finding and current-validity dimensions. #630 still owns the detailed gate evidence and access/redaction/retention controls; AC-02.3 must not treat that high-level acceptance as completion of #630's granular gates.
-- #627 must validate the Australian partnership/company examples and the intentionally unresolved trust/power-of-attorney/State-Territory cases; AC-02.2 owner review remains open.
+- AC-02.2 is VERIFIED following explicit project-owner acceptance of the all-eight-jurisdiction statutory profile. The Australian partnership/company examples remain bounded to the cited provisions; trust/power-of-attorney and other instrument-specific conclusions remain unresolved until authoritative evidence is available.
 - The applicable jurisdiction profile must identify source authority competence, permitted verification channel and verifier eligibility for each relationship type.
 - #628 immediate-parent acceptance of its AC-03 package remains pending #627's jurisdiction-specific disposition.
 - #623 integrated acceptance remains a separate downstream gate.
@@ -287,3 +287,8 @@ No implementation, authority check against a real person, registry lookup, docum
 
 
 | 2026-12-27 | Expanded the Australian statutory evidence profile from a partial NSW overlay to all eight States and Territories. Added a jurisdiction matrix for ordinary/limited partnerships, incorporated limited partnerships and incorporated associations; resolved the NT Act citation discrepancy in favour of the in-force Partnership Act 1997 (REPP066); replaced obsolete WA Associations Incorporation Act 1987 references with the 2015 Act; and recorded compilation-date caveats for older Victoria and SA official consolidations. AC-02.2 remains unverified pending explicit owner review; no implementation or legal certification. | [Draft PR #987](https://github.com/chrissherlock/entry/pull/987); source register S17–S37. |
+
+
+### 9.7 AC-02.2 owner acceptance and merge record
+
+The project owner explicitly accepted the corrected all-eight-jurisdiction Australian profile on 2026-12-27. AC-02.2 and all eight jurisdiction gates are VERIFIED. The documentation was merged through [PR #987](https://github.com/chrissherlock/entry/pull/987), squash commit `8697dd92b85a192284cb828880d3a701672ecff7`; CI passed for the reviewed head `6b43bbc429a82aa32cc45e6da47144a2ebbdbccd`. The ACT/NT ABLIS conventional-LP-registration conflicts and NT ESVCLP discrepancy remain unresolved pending authoritative clarification. This acceptance is a project design decision, not legal certification or implementation authorisation.
