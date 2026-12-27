@@ -38,3 +38,16 @@ In **Entry.ERP**, specialized subledger modules (`Entry.Lease`, `Entry.Loan`, `E
 - General Ledger control balances stay structurally aligned with their owning subledger modules, preventing silent drift.
 - Auditors gain an immutable, queryable trail of every manual override (`override_category`, `override_reason`, `override_authorized_by`, `override_authorized_at`) alongside one-click GL-to-subledger tie-out verification.
 - Future modules (`Entry.Stock`, `Entry.Loan`, `Entry.Pay`) plug into the same `control-reconciliation 1.1` contract without modifying `Entry.Books` core logic.
+
+## Clarification — 2026-12-27: Novated opening-pool asset and operational-pool boundary
+
+This dated clarification preserves the original accepted decision and its **Accepted & Implemented** status. It does not supersede ADR-0006 or create a new role; it makes explicit the account class and scope of the historical “Novated Packaging Pool 1260” context example.
+
+- The fixed Books-owned control role is `NOVATED_PACKAGING_POOL`, classified as an **asset**. The historical chart code `1260` is an environment/example reference, not canonical role identity or a universal default.
+- This role represents the approved opening-pool GL asset only. Operational Novated Packaging Profile pool rows and movements are not inherently a GL asset or liability and do not create journals merely because Payroll withholds a deduction.
+- `NOVATED_RESIDUAL_ASSET` is a separate asset role, selected per deed only where the approved opening-balance facts require it.
+- Payroll's `PRETAX_PACKAGING_CLEARING` is a separate Payroll-owned liability mapping key. It is not a Leasing control-account role and must not be aliased to `NOVATED_PACKAGING_POOL` or to an operational profile-pool record.
+- The fixed `LEASE_NOVATED_OPENING_RECORDED` Books contract debits the profile-wide `NOVATED_PACKAGING_POOL` asset and approved deed-specific `NOVATED_RESIDUAL_ASSET` assets, then credits the explicitly identified Opening Balance Equity account for the total opening assets. `LEASE_NOVATED_OPENING_REVERSED` is the exact linked inverse.
+- `PAYROLL_DEDUCTION_ACKNOWLEDGED` records an actual withheld component as an operational fact only; it does not move the profile pool or create a second Books journal. `PROVIDER_REMITTANCE_ACKNOWLEDGED` remains a contract without a current producer/receiver.
+
+This clarification is consistent with the accepted Novated accounting disposition in #601 and the current Books/Leasing event handlers. It does not authorize new account mappings, remittance postings, or changes to other control-account ownership.
