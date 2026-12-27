@@ -220,20 +220,21 @@ test('Books recovers a token file left behind before the database hash was commi
   }
 });
 
-test('Books republishes only the configured token matching an existing hash after restart', () => {
+test('Books republishes only ENTRY_SETUP_TOKEN matching an existing hash after restart', () => {
   const dir = makeTempDir('entry-books-token-republish-');
   const dbPath = path.join(dir, 'ledger.db');
   const token = 'books-configured-recovery-token';
+  const originalSetupToken = process.env.ENTRY_SETUP_TOKEN;
   try {
+    process.env.ENTRY_SETUP_TOKEN = token;
     const first = createDatabase(dbPath, {
       skipEnvInitialAdmin: true,
-      setupToken: token,
       writeSetupTokenFile: false,
     });
     const originalHash = first.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
     first.close();
 
-    const recovered = createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: token });
+    const recovered = createDatabase(dbPath, { skipEnvInitialAdmin: true });
     try {
       assert.equal(recovered.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, originalHash);
       assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
@@ -241,6 +242,8 @@ test('Books republishes only the configured token matching an existing hash afte
       recovered.close();
     }
   } finally {
+    if (originalSetupToken === undefined) delete process.env.ENTRY_SETUP_TOKEN;
+    else process.env.ENTRY_SETUP_TOKEN = originalSetupToken;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -307,3 +310,36 @@ test('Books token publication failure leaves no committed hash and restart can c
   }
 });
 
+
+
+test('Books refuses to recover a committed hash when ENTRY_SETUP_TOKEN is absent', () => {
+  const dir = makeTempDir('entry-books-token-absent-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const token = 'books-original-token-when-env-absent';
+  const originalSetupToken = process.env.ENTRY_SETUP_TOKEN;
+  try {
+    delete process.env.ENTRY_SETUP_TOKEN;
+    const first = createDatabase(dbPath, {
+      skipEnvInitialAdmin: true,
+      setupToken: token,
+      writeSetupTokenFile: false,
+    });
+    const originalHash = first.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
+    first.close();
+    assert.throws(
+      () => createDatabase(dbPath, { skipEnvInitialAdmin: true }),
+      /token hash exists but its token file is missing/i,
+    );
+    const probe = new DatabaseSync(dbPath);
+    try {
+      assert.equal(probe.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, originalHash);
+      assert.equal(fs.existsSync(path.join(dir, '.first-run-setup-token')), false);
+    } finally {
+      probe.close();
+    }
+  } finally {
+    if (originalSetupToken === undefined) delete process.env.ENTRY_SETUP_TOKEN;
+    else process.env.ENTRY_SETUP_TOKEN = originalSetupToken;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
