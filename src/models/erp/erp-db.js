@@ -25,6 +25,7 @@ import {
 } from '../shared/book-context-policy.js';
 import { ensureLegalEntityRegistrySchemaV1 } from './legal-entity-schema.js';
 import { ensureLegalEntityAdminSchemaV1 } from './legal-entity-admin-schema.js';
+import { createLegalEntityAdministrationService } from './legal-entity-admin.js';
 import {
   evaluateSodConflicts,
   mapLegacyGlobalRoleToModuleGrants,
@@ -1429,6 +1430,8 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     migrateFromBooksDb(booksDb);
   }
 
+  const legalEntityAdministration = createLegalEntityAdministrationService(erpDb, { recordAudit: recordErpAudit });
+
   return {
     db: erpDb,
     erpGuid,
@@ -1451,6 +1454,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     canAccessModule,
     migrateFromBooksDb,
     recordErpAudit,
+    legalEntityAdministration,
     listErpAuditLogs,
     close,
   };
