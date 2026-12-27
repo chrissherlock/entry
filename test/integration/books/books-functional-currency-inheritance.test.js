@@ -64,7 +64,7 @@ test('unbound legacy Books databases fail closed instead of inferring a currency
 
   db.prepare(`
     UPDATE books_system_currency_anchor
-    SET functional_currency = NULL, provisioning_state = 'UNBOUND'
+    SET provisioning_state = 'UNBOUND'
     WHERE id = 1
   `).run();
 
