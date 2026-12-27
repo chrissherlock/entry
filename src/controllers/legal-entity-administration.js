@@ -1,0 +1,148 @@
+import { actorHasPermission } from '../models/auth/permissions.js';
+
+export function createLegalEntityAdministrationRouter({
+  express,
+  requireAuth,
+  resolveErpStore,
+  resolveVerificationDecision = null,
+  hasPostedHistory = null,
+} = {}) {
+  const router = express.Router();
+  const authenticate = requireAuth || ((_req, _res, next) => next());
+
+  function service(req) {
+    const store = typeof resolveErpStore === 'function'
+      ? resolveErpStore(req)
+      : req.ctx?.erpStore;
+    if (!store?.legalEntityAdministration) {
+      const error = new Error('The authenticated ERP administration store is unavailable.');
+      error.status = 503;
+      error.code = 'LEGAL_ENTITY_ADMINISTRATION_UNAVAILABLE';
+      throw error;
+    }
+    return store.legalEntityAdministration;
+  }
+
+  function principal(req, permission) {
+    const identity = req.identityContext;
+    const userId = Number(req.user?.id);
+    if (!req.user || req.user.isDisabled !== false ||
+        identity?.principalType !== 'human' ||
+        !Number.isSafeInteger(userId) || userId <= 0 ||
+        identity.principalId !== String(userId)) {
+      const error = new Error('A verified active tenant human principal is required.');
+      error.status = 401;
+      error.code = 'LEGAL_ENTITY_HUMAN_PRINCIPAL_REQUIRED';
+      throw error;
+    }
+    if (req.user.role === 'admin' || req.user.activeDuty !== 'operational') {
+      const error = new Error('Legal-entity governance requires a specifically authorised operational-duty principal.');
+      error.status = 403;
+      error.code = 'LEGAL_ENTITY_OPERATIONAL_DUTY_REQUIRED';
+      throw error;
+    }
+    if (!actorHasPermission(req.user, permission)) {
+      const error = new Error('The required legal-entity governance permission is missing.');
+      error.status = 403;
+      error.code = 'LEGAL_ENTITY_PERMISSION_REQUIRED';
+      throw error;
+    }
+    return {
+      principalRef: 'human:' + String(userId),
+      actor: req.user,
+    };
+  }
+
+  function respondError(res, error) {
+    const status = Number.isInteger(error?.status) ? error.status : 500;
+    res.status(status).json({
+      error: status === 500 ? 'Legal-entity administration request failed.' : error.message,
+      code: String(error?.code || 'LEGAL_ENTITY_ADMINISTRATION_FAILED'),
+    });
+  }
+
+  router.get('/legal-entities', authenticate, (req, res) => {
+    try {
+      principal(req, 'legal_entity.view');
+      res.json({ entities: service(req).listAccountingEntities() });
+    } catch (error) { respondError(res, error); }
+  });
+
+  router.post('/legal-entities', authenticate, (req, res) => {
+    try {
+      const actor = principal(req, 'legal_entity.manage');
+      const body = req.body || {};
+      const entity = service(req).createAccountingEntity({
+        displayLabel: body.displayLabel ?? body.display_label,
+        description: body.description ?? '',
+        actorPrincipalRef: actor.principalRef,
+        actor: actor.actor,
+        reason: body.reason,
+      });
+      res.status(201).json(entity);
+    } catch (error) { respondError(res, error); }
+  });
+
+  router.patch('/legal-entities/:entityRef/metadata', authenticate, (req, res) => {
+    try {
+      const actor = principal(req, 'legal_entity.manage');
+      const body = req.body || {};
+      const entity = service(req).updateDescriptiveMetadata({
+        accountingEntityRef: req.params.entityRef,
+        displayLabel: body.displayLabel ?? body.display_label,
+        description: body.description ?? '',
+        expectedVersion: body.expectedVersion ?? body.expected_version,
+        actorPrincipalRef: actor.principalRef,
+        actor: actor.actor,
+        reason: body.reason,
+      });
+      res.json(entity);
+    } catch (error) { respondError(res, error); }
+  });
+
+  router.get('/legal-entities/owner-proposals', authenticate, (req, res) => {
+    try {
+      principal(req, 'legal_entity.view');
+      res.json({ proposals: service(req).listOwnerProposals() });
+    } catch (error) { respondError(res, error); }
+  });
+
+  router.post('/legal-entities/owner-proposals', authenticate, (req, res) => {
+    try {
+      const actor = principal(req, 'legal_entity.owner.propose');
+      const body = req.body || {};
+      const proposal = service(req).createOwnerProposal({
+        accountingEntityRef: body.accountingEntityRef ?? body.accounting_entity_ref,
+        expectedOwnerVersion: body.expectedOwnerVersion ?? body.expected_owner_version,
+        expectedOwnerEventRef: body.expectedOwnerEventRef ?? body.expected_owner_event_ref ?? null,
+        effectiveAt: body.effectiveAt ?? body.effective_at,
+        claimRef: body.claimRef ?? body.claim_ref,
+        verificationDecisionRef: body.verificationDecisionRef ?? body.verification_decision_ref,
+        actorPrincipalRef: actor.principalRef,
+        actor: actor.actor,
+        reason: body.reason,
+        requestId: req.requestId || '',
+      });
+      res.status(201).json(proposal);
+    } catch (error) { respondError(res, error); }
+  });
+
+  router.post('/legal-entities/owner-proposals/:proposalRef/decision', authenticate, (req, res) => {
+    try {
+      const actor = principal(req, 'legal_entity.owner.approve');
+      const body = req.body || {};
+      const result = service(req).decideOwnerProposal({
+        proposalRef: req.params.proposalRef,
+        decision: body.decision,
+        actorPrincipalRef: actor.principalRef,
+        actor: actor.actor,
+        reason: body.reason,
+        resolveVerificationDecision,
+        hasPostedHistory,
+      });
+      res.json(result);
+    } catch (error) { respondError(res, error); }
+  });
+
+  return router;
+}
