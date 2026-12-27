@@ -9055,6 +9055,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     let provisioningReservation = null;
     let registered = null;
+    let coreBindingProvisioned = false;
+    let coreBindingIdentity = null;
     let slug = '';
     let dbFilename = '';
     let attachmentsDirname = '';
@@ -9225,6 +9227,25 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw error;
     }
 
+    coreBindingIdentity = {
+      systemSlug: slug,
+      erpGuid,
+      pathGenerationId: provisioningReservation.generationId,
+      currency: validatedCurrencyAnchor.currency,
+    };
+    if (coreCurrencyProvisioner) {
+      const binding = coreCurrencyProvisioner.provisionSystemBook({
+        ...coreBindingIdentity,
+        name: finalName,
+      });
+      coreBindingProvisioned = true;
+      if (binding?.currency !== validatedCurrencyAnchor.currency ||
+          binding?.erpGuid !== erpGuid ||
+          binding?.pathGenerationId !== provisioningReservation.generationId) {
+        throw new LedgerError('Core restore binding does not match the reserved target identity and verified source currency.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
+      }
+    }
+
     // Provisioning generations are the #660 authority for restore-as-new.
     // Hold a Catalog write transaction across each synchronous filesystem
     // mutation, and revalidate the exact reserved generation/claim inventory
@@ -9314,6 +9335,21 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       restoreOperationJournal.advance(restorePlan.operationId, 'databases_published');
       restoreStage.cleanup();
 
+      const restoredBooksDb = createDatabase(dbPath, {
+        attachmentsDir,
+        writeSetupTokenFile: false,
+      });
+      try {
+        rebindBooksSystemCurrencyAnchor(restoredBooksDb, {
+          systemSlug: slug,
+          erpGuid,
+          pathGenerationId: provisioningReservation.generationId,
+          functionalCurrency: validatedCurrencyAnchor.currency,
+        });
+      } finally {
+        restoredBooksDb.close();
+      }
+
       registered = registerExistingSystemFile({
         slug,
         name: finalName,
@@ -9341,8 +9377,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }));
       restoreOperationJournal.advance(restorePlan.operationId, 'registered');
 
+      const restoredContext = fencedProvisioningMutation(() => getSystemContext(registered.slug));
+      activateCoreBoundBooksSystem(restoredContext.db, {
+        systemSlug: slug,
+        erpGuid,
+        pathGenerationId: provisioningReservation.generationId,
+        currency: validatedCurrencyAnchor.currency,
+      });
       fencedProvisioningMutation(() => {
-        getSystemContext(registered.slug);
         recordCatalogEvent(actorUsername, 'system.restore', registered.slug, registered.name, {
           attachmentsRestored: attachmentFiles.length,
           erpRestored: Boolean(erpDbBytes),
@@ -9383,19 +9425,24 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         err = new AggregateError([err, cleanupError], 'Restore failed and its private staging workspace could not be safely removed.');
       }
       closeSystemContext(slug);
-      // Roll back only paths explicitly created by this restore attempt.
-      // Keep physical cleanup best-effort so a failed unlink cannot bypass the
-      // generation-level claim check, identity tombstoning and manual-repair fence.
-      rollbackNewCatalogPaths(createdRestoreFiles, createdRestoreDirectories);
-      const cleanupVerified = cleanupProvisioningGeneration(provisioningReservation, {
-        createdFiles: createdRestoreFiles,
-        createdDirectories: createdRestoreDirectories,
-      });
+      let cleanupVerified = false;
+      if (coreBindingProvisioned && coreBindingIdentity) {
+        // Core has committed in a separate database. Keep every restore-owned
+        // resource and fence the Catalog generation; cleanup cannot retire
+        // only one side of the cross-database operation.
+        fenceCoreBoundProvisioning(coreBindingIdentity, 'RESTORE_AS_NEW_FAILED');
+      } else {
+        rollbackNewCatalogPaths(createdRestoreFiles, createdRestoreDirectories);
+        cleanupVerified = cleanupProvisioningGeneration(provisioningReservation, {
+          createdFiles: createdRestoreFiles,
+          createdDirectories: createdRestoreDirectories,
+        });
+      }
       if (restoreJournalCreated) {
         restoreOperationJournal.advance(
           restorePlan.operationId,
           cleanupVerified ? 'rolled_back' : 'manual_repair',
-          { disposition: cleanupVerified ? 'owned_targets_removed_and_generation_retired' : 'cleanup_incomplete_or_unverified_manual_repair' },
+          { disposition: cleanupVerified ? 'owned_targets_removed_and_generation_retired' : 'cross_store_state_retained_or_cleanup_unverified_manual_repair' },
         );
       }
       throw err;
