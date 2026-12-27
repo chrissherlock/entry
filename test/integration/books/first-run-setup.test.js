@@ -287,8 +287,10 @@ test('Books token publication failure leaves no committed hash and restart can c
     );
     const probe = new DatabaseSync(dbPath);
     try {
-      const hash = probe.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
-      assert.equal(hash, '');
+      const settingsTable = probe.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'system_settings'"
+      ).get();
+      assert.equal(settingsTable, undefined, 'failed first-run setup must roll back the schema/hash transaction');
     } finally {
       probe.close();
     }
