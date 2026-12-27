@@ -50,13 +50,15 @@ test('Payroll control reconciliation is ledger-scoped and excludes unknown or mi
     const response = await fetch(`http://127.0.0.1:${server.address().port}/payroll/api/v1/reconciliation/control-balances?asOf=2026-12-31`);
     assert.equal(response.status, 200);
     const body = await response.json();
-    const balance = body.balances[0];
-    assert.equal(balance.currency, 'AUD');
-    assert.equal(balance.currencyStatus, 'REVIEW_REQUIRED');
-    assert.equal(balance.subledgerBalanceCents, 10000, 'only verified same-ledger AUD runs contribute');
-    assert.equal(balance.activeContractCount, 3, 'other-ledger rows are excluded');
-    assert.equal(balance.unknownCurrencyRunCount, 1);
-    assert.equal(balance.currencyMismatchRunCount, 1);
+    assert.equal(body.currency, 'AUD');
+    assert.equal(body.reconciliationStatus, 'UNAVAILABLE', 'legacy runs without obligation provenance remain UNAVAILABLE');
+    assert.deepEqual(body.balances, [], 'gross payroll is never published as a fabricated PAYROLL_CLEARING GL balance');
+    assert.equal(body.operationalMetrics.currencyStatus, 'REVIEW_REQUIRED');
+    assert.equal(body.operationalMetrics.verifiedSameCurrencyGrossCents, 10000, 'only verified same-ledger AUD runs contribute');
+    assert.equal(body.operationalMetrics.payrollRunCount, 3, 'other-ledger rows are excluded');
+    assert.equal(body.operationalMetrics.unknownCurrencyRunCount, 1);
+    assert.equal(body.operationalMetrics.currencyMismatchRunCount, 1);
+    assert.equal(body.operationalMetrics.legacyUnreconciledRunIds.length, 3);
   } finally {
     if (server) await new Promise((resolve) => server.close(resolve));
     router?.closeAll?.();

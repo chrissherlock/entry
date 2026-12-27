@@ -300,8 +300,28 @@ export function createPayrollApp({
     }
   });
 
+  function parseStrictCalendarDate(raw) {
+    if (raw === undefined || raw === null || String(raw).trim() === '') {
+      return new Date().toISOString().slice(0, 10);
+    }
+    const text = String(raw).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+    const [y, m, d] = text.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+      return null;
+    }
+    return text;
+  }
+
   router.get('/api/v1/reconciliation/control-balances', requireAuth, (req, res) => {
-    const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const asOfDate = parseStrictCalendarDate(req.query.asOf);
+    if (!asOfDate) {
+      return res.status(400).json({
+        error: 'Query parameter "asOf" must be a valid calendar date in YYYY-MM-DD format.',
+        code: 'PAYROLL_INVALID_AS_OF_DATE',
+      });
+    }
     const ctx = getPayrollContext(req);
     const activeLedger = ctx.ledger.resolveLedger(getLedgerId(req));
     const ledgerCurrency = normalizePayrollCurrency(activeLedger?.currency);
@@ -311,7 +331,8 @@ export function createPayrollApp({
         code: 'PAYROLL_LEDGER_CURRENCY_UNAVAILABLE',
       });
     }
-    const row = ctx.payrollDb
+
+    const opRow = ctx.payrollDb
       .prepare(`SELECT
         COALESCE(SUM(CASE WHEN currency_verified = 1 AND currency = ? THEN total_gross_cents ELSE 0 END), 0) AS gross,
         COUNT(*) AS cnt,
@@ -319,34 +340,58 @@ export function createPayrollApp({
         COALESCE(SUM(CASE WHEN currency_verified = 1 AND currency IS NOT NULL AND TRIM(currency) <> '' AND currency <> ? THEN 1 ELSE 0 END), 0) AS currency_mismatch_count
         FROM payroll_runs WHERE ledger_id = ? AND pay_date <= ?`)
       .get(ledgerCurrency, ledgerCurrency, activeLedger.id, asOfDate);
-    const balCents = Number(row?.gross || 0);
-    if (!Number.isSafeInteger(balCents)) {
+    const verifiedGrossCents = Number(opRow?.gross || 0);
+    if (!Number.isSafeInteger(verifiedGrossCents)) {
       return res.status(409).json({
         error: 'Payroll reconciliation gross total exceeds the safe integer-cent range.',
         code: 'PAYROLL_RECONCILIATION_AMOUNT_UNSAFE',
       });
     }
-    const unknownCurrencyRunCount = Number(row?.unknown_currency_count || 0);
-    const currencyMismatchRunCount = Number(row?.currency_mismatch_count || 0);
+
+    const pendingOutboxRow = ctx.payrollDb
+      .prepare("SELECT COUNT(*) AS count FROM payroll_acknowledgement_outbox WHERE ledger_id = ? AND status != 'sent'")
+      .get(activeLedger.id);
+
+    const recon = ctx.service.reconcilePayrollObligations({ asOfDate }, activeLedger.id);
+    const unknownCurrencyRunCount = Number(opRow?.unknown_currency_count || 0);
+    const currencyMismatchRunCount = Number(opRow?.currency_mismatch_count || 0);
+
+    const balances = recon.rows.map((row) => ({
+      controlAccountRole: row.obligationRoleRef,
+      accountId: row.accountId,
+      currency: row.currency,
+      status: row.status,
+      postedObligationCents: row.postedObligationCents,
+      postedSettledNetCents: row.postedSettledNetCents,
+      subledgerBalanceCents: row.expectedOutstandingCents,
+      subledgerBalance: Number((row.expectedOutstandingCents / 100).toFixed(2)),
+      booksControlBalanceCents: row.booksControlBalanceCents,
+      varianceCents: row.varianceCents,
+      evidence: row.obligations,
+    }));
+
     res.json({
       asOfDate,
+      ledgerId: Number(activeLedger.id),
+      entityRef: req.accountingScope?.entityRef || null,
+      currency: ledgerCurrency,
       moduleKey: 'entry.pay',
       moduleGuid: req.query.moduleGuid || req.headers['x-module-guid'] || null,
-      balances: [
-        {
-          controlAccountRole: 'PAYROLL_CLEARING',
-          currency: ledgerCurrency,
-          currencyStatus: unknownCurrencyRunCount || currencyMismatchRunCount ? 'REVIEW_REQUIRED' : 'VERIFIED',
-          unknownCurrencyRunCount,
-          currencyMismatchRunCount,
-          subledgerBalanceCents: balCents,
-          subledgerBalance: Number((balCents / 100).toFixed(2)),
-          activeContractCount: Number(row?.cnt || 0),
-          pendingOutboxCount: 0,
-          pendingOutboxNetCents: 0,
-          pendingOutboxNetAmount: 0,
-        },
-      ],
+      reconciliationStatus: recon.status,
+      balances,
+      operationalMetrics: {
+        payrollRunCount: Number(opRow?.cnt || 0),
+        verifiedSameCurrencyGrossCents: verifiedGrossCents,
+        currencyStatus: unknownCurrencyRunCount || currencyMismatchRunCount ? 'REVIEW_REQUIRED' : 'VERIFIED',
+        unknownCurrencyRunCount,
+        currencyMismatchRunCount,
+        legacyUnreconciledRunIds: recon.legacyUnreconciledRunIds,
+        unclassifiedObligationCount: recon.unclassifiedObligationCount,
+        pendingPostingOperationCount: recon.pendingPostingOperationCount,
+        pendingAcknowledgementOutboxCount: Number(pendingOutboxRow?.count || 0),
+        pendingSettlementEventCount: recon.pendingSettlementEventRefs.length,
+        disputedSettlementEventCount: recon.disputedSettlementEventRefs.length,
+      },
     });
   });
 

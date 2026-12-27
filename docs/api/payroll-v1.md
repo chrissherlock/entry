@@ -1,12 +1,12 @@
 # Entry.Pay v1 API reference
 
-**Base path:** `/payroll/api/v1`  
-**Canonical module contract:** [Entry.Pay Module Specification](../specs/modules/entry-pay.md)  
-**Current reconciliation boundary:** The endpoint reports a ledger-scoped gross-payroll operational measure in the resolved Books functional currency. It excludes legacy unknown-currency and mismatched-currency runs from the amount and reports their counts. It is not a genuine obligation settlement or Books control-account tie-out.
+- **Base path:** `/payroll/api/v1`.
+- **Canonical module contract:** [Entry.Pay Module Specification](../specs/modules/entry-pay.md).
+- **Reconciliation boundary:** The endpoint derives liability control balances strictly from immutable Payroll obligations correlated to committed Books journal lines. Cumulative gross payroll is never published as a GL control balance.
 
 ## Authentication and scope
 
-All `/payroll/api/v1/*` routes are behind the platform's authenticated Payroll application middleware. The reconciliation endpoint uses the active ledger resolved from the trusted request context. It does not accept a caller-selected `ledgerId`, entity reference or currency override. `moduleGuid` is accepted only as correlation/display metadata and does not alter ledger or currency authority.
+All `/payroll/api/v1/*` routes run behind the platform's authenticated Payroll middleware. The reconciliation endpoint uses the server-resolved active Books ledger, functional currency, and verified `accountingScope.entityRef`. Caller-selected `ledgerId`, entity overrides, and currency overrides are rejected. `moduleGuid` is correlation metadata only.
 
 ## Payroll control-balance reconciliation
 
@@ -14,76 +14,99 @@ All `/payroll/api/v1/*` routes are behind the platform's authenticated Payroll a
 
 ```http
 GET /payroll/api/v1/reconciliation/control-balances
-GET /payroll/api/v1/reconciliation/control-balances?asOf=2026-12-27
+GET /payroll/api/v1/reconciliation/control-balances?asOf=2026-12-28
 ```
 
 | Parameter | Required | Contract |
 |---|---:|---|
-| `asOf` | No | Strict real calendar date in `YYYY-MM-DD` form. Defaults to the current UTC date. Applies to persisted-run metrics only. |
+| `asOf` | No | Strict real calendar date in `YYYY-MM-DD` format. Defaults to current UTC date. Invalid calendar dates return `400`. |
 
-### Current response
+### Response
 
 ```json
 {
-  "asOfDate": "2026-12-27",
+  "asOfDate": "2026-12-28",
+  "ledgerId": 1,
+  "entityRef": "ae_0123456789abcdef0123456789abcdef",
+  "currency": "AUD",
   "moduleKey": "entry.pay",
   "moduleGuid": null,
+  "reconciliationStatus": "IN_BALANCE",
   "balances": [
     {
-      "controlAccountRole": "PAYROLL_CLEARING",
+      "controlAccountRole": "PAYG_WITHHOLDING_LIABILITY",
+      "accountId": 2120,
       "currency": "AUD",
-      "currencyStatus": "REVIEW_REQUIRED",
-      "unknownCurrencyRunCount": 1,
-      "currencyMismatchRunCount": 1,
-      "subledgerBalanceCents": 10000,
-      "subledgerBalance": 100.00,
-      "activeContractCount": 3,
-      "pendingOutboxCount": 0,
-      "pendingOutboxNetCents": 0,
-      "pendingOutboxNetAmount": 0
+      "status": "IN_BALANCE",
+      "postedObligationCents": 80000,
+      "postedSettledNetCents": 25000,
+      "subledgerBalanceCents": 55000,
+      "subledgerBalance": 550.00,
+      "booksControlBalanceCents": 55000,
+      "varianceCents": 0,
+      "evidence": [
+        {
+          "obligationRef": "obl_0123456789abcdef",
+          "payrollPostingLineRef": "ppl:b1:2:PAYG_WITHHOLDING_PAYABLE",
+          "booksJournalEntryId": 101,
+          "booksJournalLineId": 404,
+          "amountCents": 40000,
+          "expectedOutstandingCents": 15000,
+          "settlementEvidence": []
+        }
+      ]
     }
-  ]
+  ],
+  "operationalMetrics": {
+    "payrollRunCount": 2,
+    "verifiedSameCurrencyGrossCents": 400000,
+    "currencyStatus": "VERIFIED",
+    "unknownCurrencyRunCount": 0,
+    "currencyMismatchRunCount": 0,
+    "legacyUnreconciledRunIds": [],
+    "unclassifiedObligationCount": 0,
+    "pendingPostingOperationCount": 0,
+    "pendingAcknowledgementOutboxCount": 0,
+    "pendingSettlementEventCount": 0,
+    "disputedSettlementEventCount": 0
+  }
 }
 ```
 
-The example is illustrative: only same-ledger runs whose persisted currency exactly matches the server-resolved Books ledger currency contribute to `subledgerBalanceCents`. Unknown and mismatched runs remain visible through their separate counts and force `REVIEW_REQUIRED`.
-
 ### Field definitions
 
-| Field | Source / meaning | Interpretation boundary |
+| Field | Source and meaning | Interpretation boundary |
 |---|---|---|
-| `balances[].currency` | Server-resolved active Books ledger functional currency. | No caller override, default or Catalog mirror is authoritative. |
-| `balances[].currencyStatus` | `VERIFIED` only when no same-ledger run has unknown or mismatched currency; otherwise `REVIEW_REQUIRED`. | A review state, not a genuine Books control-account reconciliation result. |
-| `balances[].unknownCurrencyRunCount` | Same-ledger runs with `currency_verified != 1` or missing/blank currency, including historical rows that contain an unverified default. | Legacy currency remains unknown; do not infer or backfill. |
-| `balances[].currencyMismatchRunCount` | Same-ledger runs marked verified whose nonblank currency differs from the active Books ledger currency. | Mismatched runs are excluded from the reported amount and require review. |
-| `balances[].subledgerBalanceCents` | Sum of `total_gross_cents` for same-ledger runs through the cutoff with `currency_verified = 1` and currency exactly matching the active ledger currency. | Operational gross-payroll measure only; not an obligation balance, settlement balance or GL control-account tie-out. |
-| `balances[].activeContractCount` | Count of same-ledger Payroll run rows through the cutoff date, including unknown/mismatched currency rows. | Historical field name; it counts runs, not contracts or liabilities. |
-| `balances[].pendingOutboxCount` / `pendingOutboxNetCents` | Currently fixed at zero by this response builder. | Does not claim no pending posting or acknowledgement work exists. |
-
-The current response builder does not expose posting-operation or acknowledgement backlog counts; the corresponding compatibility fields remain zero and must not be interpreted as evidence that no work is pending.
+| `reconciliationStatus` | Conservative status precedence (`UNAVAILABLE`, `OUT_OF_BALANCE`, `PENDING`, `IN_BALANCE`). | Any legacy run, missing provenance, or disputed settlement forces `UNAVAILABLE`. |
+| `balances[].controlAccountRole` | Canonical liability role from accepted `#618` obligations. | Never emits a fabricated `PAYROLL_CLEARING` aggregate. |
+| `balances[].subledgerBalanceCents` | Posted obligation cents less confirmed settlement allocations plus return restorations. | Derived from immutable obligation and settlement rows only. |
+| `balances[].booksControlBalanceCents` | Net credit balance from committed Books `journal_lines` through `asOfDate`. | Compared in exact integer cents against `subledgerBalanceCents`. |
+| `balances[].varianceCents` | Exact integer difference `booksControlBalanceCents - subledgerBalanceCents`. | Non-zero variance triggers `OUT_OF_BALANCE`. |
+| `balances[].evidence` | Exact `obligationRef`, `payrollPostingLineRef`, Books line IDs, and settlement refs. | Every reported balance is reproducible from committed records. |
+| `operationalMetrics.payrollRunCount` | Count of same-ledger Payroll run rows through `asOfDate`. | Operational run count only. |
+| `operationalMetrics.verifiedSameCurrencyGrossCents` | Sum of `total_gross_cents` for verified same-currency runs through `asOfDate`. | Operational gross-payroll measure only, never a GL control balance. |
+| `operationalMetrics.pendingAcknowledgementOutboxCount` | Unsent Leasing deduction notification rows. | Notification delivery backlog only, never settlement evidence. |
 
 ### Errors
 
 | HTTP | Code | Meaning |
 |---:|---|---|
-| `409` | `PAYROLL_LEDGER_CURRENCY_UNAVAILABLE` | The server-resolved Books ledger has no verified functional currency. |
+| `400` | `PAYROLL_INVALID_AS_OF_DATE` | The `asOf` parameter is not a real `YYYY-MM-DD` calendar date. |
+| `409` | `PAYROLL_LEDGER_CURRENCY_UNAVAILABLE` | The resolved Books ledger has no verified functional currency. |
 | `409` | `PAYROLL_RECONCILIATION_AMOUNT_UNSAFE` | The matching-currency gross total exceeds the safe integer-cent range. |
-| `401` / `403` | Platform authentication or Payroll application access denial | The request did not pass the shared API middleware. |
+| `401` / `403` | Platform authentication or Payroll access denial | The request did not pass shared API middleware. |
 
 ### Operator safety
 
-- `REVIEW_REQUIRED` means one or more same-ledger runs have unknown or mismatched currency. The reported amount includes only verified same-currency rows; do not treat it as complete.
-- A non-zero pending Books posting count is a posting-operation backlog, not a payment backlog.
-- A non-zero unresolved Leasing acknowledgement count is notification-delivery work only. Even a posted acknowledgement does not prove provider remittance or settlement.
-- A run carrying a journal-entry reference does not prove that role-level amounts, actual journal lines, entity or settlement allocations reconcile. The gross-payroll measure is not a settlement balance.
-- Do not create a manual balancing journal, rewrite historical runs, infer missing references or perform production repair/backfill under this endpoint.
-
-See the [Payroll reconciliation operations runbook](../operations/payroll-reconciliation-runbook.md) for source queries and triage steps. Genuine reconciliation remains blocked on the accepted obligation, identity, journal-line and settlement contracts tracked by #615 and #617–#619.
+- `UNAVAILABLE` indicates missing obligation provenance, legacy runs, unknown currency, or disputed evidence. Never assume a zero balance.
+- `PENDING` indicates verified settlement evidence or a posting operation awaiting Books commit. Existing liabilities stay outstanding until committed.
+- `OUT_OF_BALANCE` indicates a confirmed integer-cent difference between obligation balances and committed Books control-account lines.
+- Operational acknowledgement counts track Leasing notifications only and never prove payment or provider remittance.
 
 ## Source references
 
 - `apps/payroll/app.js` — route and response builder.
-- `apps/payroll/db.js` — Payroll run, posting-operation and acknowledgement-outbox schemas.
-- `test/integration/payroll/payroll-currency-reconciliation.test.js` — ledger scoping and currency status tests.
-- `test/integration/payroll/payroll-currency-integrity.test.js` — calculation/posting currency enforcement tests.
-- `docs/specs/modules/entry-pay.md` §10.1 — canonical current response contract.
+- `apps/payroll/obligation-subledger.js` — obligation correlation, settlement lifecycle, and reconciliation derivation.
+- `test/integration/payroll/payroll-control-balance-reconciliation-api.test.js` — HTTP API reconciliation tests.
+- `test/integration/payroll/payroll-currency-reconciliation.test.js` — ledger scoping and legacy currency tests.
+- `docs/specs/modules/entry-pay.md` — canonical module specification.
