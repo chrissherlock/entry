@@ -1458,19 +1458,33 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   function readExistingCatalogSetupToken(tokenPath) {
-    const stat = fs.lstatSync(tokenPath);
-    if (stat.isSymbolicLink() || !stat.isFile()) {
+    const pathStat = fs.lstatSync(tokenPath);
+    if (pathStat.isSymbolicLink() || !pathStat.isFile()) {
       throw new LedgerError('First-run setup token must be a regular, non-symlink file.', 409);
     }
-    if (process.platform !== 'win32' && (stat.mode & 0o077) !== 0) {
-      throw new LedgerError('First-run setup token file permissions are not private; refusing to adopt it.', 409);
+    const fd = fs.openSync(tokenPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+    let contents;
+    try {
+      const openedStat = fs.fstatSync(fd);
+      if (!openedStat.isFile() || openedStat.dev !== pathStat.dev || openedStat.ino !== pathStat.ino) {
+        throw new LedgerError('First-run setup token changed during validation; refusing to adopt it.', 409);
+      }
+      if (process.platform !== 'win32' && (openedStat.mode & 0o077) !== 0) {
+        throw new LedgerError('First-run setup token file permissions are not private; refusing to adopt it.', 409);
+      }
+      if (typeof process.getuid === 'function' && openedStat.uid !== process.getuid()) {
+        throw new LedgerError('First-run setup token file is not owned by the current user; refusing to adopt it.', 409);
+      }
+      contents = fs.readFileSync(fd, 'utf8');
+      const afterStat = fs.lstatSync(tokenPath);
+      if (afterStat.isSymbolicLink() || afterStat.dev !== openedStat.dev || afterStat.ino !== openedStat.ino) {
+        throw new LedgerError('First-run setup token changed during validation; refusing to adopt it.', 409);
+      }
+    } finally {
+      fs.closeSync(fd);
     }
-    if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) {
-      throw new LedgerError('First-run setup token file is not owned by the current user; refusing to adopt it.', 409);
-    }
-    const contents = fs.readFileSync(tokenPath, 'utf8');
-    const token = contents.endsWith('\n') ? contents.slice(0, -1) : contents;
-    if (!token || token.length > 512 || /[\r\n\t ]/.test(token)) {
+    const token = contents.endsWith('\\n') ? contents.slice(0, -1) : contents;
+    if (!token || token.length > 512 || /[\\r\\n\\t ]/.test(token)) {
       throw new LedgerError('First-run setup token file has an invalid format; refusing to adopt it.', 409);
     }
     return token;
