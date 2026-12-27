@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createCatalog } from '../../src/models/catalog/catalog.js';
+import { createEntryCoreService, openCoreDatabase } from '../../src/models/core/index.js';
 import { applyCatalogErpIdentityMigrationV1 } from '../../src/models/catalog/erp-identity-migration.js';
 
 /**
@@ -54,6 +55,17 @@ export function createTestCatalog(dataDir, options = {}) {
   if (!migrationAppliedBeforeOpen) {
     applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
   }
+  const coreDb = openCoreDatabase(path.resolve(dataDir, 'core.db'));
+  const coreService = createEntryCoreService(coreDb);
+  catalog.setCoreCurrencyProvisioner(coreService);
+  const closeCatalog = catalog.closeAll.bind(catalog);
+  catalog.closeAll = async () => {
+    try {
+      await closeCatalog();
+    } finally {
+      try { coreDb.close(); } catch { /* best-effort test fixture shutdown */ }
+    }
+  };
   return catalog;
 }
 
