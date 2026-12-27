@@ -19,7 +19,7 @@ test('catalog inventory HTTP boundary allows only catalog administrators and rea
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
-  catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+  catalog = createTestCatalog(dataDir, { skipAutoSeed: true, withCoreCurrencyProvisioner: true });
   const adminPassword = 'A-strong-test-password-123';
   catalog.createCatalogAdmin({
     username: 'catalog-admin',
@@ -148,7 +148,7 @@ test('Catalog Admin audit API records reads, supports filters, exports all event
     await catalog?.closeAll();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
-  catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  catalog = createCatalog(dataDir, { skipAutoSeed: true, withCoreCurrencyProvisioner: true });
   const password = 'A-strong-test-password-123';
   catalog.createCatalogAdmin({
     username: 'audit-admin', displayName: 'Audit Admin', password,
@@ -222,7 +222,7 @@ test('Catalog clone and restore credential dispositions require an operator reas
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
-  catalog = createTestCatalog(dataDir, { skipAutoSeed: true });
+  catalog = createTestCatalog(dataDir, { skipAutoSeed: true, withCoreCurrencyProvisioner: true });
   const password = 'A-strong-test-password-123';
   catalog.createCatalogAdmin({
     username: 'credential-admin',
