@@ -377,17 +377,17 @@ export function createIdentityVerificationService(db, {
     const profile = resolved(adapter(resolveJurisdictionProfile, '#627 jurisdiction profile')({
       ...ctx, jurisdictionProfileRef: profileRef, profileVersion: profileVer,
       legalFormRef, legalFormVersion: legalFormVer,
-    }), { systemRef: system, jurisdictionProfileRef: profileRef, profileVersion: profileVer }, '#627 profile');
+    }), { systemRef: system, jurisdictionProfileRef: profileRef, profileVersion: profileVer, legalFormRef: legalFormRef || undefined, legalFormVersion: legalFormVer || undefined }, '#627 profile');
     const authority = resolved(adapter(resolveAuthority, '#627 authority')({
       ...ctx, authorityRef, authorityVersion: authorityVer,
       jurisdictionProfileRef: profileRef, profileVersion: profileVer,
-    }), { systemRef: system, authorityRef, authorityVersion: authorityVer }, '#627 authority');
+    }), { systemRef: system, authorityRef, authorityVersion: authorityVer, jurisdictionProfileRef: profileRef, profileVersion: profileVer }, '#627 authority');
     const channel = resolved(adapter(resolveVerificationChannel, '#627 channel')({
       ...ctx, verificationChannelRef: channelRef, channelVersion: channelVer,
       authorityRef, authorityVersion: authorityVer,
       jurisdictionProfileRef: profileRef, profileVersion: profileVer,
     }), { systemRef: system, verificationChannelRef: channelRef, channelVersion: channelVer,
-      authorityRef, authorityVersion: authorityVer }, '#627 channel');
+      authorityRef, authorityVersion: authorityVer, jurisdictionProfileRef: profileRef, profileVersion: profileVer }, '#627 channel');
     const eligibility = resolved(adapter(resolveVerifierEligibility, '#627 verifier eligibility')({
       ...ctx, verifierPrincipalRef: principal, verifierEligibilityRuleRef: ruleRef,
       verifierRuleVersion: ruleVer, jurisdictionProfileRef: profileRef, profileVersion: profileVer,
@@ -395,7 +395,10 @@ export function createIdentityVerificationService(db, {
       channelVersion: channelVer, predicateRef: claimRow.predicateRef,
       predicateVersion: claimRow.predicateVersion,
     }), { systemRef: system, verifierPrincipalRef: principal,
-      verifierEligibilityRuleRef: ruleRef, verifierRuleVersion: ruleVer }, '#627 verifier eligibility');
+      verifierEligibilityRuleRef: ruleRef, verifierRuleVersion: ruleVer,
+      jurisdictionProfileRef: profileRef, profileVersion: profileVer, authorityRef, authorityVersion: authorityVer,
+      verificationChannelRef: channelRef, channelVersion: channelVer }, '#627 verifier eligibility');
+    if (eligibility.eligible !== true) fail('IDENTITY_VERIFIER_NOT_ELIGIBLE', 'The authoritative verifier-eligibility rule does not qualify this principal.', 403);
     for (const [result, name] of [[profile,'#627 profile'],[authority,'#627 authority'],[channel,'#627 channel'],[eligibility,'#627 verifier eligibility']]) {
       effective(result, from, name);
     }
@@ -528,7 +531,8 @@ export function createIdentityVerificationService(db, {
     const profile = resolved(adapter(resolveJurisdictionProfile, '#627 profile')({ systemRef: system,jurisdictionProfileRef: row.jurisdiction_profile_ref,profileVersion: row.profile_version,effectiveAt: at }), { systemRef: system,jurisdictionProfileRef: row.jurisdiction_profile_ref,profileVersion: row.profile_version }, '#627 profile');
     const authority = resolved(adapter(resolveAuthority, '#627 authority')({ systemRef: system,authorityRef: row.authority_ref,authorityVersion: row.authority_version,effectiveAt: at,jurisdictionProfileRef: row.jurisdiction_profile_ref,profileVersion: row.profile_version }), { systemRef: system,authorityRef: row.authority_ref,authorityVersion: row.authority_version }, '#627 authority');
     const channel = resolved(adapter(resolveVerificationChannel, '#627 channel')({ systemRef: system,verificationChannelRef: row.verification_channel_ref,channelVersion: row.channel_version,authorityRef: row.authority_ref,authorityVersion: row.authority_version,effectiveAt: at,jurisdictionProfileRef: row.jurisdiction_profile_ref,profileVersion: row.profile_version }), { systemRef: system,verificationChannelRef: row.verification_channel_ref,channelVersion: row.channel_version,authorityRef: row.authority_ref,authorityVersion: row.authority_version }, '#627 channel');
-    const eligibility = resolved(adapter(resolveVerifierEligibility, '#627 verifier eligibility')({ systemRef: system,verifierPrincipalRef: row.verifier_principal_ref,verifierEligibilityRuleRef: row.verifier_eligibility_rule_ref,verifierRuleVersion: row.verifier_rule_version,effectiveAt: at,jurisdictionProfileRef: row.jurisdiction_profile_ref,profileVersion: row.profile_version,authorityRef: row.authority_ref,authorityVersion: row.authority_version,verificationChannelRef: row.verification_channel_ref,channelVersion: row.channel_version }), { systemRef: system,verifierPrincipalRef: row.verifier_principal_ref,verifierEligibilityRuleRef: row.verifier_eligibility_rule_ref,verifierRuleVersion: row.verifier_rule_version }, '#627 verifier eligibility');
+    const eligibility = resolved(adapter(resolveVerifierEligibility, '#627 verifier eligibility')({ systemRef: system,verifierPrincipalRef: row.verifier_principal_ref,verifierEligibilityRuleRef: row.verifier_eligibility_rule_ref,verifierRuleVersion: row.verifier_rule_version,effectiveAt: at,jurisdictionProfileRef: row.jurisdiction_profile_ref,profileVersion: row.profile_version,authorityRef: row.authority_ref,authorityVersion: row.authority_version,verificationChannelRef: row.verification_channel_ref,channelVersion: row.channel_version }), { systemRef: system,verifierPrincipalRef: row.verifier_principal_ref,verifierEligibilityRuleRef: row.verifier_eligibility_rule_ref,verifierRuleVersion: row.verifier_rule_version,jurisdictionProfileRef: row.jurisdiction_profile_ref,profileVersion: row.profile_version,authorityRef: row.authority_ref,authorityVersion: row.authority_version,verificationChannelRef: row.verification_channel_ref,channelVersion: row.channel_version }, '#627 verifier eligibility');
+    if (eligibility.eligible !== true) fail('IDENTITY_VERIFIER_NOT_ELIGIBLE', 'The verifier is no longer eligible at the requested business time.', 403);
     for (const [r,n] of [[profile,'#627 profile'],[authority,'#627 authority'],[channel,'#627 channel'],[eligibility,'#627 verifier eligibility']]) effective(r,at,n);
     const claimRow = claimVersion(claim,Number(row.claim_version));
     resolveTyped(claimRow,at);
