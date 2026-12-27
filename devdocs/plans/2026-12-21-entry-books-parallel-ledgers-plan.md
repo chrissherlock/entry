@@ -81,7 +81,7 @@ Scope is derived from the target ledger's role in its group, not supplied by the
 
 **D15. Promotion and operations.** Release packages carry group and mapping *configuration* (never entries), replacing the `getPrimaryLedgerId()` assumption. Rules in `AGENTS.md` §3 are unchanged: DEV ↔ TEST ↔ PROD, TEST sign-off before PROD.
 
-## 4. Schema (`books.db` v6 → v7, additive)
+## 4. Schema (`books.db` v7 → v8, additive)
 
 - `ledger_groups(id, name, leading_ledger_id, status ('draft'|'active'|'suspended'), cutover_date, tax_reporting_ledger_id, created_at, activated_at, activated_by)`
 - `ledger_group_members(group_id, ledger_id UNIQUE, role ('leading'|'parallel'), purpose ('IFRS'|'LOCAL_GAAP'|'TAX'|'MANAGEMENT'|'OTHER'))`
