@@ -569,6 +569,23 @@ Do not append a multi-page checkpoint after every tool call. Update the relevant
 
 ## 9. AI agent execution protocol
 
+### Mandatory gate-by-gate update and resolution loop
+
+Follow this exact loop whenever you update or resolve an issue:
+
+1. **Upgrade and save first.** Read the live issue, checkboxes, linked PRs, and parent checklist. Save the full standard on GitHub first.
+2. **Work to each gate in order.** Read every `AC-XX` group and `AC-XX.Y` sub-gate. Follow `## Acceptance execution order` or the user's requested order. Do not skip gates or assume a gate passed.
+3. **Update after each gate before continuing.** After a gate passes with real execution evidence, update GitHub before the next gate:
+   - Tick `- [x]` on the passed sub-gate in `## Acceptance criteria` with an inline evidence note.
+   - Tick `- [x]` on the parent `AC-XX` group after all required sub-gates pass and are accepted.
+   - Recalculate `## Live granular acceptance-gate progress` (count, percentage, 20-cell bar, groups, per-gate rows, and history).
+   - Refresh `## Current status`, `## Work plan / next actions`, `## PR / commit register`, `## Evidence / verification`, and `## Update log`.
+4. **Run the pre-closure check.** Confirm all linked PRs are merged and green. Confirm all passed gates are ticked. Remove stale pending text. Never close while a follow-up PR is open or failing.
+5. **State a proper completion reason.** Record an explicit **Completion reason** in `## Closure summary — YYYY-MM-DD` and the closure comment. Match the GitHub close state (`completed` or `not_planned`).
+6. **Reconcile parent checklists after acceptance.** Tick `- [x]` in the parent `## Child issues` list only after closure and acceptance. Untick it immediately if you reopen the issue.
+
+### Detailed execution steps
+
 1. **Read before acting:** Fetch the complete issue, its ancestors, relevant children, linked PRs, technical documents and current source at exact refs. Do not rely on stale chat summaries when GitHub can be checked. Follow section 2.4's parent-first, depth-first sequence; after each completed child, update/reassess its immediate parent, report, and wait for “continue” before the next sibling.
 2. **Classify:** Confirm standalone/parent/child role, scope, dependencies, risk and whether existing issues already cover the finding.
 3. **Baseline:** Record branch/PR state, source commit, relevant tests and known failures. Do not claim a clean baseline without checking.
@@ -618,7 +635,7 @@ Before changing an issue to Closed, add or update exactly one clearly titled `##
 
 Use these required subsections, in this order:
 
-1. **Disposition and completed scope** — state why this issue is complete; identify the exact acceptance criteria and deliverables completed; give the final verified/eligible count and accepted-group count when a dashboard exists. Identify any explicitly dispositioned criteria and who accepted that disposition.
+1. **Disposition, completion reason, and completed scope** — state an explicit **Completion reason**. Use one canonical category: `Completed — all acceptance criteria met`, `Completed with approved scope exclusions`, `Not planned / wontfix — [approved reason]`, `Superseded by #N`, or `Duplicate of #N`. State the matching GitHub close state (`completed` or `not_planned`). Explain why evidence or maintainer approval supports that reason. List the completed criteria, deliverables, and final gate counts. Identify any dispositioned criteria and who accepted them.
 2. **True issue / root cause** — explain the actual defect, missing capability, unsafe condition or unresolved design question. Describe the relevant before-state and why it failed or was insufficient. For design/investigation-only issues, state that no implementation was intended and explain the decision or contract established.
 3. **What was delivered (the fix)** — describe the concrete changes, not merely the PR titles. State the resulting behaviour or system contract and how it differs from the before-state. Identify the important source, migration, test and documentation paths/components; explain the purpose of each coherent change. For a verification-only issue, state what was inspected, which gaps were found, what corrective changes (if any) were made, and what was affirmatively verified. For a design-only issue, name the decisions/contracts and downstream implementation boundaries established. Do not claim a test, code change, document or behaviour that was not delivered.
 4. **What was tested / verification evidence** — name exact automated tests and scenarios, exact commands or CI workflow/run links, environment/platform, pass/fail/skip totals, tested commit SHA(s), and relevant manual/platform verification. Distinguish authored tests from executed tests, PR-head evidence from merge-commit evidence, and CI from local/platform execution. State material coverage limits.
@@ -632,7 +649,7 @@ Place the closure summary after the live execution/evidence sections and before 
 
 ### 10.2 Closure comment
 
-The closure comment supplements the body summary. It must point to the `## Closure summary` section and briefly state **True Issue / Root Cause**, **What Was Fixed**, **What Was Tested**, and exact **Commit(s)**. It must be a substantive human-readable wrap-up, never a one-liner or bare SHA.
+The closure comment supplements the body summary. Point to `## Closure summary` and state **Completion reason** (matching `completed` or `not_planned`), **True Issue / Root Cause**, **What Was Fixed**, **What Was Tested**, and exact **Commit(s)**. Never use a one-liner or bare SHA.
 
 ### 10.3 Reopening
 

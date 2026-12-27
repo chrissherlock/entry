@@ -72,7 +72,7 @@ labels: []
 
 
 ## Acceptance execution order
-<!-- Work acceptance groups and granular gates in their authored order. Do not jump to later groups because they appear higher priority. Complete and verify the current group before advancing. Record genuine blockers and any justified exception; resume at the earliest incomplete gate. -->
+<!-- Work acceptance groups and granular gates in their authored order (or the explicit traversal order requested by the user). Upgrade and save the issue before starting work. Update AC checkboxes, the live progress dashboard, and all live status/work-plan/PR/evidence/log sections immediately after each verified gate before continuing. Do not jump to later groups because they appear higher priority. Complete and verify the current group before advancing. Record genuine blockers and any justified exception; resume at the earliest incomplete gate. -->
 1. Start with AC-01 and complete its granular gates in order.
 2. Advance to the next group only after the current group is verified with evidence and accepted.
 3. Keep the next action anchored to the earliest incomplete, unblocked gate.
@@ -150,7 +150,10 @@ labels: []
 ## Closure summary — YYYY-MM-DD
 <!-- Mandatory before closing; use the seven subsections in §10.1 of the canonical standard. The summary must explain the actual fix, not just list PRs or say all gates passed. Include concrete before/after behaviour, important source/migration/test/documentation paths, exact executed verification and commit SHAs, dependencies, exclusions/risks and final state. A closure comment alone is not sufficient. -->
 
-### 1. Disposition and completed scope
+### 1. Disposition, completion reason, and completed scope
+- **Completion reason:** [Completed — all acceptance criteria met | Completed with approved scope exclusions | Not planned / wontfix — reason | Superseded by #N | Duplicate of #N]
+- **GitHub close state:** [completed | not_planned]
+- **Rationale and completed scope:** [Why the completion reason is justified by evidence or explicit approval; exact acceptance criteria completed and final verified/eligible count.]
 
 ### 2. True issue / root cause
 
