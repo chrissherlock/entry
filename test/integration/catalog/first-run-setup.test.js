@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { hashSetupToken } from '../../../src/models/ledger/db.js';
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 
 function makeTempDir(prefix) {
@@ -51,5 +53,117 @@ test('#11: fresh multi-DB catalog enforces first-run setup and supports automate
     cat2.closeAll();
     fs.rmSync(dir1, { recursive: true, force: true });
     fs.rmSync(dir2, { recursive: true, force: true });
+  }
+});
+
+
+test('Catalog adopts a private token file left behind before its database hash was committed', () => {
+  const dir = makeTempDir('entry-catalog-token-file-first-');
+  const token = 'catalog-recovery-token-2026';
+  const tokenPath = path.join(dir, '.first-run-setup-token');
+  let catalog;
+  try {
+    fs.writeFileSync(tokenPath, `${token}\\n`, { mode: 0o600 });
+    catalog = createCatalog(dir, { skipEnvInitialAdmin: true });
+    const hash = catalog.catalogDb
+      .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
+      .get().hash;
+    assert.equal(hash, hashSetupToken(token));
+    assert.equal(fs.readFileSync(tokenPath, 'utf8'), `${token}\\n`);
+  } finally {
+    catalog?.closeAll();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Catalog republishes only the configured token matching an existing hash after restart', () => {
+  const dir = makeTempDir('entry-catalog-token-republish-');
+  const token = 'catalog-configured-recovery-token';
+  let first;
+  let recovered;
+  try {
+    first = createCatalog(dir, {
+      skipEnvInitialAdmin: true,
+      setupToken: token,
+      writeSetupTokenFile: false,
+    });
+    const originalHash = first.catalogDb
+      .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
+      .get().hash;
+    first.closeAll();
+    first = null;
+
+    recovered = createCatalog(dir, { skipEnvInitialAdmin: true, setupToken: token });
+    assert.equal(recovered.catalogDb
+      .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
+      .get().hash, originalHash);
+    assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\\n`);
+  } finally {
+    recovered?.closeAll();
+    first?.closeAll();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Catalog refuses to replace a committed setup-token hash when the configured recovery token differs', () => {
+  const dir = makeTempDir('entry-catalog-token-mismatch-');
+  const token = 'catalog-original-recovery-token';
+  let first;
+  try {
+    first = createCatalog(dir, {
+      skipEnvInitialAdmin: true,
+      setupToken: token,
+      writeSetupTokenFile: false,
+    });
+    const originalHash = first.catalogDb
+      .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
+      .get().hash;
+    first.closeAll();
+    first = null;
+
+    assert.throws(
+      () => createCatalog(dir, { skipEnvInitialAdmin: true, setupToken: 'different-catalog-recovery-token' }),
+      /does not match the committed token hash/i,
+    );
+    const probe = new DatabaseSync(path.join(dir, 'catalog.db'));
+    try {
+      assert.equal(probe.prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1').get().hash, originalHash);
+      assert.equal(fs.existsSync(path.join(dir, '.first-run-setup-token')), false);
+    } finally {
+      probe.close();
+    }
+  } finally {
+    first?.closeAll();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Catalog token publication failure leaves no committed hash and restart can complete setup-token publication', () => {
+  const dir = makeTempDir('entry-catalog-token-publication-retry-');
+  const tokenPath = path.join(dir, '.first-run-setup-token');
+  const token = 'catalog-publication-retry-token';
+  let recovered;
+  try {
+    fs.mkdirSync(tokenPath);
+    assert.throws(
+      () => createCatalog(dir, { skipEnvInitialAdmin: true, setupToken: token }),
+      /must be a regular, non-symlink file/i,
+    );
+    const probe = new DatabaseSync(path.join(dir, 'catalog.db'));
+    try {
+      const hash = probe.prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1').get().hash;
+      assert.equal(hash, '');
+    } finally {
+      probe.close();
+    }
+    fs.rmSync(tokenPath, { recursive: true, force: true });
+    recovered = createCatalog(dir, { skipEnvInitialAdmin: true, setupToken: token });
+    assert.equal(recovered.catalogDb
+      .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
+      .get().hash, hashSetupToken(token));
+    assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\\n`);
+  } finally {
+    recovered?.closeAll();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
