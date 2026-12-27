@@ -43,6 +43,35 @@ function verify(db) {
   for (const column of ['id', 'accounting_entity_ref', 'owner_event_ref', 'version', 'updated_at']) {
     if (!columns.has(column)) throw new Error('Legal-entity system-owner column is missing: ' + column);
   }
+  const basisColumns = new Set(db.prepare('PRAGMA table_info(accounting_entity_basis_relationships)').all()
+    .map((row) => String(row.name)));
+  for (const column of [
+    'accounting_entity_ref', 'subject_kind', 'subject_ref', 'jurisdiction_profile_ref',
+    'profile_version', 'legal_form_ref', 'legal_form_version', 'identifier_assignment_ref',
+    'identifier_type_ref', 'identifier_type_version', 'claim_ref', 'claim_version',
+    'verification_decision_ref', 'valid_from', 'valid_to', 'recorded_at',
+  ]) {
+    if (!basisColumns.has(column)) throw new Error('Legal-entity basis column is missing: ' + column);
+  }
+  const ownerHistoryColumns = new Set(db.prepare('PRAGMA table_info(bookkeeping_system_owner_history)').all()
+    .map((row) => String(row.name)));
+  for (const column of [
+    'event_type', 'accounting_entity_ref', 'effective_at', 'recorded_at',
+    'actor_principal_ref', 'approver_principal_ref', 'reason',
+    'claim_ref', 'verification_decision_ref', 'supersedes_event_ref',
+  ]) {
+    if (!ownerHistoryColumns.has(column)) throw new Error('System-owner history column is missing: ' + column);
+  }
+  const ownerView = db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'view' AND name = ?")
+    .get('bookkeeping_system_accounting_entity_owner');
+  if (!ownerView) throw new Error('System-owner projection view is missing.');
+  const indexes = names(db, 'index');
+  for (const index of ['uq_accounting_entity_basis_supersession', 'uq_bookkeeping_owner_event_supersession']) {
+    if (!indexes.has(index)) throw new Error('Legal-entity integrity index is missing: ' + index);
+  }
+  const forbiddenOwnerTables = ['ledger_accounting_entity_owners', 'ledger_owner_history'];
+  const presentForbidden = forbiddenOwnerTables.filter((name) => tables.has(name));
+  if (presentForbidden.length) throw new Error('Independent per-ledger ownership tables are prohibited: ' + presentForbidden.join(', '));
   const violations = db.prepare('PRAGMA foreign_key_check').all();
   if (violations.length) throw new Error('Legal-entity schema foreign-key check failed: ' + JSON.stringify(violations));
 }
