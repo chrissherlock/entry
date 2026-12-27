@@ -141,6 +141,16 @@ export function createIdentityVerificationService(db, {
       return result.value;
     });
   }
+  function existingIdempotent(operation, requestRef, payload, read) {
+    const request = clean(requestRef, 'requestRef');
+    const prior = db.prepare('SELECT operation,request_digest AS requestDigest,result_ref AS resultRef FROM erp_identity_idempotency WHERE system_ref=? AND request_ref=?').get(system, request);
+    if (!prior) return null;
+    if (prior.operation !== operation || prior.requestDigest !== hash(payload)) {
+      fail('IDENTITY_IDEMPOTENCY_CONFLICT', 'The request reference was reused with a different operation or payload.');
+    }
+    return read(prior.resultRef);
+  }
+
   function claimVersion(claimRef, version) {
     return db.prepare('SELECT claim_ref AS claimRef,version,system_ref AS systemRef,subject_kind AS subjectKind,subject_ref AS subjectRef,predicate_ref AS predicateRef,predicate_version AS predicateVersion,value_kind AS valueKind,value_ref AS valueRef,value_version AS valueVersion,identifier_type_ref AS identifierTypeRef,identifier_type_version AS identifierTypeVersion,origin,asserting_principal_ref AS assertingPrincipalRef,asserted_at AS assertedAt,recorded_at AS recordedAt FROM erp_identity_claim_versions WHERE system_ref=? AND claim_ref=? AND version=?')
       .get(system, claimRef, version);
@@ -329,38 +339,8 @@ export function createIdentityVerificationService(db, {
     const legalFormVer = input.legalFormVersion ? clean(input.legalFormVersion, 'legalFormVersion', 40) : null;
     if ((legalFormRef === null) !== (legalFormVer === null)) throw new TypeError('Legal-form reference and version must be paired.');
     const reasonCode = clean(input.reasonCode, 'reasonCode', 80), reason = rationale(input.reason);
-    const claim = db.prepare('SELECT current_version AS currentVersion FROM erp_identity_claims WHERE system_ref=? AND claim_ref=?').get(system, input.claimRef);
-    if (!claim) fail('IDENTITY_CLAIM_NOT_FOUND', 'Identity claim not found.', 404);
-    if (Number(claim.currentVersion) !== version) fail('IDENTITY_CLAIM_VERSION_STALE', 'A decision cannot be created for a superseded claim version.');
-    const claimRow = claimVersion(input.claimRef, version);
-    const claimLifecycle = db.prepare("SELECT event_type AS eventType FROM erp_identity_lifecycle_events WHERE system_ref=? AND target_kind='CLAIM' AND target_ref=? AND affected_purpose IN ('IDENTITY_REVIEW','LEGAL_ENTITY_OWNER_ASSIGNMENT') AND effective_at<=? ORDER BY effective_at,recorded_at,rowid")
-      .all(system, claim, from);
-    if (claimLifecycle.some((e) => ['WITHDRAWN','SUPERSEDED','INVALIDATED'].includes(e.eventType))) fail('IDENTITY_CLAIM_NOT_RELIABLE', 'A withdrawn, superseded or invalidated claim cannot receive a new decision.');
-    let claimDisputed = false;
-    for (const event of claimLifecycle) {
-      if (event.eventType === 'DISPUTE_OPENED') claimDisputed = true;
-      if (event.eventType === 'DISPUTE_RESOLVED') claimDisputed = false;
-    }
-    if (claimDisputed) fail('IDENTITY_CLAIM_DISPUTED', 'A claim with an unresolved dispute cannot receive a new decision.');
-    const ctx = { systemRef: system, effectiveAt: from };
-    const profile = resolved(adapter(resolveJurisdictionProfile, '#627 jurisdiction profile')({ ...ctx, jurisdictionProfileRef: profileRef, profileVersion: profileVer, legalFormRef, legalFormVersion: legalFormVer }), { systemRef: system, jurisdictionProfileRef: profileRef, profileVersion: profileVer }, '#627 profile');
-    const authority = resolved(adapter(resolveAuthority, '#627 authority')({ ...ctx, authorityRef, authorityVersion: authorityVer, jurisdictionProfileRef: profileRef, profileVersion: profileVer }), { systemRef: system, authorityRef, authorityVersion: authorityVer }, '#627 authority');
-    const channel = resolved(adapter(resolveVerificationChannel, '#627 channel')({ ...ctx, verificationChannelRef: channelRef, channelVersion: channelVer, authorityRef, authorityVersion: authorityVer, jurisdictionProfileRef: profileRef, profileVersion: profileVer }), { systemRef: system, verificationChannelRef: channelRef, channelVersion: channelVer, authorityRef, authorityVersion: authorityVer }, '#627 channel');
-    const eligibility = resolved(adapter(resolveVerifierEligibility, '#627 verifier eligibility')({
-      ...ctx, verifierPrincipalRef: principal, verifierEligibilityRuleRef: ruleRef, verifierRuleVersion: ruleVer,
-      jurisdictionProfileRef: profileRef, profileVersion: profileVer, authorityRef, authorityVersion: authorityVer,
-      verificationChannelRef: channelRef, channelVersion: channelVer, predicateRef: claimRow.predicateRef, predicateVersion: claimRow.predicateVersion,
-    }), { systemRef: system, verifierPrincipalRef: principal, verifierEligibilityRuleRef: ruleRef, verifierRuleVersion: ruleVer }, '#627 verifier eligibility');
-    for (const [r,n] of [[profile,'#627 profile'],[authority,'#627 authority'],[channel,'#627 channel'],[eligibility,'#627 verifier eligibility']]) effective(r, from, n);
-    if (eligibility.makerVerifierMustDiffer === true && principal === claimRow.assertingPrincipalRef) fail('IDENTITY_VERIFIER_MAKER_CONFLICT', 'The verifier must be independent from the claim asserting actor.', 403);
-    const evidence = [], seen = new Set();
-    for (const item of input.evidenceRefs) {
-      const ref = clean(item?.evidenceDocumentRef, 'evidenceDocumentRef'), role = clean(item?.evidenceRoleRef, 'evidenceRoleRef');
-      const roleVersion = clean(item?.evidenceRoleVersion, 'evidenceRoleVersion', 40);
-      if (!ROLES.has(role)) throw new TypeError('Unsupported #630 evidence role.');
-      const key = ref + '|' + role + '|' + roleVersion;
-      if (seen.has(key)) throw new TypeError('Duplicate evidence reference in decision set.');
-      seen.add(key);
+    for (const item of evidence) {
+      const ref = item.evidenceDocumentRef, role = item.evidenceRoleRef, roleVersion = item.evidenceRoleVersion;
       const link = db.prepare('SELECT d.acquisition_method AS acquisitionMethod,d.source_authority_ref AS sourceAuthorityRef,d.source_authority_version AS sourceAuthorityVersion,d.verification_channel_ref AS verificationChannelRef,d.channel_version AS channelVersion,d.source_valid_from AS sourceValidFrom,d.source_valid_to AS sourceValidTo FROM erp_identity_claim_evidence_links l JOIN erp_identity_evidence_documents d ON d.system_ref=l.system_ref AND d.evidence_document_ref=l.evidence_document_ref WHERE l.system_ref=? AND l.claim_ref=? AND l.claim_version=? AND l.evidence_document_ref=? AND l.evidence_role_ref=? AND l.evidence_role_version=?')
         .get(system, claim, version, ref, role, roleVersion);
       if (!link) fail('IDENTITY_DECISION_EVIDENCE_MISMATCH', 'The exact evidence set contains an unlinked, wrong-system or wrong-claim reference.');
@@ -377,14 +357,10 @@ export function createIdentityVerificationService(db, {
       if (method === 'INDEPENDENT_AUTHORITY_CONFIRMATION' && (link.sourceAuthorityRef !== authorityRef || link.sourceAuthorityVersion !== authorityVer || link.verificationChannelRef !== channelRef || link.channelVersion !== channelVer)) {
         fail('IDENTITY_EVIDENCE_SOURCE_CONTEXT_MISMATCH', 'Independent confirmation requires evidence from the exact decision authority and channel.');
       }
-      evidence.push({ evidenceDocumentRef: ref, evidenceRoleRef: role, evidenceRoleVersion: roleVersion });
     }
     const supports = evidence.some((e) => e.evidenceRoleRef.endsWith(':SUPPORTS'));
     const contradicts = evidence.some((e) => e.evidenceRoleRef.endsWith(':CONTRADICTS'));
     if (finding === 'SUPPORTED' && (!supports || contradicts)) fail('IDENTITY_DECISION_FINDING_EVIDENCE_CONFLICT', 'SUPPORTED requires supporting evidence and no unresolved contradicting evidence.');
-    const assurance = method === 'DOCUMENT_REVIEW' ? 'DOCUMENT_REVIEWED' : 'INDEPENDENTLY_AUTHORITY_CONFIRMED';
-    const supersedes = input.supersedesDecisionRef ? clean(input.supersedesDecisionRef, 'supersedesDecisionRef') : null;
-    const payload = { claim, version, evidence, finding, method, assurance, profileRef, profileVer, authorityRef, authorityVer, channelRef, channelVer, ruleRef, ruleVer, principal, from, to, legalFormRef, legalFormVer, supersedes, reasonCode, reason };
     return idempotent('DECISION_CREATE', input.requestRef, payload, () => {
       const current = db.prepare('SELECT decision_ref AS decisionRef,version FROM erp_identity_current_decisions WHERE system_ref=? AND claim_ref=? AND claim_version=?').get(system,claim,version);
       if ((current?.decisionRef || null) !== supersedes) fail('IDENTITY_DECISION_VERSION_CONFLICT', 'The current decision changed; explicitly supersede it.');
@@ -409,11 +385,7 @@ export function createIdentityVerificationService(db, {
         effectiveFrom: from, effectiveTo: to, supersedesDecisionRef: supersedes, reasonCode,
       });
       return { resultRef: decision, value: { verificationDecisionRef: decision, claimRef: claim, claimVersion: version, finding, assuranceLevel: assurance, recordedAt: recorded } };
-    }, (key) => {
-      const row = db.prepare('SELECT decision_ref AS verificationDecisionRef,claim_ref AS claimRef,claim_version AS claimVersion,finding,assurance_level AS assuranceLevel,recorded_at AS recordedAt FROM erp_identity_verification_decisions WHERE system_ref=? AND decision_ref=?').get(system,key);
-      if (!row) fail('IDENTITY_IDEMPOTENCY_RESULT_MISSING', 'The prior decision result is unavailable.', 503);
-      return { ...row, claimVersion: Number(row.claimVersion) };
-    });
+    }, readDecision);
   }
 
   function recordLifecycleEvent(input = {}) {
