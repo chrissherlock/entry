@@ -23,7 +23,7 @@ const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
 function normalizeReconciliationDate(value) {
   const date = String(value || '').trim();
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     const error = new Error('The asOf parameter must be a valid YYYY-MM-DD date.');
     error.status = 400;
     error.code = 'INVALID_RECONCILIATION_DATE';
