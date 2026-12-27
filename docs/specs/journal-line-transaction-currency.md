@@ -1,6 +1,6 @@
 # Journal Line Transaction-Currency Representation & FX Provenance
 
-> **Status:** Accepted & Implemented (introduced in `books.db` v4; current schema v6, Issue `#61`)
+> **Status:** Accepted & Implemented (introduced in `books.db` v4; current schema v7, Issue `#61`)
 > **Implementation:** [`src/models/ledger/db.js`](../../src/models/ledger/db.js), [`src/models/ledger/ledger.js`](../../src/models/ledger/ledger.js)
 
 ---
