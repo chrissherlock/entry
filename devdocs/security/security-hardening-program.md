@@ -979,6 +979,14 @@ Regression coverage includes audit-before-open, missing Books refusal, partial-p
 Full hosted Linux CI [#51483870699](https://github.com/chrissherlock/entry/actions/runs/51483870699) passed on source/test commit `ad8502c9f7a18c4f31b9caccd7485edf2fa66941`: all eight jobs; 1,048 Node tests (1,041 passed, 0 failed, 7 skipped); Playwright 6/6; OCR 2/2; PDF 1/1; dependency audit 0 vulnerabilities.
 
 
+## Books first-run setup-token exclusive creation — #704 (2026-12-27)
+
+Source review found that Books `writeFirstRunSetupTokenFile()` in `src/models/ledger/db.js` used overwrite-capable `fs.writeFileSync(path, ...)`, which could follow an existing symlink or truncate a pre-existing file. Catalog does not use this helper: its separate `writeNewCatalogFile()` already validates the parent and uses exclusive `fs.openSync(target, 'wx', 0o600)`; Catalog code is unchanged by #704.
+
+The Books helper now opens the destination exclusively with `wx`, applies the private mode through the opened descriptor, writes through that descriptor, and on a write/close failure removes only the same regular-file inode created by that invocation. A pre-existing regular file, directory or symlink is left untouched. Regression coverage has been added for regular-file collision, symlink and dangling-symlink collision, directory collision, private mode and injected write failure/owned-file cleanup in `test/integration/books/first-run-setup.test.js`.
+
+**Verification status:** implementation and regression tests are authored on branch `fix/704-books-setup-token-exclusive-create`; focused execution and CI are still pending. No acceptance gate is promoted to VERIFIED until those runs pass.
+
 ## AC-35 — Backup artifact and first-run token destination assurance (2026-12-24)
 
 Promotion backups require a complete DATA_DIR trust audit and verified non-symlink parent; they refuse collisions and use exclusive `wx` creation with mode `0600`. Restore-overwrite includes the pre-restore Books DB backup in its target trust plan, rejects a collision before closing the target context, revalidates after close and copies the safety backup with `COPYFILE_EXCL`. Startup creates Catalog storage directories beneath the factory trust manifest. First-run setup-token creation uses audited exclusive owner-only creation; setup completion captures root/token identity and content digest and unlinks only the same regular token after revalidation.
