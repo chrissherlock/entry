@@ -8,10 +8,28 @@ test('entry.core schema: applies the typed-membership schema migration and enfor
     const uv = Number(db.prepare('PRAGMA user_version').get().user_version);
     assert.equal(uv, 2, 'Core system currency identity schema is migration v2');
     const migration = db.prepare('SELECT version, name FROM schema_migrations ORDER BY version').all().map((row) => ({ ...row }));
-    assert.deepEqual(migration, [{
-      version: 1,
-      name: 'typed_core_book_membership_subject_and_lifecycle_fields',
-    }]);
+    assert.deepEqual(migration, [
+      {
+        version: 1,
+        name: 'typed_core_book_membership_subject_and_lifecycle_fields',
+      },
+      {
+        version: 2,
+        name: 'core_book_system_currency_identity_binding',
+      },
+    ]);
+    const bookColumns = new Set(
+      db.prepare('PRAGMA table_info(books)').all().map((row) => row.name)
+    );
+    for (const column of ['tenant_erp_guid', 'system_book_id', 'catalog_path_generation_id', 'base_currency_locked_at']) {
+      assert.ok(bookColumns.has(column), `Missing Core books column "${column}"`);
+    }
+    const currencyTriggers = new Set(
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all().map((row) => row.name)
+    );
+    assert.ok(currencyTriggers.has('trg_core_books_system_scope_insert'));
+    assert.ok(currencyTriggers.has('trg_core_books_system_scope_currency_update'));
+    assert.ok(currencyTriggers.has('trg_core_books_system_identity_immutable'));
 
     const tables = new Set(
       db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name)
