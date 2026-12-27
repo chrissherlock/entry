@@ -66,6 +66,19 @@ test('legal-basis and evidence references are typed, temporal and append-only', 
   } finally { db.close(); }
 });
 
+test('system ownership cannot be assigned without a matching effective verified legal-basis reference', () => {
+  const db = database();
+  try {
+    ensureLegalEntityRegistrySchemaV1(db);
+    const ref = addEntity(db);
+    assert.throws(() => addOwnerEvent(db, ref), /matching effective legal-basis relationship/i);
+    addBasis(db, ref);
+    const eventRef = addOwnerEvent(db, ref);
+    assert.ok(eventRef);
+    assert.throws(() => addOwnerEvent(db, ref), /Only one unsuperseded system ownership event/i);
+  } finally { db.close(); }
+});
+
 test('system ownership is one system-level binding and requires independent approval', () => {
   const db = database();
   try {
