@@ -7563,6 +7563,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       invalidateApiTokens = false,
       invalidateExternalIntegrations = false,
       label = 'database',
+      expectedSystemSlug = null,
+      targetSystemSlug = null,
+      targetPathGenerationId = null,
+      targetBaseCurrency = null,
     }) => {
       let stagedDb = null;
       try {
@@ -7578,6 +7582,31 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         ).all().map((row) => row.name);
         stagedDb.exec('BEGIN IMMEDIATE;');
         try {
+          const hasBookSystemIdentity = label === 'Books' && tables.includes('book_system_identity');
+          const sourceBookSystemIdentity = hasBookSystemIdentity
+            ? stagedDb.prepare(`
+                SELECT system_slug AS systemSlug, erp_guid AS erpGuid,
+                       base_currency AS baseCurrency, path_generation_id AS pathGenerationId
+                FROM book_system_identity WHERE id = 1
+              `).get()
+            : null;
+          if (hasBookSystemIdentity && sourceBookSystemIdentity) {
+            if (
+              (expectedSystemSlug && sourceBookSystemIdentity.systemSlug !== expectedSystemSlug) ||
+              sourceBookSystemIdentity.erpGuid !== String(expectedErpGuid || '').toLowerCase() ||
+              (targetBaseCurrency && sourceBookSystemIdentity.baseCurrency !== String(targetBaseCurrency).toUpperCase())
+            ) {
+              throw new LedgerError('The staged Books system currency identity does not match the validated source and target identity map.', 409, 'RESTORE_BOOK_SYSTEM_IDENTITY_MISMATCH');
+            }
+            const sourceCurrencies = stagedDb.prepare('SELECT DISTINCT currency FROM ledgers').all()
+              .map((row) => String(row.currency || '').trim().toUpperCase());
+            if (targetBaseCurrency && sourceCurrencies.some((currency) => currency !== String(targetBaseCurrency).toUpperCase())) {
+              throw new LedgerError('The staged Books ledgers do not share the validated Bookkeeping System currency.', 409, 'RESTORE_LEDGER_CURRENCY_MISMATCH');
+            }
+          }
+          if (hasBookSystemIdentity && rebind) {
+            stagedDb.exec('DROP TRIGGER IF EXISTS trg_books_system_identity_immutable;');
+          }
           if (invalidateSessions && tables.includes('sessions')) {
             stagedDb.prepare('DELETE FROM sessions').run();
           }
@@ -7661,6 +7690,54 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
                 }
                 if (rebind) updateOwnerGuid.run(targetOwnerGuid, row.id);
               }
+            }
+          }
+          if (hasBookSystemIdentity) {
+            if (!targetSystemSlug || !targetErpGuid || !targetPathGenerationId || !targetBaseCurrency) {
+              throw new LedgerError('A Books restore requires the reserved target system identity and currency.', 409, 'RESTORE_BOOK_SYSTEM_IDENTITY_TARGET_MISSING');
+            }
+            if (sourceBookSystemIdentity) {
+              if (rebind) {
+                stagedDb.prepare(`
+                  UPDATE book_system_identity
+                  SET system_slug = ?, path_generation_id = ?, base_currency = ?, updated_at = ?
+                  WHERE id = 1
+                `).run(
+                  targetSystemSlug,
+                  targetPathGenerationId,
+                  String(targetBaseCurrency).toUpperCase(),
+                  utcNowIso()
+                );
+              } else if (
+                sourceBookSystemIdentity.systemSlug !== targetSystemSlug ||
+                sourceBookSystemIdentity.erpGuid !== String(targetErpGuid).toLowerCase() ||
+                sourceBookSystemIdentity.pathGenerationId !== targetPathGenerationId ||
+                sourceBookSystemIdentity.baseCurrency !== String(targetBaseCurrency).toUpperCase()
+              ) {
+                throw new LedgerError('The restored Books system identity does not match the existing target Bookkeeping System.', 409, 'RESTORE_BOOK_SYSTEM_IDENTITY_MISMATCH');
+              }
+            } else {
+              stagedDb.prepare(`
+                INSERT INTO book_system_identity (
+                  id, system_slug, erp_guid, base_currency, path_generation_id, created_at, updated_at
+                ) VALUES (1, ?, ?, ?, ?, ?, ?)
+              `).run(
+                targetSystemSlug,
+                String(targetErpGuid).toLowerCase(),
+                String(targetBaseCurrency).toUpperCase(),
+                targetPathGenerationId,
+                utcNowIso(),
+                utcNowIso()
+              );
+            }
+            if (rebind) {
+              stagedDb.exec(`
+                CREATE TRIGGER IF NOT EXISTS trg_books_system_identity_immutable
+                BEFORE UPDATE OF system_slug, erp_guid, path_generation_id ON book_system_identity
+                BEGIN
+                  SELECT RAISE(ABORT, 'Books system identity is immutable.');
+                END;
+              `);
             }
           }
           if (label === 'ERP') {
