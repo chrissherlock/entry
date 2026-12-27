@@ -234,3 +234,46 @@ test('Catalog preserves an existing valid setup token file and matching hash acr
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test('Catalog injected token-file write failure leaves the hash uncommitted and permits restart recovery', () => {
+  const dir = makeTempDir('entry-catalog-token-write-injected-');
+  const token = 'catalog-injected-write-failure-token';
+  const injectedFailure = new Error('injected Catalog token-file publication failure');
+  const originalWriteFileSync = fs.writeFileSync;
+  let recovered;
+  try {
+    fs.writeFileSync = function patchedWriteFileSync(target, ...args) {
+      if (typeof target === 'number') throw injectedFailure;
+      return originalWriteFileSync.call(this, target, ...args);
+    };
+    assert.throws(
+      () => createCatalog(dir, { skipEnvInitialAdmin: true, setupToken: token }),
+      (error) => error === injectedFailure,
+    );
+  } finally {
+    fs.writeFileSync = originalWriteFileSync;
+  }
+
+  try {
+    const probe = new DatabaseSync(path.join(dir, 'catalog.db'));
+    try {
+      assert.equal(
+        probe.prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1').get().hash,
+        '',
+      );
+      assert.equal(fs.existsSync(path.join(dir, '.first-run-setup-token')), false);
+    } finally {
+      probe.close();
+    }
+
+    recovered = createCatalog(dir, { skipEnvInitialAdmin: true, setupToken: token });
+    assert.equal(recovered.catalogDb
+      .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
+      .get().hash, hashSetupToken(token));
+    assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\\n`);
+  } finally {
+    recovered?.closeAll();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
