@@ -82,3 +82,16 @@ Represents a governed `#611` mutation of a canonical `#608` role assignment pers
 - **Idempotent receipts:** Identical `(sourceEventId, payloadHash)` replays return the existing `{ receiptRef, auditLogId }` without duplicating `erp_audit_logs` or changing `occurredAt`.
 - **Tamper rejection:** Reusing `sourceEventId` with a different `payloadHash` fails closed with `409 GOVERNANCE_AUDIT_HASH_CONFLICT`.
 - **Legacy v1 preservation:** Existing untyped `erp_audit_logs` rows stay readable via `listErpAuditLogs()` with zero inferred `targetKind` or `roleId`.
+
+## 5. ERP receiver identity validation and fault matrix (`#607`)
+
+All envelope validation in `src/models/erp/governance-audit-receiver.js` runs before `BEGIN IMMEDIATE`, so rejected envelopes write zero rows to `erp_audit_logs` or `erp_governance_audit_receipts`.
+
+| Invariant | Target kind | Enforcement and error code |
+|---|---|---|
+| Calendar-valid UTC `occurredAt` | Both | Must match `YYYY-MM-DDTHH:MM:SS(.sss)?Z` and round-trip without calendar overflow (`422 GOVERNANCE_AUDIT_INVALID_TIMESTAMP`). |
+| Trusted `#621` `scope` | Both | Requires non-empty `ledgerRef`, `entityRef`, `ownershipAssignmentRef`, and positive integer `ownershipVersion` (`422 GOVERNANCE_AUDIT_INVALID_SCOPE`). |
+| Canonical `payloadHash` | Both | Must match SHA-256 over canonical sorted JSON covering `targetKind`, `scope`, identity fields, and snapshots (`422 GOVERNANCE_AUDIT_HASH_MISMATCH`). |
+| Generic ADR-0006 owner rules | `ACCOUNT_CONTROL_CONFIGURATION` | Requires canonical `ownerModuleKey` when `isControlAccount` is `true`, permits `ownerModuleGuid: null` or valid UUID, rejects non-null owner fields when `isControlAccount` is `false` (`422 GOVERNANCE_AUDIT_INVALID_SNAPSHOT` / `GOVERNANCE_AUDIT_INVALID_OWNER` / `GOVERNANCE_AUDIT_INVALID_GUID`), and prohibits `roleId` (`422 GOVERNANCE_AUDIT_UNEXPECTED_ROLE_FIELDS`). |
+| Role and snapshot consistency | `CONTROL_ACCOUNT_ROLE_ASSIGNMENT` | Requires admitted `#608`/`#610` `roleId` (`GOVERNANCE_AUDIT_UNKNOWN_ROLE`), canonical `ownerModuleKey` (`GOVERNANCE_AUDIT_INVALID_OWNER`), required `scopeKey` (`GOVERNANCE_AUDIT_SCOPE_KEY_REQUIRED`), and exact snapshot alignment with `target.id` (`GOVERNANCE_AUDIT_TARGET_MISMATCH`), `assignmentRef` (`GOVERNANCE_AUDIT_ASSIGNMENT_MISMATCH`), and `scopeKey` (`GOVERNANCE_AUDIT_SCOPE_KEY_MISMATCH`). |
+| Cross-target-kind collision and atomic rollback | Both | Reusing `sourceEventId` across target kinds or mutated payloads fails closed with `409 GOVERNANCE_AUDIT_HASH_CONFLICT`. Any persistence fault rolls back both `erp_audit_logs` and `erp_governance_audit_receipts` atomically. |

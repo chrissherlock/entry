@@ -61,6 +61,13 @@ function assertNonEmptyString(value, field, code = 'GOVERNANCE_AUDIT_MISSING_FIE
   return value.trim();
 }
 
+function isValidUtcIsoTimestamp(value) {
+  if (typeof value !== 'string' || !ISO_UTC_REGEX.test(value)) return false;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return false;
+  return parsed.toISOString().slice(0, 19) === value.slice(0, 19);
+}
+
 function validateControlSnapshot(snapshot, label) {
   if (!snapshot || typeof snapshot !== 'object') {
     throw new GovernanceAuditError(`${label} snapshot must be an object.`, 422, 'GOVERNANCE_AUDIT_INVALID_SNAPSHOT');
@@ -90,19 +97,48 @@ function validateControlSnapshot(snapshot, label) {
         'GOVERNANCE_AUDIT_INVALID_OWNER'
       );
     }
+  } else if (ownerKey !== null || ownerGuid !== null) {
+    throw new GovernanceAuditError(
+      `${label}.ownerModuleKey and ${label}.ownerModuleGuid must be null when isControlAccount is false.`,
+      422,
+      'GOVERNANCE_AUDIT_INVALID_SNAPSHOT'
+    );
   }
 }
 
-function validateRoleAssignmentSnapshot(snapshot, label, expectedRole) {
+function validateRoleAssignmentSnapshot(snapshot, label, expectedRole, expectedContext) {
   if (!snapshot || typeof snapshot !== 'object') {
     throw new GovernanceAuditError(`${label} assignment snapshot must be an object.`, 422, 'GOVERNANCE_AUDIT_INVALID_SNAPSHOT');
   }
-  assertNonEmptyString(snapshot.assignmentRef, `${label}.assignmentRef`);
+  const assignmentRef = assertNonEmptyString(snapshot.assignmentRef, `${label}.assignmentRef`);
+  if (label === 'after' && assignmentRef !== expectedContext.assignmentRef) {
+    throw new GovernanceAuditError(
+      `${label}.assignmentRef must match envelope assignmentRef "${expectedContext.assignmentRef}".`,
+      422,
+      'GOVERNANCE_AUDIT_ASSIGNMENT_MISMATCH'
+    );
+  }
   if (snapshot.roleId !== expectedRole.roleId) {
     throw new GovernanceAuditError(`${label}.roleId must match envelope roleId "${expectedRole.roleId}".`, 422, 'GOVERNANCE_AUDIT_ROLE_MISMATCH');
   }
-  if (!Number.isSafeInteger(Number(snapshot.accountId)) || Number(snapshot.accountId) <= 0) {
+  const accountId = Number(snapshot.accountId);
+  if (!Number.isSafeInteger(accountId) || accountId <= 0) {
     throw new GovernanceAuditError(`${label}.accountId must be a positive integer.`, 422, 'GOVERNANCE_AUDIT_INVALID_SNAPSHOT');
+  }
+  if (accountId !== expectedContext.targetAccountId) {
+    throw new GovernanceAuditError(
+      `${label}.accountId (${accountId}) must match envelope target.id (${expectedContext.targetAccountId}).`,
+      422,
+      'GOVERNANCE_AUDIT_TARGET_MISMATCH'
+    );
+  }
+  const snapshotScopeKey = snapshot.scopeKey == null ? '' : String(snapshot.scopeKey).trim();
+  if (snapshotScopeKey !== expectedContext.scopeKey) {
+    throw new GovernanceAuditError(
+      `${label}.scopeKey must match envelope scopeKey "${expectedContext.scopeKey}".`,
+      422,
+      'GOVERNANCE_AUDIT_SCOPE_KEY_MISMATCH'
+    );
   }
   const ownerKey = assertNonEmptyString(snapshot.ownerModuleKey, `${label}.ownerModuleKey`, 'GOVERNANCE_AUDIT_INVALID_OWNER');
   if (!CANONICAL_MODULE_REGISTRY[ownerKey] || ownerKey !== expectedRole.canonicalOwner) {
@@ -152,8 +188,8 @@ export function validateGovernanceAuditEnvelope(envelope) {
   assertNonEmptyString(envelope.activeDuty, 'activeDuty');
   assertNonEmptyString(envelope.reason, 'reason');
   const occurredAt = assertNonEmptyString(envelope.occurredAt, 'occurredAt');
-  if (!ISO_UTC_REGEX.test(occurredAt)) {
-    throw new GovernanceAuditError('occurredAt must be a UTC ISO-8601 timestamp.', 422, 'GOVERNANCE_AUDIT_INVALID_TIMESTAMP');
+  if (!isValidUtcIsoTimestamp(occurredAt)) {
+    throw new GovernanceAuditError('occurredAt must be a calendar-valid UTC ISO-8601 timestamp.', 422, 'GOVERNANCE_AUDIT_INVALID_TIMESTAMP');
   }
 
   if (!envelope.actor || typeof envelope.actor !== 'object' || !assertNonEmptyString(envelope.actor.username, 'actor.username')) {
@@ -218,7 +254,11 @@ export function validateGovernanceAuditEnvelope(envelope) {
         'GOVERNANCE_AUDIT_UNKNOWN_ROLE'
       );
     }
-    assertNonEmptyString(envelope.assignmentRef, 'assignmentRef');
+    const assignmentRef = assertNonEmptyString(envelope.assignmentRef, 'assignmentRef');
+    const targetAccountId = Number(envelope.target.id);
+    if (!Number.isSafeInteger(targetAccountId) || targetAccountId <= 0) {
+      throw new GovernanceAuditError('target.id must be a positive integer account ID for role assignments.', 422, 'GOVERNANCE_AUDIT_INVALID_TARGET');
+    }
     const cleanScopeKey = String(envelope.scopeKey ?? '').trim();
     const requiresScopeKey = role.scopeDimensions.some((d) => d !== 'ledger');
     if (requiresScopeKey && !cleanScopeKey) {
@@ -227,10 +267,11 @@ export function validateGovernanceAuditEnvelope(envelope) {
     if (cleanScopeKey && !STRUCTURED_SCOPE_KEY_REGEX.test(cleanScopeKey)) {
       throw new GovernanceAuditError(`Invalid scopeKey "${cleanScopeKey}".`, 422, 'GOVERNANCE_AUDIT_INVALID_SCOPE_KEY');
     }
+    const expectedContext = { targetAccountId, assignmentRef, scopeKey: cleanScopeKey };
     if (envelope.before !== null) {
-      validateRoleAssignmentSnapshot(envelope.before, 'before', role);
+      validateRoleAssignmentSnapshot(envelope.before, 'before', role, expectedContext);
     }
-    validateRoleAssignmentSnapshot(envelope.after, 'after', role);
+    validateRoleAssignmentSnapshot(envelope.after, 'after', role, expectedContext);
   }
 
   return { sourceEventId, targetKind, eventType, occurredAt, payloadHash };

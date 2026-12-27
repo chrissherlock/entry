@@ -180,3 +180,173 @@ test('#609 AC-03.2: legacy untyped v1 erp_audit_logs rows remain readable withou
   assert.equal(legacy.details.targetKind, undefined);
   assert.equal(legacy.details.roleId, undefined);
 });
+
+test('#607 AC-01.2 & AC-02.1: rejects non-UTC/calendar-invalid timestamps, missing #621 scope, invalid GUIDs, and non-control owner fields before writing', (t) => {
+  const erp = createErpFixture(t);
+  const validGuid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+
+  // Valid generic configuration with explicit ownerModuleGuid succeeds
+  const withGuid = buildGenericConfigEnvelope({
+    sourceEventId: 'gov_cfg_valid_guid',
+    after: {
+      isControlAccount: true,
+      ownerModuleKey: 'entry.pay',
+      ownerModuleGuid: validGuid,
+      allowManualOverride: false,
+    },
+  });
+  const receipt = erp.receiveGovernanceAuditEnvelope(withGuid);
+  assert.equal(receipt.idempotentReplay, false);
+
+  // Valid disable control account (both owner fields null) succeeds
+  const disableCtrl = buildGenericConfigEnvelope({
+    sourceEventId: 'gov_cfg_disable',
+    before: {
+      isControlAccount: true,
+      ownerModuleKey: 'entry.pay',
+      ownerModuleGuid: null,
+      allowManualOverride: false,
+    },
+    after: {
+      isControlAccount: false,
+      ownerModuleKey: null,
+      ownerModuleGuid: null,
+      allowManualOverride: true,
+    },
+  });
+  assert.equal(erp.receiveGovernanceAuditEnvelope(disableCtrl).idempotentReplay, false);
+
+  const countBeforeFailures = erp.listErpAuditLogs(50).length;
+
+  // Non-UTC offset timestamp rejected
+  assert.throws(
+    () => erp.receiveGovernanceAuditEnvelope(buildGenericConfigEnvelope({ sourceEventId: 'gov_bad_tz', occurredAt: '2026-12-28T10:05:00+10:00' })),
+    (err) => err instanceof GovernanceAuditError && err.code === 'GOVERNANCE_AUDIT_INVALID_TIMESTAMP'
+  );
+
+  // Calendar-invalid UTC timestamp (Feb 30) rejected
+  assert.throws(
+    () => erp.receiveGovernanceAuditEnvelope(buildGenericConfigEnvelope({ sourceEventId: 'gov_bad_cal', occurredAt: '2026-02-30T00:05:00.000Z' })),
+    (err) => err instanceof GovernanceAuditError && err.code === 'GOVERNANCE_AUDIT_INVALID_TIMESTAMP'
+  );
+
+  // Missing #621 scope field rejected
+  assert.throws(
+    () => erp.receiveGovernanceAuditEnvelope(buildGenericConfigEnvelope({
+      sourceEventId: 'gov_bad_scope',
+      scope: { ledgerRef: 'ldg_au_main', entityRef: '', ownershipAssignmentRef: 'own_evt_9', ownershipVersion: 2 },
+    })),
+    (err) => err instanceof GovernanceAuditError && err.code === 'GOVERNANCE_AUDIT_INVALID_SCOPE'
+  );
+
+  // Invalid ownerModuleGuid format rejected
+  assert.throws(
+    () => erp.receiveGovernanceAuditEnvelope(buildGenericConfigEnvelope({
+      sourceEventId: 'gov_bad_guid',
+      after: { isControlAccount: true, ownerModuleKey: 'entry.pay', ownerModuleGuid: 'not-a-uuid', allowManualOverride: false },
+    })),
+    (err) => err instanceof GovernanceAuditError && err.code === 'GOVERNANCE_AUDIT_INVALID_GUID'
+  );
+
+  // Non-control account with non-null ownerModuleKey rejected (ADR-0006 invariant)
+  assert.throws(
+    () => erp.receiveGovernanceAuditEnvelope(buildGenericConfigEnvelope({
+      sourceEventId: 'gov_bad_nonctrl',
+      after: { isControlAccount: false, ownerModuleKey: 'entry.pay', ownerModuleGuid: null, allowManualOverride: true },
+    })),
+    (err) => err instanceof GovernanceAuditError && err.code === 'GOVERNANCE_AUDIT_INVALID_SNAPSHOT'
+  );
+
+  // Pre-write rejection verified: zero new audit rows written
+  assert.equal(erp.listErpAuditLogs(50).length, countBeforeFailures);
+});
+
+test('#607 AC-02.2: rejects role-assignment owner, target accountId, assignmentRef, and scopeKey mismatches', (t) => {
+  const erp = createErpFixture(t);
+  const base = buildRoleAssignmentEnvelope();
+
+  // Wrong canonical ownerModuleKey rejected
+  assert.throws(
+    () => erp.receiveGovernanceAuditEnvelope(buildRoleAssignmentEnvelope({
+      sourceEventId: 'gov_role_wrong_owner',
+      after: { ...base.after, ownerModuleKey: 'entry.books.ap' },
+    })),
+    (err) => err instanceof GovernanceAuditError && err.code === 'GOVERNANCE_AUDIT_INVALID_OWNER'
+  );
+
+  // Snapshot accountId != target.id rejected
+  assert.throws(
+    () => erp.receiveGovernanceAuditEnvelope(buildRoleAssignmentEnvelope({
+      sourceEventId: 'gov_role_wrong_acct',
+      after: { ...base.after, accountId: 9999 },
+    })),
+    (err) => err instanceof GovernanceAuditError && err.code === 'GOVERNANCE_AUDIT_TARGET_MISMATCH'
+  );
+
+  // Snapshot assignmentRef != envelope.assignmentRef rejected
+  assert.throws(
+    () => erp.receiveGovernanceAuditEnvelope(buildRoleAssignmentEnvelope({
+      sourceEventId: 'gov_role_wrong_ref',
+      after: { ...base.after, assignmentRef: 'cra_other' },
+    })),
+    (err) => err instanceof GovernanceAuditError && err.code === 'GOVERNANCE_AUDIT_ASSIGNMENT_MISMATCH'
+  );
+
+  // Snapshot scopeKey != envelope.scopeKey rejected
+  assert.throws(
+    () => erp.receiveGovernanceAuditEnvelope(buildRoleAssignmentEnvelope({
+      sourceEventId: 'gov_role_wrong_scope_key',
+      after: { ...base.after, scopeKey: 'ae_other_entity' },
+    })),
+    (err) => err instanceof GovernanceAuditError && err.code === 'GOVERNANCE_AUDIT_SCOPE_KEY_MISMATCH'
+  );
+
+  // Missing required entity scopeKey rejected
+  assert.throws(
+    () => erp.receiveGovernanceAuditEnvelope(buildRoleAssignmentEnvelope({
+      sourceEventId: 'gov_role_missing_scope_key',
+      scopeKey: '',
+      after: { ...base.after, scopeKey: '' },
+    })),
+    (err) => err instanceof GovernanceAuditError && err.code === 'GOVERNANCE_AUDIT_SCOPE_KEY_REQUIRED'
+  );
+});
+
+test('#607 AC-03.1 & AC-03.2: verifies hash sensitivity, cross-target-kind collision quarantine (409), and atomic rollback on receipt fault', (t) => {
+  const erpGuid = '11111111-2222-4333-8444-555555555555';
+  const erpDb = openErpDatabase(':memory:', { erpGuid, systemName: 'Test ERP' });
+  const erp = createErpStore(erpDb, { erpGuid, systemName: 'Test ERP' });
+  t.after(() => erp.close());
+
+  const cfgEnv = buildGenericConfigEnvelope({ sourceEventId: 'gov_shared_evt_001' });
+  const receipt = erp.receiveGovernanceAuditEnvelope(cfgEnv);
+  assert.equal(receipt.idempotentReplay, false);
+
+  // Mutating any identity/scope field changes canonical hash
+  const hashOriginal = computeGovernanceEnvelopeHash(cfgEnv);
+  assert.notEqual(computeGovernanceEnvelopeHash({ ...cfgEnv, scope: { ...cfgEnv.scope, entityRef: 'ae_other' } }), hashOriginal);
+  assert.notEqual(computeGovernanceEnvelopeHash({ ...cfgEnv, targetKind: 'CONTROL_ACCOUNT_ROLE_ASSIGNMENT' }), hashOriginal);
+
+  // Cross-target-kind collision with same sourceEventId is quarantined (409)
+  const collidingRoleEnv = buildRoleAssignmentEnvelope({ sourceEventId: 'gov_shared_evt_001' });
+  assert.throws(
+    () => erp.receiveGovernanceAuditEnvelope(collidingRoleEnv),
+    (err) => err instanceof GovernanceAuditError && err.status === 409 && err.code === 'GOVERNANCE_AUDIT_HASH_CONFLICT'
+  );
+
+  // Atomic rollback: inject a receipt-table write fault and verify erp_audit_logs has zero orphaned rows
+  const logsBeforeFault = erp.listErpAuditLogs(50).length;
+  erpDb.exec(`
+    CREATE TRIGGER trg_test_receipt_fault
+      BEFORE INSERT ON erp_governance_audit_receipts
+      WHEN NEW.source_event_id = 'gov_fault_rollback'
+      BEGIN SELECT RAISE(ABORT, 'Injected receipt fault'); END;
+  `);
+  assert.throws(
+    () => erp.receiveGovernanceAuditEnvelope(buildRoleAssignmentEnvelope({ sourceEventId: 'gov_fault_rollback' })),
+    /Injected receipt fault/
+  );
+  assert.equal(erp.listErpAuditLogs(50).length, logsBeforeFault);
+  const orphan = erpDb.prepare(`SELECT id FROM erp_governance_audit_receipts WHERE source_event_id = ?`).get('gov_fault_rollback');
+  assert.equal(orphan, undefined);
+});
