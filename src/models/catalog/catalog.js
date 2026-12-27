@@ -23,6 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
+import { openCoreDatabase, createEntryCoreService } from '../core/index.js';
 import {
   createDatabase,
   DEFAULT_ACCOUNTING_METHOD,
@@ -579,6 +580,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   catalogDb.exec('PRAGMA foreign_keys = ON;');
   catalogDb.exec('PRAGMA busy_timeout = 5000;');
   catalogDb.exec('PRAGMA journal_mode = WAL;');
+
+  let coreDb = null;
+  let coreService = null;
+  function getCoreService() {
+    if (!coreService) {
+      coreDb = openCoreDatabase(path.join(resolvedDataDir, 'core.db'));
+      coreService = createEntryCoreService(coreDb);
+    }
+    return coreService;
+  }
 
   function ensureSystemErpRegistration(sysRow, { pathGenerationId, moduleGuidsByType } = {}) {
     if (!sysRow || !sysRow.id) return;
@@ -9198,6 +9209,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     } catch {
       // ignore
     }
+    try {
+      coreDb?.close();
+    } catch {
+      // ignore
+    }
+    coreDb = null;
+    coreService = null;
   }
 
   if (!options.skipAutoSeed) {
@@ -9227,6 +9245,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     catalogDb,
     traceStore,
     pathReservations,
+    getCoreService,
     getCatalogSettings,
     updateCatalogSettings,
     seedCatalogAdminFromHash,
