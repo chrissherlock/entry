@@ -3144,6 +3144,76 @@ export function resolveBooksSystemCurrency(db, { allowProvisioning = false } = {
   });
 }
 
+export function rebindBooksSystemCurrencyAnchor(db, {
+  systemSlug: rawSystemSlug,
+  erpGuid: rawErpGuid,
+  pathGenerationId: rawPathGenerationId,
+  functionalCurrency: rawCurrency,
+} = {}) {
+  const systemSlug = String(rawSystemSlug || '').trim().toLowerCase();
+  const erpGuid = String(rawErpGuid || '').trim().toLowerCase();
+  const pathGenerationId = String(rawPathGenerationId || '').trim().toLowerCase();
+  const currency = String(rawCurrency || '').trim().toUpperCase();
+  if (!systemSlug || !/^[0-9a-f-]{36}$/.test(erpGuid) ||
+      !/^[0-9a-f-]{36}$/.test(pathGenerationId) || !/^[A-Z]{3}$/.test(currency)) {
+    throw new Error('A complete target Catalog identity and functional currency are required to rebind a cloned Books database.');
+  }
+
+  return runInTransaction(db, () => {
+    const anchor = db.prepare(`
+      SELECT system_slug AS systemSlug, erp_guid AS erpGuid,
+             path_generation_id AS pathGenerationId,
+             functional_currency AS functionalCurrency,
+             provisioning_state AS provisioningState,
+             first_ledger_created AS firstLedgerCreated
+      FROM books_system_currency_anchor WHERE id = 1
+    `).get();
+    if (!anchor?.functionalCurrency || !['ACTIVE', 'PROVISIONING'].includes(anchor.provisioningState)) {
+      throw new Error('A cloned Books database without an active, verified source currency anchor cannot be rebound.');
+    }
+    const ledgerCurrencies = db.prepare(
+      'SELECT COUNT(*) AS count, COUNT(DISTINCT currency) AS distinctCurrencies, MIN(currency) AS currency FROM ledgers'
+    ).get();
+    if (Number(ledgerCurrencies.count) < 1 ||
+        Number(ledgerCurrencies.distinctCurrencies) !== 1 ||
+        ledgerCurrencies.currency !== anchor.functionalCurrency ||
+        anchor.functionalCurrency !== currency) {
+      throw new Error('Cloned Books ledger currencies do not agree with the verified source and target functional currency.');
+    }
+
+    // This helper is only for a new, unpublished clone/restore target. The
+    // copied source identity is replaced without changing currency or ledger
+    // history; the target's new Catalog generation becomes the local owner.
+    db.exec('DROP TRIGGER IF EXISTS trg_books_currency_anchor_identity_immutable;');
+    try {
+      const update = db.prepare(`
+        UPDATE books_system_currency_anchor
+        SET system_slug = ?, erp_guid = ?, path_generation_id = ?,
+            provisioning_state = 'PROVISIONING', updated_at = ?
+        WHERE id = 1 AND functional_currency = ? AND first_ledger_created = 1
+      `).run(systemSlug, erpGuid, pathGenerationId, utcNowIso(), currency);
+      if (Number(update.changes) !== 1) {
+        throw new Error('Cloned Books system identity could not be rebound to the target Catalog generation.');
+      }
+    } finally {
+      db.exec(`
+        CREATE TRIGGER IF NOT EXISTS trg_books_currency_anchor_identity_immutable
+        BEFORE UPDATE OF system_slug, erp_guid, path_generation_id ON books_system_currency_anchor
+        WHEN OLD.system_slug <> ''
+          AND (
+            NEW.system_slug IS NOT OLD.system_slug
+            OR NEW.erp_guid IS NOT OLD.erp_guid
+            OR NEW.path_generation_id IS NOT OLD.path_generation_id
+          )
+        BEGIN
+          SELECT RAISE(ABORT, 'Books database system identity is immutable once bound.');
+        END;
+      `);
+    }
+    return resolveBooksSystemCurrency(db, { allowProvisioning: true });
+  });
+}
+
 export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   let attachmentsDir;
   let autoTempAttachmentsDir = null;
