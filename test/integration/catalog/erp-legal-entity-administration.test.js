@@ -371,3 +371,101 @@ test('future-dated owner proposals are exposed as non-sensitive diagnostics and 
     assert.equal(Object.hasOwn(diagnostics, 'verificationDecisionRef'), false);
   } finally { db.close(); }
 });
+
+test('expired legal-basis references are reported without exposing evidence or identifier values', () => {
+  const db = database();
+  try {
+    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db), bookkeepingSystemRef: 'test-erp-guid' });
+    const first = service.createAccountingEntity({
+      displayLabel: 'First owner',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Initial entity.',
+    });
+    const firstProposal = service.createOwnerProposal({
+      accountingEntityRef: first.accountingEntityRef,
+      expectedOwnerVersion: 0,
+      effectiveAt: '2000-01-01T00:00:00.000Z',
+      claimRef: 'claim:expired:first',
+      verificationDecisionRef: 'decision:expired:first',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Initial proposal.',
+      requestId: 'req:expired:first',
+    });
+    const makeResolver = (entityRef, claimRef, decisionRef, validTo) => (refs) => ({
+      valid: true,
+      finding: 'SUPPORTED',
+      ...refs,
+      evidenceRefs: [{
+        evidenceDocumentRef: 'evidence:expired:' + entityRef,
+        evidenceRoleRef: 'urn:entry:evidence-role:SUPPORTS',
+        evidenceRoleVersion: '1',
+      }],
+      basisRelationship: {
+        accountingEntityRef: entityRef,
+        subjectKind: 'LEGAL_PERSON',
+        subjectRef: 'subject:expired:' + entityRef,
+        jurisdictionProfileRef: 'urn:entry:jurisdiction-profile:AU:NSW',
+        profileVersion: '1',
+        legalFormRef: 'urn:entry:legal-form:AU:COMPANY',
+        legalFormVersion: '1',
+        authorityRef: 'urn:entry:authority:AU:ASIC',
+        authorityVersion: '1',
+        verificationChannelRef: 'urn:entry:verification-channel:AU:ASIC-ORG-REGISTER',
+        channelVersion: '1',
+        verifierEligibilityRuleRef: 'urn:entry:verifier-rule:AU:COMPANY',
+        ruleVersion: '1',
+        claimRef,
+        claimVersion: '1',
+        verificationDecisionRef: decisionRef,
+        validFrom: '2000-01-01T00:00:00.000Z',
+        validTo,
+        actorPrincipalRef: 'human:9',
+        reason: 'Synthetic basis.',
+      },
+    });
+    service.decideOwnerProposal({
+      proposalRef: firstProposal.proposalRef,
+      decision: 'APPROVED',
+      actorPrincipalRef: 'human:8',
+      actor: { id: 8, username: 'checker', role: 'controller', activeDuty: 'operator', isDisabled: false },
+      reason: 'Initial approval.',
+      hasPostedHistory: () => false,
+      resolveVerificationDecision: makeResolver(first.accountingEntityRef, 'claim:expired:first', 'decision:expired:first', null),
+    });
+    const current = db.prepare('SELECT version,owner_event_ref AS ownerEventRef,accounting_entity_ref AS ownerRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
+    const second = service.createAccountingEntity({
+      displayLabel: 'Replacement owner',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Synthetic correction target.',
+    });
+    const correction = service.createOwnerProposal({
+      accountingEntityRef: second.accountingEntityRef,
+      expectedOwnerVersion: Number(current.version),
+      expectedOwnerEventRef: current.ownerEventRef,
+      expectedOwnerRef: current.ownerRef,
+      effectiveAt: '2001-01-01T00:00:00.000Z',
+      claimRef: 'claim:expired:second',
+      verificationDecisionRef: 'decision:expired:second',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Synthetic pre-posting correction.',
+      requestId: 'req:expired:second',
+    });
+    service.decideOwnerProposal({
+      proposalRef: correction.proposalRef,
+      decision: 'APPROVED',
+      actorPrincipalRef: 'human:8',
+      actor: { id: 8, username: 'checker', role: 'controller', activeDuty: 'operator', isDisabled: false },
+      reason: 'Independent correction approval.',
+      hasPostedHistory: () => false,
+      resolveVerificationDecision: makeResolver(second.accountingEntityRef, 'claim:expired:second', 'decision:expired:second', '2002-01-01T00:00:00.000Z'),
+    });
+    const diagnostics = service.getOwnershipDiagnostics({ now: '2026-12-27T00:00:00.000Z' });
+    assert.equal(diagnostics.status, 'EXPIRED');
+    assert.equal(diagnostics.accountingEntityRef, second.accountingEntityRef);
+    assert.equal(Object.hasOwn(diagnostics, 'evidenceDocumentRef'), false);
+  } finally { db.close(); }
+});
