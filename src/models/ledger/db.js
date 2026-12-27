@@ -3013,8 +3013,7 @@ export function ensureBooksCoreSchema(db, options = {}) {
       if (
         !systemSlug ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(erpGuid) ||
-        !/^[A-Z]{3}$/.test(baseCurrency) ||
-        !pathGenerationId
+        !/^[A-Z]{3}$/.test(baseCurrency)
       ) {
         throw new Error('A complete Catalog Bookkeeping System identity and authoritative currency are required.');
       }
