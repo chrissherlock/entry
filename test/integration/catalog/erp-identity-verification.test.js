@@ -272,7 +272,8 @@ test('decision requires exact linked evidence, profile, authority, channel and e
     const sameMaker = service(db,{resolveVerifierEligibility:(a) => ({valid:true,eligible:true,systemRef:SYSTEM,verifierPrincipalRef:a.verifierPrincipalRef,verifierEligibilityRuleRef:a.verifierEligibilityRuleRef,verifierRuleVersion:a.verifierRuleVersion,jurisdictionProfileRef:a.jurisdictionProfileRef,profileVersion:a.profileVersion,authorityRef:a.authorityRef,authorityVersion:a.authorityVersion,verificationChannelRef:a.verificationChannelRef,channelVersion:a.channelVersion,makerVerifierMustDiffer:true})});
     const ineligible = service(db,{resolveVerifierEligibility:(a) => ({valid:true,eligible:false,systemRef:SYSTEM,verifierPrincipalRef:a.verifierPrincipalRef,verifierEligibilityRuleRef:a.verifierEligibilityRuleRef,verifierRuleVersion:a.verifierRuleVersion,jurisdictionProfileRef:a.jurisdictionProfileRef,profileVersion:a.profileVersion,authorityRef:a.authorityRef,authorityVersion:a.authorityVersion,verificationChannelRef:a.verificationChannelRef,channelVersion:a.channelVersion})});
     assert.throws(() => createDecision(ineligible,claim,evidence,{requestRef:'request:decision:ineligible'}),(e) => e.code === 'IDENTITY_VERIFIER_NOT_ELIGIBLE');
-    assert.throws(() => createDecision(sameMaker,claim,evidence,{actorPrincipalRef:'human:7',actor:maker,requestRef:'request:decision:same-maker'}),(e) => e.code === 'IDENTITY_VERIFIER_MAKER_CONFLICT');
+    const makerWithDecisionCapability = { ...maker, permissions:[...maker.permissions,'identity.verification.decide'] };
+    assert.throws(() => createDecision(sameMaker,claim,evidence,{actorPrincipalRef:'human:7',actor:makerWithDecisionCapability,requestRef:'request:decision:same-maker'}),(e) => e.code === 'IDENTITY_VERIFIER_MAKER_CONFLICT');
   } finally { db.close(); }
 });
 
