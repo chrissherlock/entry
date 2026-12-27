@@ -130,8 +130,8 @@ export function readFirstRunSetupTokenFile(dirPath) {
   } finally {
     fs.closeSync(fd);
   }
-  const token = contents.endsWith('\\n') ? contents.slice(0, -1) : contents;
-  if (!token || token.length > 512 || /[\\r\\n\\t ]/.test(token)) {
+  const token = contents.endsWith('\n') ? contents.slice(0, -1) : contents;
+  if (!token || token.length > 512 || /[\r\n\t ]/.test(token)) {
     throw new Error('First-run setup token file has an invalid format; refusing to adopt it.');
   }
   return token;
