@@ -204,15 +204,45 @@ export function createCoreRouter({
       assertCoreWriteAllowed(req);
       const svc = getService();
       const b = req.body || {};
-      const bookId = assertCoreBookTenant(req, b.book_id ?? b.bookId);
+      const bookId = assertCoreBookTenant(req, b.book_id ?? b.bookId ?? req.system?.slug);
       const book = withTransaction(svc.db, () => {
-        const createdBook = svc.governance.createBook({
-          bookId,
-          name: b.name,
-          baseCurrency: b.base_currency ?? b.baseCurrency ?? 'AUD',
-          profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
-          fiscalYearStartMd: b.fiscal_year_start_md ?? b.fiscalYearStartMd ?? '07-01',
-        });
+        let createdBook;
+        if (req.system?.slug && req.system?.erpGuid) {
+          const canonical = ensureCoreBookExists(svc, req.system.slug, b.book_profile ?? b.bookProfile, req.system);
+          const requestedCurrency = b.base_currency ?? b.baseCurrency;
+          if (requestedCurrency !== undefined && String(requestedCurrency).trim().toUpperCase() !== canonical.baseCurrency) {
+            throw new CoreError('A Core book cannot select a currency different from its canonical Bookkeeping System.', 409, 'CORE_BOOK_CURRENCY_MISMATCH');
+          }
+          if (bookId === req.system.slug) {
+            createdBook = canonical;
+          } else {
+            const existing = svc.governance.getBook(bookId);
+            createdBook = existing || svc.governance.createBook({
+              bookId,
+              name: b.name || bookId,
+              baseCurrency: canonical.baseCurrency,
+              profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
+              fiscalYearStartMd: b.fiscal_year_start_md ?? b.fiscalYearStartMd ?? '07-01',
+              tenantErpGuid: req.system.erpGuid,
+              systemBookId: req.system.slug,
+            });
+            if (
+              createdBook.baseCurrency !== canonical.baseCurrency ||
+              createdBook.tenantErpGuid !== req.system.erpGuid ||
+              createdBook.systemBookId !== req.system.slug
+            ) {
+              throw new CoreError('The Core governance book does not match its canonical Bookkeeping System currency and identity.', 409, 'CORE_BOOK_SCOPE_CURRENCY_MISMATCH');
+            }
+          }
+        } else {
+          createdBook = svc.governance.createBook({
+            bookId,
+            name: b.name,
+            baseCurrency: b.base_currency ?? b.baseCurrency ?? 'AUD',
+            profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
+            fiscalYearStartMd: b.fiscal_year_start_md ?? b.fiscalYearStartMd ?? '07-01',
+          });
+        }
         const requestIdentity = req.identityContext;
         const provisioner = createCoreMembershipProvisioner(svc.db, {
           resolveBookTenant: () => {
@@ -636,23 +666,49 @@ export function createCoreRouter({
 
   function ensureCoreBookExists(svc, bookId, bookProfile, system = null) {
     const cleanId = String(bookId || '').trim();
-    if (!cleanId) return;
-    try {
-      const existing = svc.db.prepare('SELECT book_id FROM books WHERE book_id = ?').get(cleanId);
-      if (existing) return;
-      const now = new Date().toISOString();
-      const profileMode = String(bookProfile || '').toUpperCase() === 'PERSONAL' ? 'PERSONAL_BOOK' : 'MULTI_USER_SOD';
-      const currency = String(system?.currency || 'AUD').trim().toUpperCase().slice(0, 3) || 'AUD';
-      const name = String(system?.name || cleanId).trim() || cleanId;
-      svc.db
-        .prepare(
-          `INSERT OR IGNORE INTO books (book_id, name, base_currency, profile_mode, fiscal_year_start_md, status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, '07-01', 'ACTIVE', ?, ?)`
-        )
-        .run(cleanId, name, currency, profileMode, now, now);
-    } catch {
-      // ignore if schema differs
+    if (!cleanId) return null;
+    const profileMode = String(bookProfile || '').toUpperCase() === 'PERSONAL' ? 'PERSONAL_BOOK' : 'MULTI_USER_SOD';
+    const name = String(system?.name || cleanId).trim() || cleanId;
+
+    if (system?.slug && system?.erpGuid) {
+      const canonical = svc.governance.ensureCatalogSystemBook({
+        systemSlug: system.slug,
+        tenantErpGuid: system.erpGuid,
+        baseCurrency: system.currency,
+        pathGenerationId: system.pathGenerationId || '',
+        name: system.name || system.slug,
+      });
+      if (cleanId === system.slug) return canonical;
+
+      const existing = svc.governance.getBook(cleanId);
+      if (existing) {
+        if (
+          existing.baseCurrency !== canonical.baseCurrency ||
+          existing.tenantErpGuid !== system.erpGuid ||
+          existing.systemBookId !== system.slug
+        ) {
+          throw new CoreError('The Core governance book does not match its canonical Bookkeeping System currency and identity.', 409, 'CORE_BOOK_SCOPE_CURRENCY_MISMATCH');
+        }
+        return existing;
+      }
+      return svc.governance.createBook({
+        bookId: cleanId,
+        name,
+        baseCurrency: canonical.baseCurrency,
+        profileMode,
+        tenantErpGuid: system.erpGuid,
+        systemBookId: system.slug,
+      });
     }
+
+    const existing = svc.governance.getBook(cleanId);
+    if (existing) return existing;
+    return svc.governance.createBook({
+      bookId: cleanId,
+      name,
+      baseCurrency: 'AUD',
+      profileMode,
+    });
   }
 
   router.post('/core/onboarding/sessions', authMw, (req, res) => {
