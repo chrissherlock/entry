@@ -2589,7 +2589,8 @@ export function ensurePhase10EnterpriseModulesSchema(db) {
         journal_entry_id INTEGER REFERENCES journal_entries(id) ON DELETE SET NULL,
         created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
         created_by_username TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        currency TEXT CHECK (currency IS NULL OR (length(currency) = 3 AND currency GLOB '[A-Z][A-Z][A-Z]'))
       );
 
       CREATE TABLE IF NOT EXISTS payroll_lines (
@@ -2615,6 +2616,12 @@ export function ensurePhase10EnterpriseModulesSchema(db) {
       CREATE INDEX IF NOT EXISTS idx_payroll_runs_ledger
         ON payroll_runs(ledger_id, pay_date, id);
     `);
+    const payrollRunCols = new Set(db.prepare('PRAGMA table_info(payroll_runs)').all().map((column) => column.name));
+    if (payrollRunCols.has('currency')) {
+      db.exec(`CREATE TRIGGER IF NOT EXISTS trg_legacy_payroll_runs_currency_immutable_update
+        BEFORE UPDATE OF currency ON payroll_runs
+        BEGIN SELECT RAISE(ABORT, 'Payroll run currency is immutable; historical currency cannot be promoted or relabelled.'); END;`);
+    }
   });
 }
 
