@@ -186,6 +186,24 @@ export function createLegalEntityAdministrationService(db, { recordAudit } = {})
         error.code = 'ACCOUNTING_ENTITY_NOT_FOUND';
         throw error;
       }
+      if (Date.parse(latest.effective_at) > Date.now()) {
+        const error = new Error('A future-effective owner proposal cannot update the current-owner projection before its effective time.');
+        error.status = 409;
+        error.code = 'FUTURE_OWNER_EFFECTIVE_DATE_NOT_ACTIVATABLE';
+        throw error;
+      }
+      if (typeof hasPostedHistory !== 'function') {
+        const error = new Error('Posted-history resolution is unavailable; ownership approval is blocked.');
+        error.status = 503;
+        error.code = 'POSTED_HISTORY_RESOLVER_UNAVAILABLE';
+        throw error;
+      }
+      if (hasPostedHistory() === true) {
+        const error = new Error('Ownership assignment or correction is blocked after posted accounting history unless a separately accepted exceptional-correction authority is supplied.');
+        error.status = 409;
+        error.code = 'POSTED_HISTORY_OWNERSHIP_CHANGE_FORBIDDEN';
+        throw error;
+      }
       const current = db.prepare('SELECT version,owner_event_ref AS ownerEventRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
       const currentVersion = Number(current?.version || 0);
       if (currentVersion !== expected || (current?.ownerEventRef || null) !== eventRef) {
@@ -293,7 +311,9 @@ export function createLegalEntityAdministrationService(db, { recordAudit } = {})
           verification.verificationDecisionRef !== pending.verification_decision_ref ||
           verification.accountingEntityRef !== pending.accounting_entity_ref ||
           verification.finding !== 'SUPPORTED' ||
-          !verification.basisRelationship) {
+          !verification.basisRelationship ||
+          !Array.isArray(verification.evidenceRefs) ||
+          verification.evidenceRefs.length === 0) {
         const error = new Error('The exact claim and verification decision could not be independently resolved as current and supported.');
         error.status = 409;
         error.code = 'VERIFICATION_DECISION_NOT_ACCEPTABLE';
@@ -362,7 +382,14 @@ export function createLegalEntityAdministrationService(db, { recordAudit } = {})
           basis.actorPrincipalRef, basis.reason, basis.supersedesRelationshipRef || null
         );
         const basisRef = db.prepare('SELECT basis_relationship_ref FROM accounting_entity_basis_relationships ORDER BY rowid DESC LIMIT 1').get().basis_relationship_ref;
-        for (const evidence of verification.evidenceRefs || []) {
+        for (const evidence of verification.evidenceRefs) {
+          if (!evidence || ['evidenceDocumentRef', 'evidenceRoleRef', 'evidenceRoleVersion']
+            .some((key) => typeof evidence[key] !== 'string' || !evidence[key].trim())) {
+            const error = new Error('Verified evidence-reference set is incomplete.');
+            error.status = 409;
+            error.code = 'VERIFICATION_EVIDENCE_REFERENCE_INCOMPLETE';
+            throw error;
+          }
           db.prepare(`
             INSERT INTO accounting_entity_basis_evidence_refs
               (basis_relationship_ref,evidence_document_ref,evidence_role_ref,evidence_role_version)
@@ -370,18 +397,6 @@ export function createLegalEntityAdministrationService(db, { recordAudit } = {})
           `).run(basisRef, evidence.evidenceDocumentRef, evidence.evidenceRoleRef, evidence.evidenceRoleVersion);
         }
         const eventType = current ? 'CORRECTION' : 'ASSIGNMENT';
-        if (current && typeof hasPostedHistory !== 'function') {
-          const error = new Error('Posted-history resolver is unavailable; ownership correction is blocked.');
-          error.status = 503;
-          error.code = 'POSTED_HISTORY_RESOLVER_UNAVAILABLE';
-          throw error;
-        }
-        if (current && hasPostedHistory() === true) {
-          const error = new Error('Ownership correction after posted history requires a separately accepted exceptional-correction authority; no reassignment was performed.');
-          error.status = 409;
-          error.code = 'POSTED_HISTORY_CORRECTION_REQUIRES_SEPARATE_AUTHORITY';
-          throw error;
-        }
         const event = db.prepare(`
           INSERT INTO bookkeeping_system_owner_history
             (event_type,accounting_entity_ref,effective_at,actor_principal_ref,approver_principal_ref,
