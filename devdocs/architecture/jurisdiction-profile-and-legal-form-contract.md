@@ -108,3 +108,83 @@ This document is an evidence-backed draft for owner review, not legal advice, a 
 **Proposed result:** A bounded Australian baseline is now evidenced for sole traders, ordinary partnerships (with subtype caveat), trusts, Corporations Act companies, NSW incorporated limited partnerships, NSW incorporated associations, business/trading names and ASIC-registered foreign companies. The profile deliberately leaves unreviewed State/Territory variants, unincorporated associations, special statutory bodies and foreign-law personality unsupported.
 
 **Not yet VERIFIED:** #627 AC-02.2 requires project-owner review of jurisdiction-specific conclusions. This draft is submitted for explicit owner validation; no acceptance is inferred from publication of the draft. AC-02.3 capacity/authority relationship rules and AC-03 integration remain separate gates.
+
+
+## 9. Effective-dated capacity and authority relationship contract — AC-02.3 draft
+
+**Status:** Draft interface and lifecycle contract. It is not a verified legal-authority catalogue. Jurisdiction-specific authority conclusions require the exact profile, form, instrument and source. The evidence/decision lifecycle and access controls remain dependent on #630.
+
+### 9.1 Relationship model
+
+A capacity or authority relationship is a sourced assertion that a person or body may act for, participate in, hold office in, administer, represent or succeed another subject for a defined purpose. It is not itself a legal person, accounting entity, party role or general permission.
+
+Every relationship must identify:
+
+| Attribute | Required meaning |
+|---|---|
+| `relationship_ref` | Stable opaque identity for this relationship assertion; never derived from a person's name, role label or identifier. |
+| `relationship_type_ref` + version | Profile-qualified type, e.g. `TRUSTEE_OF`, `PARTNER_OF`, `DIRECTOR_OF`, `AGENT_FOR`, `ATTORNEY_FOR`, `OFFICEHOLDER_OF`, `BRANCH_OF`, `SUCCESSOR_TO`. Exact allowed types and legal meaning are owned by the applicable profile. |
+| `holder_subject_ref` | The person/body holding the capacity or authority. This is not necessarily the legal person represented. |
+| `represented_subject_ref` | The legal person, arrangement or other subject for which the capacity is asserted. Do not substitute the accounting entity or ledger owner unless separately evidenced. |
+| `capacity_ref` | Exact capacity/office/participant status, including subtype where the law distinguishes general partner, limited partner, trustee, director, alternate director, attorney or other office. |
+| `authority_scope` | Purpose, acts, assets, instruments, territory, counterparty class, monetary/transaction limits and any joint-signature/consent requirements, as applicable. Unknown scope is not unlimited scope. |
+| `authority_basis_ref` | Typed basis: statute, trust deed, partnership agreement, constitution, resolution, appointment instrument, power of attorney, court/tribunal order, delegation or other recognised basis. |
+| `jurisdiction_profile_ref` + `profile_version` | Exact jurisdiction and immutable profile version governing interpretation. |
+| `authority_ref` + version | Source authority/issuer and version, including its competence and scope. A document issuer is not automatically the legal authority. |
+| `claim_ref`, `evidence_ref`, `verification_decision_ref` | Separate #630-owned claim/evidence/decision references. A relationship assertion or uploaded instrument does not verify itself. |
+| `valid_from`, `valid_to` | Legal-effective interval. `valid_to` is exclusive; null means no known end, not proof of indefinite authority. |
+| `recorded_at`, `recorded_by` | System-recording time and attributable actor, separate from legal-effective time. |
+| `lifecycle_state` | Profile-governed state for proposed, evidenced, verified-for-scope, disputed, suspended, expired, revoked, superseded or corrected assertions. State transitions require #630 decision/provenance semantics. |
+| `supersedes_ref` / `correction_ref` | Append-only link to prior assertions; never overwrite a past relationship or its evidence. |
+
+The schema above is a conceptual contract, not an approved database shape. The #630 decision must bind to the exact claim version, evidence set, profile/authority/channel and verifier-eligibility versions. #629 remains owner of identifier assignments and their protected values. The holder/represented-subject distinction must remain compatible with #628 and must not reinterpret `HAS_REGISTRATION_IDENTIFIER` or its identifier assignment as another claim subject.
+
+### 9.2 Relationship types and cardinality rules
+
+| Relationship | Direction and subject boundary | Cardinality / scope rule | Required basis and evidence |
+|---|---|---|---|
+| `TRUSTEE_OF` | Trustee person/body → trust arrangement. Trust remains distinct from trustee; multiple trustees and changes of trustee are possible. | Do not impose one trustee or one natural-person trustee. Joint/several powers, delegation, appointment/removal, vesting and successor trustee rules are instrument- and law-dependent. No authority is inferred from the mere fact of being listed as a beneficiary, settlor or contact. | Trust deed and variations, appointment/retirement/vesting instruments, court orders or applicable statute; #630 decision tied to the exact instrument and relevant clauses. |
+| `PARTNER_OF` | Partner person/body → partnership arrangement (or statutory partnership body where the profile establishes one). | Multiple partners are expected; role subtype matters. Ordinary partners, general partners and limited partners must not share one undifferentiated authority rule. Admission, retirement, expulsion, death and dissolution have separate effective events. | Partnership agreement and amendments, admission/retirement/expulsion records, statutory register/filing where relevant, and jurisdiction-specific partnership law. |
+| `DIRECTOR_OF` | Individual → registered company. Director office is distinct from shareholder/member status and from delegated agency. | Company may have one or more directors subject to law/constitution. Appointment, confirmation, resignation, removal, disqualification, alternate appointment and cessation are distinct events. Do not infer current office from a stale register snapshot or a company contact role. | Corporations Act and applicable replaceable rules/constitution; board/member resolutions, written consent, resignation/removal records and current authoritative register evidence. |
+| `AGENT_FOR` / `DELEGATE_OF` | Person/body → principal legal person or arrangement acting through an authorised holder. | Scope is limited by the actual express/implied authority, delegation instrument, office and relevant law. Authority can be transaction-, purpose-, asset-, territory- or time-limited; delegation does not automatically transfer the principal's legal personality or all powers. | Written delegation, contract, resolution, conduct/circumstances where implied authority is legally supportable, and any statutory limits. |
+| `ATTORNEY_FOR` | Attorney → donor/principal under a power of attorney. | Scope, commencement, conditions, duration, revocation, execution formalities and capacity requirements depend on the applicable State/Territory law and instrument. No Australia-wide power-of-attorney rule is asserted by this profile. | Executed power of attorney, applicable State/Territory statute, registration/filing if required, activation evidence and revocation/termination evidence. |
+| `OFFICEHOLDER_OF` | Individual → incorporated association or other body. | Distinguish committee/member/officer title from the actual statutory or constitutional power to bind the body. Appointment and authority may differ. | Governing incorporation statute, constitution/rules, appointment/election record, resolution and delegation instrument. |
+| `BRANCH_OF` / `ESTABLISHMENT_OF` | Establishment → company or foreign legal person. | A branch is not a separate person merely by having local operations, address, registration or staff. Local registration and local authorised agent are separate relationships. | Home-law company record, ASIC foreign-company registration where applicable, local agent appointment and relevant statute. |
+| `SUCCESSOR_TO` | Successor subject → predecessor subject/office/arrangement. | Does not imply universal transfer of all rights, liabilities, authority, contracts, evidence or historical accounting attribution. Effects are limited to the law/instrument and specific assets/obligations. | Merger/vesting/transfer instrument, statute, court order, deed, appointment/vesting evidence and separately assessed scope. |
+
+### 9.3 Australian authority examples supported by reviewed sources
+
+These examples are intentionally bounded; they do not establish a complete national authority catalogue.
+
+- **NSW ordinary partnerships:** *Partnership Act 1892* (NSW) s 5 treats each partner in an ordinary partnership as agent of the firm and other partners for partnership business, and addresses the usual-course-of-business rule and exceptions. Section 6 separately addresses acts/instruments by a person authorised to bind the firm. This statutory authority rule must not be applied to every partnership subtype or other State/Territory without checking the relevant law. The Act also contains distinct rules for general partners of limited/incorporated limited partnerships. [S14]
+- **NSW partnership lifecycle:** the same Act contains separate provisions for incoming/outgoing partners, retirement, expulsion, dissolution and continuing authority for winding-up (including ss 17, 25–26 and 32–38). A single mutable `is_partner` flag cannot represent these legally distinct effective events. [S14]
+- **Corporations Act companies:** the *Corporations Act 2001* (Cth) s 198A is a replaceable rule under which the business is managed by or under the direction of directors; ss 198C–198D address managing-director powers and delegation, unless displaced/modified as the Act permits. Section 126 allows an individual to exercise company contract/document powers with express or implied company authority. Therefore director office, board authority, delegated authority and agency are separate relationship concepts. [S15]
+- **Company director appointment/cessation:** ss 201G–201H and 203A–203C provide statutory/replaceable-rule pathways for appointment and cessation, with company-type and constitution qualifications. ASIC's guidance confirms that replaceable rules may be displaced or modified by a company's constitution and do not apply in the same way to a proprietary company whose sole director is also sole shareholder. Store the governing rule and actual event evidence, not just a generic director role. [S16]
+- **Trustee authority:** no general Australia-wide trustee authority scope is inferred. The trust deed, applicable State/Territory trust law, court orders and the actual trustee appointment/retirement/vesting chain must be reviewed for the trust in question. ATO tax guidance is not an authority to determine all private-law powers of a trustee.
+- **Power of attorney:** no national rule is asserted. The applicable State/Territory law and the instrument govern execution, commencement, scope, conditions and revocation; an attorney's authority is not equivalent to the donor's legal identity or an unlimited agency.
+
+### 9.4 Effective-time and immutable lifecycle invariants
+
+1. Keep **legal-effective time** (`valid_from`/`valid_to`) separate from **recorded time** (`recorded_at`), evidence acquisition time, decision time and source publication/compilation time.
+2. Intervals are half-open `[valid_from, valid_to)`. A correction to a historical effective date creates a new assertion and decision linked to the superseded assertion; it does not erase the prior recorded belief or prior verification.
+3. A future appointment may be recorded as proposed/conditional but cannot be relied on before its legal commencement conditions are met.
+4. Expiry, resignation, removal, revocation, death, incapacity, disqualification, dissolution or replacement must be represented as typed events with their own source, effective time, recorded time and scope. Do not assume every event terminates every other capacity held by the same person.
+5. Revocation/termination affects future reliance only to the extent established by the governing law/instrument. Historical acts and prior decisions remain reproducible; their legal effect is not retroactively adjudicated by a profile update.
+6. Where joint action, quorum, countersignature, consent, notice, registration, filing or court approval is required, represent the condition explicitly. A single person's active relationship must not satisfy a multi-person authority condition by itself.
+7. Conflicting, disputed, missing, expired or unverifiable authority evidence fails closed for new reliance. Preserve the conflict and its evidence; do not resolve it by choosing the latest timestamp or the most privileged role.
+8. Succession, merger, trustee replacement, partner retirement or officeholder change does not automatically transfer all prior authority, identifier assignments, claims, evidence or accounting/ledger ownership. Each transfer requires a source-backed typed transition and separate owner-domain decision.
+9. Current authority is a query over the exact subject, capacity, scope, effective time, profile version, governing instrument and current #630 decision. It is not a timeless property on the party/person record.
+10. No commercial Core role, login permission, tenant administrator role, payment-rail verification, name match, registry identifier or uploaded document hash proves legal capacity or authority.
+
+### 9.5 AC-02.3 verification boundary and remaining dependencies
+
+The relationship types, subject direction, scope attributes, effective/recorded time distinction, append-only correction semantics and prohibited inferences are drafted here and align with #628's verified AC-03.2 relationship matrix.
+
+**AC-02.3 is not yet VERIFIED.** Remaining evidence/owner work:
+- #630 must complete its detailed claim/evidence/decision lifecycle and access/redaction/retention controls, then confirm that each relationship decision can bind to exact versions and evidence without rewriting history.
+- #627 must validate the Australian partnership/company examples and the intentionally unresolved trust/power-of-attorney/State-Territory cases; AC-02.2 owner review remains open.
+- The applicable jurisdiction profile must identify source authority competence, permitted verification channel and verifier eligibility for each relationship type.
+- #628 immediate-parent acceptance of its AC-03 package remains pending #627's jurisdiction-specific disposition.
+- #623 integrated acceptance remains a separate downstream gate.
+
+No implementation, authority check against a real person, registry lookup, document/payload inspection, identifier storage, schema/API change, ledger assignment, migration or production-data operation is authorised by this draft.
