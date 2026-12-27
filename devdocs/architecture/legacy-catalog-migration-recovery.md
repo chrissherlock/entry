@@ -20,8 +20,24 @@ This document defines the source-preservation, durable-state, artifact-ownership
 - Every working path uses a fresh UUID prefix (`snapshotPath`, `workingDbPath` plus `-wal`, `-shm`, `-journal`, `.pre-v6.bak`, and `workingAttachmentsDir`) verified absent via `fs.lstatSync` before creation.
 - Every SQLite handle (`sourceDb`, `legacyDb`, `sysDb`) closes in `try / finally`, and the target `catalog` instance is guarded by `withAsyncResourceScope` (`resources.defer(() => catalog.closeAll())`) until completion succeeds.
 
-## 4. Verification Commands
+## 4. Reusable Fault-Injection Checkpoints (`#687`)
+
+`createCatalogMigrationOpener({ onCheckpoint, createCatalogInstance })` provides a dependency-injected test seam while the production `openOrMigrateCatalog` export uses a no-op default with zero environment or request failpoint controls.
+
+| Checkpoint | Handle `closeAll()` on Failure | Restart State via `openOrMigrateCatalog()` |
+|---|---:|---|
+| `after-backup-publication` | `0` | Refuses startup (`in_progress`) |
+| `after-catalog-creation` | `1` | Refuses startup (`in_progress`) |
+| `after-tenant-database-copy` | `1` | Refuses startup (`in_progress`) |
+| `after-tenant-attachment-copy` | `1` | Refuses startup (`in_progress`) |
+| `after-tenant-pruning` | `1` | Refuses startup (`in_progress`) |
+| `after-tenant-registration` | `1` | Refuses startup (`in_progress`) |
+| `after-working-artifact-cleanup` | `1` | Refuses startup (`in_progress`) |
+| `before-completion-publication` | `1` | Refuses startup (`in_progress`) |
+| `after-completion-publication` | `1` | Succeeds (`completed`) |
+
+## 5. Verification Commands
 
 ```sh
-NODE_ENV=test node --test test/integration/catalog/catalog-migration-source-preservation.test.js test/integration/catalog/catalog-migration-path-security.test.js test/integration/catalog/catalog-lifecycle-isolation-migration.test.js
+NODE_ENV=test node --test test/integration/catalog/catalog-migration-recovery-matrix.test.js test/integration/catalog/catalog-migration-source-preservation.test.js test/integration/catalog/catalog-migration-path-security.test.js test/integration/catalog/catalog-lifecycle-isolation-migration.test.js
 ```
