@@ -1573,17 +1573,6 @@ function prepareLegacyUsersSchema(db) {
   return true;
 }
 
-function hasLegacyUsersTableRebuild(db) {
-  const usersMeta = db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
-    .get();
-  if (!usersMeta?.sql) return false;
-  return (
-    /CHECK\s*\(\s*theme\s+IN\s*\(\s*'light'\s*,\s*'dark'\s*\)\s*\)/i.test(usersMeta.sql) ||
-    /CHECK\s*\(\s*role\s+IN\s*\(\s*'admin'\s*,\s*'user'\s*\)\s*\)/i.test(usersMeta.sql)
-  );
-}
-
 export function ensureAuthTables(db, options = {}) {
   const timing = createSchemaTiming('ensureAuthTables', { dbName: 'books' });
   let pendingSetupToken = null;
