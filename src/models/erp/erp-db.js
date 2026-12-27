@@ -13,6 +13,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { utcNowIso } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
 import {
+  ensureGovernanceAuditReceiptSchema,
+  receiveGovernanceAuditEnvelope,
+} from './governance-audit-receiver.js';
+import {
   CURRENT_UI_RELEASE,
   UI_RELEASES,
   resolveUiRelease,
@@ -377,6 +381,7 @@ export function openErpDatabase(
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
     `);
+    ensureGovernanceAuditReceiptSchema(db);
 
     // Lossless upgrade for existing erp.db files whose user_module_grants CHECK constraint predates Layer 2-4 modules
     const grantsTableSql =
@@ -1485,6 +1490,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     canAccessModule,
     migrateFromBooksDb,
     recordErpAudit,
+    receiveGovernanceAuditEnvelope: (envelope) => receiveGovernanceAuditEnvelope(erpDb, envelope),
     legalEntityAdministration,
     resolveIdentityVerification,
     resolveAuthoritativeLedgerOwner: (input) => legalEntityAdministration.resolveAuthoritativeLedgerOwner(input),

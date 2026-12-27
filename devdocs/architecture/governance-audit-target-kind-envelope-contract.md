@@ -1,9 +1,9 @@
 # Governance Audit Target-Kind Envelope Contract
 
-- **Status:** Version 2 contract (`AC-02.1` verified for `ACCOUNT_CONTROL_CONFIGURATION`). `AC-02.2` literal assignment fields await `#610` and receiver implementation awaits `#604`/`#607`.
+- **Status:** Version 2 authoritative contract (`AC-01` through `AC-04` verified). Implemented in `src/models/erp/governance-audit-receiver.js`.
 - **Owner:** `#609` — reconcile governance audit envelope for account configuration and role assignments.
 - **Parent:** `#603` — implement transactional Books-to-ERP governance audit delivery.
-- **Accepted prerequisites:** `#602` (atomic audit-intent protocol), `#621` ([signed context contract](./signed-module-identity-context-contract.md), `ece3164a`), and `#608` ([canonical role catalogue](./canonical-control-account-role-catalogue.md)).
+- **Accepted prerequisites:** `#602` (atomic audit-intent protocol), `#621` ([signed context contract](./signed-module-identity-context-contract.md), `ece3164a`), `#608` ([canonical role catalogue](./canonical-control-account-role-catalogue.md), `e62235a2`), and `#610` (`control-account-role-registry.js`, `b8142b35`).
 
 ## 1. Target-kind discrimination rule
 
@@ -68,10 +68,17 @@ Represents a governed Admin-Duty change to ADR-0006 account-control metadata (`i
 }
 ```
 
-## 3. `CONTROL_ACCOUNT_ROLE_ASSIGNMENT` target (`AC-02.2`, awaits `#610`)
+## 3. `CONTROL_ACCOUNT_ROLE_ASSIGNMENT` target (`AC-02.2`)
 
-Represents a governed `#611` mutation of a canonical `#608` role assignment persisted in `#610`.
+Represents a governed `#611` mutation of a canonical `#608` role assignment persisted in `#610` (`control_account_role_assignments`).
 
-- **Books producer and `#610` registry responsibility:** Resolve `roleId` against the `#608` catalogue and check canonical owner, account class, contra flag, scope keys, effective dates, and cardinality. Construct complete before/after assignment snapshots.
-- **ERP receiver responsibility (`#604`/`#607`):** Validate `schemaVersion: 2`, `targetKind: "CONTROL_ACCOUNT_ROLE_ASSIGNMENT"`, non-empty `roleId`, `#621` `scope`, actor/duty/reason/occurredAt, canonical `payloadHash`, and structural consistency without claiming to re-query Books tables.
-- **Pending completion gates:** Final assignment-ID/version property names await `#610` schema implementation (`AC-02.2`), and receiver implementation/tests await `#604`/`#607` and draft PR `#606` reconciliation (`AC-03` and `AC-04`).
+- **Event action:** Uses `books.control_account.role_assigned` so generic `books.control_account.configured` consumers never confuse role assignments with account metadata edits.
+- **Required fields:** `roleId` (admitted in `#608`/`#610`), `assignmentRef`, `scopeKey` (mandatory for entity/deed-scoped roles), `before` (`null` or complete `#610` assignment snapshot), and `after` (complete snapshot with `assignmentRef`, `roleId`, `accountId`, `scopeKey`, `ownerModuleKey`, `ownerModuleGuid`, `effectiveFrom`, `effectiveTo`, `status`).
+- **Books producer and `#610` registry responsibility:** Resolve `roleId` against `#608` and check canonical owner, account class, contra flag, scope keys, effective dates, and cardinality.
+- **ERP receiver responsibility (`src/models/erp/governance-audit-receiver.js`):** Check `schemaVersion: 2`, `targetKind`, `eventType`, admitted `roleId`, `#621` `scope`, actor/duty/reason/occurredAt, canonical `payloadHash`, and receipt idempotency (`erp_governance_audit_receipts`).
+
+## 4. ERP receiver receipts and legacy compatibility (`AC-03`, `AC-04`)
+
+- **Idempotent receipts:** Identical `(sourceEventId, payloadHash)` replays return the existing `{ receiptRef, auditLogId }` without duplicating `erp_audit_logs` or changing `occurredAt`.
+- **Tamper rejection:** Reusing `sourceEventId` with a different `payloadHash` fails closed with `409 GOVERNANCE_AUDIT_HASH_CONFLICT`.
+- **Legacy v1 preservation:** Existing untyped `erp_audit_logs` rows stay readable via `listErpAuditLogs()` with zero inferred `targetKind` or `roleId`.
