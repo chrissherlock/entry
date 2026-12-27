@@ -107,6 +107,19 @@ test('omitted initial currency resolves from the configured Catalog default', as
   });
   assert.equal(binding.currency, 'CAD');
   assert.equal(catalog.getSystemContext(system.slug).ledger.resolveLedger(1).currency, 'CAD');
+
+  assert.throws(
+    () => catalog.createSystem({
+      name: 'Invalid Currency System',
+      currency: 'ZZ',
+      provisionModulesNow: false,
+    }, 'admin'),
+    /currency/i
+  );
+  assert.equal(
+    catalog.catalogDb.prepare("SELECT COUNT(*) AS count FROM systems WHERE name = 'Invalid Currency System'").get().count,
+    0
+  );
 });
 
 test('structure clone, full clone and restore-as-new preserve the same Core-bound functional currency', async (t) => {
