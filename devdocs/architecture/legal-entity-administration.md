@@ -1,0 +1,67 @@
+# Legal-Entity Administration Contract
+
+**Status:** #625 implementation contract; the accepted identity semantics remain owned by #623 and #627–#630.
+**Owner:** #625 — governed legal-entity and Books-ledger assignment administration.
+**Updated:** 2026-12-27.
+
+## 1. Ownership boundaries
+
+- `accounting_entities`, legal-basis relationships, lifecycle/lineage records and the singleton Bookkeeping System owner projection remain owned by #624.
+- #625 owns only the administration workflow and its adjunct append-only records. It does not alter #624's canonical entity identity or owner projection schema.
+- Descriptive metadata is explicitly non-identity operator metadata: `display_label` and `description`. It is not a legal name, registered/trading name, jurisdictional classification, identifier, claim, evidence or verification decision.
+- Legal identity, legal form, authority, capacity, identifier type/assignment and evidence/verification semantics remain owned by #623 and #627–#630.
+- All Books ledgers in the Bookkeeping System derive one owner from the #624 singleton system-level projection. #625 creates no per-ledger owner relation or history.
+
+## 2. Additive #625 administration schema
+
+The separate `legal-entity-admin-v1` migration adds:
+
+- `accounting_entity_descriptive_metadata`: append-only, versioned display-label/description events with actor, reason and supersession reference. A current view exposes the unsuperseded event.
+- `bookkeeping_system_owner_proposals`: immutable maker-authored proposal containing the target entity, expected owner version/event, effective time, exact opaque claim/decision references, reason and request ID.
+- `bookkeeping_system_owner_proposal_decisions`: one immutable independent checker decision per proposal. A database trigger rejects maker/checker identity equality.
+
+The migration is additive and non-populating. It does not create accounting entities, ownership events, proposals or metadata for existing records. It refuses unknown/partial migration history rather than repairing it automatically.
+
+## 3. Authority and separation of duties
+
+The API requires a verified active tenant human principal, an operational-duty session and the relevant explicit permission:
+
+| Operation | Permission | Predefined role |
+|---|---|---|
+| Read entity metadata and proposals | `legal_entity.view` | Owner, Controller |
+| Create entity / update descriptive metadata | `legal_entity.manage` | Owner |
+| Propose system-level ownership | `legal_entity.owner.propose` | Owner |
+| Approve or reject a proposal | `legal_entity.owner.approve` | Controller |
+
+Admin role and Admin Duty are rejected by the route guard. A general ERP administrator flag, book membership or service principal does not confer the governance permissions. Maker and checker are distinct authenticated human principals; the proposal binds the exact entity, expected owner version, claim reference and verification-decision reference.
+
+## 4. Transaction and audit guarantees
+
+Entity creation, descriptive metadata append, owner proposal creation, checker decision, legal-basis append, owner-history append and singleton projection update use the same ERP SQLite database transaction as the durable ERP audit write. If the audit writer fails, the complete mutation rolls back. Metadata, proposals and proposal decisions are append-only; optimistic versions prevent stale metadata updates and stale owner proposals.
+
+## 5. Claim and verification resolution
+
+The project-owner-accepted #630 document explicitly says it is a design contract, not a runtime implementation. The current Core Evidence Vault stores book-scoped document metadata; it is not an identity-claim or verification-decision store.
+
+Accordingly, ownership approval requires an injected resolver that can resolve the exact claim and verification-decision references, confirm the decision is current/effective and SUPPORTED, and return the verified #627/#628 basis references plus the exact evidence-reference set. The administration service checks that the returned entity, claim and decision references match the immutable proposal. If the resolver is absent or returns an incomplete, stale, incompatible or non-supported result, approval fails closed and writes no basis, owner-history or owner-projection row.
+
+The production route currently has no #630 runtime resolver. Therefore ownership proposals may be recorded, but production approval remains blocked with `VERIFICATION_RUNTIME_UNAVAILABLE`. No claim/evidence/decision record is fabricated from Core document metadata, caller-supplied values or a hash.
+
+## 6. Posted-history and future-effective boundaries
+
+An ordinary owner change is not permitted after posted accounting history. A correction to an existing owner requires a posted-history resolver and an independently accepted exceptional-correction authority; absent either, it fails closed. A future-effective proposal may be recorded, but it cannot update the current-owner projection before its effective time. A scheduler/effective-time activation mechanism is not included in this implementation and remains a separately tracked integration requirement.
+
+## 7. API surface
+
+- `GET /api/v1/legal-entities`
+- `POST /api/v1/legal-entities`
+- `PATCH /api/v1/legal-entities/:entityRef/metadata` (requires `expectedVersion`)
+- `GET /api/v1/legal-entities/owner-proposals`
+- `POST /api/v1/legal-entities/owner-proposals`
+- `POST /api/v1/legal-entities/owner-proposals/:proposalRef/decision`
+
+Responses expose opaque references and non-identity metadata only. They never return protected values, evidence payloads, storage locations, reusable comparison tokens or raw claim values.
+
+## 8. Explicit exclusions
+
+No production migration, production-data inspection, real entity/owner assignment, legacy mapping/backfill, protected-value/evidence-payload access, identifier enablement, journal-history rewrite or destructive operation is authorised by #625.
