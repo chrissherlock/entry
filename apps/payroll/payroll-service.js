@@ -162,7 +162,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       payDate: r.payDate,
       description: r.description || '',
       currency: r.currency || null,
-      currencyStatus: classifyLegacyPayrollCurrency({ currency: r.currency, currencyVerified: r.currency !== null && r.currency !== undefined }),
+      currencyStatus: classifyLegacyPayrollCurrency({ currency: r.currency, currencyVerified: r.currency !== null && r.currency !== undefined }) === 'UNKNOWN' ? 'UNKNOWN' : 'VERIFIED',
       totalGrossCents: Number(r.totalGrossCents),
       totalEmployerTaxCents: Number(r.totalEmployerTaxCents),
       totalTaxWithheldCents: Number(r.totalTaxWithheldCents),
@@ -1177,7 +1177,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       : null;
     return {
       ...batch,
-      currencyStatus: classifyLegacyPayrollCurrency({ currency: batch.currency, currencyVerified: batch.currency_verified }),
+      currencyStatus: classifyLegacyPayrollCurrency({ currency: batch.currency, currencyVerified: batch.currency_verified }) === 'UNKNOWN' ? 'UNKNOWN' : 'VERIFIED',
       postedPayrollRunId: postedLink ? Number(postedLink.payrollRunId) : null,
       lines: lines.map((line) => ({
         ...line,
