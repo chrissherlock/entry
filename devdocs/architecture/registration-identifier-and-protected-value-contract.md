@@ -1,6 +1,6 @@
 # Registration identifier and protected-value contract
 
-**Status:** Design contract — project-owner v1 boundary accepted; catalogue and control gates are progressively verified. This document is not legal certification and does not authorise implementation.
+**Status:** Design contract — 13/14 granular gates VERIFIED; exact #627 profile/authority/channel/verifier bindings are merged and AC-02.1.4 is verified. Explicit #627 immediate-parent acceptance of the complete #629 contract remains outstanding. No candidate type or protected-value feature is enabled or authorised.
 **Owner:** #629 — registration-identifier sensitivity, permitted types and verification rules.
 **Last reviewed:** 2026-12-27.
 **Scope:** Australian national and State/Territory examples evidenced below. The catalogue is a bounded candidate inventory, not a blanket allow-list.
@@ -30,7 +30,7 @@ The project owner accepted the v1 separation in [#629 decision proposal](https:/
 | Existing party-ID consumers and compatibility | #632 | Preserve book-local IDs and no-auto-rewrite boundary. |
 | Canonical accounting entity and Books ledger ownership | #623 | Identifier assignment does not create or assign an accounting entity or ledger owner. |
 
-The #627 contract currently defines the semantic fields `jurisdiction_profile_ref` + `profile_version` and `authority_ref` + version, including authority competence and scope. Its detailed authority/channel/verifier catalogue remains an upstream dependency. Accordingly, candidate type records below name their issuing authority and source but remain **candidate / not enabled** until #627 supplies the exact stable authority and profile references and explicitly resolves any jurisdictional eligibility.
+The #627 contract defines the semantic fields `jurisdiction_profile_ref` + `profile_version` and `authority_ref` + version, including authority competence and scope. The exact authority/channel/verifier catalogue and candidate-specific bindings are merged in [PR #992](https://github.com/chrissherlock/entry/pull/992) and [PR #993](https://github.com/chrissherlock/entry/pull/993); #629 AC-02.1.4 is VERIFIED. Candidate type records remain **candidate / not enabled** pending explicit #627 immediate-parent acceptance of the complete #629 contract and resolution of each explicitly unresolved jurisdictional eligibility case.
 
 ## 2. Reference and lifecycle model
 
@@ -53,7 +53,7 @@ An assignment must target a typed #628 subject. It must not use a bare Core part
 
 ## 3. Australian candidate identifier catalogue
 
-The following are source-backed candidate type families. A candidate is not a permitted type until #627 supplies the exact profile/authority references and #629 sensitivity/purpose conditions are met. Codes below are stable proposed #629 type keys, not authority references.
+The following are source-backed candidate type families. Exact #627 profile/authority/channel/verifier references are mapped for the supported candidate rows; unsupported jurisdictional families remain unresolved. No candidate is enabled or permitted for implementation until #627 explicitly accepts the complete #629 contract and all type-specific sensitivity/purpose/subject conditions are satisfied. Codes below are stable proposed #629 type keys, not authority references.
 
 | Proposed type key | Issuer / jurisdiction | Scope and subject constraints | Evidence-backed treatment | Current disposition |
 |---|---|---|---|---|
@@ -244,7 +244,7 @@ Before any implementation, record each source/read/write/serialization/export pa
 - No generic allow-list is enabled by this document.
 - No TFN, driver licence, passport, Medicare or other personal-restricted value is approved for the generic registry.
 - No protected-value service, encryption algorithm, key-management product, schema, API, runtime validation, migration, backfill, redaction or data operation is implemented or authorised.
-- No jurisdiction/profile/authority reference is fabricated. The exact #627 authority/channel/verifier-rule references and type eligibility decisions remain upstream inputs.
+- No jurisdiction/profile/authority reference is fabricated. Exact #627 references are used only for the candidate rows mapped in the merged catalogue; unsupported jurisdictional identifier families and unresolved type eligibility remain disabled.
 - No unsupported State/Territory association or LP/ILP identifier format is inferred from another jurisdiction.
 - No business-name or ACNC charity identifier is invented.
 - No identity, capacity, GST status, legal personality or Books ledger ownership is inferred from identifier syntax/presence/uniqueness.
@@ -291,4 +291,4 @@ Before an identifier type can be marked permitted, the record must contain:
 - #629 sensitivity class, permitted purpose/consumer, access and retention policy;
 - #630 verification channel/verifier-rule and decision semantics where verification is required.
 
-AC-02.1's exact #627 reference binding remains blocked until #627 completes its authority/channel/verifier eligibility decisions. AC-04.1 remains blocked until #627 explicitly accepts the completed #629 deliverable. No parent acceptance is inferred from this document or a merged PR.
+AC-02.1.4's exact #627 reference binding is VERIFIED against merged PRs #992/#993 and the 12-row candidate binding matrix. AC-04.1 remains blocked until #627 explicitly accepts the complete #629 deliverable. No parent acceptance is inferred from this document, the project-owner v1 decision or merged PRs. Candidate types remain disabled.
