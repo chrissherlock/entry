@@ -121,7 +121,7 @@ test('structure clone, full clone and restore-as-new preserve the same Core-boun
 
   const fullClone = catalog.cloneSystem(source.id, {
     name: 'USD Full Clone',
-    cloneMode: 'full',
+    cloneMode: 'full_unmasked',
     devAdminUsername: 'full-admin',
     devPassword: 'FullClonePassword123',
   }, 'admin');
