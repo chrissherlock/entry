@@ -24,6 +24,7 @@ import {
   UI_PROFILES,
 } from '../shared/book-context-policy.js';
 import { ensureLegalEntityRegistrySchemaV1 } from './legal-entity-schema.js';
+import { ensureLegalEntityAdminSchemaV1 } from './legal-entity-admin-schema.js';
 import {
   evaluateSodConflicts,
   mapLegacyGlobalRoleToModuleGrants,
@@ -458,6 +459,7 @@ export function openErpDatabase(
       ).run(expectedGuid, String(systemSlug || ''), String(systemName || ''), now, now);
     }
     ensureLegalEntityRegistrySchemaV1(db);
+    ensureLegalEntityAdminSchemaV1(db);
     return db;
   } catch (error) {
     try {
