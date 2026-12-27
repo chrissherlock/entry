@@ -1701,9 +1701,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   function seedCatalogAdminFromHash({ username, displayName, passwordHash, hasDefaultPassword }) {
+    const cleanUsername = String(username ?? '').trim();
+    const cleanHash = String(passwordHash ?? '').trim();
+    if (!cleanUsername || !cleanHash) {
+      throw new LedgerError(
+        'Catalog administrator seeding requires a non-empty username and primary passwordHash.',
+        400,
+        'CATALOG_ADMIN_CREDENTIAL_REQUIRED'
+      );
+    }
     const existing = catalogDb
-      .prepare('SELECT id FROM catalog_users WHERE username = ?')
-      .get(username);
+      .prepare('SELECT id FROM catalog_users WHERE username = ? COLLATE NOCASE')
+      .get(cleanUsername);
     if (existing) return;
     catalogDb
       .prepare(
@@ -1711,9 +1720,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
          VALUES (?, ?, ?, 0, ?, ?)`
       )
       .run(
-        username,
+        cleanUsername,
         displayName || 'Catalog Administrator',
-        passwordHash,
+        cleanHash,
         hasDefaultPassword ? 1 : 0,
         utcNowIso()
       );
