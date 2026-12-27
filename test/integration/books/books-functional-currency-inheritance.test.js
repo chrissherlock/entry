@@ -111,6 +111,15 @@ test('ledger resolver fails closed when persisted currency is corrupt or conflic
     () => createLedger(invalidDb).resolveLedger(1),
     (error) => error instanceof LedgerError && error.code === 'LEDGER_CURRENCY_UNAVAILABLE'
   );
+
+  const nonCanonicalDb = createBoundBooksDatabase('GBP');
+  t.after(() => nonCanonicalDb.close());
+  nonCanonicalDb.exec('DROP TRIGGER IF EXISTS trg_books_ledger_currency_anchor_update;');
+  nonCanonicalDb.prepare("UPDATE ledgers SET currency = 'gbp' WHERE id = 1").run();
+  assert.throws(
+    () => createLedger(nonCanonicalDb).resolveLedger(1),
+    (error) => error instanceof LedgerError && error.code === 'LEDGER_CURRENCY_UNAVAILABLE'
+  );
 });
 
 test('standalone Books fixtures retain one AUD functional currency across secondary ledgers', (t) => {
