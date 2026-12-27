@@ -114,10 +114,10 @@ export function readFirstRunSetupTokenFile(dirPath) {
   try {
     const openedStat = fs.fstatSync(fd);
     if (!openedStat.isFile() || openedStat.dev !== pathStat.dev || openedStat.ino !== pathStat.ino) {
+      throw new Error('First-run setup token changed during validation; refusing to adopt it.');
+    }
     if (openedStat.size > 513) {
       throw new Error('First-run setup token file is unexpectedly large; refusing to adopt it.');
-    }
-      throw new Error('First-run setup token changed during validation; refusing to adopt it.');
     }
     if (process.platform !== 'win32' && (openedStat.mode & 0o077) !== 0) {
       throw new Error('First-run setup token file permissions are not private; refusing to adopt it.');
