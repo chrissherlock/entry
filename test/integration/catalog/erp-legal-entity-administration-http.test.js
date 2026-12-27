@@ -77,6 +77,9 @@ test('operational owner can create and view non-identity entity metadata over th
     const listed = await fetch(base + '/legal-entities');
     assert.equal(listed.status, 200);
     assert.equal((await listed.json()).entities[0].displayLabel, 'Synthetic entity');
+    const diagnostics = await fetch(base + '/legal-entities/ownership-diagnostics');
+    assert.equal(diagnostics.status, 200);
+    assert.equal((await diagnostics.json()).diagnostics.status, 'UNASSIGNED');
   });
 });
 
