@@ -40,8 +40,9 @@ async function withServer(role, activeDuty, run) {
   app.use(createLegalEntityAdministrationRouter({
     express,
     requireAuth: (req, _res, next) => {
-      const id = role === 'controller' ? 8 : 7;
-      req.user = { id, username: role + '-user', role, activeDuty, isDisabled: false };
+      const requestRole = String(req.headers['x-test-role'] || role);
+      const id = requestRole === 'controller' ? 8 : 7;
+      req.user = { id, username: requestRole + '-user', role: requestRole, activeDuty, isDisabled: false };
       req.identityContext = {
         tenantErpGuid: '123e4567-e89b-42d3-a456-426614174000',
         principalType: 'human',
@@ -116,10 +117,11 @@ test('independent Controller checker cannot approve ownership until #630 verific
     const proposal = await proposalResponse.json();
     const controllerResponse = await fetch(base + '/legal-entities/owner-proposals/' + proposal.proposalRef + '/decision', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-test-role': 'controller' },
       body: JSON.stringify({ decision: 'APPROVED', reason: 'Checker approval.' }),
     });
-    assert.equal(controllerResponse.status, 403);
+    assert.equal(controllerResponse.status, 503);
+    assert.equal((await controllerResponse.json()).code, 'VERIFICATION_RUNTIME_UNAVAILABLE');
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 0);
   });
 });
