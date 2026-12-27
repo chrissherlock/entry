@@ -82,7 +82,7 @@ function createDecision(svc, claim, evidence, overrides = {}) {
     claimRef:claim.claimRef,claimVersion:claim.version,
     evidenceRefs:[{evidenceDocumentRef:evidence.evidenceDocumentRef,evidenceRoleRef:ROLE_SUPPORTS,evidenceRoleVersion:'1'}],
     finding:'SUPPORTED',assessmentMethod:'INDEPENDENT_AUTHORITY_CONFIRMATION',
-    jurisdictionProfileRef:PROFILE,profileVersion:'1',authorityRef:AUTHORITY,authorityVersion:'1',
+    jurisdictionProfileRef:PROFILE,profileVersion:'1',legalFormRef:'urn:entry:legal-form:COMPANY',legalFormVersion:'1',authorityRef:AUTHORITY,authorityVersion:'1',
     verificationChannelRef:CHANNEL,channelVersion:'1',verifierEligibilityRuleRef:VERIFIER_RULE,
     verifierRuleVersion:'1',effectiveFrom:'2026-01-03T00:00:00.000Z',effectiveTo:'2026-12-31T00:00:00.000Z',
     actorPrincipalRef:'human:8',actor:verifier,reasonCode:'SYNTHETIC_VERIFICATION',
@@ -201,6 +201,8 @@ test('current-reliance resolver returns exact #625 basis and fails closed for st
     assert.equal(result.valid,true);
     assert.equal(result.basisRelationship.accountingEntityRef,'ae_synthetic_1');
     assert.equal(result.basisRelationship.subjectKind,'LEGAL_PERSON');
+    assert.equal(result.basisRelationship.legalFormRef,'urn:entry:legal-form:COMPANY');
+    assert.equal(result.basisRelationship.legalFormVersion,'1');
     assert.equal(result.evidenceRefs[0].evidenceDocumentRef,evidence.evidenceDocumentRef);
     assert.throws(() => svc.getCurrentDecision({
       claimRef:claim.claimRef,verificationDecisionRef:decision.verificationDecisionRef,
