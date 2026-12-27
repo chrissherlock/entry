@@ -260,6 +260,7 @@ test('wrong tenant, generic admin, missing capability and unavailable #627 adapt
 test('audit failure rolls back claim, idempotency and audit rows in the same ERP transaction', () => {
   const db = database();
   try {
+    ensureIdentityVerificationSchemaV1(db,{systemRef:SYSTEM});
     const svc = createIdentityVerificationService(db,{
       systemRef:SYSTEM,recordAudit(){ throw new Error('synthetic audit write failure'); },...adapters(),
     });
