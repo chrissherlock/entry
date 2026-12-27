@@ -28,6 +28,69 @@ function assertAllClaimsAbsentAndReleased(catalog, dataDir, generationRow) {
   }
 }
 
+test('#1014: failure after Core currency binding commit fences both stores for manual repair', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  let armed = false;
+  let fired = false;
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      disableTraceStore: true,
+      withCoreCurrencyProvisioner: true,
+      provisioningFaultInjector(detail) {
+        if (armed && !fired && detail.boundary === 'core-binding' && detail.phase === 'after') {
+          fired = true;
+          throw new Error('Injected core-binding:after fault');
+        }
+      },
+    });
+    const core = catalog.getCoreService();
+    armed = true;
+    assert.throws(
+      () => catalog.createSystem({
+        name: 'Core Fault Target',
+        currency: 'USD',
+        provisionModulesNow: false,
+        provisioningOperationKey: 'core-fault-target-create',
+      }, 'admin'),
+      /Injected core-binding:after fault/,
+    );
+    armed = false;
+    assert.equal(fired, true);
+
+    const generation = catalog.catalogDb.prepare(`
+      SELECT generation_id AS generationId, erp_guid AS erpGuid,
+             lifecycle_state AS lifecycleState
+      FROM catalog_path_generations
+      ORDER BY rowid DESC LIMIT 1
+    `).get();
+    assert.equal(generation.lifecycleState, 'manual_repair');
+    const reserved = catalog.pathReservations.read({
+      generationId: generation.generationId,
+      erpGuid: generation.erpGuid,
+    });
+    assert.equal(reserved.lifecycleState, 'manual_repair');
+    assert.ok(reserved.claims.length > 0);
+    assert.ok(reserved.claims.every((claim) => claim.state === 'manual_repair'));
+
+    const binding = core.systemCurrency.readBinding('core-fault-target');
+    assert.ok(binding);
+    assert.equal(binding.currency, 'USD');
+    assert.equal(binding.provisioningState, 'MANUAL_REPAIR');
+    assert.equal(binding.erpGuid, generation.erpGuid);
+    assert.equal(binding.pathGenerationId, generation.generationId);
+    assert.equal(
+      catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM systems WHERE slug = ?').get('core-fault-target').count,
+      0,
+      'a partially provisioned system must not be published as active',
+    );
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
 test('#805: createSystem before/after mkdir and open-db faults roll back cleanly, preserve siblings, and allow same-key retry', async (t) => {
   const cases = [
     { boundary: 'mkdir', phase: 'before', match: (d) => d.relativePath.startsWith('erps/') },
