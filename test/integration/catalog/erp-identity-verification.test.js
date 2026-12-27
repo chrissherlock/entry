@@ -50,6 +50,7 @@ function adapters(overrides = {}) {
   };
 }
 function service(db, options = {}) {
+  ensureIdentityVerificationSchemaV1(db,{systemRef:SYSTEM});
   return createIdentityVerificationService(db, {
     systemRef: SYSTEM, recordAudit: auditWriter(db), ...adapters(), ...options,
   });
