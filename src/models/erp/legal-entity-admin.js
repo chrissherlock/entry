@@ -1,3 +1,4 @@
+import { actorHasPermission } from '../auth/permissions.js';
 import { withTransaction } from '../ledger/db.js';
 import { ensureLegalEntityAdminSchemaV1 } from './legal-entity-admin-schema.js';
 
@@ -6,6 +7,19 @@ function cleanText(value, field, max, { required = false } = {}) {
   if (required && !text) throw new TypeError(field + ' is required.');
   if (text.length > max) throw new TypeError(field + ' must be ' + max + ' characters or fewer.');
   return text;
+}
+
+function assertActorAuthority(actor, principalRef, capability) {
+  const id = Number(actor?.id);
+  if (!Number.isSafeInteger(id) || id <= 0 || actor?.isDisabled !== false ||
+      actor?.role === 'admin' || actor?.activeDuty !== 'operator' ||
+      String(principalRef) !== 'human:' + String(id) ||
+      !actorHasPermission(actor, capability)) {
+    const error = new Error('The authenticated operational human principal lacks the required legal-entity governance capability.');
+    error.status = 403;
+    error.code = 'LEGAL_ENTITY_SERVICE_AUTHORITY_DENIED';
+    throw error;
+  }
 }
 
 function mapEntity(row) {
@@ -91,6 +105,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     const detail = cleanText(description, 'description', 2000);
     const principal = cleanText(actorPrincipalRef, 'actorPrincipalRef', 160, { required: true });
     const rationale = cleanText(reason, 'reason', 500, { required: true });
+    assertActorAuthority(actor, principal, 'legal_entity.manage');
     return withTransaction(db, () => {
       const inserted = db.prepare('INSERT INTO accounting_entities DEFAULT VALUES RETURNING accounting_entity_ref, created_at')
         .get();
@@ -128,6 +143,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     const detail = cleanText(description, 'description', 2000);
     const principal = cleanText(actorPrincipalRef, 'actorPrincipalRef', 160, { required: true });
     const rationale = cleanText(reason, 'reason', 500, { required: true });
+    assertActorAuthority(actor, principal, 'legal_entity.manage');
     const expected = Number(expectedVersion);
     if (!Number.isSafeInteger(expected) || expected < 1) {
       throw new TypeError('A positive expectedVersion is required.');
@@ -200,6 +216,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     const makerRole = cleanText(actor?.role, 'makerRole', 80, { required: true });
     const makerDuty = cleanText(actor?.activeDuty, 'makerDuty', 40, { required: true });
     const makerCapability = 'legal_entity.owner.propose';
+    assertActorAuthority(actor, principal, makerCapability);
     if (makerRole === 'admin' || makerDuty !== 'operator') {
       const error = new Error('Owner proposals require an operational-duty non-admin maker.');
       error.status = 403;
@@ -319,6 +336,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     const checkerRole = cleanText(actor?.role, 'checkerRole', 80, { required: true });
     const checkerDuty = cleanText(actor?.activeDuty, 'checkerDuty', 40, { required: true });
     const checkerCapability = 'legal_entity.owner.approve';
+    assertActorAuthority(actor, checker, checkerCapability);
     if (checkerRole === 'admin' || checkerDuty !== 'operator') {
       const error = new Error('Owner proposal decisions require an operational-duty non-admin checker.');
       error.status = 403;
