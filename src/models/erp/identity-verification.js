@@ -21,7 +21,7 @@ const PURPOSES = new Set(['LEGAL_ENTITY_OWNER_ASSIGNMENT','IDENTITY_REVIEW','CLA
 function fail(code, message, status = 409) { const e = new Error(message); e.code = code; e.status = status; throw e; }
 function clean(value, field, max = 160) {
   const s = String(value ?? '').trim();
-  if (!s || s.length > max || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(s)) throw new TypeError(field + ' must be a non-empty opaque reference or controlled code.');
+  if (!s || s.length > max || /^\\d{6,}$/.test(s) || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(s)) throw new TypeError(field + ' must be a non-empty opaque reference or controlled code.');
   return s;
 }
 function time(value, field, optional = false) {
@@ -220,8 +220,9 @@ export function createIdentityVerificationService(db, {
     if (validFrom && validTo && validTo <= validFrom) throw new TypeError('sourceValidTo must be later than sourceValidFrom.');
     if (['OFFICIAL_PORTAL_RETRIEVAL','OFFICIAL_API_RETRIEVAL','DIRECT_AUTHORITY_CONFIRMATION'].includes(method)) {
       if (!authorityRef || !channelRef) fail('IDENTITY_SOURCE_AUTHORITY_REQUIRED', 'Independent source acquisition requires exact authority and permitted channel references.');
-      resolved(adapter(resolveAuthority, '#627 authority')({ systemRef: system, authorityRef, authorityVersion, effectiveAt: acquired }), { systemRef: system, authorityRef, authorityVersion }, '#627 authority');
-      resolved(adapter(resolveVerificationChannel, '#627 channel')({ systemRef: system, verificationChannelRef: channelRef, channelVersion, authorityRef, authorityVersion, effectiveAt: acquired }), { systemRef: system, verificationChannelRef: channelRef, channelVersion, authorityRef, authorityVersion }, '#627 channel');
+      const authorityResult = resolved(adapter(resolveAuthority, '#627 authority')({ systemRef: system, authorityRef, authorityVersion, effectiveAt: acquired }), { systemRef: system, authorityRef, authorityVersion }, '#627 authority');
+      const channelResult = resolved(adapter(resolveVerificationChannel, '#627 channel')({ systemRef: system, verificationChannelRef: channelRef, channelVersion, authorityRef, authorityVersion, effectiveAt: acquired }), { systemRef: system, verificationChannelRef: channelRef, channelVersion, authorityRef, authorityVersion }, '#627 channel');
+      effective(authorityResult, acquired, '#627 authority'); effective(channelResult, acquired, '#627 channel');
     }
     const digestAlgorithm = input.digestAlgorithm ? String(input.digestAlgorithm).toLowerCase() : null;
     const contentDigest = input.contentDigest ? String(input.contentDigest).toLowerCase() : null;
@@ -317,9 +318,10 @@ export function createIdentityVerificationService(db, {
       const key = ref + '|' + role + '|' + roleVersion;
       if (seen.has(key)) throw new TypeError('Duplicate evidence reference in decision set.');
       seen.add(key);
-      const link = db.prepare('SELECT d.acquisition_method AS acquisitionMethod,d.source_authority_ref AS sourceAuthorityRef,d.source_authority_version AS sourceAuthorityVersion,d.verification_channel_ref AS verificationChannelRef,d.channel_version AS channelVersion FROM erp_identity_claim_evidence_links l JOIN erp_identity_evidence_documents d ON d.system_ref=l.system_ref AND d.evidence_document_ref=l.evidence_document_ref WHERE l.system_ref=? AND l.claim_ref=? AND l.claim_version=? AND l.evidence_document_ref=? AND l.evidence_role_ref=? AND l.evidence_role_version=?')
+      const link = db.prepare('SELECT d.acquisition_method AS acquisitionMethod,d.source_authority_ref AS sourceAuthorityRef,d.source_authority_version AS sourceAuthorityVersion,d.verification_channel_ref AS verificationChannelRef,d.channel_version AS channelVersion,d.source_valid_from AS sourceValidFrom,d.source_valid_to AS sourceValidTo FROM erp_identity_claim_evidence_links l JOIN erp_identity_evidence_documents d ON d.system_ref=l.system_ref AND d.evidence_document_ref=l.evidence_document_ref WHERE l.system_ref=? AND l.claim_ref=? AND l.claim_version=? AND l.evidence_document_ref=? AND l.evidence_role_ref=? AND l.evidence_role_version=?')
         .get(system, claim, version, ref, role, roleVersion);
       if (!link) fail('IDENTITY_DECISION_EVIDENCE_MISMATCH', 'The exact evidence set contains an unlinked, wrong-system or wrong-claim reference.');
+      if ((link.sourceValidFrom && from < link.sourceValidFrom) || (link.sourceValidTo && from >= link.sourceValidTo)) fail('IDENTITY_EVIDENCE_OUTSIDE_VALIDITY', 'An evidence source is not valid at the decision effective time.');
       if (db.prepare("SELECT 1 FROM erp_identity_lifecycle_events WHERE system_ref=? AND target_kind='EVIDENCE' AND target_ref=? AND event_type IN ('INVALIDATED','REVOKED','EXPIRED') AND effective_at<=? LIMIT 1").get(system,ref,from)) fail('IDENTITY_EVIDENCE_NOT_CURRENT', 'The evidence set contains an invalidated, revoked or expired source.');
       if (method === 'INDEPENDENT_AUTHORITY_CONFIRMATION' && (link.sourceAuthorityRef !== authorityRef || link.sourceAuthorityVersion !== authorityVer || link.verificationChannelRef !== channelRef || link.channelVersion !== channelVer)) {
         fail('IDENTITY_EVIDENCE_SOURCE_CONTEXT_MISMATCH', 'Independent confirmation requires evidence from the exact decision authority and channel.');
@@ -435,9 +437,10 @@ export function createIdentityVerificationService(db, {
     for (const [r,n] of [[profile,'#627 profile'],[authority,'#627 authority'],[channel,'#627 channel'],[eligibility,'#627 verifier eligibility']]) effective(r,at,n);
     const claimRow = claimVersion(claim,Number(row.claim_version));
     resolveTyped(claimRow,at);
-    const evidenceRefs = db.prepare('SELECT evidence_document_ref AS evidenceDocumentRef,evidence_role_ref AS evidenceRoleRef,evidence_role_version AS evidenceRoleVersion FROM erp_identity_decision_evidence WHERE system_ref=? AND decision_ref=? ORDER BY evidence_document_ref,evidence_role_ref')
+    const evidenceRefs = db.prepare('SELECT de.evidence_document_ref AS evidenceDocumentRef,de.evidence_role_ref AS evidenceRoleRef,de.evidence_role_version AS evidenceRoleVersion,d.source_valid_from AS sourceValidFrom,d.source_valid_to AS sourceValidTo FROM erp_identity_decision_evidence de JOIN erp_identity_evidence_documents d ON d.system_ref=de.system_ref AND d.evidence_document_ref=de.evidence_document_ref WHERE de.system_ref=? AND de.decision_ref=? ORDER BY de.evidence_document_ref,de.evidence_role_ref')
       .all(system,decisionRef);
     if (!evidenceRefs.length) fail('IDENTITY_DECISION_EVIDENCE_REQUIRED', 'The current decision has no evidence set.');
+    if (evidenceRefs.some((item) => (item.sourceValidFrom && at < item.sourceValidFrom) || (item.sourceValidTo && at >= item.sourceValidTo))) fail('IDENTITY_EVIDENCE_OUTSIDE_VALIDITY', 'The decision evidence set is not valid at the requested business time.');
     audit(input.actor, 'erp.identity.verification.resolution.allowed', 'identity_verification_decision', decisionRef, {
       systemRef: system,claimRef: claim,purpose,effectiveAt: at,actorPrincipalRef: principal,evidenceCount: evidenceRefs.length,
     });
