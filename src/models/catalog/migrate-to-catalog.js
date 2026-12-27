@@ -492,7 +492,7 @@ export function createCatalogMigrationOpener({
     // createDatabase() may create this private pre-v7 snapshot while upgrading
     // an older working copy. It is owned by this attempt because all UUID paths
     // were verified absent before any migration artifacts were created.
-    for (const suffix of ['', '-wal', '-shm', '-journal', '.pre-v6.bak']) {
+    for (const suffix of ['', '-wal', '-shm', '-journal', '.pre-v7.bak']) {
       fs.rmSync(workingDbPath + suffix, { force: true });
     }
     fs.rmSync(snapshotPath, { force: true });
