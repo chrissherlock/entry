@@ -140,3 +140,167 @@ test('descriptive metadata is separate from legal identity and protected/evidenc
     assert.equal(service.getAccountingEntity(created.accountingEntityRef).displayLabel, 'Internal label only');
   } finally { db.close(); }
 });
+
+test('owner proposals require independent maker-checker and fail closed without #630 runtime', () => {
+  const db = database();
+  try {
+    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db) });
+    const entity = service.createAccountingEntity({
+      displayLabel: 'Ownership candidate',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Synthetic proposal target.',
+    });
+    const proposal = service.createOwnerProposal({
+      accountingEntityRef: entity.accountingEntityRef,
+      expectedOwnerVersion: 0,
+      effectiveAt: '2000-01-01T00:00:00.000Z',
+      claimRef: 'claim:synthetic:1',
+      verificationDecisionRef: 'decision:synthetic:1',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Propose initial system owner.',
+      requestId: 'req:synthetic:1',
+    });
+    assert.match(proposal.proposalRef, /^aop_[0-9a-f]{32}$/);
+    assert.throws(() => service.decideOwnerProposal({
+      proposalRef: proposal.proposalRef,
+      decision: 'APPROVED',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Self approval attempt.',
+      resolveVerificationDecision: () => ({ valid: true }),
+    }), (error) => error.code === 'OWNER_PROPOSAL_SELF_APPROVAL');
+    assert.throws(() => service.decideOwnerProposal({
+      proposalRef: proposal.proposalRef,
+      decision: 'APPROVED',
+      actorPrincipalRef: 'human:8',
+      actor: { id: 8, username: 'checker' },
+      reason: 'Runtime is unavailable.',
+    }), (error) => error.code === 'VERIFICATION_RUNTIME_UNAVAILABLE');
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 0);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_accounting_entity').get().count), 0);
+  } finally { db.close(); }
+});
+
+test('owner proposal approval validates exact supported claim and commits basis, owner history, projection and audit atomically', () => {
+  const db = database();
+  try {
+    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db) });
+    const entity = service.createAccountingEntity({
+      displayLabel: 'Verified ownership candidate',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Synthetic proposal target.',
+    });
+    const proposal = service.createOwnerProposal({
+      accountingEntityRef: entity.accountingEntityRef,
+      expectedOwnerVersion: 0,
+      effectiveAt: '2000-01-01T00:00:00.000Z',
+      claimRef: 'claim:synthetic:2',
+      verificationDecisionRef: 'decision:synthetic:2',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Propose initial system owner.',
+      requestId: 'req:synthetic:2',
+    });
+    const basisRelationship = {
+      accountingEntityRef: entity.accountingEntityRef,
+      subjectKind: 'LEGAL_PERSON',
+      subjectRef: 'subject:synthetic:company',
+      jurisdictionProfileRef: 'urn:entry:jurisdiction-profile:AU:NSW',
+      profileVersion: '1',
+      legalFormRef: 'urn:entry:legal-form:AU:COMPANY',
+      legalFormVersion: '1',
+      authorityRef: 'urn:entry:authority:AU:ASIC',
+      authorityVersion: '1',
+      verificationChannelRef: 'urn:entry:verification-channel:AU:ASIC-ORG-REGISTER',
+      channelVersion: '1',
+      verifierEligibilityRuleRef: 'urn:entry:verifier-rule:AU:COMPANY',
+      ruleVersion: '1',
+      claimRef: 'claim:synthetic:2',
+      claimVersion: '1',
+      verificationDecisionRef: 'decision:synthetic:2',
+      validFrom: '2000-01-01T00:00:00.000Z',
+      actorPrincipalRef: 'human:9',
+      reason: 'Synthetic verified legal basis.',
+    };
+    const result = service.decideOwnerProposal({
+      proposalRef: proposal.proposalRef,
+      decision: 'APPROVED',
+      actorPrincipalRef: 'human:8',
+      actor: { id: 8, username: 'independent-checker' },
+      reason: 'Independent approval.',
+      resolveVerificationDecision: (refs) => ({
+        valid: true,
+        finding: 'SUPPORTED',
+        ...refs,
+        basisRelationship,
+        evidenceRefs: [{
+          evidenceDocumentRef: 'evidence:synthetic:1',
+          evidenceRoleRef: 'urn:entry:evidence-role:SUPPORTS',
+          evidenceRoleVersion: '1',
+        }],
+      }),
+    });
+    assert.equal(result.decision, 'APPROVED');
+    assert.equal(db.prepare('SELECT accounting_entity_ref FROM bookkeeping_system_accounting_entity WHERE id = 1').get().accounting_entity_ref, entity.accountingEntityRef);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 1);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM accounting_entity_basis_relationships').get().count), 1);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM accounting_entity_basis_evidence_refs').get().count), 1);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM erp_audit_logs').get().count), 3);
+    assert.equal(service.listOwnerProposals()[0].decision, 'APPROVED');
+  } finally { db.close(); }
+});
+
+test('owner proposal decision and owner mutation roll back together when audit persistence fails', () => {
+  const db = database();
+  try {
+    let shouldFail = false;
+    const service = createLegalEntityAdministrationService(db, {
+      recordAudit: (a, action, type, id, details) => {
+        if (shouldFail && action.includes('proposal.approved')) throw new Error('synthetic audit failure');
+        auditWriter(db)(a, action, type, id, details);
+      },
+    });
+    const entity = service.createAccountingEntity({
+      displayLabel: 'Rollback candidate',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Synthetic rollback fixture.',
+    });
+    const proposal = service.createOwnerProposal({
+      accountingEntityRef: entity.accountingEntityRef,
+      expectedOwnerVersion: 0,
+      effectiveAt: '2000-01-01T00:00:00.000Z',
+      claimRef: 'claim:synthetic:3',
+      verificationDecisionRef: 'decision:synthetic:3',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Propose.',
+      requestId: 'req:synthetic:3',
+    });
+    const basisRelationship = {
+      accountingEntityRef: entity.accountingEntityRef,
+      subjectKind: 'LEGAL_PERSON', subjectRef: 'subject:synthetic:rollback',
+      jurisdictionProfileRef: 'urn:entry:jurisdiction-profile:AU:NSW', profileVersion: '1',
+      legalFormRef: 'urn:entry:legal-form:AU:COMPANY', legalFormVersion: '1',
+      authorityRef: 'urn:entry:authority:AU:ASIC', authorityVersion: '1',
+      verificationChannelRef: 'urn:entry:verification-channel:AU:ASIC-ORG-REGISTER', channelVersion: '1',
+      verifierEligibilityRuleRef: 'urn:entry:verifier-rule:AU:COMPANY', ruleVersion: '1',
+      claimRef: 'claim:synthetic:3', claimVersion: '1',
+      verificationDecisionRef: 'decision:synthetic:3', validFrom: '2000-01-01T00:00:00.000Z',
+      actorPrincipalRef: 'human:9', reason: 'Synthetic verified legal basis.',
+    };
+    shouldFail = true;
+    assert.throws(() => service.decideOwnerProposal({
+      proposalRef: proposal.proposalRef, decision: 'APPROVED',
+      actorPrincipalRef: 'human:8', actor: { id: 8, username: 'checker' },
+      reason: 'Audit failure.',
+      resolveVerificationDecision: (refs) => ({ valid: true, finding: 'SUPPORTED', ...refs, basisRelationship }),
+    }), /synthetic audit failure/i);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 0);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_accounting_entity').get().count), 0);
+    assert.equal(service.listOwnerProposals()[0].decision, null);
+  } finally { db.close(); }
+});
