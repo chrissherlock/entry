@@ -205,7 +205,9 @@ export function createLegalEntityAdministrationRouter({
         actor: actor.actor,
         reason: body.reason,
         resolveVerificationDecision,
-        hasPostedHistory,
+        hasPostedHistory: typeof hasPostedHistory === 'function'
+          ? () => hasPostedHistory(req)
+          : () => erpStore(req)?.hasPostedHistory?.() ?? null,
       });
       res.json(result);
     } catch (error) { respondError(res, error); }
