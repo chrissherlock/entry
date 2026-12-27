@@ -1,0 +1,56 @@
+# Operator State Manifest and Versioned Deployment Layout
+
+This specification defines the source-grounded operator-state manifest, canonical versioned release layout, configuration precedence, permissions, and safe conversion rules for Entry.ERP (`#694`, supporting `#692` and `#693`).
+
+## 1. Source-Grounded Operator State Manifest (`AC-01.1`)
+
+| Category | Current Path / Source | Writer | Mutability | Retention & Upgrade Rule |
+|---|---|---|---|---|
+| **System deployment config** | `/etc/entry/entry.json` (`scripts/install-entry.sh`) | Installer (`--system`) | Operator-managed | Shared outside releases. Never deleted on upgrade. |
+| **Runtime environment** | `<install>/.env` (`scripts/update-env-file.mjs`) | Installer / operator | Operator-managed (`0640`) | Preserved in `<root>/shared/.env`. Never overwritten blindly. |
+| **Persistent Catalog & tenant data** | `DATA_DIR` (`catalog.db`, `identity.db`, `core.db`, `erps/`, `systems/`, `apps/`, `backups/`) | `src/models/catalog/catalog.js` | Mutable persistent data (`0700`/`0600`) | Always outside release directories. Never moved automatically if external. |
+| **Operational telemetry & locks** | `traces.db`, logs, PID/lock files, `.setup-token` | `src/index.js`, `scripts/entry-ctl.sh` | Ephemeral / rotatable | Stored in `<root>/shared/run` and `<root>/shared/logs`. Safe to rotate or recreate. |
+| **Release-owned files** | `src/`, `apps/`, `packages/`, `public/`, `scripts/`, `package.json`, `package-lock.json`, `node_modules/` | Installer (`npm ci --omit=dev`) | Immutable per release | Replaced atomically by swapping the `current` symlink. |
+| **Developer & operator local files** | `.git/`, untracked notes, custom backups | Git / operator | Local-only | Never moved by blind dotfile globs. Refused if colliding with a conversion target. |
+
+## 2. Canonical Deployment Root and Immutable Release Layout (`AC-01.2`)
+
+```text
+<INSTALL_ROOT>/
+├── current -> releases/<release-id>   # Atomic activation symlink
+├── releases/
+│   ├── <prev-release-id>/             # Immutable previous release (rollback target)
+│   └── <release-id>/                  # Fresh checkout + npm ci --omit=dev
+└── shared/
+    ├── .env                           # Operator runtime configuration (0640)
+    ├── data/                          # Default DATA_DIR when not external (0700)
+    ├── logs/                          # Service stdout/stderr logs
+    └── run/                           # PID files and conversion journal
+```
+
+- Launchers (`launchd`, user `systemd`, system-wide `systemd`, `scripts/entry-ctl.sh`) always point to `<INSTALL_ROOT>/current` and `<INSTALL_ROOT>/shared/.env`.
+
+## 3. Safe Existing-Install Conversion Protocol (`AC-01.3`)
+
+1. **Preflight and collision check:** Check that `<INSTALL_ROOT>/releases` and `<INSTALL_ROOT>/shared` do not collide with unexpected files or symlinks. Abort before mutating if a collision exists.
+2. **Backup and journal:** Record a durable conversion journal in `<INSTALL_ROOT>/shared/run/conversion.json` (`wx`, `0600`, `fsync`) before moving any in-place file.
+3. **Stage new release:** Populate `<INSTALL_ROOT>/releases/<id>` and run `npm ci --omit=dev` inside the staged directory. Never change the live release in place.
+4. **Atomic activation:** Point `<INSTALL_ROOT>/current` to the staged release via atomic symlink swap (`renameSync` of a temp symlink).
+5. **Failure and rollback:** If staging fails before activation, remove only the failed staged release directory and leave the active release untouched.
+
+## 4. Custom External `DATA_DIR` Preservation (`AC-01.4`)
+
+- When `DATA_DIR` points outside `<INSTALL_ROOT>`, upgrades and conversions must keep that exact path untouched. Never copy, move, or rewrite external tenant data by default.
+- Retired environment variables (`DB_PATH`, `ATTACHMENTS_DIR`) must never be used to infer `DATA_DIR`.
+
+## 5. Configuration Precedence and Permissions (`AC-01.5`, `AC-01.6`, `AC-01.7`)
+
+1. **Precedence order (highest to lowest):** Explicit CLI flags -> exported process environment -> `/etc/entry/entry.json` (Linux `--system`) -> `<shared>/.env` -> built-in defaults (`127.0.0.1:3000`).
+2. **Permissions:** Release trees are read-only for the service account (`root:<svc-group>`, `0755`/`0644`). Only `DATA_DIR` (`0700`/`0600`), `shared/logs`, and `shared/run` are writable by the service user under `umask 0077`.
+3. **Retention:** Retain the active release plus at least one previous known-good release for instant rollback. Never move or delete unknown operator dotfiles.
+
+## 6. Verification Command (`AC-01.8`)
+
+```sh
+NODE_ENV=test node --test test/scripts/operator-state-layout-contract.test.js
+```
