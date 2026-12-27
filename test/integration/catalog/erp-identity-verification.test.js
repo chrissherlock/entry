@@ -23,6 +23,7 @@ function actor(id, permissions = []) {
 const maker = actor(7, ['identity.claim.create','identity.claim.correct','identity.evidence.register','identity.evidence.link']);
 const verifier = actor(8, ['identity.verification.decide','identity.verification.resolve','identity.lifecycle.manage']);
 const resolver = actor(9, ['identity.verification.resolve','identity.lifecycle.manage']);
+const disputeReviewer = actor(10, ['identity.lifecycle.manage']);
 
 function database(systemRef = SYSTEM) {
   const db = new DatabaseSync(':memory:');
@@ -352,7 +353,7 @@ test('current-reliance resolver returns exact #625 basis and fails closed for st
     svc.recordLifecycleEvent({
       targetKind:'DECISION',targetRef:decision.verificationDecisionRef,eventType:'DISPUTE_RESOLVED',
       affectedPurpose:'LEGAL_ENTITY_OWNER_ASSIGNMENT',effectiveAt:'2026-01-07T00:00:00.000Z',
-      actorPrincipalRef:'human:8',actor:verifier,reasonCode:'RESOLVED',reason:'Synthetic dispute resolution.',
+      actorPrincipalRef:'human:10',actor:disputeReviewer,reasonCode:'RESOLVED',reason:'Synthetic dispute resolution.',
       correlationRef:'request:dispute:resolve',
     });
     assert.throws(() => svc.resolveForAccountingEntity({
@@ -363,7 +364,7 @@ test('current-reliance resolver returns exact #625 basis and fails closed for st
     svc.recordLifecycleEvent({
       targetKind:'EVIDENCE',targetRef:evidence.evidenceDocumentRef,eventType:'DISPUTE_RESOLVED',
       affectedPurpose:'LEGAL_ENTITY_OWNER_ASSIGNMENT',effectiveAt:'2026-01-08T00:00:00.000Z',
-      actorPrincipalRef:'human:8',actor:verifier,reasonCode:'SOURCE_REVIEWED',reason:'Synthetic evidence dispute resolution.',
+      actorPrincipalRef:'human:10',actor:disputeReviewer,reasonCode:'SOURCE_REVIEWED',reason:'Synthetic evidence dispute resolution.',
       correlationRef:'request:evidence-dispute:resolve',
     });
     assert.equal(svc.resolveForAccountingEntity({
