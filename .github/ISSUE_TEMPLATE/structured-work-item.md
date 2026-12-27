@@ -19,6 +19,8 @@ labels: []
 | Related work | [Non-blocking related issues, or None] |
 
 > Follow the [GitHub Issue Tracking & AI Work Execution Standard](../../devdocs/development/issue-tracking-and-ai-workflow.md). This table must remain the first content in the issue body. Do not add a Metadata heading or a third table column. Remove metadata rows only when genuinely inapplicable; Parent is mandatory for child issues.
+>
+> **Title exception:** Use the `[META] ` prefix only for a genuinely top-level issue whose sole purpose is tracking/coordination across other issues and which owns no independent implementation or domain deliverable. Being top-level or having children is not sufficient. See §2.5 of the standard.
 
 ## Purpose / problem
 <!-- Observable problem, expected vs actual behaviour, affected users/systems and impact. Include reproduction if known. -->
