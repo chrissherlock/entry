@@ -633,9 +633,17 @@ if [[ -z "$NPM_BIN" || ! -x "$NPM_BIN" ]]; then
 fi
 export NPM_BIN
 
-# 5. Install npm dependencies only after path configuration has passed preflight.
-echo "==> Installing Node dependencies..."
-"$NPM_BIN" --prefix "$INSTALL_DIR" install
+# 5. Enforce Node.js runtime contract (#689/#690) and install exact production dependencies (#692).
+echo "==> Verifying Node.js runtime contract..."
+"$NODE_BIN" "$INSTALL_DIR/scripts/check-node-runtime.mjs"
+
+if [[ ! -f "$INSTALL_DIR/package-lock.json" ]]; then
+  echo "Error: $INSTALL_DIR/package-lock.json is missing; refusing non-reproducible npm install." >&2
+  exit 1
+fi
+
+echo "==> Installing production Node dependencies (npm ci --omit=dev)..."
+"$NPM_BIN" --prefix "$INSTALL_DIR" ci --omit=dev
 
 # A fresh system-wide tree is owned by root and shared read/execute-only with
 # the service group. This is deliberately limited to a clone created by this
