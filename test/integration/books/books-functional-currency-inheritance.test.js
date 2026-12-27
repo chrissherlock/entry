@@ -58,6 +58,26 @@ test('Books persistence rejects direct ledger currency inserts and updates', (t)
   assert.equal(db.prepare('SELECT currency FROM ledgers WHERE id = 1').get().currency, 'GBP');
 });
 
+test('unbound legacy Books databases fail closed instead of inferring a currency', (t) => {
+  const db = createDatabase(':memory:');
+  t.after(() => db.close());
+
+  db.prepare(`
+    UPDATE books_system_currency_anchor
+    SET functional_currency = NULL, provisioning_state = 'UNBOUND'
+    WHERE id = 1
+  `).run();
+
+  const ledger = createLedger(db);
+  assert.throws(
+    () => ledger.createLedgerSystem({ name: 'Unbound secondary ledger' }),
+    (error) => error instanceof LedgerError &&
+      error.code === 'BOOKS_SYSTEM_CURRENCY_UNAVAILABLE' &&
+      error.status === 409
+  );
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledgers').get().count, 1);
+});
+
 test('standalone Books fixtures retain one AUD functional currency across secondary ledgers', (t) => {
   const db = createDatabase(':memory:');
   t.after(() => db.close());
