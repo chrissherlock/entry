@@ -23,13 +23,13 @@ test('Payroll control reconciliation is ledger-scoped and excludes unknown or mi
       INSERT INTO payroll_runs (
         ledger_id, pay_period_start, pay_period_end, pay_date, description,
         total_gross_cents, total_net_pay_cents, cash_account_id, wages_expense_account_id,
-        created_at, currency
-      ) VALUES (?, '2026-12-01', '2026-12-14', ?, 'currency reconciliation fixture', ?, ?, 1, 1, '2026-12-15T00:00:00.000Z', ?)
+        created_at, currency, currency_verified
+      ) VALUES (?, '2026-12-01', '2026-12-14', ?, 'currency reconciliation fixture', ?, ?, 1, 1, '2026-12-15T00:00:00.000Z', ?, ?)
     `);
-    insertRun.run(1, '2026-12-10', 10000, 10000, 'AUD');
-    insertRun.run(2, '2026-12-10', 50000, 50000, 'USD');
-    insertRun.run(1, '2026-12-11', 3000, 3000, null);
-    insertRun.run(1, '2026-12-12', 4000, 4000, 'USD');
+    insertRun.run(1, '2026-12-10', 10000, 10000, 'AUD', 1);
+    insertRun.run(2, '2026-12-10', 50000, 50000, 'USD', 1);
+    insertRun.run(1, '2026-12-11', 3000, 3000, null, 0);
+    insertRun.run(1, '2026-12-12', 4000, 4000, 'USD', 1);
     payrollDb.close();
 
     router = createPayrollApp({
