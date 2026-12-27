@@ -7590,18 +7590,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
                 FROM book_system_identity WHERE id = 1
               `).get()
             : null;
-          if (hasBookSystemIdentity && sourceBookSystemIdentity) {
-            if (
-              (expectedSystemSlug && sourceBookSystemIdentity.systemSlug !== expectedSystemSlug) ||
-              sourceBookSystemIdentity.erpGuid !== String(expectedErpGuid || '').toLowerCase() ||
-              (targetBaseCurrency && sourceBookSystemIdentity.baseCurrency !== String(targetBaseCurrency).toUpperCase())
-            ) {
-              throw new LedgerError('The staged Books system currency identity does not match the validated source and target identity map.', 409, 'RESTORE_BOOK_SYSTEM_IDENTITY_MISMATCH');
-            }
+          if (hasBookSystemIdentity) {
             const sourceCurrencies = stagedDb.prepare('SELECT DISTINCT currency FROM ledgers').all()
               .map((row) => String(row.currency || '').trim().toUpperCase());
             if (targetBaseCurrency && sourceCurrencies.some((currency) => currency !== String(targetBaseCurrency).toUpperCase())) {
               throw new LedgerError('The staged Books ledgers do not share the validated Bookkeeping System currency.', 409, 'RESTORE_LEDGER_CURRENCY_MISMATCH');
+            }
+            if (sourceBookSystemIdentity && (
+              (expectedSystemSlug && sourceBookSystemIdentity.systemSlug !== expectedSystemSlug) ||
+              sourceBookSystemIdentity.erpGuid !== String(expectedErpGuid || '').toLowerCase() ||
+              (targetBaseCurrency && sourceBookSystemIdentity.baseCurrency !== String(targetBaseCurrency).toUpperCase())
+            )) {
+              throw new LedgerError('The staged Books system currency identity does not match the validated source and target identity map.', 409, 'RESTORE_BOOK_SYSTEM_IDENTITY_MISMATCH');
             }
           }
           if (hasBookSystemIdentity && rebind) {
@@ -7693,7 +7693,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             }
           }
           if (hasBookSystemIdentity) {
-            if (!targetSystemSlug || !targetErpGuid || !targetPathGenerationId || !targetBaseCurrency) {
+            if (!targetSystemSlug || !targetErpGuid || targetPathGenerationId === null || targetPathGenerationId === undefined || !targetBaseCurrency) {
               throw new LedgerError('A Books restore requires the reserved target system identity and currency.', 409, 'RESTORE_BOOK_SYSTEM_IDENTITY_TARGET_MISSING');
             }
             if (sourceBookSystemIdentity) {
