@@ -300,7 +300,7 @@ test('Books token publication failure leaves no committed hash and restart can c
     fs.rmSync(tokenPath, { recursive: true, force: true });
     const recovered = createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: token });
     try {
-      assert.equal(recovered.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, (awaitlessHash(token)));
+      assert.equal(recovered.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, (hashSetupToken(token)));
       assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
     } finally {
       recovered.close();
