@@ -23,6 +23,7 @@ import {
   GOVERNANCE_MODES,
   UI_PROFILES,
 } from '../shared/book-context-policy.js';
+import { ensureLegalEntityRegistrySchemaV1 } from './legal-entity-schema.js';
 import {
   evaluateSodConflicts,
   mapLegacyGlobalRoleToModuleGrants,
@@ -456,6 +457,7 @@ export function openErpDatabase(
         'INSERT INTO erp_metadata (id, erp_guid, slug, name, created_at, updated_at) VALUES (1, ?, ?, ?, ?, ?)'
       ).run(expectedGuid, String(systemSlug || ''), String(systemName || ''), now, now);
     }
+    ensureLegalEntityRegistrySchemaV1(db);
     return db;
   } catch (error) {
     try {
