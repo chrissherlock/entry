@@ -118,7 +118,7 @@ function createSchema(db) {
       idempotency_ref TEXT NOT NULL CHECK (length(trim(idempotency_ref)) > 0),
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
       CHECK (length(proposal_ref)=36 AND substr(proposal_ref,1,4)='aop_' AND substr(proposal_ref,5) NOT GLOB '*[^0-9a-f]*'),
-      CHECK ((expected_owner_version = 0 AND expected_owner_event_ref IS NULL AND expected_owner_ref IS NULL) OR (expected_owner_version > 0 AND expected_owner_event_ref IS NOT NULL AND expected_owner_ref IS NOT NULL))
+      CHECK ((expected_owner_version = 0 AND expected_owner_event_ref IS NULL AND expected_owner_ref IS NULL) OR (expected_owner_version > 0 AND expected_owner_event_ref IS NOT NULL))
     );
     CREATE INDEX idx_owner_proposals_entity ON bookkeeping_system_owner_proposals(accounting_entity_ref, created_at);
     CREATE TABLE bookkeeping_system_owner_proposal_decisions (
