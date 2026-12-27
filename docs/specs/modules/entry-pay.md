@@ -184,7 +184,7 @@ The names `payroll.run_posted`, `payroll.super_accrued`, `payroll.payroll_tax_ac
 
 - **Database Path:** `data/apps/payroll/<slug>.db` (isolated SQLite WAL database per tenant).
 - **Migrations:** Forward-only via `payroll_migrations`.
-- **Functional currency:** Every new calculation batch snapshots the server-resolved Books ledger currency and sets `currency_verified = 1`. Rows migrated from older schemas retain `currency_verified = 0`; a legacy `currency = 'AUD'` migration default is not proof and classifies as `UNKNOWN`. Every newly posted Payroll run stores the exact verified currency in nullable `payroll_runs.currency`; historical rows remain `NULL` and cannot be promoted or relabelled. Run currency is immutable after insertion.
+- **Functional currency:** Every new calculation batch snapshots the server-resolved Books ledger currency and sets `currency_verified = 1`. Rows migrated from older schemas retain `currency_verified = 0`; a legacy `currency = 'AUD'` migration default is not proof and classifies as `UNKNOWN`. Every newly posted Payroll run stores the exact verified currency in nullable `payroll_runs.currency` and sets `currency_verified = 1`; historical rows remain `NULL` with marker `0` and cannot be promoted or relabelled. Both fields are immutable after insertion.
 
 ```mermaid
 erDiagram
@@ -198,6 +198,7 @@ erDiagram
         string entity_id
         string ledger_id
         string currency
+        boolean currency_verified
         string period_start
         string period_end
         string pay_date
