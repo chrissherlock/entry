@@ -1791,6 +1791,9 @@ export function ensureAuthTables(db, options = {}) {
             if (!verifySetupTokenHash(existingToken, currentHash)) {
               throw new Error('The first-run setup token file does not match the committed token hash; refusing to replace or invalidate it.');
             }
+            if (configuredToken && configuredToken !== existingToken) {
+              throw new Error('ENTRY_SETUP_TOKEN conflicts with the existing valid first-run setup token; refusing to replace either token.');
+            }
             db._setupTokenFilePath = tokenPath;
           } else {
             if (!configuredToken) {
