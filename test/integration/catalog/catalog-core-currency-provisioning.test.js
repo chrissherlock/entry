@@ -84,3 +84,79 @@ test('Catalog provisioning binds Core currency before creating the primary Books
     'USD'
   );
 });
+
+test('structure clone, full clone and restore-as-new preserve the same Core-bound functional currency', async (t) => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-core-currency-derived-provisioning-')));
+  const catalog = createTestCatalog(dataDir, { withCoreCurrencyProvisioner: true });
+  const core = catalog.getCoreService();
+  t.after(async () => {
+    try { await catalog.closeAll(); } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  const source = catalog.createSystem({
+    name: 'USD Currency Source',
+    currency: 'USD',
+    provisionModulesNow: false,
+  }, 'admin');
+  const sourceBinding = core.systemCurrency.getSystemCurrency({
+    systemSlug: source.slug,
+    erpGuid: source.erpGuid,
+  });
+  assert.equal(sourceBinding.currency, 'USD');
+
+  const structureClone = catalog.cloneSystem(source.id, {
+    name: 'USD Structure Clone',
+    cloneMode: 'structure_only',
+    devAdminUsername: 'structure-admin',
+    devPassword: 'StructureClonePassword123',
+  }, 'admin');
+  const structureBinding = core.systemCurrency.getSystemCurrency({
+    systemSlug: structureClone.system.slug,
+    erpGuid: structureClone.system.erpGuid,
+  });
+  assert.equal(structureBinding.currency, 'USD');
+  assert.equal(catalog.getSystemContext(structureClone.system.slug).ledger.resolveLedger(1).currency, 'USD');
+
+  const fullClone = catalog.cloneSystem(source.id, {
+    name: 'USD Full Clone',
+    cloneMode: 'full',
+    devAdminUsername: 'full-admin',
+    devPassword: 'FullClonePassword123',
+  }, 'admin');
+  const fullBinding = core.systemCurrency.getSystemCurrency({
+    systemSlug: fullClone.system.slug,
+    erpGuid: fullClone.system.erpGuid,
+  });
+  assert.equal(fullBinding.currency, 'USD');
+  const fullContext = catalog.getSystemContext(fullClone.system.slug);
+  assert.equal(fullContext.ledger.resolveLedger(1).currency, 'USD');
+  const fullAnchor = fullContext.db.prepare(
+    'SELECT system_slug AS systemSlug, erp_guid AS erpGuid, path_generation_id AS pathGenerationId FROM books_system_currency_anchor WHERE id = 1'
+  ).get();
+  assert.equal(fullAnchor.systemSlug, fullClone.system.slug);
+  assert.equal(fullAnchor.erpGuid, fullClone.system.erpGuid);
+  assert.equal(fullAnchor.pathGenerationId, fullClone.system.pathGenerationId);
+
+  const backup = catalog.backupSystemDatabase(source.id, 'admin');
+  const restored = catalog.restoreSystemFromZip(backup.buffer, {
+    operation: 'restore_as_new',
+    nameOverride: 'USD Restored Copy',
+    bootstrapAdminUsername: 'restore-admin',
+    bootstrapAdminPassword: 'RestoreAdminPassword123',
+  }, 'admin');
+  const restoredBinding = core.systemCurrency.getSystemCurrency({
+    systemSlug: restored.system.slug,
+    erpGuid: restored.system.erpGuid,
+  });
+  assert.equal(restoredBinding.currency, 'USD');
+  const restoredContext = catalog.getSystemContext(restored.system.slug);
+  assert.equal(restoredContext.ledger.resolveLedger(1).currency, 'USD');
+  const restoredAnchor = restoredContext.db.prepare(
+    'SELECT system_slug AS systemSlug, erp_guid AS erpGuid, path_generation_id AS pathGenerationId FROM books_system_currency_anchor WHERE id = 1'
+  ).get();
+  assert.equal(restoredAnchor.systemSlug, restored.system.slug);
+  assert.equal(restoredAnchor.erpGuid, restored.system.erpGuid);
+  assert.equal(restoredAnchor.pathGenerationId, restored.system.pathGenerationId);
+});
