@@ -486,11 +486,15 @@ export function createIdentityVerificationService(db, {
           ? db.prepare('SELECT 1 FROM erp_identity_evidence_documents WHERE system_ref=? AND evidence_document_ref=?').get(system,target)
           : db.prepare('SELECT 1 FROM erp_identity_verification_decisions WHERE system_ref=? AND decision_ref=?').get(system,target);
       if (!exists) fail('IDENTITY_LIFECYCLE_TARGET_NOT_FOUND', 'Identity lifecycle target not found.', 404);
-      const events = db.prepare('SELECT event_type AS eventType FROM erp_identity_lifecycle_events WHERE system_ref=? AND target_kind=? AND target_ref=? AND affected_purpose=? AND effective_at<=? ORDER BY effective_at,recorded_at,rowid')
+      const events = db.prepare('SELECT event_type AS eventType,actor_principal_ref AS actorPrincipalRef FROM erp_identity_lifecycle_events WHERE system_ref=? AND target_kind=? AND target_ref=? AND affected_purpose=? AND effective_at<=? ORDER BY effective_at,recorded_at,rowid')
         .all(system,kind,target,purpose,at);
       const open = events.reduce((state,e) => e.eventType === 'DISPUTE_OPENED' ? true : e.eventType === 'DISPUTE_RESOLVED' ? false : state,false);
       if (event === 'DISPUTE_OPENED' && open) fail('IDENTITY_DISPUTE_ALREADY_OPEN', 'A dispute is already open.');
       if (event === 'DISPUTE_RESOLVED' && !open) fail('IDENTITY_DISPUTE_NOT_OPEN', 'No open dispute exists.');
+      if (event === 'DISPUTE_RESOLVED') {
+        const opener = [...events].reverse().find((item) => item.eventType === 'DISPUTE_OPENED');
+        if (opener?.actorPrincipalRef === principal) fail('IDENTITY_DISPUTE_RESOLVER_NOT_INDEPENDENT', 'A dispute must be resolved by a principal independent from its opener.', 403);
+      }
       if (['REVOKED','EXPIRED','INVALIDATED','WITHDRAWN'].includes(event) && events.some((e) => e.eventType === event)) fail('IDENTITY_LIFECYCLE_EVENT_DUPLICATE', 'This lifecycle event already exists.');
       const eventRef = newRef('ile'), recorded = new Date().toISOString();
       db.prepare('INSERT INTO erp_identity_lifecycle_events (event_ref,system_ref,target_kind,target_ref,event_type,affected_purpose,effective_at,recorded_at,actor_principal_ref,reason_code,reason,correlation_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
