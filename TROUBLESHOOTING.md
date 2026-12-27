@@ -1020,6 +1020,8 @@ If first-run setup cannot complete:
 - Check that the token file is a regular non-symlink file, owned by the service user and private (`0600` on POSIX).
 - For automated setup, verify the required `ENTRY_INITIAL_ADMIN_USERNAME`, `ENTRY_INITIAL_ADMIN_NAME` and `ENTRY_INITIAL_ADMIN_PASSWORD` values are present in the service environment at first boot.
 
+If startup reports incomplete or conflicting initial administrator configuration, check that `ENTRY_INITIAL_ADMIN_USERNAME` and `ENTRY_INITIAL_ADMIN_PASSWORD` are both present, or use the complete legacy `ENTRY_ADMIN_USERNAME` / `ENTRY_ADMIN_PASSWORD` pair. Do not mix mismatched new and legacy credential pairs. Optional name and email fields do not replace the required pair. Correct the service environment and restart; validation fails before Books schema mutation and never prints credential values.
+
 #### Interrupted token publication and restart recovery
 
 Books and Catalog publish the exclusive, private token file **before** committing its SHA-256 hash. If publication fails, startup fails closed and the hash is not committed. If the process stops after file publication but before the database commit, the next startup validates and adopts that same private file, then commits its hash; it does not generate a replacement token.
