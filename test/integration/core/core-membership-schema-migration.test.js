@@ -309,7 +309,7 @@ test('Core alpha schema migration preserves legacy actor rows as unresolved and 
       /history is immutable/i
     );
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 1);
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 2);
 
     const backupPath = fs.readdirSync(directory).find((name) => name.startsWith('core.db.pre-core-membership-v1-'));
     assert.ok(backupPath, 'expected a pre-migration backup');
@@ -330,7 +330,7 @@ test('Core alpha schema migration preserves legacy actor rows as unresolved and 
 
   const reopened = openCoreDatabase(dbPath);
   try {
-    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 1);
+    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 2);
     assert.equal(reopened.prepare('SELECT COUNT(*) AS count FROM book_memberships').get().count, 2);
   } finally {
     reopened.close();
@@ -404,7 +404,7 @@ test('Core opener rejects a newer schema before baseline initialization mutates 
   const dbPath = path.join(directory, 'core.db');
   const newer = new DatabaseSync(dbPath);
   try {
-    newer.exec('PRAGMA user_version = 2;');
+    newer.exec('PRAGMA user_version = 3;');
   } finally {
     newer.close();
   }
@@ -416,7 +416,7 @@ test('Core opener rejects a newer schema before baseline initialization mutates 
 
   const unchanged = new DatabaseSync(dbPath);
   try {
-    assert.equal(unchanged.prepare('PRAGMA user_version').get().user_version, 2);
+    assert.equal(unchanged.prepare('PRAGMA user_version').get().user_version, 3);
     assert.equal(
       unchanged.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = 'books'").get().count,
       0,
