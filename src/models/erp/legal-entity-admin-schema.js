@@ -70,18 +70,25 @@ function createSchema(db) {
       );
     CREATE TABLE bookkeeping_system_owner_proposals (
       proposal_ref TEXT PRIMARY KEY NOT NULL DEFAULT ('aop_' || lower(hex(randomblob(16)))),
+      bookkeeping_system_ref TEXT NOT NULL CHECK (length(trim(bookkeeping_system_ref)) > 0),
       accounting_entity_ref TEXT NOT NULL REFERENCES accounting_entities(accounting_entity_ref) ON DELETE RESTRICT ON UPDATE RESTRICT,
       expected_owner_version INTEGER NOT NULL CHECK (expected_owner_version >= 0),
       expected_owner_event_ref TEXT REFERENCES bookkeeping_system_owner_history(owner_event_ref) ON DELETE RESTRICT ON UPDATE RESTRICT,
+      expected_owner_ref TEXT REFERENCES accounting_entities(accounting_entity_ref) ON DELETE RESTRICT ON UPDATE RESTRICT,
       effective_at TEXT NOT NULL,
       claim_ref TEXT NOT NULL CHECK (length(trim(claim_ref)) > 0),
       verification_decision_ref TEXT NOT NULL CHECK (length(trim(verification_decision_ref)) > 0),
       reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 1 AND 500),
       maker_principal_ref TEXT NOT NULL CHECK (length(trim(maker_principal_ref)) > 0),
+      maker_role TEXT NOT NULL CHECK (length(trim(maker_role)) > 0 AND maker_role <> 'admin'),
+      maker_duty TEXT NOT NULL CHECK (maker_duty = 'operator'),
+      maker_capability TEXT NOT NULL CHECK (maker_capability = 'legal_entity.owner.propose'),
       request_id TEXT NOT NULL CHECK (length(trim(request_id)) > 0),
+      correlation_id TEXT NOT NULL CHECK (length(trim(correlation_id)) > 0),
+      idempotency_ref TEXT NOT NULL CHECK (length(trim(idempotency_ref)) > 0),
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
       CHECK (length(proposal_ref)=36 AND substr(proposal_ref,1,4)='aop_' AND substr(proposal_ref,5) NOT GLOB '*[^0-9a-f]*'),
-      CHECK ((expected_owner_version = 0 AND expected_owner_event_ref IS NULL) OR (expected_owner_version > 0 AND expected_owner_event_ref IS NOT NULL))
+      CHECK ((expected_owner_version = 0 AND expected_owner_event_ref IS NULL AND expected_owner_ref IS NULL) OR (expected_owner_version > 0 AND expected_owner_event_ref IS NOT NULL AND expected_owner_ref IS NOT NULL))
     );
     CREATE INDEX idx_owner_proposals_entity ON bookkeeping_system_owner_proposals(accounting_entity_ref, created_at);
     CREATE TABLE bookkeeping_system_owner_proposal_decisions (
@@ -89,6 +96,9 @@ function createSchema(db) {
       proposal_ref TEXT NOT NULL UNIQUE REFERENCES bookkeeping_system_owner_proposals(proposal_ref) ON DELETE RESTRICT ON UPDATE RESTRICT,
       decision TEXT NOT NULL CHECK (decision IN ('APPROVED','REJECTED')),
       checker_principal_ref TEXT NOT NULL CHECK (length(trim(checker_principal_ref)) > 0),
+      checker_role TEXT NOT NULL CHECK (length(trim(checker_role)) > 0 AND checker_role <> 'admin'),
+      checker_duty TEXT NOT NULL CHECK (checker_duty = 'operator'),
+      checker_capability TEXT NOT NULL CHECK (checker_capability = 'legal_entity.owner.approve'),
       reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 1 AND 500),
       decided_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
       CHECK (length(proposal_decision_ref)=36 AND substr(proposal_decision_ref,1,4)='aod_' AND substr(proposal_decision_ref,5) NOT GLOB '*[^0-9a-f]*')
