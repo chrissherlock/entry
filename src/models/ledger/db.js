@@ -105,19 +105,33 @@ export function generateSetupToken() {
 export function readFirstRunSetupTokenFile(dirPath) {
   if (!dirPath) throw new Error('A first-run setup-token directory is required.');
   const tokenPath = path.join(path.resolve(dirPath), '.first-run-setup-token');
-  const stat = fs.lstatSync(tokenPath);
-  if (stat.isSymbolicLink() || !stat.isFile()) {
+  const pathStat = fs.lstatSync(tokenPath);
+  if (pathStat.isSymbolicLink() || !pathStat.isFile()) {
     throw new Error('First-run setup token must be a regular, non-symlink file.');
   }
-  if (process.platform !== 'win32' && (stat.mode & 0o077) !== 0) {
-    throw new Error('First-run setup token file permissions are not private; refusing to adopt it.');
+  const fd = fs.openSync(tokenPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  let contents;
+  try {
+    const openedStat = fs.fstatSync(fd);
+    if (!openedStat.isFile() || openedStat.dev !== pathStat.dev || openedStat.ino !== pathStat.ino) {
+      throw new Error('First-run setup token changed during validation; refusing to adopt it.');
+    }
+    if (process.platform !== 'win32' && (openedStat.mode & 0o077) !== 0) {
+      throw new Error('First-run setup token file permissions are not private; refusing to adopt it.');
+    }
+    if (typeof process.getuid === 'function' && openedStat.uid !== process.getuid()) {
+      throw new Error('First-run setup token file is not owned by the current user; refusing to adopt it.');
+    }
+    contents = fs.readFileSync(fd, 'utf8');
+    const afterStat = fs.lstatSync(tokenPath);
+    if (afterStat.isSymbolicLink() || afterStat.dev !== openedStat.dev || afterStat.ino !== openedStat.ino) {
+      throw new Error('First-run setup token changed during validation; refusing to adopt it.');
+    }
+  } finally {
+    fs.closeSync(fd);
   }
-  if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) {
-    throw new Error('First-run setup token file is not owned by the current user; refusing to adopt it.');
-  }
-  const contents = fs.readFileSync(tokenPath, 'utf8');
-  const token = contents.endsWith('\n') ? contents.slice(0, -1) : contents;
-  if (!token || token.length > 512 || /[\r\n\t ]/.test(token)) {
+  const token = contents.endsWith('\\n') ? contents.slice(0, -1) : contents;
+  if (!token || token.length > 512 || /[\\r\\n\\t ]/.test(token)) {
     throw new Error('First-run setup token file has an invalid format; refusing to adopt it.');
   }
   return token;
