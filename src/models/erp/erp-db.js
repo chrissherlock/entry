@@ -24,6 +24,8 @@ import {
   UI_PROFILES,
 } from '../shared/book-context-policy.js';
 import { ensureLegalEntityRegistrySchemaV1 } from './legal-entity-schema.js';
+import { ensureLegalEntityAdminSchemaV1 } from './legal-entity-admin-schema.js';
+import { createLegalEntityAdministrationService } from './legal-entity-admin.js';
 import {
   evaluateSodConflicts,
   mapLegacyGlobalRoleToModuleGrants,
@@ -458,6 +460,7 @@ export function openErpDatabase(
       ).run(expectedGuid, String(systemSlug || ''), String(systemName || ''), now, now);
     }
     ensureLegalEntityRegistrySchemaV1(db);
+    ensureLegalEntityAdminSchemaV1(db);
     return db;
   } catch (error) {
     try {
@@ -1427,6 +1430,17 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     migrateFromBooksDb(booksDb);
   }
 
+  const hasPostedHistory = () => {
+    if (!booksDb || typeof booksDb.prepare !== 'function') return null;
+    try {
+      return Boolean(booksDb.prepare('SELECT 1 FROM journal_entries LIMIT 1').get());
+    } catch {
+      return null;
+    }
+  };
+
+  const legalEntityAdministration = createLegalEntityAdministrationService(erpDb, { recordAudit: recordErpAudit, bookkeepingSystemRef: erpGuid });
+
   return {
     db: erpDb,
     erpGuid,
@@ -1449,6 +1463,8 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     canAccessModule,
     migrateFromBooksDb,
     recordErpAudit,
+    legalEntityAdministration,
+    hasPostedHistory,
     listErpAuditLogs,
     close,
   };

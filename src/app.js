@@ -1110,6 +1110,8 @@ export function createApp(dbOrCatalog, options = {}) {
     resolveAuthorizedLedgerId,
     resolveDb: (req) =>
       req.ctx?.db || ctxStore.getStore()?.db || fallbackCtx?.db || (isMultiDb ? null : dbOrCatalog),
+    resolveErpStore: (req) =>
+      req.ctx?.erpStore || ctxStore.getStore()?.erpStore || fallbackCtx?.erpStore || null,
     fetchSubledgerBalances: async (req, moduleKey, asOfDate, ledgerId) => {
       const slug = req.systemSlug || req.ctx?.system?.slug || 'default';
       if (moduleKey === 'entry.lease') {
