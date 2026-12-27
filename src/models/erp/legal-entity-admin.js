@@ -423,10 +423,15 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
         error.code = 'POSTED_HISTORY_RESOLVER_UNAVAILABLE';
         throw error;
       }
-      if (hasPostedHistory() === true) {
-        const error = new Error('Ownership assignment or correction is blocked after posted accounting history unless a separately accepted exceptional-correction authority is supplied.');
-        error.status = 409;
-        error.code = 'POSTED_HISTORY_OWNERSHIP_CHANGE_FORBIDDEN';
+      const postedHistory = hasPostedHistory();
+      if (postedHistory !== false) {
+        const error = new Error(postedHistory === true
+          ? 'Ownership assignment or correction is blocked after posted accounting history unless a separately accepted exceptional-correction authority is supplied.'
+          : 'Posted-history state is unknown; ownership approval is blocked.');
+        error.status = postedHistory === true ? 409 : 503;
+        error.code = postedHistory === true
+          ? 'POSTED_HISTORY_OWNERSHIP_CHANGE_FORBIDDEN'
+          : 'POSTED_HISTORY_RESOLVER_UNAVAILABLE';
         throw error;
       }
       const current = db.prepare('SELECT version,owner_event_ref AS ownerEventRef,accounting_entity_ref AS ownerRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
@@ -847,10 +852,15 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
             error.code = 'POSTED_HISTORY_RESOLVER_UNAVAILABLE';
             throw error;
           }
-          if (hasPostedHistory() === true) {
-            const error = new Error('Archiving or superseding the current owner after posted history requires separately accepted exceptional authority.');
-            error.status = 409;
-            error.code = 'POSTED_HISTORY_OWNERSHIP_CHANGE_FORBIDDEN';
+          const postedHistory = hasPostedHistory();
+          if (postedHistory !== false) {
+            const error = new Error(postedHistory === true
+              ? 'Archiving or superseding the current owner after posted history requires separately accepted exceptional authority.'
+              : 'Posted-history state is unknown; lifecycle revocation is blocked.');
+            error.status = postedHistory === true ? 409 : 503;
+            error.code = postedHistory === true
+              ? 'POSTED_HISTORY_OWNERSHIP_CHANGE_FORBIDDEN'
+              : 'POSTED_HISTORY_RESOLVER_UNAVAILABLE';
             throw error;
           }
           const latestOwner = db.prepare('SELECT effective_at AS effectiveAt FROM bookkeeping_system_owner_history WHERE owner_event_ref = ?').get(currentOwner.ownerEventRef);
