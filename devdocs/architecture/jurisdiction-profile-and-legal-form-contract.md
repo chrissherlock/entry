@@ -1,6 +1,6 @@
 # Australian jurisdiction profile — legal forms and arrangements
 
-**Status:** Draft evidence profile for #627 AC-02.2; all eight Australian State/Territory ordinary-partnership, available limited-partnership/ILP and incorporated-association regimes have been mapped at the statutory-form level, but the expanded profile has not yet received explicit project-owner acceptance and is not normative.  
+**Status:** Project-owner-accepted v1 design contract for #627 AC-02.2 and AC-02.3; the eight-jurisdiction legal-form profile, versioned authority/channel/verifier catalogue and effective-dated capacity/authority contract are VERIFIED. AC-04.1 cross-contract consolidation is recorded in §10; explicit #623 parent acceptance remains under AC-04.2. This is design-only, not legal certification, a deployed catalogue or implementation authorisation.  
 **Profile key:** `AU` (proposed stable jurisdiction key; not an implementation identifier).  
 **Coverage:** Commonwealth baseline plus statutory partnership/limited-partnership/incorporated-limited-partnership and incorporated-association coverage for all eight Australian jurisdictions. This is not a complete catalogue of every Australian legal form or special statutory body.  
 **Evidence reviewed:** 2026-12-27.  
@@ -10,12 +10,12 @@
 
 Australia is the first evidence set, but “Australia” is not one undifferentiated source for every legal form. Commonwealth legislation governs companies registered under the *Corporations Act 2001* (Cth), business names and several tax/registry concepts. Partnerships, incorporated associations, co-operatives, statutory bodies and other forms may depend on State/Territory legislation or a special Commonwealth regime.
 
-This draft therefore defines:
+This profile therefore defines:
 - a Commonwealth baseline where a Commonwealth source directly establishes the treatment;
 - a State/Territory overlay for ordinary and limited partnership forms, incorporated limited partnerships (where the jurisdiction has a statutory regime), and incorporated associations in NSW, Victoria, Queensland, Western Australia, South Australia, Tasmania, the ACT and the NT;
 - explicit unresolved/unsupported outcomes for legal-form families outside this bounded coverage, instrument-dependent cases and any source/version gap that prevents a reliable effective-date conclusion.
 
-The proposed profile must not resolve a person's jurisdiction from address, currency, tax preset, language, identifier prefix, user location or caller selection. Profile resolution must be explicit and evidence-backed.
+The profile must not resolve a person's jurisdiction from address, currency, tax preset, language, identifier prefix, user location or caller selection. Profile resolution must be explicit and evidence-backed.
 
 ## 2. Classification vocabulary
 
@@ -279,18 +279,18 @@ Before any row becomes a supported production profile decision, record:
 8. reviewer/owner decision provenance and any required legal review;
 9. unresolved dependencies and reassessment trigger.
 
-This document is an evidence-backed draft for owner review, not legal advice, a complete legal opinion, a deployed catalogue or authorisation to implement schema/API changes, store identifiers, assign ledgers, migrate data or inspect production records.
+This document is an accepted, evidence-backed design contract, not legal advice or a complete legal opinion, a deployed catalogue, or authorisation to implement schema/API changes, store identifiers, assign ledgers, migrate data or inspect production records.
 
 ## 8. AC-02.2 review status and owner acceptance
 
-**Proposed result:** The statutory coverage matrix now identifies ordinary/limited partnership regimes, ILP regimes and incorporated-association incorporation effects for all eight Australian jurisdictions, alongside the Commonwealth sole-trader, trust, company, business-name and foreign-company baseline. The matrix distinguishes ordinary/limited partnerships from registered ILPs, records the corporate-personality effect for incorporated associations, and flags older official consolidations (Victoria and South Australia) for effective-date refresh before production reliance.
+**Accepted coverage result:** The statutory coverage matrix identifies ordinary/limited partnership regimes, ILP regimes and incorporated-association incorporation effects for all eight Australian jurisdictions, alongside the Commonwealth sole-trader, trust, company, business-name and foreign-company baseline. It distinguishes ordinary/limited partnerships from registered ILPs, records incorporated-association personality effects, and retains source-version/effective-date limitations for later reliance.
 
-**VERIFIED — project-owner accepted 2026-12-27:** The jurisdiction evidence for all eight Australian States and Territories has been reviewed and accepted. The matrix covers ordinary/general partnerships, conventional limited partnerships, incorporated limited partnerships and incorporated associations, with jurisdiction-specific source/version limitations and participant/authority rules. The ACT/NT ABLIS conventional-LP-registration conflicts and NT ESVCLP eligibility discrepancy remain explicitly unresolved pending authoritative clarification; acceptance does not convert those conflicts into positive or negative legal conclusions. This is not legal certification. The remaining special-form catalogue and case-specific authority questions remain outside this bounded matrix; AC-03 integration remains separate.
+**VERIFIED — project-owner accepted 2026-12-27:** The jurisdiction evidence for all eight Australian States and Territories has been reviewed and accepted. The matrix covers ordinary/general partnerships, conventional limited partnerships, incorporated limited partnerships and incorporated associations, with jurisdiction-specific source/version limitations and participant/authority rules. The ACT/NT ABLIS conventional-LP-registration conflicts and NT ESVCLP eligibility discrepancy remain explicitly unresolved pending authoritative clarification; acceptance does not convert those conflicts into positive or negative legal conclusions. This is not legal certification. The remaining special-form catalogue and case-specific authority questions remain outside this bounded matrix; the cross-contract integration is recorded separately in §10.
 
 
-## 9. Effective-dated capacity and authority relationship contract — AC-02.3 draft
+## 9. Effective-dated capacity and authority relationship contract — AC-02.3
 
-**Status:** Draft interface and lifecycle contract. It is not a verified legal-authority catalogue. Jurisdiction-specific authority conclusions require the exact profile, form, instrument and source. The evidence/decision lifecycle and access controls remain dependent on #630.
+**Status:** VERIFIED design contract. It is not a universal legal-authority catalogue. Jurisdiction-specific authority conclusions still require the exact profile, form, instrument and source. The claim/evidence/decision lifecycle is defined by the completed #630 contract; access permissions and implementation controls remain separately governed.
 
 ### 9.1 Relationship model
 
@@ -396,10 +396,77 @@ The typed relationship model, subject direction, authority scope/basis, jurisdic
 - ACT and NT conventional-LP conflicts, NT association public-disclosure/syntax, ACT/Tasmania association identifier formats, ARSN syntax/uniqueness and any unlisted authority/channel/verifier rule remain unresolved.
 - No positive authority rule may be populated until the competent source, permitted channel, effective version and eligible verifier are established.
 
-**Parent/child disposition:** #627 has explicitly accepted #630's complete contract in [comment 8115134524](https://github.com/chrissherlock/entry/issues/627#issuecomment-8115134524); #630 is closed at 8/8 and its contract is merged via [PR #990](https://github.com/chrissherlock/entry/pull/990), commit `10829d424a7796555b34a6bc06b653c2b9f51012`. #628's six AC-03 design gates are verified and its relationship model was reviewed for AC-02.3, but #628's own immediate-parent acceptance remains a later #627 handoff gate; this AC-02.3 verification does not pre-empt that decision.
+**Parent/child disposition:** #627 has explicitly accepted #630's complete contract in [comment 8115134524](https://github.com/chrissherlock/entry/issues/627#issuecomment-8115134524); #630 is closed at 8/8 and its contract is merged via [PR #990](https://github.com/chrissherlock/entry/pull/990), commit `10829d424a7796555b34a6bc06b653c2b9f51012`. #628's six AC-03 design gates were explicitly accepted by #627 in [comment 8115418293](https://github.com/chrissherlock/entry/issues/627#issuecomment-8115418293). That acceptance is bounded to the legal-entity/party subject and relationship design plus exact cross-contract map PR #994; it does not resolve the expressly deferred jurisdiction-specific effects/cardinalities or replace #623's integrated ownership decision.
 
 No implementation, authority check against a real person, registry lookup, document/payload inspection, identifier storage, schema/API change, ledger assignment, migration or production-data operation is authorised.
 
 ### 9.7 AC-02.2 owner acceptance and merge record
 
 The project owner explicitly accepted the corrected all-eight-jurisdiction Australian profile on 2026-12-27. AC-02.2 and all eight jurisdiction gates are VERIFIED. The documentation was merged through [PR #987](https://github.com/chrissherlock/entry/pull/987), squash commit `8697dd92b85a192284cb828880d3a701672ecff7`; CI passed for the reviewed head `6b43bbc429a82aa32cc45e6da47144a2ebbdbccd`. The ACT/NT ABLIS conventional-LP-registration conflicts and NT ESVCLP discrepancy remain unresolved pending authoritative clarification. This acceptance is a project design decision, not legal certification or implementation authorisation.
+
+
+## 10. Cross-contract integration and consistency review — AC-04.1
+
+**Status:** VERIFIED — 2026-12-27. This section is #627's integrated design view across the accepted #623/#627 owner decisions and the completed #628–#630 contracts. Each domain's own issue and canonical document remains authoritative for its detailed rules. This consolidation does not merge ownership or prescribe implementation structures.
+
+### 10.1 Ownership and reference contract
+
+| Domain / concept | Owner and canonical contract | Typed reference / version boundary | Integration invariant |
+|---|---|---|---|
+| Accounting/reporting entity and Books-ledger owner | #623; [ADR-0002](../../docs/adr/0002-accounting-entity-and-ledger-boundaries.md) | Immutable opaque `accounting_entity_ref`; Bookkeeping System ownership is the system-level binding and ledgers inherit it. | A legal person, arrangement, branch, party profile, identifier, claim or verification decision does not independently select or replace the accounting-entity/ledger owner. #623 retains the integrated ownership decision. |
+| Jurisdiction and legal-form profile | #627; this document | Exact `jurisdiction_profile_ref` + immutable `profile_version`; `legal_form_ref` where the claim concerns legal-form classification. | Resolve jurisdiction and legal form only from the applicable source-backed profile and effective legal period. Commonwealth and State/Territory overlays are explicit; no address, currency, tax preset, language, prefix or caller-selection inference. |
+| Competent/issuing authority | #627; §5A | Exact `authority_ref` + `authority_version`, including competence, scope and validity. | A source URL, document, register result or issuer name is not itself an authority record. A register result proves only the fields/status actually returned. |
+| Verification channel | #627; §5A | Exact `verification_channel_ref` + `channel_version`. | Only a channel explicitly permitted for the exact profile/authority/type may be used. Claimant upload, generic scan, aggregator or hash is not an issuer channel. |
+| Verifier eligibility | #627; §5A, consumed by #630 | Exact `verifier_eligibility_rule_ref` + `rule_version`; #630 records the attributable verifier and rule actually applied. | Authority and verifier are distinct. General administrator, developer, book-owner or support access does not confer verifier eligibility. |
+| Legal subjects and capacity relationships | #628; [legal-entity/party boundary](legal-entity-and-book-local-party-boundaries.md) | Typed legal-person, legal-arrangement, accounting-entity and relationship/subject references; relationship attributes include `relationship_ref`, `relationship_type_ref`, `holder_subject_ref`, `represented_subject_ref`, `capacity_ref`, `authority_basis_ref`, `valid_from`, `valid_to` and `recorded_at`. | Keep legal person, arrangement, accounting entity, representative/capacity relationship, branch/trading name, tenant identity subject and book-local party profile distinct. #628 does not decide #623 ledger ownership or invent unresolved jurisdictional cardinalities. |
+| Registration identifier type and assignment | #629; [identifier/protected-value contract](registration-identifier-and-protected-value-contract.md) | Immutable `identifier_type_ref` + type version; opaque `identifier_assignment_ref`; separately protected `protected_value_ref` where applicable. | #629 owns sensitivity, permitted/prohibited/restricted classification, subject-kind eligibility, normalization, syntax, issuer-scoped uniqueness, assignment lifecycle and protected-value access. A reference is not a plaintext disclosure grant. |
+| Identity claim, evidence and verification decision | #630; [claims/evidence/verification contract](identity-claims-evidence-and-verification-contract.md) | Exact `claim_ref` + `claim_version`; evidence-document refs and the exact evidence set; `verification_decision_ref` and its version/provenance. | #630 owns claim/evidence/decision semantics, acquisition/provenance, assessment and append-only decision history. Upload/hash, identifier syntax, uniqueness or profile validity alone is not an identity/authority verification decision. |
+| Book-local operational party profile | #628/#632; ADR-0025 | Existing book-scoped `party_id` and book context. | Preserve existing party IDs and book-local access/disclosure boundaries. A party profile is not a global legal subject or legal-entity registry. |
+
+### 10.2 Cross-domain reference composition
+
+1. **Claim subject:** The claim subject is the exact typed legal/accounting/capacity subject supplied by #628/#623. It is not a Core `party_id`, tenant identity subject, ledger ID or raw identifier value.
+2. **Registration-identifier claim:** For `HAS_REGISTRATION_IDENTIFIER`, the subject remains the legal/accounting/capacity subject. The typed claim value/target is #629's opaque `identifier_assignment_ref`, accompanied only by non-sensitive `identifier_type_ref` and immutable type version. The assignment is not a second claim subject.
+3. **Verification decision:** #630's decision binds the exact claim version and evidence set and records the applicable #627 profile, authority, channel and verifier-eligibility versions, plus relevant #629 identifier type/assignment version context. No decision may be inferred from an implicit latest-evidence query.
+4. **Capacity/authority relationship:** A #628 relationship assertion references its exact #630 claim version and `verification_decision_ref`, and the #627 profile-qualified relationship type, authority basis and effective interval. It does not duplicate claim, evidence, payload, provenance or decision state.
+5. **Protected values and evidence payloads:** Raw identifier values, `protected_value_ref`, evidence payloads, storage locators and reusable comparison tokens are excluded from ordinary claim, party, issue, log and generic audit projections. Access to a claim, evidence metadata, evidence payload, assignment, protected value or decision history is independently authorised.
+6. **Reference semantics:** Opaque references are typed pointers, not dereference permission, cross-book disclosure authority, identity proof, legal capacity or ledger ownership.
+
+### 10.3 Versioning, time and historical integrity
+
+- Profile, authority, channel, verifier-eligibility and identifier-type versions are immutable design references. A consumer records the exact versions actually applied; a later version does not silently reinterpret an earlier decision.
+- Legal-effective time (`valid_from`/`valid_to`) is distinct from system-recorded time (`recorded_at`), evidence acquisition time, source publication/compilation time and decision time. Relationship intervals are half-open `[valid_from, valid_to)`; null `valid_to` means no known end, not proof of indefinite authority.
+- Claim corrections create a new claim version; relationship corrections create a new assertion; evidence associations and decisions retain the exact versions/sets they considered. Supersession, withdrawal, revocation, expiry and dispute are separately attributable lifecycle events or overlays, not in-place rewrites of historical facts or findings.
+- Current reliance is evaluated for the requested purpose and business-effective time against the exact claim version, evidence set, decision, profile/authority/channel/verifier versions and relevant identifier assignment/type state. Missing, stale, disputed, expired, revoked, superseded, incompatible or inaccessible dependencies fail closed where the operation requires verified reliance.
+- A profile/authority/source change triggers impact assessment and any required new claim/decision; it does not silently rewrite historical records or retroactively decide the validity of prior transactions.
+
+### 10.4 Integrated scenario and negative-case matrix
+
+| Scenario | Required integrated result | Prohibited inference |
+|---|---|---|
+| Sole trader with an ABN | Treat the individual as the legal person; the ABN is an identifier assignment in its applicable tax/registration capacity. Apply the exact ABR entity type, profile, authority and evidence decision. | ABN presence does not create a separate legal person, prove GST registration or assign a Books ledger. |
+| Ordinary partnership versus conventional LP versus ILP | Preserve the jurisdiction-specific arrangement and participant subtypes. A conventional LP is not an ILP; separate personality is attributed to an ILP only after its exact eligibility, valid registration and current status are established. | Limited liability or registration alone does not create separate personality. ACT/NT unresolved LP availability and NT ESVCLP discrepancy remain unresolved. |
+| Trust or power of attorney | Preserve trust/attorney, holder, represented subject, instrument, capacity, scope and effective interval as distinct typed relationships. Require the exact deed/statute/instrument and #630 evidence/decision. | No universal trustee/attorney power, one-trustee assumption, or inferred authority from beneficiary/contact/administrator role. |
+| Incorporated association or other body | Apply the exact jurisdiction statute, incorporation event, status and source version. Keep members/officeholders and any predecessor/successor separate. | Do not infer generic Australian association personality, authority or identifier disclosure from a name, ABN or another jurisdiction's rules. |
+| Branch, establishment or trading name | Retain the underlying legal subject and a separately evidenced branch/registration/name relationship. | Address, trading name, local registration or profile does not create a new legal person or accounting entity. |
+| Identifier syntax/uniqueness without evidence | Keep normalization, syntax, issuer status, uniqueness and assignment lifecycle as separate #629 outcomes; require the applicable #630 decision for verified identity/authority reliance. | Check digit, no collision or registry hit alone is not identity verification. |
+| Evidence upload with valid hash | Record evidence custody/integrity and acquisition provenance; keep the claim unverified absent an allowed assessment and attributable decision. | Upload, hash or document presence is not issuer authentication or a positive verification decision. |
+| Dispute, revocation, expiry or profile supersession | Append scoped events/overlays, preserve the historical claim/decision/evidence set and reassess current reliance for affected purposes. | No last-write-wins, in-place history rewrite, automatic global invalidation or silent revival. |
+| Same subject represented in multiple Books | Preserve separate book-local profiles and exact-book permissions; share only explicitly permitted typed identity references. | No cross-book profile merge, existence disclosure or protected-value access from a shared subject reference. |
+
+### 10.5 Unresolved and deliberately fail-closed cases
+
+The following are known limitations, not missing positive classifications. They remain unresolved until the responsible owner has authoritative, versioned evidence and records a separate decision:
+
+- **Jurisdiction/form:** ACT and NT conventional-LP availability conflicts; NT ESVCLP ILP eligibility discrepancy; unincorporated associations without an exact governing regime; special statutory forms outside the eight-jurisdiction matrix; trust/POA authority and succession dependent on the actual instrument, statute and facts.
+- **Identifier/issuer:** ACT incorporated-association identifier/issuer; Tasmania association identifier format; NT association-number public-disclosure and syntax; ARSN format/uniqueness and distinct registered-scheme subject acceptance by #623; any unsupported subject-kind, issuer, channel or source-effective interval. No candidate type is enabled merely because its #627 binding exists or #627 accepted the #629 design.
+- **Evidence/decision:** No universal expiry period, legal conclusion, retention duration or decision outcome is inferred. Current reliance requires the exact claim, evidence, profile, authority, channel, verifier and relevant identifier versions. A source conflict or inaccessible dependency remains indeterminate/fail-closed.
+- **Integrated controls:** A single integrated permission/audit/retention model, legal bases, purpose catalogue, role catalogue, key management and implementation design remain for #623/#624 and security/privacy owners. #627/#629/#630 do not unilaterally grant access or select cryptographic products or retention periods.
+
+### 10.6 Consistency and authority notes
+
+- #627's live issue record is authoritative for its acceptance state: AC-02.1–AC-02.3 are VERIFIED; #628's six-gate AC-03 package is explicitly accepted in [comment 8115418293](https://github.com/chrissherlock/entry/issues/627#issuecomment-8115418293); #629 is closed at 14/14 and explicitly accepted in [comment 8115682187](https://github.com/chrissherlock/entry/issues/627#issuecomment-8115682187); #630 is closed at 8/8 and explicitly accepted in [comment 8115134524](https://github.com/chrissherlock/entry/issues/627#issuecomment-8115134524).
+- Historical status/dependency prose still present in the separately owned #628/#630 technical documents is superseded only to the extent it says these now-completed owner handoffs or reference definitions are outstanding. Their domain rules, explicit unresolved cases and implementation exclusions remain authoritative. Their owners retain responsibility for any further document-status reconciliation; this #627 integration does not rewrite their issue scope or implementation authority.
+- This integration does not accept #628's remaining #623 handoff, close #628, complete #623, approve #624 schema work or enable any #629 identifier candidate.
+
+**AC-04.1 evidence:** Read-only cross-contract review of the accepted #623/#627 owner decision, #628's six-gate accepted subject/relationship and reference-map package, #629's 14/14 accepted/closed contract, and #630's 8/8 accepted/closed claim/evidence/decision contract; checked exact owner/reference fields, version and temporal semantics, protected-value/evidence boundaries, negative scenarios, unresolved cases and implementation exclusions. The exact source commits/PRs are recorded in this document and the #627 issue register. No production values, evidence payloads, external registry records or real-person authority were accessed. No runtime, schema, API, migration or data operation was performed or authorised.
