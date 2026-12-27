@@ -61,3 +61,19 @@ Enforce a single authoritative write owner per domain in [`src/models/shared/dom
 - `Entry.Loan` audits bank interest against **Entry.Treasury** transaction IDs without ingesting duplicate bank statements.
 - `Entry.Assets` owns schedules while `Entry.Books` owns posted depreciation journals and statutory ledger controls.
 - `Entry.Lease`, `Entry.Pay`, and `Entry.Tax` have a crisp non-overlapping pipeline: **Schedule (`entry.lease`) → Execute (`entry.pay`) → Statutory FBT/Tax (`entry.tax`) → Financial Authority (`entry.books`)**.
+
+## Clarification — 2026-12-27: Current Novated event ownership and delivery status
+
+This dated addendum preserves ADR-0008's accepted ownership boundaries and status. The Novated event names in the original matrix are historical/planned labels, not the current emitted-event contract. Use the following current-state matrix for implementation and integration decisions:
+
+| Domain fact / transition | Authoritative owner | Current emitted/received event | Accounting / settlement effect |
+|---|---|---|---|
+| Novated deeds, vehicle terms, deduction schedules and operational profile-pool records | `entry.lease` | Leasing owns these records; approved opening-balance producer emits `LEASE_NOVATED_OPENING_RECORDED` and `LEASE_NOVATED_OPENING_REVERSED` to Books. | Opening events use the fixed asset-only Books contract. Operational profile-pool rows/movements do not automatically create GL assets/liabilities or journals. |
+| Actual payroll deductions withheld | `entry.pay` | Payroll emits signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` to Leasing; Leasing receives and persists it as an immutable operational acknowledgement. | It is not a provider remittance, does not move the Leasing profile pool, and does not create a second Books journal. Payroll remains owner of its Payroll journal. |
+| Provider remittance/payment and bank evidence | `entry.treasury` | `PROVIDER_REMITTANCE_ACKNOWLEDGED` is a declared contract only; no current producer/receiver or dispatch path exists. | No provider settlement or Books posting is implemented by this contract. Payment approval, deduction acknowledgement or outbox delivery is not proof of cleared remittance. |
+
+The original names `lease.novated_schedule_updated`, `lease.packaging_pool_posted`, `payroll.pay_run_posted` and `payroll.novated_deduction_remitted` must not be represented as current emitted events. Repository source currently emits the uppercase Leasing opening/reversal events and Payroll `PAYROLL_DEDUCTION_ACKNOWLEDGED` described above.
+
+Role classification is also explicit: `NOVATED_PACKAGING_POOL` and deed-selected `NOVATED_RESIDUAL_ASSET` are Books asset roles for the approved opening-balance contract; Payroll's `PRETAX_PACKAGING_CLEARING` is a separate Payroll-owned liability mapping key. The operational profile pool is not itself a universal GL role.
+
+This addendum clarifies current implementation and event ownership without changing the original domain owners, correction authority, or accepted ADR status.
