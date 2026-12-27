@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { ensurePayrollAppSchema } from '../../../apps/payroll/db.js';
+import { classifyLegacyPayrollCurrency } from '../../../apps/payroll/payroll-currency.js';
 
 test('Payroll schema adds calculation-batch posting identity to an existing posting-operations table', () => {
   const db = new DatabaseSync(':memory:');
@@ -22,13 +23,43 @@ test('Payroll schema adds calculation-batch posting identity to an existing post
         UNIQUE (ledger_id, idempotency_key)
       );
     `);
+    db.exec(`
+      CREATE TABLE payroll_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL,
+        pay_date TEXT NOT NULL
+      );
+      INSERT INTO payroll_runs (ledger_id, pay_date) VALUES (1, '2025-12-15');
+      CREATE TABLE payroll_calculation_batches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL,
+        pay_date TEXT NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'AUD',
+        idempotency_key TEXT NOT NULL
+      );
+      INSERT INTO payroll_calculation_batches (ledger_id, pay_date, idempotency_key)
+      VALUES (1, '2025-12-15', 'legacy-default-currency');
+    `);
     ensurePayrollAppSchema(db);
     const columns = new Set(db.prepare('PRAGMA table_info(payroll_posting_operations)').all().map((row) => row.name));
     assert.ok(columns.has('calculation_batch_id'));
+    const runColumns = new Set(db.prepare('PRAGMA table_info(payroll_runs)').all().map((row) => row.name));
     const batchColumns = new Set(db.prepare('PRAGMA table_info(payroll_calculation_batches)').all().map((row) => row.name));
     const lineColumns = new Set(db.prepare('PRAGMA table_info(payroll_calculation_lines)').all().map((row) => row.name));
     const deductionColumns = new Set(db.prepare('PRAGMA table_info(payroll_calculation_deductions)').all().map((row) => row.name));
     assert.ok(batchColumns.has('currency'));
+    assert.ok(batchColumns.has('currency_verified'));
+    assert.ok(runColumns.has('currency'));
+    const legacyBatch = db.prepare('SELECT currency, currency_verified FROM payroll_calculation_batches WHERE id = 1').get();
+    assert.equal(legacyBatch.currency, 'AUD', 'the old migration default remains visible as raw legacy data');
+    assert.equal(legacyBatch.currency_verified, 0, 'existing defaulted currency is not promoted to verified');
+    assert.equal(classifyLegacyPayrollCurrency({ currency: legacyBatch.currency, currencyVerified: legacyBatch.currency_verified }), 'UNKNOWN');
+    assert.equal(db.prepare('SELECT currency FROM payroll_runs WHERE id = 1').get().currency, null, 'legacy run currency remains NULL/UNKNOWN');
+    assert.throws(
+      () => db.prepare('UPDATE payroll_runs SET currency = ? WHERE id = 1').run('AUD'),
+      /currency is immutable/i,
+      'legacy NULL run currency cannot be silently promoted'
+    );
     assert.ok(lineColumns.has('employee_ref'));
     assert.ok(deductionColumns.has('profile_id') && deductionColumns.has('deed_id'));
     assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_acknowledgement_outbox'").get());
