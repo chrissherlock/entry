@@ -421,6 +421,12 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
 export function assertIdentityVerificationSchemaV1(db, { systemRef } = {}) {
   if (!db || typeof db.prepare !== 'function') throw new TypeError('An ERP SQLite database connection is required.');
   const ref = assertSystemIdentity(db, systemRef);
+  const foreignKeys = db.prepare('PRAGMA foreign_keys').get();
+  if (Number(foreignKeys?.foreign_keys) !== 1) {
+    const error = new Error('SQLite foreign-key enforcement must be enabled for the identity-verification runtime.');
+    error.code = 'ERP_FOREIGN_KEYS_DISABLED';
+    throw error;
+  }
   const migrationTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='erp_identity_schema_migrations'").get();
   if (!migrationTable) {
     const error = new Error('The explicit identity-verification schema migration has not been installed.');
@@ -434,5 +440,10 @@ export function assertIdentityVerificationSchemaV1(db, { systemRef } = {}) {
     throw error;
   }
   verifyInstalled(db);
+  if (db.prepare('PRAGMA foreign_key_check').all().length) {
+    const error = new Error('Identity verification schema contains foreign-key integrity violations.');
+    error.code = 'ERP_IDENTITY_SCHEMA_FOREIGN_KEY_VIOLATION';
+    throw error;
+  }
   return { version: 1, systemRef: ref, verified: true };
 }
