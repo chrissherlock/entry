@@ -350,6 +350,12 @@ test('current-reliance resolver returns exact #625 basis and fails closed for st
       accountingEntityRef:'ae_synthetic_1',effectiveAt:'2026-01-06T00:00:00.000Z',
       actorPrincipalRef:'human:9',actor:resolver,
     }),(e) => e.code === 'IDENTITY_DECISION_DISPUTED');
+    assert.throws(() => svc.recordLifecycleEvent({
+      targetKind:'DECISION',targetRef:decision.verificationDecisionRef,eventType:'DISPUTE_RESOLVED',
+      affectedPurpose:'LEGAL_ENTITY_OWNER_ASSIGNMENT',effectiveAt:'2026-01-07T00:00:00.000Z',
+      actorPrincipalRef:'human:8',actor:verifier,reasonCode:'SELF_RESOLVE',reason:'Attempted self-resolution.',
+      correlationRef:'request:dispute:self-resolve',
+    }),(e) => e.code === 'IDENTITY_DISPUTE_RESOLVER_NOT_INDEPENDENT');
     svc.recordLifecycleEvent({
       targetKind:'DECISION',targetRef:decision.verificationDecisionRef,eventType:'DISPUTE_RESOLVED',
       affectedPurpose:'LEGAL_ENTITY_OWNER_ASSIGNMENT',effectiveAt:'2026-01-07T00:00:00.000Z',
