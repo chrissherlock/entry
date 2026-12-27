@@ -41,6 +41,14 @@ export function createLegalEntityAdministrationRouter({
       error.code = 'LEGAL_ENTITY_OPERATIONAL_DUTY_REQUIRED';
       throw error;
     }
+    const adminService = service(req);
+    if (String(identity.tenantErpGuid || '').trim().toLowerCase() !==
+        String(adminService.bookkeepingSystemRef || '').trim().toLowerCase()) {
+      const error = new Error('The authenticated principal is not bound to this ERP Bookkeeping System.');
+      error.status = 409;
+      error.code = 'LEGAL_ENTITY_SYSTEM_IDENTITY_MISMATCH';
+      throw error;
+    }
     if (!actorHasPermission(req.user, permission)) {
       const error = new Error('The required legal-entity governance permission is missing.');
       error.status = 403;
