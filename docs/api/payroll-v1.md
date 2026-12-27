@@ -60,7 +60,7 @@ The example is illustrative: only same-ledger runs whose persisted currency exac
 | `balances[].activeContractCount` | Count of same-ledger Payroll run rows through the cutoff date, including unknown/mismatched currency rows. | Historical field name; it counts runs, not contracts or liabilities. |
 | `balances[].pendingOutboxCount` / `pendingOutboxNetCents` | Currently fixed at zero by this response builder. | Does not claim no pending posting or acknowledgement work exists. |
 
-If either optional operational source table (`payroll_posting_operations` or `payroll_acknowledgement_outbox`) is absent, its corresponding count is `null`, not zero.
+The current response builder does not expose posting-operation or acknowledgement backlog counts; the corresponding compatibility fields remain zero and must not be interpreted as evidence that no work is pending.
 
 ### Errors
 
