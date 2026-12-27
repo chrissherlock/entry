@@ -65,7 +65,17 @@ The acceptance-gate standard applies independently at every level: parent issues
 
 ## 2.5 Issue title standard
 
-The issue title is the short, searchable statement of the work item. It must let a reader understand the affected subject and the intended change or problem without opening the body. Write titles consistently; do not use the title as a substitute for metadata, hierarchy or acceptance criteria.
+
+### Metadata-only top-level tracker titles
+
+A top-level issue whose sole purpose is to coordinate, sequence, inventory, monitor or report work owned by other issues—and which has no independent implementation or domain deliverable of its own—is a **metadata-only tracker**. Prefix its GitHub title with the exact marker `[META] ` (including the trailing space), for example:
+
+- **Good:** `[META] Coordinate dependency-ordered engineering remediation across Entry.ERP` (#240)
+- **Good:** `[META] Track repository-wide release readiness and issue disposition`
+
+Apply this marker only when **both** conditions are true: the issue is genuinely top-level (it has no Parent) and its own deliverable is issue tracking/coordination only. Do not apply it merely because an issue is top-level, has children, is called a parent/umbrella, or contains a checklist. A top-level issue that owns substantive implementation, integration, architectural decisions, domain outcomes or independently verifiable non-tracking deliverables keeps the ordinary outcome-oriented title without `[META]`. Child issues never receive `[META]` solely because they are part of a tracker hierarchy.
+
+The marker is a deliberate exception to the ordinary action-verb title construction: after `[META] `, state the coordination/tracking purpose concisely and specifically. Keep all other title rules (sentence case, clarity, scope preservation and no unrelated metadata) in force. When reviewing or renaming an existing issue, inspect its Parent row, purpose, scope and acceptance criteria to establish whether it is truly tracking-only; do not infer the classification from issue number, labels or title alone. Do not add a second marker when `[META]` is already present.
 
 ### Required construction
 
