@@ -16,6 +16,7 @@ test('restore operation status API survives Catalog restart, is read-only and re
   let failAfterSystemRegistration = false;
   const catalogOptions = {
     skipAutoSeed: true,
+    withCoreCurrencyProvisioner: true,
     restoreFaultInjector(phase) {
       if (failAfterBooksSwitch && phase === 'after_books_database_switch') {
         failAfterBooksSwitch = false;
