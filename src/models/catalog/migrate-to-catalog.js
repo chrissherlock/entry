@@ -254,7 +254,7 @@ export function createCatalogMigrationOpener({
     sourceDb.close();
   }
   const cleanupOwnedWorkingArtifacts = () => {
-    for (const suffix of ['', '-wal', '-shm', '-journal', '.pre-v6.bak']) {
+    for (const suffix of ['', '-wal', '-shm', '-journal', '.pre-v7.bak']) {
       try {
         fs.rmSync(workingDbPath + suffix, { force: true });
       } catch {
