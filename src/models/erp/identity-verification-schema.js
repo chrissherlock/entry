@@ -416,3 +416,23 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
     return { version: 1, applied: true, systemRef: ref };
   });
 }
+
+/** Read-only runtime guard. Unlike ensureIdentityVerificationSchemaV1, this never mutates the database. */
+export function assertIdentityVerificationSchemaV1(db, { systemRef } = {}) {
+  if (!db || typeof db.prepare !== 'function') throw new TypeError('An ERP SQLite database connection is required.');
+  const ref = assertSystemIdentity(db, systemRef);
+  const migrationTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='erp_identity_schema_migrations'").get();
+  if (!migrationTable) {
+    const error = new Error('The explicit identity-verification schema migration has not been installed.');
+    error.code = 'IDENTITY_SCHEMA_NOT_INSTALLED';
+    throw error;
+  }
+  const applied = db.prepare('SELECT version,name FROM erp_identity_schema_migrations ORDER BY version').all();
+  if (applied.length !== 1 || Number(applied[0].version) !== 1 || applied[0].name !== 'system_scoped_identity_claims_evidence_verification_v1') {
+    const error = new Error('Identity verification schema migration history is unknown or inconsistent.');
+    error.code = 'IDENTITY_SCHEMA_NOT_INSTALLED';
+    throw error;
+  }
+  verifyInstalled(db);
+  return { version: 1, systemRef: ref, verified: true };
+}
