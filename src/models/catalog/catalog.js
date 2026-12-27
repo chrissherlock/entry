@@ -5243,6 +5243,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const { dbPath: srcDbPath, attachmentsDir: srcAttachmentsDir } = getSystemPaths(source);
     let provisioningReservation = null;
     let registered = null;
+    let coreBindingProvisioned = false;
+    let coreBindingIdentity = null;
     let slug = '';
     let dbFilename = '';
     let attachmentsDirname = '';
@@ -5263,6 +5265,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         reserveNewSystemPaths(cleanName, scopedOperationKey, requestFingerprint)
       );
       ({ slug, dbFilename, attachmentsDirname, erpGuid, erpDbFilename } = provisioningReservation);
+      const sourceCurrencyAnchor = resolveBooksSystemCurrency(srcCtx.db);
+      if (sourceCurrencyAnchor.currency !== source.currency) {
+        throw new LedgerError('Source Catalog currency does not match its verified Books functional-currency anchor.', 409, 'CLONE_SOURCE_CURRENCY_INCONSISTENT');
+      }
+      coreBindingIdentity = {
+        systemSlug: slug,
+        erpGuid,
+        pathGenerationId: provisioningReservation.generationId,
+        currency: sourceCurrencyAnchor.currency,
+      };
       tgtDbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Cloned Books database path');
       tgtAttachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Cloned attachments directory');
       erpDir = catalogStoragePath(`erps/${erpGuid}`, 'Cloned ERP directory');
@@ -5334,6 +5346,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           ensureNewCatalogDirectory(entry.targetPath, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
         }
       }
+      if (coreCurrencyProvisioner) {
+        const binding = coreCurrencyProvisioner.provisionSystemBook({
+          ...coreBindingIdentity,
+          name: cleanName,
+        });
+        coreBindingProvisioned = true;
+        if (binding?.currency !== sourceCurrencyAnchor.currency ||
+            binding?.erpGuid !== erpGuid ||
+            binding?.pathGenerationId !== provisioningReservation.generationId) {
+          throw new LedgerError('Core clone binding does not match the reserved target identity and source currency.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
+        }
+      }
       measureClonePhase('booksDatabaseCopyMs', () =>
         fs.copyFileSync(srcDbPath, tgtDbPath, fs.constants.COPYFILE_EXCL)
       );
@@ -5372,6 +5396,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       tgtDb = measureClonePhase('targetBooksOpenAndMigrateMs', () =>
         createDatabase(tgtDbPath, { attachmentsDir: tgtAttachmentsDir, writeSetupTokenFile: false })
       );
+      rebindBooksSystemCurrencyAnchor(tgtDb, {
+        systemSlug: slug,
+        erpGuid,
+        pathGenerationId: provisioningReservation.generationId,
+        functionalCurrency: sourceCurrencyAnchor.currency,
+      });
       const cloneDesc =
         cleanMode === 'full_unmasked'
           ? `Unmasked (full data) ${cleanEnv.toUpperCase()} clone of ${source.name}`
@@ -5510,6 +5540,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           pathGenerationId: registered.pathGenerationId,
         });
       }
+      const targetCurrency = tgtDb.prepare(
+        'SELECT currency FROM ledgers WHERE id = 1'
+      ).get()?.currency;
+      if (targetCurrency !== sourceCurrencyAnchor.currency) {
+        throw new LedgerError('Full clone target ledger currency differs from the verified source system currency.', 409, 'CLONE_TARGET_CURRENCY_INCONSISTENT');
+      }
+      activateCoreBoundBooksSystem(tgtDb, {
+        systemSlug: slug,
+        erpGuid,
+        pathGenerationId: provisioningReservation.generationId,
+        currency: targetCurrency,
+      });
       const completedSystem = getSystemById(registered.id);
       pathReservations.transition({
         generationId: provisioningReservation.generationId,
@@ -5552,16 +5594,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           // ignore
         }
       }
-      if (clonePlan) {
-        // Do not infer ownership from post-failure existence. A sidecar may
-        // have appeared after preflight through an external actor; only paths
-        // explicitly created and recorded by this clone are eligible for rollback.
-        rollbackNewCatalogPaths(clonePlan.createdFiles, clonePlan.createdDirectories);
+      if (coreBindingProvisioned && coreBindingIdentity) {
+        fenceCoreBoundProvisioning(coreBindingIdentity, 'FULL_CLONE_FAILED');
+      } else {
+        if (clonePlan) {
+          // Do not infer ownership from post-failure existence. A sidecar may
+          // have appeared after preflight through an external actor; only paths
+          // explicitly created and recorded by this clone are eligible for rollback.
+          rollbackNewCatalogPaths(clonePlan.createdFiles, clonePlan.createdDirectories);
+        }
+        cleanupProvisioningGeneration(provisioningReservation, {
+          createdFiles: clonePlan?.createdFiles || [],
+          createdDirectories: clonePlan?.createdDirectories || [],
+        });
       }
-      cleanupProvisioningGeneration(provisioningReservation, {
-        createdFiles: clonePlan?.createdFiles || [],
-        createdDirectories: clonePlan?.createdDirectories || [],
-      });
       if (err?.code === 'PROVISIONING_TARGET_EXISTS') {
         throw new LedgerError('Full-data clone destination already exists; refusing to adopt or overwrite Catalog storage.', 409);
       }
