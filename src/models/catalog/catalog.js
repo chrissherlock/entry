@@ -865,14 +865,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   const contextCache = new Map();
   let coreCurrencyProvisioner = null;
+  let coreServiceInstance = null;
   function setCoreCurrencyProvisioner(service) {
-    if (!service || typeof service.provisionSystemBook !== 'function' ||
-        typeof service.activateSystemBookBinding !== 'function' ||
-        typeof service.markSystemBookManualRepair !== 'function') {
+    const provisioner = service?.systemCurrency || service;
+    if (!provisioner || typeof provisioner.provisionSystemBook !== 'function' ||
+        typeof provisioner.activateSystemBookBinding !== 'function' ||
+        typeof provisioner.markSystemBookManualRepair !== 'function') {
       throw new Error('Catalog requires a complete Core system-currency provisioner.');
     }
-    coreCurrencyProvisioner = service;
+    coreServiceInstance = service?.systemCurrency ? service : null;
+    coreCurrencyProvisioner = provisioner;
     return true;
+  }
+  function getCoreService() {
+    return coreServiceInstance;
   }
   const MAX_CACHED_CONTEXTS = 24;
   const CONTEXT_IDLE_TTL_MS = 15 * 60 * 1000;
@@ -9318,6 +9324,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     traceStore,
     pathReservations,
     setCoreCurrencyProvisioner,
+    getCoreService,
     getCatalogSettings,
     updateCatalogSettings,
     seedCatalogAdminFromHash,
