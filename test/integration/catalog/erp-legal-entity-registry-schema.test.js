@@ -90,7 +90,7 @@ test('system ownership is one system-level binding and requires independent appr
     assert.equal(db.prepare('SELECT accounting_entity_ref FROM bookkeeping_system_accounting_entity_owner').get().accounting_entity_ref, ref);
     assert.throws(() => db.prepare('INSERT INTO bookkeeping_system_accounting_entity (id,accounting_entity_ref,owner_event_ref) VALUES (2,?,?)').run(ref, eventRef), /CHECK constraint failed/i);
     assert.throws(() => db.prepare('UPDATE bookkeeping_system_accounting_entity SET accounting_entity_ref = ?, version = version + 1 WHERE id = 1').run(ref), /matching superseding event/i);
-    assert.throws(() => db.prepare('DELETE FROM bookkeeping_system_accounting_entity WHERE id = 1').run(), /matching effective revocation/i);
+    assert.throws(() => db.prepare('DELETE FROM bookkeeping_system_accounting_entity WHERE id = 1').run(), /matching revocation event/i);
     assert.throws(() => db.prepare('UPDATE bookkeeping_system_owner_history SET reason = ? WHERE owner_event_ref = ?').run('rewritten', eventRef), /append-only/i);
     const revokeRef = addOwnerEvent(db, null, 'REVOCATION', eventRef);
     assert.ok(revokeRef);
