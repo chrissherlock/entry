@@ -123,7 +123,7 @@ test('Catalog refuses to replace a committed setup-token hash when the configure
 
     assert.throws(
       () => createCatalog(dir, { skipEnvInitialAdmin: true, setupToken: 'different-catalog-recovery-token' }),
-      /does not match the committed token hash/i,
+      /does not match the committed first-run setup token hash/i,
     );
     const probe = new DatabaseSync(path.join(dir, 'catalog.db'));
     try {
