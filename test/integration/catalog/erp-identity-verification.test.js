@@ -181,6 +181,9 @@ test('evidence provenance separates submitter, acquirer, authority and channel; 
     assert.equal(row.source_authority_ref,AUTHORITY);
     assert.equal(row.verification_channel_ref,CHANNEL);
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS n FROM erp_identity_verification_decisions').get().n),0);
+    const auditDetails = db.prepare('SELECT details_json FROM erp_audit_logs').all().map((row) => row.details_json).join(' ');
+    assert.equal(auditDetails.includes('basis:synthetic:1'),false);
+    assert.equal(auditDetails.includes('source-record:synthetic-1'),false);
     const link = svc.linkEvidence({
       claimRef:claim.claimRef,claimVersion:1,evidenceDocumentRef:evidence.evidenceDocumentRef,
       evidenceRoleRef:ROLE_SUPPORTS,evidenceRoleVersion:'1',actorPrincipalRef:'human:7',
@@ -391,6 +394,9 @@ test('wrong tenant, generic admin, missing capability and unavailable #627 adapt
     assert.throws(() => createClaim(svc,{actor:admin}),(e) => e.code === 'IDENTITY_GOVERNANCE_ACCESS_DENIED');
     const noPermission = { ...maker,permissions:[] };
     assert.throws(() => createClaim(svc,{actor:noPermission}),(e) => e.code === 'IDENTITY_GOVERNANCE_ACCESS_DENIED');
+    const genericOperator = { ...maker,role:'operator',permissions:[] };
+    assert.throws(() => createClaim(svc,{actor:genericOperator}),(e) => e.code === 'IDENTITY_GOVERNANCE_ACCESS_DENIED');
+    assert.deepEqual(Object.keys(svc).sort(),['correctClaim','createClaim','createVerificationDecision','getCurrentDecision','linkEvidence','recordLifecycleEvent','registerEvidence','resolveForAccountingEntity'].sort());
     const unavailable = service(db,{resolveSubject:undefined});
     assert.throws(() => createClaim(unavailable),(e) => e.code === 'IDENTITY_REFERENCE_RESOLVER_UNAVAILABLE');
   } finally { db.close(); }
