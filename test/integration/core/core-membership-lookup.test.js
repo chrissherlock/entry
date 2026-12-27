@@ -19,7 +19,12 @@ function setup({ tenantGuid = TENANT_A, persistedTenantGuid = TENANT_A, principa
   const governance = createCoreGovernanceService(db);
   governance.createBook({ bookId: 'book-1', name: 'Lookup test book' });
   governance.createBook({ bookId: 'book-2', name: 'Other book' });
-  db.prepare('UPDATE books SET tenant_erp_guid = ? WHERE book_id IN (?, ?)').run(persistedTenantGuid, 'book-1', 'book-2');
+  if (persistedTenantGuid) {
+    db.prepare('UPDATE books SET tenant_erp_guid = ?, system_book_id = ? WHERE book_id = ?')
+      .run(persistedTenantGuid, 'book-1', 'book-1');
+    db.prepare('UPDATE books SET tenant_erp_guid = ?, system_book_id = ? WHERE book_id = ?')
+      .run(persistedTenantGuid, 'book-1', 'book-2');
+  }
   const principalState = principal === undefined
     ? { tenantErpGuid: TENANT_A, principalType: 'human', principalId: '42', isActive: true }
     : principal;
