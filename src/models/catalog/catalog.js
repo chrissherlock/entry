@@ -7649,6 +7649,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             const columns = stagedDb.prepare(`PRAGMA table_info(${quotedTable})`).all();
             for (const column of columns) {
               const columnName = String(column.name || '').toLowerCase();
+              if (label === 'Books' && tableName === 'books_system_currency_anchor' &&
+                  columnName === 'erp_guid') continue; // Rebound with the complete Catalog generation after staging.
               if (!['erp_guid', 'module_guid', 'owner_module_guid'].includes(columnName)) continue;
               if (tableName === 'accounts' && columnName === 'owner_module_guid' &&
                   columns.some((item) => String(item.name || '').toLowerCase() === 'owner_module_key')) continue;
