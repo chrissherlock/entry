@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ensureLegalEntityRegistrySchemaV1 } from '../../../src/models/erp/legal-entity-schema.js';
 
 function database() {
@@ -79,6 +82,39 @@ test('system ownership cannot be assigned without a matching effective verified 
   } finally { db.close(); }
 });
 
+test('legal-basis corrections remain append-only and cannot cross entity or subject boundaries', () => {
+  const db = database();
+  try {
+    ensureLegalEntityRegistrySchemaV1(db);
+    const entity = addEntity(db), otherEntity = addEntity(db);
+    addBasis(db, entity);
+    const original = db.prepare('SELECT basis_relationship_ref FROM accounting_entity_basis_relationships').get().basis_relationship_ref;
+    db.prepare("INSERT INTO accounting_entity_basis_relationships (accounting_entity_ref,subject_kind,subject_ref,jurisdiction_profile_ref,profile_version,legal_form_ref,legal_form_version,authority_ref,authority_version,verification_channel_ref,channel_version,verifier_eligibility_rule_ref,rule_version,claim_ref,claim_version,verification_decision_ref,valid_from,actor_principal_ref,reason,supersedes_relationship_ref) VALUES (?,'LEGAL_PERSON','subject:company:1','urn:entry:jurisdiction-profile:AU:NSW','1','AU_COMPANY','1','urn:entry:authority:AU:ASIC','1','urn:entry:verification-channel:AU:ASIC-ORG-REGISTER','1','urn:entry:verifier-rule:AU:COMPANY','1','claim:2','1','decision:2','2001-01-01T00:00:00Z','principal:maker','corrected source-backed basis',?)").run(entity, original);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM accounting_entity_basis_relationships').get().count), 2);
+    assert.throws(() => db.prepare("INSERT INTO accounting_entity_basis_relationships (accounting_entity_ref,subject_kind,subject_ref,jurisdiction_profile_ref,profile_version,legal_form_ref,legal_form_version,authority_ref,authority_version,verification_channel_ref,channel_version,verifier_eligibility_rule_ref,rule_version,claim_ref,claim_version,verification_decision_ref,valid_from,actor_principal_ref,reason,supersedes_relationship_ref) VALUES (?,'LEGAL_PERSON','subject:company:1','urn:entry:jurisdiction-profile:AU:NSW','1','AU_COMPANY','1','urn:entry:authority:AU:ASIC','1','urn:entry:verification-channel:AU:ASIC-ORG-REGISTER','1','urn:entry:verifier-rule:AU:COMPANY','1','claim:3','1','decision:3','2002-01-01T00:00:00Z','principal:maker','cross-entity correction',?)").run(otherEntity, original), /same entity and typed subject/i);
+  } finally { db.close(); }
+});
+
+test('lifecycle archive, reactivation and supersession are attributed and append-only', () => {
+  const db = database();
+  try {
+    ensureLegalEntityRegistrySchemaV1(db);
+    const entity = addEntity(db), successor = addEntity(db);
+    const insert = db.prepare("INSERT INTO accounting_entity_lifecycle_events (accounting_entity_ref,event_type,effective_at,actor_principal_ref,approver_principal_ref,reason,claim_ref,verification_decision_ref,related_accounting_entity_ref,supersedes_event_ref) VALUES (?,?,?,'principal:maker','principal:checker','documented lifecycle event',NULL,NULL,?,?)");
+    insert.run(entity, 'ARCHIVED', '2001-01-01T00:00:00Z', null, null);
+    const archived = db.prepare('SELECT lifecycle_event_ref FROM accounting_entity_lifecycle_events ORDER BY rowid DESC LIMIT 1').get().lifecycle_event_ref;
+    insert.run(entity, 'REACTIVATED', '2002-01-01T00:00:00Z', null, archived);
+    const reactivated = db.prepare('SELECT lifecycle_event_ref FROM accounting_entity_lifecycle_events ORDER BY rowid DESC LIMIT 1').get().lifecycle_event_ref;
+    insert.run(entity, 'SUPERSEDED', '2003-01-01T00:00:00Z', successor, reactivated);
+    const superseded = db.prepare('SELECT lifecycle_event_ref FROM accounting_entity_lifecycle_events ORDER BY rowid DESC LIMIT 1').get().lifecycle_event_ref;
+    assert.ok(superseded);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM accounting_entity_lifecycle_events').get().count), 3);
+    assert.throws(() => insert.run(successor, 'REACTIVATED', '2004-01-01T00:00:00Z', null, archived), /same entity/i);
+    assert.throws(() => db.prepare('UPDATE accounting_entity_lifecycle_events SET reason = ?').run('rewritten'), /append-only/i);
+    assert.throws(() => db.prepare('DELETE FROM accounting_entity_lifecycle_events').run(), /cannot be deleted/i);
+  } finally { db.close(); }
+});
+
 test('system ownership is one system-level binding and requires independent approval', () => {
   const db = database();
   try {
@@ -120,18 +156,61 @@ test('system owner events form one chronological chain and each ERP database has
   } finally { first.close(); second.close(); }
 });
 
-test('lineage rejects self-links and cycles', () => {
+test('lineage preserves succession, merger and split links and rejects duplicate, cyclic or rewritten links', () => {
   const db = database();
   try {
     ensureLegalEntityRegistrySchemaV1(db);
-    const a = addEntity(db), b = addEntity(db), c = addEntity(db);
+    const a = addEntity(db), b = addEntity(db), c = addEntity(db), d = addEntity(db);
     const insert = db.prepare("INSERT INTO accounting_entity_lineage (predecessor_accounting_entity_ref,successor_accounting_entity_ref,relationship_type_ref,relationship_type_version,effective_at,actor_principal_ref,approver_principal_ref,reason,verification_decision_ref) VALUES (?,?,'relationship:predecessor-of','1','2000-01-01T00:00:00Z','principal:maker','principal:checker','documented succession','decision:lineage')");
     insert.run(a, b);
-    insert.run(b, c);
+    insert.run(a, c);
+    insert.run(d, c);
+    assert.throws(() => insert.run(a, b), /UNIQUE constraint failed/i);
     assert.throws(() => insert.run(c, a), /cannot contain a cycle/i);
     assert.throws(() => insert.run(a, a), /cannot contain a cycle/i);
-    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM accounting_entity_lineage').get().count), 2);
+    const ref = db.prepare('SELECT lineage_relationship_ref FROM accounting_entity_lineage ORDER BY rowid LIMIT 1').get().lineage_relationship_ref;
+    assert.throws(() => db.prepare('UPDATE accounting_entity_lineage SET reason = ? WHERE lineage_relationship_ref = ?').run('rewritten', ref), /append-only/i);
+    assert.throws(() => db.prepare('DELETE FROM accounting_entity_lineage WHERE lineage_relationship_ref = ?').run(ref), /cannot be deleted/i);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM accounting_entity_lineage').get().count), 3);
   } finally { db.close(); }
+});
+
+test('competing ERP database connections cannot fork the owner event chain or overwrite a newer version', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'entry-legal-entity-'));
+  const file = join(dir, 'erp.db');
+  const first = new DatabaseSync(file), second = new DatabaseSync(file);
+  try {
+    first.exec('PRAGMA busy_timeout = 0;');
+    second.exec('PRAGMA busy_timeout = 0;');
+    ensureLegalEntityRegistrySchemaV1(first);
+    ensureLegalEntityRegistrySchemaV1(second);
+    const originalEntity = addEntity(first);
+    addBasis(first, originalEntity);
+    const originalEvent = addOwnerEvent(first, originalEntity);
+    first.prepare('INSERT INTO bookkeeping_system_accounting_entity (id,accounting_entity_ref,owner_event_ref) VALUES (1,?,?)').run(originalEntity, originalEvent);
+
+    first.exec('BEGIN IMMEDIATE;');
+    assert.throws(() => second.exec('BEGIN IMMEDIATE;'), /database is locked/i);
+    first.exec('ROLLBACK;');
+
+    const replacementEntity = addEntity(first);
+    addBasis(first, replacementEntity);
+    const replacementEvent = addOwnerEvent(first, replacementEntity, 'ASSIGNMENT', originalEvent, '2001-01-01T00:00:00.000Z');
+    first.exec('BEGIN IMMEDIATE;');
+    first.prepare('UPDATE bookkeeping_system_accounting_entity SET accounting_entity_ref = ?, owner_event_ref = ?, version = version + 1, updated_at = strftime(\'%Y-%m-%dT%H:%M:%fZ\',\'now\') WHERE id = 1 AND version = 1')
+      .run(replacementEntity, replacementEvent);
+    first.exec('COMMIT;');
+
+    const staleWrite = second.prepare('UPDATE bookkeeping_system_accounting_entity SET accounting_entity_ref = ?, owner_event_ref = ?, version = version + 1 WHERE id = 1 AND version = 1')
+      .run(originalEntity, originalEvent);
+    assert.equal(Number(staleWrite.changes), 0);
+    assert.equal(second.prepare('SELECT version FROM bookkeeping_system_accounting_entity WHERE id = 1').get().version, 2);
+    assert.throws(() => addOwnerEvent(second, originalEntity, 'ASSIGNMENT', originalEvent, '2002-01-01T00:00:00.000Z'), /chronological event chain/i);
+  } finally {
+    first.close();
+    second.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('failed schema migration rolls back every table created by the attempt', () => {
