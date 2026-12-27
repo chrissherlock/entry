@@ -16,9 +16,9 @@ function addBasis(db, entityRef) {
   db.prepare("INSERT INTO accounting_entity_basis_relationships (accounting_entity_ref,subject_kind,subject_ref,jurisdiction_profile_ref,profile_version,legal_form_ref,legal_form_version,authority_ref,authority_version,verification_channel_ref,channel_version,verifier_eligibility_rule_ref,rule_version,claim_ref,claim_version,verification_decision_ref,valid_from,actor_principal_ref,reason) VALUES (?,'LEGAL_PERSON','subject:company:1','urn:entry:jurisdiction-profile:AU:NSW','1','AU_COMPANY','1','urn:entry:authority:AU:ASIC','1','urn:entry:verification-channel:AU:ASIC-ORG-REGISTER','1','urn:entry:verifier-rule:AU:COMPANY','1','claim:1','1','decision:1','2000-01-01T00:00:00.000Z','principal:maker','source-backed basis')").run(entityRef);
 }
 
-function addOwnerEvent(db, entityRef, eventType = 'ASSIGNMENT', supersedes = null) {
-  db.prepare("INSERT INTO bookkeeping_system_owner_history (event_type,accounting_entity_ref,effective_at,actor_principal_ref,approver_principal_ref,reason,claim_ref,verification_decision_ref,supersedes_event_ref) VALUES (?,?,'2000-01-01T00:00:00.000Z','principal:maker','principal:checker','approved source-backed decision','claim:1','decision:1',?)")
-    .run(eventType, entityRef, supersedes);
+function addOwnerEvent(db, entityRef, eventType = 'ASSIGNMENT', supersedes = null, effectiveAt = '2000-01-01T00:00:00.000Z') {
+  db.prepare("INSERT INTO bookkeeping_system_owner_history (event_type,accounting_entity_ref,effective_at,actor_principal_ref,approver_principal_ref,reason,claim_ref,verification_decision_ref,supersedes_event_ref) VALUES (?,?,?,'principal:maker','principal:checker','approved source-backed decision','claim:1','decision:1',?)")
+    .run(eventType, entityRef, effectiveAt, supersedes);
   return db.prepare('SELECT owner_event_ref FROM bookkeeping_system_owner_history ORDER BY rowid DESC LIMIT 1').get().owner_event_ref;
 }
 
@@ -75,7 +75,7 @@ test('system ownership cannot be assigned without a matching effective verified 
     addBasis(db, ref);
     const eventRef = addOwnerEvent(db, ref);
     assert.ok(eventRef);
-    assert.throws(() => addOwnerEvent(db, ref), /Only one unsuperseded system ownership event/i);
+    assert.throws(() => addOwnerEvent(db, ref, 'ASSIGNMENT', null, '2001-01-01T00:00:00.000Z'), /single chronological event chain/i);
   } finally { db.close(); }
 });
 
@@ -92,12 +92,32 @@ test('system ownership is one system-level binding and requires independent appr
     assert.throws(() => db.prepare('UPDATE bookkeeping_system_accounting_entity SET accounting_entity_ref = ?, version = version + 1 WHERE id = 1').run(ref), /matching superseding event/i);
     assert.throws(() => db.prepare('DELETE FROM bookkeeping_system_accounting_entity WHERE id = 1').run(), /matching revocation event/i);
     assert.throws(() => db.prepare('UPDATE bookkeeping_system_owner_history SET reason = ? WHERE owner_event_ref = ?').run('rewritten', eventRef), /append-only/i);
-    const revokeRef = addOwnerEvent(db, null, 'REVOCATION', eventRef);
+    const revokeRef = addOwnerEvent(db, null, 'REVOCATION', eventRef, '2001-01-01T00:00:00.000Z');
     assert.ok(revokeRef);
     db.prepare('DELETE FROM bookkeeping_system_accounting_entity WHERE id = 1').run();
     assert.equal(db.prepare('SELECT * FROM bookkeeping_system_accounting_entity_owner').get(), undefined);
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 2);
   } finally { db.close(); }
+});
+
+test('system owner events form one chronological chain and each ERP database has one owner', () => {
+  const first = database(), second = database();
+  try {
+    ensureLegalEntityRegistrySchemaV1(first);
+    ensureLegalEntityRegistrySchemaV1(second);
+    const firstEntity = addEntity(first), secondEntity = addEntity(second);
+    addBasis(first, firstEntity);
+    addBasis(second, secondEntity);
+    const firstEvent = addOwnerEvent(first, firstEntity);
+    const secondEvent = addOwnerEvent(second, secondEntity);
+    first.prepare('INSERT INTO bookkeeping_system_accounting_entity (id,accounting_entity_ref,owner_event_ref) VALUES (1,?,?)').run(firstEntity, firstEvent);
+    second.prepare('INSERT INTO bookkeeping_system_accounting_entity (id,accounting_entity_ref,owner_event_ref) VALUES (1,?,?)').run(secondEntity, secondEvent);
+    assert.equal(first.prepare('SELECT accounting_entity_ref FROM bookkeeping_system_accounting_entity_owner').get().accounting_entity_ref, firstEntity);
+    assert.equal(second.prepare('SELECT accounting_entity_ref FROM bookkeeping_system_accounting_entity_owner').get().accounting_entity_ref, secondEntity);
+    assert.notEqual(firstEntity, secondEntity);
+    assert.equal(first.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%ledger%owner%'").get(), undefined);
+    assert.throws(() => addOwnerEvent(first, firstEntity, 'ASSIGNMENT', null, '2001-01-01T00:00:00.000Z'), /single chronological event chain/i);
+  } finally { first.close(); second.close(); }
 });
 
 test('lineage rejects self-links and cycles', () => {
