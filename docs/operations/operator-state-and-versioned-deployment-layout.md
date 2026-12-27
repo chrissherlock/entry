@@ -49,8 +49,10 @@ This specification defines the source-grounded operator-state manifest, canonica
 2. **Permissions:** Release trees are read-only for the service account (`root:<svc-group>`, `0755`/`0644`). Only `DATA_DIR` (`0700`/`0600`), `shared/logs`, and `shared/run` are writable by the service user under `umask 0077`.
 3. **Retention:** Retain the active release plus at least one previous known-good release for instant rollback. Never move or delete unknown operator dotfiles.
 
-## 6. Verification Command (`AC-01.8`)
+## 6. Transactional Release Manager and Verification Commands (`#693`, `#694`)
+
+`scripts/release-manager.mjs` implements immutable release staging (`stageCandidateRelease`), atomic activation with deterministic rollback (`activateReleaseWithRollback`), and journaled in-place conversion (`convertInPlaceInstallLayout`).
 
 ```sh
-NODE_ENV=test node --test test/scripts/operator-state-layout-contract.test.js
+NODE_ENV=test node --test test/scripts/operator-state-layout-contract.test.js test/scripts/transactional-release-upgrade.test.js test/scripts/installer-npm-ci-contract.test.js
 ```
