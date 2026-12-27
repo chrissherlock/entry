@@ -413,3 +413,90 @@ The design is to be assessed against synthetic cases only:
 10. Privileged evidence review: purpose-bound, time-limited, attributable and audited; no generic API/log disclosure.
 
 All examples are synthetic and assert no actual registry result, identity, authority or evidence payload.
+
+
+## 11. Runtime implementation appendix (#1000)
+
+**Implementation owner:** [#1000](https://github.com/chrissherlock/entry/issues/1000), consumed by [#625](https://github.com/chrissherlock/entry/issues/625).
+
+**Status boundary:** This appendix records the runtime implementation contract. The conceptual rules in §§1–10 remain authoritative. The schema installer is explicit and is not invoked by normal ERP database startup. Its presence in source does not authorise a production migration, evidence operation, legacy import, owner assignment or destructive action. Only synthetic fixtures are used for verification.
+
+### 11.1 ERP system scope and schema objects
+
+The runtime is stored in the ERP database for one Bookkeeping System. **ensureIdentityVerificationSchemaV1(db, { systemRef })** verifies the exact **erp_metadata.erp_guid**, installs schema version 1 in one transaction and rejects a partial/unknown installation rather than repairing it. It is intentionally not called by **openErpDatabase()**.
+
+| Object | Runtime responsibility and invariant |
+|---|---|
+| **erp_identity_claims** | Stable claim identity and controlled current-version pointer, scoped by the exact ERP system. |
+| **erp_identity_claim_versions** | Append-only typed subject, predicate/version, value-kind/reference/version, origin, asserting actor, assertion/recorded times and correction link. |
+| **erp_identity_evidence_documents** | Separate evidence metadata and acquisition provenance. Stores opaque source-record, authority and channel references, actors, event/recorded times and optional digest metadata; no payload, URI or credential. |
+| **erp_identity_claim_evidence_links** | Immutable association of one evidence record and role/version to one exact claim version. |
+| **erp_identity_verification_decisions** | Immutable finding and assessment, exact #627 context, verifier eligibility, rationale and effective interval. |
+| **erp_identity_decision_evidence** | The exact immutable evidence/role set considered by one decision; composite foreign keys enforce same-system, same-claim-version associations. |
+| **erp_identity_lifecycle_events** | Append-only withdrawal, invalidation, dispute, revocation, expiry and supersession overlays, purpose-scoped with separate effective/recorded times. |
+| **erp_identity_current_decisions** | Controlled current-decision projection; it advances only to a decision that explicitly supersedes the prior pointer. |
+| **erp_identity_idempotency** | Immutable request digest/result reference; repeated identical requests return the original result, while key reuse with a different operation or payload is rejected. |
+| **erp_identity_schema_migrations** | Immutable migration version/name/time register. |
+
+Claim versions, evidence documents, evidence associations, decisions, decision evidence, lifecycle events, idempotency records and migration history reject update/delete. The claim and current-decision pointers are projections with guarded, monotonic transitions. All writes and the ERP audit record use the same SQLite transaction; audit failure rolls back the mutation and idempotency record.
+
+### 11.2 Typed claim and dependency interfaces
+
+The service exposes **createClaim** and **correctClaim**. A claim version contains exactly one #628 subject kind/reference, a #630 predicate reference/version, a typed value kind/reference/version, origin, asserting principal, assertion time and reason code. Correction appends the next version and advances the current pointer; the prior version remains immutable.
+
+Before a claim is persisted, the service requires exact resolver results for:
+- **resolveSubject({ systemRef, subjectKind, subjectRef, effectiveAt })** — #628 subject identity and validity;
+- **resolveClaimPredicate({ systemRef, predicateRef, predicateVersion, subjectKind, valueKind, effectiveAt })** — permitted subject/value kinds and predicate version;
+- for a **HAS_REGISTRATION_IDENTIFIER**-style predicate, **resolveIdentifierAssignment** and **resolveIdentifierType** — exact #629 opaque assignment/type/version.
+
+Every resolver result must affirm the exact requested system and reference/version and must not be inactive or outside its effective interval. Missing adapters fail closed. This runtime does not create #627 catalogue entries, #628 subject IDs or #629 identifier assignments/types.
+
+The claim value is a typed, non-payload value/reference. Raw protected identifier values, protected-value references and reusable comparison tokens are not accepted in the claim projection.
+
+### 11.3 Evidence acquisition and exact association
+
+**registerEvidence** records the evidence kind, opaque source-record reference, optional exact source authority/channel references, acquisition method, acquiring principal, distinct submitter principal, source/acquisition timestamps, optional source validity interval and optional SHA-256/SHA-512 digest. Independent portal/API retrieval and direct authority confirmation require the exact #627 authority and permitted channel resolvers. The service does not fetch sources or inspect payloads.
+
+**linkEvidence** associates an evidence reference and role/version with one exact claim version. Supported role references are SUPPORTS, CONTRADICTS, CONTEXTUAL and SUPERSEDED. A hash remains an integrity datum only. The decision must explicitly name its evidence set; the service rejects unlinked, duplicate, wrong-system, wrong-claim, invalidated or out-of-interval evidence.
+
+### 11.4 Decision creation and verifier eligibility
+
+**createVerificationDecision** requires a non-empty exact evidence set, a finding (SUPPORTED, NOT_SUPPORTED or INCONCLUSIVE), an assessment method (DOCUMENT_REVIEW or INDEPENDENT_AUTHORITY_CONFIRMATION), exact #627 profile/authority/channel/verifier-rule references and versions, an attributable verifier and an effective interval. Assurance is derived from the method; it is not a caller-controlled status.
+
+The service re-resolves each #627 reference at the decision effective time. Verifier eligibility is a separate authoritative result; an application role or generic administrator permission is not verifier qualification. Where the exact rule requires maker/verifier separation, the service rejects a shared principal. A SUPPORTED finding requires supporting evidence and rejects an unresolved contradicting evidence association. The decision and exact evidence set are immutable; a later decision must advance the current pointer by explicitly superseding its predecessor.
+
+### 11.5 Lifecycle and current-reliance resolver
+
+**recordLifecycleEvent** appends target-specific, purpose-scoped events. Claim events support withdrawal, supersession, invalidation and dispute open/resolve; evidence events support invalidation, revocation, expiry and dispute open/resolve; decision events support revocation, expiry, supersession and dispute open/resolve. The event does not rewrite the original finding.
+
+**getCurrentDecision** resolves only the exact claim and decision references. It requires:
+1. the decision's claim version to remain the current claim version and the decision to remain the current pointer;
+2. a SUPPORTED finding and an effective decision interval at the requested business time;
+3. no effective withdrawal, invalidation, supersession, revocation, expiry or unresolved dispute for the requested purpose;
+4. source evidence validity at that time;
+5. revalidation of the exact #627 profile, authority, channel and verifier-eligibility versions, plus #628 subject and #629 identifier references where applicable; and
+6. a non-empty exact evidence set.
+
+Any missing, stale, inaccessible, conflicting, disputed or out-of-interval reference fails closed. The resolver returns opaque references and minimised non-sensitive metadata only; it does not enumerate other systems or reveal inaccessible-record existence.
+
+### 11.6 #625 internal resolver contract
+
+**resolveForAccountingEntity({ claimRef, verificationDecisionRef, accountingEntityRef, effectiveAt, actorPrincipalRef, actor })** is the narrow internal adapter for #625. It resolves the exact current supported decision for purpose **LEGAL_ENTITY_OWNER_ASSIGNMENT**, requires a legal-person or legal-arrangement subject, and returns the exact claim/decision/entity references, a basis-relationship object containing the #627/#628/#629 references and effective interval, and the decision's exact evidence refs. The caller must bind this result to the persisted #625 proposal and independently approved maker/checker workflow; a verification decision alone does not assign a ledger or authorise an owner change.
+
+The adapter requires an authenticated, active principal with **identity.verification.resolve** and the exact tenant ERP identity. #625 integration must pass the authenticated checker context to the adapter. There is no public generic claim/evidence search endpoint.
+
+### 11.7 Access, audit, retention and failure behavior
+
+Write operations require explicit **identity.claim.create**, **identity.claim.correct**, **identity.evidence.register**, **identity.evidence.link**, **identity.verification.decide** or **identity.lifecycle.manage** capabilities. Resolution requires **identity.verification.resolve**. Disabled, generic Admin, wrong-tenant and insufficient-capability actors are denied. Evidence payload and protected-value access are not implemented.
+
+Audit records contain opaque refs, controlled codes, actors, purposes and timestamps only. Free-text reasons are bounded and reject obvious identifier/credential/URL/path material. No raw source response, payload, protected value, storage URI or credential is persisted.
+
+No universal retention duration is selected. This implementation does not delete evidence/claim/decision history and does not add payload storage. Any future retention, legal-hold, deletion, key-management or payload-access mechanism requires a separately accepted security/privacy contract and implementation scope. Backup/restore must preserve the ERP database transactionally; a missing or inconsistent schema/current pointer is an error, not a reason to reconstruct history heuristically.
+
+**Failure behavior:** missing owning resolver → IDENTITY_REFERENCE_RESOLVER_UNAVAILABLE; wrong-system or mismatched reference → IDENTITY_REFERENCE_NOT_ACCEPTABLE; stale claim/decision → IDENTITY_CLAIM_VERSION_STALE / IDENTITY_DECISION_NOT_CURRENT; unsupported finding → IDENTITY_DECISION_NOT_SUPPORTED; invalid/disputed lifecycle → IDENTITY_DECISION_NOT_RELIABLE / IDENTITY_DECISION_DISPUTED; access failure → IDENTITY_GOVERNANCE_ACCESS_DENIED. #625 must preserve its fail-closed response and must not infer a positive result from an opaque caller-supplied reference.
+
+### 11.8 Verification and explicit limitations
+
+Synthetic integration coverage is maintained in **test/integration/catalog/erp-identity-verification.test.js**. It covers system binding and explicit migration, typed subjects/predicates, correction immutability, evidence provenance/association, independent verifier eligibility, exact evidence binding, current-decision resolution, disputes/revocation, #625 basis output, access denial, idempotency and audit-failure rollback.
+
+The #627 profile/authority/channel/verifier catalogue and #629 identifier assignment/type runtime are owning dependencies, not implemented or fabricated here. Until their authoritative adapters are connected, the relevant claim and decision operations remain unavailable. No production migration, source retrieval, evidence-payload access, raw protected-value access, legacy promotion, backfill or real ledger-owner assignment is part of #1000.
