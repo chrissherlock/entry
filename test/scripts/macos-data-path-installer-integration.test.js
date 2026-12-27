@@ -12,7 +12,7 @@ test('main macOS user installer verifies the resolved DATA_DIR before runtime mu
   const resolver = installer.indexOf('scripts/resolve-data-dir.mjs', platformGate);
   const verifier = installer.indexOf('scripts/verify-macos-data-path-trust.mjs', platformGate);
   const runtimeDirectoryMutation = installer.indexOf('mkdir -p "$(dirname "$ENV_FILE")"', platformGate);
-  const dependencyInstall = installer.indexOf('"$NPM_BIN" --prefix "$INSTALL_DIR" install', platformGate);
+  const dependencyInstall = installer.indexOf('"$NPM_BIN" --prefix "$INSTALL_DIR" ci --omit=dev', platformGate);
 
   assert.notEqual(platformGate, -1, 'macOS user-mode installer gate exists');
   assert.ok(resolver > platformGate, 'effective DATA_DIR is resolved inside the gate');

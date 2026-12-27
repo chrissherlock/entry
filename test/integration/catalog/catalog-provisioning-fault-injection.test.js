@@ -5,6 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 
+// Fault injection hooks in catalog.js are strictly gated on NODE_ENV=test.
+process.env.NODE_ENV = 'test';
+
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'entry-catalog-fault-inj-'));
 }

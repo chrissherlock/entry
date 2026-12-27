@@ -319,6 +319,6 @@ test('installer preserves NODE_BIN and runs npm with the selected Node directory
   assert.ok(installer.includes('bin="${NODE_BIN:-$(command -v node || true)}"'));
   assert.ok(installer.includes('PATH="$NODE_BIN_DIR:$PATH"'));
   assert.ok(installer.includes('NPM_BIN="$(command -v npm || true)"'));
-  assert.ok(installer.includes('"$NPM_BIN" --prefix "$INSTALL_DIR" install'));
+  assert.ok(installer.includes('"$NPM_BIN" --prefix "$INSTALL_DIR" ci --omit=dev'));
   assert.ok(serviceInstaller.includes('NODE_BIN="${NODE_BIN:-$(command -v node || true)}"'));
 });
