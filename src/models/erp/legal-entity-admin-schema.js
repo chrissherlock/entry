@@ -7,11 +7,10 @@ function objectNames(db, type) {
 }
 
 function verify(db) {
+  const tables = objectNames(db, 'table');
   const proposalTables = ['bookkeeping_system_owner_proposals', 'bookkeeping_system_owner_proposal_decisions'];
   const missingProposalTables = proposalTables.filter((name) => !tables.has(name));
   if (missingProposalTables.length) throw new Error('Legal-entity owner-proposal schema is incomplete: ' + missingProposalTables.join(', '));
-
-  const tables = objectNames(db, 'table');
   if (!tables.has(MIGRATIONS) || !tables.has('accounting_entity_descriptive_metadata')) {
     throw new Error('Legal-entity administration schema is incomplete.');
   }
