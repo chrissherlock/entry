@@ -204,7 +204,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     const expected = Number(expectedOwnerVersion);
     if (!Number.isSafeInteger(expected) || expected < 0) throw new TypeError('A non-negative expectedOwnerVersion is required.');
     const eventRef = expected === 0 ? null : cleanText(expectedOwnerEventRef, 'expectedOwnerEventRef', 80, { required: true });
-    const priorOwnerRef = expected === 0 ? null : cleanText(expectedOwnerRef, 'expectedOwnerRef', 80, { required: true });
+    const priorOwnerRef = expected === 0 || !expectedOwnerRef ? null : cleanText(expectedOwnerRef, 'expectedOwnerRef', 80, { required: true });
     if (expected === 0 && (expectedOwnerEventRef || expectedOwnerRef)) throw new TypeError('An initial owner proposal cannot include an existing owner binding.');
     const effective = cleanText(effectiveAt, 'effectiveAt', 40, { required: true });
     if (!Number.isFinite(Date.parse(effective))) throw new TypeError('effectiveAt must be a valid timestamp.');
@@ -232,8 +232,26 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
       }
       assertEntityAssignable(entityRef);
       const current = db.prepare('SELECT version,owner_event_ref AS ownerEventRef,accounting_entity_ref AS ownerRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
-      const currentVersion = Number(current?.version || 0);
-      if (currentVersion !== expected || (current?.ownerEventRef || null) !== eventRef ||
+      const latestHistory = db.prepare(`
+        SELECT owner_event_ref AS ownerEventRef,event_type AS eventType
+        FROM bookkeeping_system_owner_history
+        WHERE NOT EXISTS (
+          SELECT 1 FROM bookkeeping_system_owner_history successor
+          WHERE successor.supersedes_event_ref = bookkeeping_system_owner_history.owner_event_ref
+        )
+        ORDER BY recorded_at DESC LIMIT 1
+      `).get();
+      const historyCount = Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count);
+      if ((!current && latestHistory && latestHistory.eventType !== 'REVOCATION') ||
+          (current && latestHistory?.ownerEventRef !== current.ownerEventRef)) {
+        const error = new Error('System owner projection and append-only ownership history are inconsistent.');
+        error.status = 409;
+        error.code = 'SYSTEM_OWNER_PROJECTION_CONFLICT';
+        throw error;
+      }
+      const currentVersion = current ? Number(current.version) : historyCount;
+      const currentEventRef = current?.ownerEventRef || latestHistory?.ownerEventRef || null;
+      if (currentVersion !== expected || currentEventRef !== eventRef ||
           (current?.ownerRef || null) !== priorOwnerRef) {
         const error = new Error('System ownership changed; reload before proposing an assignment.');
         error.status = 409;
@@ -405,10 +423,29 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
         error.code = 'POSTED_HISTORY_OWNERSHIP_CHANGE_FORBIDDEN';
         throw error;
       }
-      const current = db.prepare('SELECT version,owner_event_ref AS ownerEventRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
-      const currentVersion = Number(current?.version || 0);
+      const current = db.prepare('SELECT version,owner_event_ref AS ownerEventRef,accounting_entity_ref AS ownerRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
+      const latestHistory = db.prepare(`
+        SELECT owner_event_ref AS ownerEventRef,event_type AS eventType
+        FROM bookkeeping_system_owner_history
+        WHERE NOT EXISTS (
+          SELECT 1 FROM bookkeeping_system_owner_history successor
+          WHERE successor.supersedes_event_ref = bookkeeping_system_owner_history.owner_event_ref
+        )
+        ORDER BY recorded_at DESC LIMIT 1
+      `).get();
+      const historyCount = Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count);
+      if ((!current && latestHistory && latestHistory.eventType !== 'REVOCATION') ||
+          (current && latestHistory?.ownerEventRef !== current.ownerEventRef)) {
+        const error = new Error('System owner projection and append-only ownership history are inconsistent.');
+        error.status = 409;
+        error.code = 'SYSTEM_OWNER_PROJECTION_CONFLICT';
+        throw error;
+      }
+      const currentVersion = current ? Number(current.version) : historyCount;
+      const currentEventRef = current?.ownerEventRef || latestHistory?.ownerEventRef || null;
       if (currentVersion !== Number(latest.expected_owner_version) ||
-          (current?.ownerEventRef || null) !== (latest.expected_owner_event_ref || null)) {
+          currentEventRef !== (latest.expected_owner_event_ref || null) ||
+          (current?.ownerRef || null) !== (latest.expected_owner_ref || null)) {
         const error = new Error('System ownership changed after this proposal was created.');
         error.status = 409;
         error.code = 'SYSTEM_OWNER_VERSION_CONFLICT';
@@ -485,7 +522,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
         `).get(
           eventType, latest.accounting_entity_ref, latest.effective_at,
           latest.maker_principal_ref, checker, rationale,
-          latest.claim_ref, latest.verification_decision_ref, current?.ownerEventRef || null
+          latest.claim_ref, latest.verification_decision_ref, currentEventRef
         );
         ownerEventRef = event.owner_event_ref;
         if (current) {
@@ -498,8 +535,8 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
         } else {
           db.prepare(`
             INSERT INTO bookkeeping_system_accounting_entity (id,accounting_entity_ref,owner_event_ref,version)
-            VALUES (1,?,?,1)
-          `).run(latest.accounting_entity_ref, event.owner_event_ref);
+            VALUES (1,?,?,?)
+          `).run(latest.accounting_entity_ref, event.owner_event_ref, currentVersion + 1);
         }
       }
 
