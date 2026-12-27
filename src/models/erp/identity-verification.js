@@ -457,8 +457,8 @@ export function createIdentityVerificationService(db, {
       audit(input.actor, 'erp.identity.verification.decision.created', 'identity_verification_decision', decision, {
         systemRef: system,claimRef: claim,claimVersion: version,finding,assessmentMethod: method,
         assuranceLevel: assurance,evidenceRefs: evidence,verifierPrincipalRef: principal,
-        jurisdictionProfileRef: profileRef,profileVersion: profileVer,authorityRef,authorityVersion,
-        verificationChannelRef: channelRef,channelVersion,verifierEligibilityRuleRef: ruleRef,
+        jurisdictionProfileRef: profileRef,profileVersion: profileVer,authorityRef,authorityVersion: authorityVer,
+        verificationChannelRef: channelRef,channelVersion: channelVer,verifierEligibilityRuleRef: ruleRef,
         verifierRuleVersion: ruleVer,effectiveFrom: from,effectiveTo: to,
         supersedesDecisionRef: supersedes,reasonCode,
       });
