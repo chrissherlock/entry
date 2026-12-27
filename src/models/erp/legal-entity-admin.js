@@ -265,7 +265,9 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
              verification_decision_ref AS verificationDecisionRef, reason,
              maker_principal_ref AS makerPrincipalRef, request_id AS requestId,
              created_at AS createdAt, decision, checker_principal_ref AS checkerPrincipalRef,
-             decided_at AS decidedAt, decision_reason AS decisionReason
+             checker_role AS checkerRole, checker_duty AS checkerDuty,
+             checker_capability AS checkerCapability, decided_at AS decidedAt,
+             decision_reason AS decisionReason
       FROM bookkeeping_system_owner_proposals_current
       ORDER BY created_at DESC, proposal_ref
     `).all();
