@@ -1,10 +1,10 @@
 # Payroll Authoritative Identity Tuple Contract
 
-- **Status:** Active integration contract (`AC-01`, `AC-02.1`–`AC-02.2`, `AC-03`, `AC-04.1`, and `AC-05.1` verified). `AC-02.3` awaits `#618` and `AC-04.2`/`AC-05.2` await `#619`.
+- **Status:** Active integration contract (`AC-01`, `AC-02`, `AC-03`, `AC-04.1`, and `AC-05.1` verified). `AC-04.2` and `AC-05.2` await `#619`.
 - **Owner:** `#617` — define authoritative Payroll ledger, legal-entity, and currency identity.
 - **Parent:** `#615` — build durable Payroll obligation register and settlement evidence.
 - **Accepted child deliverables:** `#620` (legal-entity registry and Books-ledger ownership), `#621` (signed `erp2` module identity context), `#622` (Books-to-Payroll functional-currency enforcement), and `#1014` (Books/Core functional-currency inheritance).
-- **Related architecture:** [ADR-0002](../../docs/adr/0002-accounting-entity-and-ledger-boundaries.md), [Legal-Entity Administration](./legal-entity-administration.md), [Signed Module Identity Context Contract](./signed-module-identity-context-contract.md), [Payroll Functional-Currency Contract](./payroll-functional-currency-contract.md).
+- **Related architecture:** [ADR-0002](../../docs/adr/0002-accounting-entity-and-ledger-boundaries.md), [Legal-Entity Administration](./legal-entity-administration.md), [Signed Module Identity Context Contract](./signed-module-identity-context-contract.md), [Payroll Functional-Currency Contract](./payroll-functional-currency-contract.md), [Payroll Obligation and Books Journal-Line Provenance Contract](./payroll-obligation-journal-line-provenance-contract.md).
 
 ## 1. Purpose
 
