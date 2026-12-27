@@ -116,8 +116,8 @@ export function readFirstRunSetupTokenFile(dirPath) {
     throw new Error('First-run setup token file is not owned by the current user; refusing to adopt it.');
   }
   const contents = fs.readFileSync(tokenPath, 'utf8');
-  const token = contents.endsWith('\\n') ? contents.slice(0, -1) : contents;
-  if (!token || token.length > 512 || /[\\r\\n\\t ]/.test(token)) {
+  const token = contents.endsWith('\n') ? contents.slice(0, -1) : contents;
+  if (!token || token.length > 512 || /[\r\n\t ]/.test(token)) {
     throw new Error('First-run setup token file has an invalid format; refusing to adopt it.');
   }
   return token;
