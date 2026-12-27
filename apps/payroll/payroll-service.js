@@ -162,6 +162,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       payDate: r.payDate,
       description: r.description || '',
       currency: r.currency || null,
+      currencyVerified: Number(r.currencyVerified || 0),
       currencyStatus: classifyLegacyPayrollCurrency({ currency: r.currency, currencyVerified: r.currencyVerified }) === 'UNKNOWN' ? 'UNKNOWN' : 'VERIFIED',
       totalGrossCents: Number(r.totalGrossCents),
       totalEmployerTaxCents: Number(r.totalEmployerTaxCents),
