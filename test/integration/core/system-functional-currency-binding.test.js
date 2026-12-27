@@ -71,6 +71,36 @@ test('Core canonical system book binds Catalog identity and one functional curre
   );
 });
 
+test('Core currency resolution rejects missing and mismatched owning-system identity', (t) => {
+  const db = openCoreDatabase(':memory:');
+  t.after(() => db.close());
+  const core = createEntryCoreService(db);
+  const identity = {
+    systemSlug: 'northwind-ca',
+    erpGuid: '123e4567-e89b-42d3-a456-426614174010',
+    pathGenerationId: '123e4567-e89b-42d3-a456-426614174011',
+    currency: 'CAD',
+  };
+
+  core.systemCurrency.provisionSystemBook(identity);
+  core.systemCurrency.activateSystemBookBinding(identity);
+
+  assert.throws(
+    () => core.systemCurrency.getSystemCurrency({
+      systemSlug: identity.systemSlug,
+      erpGuid: '123e4567-e89b-42d3-a456-426614174012',
+    }),
+    (error) => error instanceof CoreError && error.code === 'CORE_SYSTEM_CURRENCY_UNAVAILABLE'
+  );
+  assert.throws(
+    () => core.systemCurrency.getSystemCurrency({
+      systemSlug: 'missing-system',
+      erpGuid: identity.erpGuid,
+    }),
+    (error) => error instanceof CoreError && error.code === 'CORE_SYSTEM_CURRENCY_UNAVAILABLE'
+  );
+});
+
 test('Core provisioning retries are idempotent only for the same generation and currency', (t) => {
   const db = openCoreDatabase(':memory:');
   t.after(() => db.close());
