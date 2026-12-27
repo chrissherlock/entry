@@ -12,6 +12,7 @@ const SAFE_DISPOSITIONS = new Set([
   'cleanup_verified_before_journal_terminal',
   'owned_targets_removed_and_generation_retired',
   'cleanup_incomplete_or_unverified_manual_repair',
+  'cross_store_state_retained_or_cleanup_unverified_manual_repair',
 ]);
 const INTERRUPTED_DISPOSITIONS = new Set([
   'generation_fenced_manual_repair',
