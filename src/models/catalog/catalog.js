@@ -3697,7 +3697,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let provisioningReservation = null;
     let registered = null;
     let coreBookProvisioningAttempted = false;
-    let coreBookProvisioned = false;
     let coreSystemBook = null;
     let systemIdentity = null;
     try {
@@ -3809,7 +3808,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         pathGenerationId: provisioningReservation.generationId,
         name: cleanName,
       });
-      coreBookProvisioned = true;
       systemIdentity = {
         systemSlug: slug,
         erpGuid,
