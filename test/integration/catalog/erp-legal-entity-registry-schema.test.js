@@ -91,7 +91,9 @@ test('legal-basis corrections remain append-only and cannot cross entity or subj
     const original = db.prepare('SELECT basis_relationship_ref FROM accounting_entity_basis_relationships').get().basis_relationship_ref;
     db.prepare("INSERT INTO accounting_entity_basis_relationships (accounting_entity_ref,subject_kind,subject_ref,jurisdiction_profile_ref,profile_version,legal_form_ref,legal_form_version,authority_ref,authority_version,verification_channel_ref,channel_version,verifier_eligibility_rule_ref,rule_version,claim_ref,claim_version,verification_decision_ref,valid_from,actor_principal_ref,reason,supersedes_relationship_ref) VALUES (?,'LEGAL_PERSON','subject:company:1','urn:entry:jurisdiction-profile:AU:NSW','1','AU_COMPANY','1','urn:entry:authority:AU:ASIC','1','urn:entry:verification-channel:AU:ASIC-ORG-REGISTER','1','urn:entry:verifier-rule:AU:COMPANY','1','claim:2','1','decision:2','2001-01-01T00:00:00Z','principal:maker','corrected source-backed basis',?)").run(entity, original);
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM accounting_entity_basis_relationships').get().count), 2);
-    assert.throws(() => db.prepare("INSERT INTO accounting_entity_basis_relationships (accounting_entity_ref,subject_kind,subject_ref,jurisdiction_profile_ref,profile_version,legal_form_ref,legal_form_version,authority_ref,authority_version,verification_channel_ref,channel_version,verifier_eligibility_rule_ref,rule_version,claim_ref,claim_version,verification_decision_ref,valid_from,actor_principal_ref,reason,supersedes_relationship_ref) VALUES (?,'LEGAL_PERSON','subject:company:1','urn:entry:jurisdiction-profile:AU:NSW','1','AU_COMPANY','1','urn:entry:authority:AU:ASIC','1','urn:entry:verification-channel:AU:ASIC-ORG-REGISTER','1','urn:entry:verifier-rule:AU:COMPANY','1','claim:3','1','decision:3','2002-01-01T00:00:00Z','principal:maker','cross-entity correction',?)").run(otherEntity, original), /same entity and typed subject/i);
+    addBasis(db, otherEntity);
+    const otherOriginal = db.prepare('SELECT basis_relationship_ref FROM accounting_entity_basis_relationships WHERE accounting_entity_ref = ?').get(otherEntity).basis_relationship_ref;
+    assert.throws(() => db.prepare("INSERT INTO accounting_entity_basis_relationships (accounting_entity_ref,subject_kind,subject_ref,jurisdiction_profile_ref,profile_version,legal_form_ref,legal_form_version,authority_ref,authority_version,verification_channel_ref,channel_version,verifier_eligibility_rule_ref,rule_version,claim_ref,claim_version,verification_decision_ref,valid_from,actor_principal_ref,reason,supersedes_relationship_ref) VALUES (?,'LEGAL_PERSON','subject:company:1','urn:entry:jurisdiction-profile:AU:NSW','1','AU_COMPANY','1','urn:entry:authority:AU:ASIC','1','urn:entry:verification-channel:AU:ASIC-ORG-REGISTER','1','urn:entry:verifier-rule:AU:COMPANY','1','claim:3','1','decision:3','2002-01-01T00:00:00Z','principal:maker','cross-entity correction',?)").run(entity, otherOriginal), /same entity and typed subject/i);
   } finally { db.close(); }
 });
 
@@ -109,7 +111,9 @@ test('lifecycle archive, reactivation and supersession are attributed and append
     const superseded = db.prepare('SELECT lifecycle_event_ref FROM accounting_entity_lifecycle_events ORDER BY rowid DESC LIMIT 1').get().lifecycle_event_ref;
     assert.ok(superseded);
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM accounting_entity_lifecycle_events').get().count), 3);
-    assert.throws(() => insert.run(successor, 'REACTIVATED', '2004-01-01T00:00:00Z', null, archived), /same entity/i);
+    insert.run(successor, 'ARCHIVED', '2004-01-01T00:00:00Z', null, null);
+    const successorArchived = db.prepare('SELECT lifecycle_event_ref FROM accounting_entity_lifecycle_events ORDER BY rowid DESC LIMIT 1').get().lifecycle_event_ref;
+    assert.throws(() => insert.run(entity, 'REACTIVATED', '2005-01-01T00:00:00Z', null, successorArchived), /same entity/i);
     assert.throws(() => db.prepare('UPDATE accounting_entity_lifecycle_events SET reason = ?').run('rewritten'), /append-only/i);
     assert.throws(() => db.prepare('DELETE FROM accounting_entity_lifecycle_events').run(), /cannot be deleted/i);
   } finally { db.close(); }
