@@ -83,5 +83,5 @@ Payroll implementation remains blocked until Books/Core supplies the required in
 ## 8. Related source and decisions
 
 - [ADR-0002](../../docs/adr/0002-accounting-entity-and-ledger-boundaries.md) defines one legal/accounting entity per Bookkeeping System; this contract makes the inherited, immutable ledger-currency rule explicit and distinguishes separate-entity consolidation.
-- [#617](https://github.com/chrissherlock/entry/issues/617) tracks the cross-module identity contract and Books/Core owner decision.
+- [#617](https://github.com/chrissherlock/entry/issues/617) tracks the cross-module identity contract and required implementation evidence.
 - [#622](https://github.com/chrissherlock/entry/issues/622) tracks Payroll currency equality, immutable provenance, legacy handling and verification.
