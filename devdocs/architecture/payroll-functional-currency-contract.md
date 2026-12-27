@@ -53,6 +53,15 @@ The current product supports no in-place functional-currency correction, includi
 6. Currency mismatch, missing authoritative currency, unsupported currency or unresolved ledger context fails closed.
 7. No implicit FX conversion, netting, rounding-based currency substitution or currency relabelling is permitted by this contract. Any FX workflow requires a separate explicit accounting contract.
 
+### Calculation-time authority and immutable snapshot (AC-02.1)
+
+- **Authority on every request:** Payroll obtains the active ledger by calling the injected Books ledger resolver (`ledger.resolveLedger(ledgerId)`). The returned, validated `ledger.currency` is the sole currency authority. Payroll must not use a request default, `DEFAULT_CURRENCY`, a cached value, a Catalog mirror or a caller-selected currency as a fallback.
+- **Calculation snapshot:** Resolve the ledger before accepting a calculation. If the request omits `currency` (or supplies `null`), use the resolved ledger currency. If it supplies a value, trim and normalize the ISO code to uppercase, validate that it is a supported three-letter currency, and require equality with the resolved ledger currency; an empty string, malformed code or mismatch is rejected. Persist both the already-resolved `ledger_id` and the authoritative currency on the immutable calculation batch. Include currency in the idempotency payload fingerprint so a retry cannot change the currency of an existing batch.
+- **Posting and retry:** Resolve the requested active ledger again for every posting attempt, including recovery and idempotent replay. The batch must belong to that same ledger, contain a supported currency, and exactly match the newly resolved ledger currency. Reject a missing/invalid authority, a missing/invalid batch currency or any mismatch before creating/replaying a posting operation or sending a Books command. Never rewrite the batch to make it match.
+- **Run provenance:** Insert the batch's verified currency into `payroll_runs.currency` in the same Payroll transaction that creates the run and its immutable calculation links. New run currency is non-null and uppercase. Existing historical rows remain `NULL`; `NULL` means `UNKNOWN`, not AUD. A database trigger prevents changing a run's currency after insertion, including attempting to promote a legacy `NULL`.
+- **Effective-time rule:** No currency-effective-time version or fingerprint is required for this boundary. Books/Core locks the Bookkeeping System base currency at the durable first-ledger provisioning reservation and makes each ledger's persisted functional currency immutable for its lifetime. A valid Payroll batch is ledger-bound; therefore the authoritative currency is the ledger currency resolved at calculation and must remain identical whenever posting/retry resolves that same ledger. If Books ever permits an in-place ledger currency change, that is an invariant breach requiring a new approved architecture and migration plan, not a Payroll effective-date fallback.
+- **Failure semantics:** Missing ledger context/currency fails closed. A caller-supplied currency that differs from the resolver result is rejected before calculation. A stale/mismatched batch is rejected at posting/retry without changing the original batch, posting intent, run or outbox. No FX conversion, relabelling or substitution is attempted.
+
 ## 4. Historical and legacy records
 
 - Existing records with missing, defaulted or independently unverified currency remain unverified and are classified as `UNKNOWN` for decision-making.
@@ -94,7 +103,7 @@ The architecture is accepted. Books/Core must demonstrate:
 4. That separate Bookkeeping Systems can retain different functional currencies without cross-system currency leakage.
 5. Source, test and documentation evidence recorded in [#1014](https://github.com/chrissherlock/entry/issues/1014) and linked to [#617](https://github.com/chrissherlock/entry/issues/617)/[#622](https://github.com/chrissherlock/entry/issues/622).
 
-Payroll implementation remains blocked until Books/Core supplies the required invariant and evidence. Payroll-side schema/API work and any migration remain subject to their own acceptance criteria and explicit scope. This contract does not authorise production-data changes.
+Books/Core implementation conformance is complete and accepted in #1014 (11/11 VERIFIED; PR #1015 merged), with canonical architecture documentation in merged PR #1013. Payroll implementation is unblocked and owned by #622. Payroll-side schema/API work remains subject to #622's acceptance criteria. No production-data inspection, backfill, relabelling or destructive production operation is authorised.
 
 ## 8. Related source and decisions
 
