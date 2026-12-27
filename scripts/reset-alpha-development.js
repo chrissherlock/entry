@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_DATA_DIR, createCatalog } from '../src/models/catalog/catalog.js';
 import { applyCatalogErpIdentityMigrationV1 } from '../src/models/catalog/erp-identity-migration.js';
+import { createEntryCoreService, openCoreDatabase } from '../src/models/core/index.js';
 
 const args = new Set(process.argv.slice(2));
 const includeProd = args.has('--include-prod');
@@ -93,6 +94,9 @@ fs.rmSync(dataDir, { recursive: true, force: true });
 fs.mkdirSync(dataDir, { recursive: true });
 
 const catalog = createCatalog(dataDir);
+const coreDb = openCoreDatabase(path.join(dataDir, 'core.db'));
+const coreService = createEntryCoreService(coreDb);
+catalog.setCoreCurrencyProvisioner(coreService);
 try {
   // The destructive reset has just created a new empty Catalog; initialise its
   // identity registry before the default DEV system is registered.
@@ -109,6 +113,10 @@ try {
   console.log(`[dev-reset] Default system ID: ${system.id}`);
   console.log(`[dev-reset] Catalog setup token: ${catalog.getSetupTokenFilePath?.() || path.join(dataDir, '.first-run-setup-token')}`);
 } finally {
-  await catalog.closeAll();
+  try {
+    await catalog.closeAll();
+  } finally {
+    coreDb.close();
+  }
 }
 console.log('[dev-reset] Complete. Start Entry normally and complete first-run administrator setup.');
