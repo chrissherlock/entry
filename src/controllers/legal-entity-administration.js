@@ -115,6 +115,7 @@ export function createLegalEntityAdministrationRouter({
         accountingEntityRef: body.accountingEntityRef ?? body.accounting_entity_ref,
         expectedOwnerVersion: body.expectedOwnerVersion ?? body.expected_owner_version,
         expectedOwnerEventRef: body.expectedOwnerEventRef ?? body.expected_owner_event_ref ?? null,
+        expectedOwnerRef: body.expectedOwnerRef ?? body.expected_owner_ref ?? null,
         effectiveAt: body.effectiveAt ?? body.effective_at,
         claimRef: body.claimRef ?? body.claim_ref,
         verificationDecisionRef: body.verificationDecisionRef ?? body.verification_decision_ref,
