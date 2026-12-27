@@ -39,7 +39,7 @@ The Books contract is deliberately distinct from transaction currency and presen
 - Consolidated or group reports may translate separate entity ledgers into a presentation currency. Translation does not change any source ledger's functional currency.
 - No implicit FX conversion, netting, rounding substitution or relabelling is permitted by this contract.
 
-Any exceptional correction is a separately governed accounting change requiring explicit impact analysis, approval and audit evidence; it is not an ordinary currency update.
+The current product supports no in-place functional-currency correction, including privileged, administrative, migration or restore paths. If an entity's currency is discovered to be wrong after its first-ledger boundary, the current disposition is a separately governed Bookkeeping System with an auditable opening/transition treatment; existing ledgers are never relabelled. Any future correction facility requires a separate approved design with explicit impact analysis, authorization and audit evidence.
 
 ## 3. Payroll enforcement contract
 
