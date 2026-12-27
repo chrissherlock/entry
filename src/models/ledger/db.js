@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { hashPassword, verifyPassword } from '../auth/password.js';
+import { validateUsername, validateEmail, validateNamePart } from '../auth/identity-validation.js';
 import { DEFAULT_USER_ROLE, PREDEFINED_ROLES } from '../auth/permissions.js';
 import { ensureFxSchema } from '../finance/fx-schema.js';
 import { ensureLoanAuditSchema } from '../finance/loan-audit-schema.js';
@@ -272,33 +273,103 @@ export function writeFirstRunSetupTokenFile(dirPath, token) {
 }
 export function resolveInitialAdminFromEnv(options = {}) {
   const opt = options.initialAdmin;
-  if (opt && opt.username && opt.password) {
-    return {
-      username: String(opt.username).trim(),
-      password: String(opt.password),
-      displayName: String(opt.displayName || opt.givenName || opt.username).trim(),
-      givenName: String(opt.givenName || opt.displayName || opt.username).trim(),
-      familyName: String(opt.familyName || '').trim(),
-      email: String(opt.email || '').trim().toLowerCase(),
+  if (opt !== undefined && opt !== null) {
+    if (typeof opt !== 'object' || Array.isArray(opt)) {
+      throw new Error('Initial administrator configuration must be an object.');
+    }
+    const hasAnyOptionField = [
+      'username', 'password', 'displayName', 'givenName', 'familyName', 'email', 'mustChangePassword',
+    ].some((key) => Object.prototype.hasOwnProperty.call(opt, key));
+    if (!hasAnyOptionField || typeof opt.username !== 'string' || !opt.username.trim()
+      || typeof opt.password !== 'string' || !opt.password) {
+      throw new Error('Initial administrator configuration is incomplete; provide both username and password.');
+    }
+    return validateInitialAdmin({
+      username: opt.username,
+      password: opt.password,
+      displayName: opt.displayName || opt.givenName || opt.username,
+      givenName: opt.givenName || opt.displayName || opt.username,
+      familyName: opt.familyName || '',
+      email: opt.email || '',
       mustChangePassword: Boolean(opt.mustChangePassword),
-    };
+    });
   }
+
   if (options.skipEnvInitialAdmin) return null;
-  const envUser = String(
-    process.env.ENTRY_INITIAL_ADMIN_USERNAME || process.env.ENTRY_ADMIN_USERNAME || ''
-  ).trim();
-  const envPass = String(
-    process.env.ENTRY_INITIAL_ADMIN_PASSWORD || process.env.ENTRY_ADMIN_PASSWORD || ''
-  );
-  if (!envUser || !envPass) return null;
-  return {
-    username: envUser,
-    password: envPass,
-    displayName: String(process.env.ENTRY_INITIAL_ADMIN_NAME || envUser).trim(),
-    givenName: String(process.env.ENTRY_INITIAL_ADMIN_NAME || envUser).trim(),
+
+  const read = (name) => Object.prototype.hasOwnProperty.call(process.env, name)
+    ? process.env[name]
+    : undefined;
+  const newUsername = read('ENTRY_INITIAL_ADMIN_USERNAME');
+  const newPassword = read('ENTRY_INITIAL_ADMIN_PASSWORD');
+  const legacyUsername = read('ENTRY_ADMIN_USERNAME');
+  const legacyPassword = read('ENTRY_ADMIN_PASSWORD');
+  const optionalNames = [
+    'ENTRY_INITIAL_ADMIN_NAME',
+    'ENTRY_INITIAL_ADMIN_EMAIL',
+    'ENTRY_INITIAL_ADMIN_MUST_CHANGE_PASSWORD',
+  ];
+  const optionalValues = optionalNames.map(read);
+  const anySupplied = [
+    newUsername, newPassword, legacyUsername, legacyPassword, ...optionalValues,
+  ].some((value) => value !== undefined);
+  if (!anySupplied) return null;
+
+  const newPairSupplied = newUsername !== undefined || newPassword !== undefined;
+  const legacyPairSupplied = legacyUsername !== undefined || legacyPassword !== undefined;
+  if (newPairSupplied && (newUsername === undefined || newPassword === undefined)) {
+    throw new Error('Initial administrator configuration is incomplete; ENTRY_INITIAL_ADMIN_USERNAME and ENTRY_INITIAL_ADMIN_PASSWORD must be supplied together.');
+  }
+  if (legacyPairSupplied && (legacyUsername === undefined || legacyPassword === undefined)) {
+    throw new Error('Legacy initial administrator configuration is incomplete; ENTRY_ADMIN_USERNAME and ENTRY_ADMIN_PASSWORD must be supplied together.');
+  }
+  if (!newPairSupplied && !legacyPairSupplied) {
+    throw new Error('Initial administrator configuration is incomplete; provide a complete username/password pair.');
+  }
+  if (newPairSupplied && legacyPairSupplied
+    && (String(newUsername).trim() !== String(legacyUsername).trim()
+      || newPassword !== legacyPassword)) {
+    throw new Error('Conflicting initial administrator credentials were supplied through ENTRY_INITIAL_ADMIN_* and legacy ENTRY_ADMIN_* settings.');
+  }
+
+  const username = newPairSupplied ? newUsername : legacyUsername;
+  const password = newPairSupplied ? newPassword : legacyPassword;
+  const name = read('ENTRY_INITIAL_ADMIN_NAME');
+  const email = read('ENTRY_INITIAL_ADMIN_EMAIL');
+  const mustChange = read('ENTRY_INITIAL_ADMIN_MUST_CHANGE_PASSWORD');
+  if (mustChange !== undefined && mustChange !== '0' && mustChange !== '1') {
+    throw new Error('ENTRY_INITIAL_ADMIN_MUST_CHANGE_PASSWORD must be 0 or 1.');
+  }
+
+  return validateInitialAdmin({
+    username,
+    password,
+    displayName: name || username,
+    givenName: name || username,
     familyName: '',
-    email: String(process.env.ENTRY_INITIAL_ADMIN_EMAIL || '').trim().toLowerCase(),
-    mustChangePassword: process.env.ENTRY_INITIAL_ADMIN_MUST_CHANGE_PASSWORD === '1',
+    email: email || '',
+    mustChangePassword: mustChange === '1',
+  });
+}
+
+function validateInitialAdmin(input) {
+  const username = validateUsername(input.username);
+  const password = input.password;
+  if (typeof password !== 'string' || password.length < 10 || password.toLowerCase() === 'admin') {
+    throw new Error('Initial administrator password must be at least 10 characters and cannot be "admin".');
+  }
+  const givenName = validateNamePart(input.givenName || username, 'First / given name', 80);
+  const familyName = validateNamePart(input.familyName || '', 'Surname', 80);
+  const displayName = validateNamePart(input.displayName || givenName || username, 'Display name', 80);
+  const email = validateEmail(input.email || '').toLowerCase();
+  return {
+    username,
+    password,
+    displayName: displayName || username,
+    givenName: givenName || username,
+    familyName,
+    email,
+    mustChangePassword: Boolean(input.mustChangePassword),
   };
 }
 
@@ -1574,6 +1645,8 @@ function prepareLegacyUsersSchema(db) {
 }
 
 export function ensureAuthTables(db, options = {}) {
+  // Validate bootstrap configuration before any migration or schema mutation.
+  const initialAdmin = resolveInitialAdminFromEnv(options);
   const timing = createSchemaTiming('ensureAuthTables', { dbName: 'books' });
   let pendingSetupToken = null;
   try {
@@ -1790,13 +1863,7 @@ export function ensureAuthTables(db, options = {}) {
       const userCount = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get().count);
       let seededInitialAdmin = false;
       if (userCount === 0) {
-        const initialAdmin = resolveInitialAdminFromEnv(options);
         if (initialAdmin) {
-          if (initialAdmin.password.length < 10 || initialAdmin.password.toLowerCase() === 'admin') {
-            throw new Error(
-              'Initial administrator password must be at least 10 characters and cannot be "admin".'
-            );
-          }
           const fullName = [initialAdmin.givenName, initialAdmin.familyName].filter(Boolean).join(' ') || initialAdmin.displayName;
           db.prepare(
             "INSERT INTO users (username, email, title, given_name, middle_names, family_name, suffix, is_mononym, name_order, full_name, display_name, password_hash, role, all_systems_access, is_disabled, has_default_password, must_change_password, use_system_regional, timezone, created_at) VALUES (?, ?, '', ?, '', ?, '', ?, 'given_first', ?, ?, ?, 'admin', 1, 0, 0, ?, 1, ?, ?)"
