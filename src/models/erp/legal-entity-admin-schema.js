@@ -54,6 +54,17 @@ function verify(db) {
   }
   const proposalView = db.prepare("SELECT 1 FROM sqlite_master WHERE type='view' AND name='bookkeeping_system_owner_proposals_current'").get();
   if (!proposalView) throw new Error('Current owner-proposal projection is missing.');
+  const lifecycleProposalColumns = new Set(db.prepare('PRAGMA table_info(accounting_entity_lifecycle_proposals)').all().map((row) => String(row.name)));
+  for (const column of ['accounting_entity_ref','event_type','related_accounting_entity_ref','effective_at','claim_ref','verification_decision_ref','expected_lifecycle_event_ref','maker_principal_ref','maker_role','maker_duty','maker_capability','request_id','correlation_id','idempotency_ref']) {
+    if (!lifecycleProposalColumns.has(column)) throw new Error('Entity lifecycle proposal column is missing: ' + column);
+  }
+  const lifecycleDecisionColumns = new Set(db.prepare('PRAGMA table_info(accounting_entity_lifecycle_proposal_decisions)').all().map((row) => String(row.name)));
+  for (const column of ['lifecycle_proposal_ref','decision','checker_principal_ref','checker_role','checker_duty','checker_capability','reason','decided_at']) {
+    if (!lifecycleDecisionColumns.has(column)) throw new Error('Entity lifecycle decision column is missing: ' + column);
+  }
+  const lifecycleView = db.prepare("SELECT 1 FROM sqlite_master WHERE type='view' AND name='accounting_entity_lifecycle_proposals_current'").get();
+  if (!lifecycleView) throw new Error('Current entity lifecycle proposal projection is missing.');
+
 
   const violations = db.prepare('PRAGMA foreign_key_check').all();
   if (violations.length) throw new Error('Legal-entity administration foreign-key check failed.');
