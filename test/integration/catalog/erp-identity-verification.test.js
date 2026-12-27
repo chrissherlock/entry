@@ -83,7 +83,7 @@ function createDecision(svc, claim, evidence, overrides = {}) {
     finding:'SUPPORTED',assessmentMethod:'INDEPENDENT_AUTHORITY_CONFIRMATION',
     jurisdictionProfileRef:PROFILE,profileVersion:'1',authorityRef:AUTHORITY,authorityVersion:'1',
     verificationChannelRef:CHANNEL,channelVersion:'1',verifierEligibilityRuleRef:VERIFIER_RULE,
-    verifierRuleVersion:'1',effectiveFrom:'2026-01-03T00:00:00.000Z',
+    verifierRuleVersion:'1',effectiveFrom:'2026-01-03T00:00:00.000Z',effectiveTo:'2026-12-31T00:00:00.000Z',
     actorPrincipalRef:'human:8',actor:verifier,reasonCode:'SYNTHETIC_VERIFICATION',
     reason:'Synthetic independent authority review.',requestRef:'request:decision:1',...overrides,
   });
