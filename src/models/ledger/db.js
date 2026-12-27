@@ -2336,7 +2336,7 @@ export function ensureBooksCoreSchema(db, options = {}) {
   // only a single atomic commit while legacy upgrades preserve FK-safe rebuild semantics.
   if (existingAccountsTable && !db.isTransaction) {
     if (hasLegacyUsersTableRebuild(db)) {
-      ensureAuthTables(db, { ...options, dbPath, _deferSetupTokenWrite: false });
+      ensureAuthTables(db, { ...options, dbPath });
     }
     if (hasLegacyJournalEntriesRebuild(db)) {
       ensureJournalEntryUserColumns(db);
@@ -2515,7 +2515,7 @@ export function ensureBooksCoreSchema(db, options = {}) {
       createIndexes(db);
     }
 
-    ensureAuthTables(db, { ...options, dbPath, _deferSetupTokenWrite: false });
+    ensureAuthTables(db, { ...options, dbPath });
     ensureAccountHierarchyColumn(db);
     ensureAccountTaxonomyColumns(db);
     ensureDepartmentsSchema(db);
