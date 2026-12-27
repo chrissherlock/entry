@@ -72,23 +72,22 @@ export function createCoreSystemCurrencyService(db) {
         'SELECT base_currency AS baseCurrency, tenant_erp_guid AS tenantErpGuid FROM books WHERE book_id = ?'
       ).get(identity.systemSlug);
       if (existingBook) {
-        if (existingBook.baseCurrency !== identity.currency ||
-            (existingBook.tenantErpGuid && existingBook.tenantErpGuid !== identity.erpGuid)) {
-          throw new CoreError('Existing Core book conflicts with the new Catalog identity or currency; it will not be overwritten.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_CONFLICT');
-        }
-        if (!existingBook.tenantErpGuid) {
-          db.prepare('UPDATE books SET tenant_erp_guid = ?, updated_at = ? WHERE book_id = ? AND tenant_erp_guid IS NULL')
-            .run(identity.erpGuid, now, identity.systemSlug);
-        }
-      } else {
-        db.prepare(`
-          INSERT INTO books (
-            book_id, name, base_currency, profile_mode, fiscal_year_start_md,
-            status, created_at, updated_at, tenant_erp_guid
-          ) VALUES (?, ?, ?, 'MULTI_USER_SOD', '07-01', 'ACTIVE', ?, ?, ?)
-        `).run(identity.systemSlug, String(input.name || identity.systemSlug).trim().slice(0, 160) || identity.systemSlug,
-          identity.currency, now, now, identity.erpGuid);
+        // A pre-existing unbound Core book is not silently adopted as a new
+        // Catalog system. A legitimate retry has its binding row and was
+        // handled above; all other cases need a governed identity resolution.
+        throw new CoreError(
+          'An unbound Core book already occupies the canonical Catalog system book ID; automatic adoption is prohibited.',
+          409,
+          'CORE_SYSTEM_CURRENCY_BINDING_CONFLICT'
+        );
       }
+      db.prepare(`
+        INSERT INTO books (
+          book_id, name, base_currency, profile_mode, fiscal_year_start_md,
+          status, created_at, updated_at, tenant_erp_guid
+        ) VALUES (?, ?, ?, 'MULTI_USER_SOD', '07-01', 'ACTIVE', ?, ?, ?)
+      `).run(identity.systemSlug, String(input.name || identity.systemSlug).trim().slice(0, 160) || identity.systemSlug,
+        identity.currency, now, now, identity.erpGuid);
 
       db.prepare(`
         INSERT INTO core_system_book_bindings (
