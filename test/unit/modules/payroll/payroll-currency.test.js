@@ -12,6 +12,7 @@ test('Payroll currency normalization accepts supported ISO codes and rejects mis
   assert.equal(normalizePayrollCurrency(''), null);
   assert.equal(normalizePayrollCurrency(null), null);
   assert.equal(normalizePayrollCurrency('ZZZ'), null);
+  assert.equal(normalizePayrollCurrency('XXX'), null);
   assert.equal(normalizePayrollCurrency('AUDD'), null);
 });
 
