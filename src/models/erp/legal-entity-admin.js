@@ -155,10 +155,290 @@ export function createLegalEntityAdministrationService(db, { recordAudit } = {})
     });
   }
 
+  function createOwnerProposal({
+    accountingEntityRef,
+    expectedOwnerVersion,
+    expectedOwnerEventRef = null,
+    effectiveAt,
+    claimRef,
+    verificationDecisionRef,
+    actorPrincipalRef,
+    actor,
+    reason,
+    requestId,
+  } = {}) {
+    const entityRef = cleanText(accountingEntityRef, 'accountingEntityRef', 80, { required: true });
+    const expected = Number(expectedOwnerVersion);
+    if (!Number.isSafeInteger(expected) || expected < 0) throw new TypeError('A non-negative expectedOwnerVersion is required.');
+    const eventRef = expected === 0 ? null : cleanText(expectedOwnerEventRef, 'expectedOwnerEventRef', 80, { required: true });
+    if (expected === 0 && expectedOwnerEventRef) throw new TypeError('An initial owner proposal cannot include an existing owner event.');
+    const effective = cleanText(effectiveAt, 'effectiveAt', 40, { required: true });
+    if (!Number.isFinite(Date.parse(effective))) throw new TypeError('effectiveAt must be a valid timestamp.');
+    const claim = cleanText(claimRef, 'claimRef', 160, { required: true });
+    const decision = cleanText(verificationDecisionRef, 'verificationDecisionRef', 160, { required: true });
+    const principal = cleanText(actorPrincipalRef, 'actorPrincipalRef', 160, { required: true });
+    const rationale = cleanText(reason, 'reason', 500, { required: true });
+    const request = cleanText(requestId, 'requestId', 160, { required: true });
+    return withTransaction(db, () => {
+      if (!db.prepare('SELECT 1 FROM accounting_entities WHERE accounting_entity_ref = ?').get(entityRef)) {
+        const error = new Error('Accounting entity not found.');
+        error.status = 404;
+        error.code = 'ACCOUNTING_ENTITY_NOT_FOUND';
+        throw error;
+      }
+      const current = db.prepare('SELECT version,owner_event_ref AS ownerEventRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
+      const currentVersion = Number(current?.version || 0);
+      if (currentVersion !== expected || (current?.ownerEventRef || null) !== eventRef) {
+        const error = new Error('System ownership changed; reload before proposing an assignment.');
+        error.status = 409;
+        error.code = 'SYSTEM_OWNER_VERSION_CONFLICT';
+        throw error;
+      }
+      const row = db.prepare(`
+        INSERT INTO bookkeeping_system_owner_proposals
+          (accounting_entity_ref,expected_owner_version,expected_owner_event_ref,effective_at,
+           claim_ref,verification_decision_ref,reason,maker_principal_ref,request_id)
+        VALUES (?,?,?,?,?,?,?,?,?)
+        RETURNING proposal_ref,created_at
+      `).get(entityRef, expected, eventRef, effective, claim, decision, rationale, principal, request);
+      recordAudit(actor, 'erp.accounting_entity.owner.proposed', 'bookkeeping_system_owner_proposal',
+        row.proposal_ref, {
+          accountingEntityRef: entityRef,
+          expectedOwnerVersion: expected,
+          claimRef: claim,
+          verificationDecisionRef: decision,
+          actorPrincipalRef: principal,
+          reason: rationale,
+          requestId: request,
+        });
+      return {
+        proposalRef: row.proposal_ref,
+        accountingEntityRef: entityRef,
+        expectedOwnerVersion: expected,
+        expectedOwnerEventRef: eventRef,
+        effectiveAt: effective,
+        claimRef: claim,
+        verificationDecisionRef: decision,
+        makerPrincipalRef: principal,
+        createdAt: row.created_at,
+        decision: null,
+      };
+    });
+  }
+
+  function listOwnerProposals() {
+    return db.prepare(`
+      SELECT proposal_ref AS proposalRef, accounting_entity_ref AS accountingEntityRef,
+             expected_owner_version AS expectedOwnerVersion, expected_owner_event_ref AS expectedOwnerEventRef,
+             effective_at AS effectiveAt, claim_ref AS claimRef,
+             verification_decision_ref AS verificationDecisionRef, reason,
+             maker_principal_ref AS makerPrincipalRef, request_id AS requestId,
+             created_at AS createdAt, decision, checker_principal_ref AS checkerPrincipalRef,
+             decided_at AS decidedAt, decision_reason AS decisionReason
+      FROM bookkeeping_system_owner_proposals_current
+      ORDER BY created_at DESC, proposal_ref
+    `).all();
+  }
+
+  function decideOwnerProposal({
+    proposalRef,
+    decision: decisionType,
+    actorPrincipalRef,
+    actor,
+    reason,
+    resolveVerificationDecision = null,
+    hasPostedHistory = null,
+  } = {}) {
+    const proposal = cleanText(proposalRef, 'proposalRef', 80, { required: true });
+    const decision = String(decisionType || '').trim().toUpperCase();
+    if (!['APPROVED', 'REJECTED'].includes(decision)) throw new TypeError('decision must be APPROVED or REJECTED.');
+    const checker = cleanText(actorPrincipalRef, 'actorPrincipalRef', 160, { required: true });
+    const rationale = cleanText(reason, 'reason', 500, { required: true });
+    const pending = db.prepare('SELECT * FROM bookkeeping_system_owner_proposals_current WHERE proposal_ref = ?').get(proposal);
+    if (!pending) {
+      const error = new Error('Owner proposal not found.');
+      error.status = 404;
+      error.code = 'OWNER_PROPOSAL_NOT_FOUND';
+      throw error;
+    }
+    if (pending.decision) {
+      const error = new Error('Owner proposal has already been decided.');
+      error.status = 409;
+      error.code = 'OWNER_PROPOSAL_ALREADY_DECIDED';
+      throw error;
+    }
+    if (String(pending.maker_principal_ref) === checker) {
+      const error = new Error('The proposal maker cannot approve or reject their own ownership proposal.');
+      error.status = 403;
+      error.code = 'OWNER_PROPOSAL_SELF_APPROVAL';
+      throw error;
+    }
+
+    let verification = null;
+    if (decision === 'APPROVED') {
+      if (typeof resolveVerificationDecision !== 'function') {
+        const error = new Error('A live #630 verification-decision resolver is unavailable; ownership approval is blocked.');
+        error.status = 503;
+        error.code = 'VERIFICATION_RUNTIME_UNAVAILABLE';
+        throw error;
+      }
+      verification = resolveVerificationDecision({
+        claimRef: pending.claim_ref,
+        verificationDecisionRef: pending.verification_decision_ref,
+        accountingEntityRef: pending.accounting_entity_ref,
+        effectiveAt: pending.effective_at,
+      });
+      if (!verification || verification.valid !== true ||
+          verification.claimRef !== pending.claim_ref ||
+          verification.verificationDecisionRef !== pending.verification_decision_ref ||
+          verification.accountingEntityRef !== pending.accounting_entity_ref ||
+          verification.finding !== 'SUPPORTED' ||
+          !verification.basisRelationship) {
+        const error = new Error('The exact claim and verification decision could not be independently resolved as current and supported.');
+        error.status = 409;
+        error.code = 'VERIFICATION_DECISION_NOT_ACCEPTABLE';
+        throw error;
+      }
+    }
+
+    return withTransaction(db, () => {
+      const latest = db.prepare('SELECT * FROM bookkeeping_system_owner_proposals_current WHERE proposal_ref = ?').get(proposal);
+      if (!latest || latest.decision) {
+        const error = new Error('Owner proposal changed before the decision could be committed.');
+        error.status = 409;
+        error.code = 'OWNER_PROPOSAL_VERSION_CONFLICT';
+        throw error;
+      }
+      const current = db.prepare('SELECT version,owner_event_ref AS ownerEventRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
+      const currentVersion = Number(current?.version || 0);
+      if (currentVersion !== Number(latest.expected_owner_version) ||
+          (current?.ownerEventRef || null) !== (latest.expected_owner_event_ref || null)) {
+        const error = new Error('System ownership changed after this proposal was created.');
+        error.status = 409;
+        error.code = 'SYSTEM_OWNER_VERSION_CONFLICT';
+        throw error;
+      }
+
+      if (decision === 'APPROVED') {
+        const basis = verification.basisRelationship;
+        const required = [
+          'subjectKind', 'subjectRef', 'jurisdictionProfileRef', 'profileVersion',
+          'legalFormRef', 'legalFormVersion', 'authorityRef', 'authorityVersion',
+          'verificationChannelRef', 'channelVersion', 'verifierEligibilityRuleRef',
+          'ruleVersion', 'claimVersion', 'validFrom', 'actorPrincipalRef', 'reason',
+        ];
+        for (const key of required) {
+          if (typeof basis[key] !== 'string' || !basis[key].trim()) {
+            const error = new Error('Verified legal-basis resolution is incomplete.');
+            error.status = 409;
+            error.code = 'VERIFICATION_BASIS_INCOMPLETE';
+            throw error;
+          }
+        }
+        if (basis.claimRef !== latest.claim_ref ||
+            basis.verificationDecisionRef !== latest.verification_decision_ref ||
+            basis.accountingEntityRef !== latest.accounting_entity_ref) {
+          const error = new Error('Verified legal-basis resolution does not match the proposal references.');
+          error.status = 409;
+          error.code = 'VERIFICATION_BASIS_MISMATCH';
+          throw error;
+        }
+        db.prepare(`
+          INSERT INTO accounting_entity_basis_relationships
+            (accounting_entity_ref,subject_kind,subject_ref,jurisdiction_profile_ref,profile_version,
+             legal_form_ref,legal_form_version,authority_ref,authority_version,verification_channel_ref,
+             channel_version,verifier_eligibility_rule_ref,rule_version,identifier_assignment_ref,
+             identifier_type_ref,identifier_type_version,claim_ref,claim_version,verification_decision_ref,
+             valid_from,valid_to,actor_principal_ref,reason,supersedes_relationship_ref)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        `).run(
+          basis.accountingEntityRef, basis.subjectKind, basis.subjectRef,
+          basis.jurisdictionProfileRef, basis.profileVersion, basis.legalFormRef,
+          basis.legalFormVersion, basis.authorityRef, basis.authorityVersion,
+          basis.verificationChannelRef, basis.channelVersion, basis.verifierEligibilityRuleRef,
+          basis.ruleVersion, basis.identifierAssignmentRef || null, basis.identifierTypeRef || null,
+          basis.identifierTypeVersion || null, basis.claimRef, basis.claimVersion,
+          basis.verificationDecisionRef, basis.validFrom, basis.validTo || null,
+          basis.actorPrincipalRef, basis.reason, basis.supersedesRelationshipRef || null
+        );
+        const basisRef = db.prepare('SELECT basis_relationship_ref FROM accounting_entity_basis_relationships ORDER BY rowid DESC LIMIT 1').get().basis_relationship_ref;
+        for (const evidence of verification.evidenceRefs || []) {
+          db.prepare(`
+            INSERT INTO accounting_entity_basis_evidence_refs
+              (basis_relationship_ref,evidence_document_ref,evidence_role_ref,evidence_role_version)
+            VALUES (?,?,?,?)
+          `).run(basisRef, evidence.evidenceDocumentRef, evidence.evidenceRoleRef, evidence.evidenceRoleVersion);
+        }
+        const eventType = current ? 'CORRECTION' : 'ASSIGNMENT';
+        if (current && typeof hasPostedHistory !== 'function') {
+          const error = new Error('Posted-history resolver is unavailable; ownership correction is blocked.');
+          error.status = 503;
+          error.code = 'POSTED_HISTORY_RESOLVER_UNAVAILABLE';
+          throw error;
+        }
+        if (current && hasPostedHistory() === true) {
+          const error = new Error('Ownership correction after posted history requires a separately accepted exceptional-correction authority; no reassignment was performed.');
+          error.status = 409;
+          error.code = 'POSTED_HISTORY_CORRECTION_REQUIRES_SEPARATE_AUTHORITY';
+          throw error;
+        }
+        const event = db.prepare(`
+          INSERT INTO bookkeeping_system_owner_history
+            (event_type,accounting_entity_ref,effective_at,actor_principal_ref,approver_principal_ref,
+             reason,claim_ref,verification_decision_ref,supersedes_event_ref)
+          VALUES (?,?,?,?,?,?,?,?,?)
+          RETURNING owner_event_ref
+        `).get(
+          eventType, latest.accounting_entity_ref, latest.effective_at,
+          latest.maker_principal_ref, checker, rationale,
+          latest.claim_ref, latest.verification_decision_ref, current?.ownerEventRef || null
+        );
+        if (current) {
+          db.prepare(`
+            UPDATE bookkeeping_system_accounting_entity
+            SET accounting_entity_ref = ?, owner_event_ref = ?, version = version + 1,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+            WHERE id = 1 AND version = ?
+          `).run(latest.accounting_entity_ref, event.owner_event_ref, currentVersion);
+        } else {
+          db.prepare(`
+            INSERT INTO bookkeeping_system_accounting_entity (id,accounting_entity_ref,owner_event_ref,version)
+            VALUES (1,?,?,1)
+          `).run(latest.accounting_entity_ref, event.owner_event_ref);
+        }
+      }
+
+      const decisionRow = db.prepare(`
+        INSERT INTO bookkeeping_system_owner_proposal_decisions
+          (proposal_ref,decision,checker_principal_ref,reason)
+        VALUES (?,?,?,?)
+        RETURNING proposal_decision_ref,decided_at
+      `).get(proposal, decision, checker, rationale);
+      recordAudit(actor, 'erp.accounting_entity.owner.proposal.' + decision.toLowerCase(),
+        'bookkeeping_system_owner_proposal', proposal, {
+          proposalDecisionRef: decisionRow.proposal_decision_ref,
+          checkerPrincipalRef: checker,
+          decision,
+          reason: rationale,
+          ownerEventCreated: decision === 'APPROVED',
+        });
+      return {
+        proposalRef: proposal,
+        decision,
+        proposalDecisionRef: decisionRow.proposal_decision_ref,
+        checkerPrincipalRef: checker,
+        decidedAt: decisionRow.decided_at,
+      };
+    });
+  }
+
   return Object.freeze({
     getAccountingEntity,
     listAccountingEntities,
     createAccountingEntity,
     updateDescriptiveMetadata,
+    createOwnerProposal,
+    listOwnerProposals,
+    decideOwnerProposal,
   });
 }
