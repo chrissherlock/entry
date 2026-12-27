@@ -96,7 +96,7 @@ No final cardinality for arrangement-to-profile or accounting-entity-to-profile 
 
 ### 4.3 Capacity and representative relationships
 
-**Proposed:** relationships such as trustee, partner, director, member, appointor, agent, employee, authorised representative, guardian or signatory require explicit relationship type, typed endpoints, applicable jurisdiction/profile or instrument context, authority basis, effective interval and provenance.
+**Accepted project-level design direction:** relationships such as trustee, partner, director, member, appointor, agent, employee, authorised representative, guardian or signatory require explicit relationship type, typed endpoints, applicable jurisdiction/profile or instrument context, authority basis, effective interval and provenance. #627/#630 still own the jurisdictional legal effect and evidence/verification rules; detailed gates remain open.
 
 A person may hold more than one capacity and a capacity may change over time. Appointment, scope change, suspension, removal, expiry, dispute, correction and succession must not rewrite historical transactions or prior decisions. #627 owns jurisdictional/legal effect; #630 owns evidence and verification; #623 owns accounting and ledger consequences.
 
@@ -226,21 +226,21 @@ The integrated contract must be checked against at least these cases:
 13. A legacy `entity_id` is a book, project, routing or placeholder value rather than a legal entity.
 14. A book closes while historical profile, identity and ledger-owner references must remain reconstructable.
 
-The scenario matrix is conceptual. #627 must validate jurisdictional effects; #623 must resolve accounting-entity and ledger-owner semantics; #629/#630 must accept identifier/evidence controls; #626 must complete the mapping contract.
+The scenario matrix is conceptual. #627 must validate jurisdictional effects and explicitly accept the #628 handoff; #623 must complete its own integrated review and accept the returned boundary; #629/#630 must complete their remaining granular identifier/evidence gates. #626's mapping/compatibility handoff is complete and accepted; it does not map actual legacy values.
 
 ## 12. Outstanding owner decisions and acceptance gates
 
 | Owner | Required decision before #628 acceptance |
 |---|---|
-| #627 | Accept or specify changes to the selected typed, jurisdiction-qualified, versioned profile model; supply actual jurisdiction-specific personality/legal-form/arrangement/branch/capacity classifications and authoritative sources. |
-| #623 | Confirm and formalise the selected ADR-0002-compatible system-level owner / ledger-inheritance contract; complete accounting-entity legal-basis and profile cardinality, owner authority, approval, effective-time and correction rules. |
-| #629 | Accept or specify changes to the selected immutable opaque assignment / protected-value boundary; complete jurisdiction-specific permitted-type and sensitivity matrices with authoritative sources. |
-| #630 | Accept or specify changes to the selected separation of typed claims, evidence and attributable verification decisions; complete evidence provenance, verifier authority, dispute and current-reliance rules. |
-| #626 | Complete source-provenance and immutable-history registers plus the staged, fail-closed mapping/compatibility design against the selected #623 direction; leave unknown and ambiguous sources unmapped. |
+| #627 | Complete its remaining jurisdiction-specific personality/legal-form/arrangement/branch/capacity classifications with authoritative sources, review the #628 scenario/relationship matrix, and explicitly accept the consolidated #628 boundary as immediate parent. The v1 profile contract is already project-owner accepted. |
+| #623 | Complete its remaining accounting-entity legal-basis/profile-cardinality and owner authority/approval/effective-time/correction evidence, then explicitly accept the integrated #628 handoff. The ADR-0002-compatible system owner/ledger-inheritance v1 contract is already project-owner accepted. |
+| #629 | Complete remaining granular identifier-type, permitted-subject, sensitivity, uniqueness, protected-value and assignment-lifecycle gates with authoritative sources, and confirm the #628 consumer interface. The v1 assignment/protected-value contract is project-owner accepted. |
+| #630 | Complete remaining granular claim/evidence/decision, provenance, verifier authority, dispute and current-reliance gates, and confirm the #628 consumer interface. The v1 claim/evidence/decision contract is project-owner accepted. |
+| #626 | **Complete — closed 8/8.** Source/persistence and producer/consumer inventory, provenance/immutable-history analysis, evidence-based mapping design and staged compatibility handoff accepted for #620/#623. No real legacy values were mapped. |
 | #627 (immediate parent) | Explicitly accept the consolidated #628 boundary after the above owner contracts are reconciled. |
 | #623 (higher-level integrator) | Accept the returned consolidated contract and reconcile it with the broader legal-entity and Books-ledger ownership model. |
 
-Until these decisions are recorded, AC-03.1–AC-03.5 and AC-04 remain open in #628. The current issue dashboard is authoritative for verified-gate progress; this draft does not increase it.
+The remaining granular evidence and explicit #627/#623 parent decisions are tracked in #628. Project-owner acceptance of the v1 draft does not itself change the issue's 9/16 verified-gate count; the issue dashboard remains authoritative.
 
 ## 13. Explicit non-goals and implementation gate
 
