@@ -893,6 +893,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
         );
         lifecycleEventRef = event.lifecycle_event_ref;
         if (latest.event_type === 'SUPERSEDED') {
+          assertEntityAssignable(latest.related_accounting_entity_ref);
           const lineage = verification.lineageRelationship;
           const required = ['relationshipTypeRef','relationshipTypeVersion'];
           for (const key of required) {
