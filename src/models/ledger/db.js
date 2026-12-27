@@ -2727,55 +2727,64 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
     }
   }
 
-  ensureBooksCoreSchema(db, { ...options, dbPath, attachmentsDir, existingAccountsTable: Boolean(existingAccountsTable) });
-  ensureAccountAccessTierColumn(db);
+  try {
+    ensureBooksCoreSchema(db, { ...options, dbPath, attachmentsDir, existingAccountsTable: Boolean(existingAccountsTable) });
+    ensureAccountAccessTierColumn(db);
 
-  runMigrations(db, {
-    dbName: 'books',
-    dbPath,
-    appVersion: APP_VERSION,
-    minSupported: 0,
-    migrations: [{
-      version: 6,
-      name: 'consolidate_current_books_schema',
-      up: (d) => {
-        // Existing alpha databases jump directly to the current schema. These
-        // helpers are idempotent and retain existing rows and identifiers.
-        applyControlAccountMigrationV2(d);
-        applyPostingRulesMigrationV3(d);
+    runMigrations(db, {
+      dbName: 'books',
+      dbPath,
+      appVersion: APP_VERSION,
+      minSupported: 0,
+      migrations: [{
+        version: 6,
+        name: 'consolidate_current_books_schema',
+        up: (d) => {
+          // Existing alpha databases jump directly to the current schema. These
+          // helpers are idempotent and retain existing rows and identifiers.
+          applyControlAccountMigrationV2(d);
+          applyPostingRulesMigrationV3(d);
 
-        const columns = new Set(d.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
-        const fxColumns = [
-          ['tx_currency', 'TEXT DEFAULT NULL'],
-          ['tx_amount_cents', 'INTEGER DEFAULT NULL'],
-          ['fx_rate', 'REAL DEFAULT NULL'],
-          ['fx_rate_date', 'TEXT DEFAULT NULL'],
-          ['fx_rate_source', 'TEXT DEFAULT NULL'],
-          ['fx_rounding_cents', 'INTEGER DEFAULT NULL'],
-        ];
-        for (const [column, definition] of fxColumns) {
-          if (!columns.has(column)) {
-            d.exec(`ALTER TABLE journal_lines ADD COLUMN ${column} ${definition};`);
+          const columns = new Set(d.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
+          const fxColumns = [
+            ['tx_currency', 'TEXT DEFAULT NULL'],
+            ['tx_amount_cents', 'INTEGER DEFAULT NULL'],
+            ['fx_rate', 'REAL DEFAULT NULL'],
+            ['fx_rate_date', 'TEXT DEFAULT NULL'],
+            ['fx_rate_source', 'TEXT DEFAULT NULL'],
+            ['fx_rounding_cents', 'INTEGER DEFAULT NULL'],
+          ];
+          for (const [column, definition] of fxColumns) {
+            if (!columns.has(column)) {
+              d.exec(`ALTER TABLE journal_lines ADD COLUMN ${column} ${definition};`);
+            }
           }
-        }
 
-        // A legacy tax-code row gets only a current-date baseline. Never invent
-        // historic tax policy or overwrite a version already recorded.
-        d.prepare(`
-          INSERT INTO tax_code_versions (
-            ledger_id, tax_code_id, effective_from, rate_bps, applies_to,
-            is_recoverable, report_category, is_active, provenance
-          )
-          SELECT tc.ledger_id, tc.id, date('now'), tc.rate_bps, tc.applies_to,
-                 tc.is_recoverable, tc.report_category, tc.is_active, 'legacy_baseline_unknown'
-          FROM tax_codes tc
-          WHERE NOT EXISTS (
-            SELECT 1 FROM tax_code_versions v WHERE v.ledger_id = tc.ledger_id
-              AND v.tax_code_id = tc.id
-          )
-        `).run();
-      },
-    }],
-  });
+          // A legacy tax-code row gets only a current-date baseline. Never invent
+          // historic tax policy or overwrite a version already recorded.
+          d.prepare(`
+            INSERT INTO tax_code_versions (
+              ledger_id, tax_code_id, effective_from, rate_bps, applies_to,
+              is_recoverable, report_category, is_active, provenance
+            )
+            SELECT tc.ledger_id, tc.id, date('now'), tc.rate_bps, tc.applies_to,
+                   tc.is_recoverable, tc.report_category, tc.is_active, 'legacy_baseline_unknown'
+            FROM tax_codes tc
+            WHERE NOT EXISTS (
+              SELECT 1 FROM tax_code_versions v WHERE v.ledger_id = tc.ledger_id
+                AND v.tax_code_id = tc.id
+            )
+          `).run();
+        },
+      }],
+    });
+  } catch (error) {
+    try {
+      db.close();
+    } catch {
+      // Preserve the original startup error.
+    }
+    throw error;
+  }
   return db;
 }
