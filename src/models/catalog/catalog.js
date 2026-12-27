@@ -7247,7 +7247,24 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError('Invalid system slug format.', 400);
     }
     const ctx = getSystemContext(sys.slug);
-    assertCatalogBooksCurrencyBinding(ctx.db, sys);
+    const currencyAnchor = ctx.db.prepare(`
+      SELECT system_slug AS systemSlug, erp_guid AS erpGuid,
+             path_generation_id AS pathGenerationId,
+             functional_currency AS functionalCurrency,
+             provisioning_state AS provisioningState,
+             first_ledger_created AS firstLedgerCreated
+      FROM books_system_currency_anchor WHERE id = 1
+    `).get();
+    if (!currencyAnchor || !['ACTIVE', 'UNBOUND'].includes(currencyAnchor.provisioningState)) {
+      throw new LedgerError(
+        'Backup is blocked because the Books currency anchor is missing or in an incomplete provisioning state.',
+        409,
+        'BOOKS_SYSTEM_CURRENCY_UNAVAILABLE'
+      );
+    }
+    const currencyAuthority = currencyAnchor.provisioningState === 'ACTIVE'
+      ? (assertCatalogBooksCurrencyBinding(ctx.db, sys), 'CORE_BOOKS_BOUND')
+      : 'UNBOUND';
     const { attachmentsDir } = getSystemPaths(sys);
     const dbBuffer = snapshotSqliteToBuffer(ctx.db);
     const dateStamp = utcNowIso().slice(0, 10);
@@ -7347,6 +7364,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         slug: sys.slug,
         name: sys.name,
         pathGenerationId: sys.pathGenerationId,
+        currencyAuthority,
         enabledModules: [...(sys.enabledModules || [])].sort(),
         erpGuid: sys.erpGuid || '',
         dbFilename: sys.dbFilename,
