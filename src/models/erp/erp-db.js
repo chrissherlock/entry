@@ -1430,7 +1430,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     migrateFromBooksDb(booksDb);
   }
 
-  const legalEntityAdministration = createLegalEntityAdministrationService(erpDb, { recordAudit: recordErpAudit });
+  const legalEntityAdministration = createLegalEntityAdministrationService(erpDb, { recordAudit: recordErpAudit, bookkeepingSystemRef: erpGuid });
 
   return {
     db: erpDb,
