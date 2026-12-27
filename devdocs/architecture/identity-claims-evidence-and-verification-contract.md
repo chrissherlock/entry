@@ -451,7 +451,7 @@ Before a claim is persisted, the service requires exact resolver results for:
 
 Every resolver result must affirm the exact requested system and reference/version and must not be inactive or outside its effective interval. Missing adapters fail closed. This runtime does not create #627 catalogue entries, #628 subject IDs or #629 identifier assignments/types.
 
-The claim value is a typed, non-payload value/reference. Raw protected identifier values, protected-value references and reusable comparison tokens are not accepted in the claim projection.
+The claim value is a typed, non-payload value/reference. REFERENCE values must be namespaced opaque references. BOOLEAN, DATE or ENUM values are accepted only when the authoritative predicate resolver explicitly classifies storage as NON_SENSITIVE_INLINE. Raw protected identifier values, protected-value references and reusable comparison tokens are not accepted in the claim projection.
 
 ### 11.3 Evidence acquisition and exact association
 
