@@ -985,7 +985,7 @@ Source review found that Books `writeFirstRunSetupTokenFile()` in `src/models/le
 
 The Books helper now opens the destination exclusively with `wx`, applies the private mode through the opened descriptor, writes through that descriptor, and on a write/close failure removes only the same regular-file inode created by that invocation. A pre-existing regular file, directory or symlink is left untouched. Regression coverage has been added for regular-file collision, symlink and dangling-symlink collision, directory collision, private mode and injected write failure/owned-file cleanup in `test/integration/books/first-run-setup.test.js`.
 
-**Verification status:** implementation and regression tests are authored on branch `fix/704-books-setup-token-exclusive-create`; focused execution and CI are still pending. No acceptance gate is promoted to VERIFIED until those runs pass.
+**Verification status:** PR #1007 merged to `main` as `e0c36de2b789f8419f3ad197c7e319baae435ac3`. Hosted CI [run #52113603872](https://github.com/chrissherlock/entry/actions/runs/52113603872) and Node.js profiling [run #52113603874](https://github.com/chrissherlock/entry/actions/runs/52113603874) passed on the final PR head. AC-01.1–AC-01.4 are verified; integrated parent acceptance remains pending required child #706 and #694 review.
 
 ## First-run setup-token publication recovery — #705 (2026-12-28)
 
@@ -995,7 +995,17 @@ For the legacy hash-committed/file-missing state, both domains accept only an ex
 
 Regression cases have been added to `test/integration/books/first-run-setup.test.js` and `test/integration/catalog/first-run-setup.test.js` for pre-existing token-file adoption, matching-token republish after restart, mismatched-token refusal and publication failure followed by successful restart. The operator recovery matrix is documented in `TROUBLESHOOTING.md` and the operator-state manifest.
 
-**Verification status:** implementation, focused tests and exact-head CI remain pending. Do not promote acceptance gates until the test suite and governance checks pass.
+**Verification status:** PR #1008 merged to `main` as `c611273973f8c495e03dc88cd11d8bfa2d8b0466`. Hosted CI [run #52117995492](https://github.com/chrissherlock/entry/actions/runs/52117995492) and Node.js profiling [run #52117995506](https://github.com/chrissherlock/entry/actions/runs/52117995506) passed on the exact PR head. All four gates are verified and #705 was closed and accepted by #704 on 2026-12-28.
+
+## Books first-run setup-token retirement — #706 (2026-12-28)
+
+Books `completeFirstRunSetup()` currently commits the initial administrator and clears `first_run_setup_token_hash` in the same transaction, then calls `fs.rmSync()` for .first-run-setup-token and silently ignores every deletion error. The path is then discarded from the in-memory database handle. A permission or I/O failure can therefore leave the raw, invalidated token on disk without an operator warning or a durable retry marker.
+
+The bounded correction retains the setup-token hash after the administrator transaction only while file retirement is pending. The token cannot authorize setup once an administrator exists. Books validates the reserved token path as a regular, non-symlink, service-owned private file, verifies its contents against the retained hash, and unlinks only the same file identity. The hash is cleared only after successful deletion or confirmed absence. A cleanup failure leaves the administrator committed, emits a warning with the path and error code but no raw token, and is retried during the next startup. If an older installation has a stale token file but its hash was already cleared by the previous implementation, startup warns and preserves it for operator review rather than deleting an entry whose identity cannot be proven. Catalog's separate guarded unlink behavior is unchanged.
+
+Regression coverage is being added to `test/integration/books/first-run-setup.test.js` for permission and I/O failures, committed-admin preservation, restart retry, already-absent files, unsafe replacement preservation, and legacy hash-cleared stale files. Operator guidance and the security/test inventories are being reconciled.
+
+**Verification status:** implementation and focused regressions are on branch `fix/706-retry-books-setup-token-retirement`; hosted CI and profiling are pending. No acceptance gate is promoted to VERIFIED until the exact PR head passes.
 
 ## AC-35 — Backup artifact and first-run token destination assurance (2026-12-24)
 
