@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { createTestCatalog as createCatalog, installTestCatalogIdentityRegistry } from '../../helpers/catalog-identity.js';
 import { createZipBuffer, parseZipBuffer } from '../../../src/models/catalog/catalog.js';
@@ -1412,7 +1413,6 @@ test('same-tenant overwrite refuses a backup whose Books currency differs from t
     tamperedDb.exec(`
       DROP TRIGGER IF EXISTS trg_books_ledger_currency_anchor_update;
       DROP TRIGGER IF EXISTS trg_books_currency_anchor_immutable;
-      UPDATE books SET currency = 'USD' WHERE 1 = 0;
       UPDATE ledgers SET currency = 'USD' WHERE id = 1;
       UPDATE books_system_currency_anchor
       SET functional_currency = 'USD', updated_at = CURRENT_TIMESTAMP
@@ -1434,7 +1434,7 @@ test('same-tenant overwrite refuses a backup whose Books currency differs from t
   const integrityEntry = manifest.integrity.entries.find((item) => item.name === booksEntryName);
   assert.ok(integrityEntry, 'Books database must be covered by the integrity manifest');
   integrityEntry.byteLength = tamperedBooks.length;
-  integrityEntry.sha256 = (await import('node:crypto')).createHash('sha256').update(tamperedBooks).digest('hex');
+  integrityEntry.sha256 = createHash('sha256').update(tamperedBooks).digest('hex');
   entries.set('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'));
   const mismatchedBackup = createZipBuffer([...entries].map(([name, data]) => ({ name, data })));
 
