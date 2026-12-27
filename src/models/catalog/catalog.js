@@ -1457,6 +1457,45 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return setupTokenFilePath;
   }
 
+  function readExistingCatalogSetupToken(tokenPath) {
+    const pathStat = fs.lstatSync(tokenPath);
+    if (pathStat.isSymbolicLink() || !pathStat.isFile()) {
+      throw new LedgerError('First-run setup token must be a regular, non-symlink file.', 409);
+    }
+    const fd = fs.openSync(tokenPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+    let contents;
+    try {
+      const openedStat = fs.fstatSync(fd);
+      if (!openedStat.isFile() || openedStat.dev !== pathStat.dev || openedStat.ino !== pathStat.ino) {
+        throw new LedgerError('First-run setup token changed during validation; refusing to adopt it.', 409);
+      }
+      if (openedStat.size > 513) {
+        throw new LedgerError('First-run setup token file is unexpectedly large; refusing to adopt it.', 409);
+      }
+      if (process.platform !== 'win32' && (openedStat.mode & 0o077) !== 0) {
+        throw new LedgerError('First-run setup token file permissions are not private; refusing to adopt it.', 409);
+      }
+      if (typeof process.getuid === 'function' && openedStat.uid !== process.getuid()) {
+        throw new LedgerError('First-run setup token file is not owned by the current user; refusing to adopt it.', 409);
+      }
+      contents = fs.readFileSync(fd, 'utf8');
+      const afterStat = fs.lstatSync(tokenPath);
+      if (afterStat.isSymbolicLink() || afterStat.dev !== openedStat.dev || afterStat.ino !== openedStat.ino) {
+        throw new LedgerError('First-run setup token changed during validation; refusing to adopt it.', 409);
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+    if (!contents.endsWith('\n')) {
+      throw new LedgerError('First-run setup token file is incomplete; refusing to adopt it.', 409);
+    }
+    const token = contents.slice(0, -1);
+    if (!token || token.length > 512 || /[\r\n\t ]/.test(token)) {
+      throw new LedgerError('First-run setup token file has an invalid format; refusing to adopt it.', 409);
+    }
+    return token;
+  }
+
   function ensureDefaultCatalogAdmin() {
     const count = Number(catalogDb.prepare('SELECT COUNT(*) AS count FROM catalog_users').get().count);
     if (count === 0) {
@@ -1489,21 +1528,48 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const existingHash = catalogDb
         .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
         .get()?.hash;
+      const tokenFileEnabled = options.writeSetupTokenFile !== false;
+      const candidatePath = tokenFileEnabled
+        ? catalogStoragePath('.first-run-setup-token', 'First-run setup token path')
+        : null;
+      const configuredToken = String(options.setupToken || process.env.ENTRY_SETUP_TOKEN || '').trim();
       if (!existingHash) {
-        const rawToken =
-          String(options.setupToken || process.env.ENTRY_SETUP_TOKEN || '').trim() || generateSetupToken();
+        let rawToken;
+        if (tokenFileEnabled && catalogPathExists(candidatePath)) {
+          rawToken = readExistingCatalogSetupToken(candidatePath);
+          if (configuredToken && configuredToken !== rawToken) {
+            throw new LedgerError('An existing first-run setup token file conflicts with ENTRY_SETUP_TOKEN; refusing to replace either token.', 409);
+          }
+        } else {
+          rawToken = configuredToken || generateSetupToken();
+          if (tokenFileEnabled) {
+            writeNewCatalogFile(candidatePath, Buffer.from(`${rawToken}\n`, 'utf8'), 'First-run setup token');
+            setupTokenFilePath = candidatePath;
+          }
+        }
         catalogDb
           .prepare('UPDATE catalog_settings SET first_run_setup_token_hash = ?, updated_at = ? WHERE id = 1')
           .run(hashSetupToken(rawToken), utcNowIso());
         initialSetupToken = rawToken;
-        if (options.writeSetupTokenFile !== false) {
-          catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
-          setupTokenFilePath = catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
-          writeNewCatalogFile(setupTokenFilePath, Buffer.from(`${rawToken}\n`, 'utf8'), 'First-run setup token');
-        }
-      } else {
-        const candidatePath = catalogStoragePath('.first-run-setup-token', 'First-run setup token path');
-        if (fs.existsSync(candidatePath)) {
+        if (tokenFileEnabled) setupTokenFilePath = candidatePath;
+      } else if (tokenFileEnabled) {
+        if (catalogPathExists(candidatePath)) {
+          const existingToken = readExistingCatalogSetupToken(candidatePath);
+          if (!verifySetupTokenHash(existingToken, existingHash)) {
+            throw new LedgerError('The first-run setup token file does not match the committed token hash; refusing to replace or invalidate it.', 409);
+          }
+          if (configuredToken && configuredToken !== existingToken) {
+            throw new LedgerError('ENTRY_SETUP_TOKEN conflicts with the existing valid first-run setup token; refusing to replace either token.', 409);
+          }
+          setupTokenFilePath = candidatePath;
+        } else {
+          if (!configuredToken) {
+            throw new LedgerError('First-run setup token hash exists but its token file is missing. Set ENTRY_SETUP_TOKEN to the original token that matches the stored hash; the existing hash will not be rotated.', 409);
+          }
+          if (!verifySetupTokenHash(configuredToken, existingHash)) {
+            throw new LedgerError('ENTRY_SETUP_TOKEN does not match the committed first-run setup token hash; refusing to replace or invalidate the existing token.', 409);
+          }
+          writeNewCatalogFile(candidatePath, Buffer.from(`${configuredToken}\n`, 'utf8'), 'First-run setup token');
           setupTokenFilePath = candidatePath;
         }
       }
@@ -5132,7 +5198,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       });
       tgtDb = measureClonePhase('targetBooksOpenAndMigrateMs', () =>
-        createDatabase(tgtDbPath, { attachmentsDir: tgtAttachmentsDir })
+        createDatabase(tgtDbPath, { attachmentsDir: tgtAttachmentsDir, writeSetupTokenFile: false })
       );
       const cloneDesc =
         cleanMode === 'full_unmasked'
@@ -7497,7 +7563,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let validatedLedgerMeta = null;
     try {
       fs.writeFileSync(tmpDbPath, dbBytes);
-      const checkDb = createDatabase(tmpDbPath, { attachmentsDir: path.join(tmpDir, 'attachments') });
+      const checkDb = createDatabase(tmpDbPath, { attachmentsDir: path.join(tmpDir, 'attachments'), writeSetupTokenFile: false });
       try {
         const row = checkDb
           .prepare(
@@ -9126,8 +9192,22 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
 
   if (!options.skipAutoSeed) {
-    ensureDefaultCatalogAdmin();
-    ensureDefaultSystemExists();
+    try {
+      ensureDefaultCatalogAdmin();
+      ensureDefaultSystemExists();
+    } catch (error) {
+      try {
+        catalogDb.close();
+      } catch {
+        // Preserve the original first-run startup error.
+      }
+      try {
+        Promise.resolve(traceStore?.close?.()).catch(() => {});
+      } catch {
+        // Diagnostics cleanup must not replace the original startup error.
+      }
+      throw error;
+    }
   }
 
   const catalogApi = {

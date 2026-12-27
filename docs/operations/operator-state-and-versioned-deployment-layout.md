@@ -15,6 +15,20 @@ This specification defines the source-grounded operator-state manifest, canonica
 | **Release-owned files** | `src/`, `apps/`, `packages/`, `public/`, `scripts/`, `package.json`, `package-lock.json`, `node_modules/` | Installer (`npm ci --omit=dev`) | Immutable per release | Replaced atomically by swapping the `current` symlink. |
 | **Developer & operator local files** | `.git/`, untracked notes, custom backups | Git / operator | Local-only | Never moved by blind dotfile globs. Refused if colliding with a conversion target. |
 
+## 1.1 First-run setup-token publication and recovery
+
+Books and Catalog use separate database/hash and filesystem paths, but share this publication invariant: create the raw token file exclusively with private permissions before committing its SHA-256 hash. This ordering prevents a failed initial file write from leaving a newly committed, unrecoverable hash.
+
+| Database state | Token-file state | Startup behaviour |
+|---|---|---|
+| No setup hash | No file | Generate or use the explicitly configured `ENTRY_SETUP_TOKEN`; publish exclusively, then commit its hash. |
+| No setup hash | Existing private regular file | Validate file type, ownership and permissions; adopt its token and commit the hash. This recovers a stop/failure after file publication but before DB commit. |
+| Matching setup hash | Matching private regular file | Keep the existing token and continue first-run setup. |
+| Existing setup hash | File missing | Require `ENTRY_SETUP_TOKEN` to contain the original raw token; verify it against the stored hash, then recreate the file exclusively. |
+| Existing setup hash | File exists but is unsafe or hash-mismatched | Fail closed. Do not overwrite, follow, rotate or invalidate the existing token. |
+
+A missing-file recovery never treats a newly supplied, non-matching token as permission to rotate the hash. If the original raw token is unavailable, retain the database and token-related state for controlled recovery; do not clear the hash while it is uncertain whether the original token was delivered. Token values must not appear in logs, issue comments or diagnostic bundles.
+
 ## 2. Canonical Deployment Root and Immutable Release Layout (`AC-01.2`)
 
 ```text

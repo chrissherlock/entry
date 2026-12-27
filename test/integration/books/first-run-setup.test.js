@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createDatabase, writeFirstRunSetupTokenFile } from '../../../src/models/ledger/db.js';
+import { DatabaseSync } from 'node:sqlite';
+import { createDatabase, hashSetupToken, writeFirstRunSetupTokenFile } from '../../../src/models/ledger/db.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 
 function makeTempDir(prefix) {
@@ -194,6 +195,217 @@ test('Books first-run setup-token creation removes only its own partial file aft
     assert.equal(fs.existsSync(tokenFile), false);
   } finally {
     fs.writeFileSync = originalWriteFileSync;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('Books recovers a token file left behind before the database hash was committed', () => {
+  const dir = makeTempDir('entry-books-token-file-first-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const token = 'books-recovery-token-2026';
+  const tokenPath = path.join(dir, '.first-run-setup-token');
+  try {
+    fs.writeFileSync(tokenPath, `${token}\n`, { mode: 0o600 });
+    const db = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+    try {
+      const hash = db.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
+      assert.equal(hash, (hashSetupToken(token)));
+      assert.equal(fs.readFileSync(tokenPath, 'utf8'), `${token}\n`);
+    } finally {
+      db.close();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Books republishes only ENTRY_SETUP_TOKEN matching an existing hash after restart', () => {
+  const dir = makeTempDir('entry-books-token-republish-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const token = 'books-configured-recovery-token';
+  const originalSetupToken = process.env.ENTRY_SETUP_TOKEN;
+  try {
+    process.env.ENTRY_SETUP_TOKEN = token;
+    const first = createDatabase(dbPath, {
+      skipEnvInitialAdmin: true,
+      writeSetupTokenFile: false,
+    });
+    const originalHash = first.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
+    first.close();
+
+    const recovered = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+    try {
+      assert.equal(recovered.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, originalHash);
+      assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
+    } finally {
+      recovered.close();
+    }
+  } finally {
+    if (originalSetupToken === undefined) delete process.env.ENTRY_SETUP_TOKEN;
+    else process.env.ENTRY_SETUP_TOKEN = originalSetupToken;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Books refuses to replace a committed setup-token hash when the configured recovery token differs', () => {
+  const dir = makeTempDir('entry-books-token-mismatch-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const token = 'books-original-recovery-token';
+  try {
+    const first = createDatabase(dbPath, {
+      skipEnvInitialAdmin: true,
+      setupToken: token,
+      writeSetupTokenFile: false,
+    });
+    const originalHash = first.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
+    first.close();
+
+    assert.throws(
+      () => createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: 'different-recovery-token' }),
+      /does not match the committed first-run setup token hash/i,
+    );
+    const probe = new DatabaseSync(dbPath);
+    try {
+      assert.equal(probe.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, originalHash);
+      assert.equal(fs.existsSync(path.join(dir, '.first-run-setup-token')), false);
+    } finally {
+      probe.close();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Books token publication failure leaves no committed hash and restart can complete setup-token publication', () => {
+  const dir = makeTempDir('entry-books-token-publication-retry-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const tokenPath = path.join(dir, '.first-run-setup-token');
+  const token = 'books-publication-retry-token';
+  try {
+    fs.mkdirSync(tokenPath);
+    assert.throws(
+      () => createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: token }),
+      /must be a regular, non-symlink file/i,
+    );
+    const probe = new DatabaseSync(dbPath);
+    try {
+      const settingsTable = probe.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'system_settings'"
+      ).get();
+      assert.equal(settingsTable, undefined, 'failed first-run setup must roll back the schema/hash transaction');
+    } finally {
+      probe.close();
+    }
+    fs.rmSync(tokenPath, { recursive: true, force: true });
+    const recovered = createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: token });
+    try {
+      assert.equal(recovered.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, (hashSetupToken(token)));
+      assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
+    } finally {
+      recovered.close();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+
+test('Books refuses to recover a committed hash when ENTRY_SETUP_TOKEN is absent', () => {
+  const dir = makeTempDir('entry-books-token-absent-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const token = 'books-original-token-when-env-absent';
+  const originalSetupToken = process.env.ENTRY_SETUP_TOKEN;
+  try {
+    delete process.env.ENTRY_SETUP_TOKEN;
+    const first = createDatabase(dbPath, {
+      skipEnvInitialAdmin: true,
+      setupToken: token,
+      writeSetupTokenFile: false,
+    });
+    const originalHash = first.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
+    first.close();
+    assert.throws(
+      () => createDatabase(dbPath, { skipEnvInitialAdmin: true }),
+      /token hash exists but its token file is missing/i,
+    );
+    const probe = new DatabaseSync(dbPath);
+    try {
+      assert.equal(probe.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, originalHash);
+      assert.equal(fs.existsSync(path.join(dir, '.first-run-setup-token')), false);
+    } finally {
+      probe.close();
+    }
+  } finally {
+    if (originalSetupToken === undefined) delete process.env.ENTRY_SETUP_TOKEN;
+    else process.env.ENTRY_SETUP_TOKEN = originalSetupToken;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('Books preserves an existing valid setup token file and matching hash across restart', () => {
+  const dir = makeTempDir('entry-books-token-valid-restart-');
+  const dbPath = path.join(dir, 'ledger.db');
+  let first;
+  let restarted;
+  try {
+    first = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+    const tokenPath = path.join(dir, '.first-run-setup-token');
+    const originalToken = fs.readFileSync(tokenPath, 'utf8');
+    const originalHash = first.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
+    first.close();
+    first = null;
+
+    restarted = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+    assert.equal(restarted.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, originalHash);
+    assert.equal(fs.readFileSync(tokenPath, 'utf8'), originalToken);
+  } finally {
+    restarted?.close();
+    first?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('Books injected token-file write failure rolls back the hash and permits restart recovery', () => {
+  const dir = makeTempDir('entry-books-token-write-injected-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const token = 'books-injected-write-failure-token';
+  const injectedFailure = new Error('injected Books token-file publication failure');
+  const originalWriteFileSync = fs.writeFileSync;
+  let recovered;
+  try {
+    fs.writeFileSync = function patchedWriteFileSync(target, ...args) {
+      if (typeof target === 'number') throw injectedFailure;
+      return originalWriteFileSync.call(this, target, ...args);
+    };
+    assert.throws(
+      () => createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: token }),
+      (error) => error === injectedFailure,
+    );
+  } finally {
+    fs.writeFileSync = originalWriteFileSync;
+  }
+
+  try {
+    const probe = new DatabaseSync(dbPath);
+    try {
+      const settingsTable = probe.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'system_settings'"
+      ).get();
+      assert.equal(settingsTable, undefined);
+      assert.equal(fs.existsSync(path.join(dir, '.first-run-setup-token')), false);
+    } finally {
+      probe.close();
+    }
+
+    recovered = createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: token });
+    assert.equal(recovered.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, hashSetupToken(token));
+    assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
+  } finally {
+    recovered?.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

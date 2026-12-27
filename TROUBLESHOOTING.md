@@ -1015,10 +1015,16 @@ Fresh installations do not use predictable `admin/admin` credentials. The first 
 If first-run setup cannot complete:
 
 - Confirm this is actually a fresh installation and identify its effective data directory.
-- Check startup logs for setup-token creation errors.
-- Locate the token in the configured data directory (the documented default for a repository installation is under `src/data`; a custom `DATA_DIR` changes the location).
-- Check file permissions and whether the token has already been consumed.
+- Check startup logs for setup-token publication/recovery diagnostics; the raw token must never be copied into logs.
+- Locate the token in the configured data directory (the documented default for a repository installation is under `src/data`; a custom `DATA_DIR` changes the Catalog location; a Books token is beside its Books database).
+- Check that the token file is a regular non-symlink file, owned by the service user and private (`0600` on POSIX).
 - For automated setup, verify the required `ENTRY_INITIAL_ADMIN_USERNAME`, `ENTRY_INITIAL_ADMIN_NAME` and `ENTRY_INITIAL_ADMIN_PASSWORD` values are present in the service environment at first boot.
+
+#### Interrupted token publication and restart recovery
+
+Books and Catalog publish the exclusive, private token file **before** committing its SHA-256 hash. If publication fails, startup fails closed and the hash is not committed. If the process stops after file publication but before the database commit, the next startup validates and adopts that same private file, then commits its hash; it does not generate a replacement token.
+
+If an older installation has a committed token hash but no token file, set `ENTRY_SETUP_TOKEN` to the **original raw token** and restart. Entry recreates the file only when that value matches the committed hash. A missing value, mismatched value, unsafe file, or file/hash mismatch is rejected without changing the stored hash or overwriting an existing entry. If the original token is unavailable, stop and preserve the database and data directory for controlled recovery; do not clear the hash or invent a replacement while delivery of the original token is uncertain.
 
 Do not post the setup token or initial password in a support issue or log excerpt.
 

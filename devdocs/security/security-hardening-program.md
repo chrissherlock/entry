@@ -987,6 +987,16 @@ The Books helper now opens the destination exclusively with `wx`, applies the pr
 
 **Verification status:** implementation and regression tests are authored on branch `fix/704-books-setup-token-exclusive-create`; focused execution and CI are still pending. No acceptance gate is promoted to VERIFIED until those runs pass.
 
+## First-run setup-token publication recovery — #705 (2026-12-28)
+
+Books `ensureAuthTables()` and Catalog `ensureDefaultCatalogAdmin()` now publish the exclusive private token file before committing `first_run_setup_token_hash`. If the file cannot be published, the hash write is not reached. If file publication succeeds but the database commit is interrupted, startup validates and adopts that same regular, non-symlink, private, current-user-owned file before committing the hash.
+
+For the legacy hash-committed/file-missing state, both domains accept only an explicitly configured `ENTRY_SETUP_TOKEN` that verifies against the existing hash, then recreate the file exclusively. A missing or mismatched configured token, unsafe file, or file/hash mismatch fails closed; the stored hash is not rotated and existing filesystem entries are not overwritten. No raw token is emitted in diagnostics.
+
+Regression cases have been added to `test/integration/books/first-run-setup.test.js` and `test/integration/catalog/first-run-setup.test.js` for pre-existing token-file adoption, matching-token republish after restart, mismatched-token refusal and publication failure followed by successful restart. The operator recovery matrix is documented in `TROUBLESHOOTING.md` and the operator-state manifest.
+
+**Verification status:** implementation, focused tests and exact-head CI remain pending. Do not promote acceptance gates until the test suite and governance checks pass.
+
 ## AC-35 — Backup artifact and first-run token destination assurance (2026-12-24)
 
 Promotion backups require a complete DATA_DIR trust audit and verified non-symlink parent; they refuse collisions and use exclusive `wx` creation with mode `0600`. Restore-overwrite includes the pre-restore Books DB backup in its target trust plan, rejects a collision before closing the target context, revalidates after close and copies the safety backup with `COPYFILE_EXCL`. Startup creates Catalog storage directories beneath the factory trust manifest. First-run setup-token creation uses audited exclusive owner-only creation; setup completion captures root/token identity and content digest and unlinks only the same regular token after revalidation.

@@ -405,7 +405,7 @@ test('mandatory-trust Catalog startup refuses to overwrite an existing first-run
     });
     assert.throws(
       () => catalog.ensureDefaultCatalogAdmin(),
-      /First-run setup token destination already exists; refusing to overwrite/
+      /First-run setup token file permissions are not private|First-run setup token destination already exists; refusing to overwrite/
     );
     assert.equal(fs.readFileSync(tokenPath, 'utf8'), 'operator-owned-token');
   } finally {

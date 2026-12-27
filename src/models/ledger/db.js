@@ -102,6 +102,47 @@ export function generateSetupToken() {
   return crypto.randomBytes(24).toString('base64url');
 }
 
+export function readFirstRunSetupTokenFile(dirPath) {
+  if (!dirPath) throw new Error('A first-run setup-token directory is required.');
+  const tokenPath = path.join(path.resolve(dirPath), '.first-run-setup-token');
+  const pathStat = fs.lstatSync(tokenPath);
+  if (pathStat.isSymbolicLink() || !pathStat.isFile()) {
+    throw new Error('First-run setup token must be a regular, non-symlink file.');
+  }
+  const fd = fs.openSync(tokenPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  let contents;
+  try {
+    const openedStat = fs.fstatSync(fd);
+    if (!openedStat.isFile() || openedStat.dev !== pathStat.dev || openedStat.ino !== pathStat.ino) {
+      throw new Error('First-run setup token changed during validation; refusing to adopt it.');
+    }
+    if (openedStat.size > 513) {
+      throw new Error('First-run setup token file is unexpectedly large; refusing to adopt it.');
+    }
+    if (process.platform !== 'win32' && (openedStat.mode & 0o077) !== 0) {
+      throw new Error('First-run setup token file permissions are not private; refusing to adopt it.');
+    }
+    if (typeof process.getuid === 'function' && openedStat.uid !== process.getuid()) {
+      throw new Error('First-run setup token file is not owned by the current user; refusing to adopt it.');
+    }
+    contents = fs.readFileSync(fd, 'utf8');
+    const afterStat = fs.lstatSync(tokenPath);
+    if (afterStat.isSymbolicLink() || afterStat.dev !== openedStat.dev || afterStat.ino !== openedStat.ino) {
+      throw new Error('First-run setup token changed during validation; refusing to adopt it.');
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (!contents.endsWith('\n')) {
+    throw new Error('First-run setup token file is incomplete; refusing to adopt it.');
+  }
+  const token = contents.slice(0, -1);
+  if (!token || token.length > 512 || /[\r\n\t ]/.test(token)) {
+    throw new Error('First-run setup token file has an invalid format; refusing to adopt it.');
+  }
+  return token;
+}
+
 export function writeFirstRunSetupTokenFile(dirPath, token) {
   if (!dirPath || !token) return null;
   const resolvedDir = path.resolve(dirPath);
@@ -1725,14 +1766,50 @@ export function ensureAuthTables(db, options = {}) {
         const currentHash = db
           .prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1')
           .get()?.hash;
+        const tokenFileEnabled = options.writeSetupTokenFile !== false
+          && options.dbPath && options.dbPath !== ':memory:';
+        const tokenDir = tokenFileEnabled ? path.dirname(path.resolve(options.dbPath)) : null;
+        const tokenPath = tokenDir ? path.join(tokenDir, '.first-run-setup-token') : null;
+        const configuredToken = String(options.setupToken || process.env.ENTRY_SETUP_TOKEN || '').trim();
+
         if (!currentHash) {
-          const rawToken =
-            String(options.setupToken || process.env.ENTRY_SETUP_TOKEN || '').trim() || generateSetupToken();
+          let rawToken;
+          if (tokenFileEnabled && fs.existsSync(tokenPath)) {
+            rawToken = readFirstRunSetupTokenFile(tokenDir);
+            if (configuredToken && configuredToken !== rawToken) {
+              throw new Error('An existing first-run setup token file conflicts with ENTRY_SETUP_TOKEN; refusing to replace either token.');
+            }
+            db._setupTokenFilePath = tokenPath;
+          } else {
+            rawToken = configuredToken || generateSetupToken();
+            if (tokenFileEnabled) {
+              db._setupTokenFilePath = writeFirstRunSetupTokenFile(tokenDir, rawToken);
+            }
+          }
           db.prepare('UPDATE system_settings SET first_run_setup_token_hash = ?, updated_at = ? WHERE id = 1').run(
             hashSetupToken(rawToken),
             utcNowIso()
           );
           pendingSetupToken = rawToken;
+        } else if (tokenFileEnabled) {
+          if (fs.existsSync(tokenPath)) {
+            const existingToken = readFirstRunSetupTokenFile(tokenDir);
+            if (!verifySetupTokenHash(existingToken, currentHash)) {
+              throw new Error('The first-run setup token file does not match the committed token hash; refusing to replace or invalidate it.');
+            }
+            if (configuredToken && configuredToken !== existingToken) {
+              throw new Error('ENTRY_SETUP_TOKEN conflicts with the existing valid first-run setup token; refusing to replace either token.');
+            }
+            db._setupTokenFilePath = tokenPath;
+          } else {
+            if (!configuredToken) {
+              throw new Error('First-run setup token hash exists but its token file is missing. Set ENTRY_SETUP_TOKEN to the original token that matches the stored hash; the existing hash will not be rotated.');
+            }
+            if (!verifySetupTokenHash(configuredToken, currentHash)) {
+              throw new Error('ENTRY_SETUP_TOKEN does not match the committed first-run setup token hash; refusing to replace or invalidate the existing token.');
+            }
+            db._setupTokenFilePath = writeFirstRunSetupTokenFile(tokenDir, configuredToken);
+          }
         }
       } else {
         db.prepare("UPDATE system_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
@@ -1747,17 +1824,6 @@ export function ensureAuthTables(db, options = {}) {
 
     if (pendingSetupToken) {
       db._initialSetupToken = pendingSetupToken;
-      if (
-        !options._deferSetupTokenWrite &&
-        options.dbPath &&
-        options.dbPath !== ':memory:' &&
-        options.writeSetupTokenFile !== false
-      ) {
-        db._setupTokenFilePath = writeFirstRunSetupTokenFile(
-          path.dirname(path.resolve(options.dbPath)),
-          pendingSetupToken
-        );
-      }
     }
     return pendingSetupToken;
   } finally {
@@ -2279,7 +2345,7 @@ export function ensureBooksCoreSchema(db, options = {}) {
   // only a single atomic commit while legacy upgrades preserve FK-safe rebuild semantics.
   if (existingAccountsTable && !db.isTransaction) {
     if (hasLegacyUsersTableRebuild(db)) {
-      ensureAuthTables(db, { ...options, dbPath, _deferSetupTokenWrite: true });
+      ensureAuthTables(db, { ...options, dbPath });
     }
     if (hasLegacyJournalEntriesRebuild(db)) {
       ensureJournalEntryUserColumns(db);
@@ -2288,7 +2354,6 @@ export function ensureBooksCoreSchema(db, options = {}) {
     }
   }
 
-  let pendingSetupToken = null;
   runInTransaction(db, () => {
     if (!existingAccountsTable) {
       db.exec(`
@@ -2459,7 +2524,7 @@ export function ensureBooksCoreSchema(db, options = {}) {
       createIndexes(db);
     }
 
-    pendingSetupToken = ensureAuthTables(db, { ...options, dbPath, _deferSetupTokenWrite: true });
+    ensureAuthTables(db, { ...options, dbPath });
     ensureAccountHierarchyColumn(db);
     ensureAccountTaxonomyColumns(db);
     ensureDepartmentsSchema(db);
@@ -2605,17 +2670,6 @@ export function ensureBooksCoreSchema(db, options = {}) {
     ensureNovatedLeaseSchema(db);
   });
 
-  if (
-    pendingSetupToken &&
-    dbPath &&
-    dbPath !== ':memory:' &&
-    options.writeSetupTokenFile !== false
-  ) {
-    db._setupTokenFilePath = writeFirstRunSetupTokenFile(
-      path.dirname(path.resolve(dbPath)),
-      pendingSetupToken
-    );
-  }
 }
 
 export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
@@ -2682,55 +2736,64 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
     }
   }
 
-  ensureBooksCoreSchema(db, { ...options, dbPath, attachmentsDir, existingAccountsTable: Boolean(existingAccountsTable) });
-  ensureAccountAccessTierColumn(db);
+  try {
+    ensureBooksCoreSchema(db, { ...options, dbPath, attachmentsDir, existingAccountsTable: Boolean(existingAccountsTable) });
+    ensureAccountAccessTierColumn(db);
 
-  runMigrations(db, {
-    dbName: 'books',
-    dbPath,
-    appVersion: APP_VERSION,
-    minSupported: 0,
-    migrations: [{
-      version: 6,
-      name: 'consolidate_current_books_schema',
-      up: (d) => {
-        // Existing alpha databases jump directly to the current schema. These
-        // helpers are idempotent and retain existing rows and identifiers.
-        applyControlAccountMigrationV2(d);
-        applyPostingRulesMigrationV3(d);
+    runMigrations(db, {
+      dbName: 'books',
+      dbPath,
+      appVersion: APP_VERSION,
+      minSupported: 0,
+      migrations: [{
+        version: 6,
+        name: 'consolidate_current_books_schema',
+        up: (d) => {
+          // Existing alpha databases jump directly to the current schema. These
+          // helpers are idempotent and retain existing rows and identifiers.
+          applyControlAccountMigrationV2(d);
+          applyPostingRulesMigrationV3(d);
 
-        const columns = new Set(d.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
-        const fxColumns = [
-          ['tx_currency', 'TEXT DEFAULT NULL'],
-          ['tx_amount_cents', 'INTEGER DEFAULT NULL'],
-          ['fx_rate', 'REAL DEFAULT NULL'],
-          ['fx_rate_date', 'TEXT DEFAULT NULL'],
-          ['fx_rate_source', 'TEXT DEFAULT NULL'],
-          ['fx_rounding_cents', 'INTEGER DEFAULT NULL'],
-        ];
-        for (const [column, definition] of fxColumns) {
-          if (!columns.has(column)) {
-            d.exec(`ALTER TABLE journal_lines ADD COLUMN ${column} ${definition};`);
+          const columns = new Set(d.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
+          const fxColumns = [
+            ['tx_currency', 'TEXT DEFAULT NULL'],
+            ['tx_amount_cents', 'INTEGER DEFAULT NULL'],
+            ['fx_rate', 'REAL DEFAULT NULL'],
+            ['fx_rate_date', 'TEXT DEFAULT NULL'],
+            ['fx_rate_source', 'TEXT DEFAULT NULL'],
+            ['fx_rounding_cents', 'INTEGER DEFAULT NULL'],
+          ];
+          for (const [column, definition] of fxColumns) {
+            if (!columns.has(column)) {
+              d.exec(`ALTER TABLE journal_lines ADD COLUMN ${column} ${definition};`);
+            }
           }
-        }
 
-        // A legacy tax-code row gets only a current-date baseline. Never invent
-        // historic tax policy or overwrite a version already recorded.
-        d.prepare(`
-          INSERT INTO tax_code_versions (
-            ledger_id, tax_code_id, effective_from, rate_bps, applies_to,
-            is_recoverable, report_category, is_active, provenance
-          )
-          SELECT tc.ledger_id, tc.id, date('now'), tc.rate_bps, tc.applies_to,
-                 tc.is_recoverable, tc.report_category, tc.is_active, 'legacy_baseline_unknown'
-          FROM tax_codes tc
-          WHERE NOT EXISTS (
-            SELECT 1 FROM tax_code_versions v WHERE v.ledger_id = tc.ledger_id
-              AND v.tax_code_id = tc.id
-          )
-        `).run();
-      },
-    }],
-  });
+          // A legacy tax-code row gets only a current-date baseline. Never invent
+          // historic tax policy or overwrite a version already recorded.
+          d.prepare(`
+            INSERT INTO tax_code_versions (
+              ledger_id, tax_code_id, effective_from, rate_bps, applies_to,
+              is_recoverable, report_category, is_active, provenance
+            )
+            SELECT tc.ledger_id, tc.id, date('now'), tc.rate_bps, tc.applies_to,
+                   tc.is_recoverable, tc.report_category, tc.is_active, 'legacy_baseline_unknown'
+            FROM tax_codes tc
+            WHERE NOT EXISTS (
+              SELECT 1 FROM tax_code_versions v WHERE v.ledger_id = tc.ledger_id
+                AND v.tax_code_id = tc.id
+            )
+          `).run();
+        },
+      }],
+    });
+  } catch (error) {
+    try {
+      db.close();
+    } catch {
+      // Preserve the original startup error.
+    }
+    throw error;
+  }
   return db;
 }
