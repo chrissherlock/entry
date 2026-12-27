@@ -661,10 +661,11 @@ export function createCoreRouter({
     if (existing) return;
     const now = new Date().toISOString();
     const profileMode = String(bookProfile || '').toUpperCase() === 'PERSONAL' ? 'PERSONAL_BOOK' : 'MULTI_USER_SOD';
+    const currency = String(system?.currency || 'AUD').trim().toUpperCase().slice(0, 3) || 'AUD';
     svc.db.prepare(
       `INSERT INTO books (book_id, name, base_currency, profile_mode, fiscal_year_start_md, status, created_at, updated_at)
-       VALUES (?, ?, 'AUD', ?, '07-01', 'ACTIVE', ?, ?)`
-    ).run(cleanId, String(system?.name || cleanId).trim() || cleanId, profileMode, now, now);
+       VALUES (?, ?, ?, ?, '07-01', 'ACTIVE', ?, ?)`
+    ).run(cleanId, String(system?.name || cleanId).trim() || cleanId, currency, profileMode, now, now);
   }
 
   router.post('/core/onboarding/sessions', authMw, (req, res) => {
