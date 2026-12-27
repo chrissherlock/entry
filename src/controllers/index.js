@@ -30,6 +30,7 @@ import { createIntegrationsRouter } from './integrations.js';
 import { createDimensionsRouter } from './dimensions.js';
 import { createPostingRulesRouter } from './posting-rules.js';
 import { createCoreRouter } from './core.js';
+import { createLegalEntityAdministrationRouter } from './legal-entity-administration.js';
 import { createCommercialRouter } from './commercial.js';
 import { createLegacyOperationalGuard } from '../middleware/legacy-operational-deprecation.js';
 
@@ -76,6 +77,7 @@ export function createApiV1Router(deps) {
   router.use(createIntegrationsRouter(deps));
   router.use(createDimensionsRouter(deps));
   router.use(createPostingRulesRouter(deps));
+  router.use(createLegalEntityAdministrationRouter(deps));
   const coreRouter = createCoreRouter(deps);
   router.use(coreRouter);
   router.closeAll = () => coreRouter.closeAll?.();
