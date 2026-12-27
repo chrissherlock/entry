@@ -95,7 +95,7 @@ test('descriptive metadata updates reject stale versions without writing audit',
       displayLabel: 'Stale update',
       expectedVersion: 0,
       actorPrincipalRef: 'human:8',
-      actor: { id: 8, username: 'checker', role: 'controller', activeDuty: 'operator', isDisabled: false },
+      actor: { id: 8, username: 'owner-editor', role: 'owner', activeDuty: 'operator', isDisabled: false, permissions: ['legal_entity.manage'] },
       reason: 'Stale version.',
     }), (error) => error.code === 'ENTITY_METADATA_VERSION_CONFLICT');
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM accounting_entity_descriptive_metadata').get().count), 1);
