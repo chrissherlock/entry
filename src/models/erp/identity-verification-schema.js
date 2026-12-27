@@ -58,6 +58,9 @@ function verifyInstalled(db) {
     'erp_identity_decision_pointer_insert_guard',
     'erp_identity_decision_pointer_update_guard',
     'erp_identity_decision_pointer_no_delete',
+    'erp_identity_migrations_no_update',
+    'erp_identity_migrations_no_delete',
+    'erp_identity_claims_no_delete',
   ]) {
     if (!triggers.has(name)) throw new Error('Identity verification schema integrity trigger is missing: ' + name);
   }
@@ -76,6 +79,15 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
       "SELECT name FROM sqlite_master WHERE type IN ('table','view','trigger') AND name LIKE 'erp_identity_%'"
     ).all();
     if (existing.length) throw new Error('Partial identity verification schema detected; automatic repair is forbidden.');
+  }
+  if (migrationTable) {
+    const applied = db.prepare('SELECT version, name FROM erp_identity_schema_migrations ORDER BY version').all();
+    if (applied.length !== 1 || Number(applied[0].version) !== 1 ||
+        applied[0].name !== 'system_scoped_identity_claims_evidence_verification_v1') {
+      throw new Error('Identity verification schema migration history is unknown or incomplete; automatic repair is forbidden.');
+    }
+    verifyInstalled(db);
+    return { version: 1, applied: false, systemRef: ref };
   }
   return withTransaction(db, () => {
     db.exec(`
@@ -112,6 +124,7 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
         reason TEXT NOT NULL,
         supersedes_version INTEGER,
         PRIMARY KEY (claim_ref, version),
+        UNIQUE (system_ref, claim_ref, version),
         FOREIGN KEY (system_ref, claim_ref) REFERENCES erp_identity_claims(system_ref, claim_ref),
         FOREIGN KEY (claim_ref, supersedes_version) REFERENCES erp_identity_claim_versions(claim_ref, version),
         CHECK (supersedes_version IS NULL OR supersedes_version = version - 1)
@@ -140,7 +153,8 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
         reason TEXT NOT NULL,
         CHECK ((source_authority_ref IS NULL) = (source_authority_version IS NULL)),
         CHECK ((verification_channel_ref IS NULL) = (channel_version IS NULL)),
-        CHECK ((digest_algorithm IS NULL) = (content_digest IS NULL))
+        CHECK ((digest_algorithm IS NULL) = (content_digest IS NULL)),
+        UNIQUE (system_ref, evidence_document_ref)
       );
 
       CREATE TABLE IF NOT EXISTS erp_identity_claim_evidence_links (
@@ -156,9 +170,9 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
         linked_at TEXT NOT NULL,
         reason_code TEXT NOT NULL,
         reason TEXT NOT NULL,
-        UNIQUE (system_ref, claim_ref, claim_version, evidence_document_ref, evidence_role_ref),
-        FOREIGN KEY (claim_ref, claim_version) REFERENCES erp_identity_claim_versions(claim_ref, version),
-        FOREIGN KEY (evidence_document_ref) REFERENCES erp_identity_evidence_documents(evidence_document_ref)
+        UNIQUE (system_ref, claim_ref, claim_version, evidence_document_ref, evidence_role_ref, evidence_role_version),
+        FOREIGN KEY (system_ref, claim_ref, claim_version) REFERENCES erp_identity_claim_versions(system_ref, claim_ref, version),
+        FOREIGN KEY (system_ref, evidence_document_ref) REFERENCES erp_identity_evidence_documents(system_ref, evidence_document_ref)
       );
 
       CREATE TABLE IF NOT EXISTS erp_identity_verification_decisions (
@@ -186,7 +200,7 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
         effective_to TEXT,
         recorded_at TEXT NOT NULL,
         supersedes_decision_ref TEXT,
-        FOREIGN KEY (claim_ref, claim_version) REFERENCES erp_identity_claim_versions(claim_ref, version),
+        FOREIGN KEY (system_ref, claim_ref, claim_version) REFERENCES erp_identity_claim_versions(system_ref, claim_ref, version),
         FOREIGN KEY (supersedes_decision_ref) REFERENCES erp_identity_verification_decisions(decision_ref),
         CHECK ((legal_form_ref IS NULL) = (legal_form_version IS NULL)),
         CHECK (effective_to IS NULL OR effective_to > effective_from)
@@ -195,13 +209,17 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
       CREATE TABLE IF NOT EXISTS erp_identity_decision_evidence (
         decision_ref TEXT NOT NULL,
         system_ref TEXT NOT NULL,
+        claim_ref TEXT NOT NULL,
+        claim_version INTEGER NOT NULL,
         evidence_document_ref TEXT NOT NULL,
         evidence_version INTEGER NOT NULL DEFAULT 1 CHECK (evidence_version = 1),
         evidence_role_ref TEXT NOT NULL,
         evidence_role_version TEXT NOT NULL,
         PRIMARY KEY (decision_ref, evidence_document_ref, evidence_role_ref),
         FOREIGN KEY (decision_ref) REFERENCES erp_identity_verification_decisions(decision_ref),
-        FOREIGN KEY (evidence_document_ref) REFERENCES erp_identity_evidence_documents(evidence_document_ref)
+        FOREIGN KEY (system_ref, claim_ref, claim_version, evidence_document_ref, evidence_role_ref, evidence_role_version)
+          REFERENCES erp_identity_claim_evidence_links(system_ref, claim_ref, claim_version, evidence_document_ref, evidence_role_ref, evidence_role_version),
+        FOREIGN KEY (system_ref, evidence_document_ref) REFERENCES erp_identity_evidence_documents(system_ref, evidence_document_ref)
       );
 
       CREATE TABLE IF NOT EXISTS erp_identity_lifecycle_events (
@@ -227,7 +245,7 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
         version INTEGER NOT NULL CHECK (version > 0),
         updated_at TEXT NOT NULL,
         PRIMARY KEY (system_ref, claim_ref, claim_version),
-        FOREIGN KEY (claim_ref, claim_version) REFERENCES erp_identity_claim_versions(claim_ref, version),
+        FOREIGN KEY (system_ref, claim_ref, claim_version) REFERENCES erp_identity_claim_versions(system_ref, claim_ref, version),
         FOREIGN KEY (decision_ref) REFERENCES erp_identity_verification_decisions(decision_ref)
       );
 
@@ -240,6 +258,18 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
       CREATE INDEX IF NOT EXISTS erp_identity_lifecycle_target_idx
         ON erp_identity_lifecycle_events(system_ref, target_kind, target_ref, effective_at);
 
+      CREATE TRIGGER IF NOT EXISTS erp_identity_migrations_no_update
+      BEFORE UPDATE ON erp_identity_schema_migrations BEGIN
+        SELECT RAISE(ABORT, 'Identity schema migration history is immutable');
+      END;
+      CREATE TRIGGER IF NOT EXISTS erp_identity_migrations_no_delete
+      BEFORE DELETE ON erp_identity_schema_migrations BEGIN
+        SELECT RAISE(ABORT, 'Identity schema migration history cannot be deleted');
+      END;
+      CREATE TRIGGER IF NOT EXISTS erp_identity_claims_no_delete
+      BEFORE DELETE ON erp_identity_claims BEGIN
+        SELECT RAISE(ABORT, 'Identity claim identity cannot be deleted');
+      END;
       CREATE TRIGGER IF NOT EXISTS erp_identity_claim_versions_no_update
       BEFORE UPDATE ON erp_identity_claim_versions BEGIN
         SELECT RAISE(ABORT, 'Identity claim versions are append-only');
