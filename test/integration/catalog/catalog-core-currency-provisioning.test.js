@@ -85,6 +85,30 @@ test('Catalog provisioning binds Core currency before creating the primary Books
   );
 });
 
+test('omitted initial currency resolves from the configured Catalog default', async (t) => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-core-currency-default-')));
+  const catalog = createTestCatalog(dataDir, { withCoreCurrencyProvisioner: true });
+  const core = catalog.getCoreService();
+  t.after(async () => {
+    try { await catalog.closeAll(); } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  catalog.updateCatalogSettings({ defaultCurrency: 'CAD' }, 'admin');
+  const system = catalog.createSystem({
+    name: 'Configured Default Currency',
+    provisionModulesNow: false,
+  }, 'admin');
+
+  const binding = core.systemCurrency.getSystemCurrency({
+    systemSlug: system.slug,
+    erpGuid: system.erpGuid,
+  });
+  assert.equal(binding.currency, 'CAD');
+  assert.equal(catalog.getSystemContext(system.slug).ledger.resolveLedger(1).currency, 'CAD');
+});
+
 test('structure clone, full clone and restore-as-new preserve the same Core-bound functional currency', async (t) => {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-core-currency-derived-provisioning-')));
   const catalog = createTestCatalog(dataDir, { withCoreCurrencyProvisioner: true });
