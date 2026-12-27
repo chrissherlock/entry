@@ -271,7 +271,7 @@ test('Catalog injected token-file write failure leaves the hash uncommitted and 
     assert.equal(recovered.catalogDb
       .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
       .get().hash, hashSetupToken(token));
-    assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\\n`);
+    assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
   } finally {
     recovered?.closeAll();
     fs.rmSync(dir, { recursive: true, force: true });
