@@ -1523,7 +1523,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         } else {
           rawToken = configuredToken || generateSetupToken();
           if (tokenFileEnabled) {
-            writeNewCatalogFile(candidatePath, Buffer.from(`${rawToken}\\n`, 'utf8'), 'First-run setup token');
+            writeNewCatalogFile(candidatePath, Buffer.from(`${rawToken}\n`, 'utf8'), 'First-run setup token');
             setupTokenFilePath = candidatePath;
           }
         }
@@ -1546,7 +1546,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           if (!verifySetupTokenHash(configuredToken, existingHash)) {
             throw new LedgerError('ENTRY_SETUP_TOKEN does not match the committed first-run setup token hash; refusing to replace or invalidate the existing token.', 409);
           }
-          writeNewCatalogFile(candidatePath, Buffer.from(`${configuredToken}\\n`, 'utf8'), 'First-run setup token');
+          writeNewCatalogFile(candidatePath, Buffer.from(`${configuredToken}\n`, 'utf8'), 'First-run setup token');
           setupTokenFilePath = candidatePath;
         }
       }
