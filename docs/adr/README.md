@@ -53,7 +53,7 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0021](0021-catalog-database-inventory-and-read-api.md) | Catalog Database Inventory & Read-Only API Credentials | Accepted & Implementing |
 | [ADR-0022](0022-durable-catalog-security-audit-events.md) | Durable Catalog Security Audit Events | Accepted & Implementing |
 | [ADR-0023](0023-erp-tenant-identity-verification-and-exceptional-repair.md) | ERP Tenant Identity Verification & Exceptional Repair | Accepted & Implementing |
-| [ADR-0024](0024-catalog-erp-identity-repair-operator-interfaces.md) | Catalog ERP Identity Repair Operator Interfaces | Accepted & Implementing |
+| [ADR-0024](0024-catalog-erp-identity-repair-operator-interfaces.md) | Catalog ERP Identity Repair Operator Interfaces | Accepted — architecture only (not implemented) |
 | [ADR-0025](0025-tenant-scoped-party-identity-anchors-and-book-local-profiles.md) | Tenant-Scoped Party Identity Anchors and Book-Local Profiles | Accepted — architecture only; not implemented |
 
 ---
