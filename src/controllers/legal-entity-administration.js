@@ -108,6 +108,51 @@ export function createLegalEntityAdministrationRouter({
     } catch (error) { respondError(res, error); }
   });
 
+  router.get('/legal-entities/lifecycle-proposals', authenticate, (req, res) => {
+    try {
+      principal(req, 'legal_entity.view');
+      res.json({ proposals: service(req).listLifecycleProposals() });
+    } catch (error) { respondError(res, error); }
+  });
+
+  router.post('/legal-entities/:entityRef/lifecycle-proposals', authenticate, (req, res) => {
+    try {
+      const actor = principal(req, 'legal_entity.owner.propose');
+      const body = req.body || {};
+      const proposal = service(req).createLifecycleProposal({
+        accountingEntityRef: req.params.entityRef,
+        eventType: body.eventType ?? body.event_type,
+        relatedAccountingEntityRef: body.relatedAccountingEntityRef ?? body.related_accounting_entity_ref ?? null,
+        expectedLifecycleEventRef: body.expectedLifecycleEventRef ?? body.expected_lifecycle_event_ref ?? null,
+        effectiveAt: body.effectiveAt ?? body.effective_at,
+        claimRef: body.claimRef ?? body.claim_ref,
+        verificationDecisionRef: body.verificationDecisionRef ?? body.verification_decision_ref,
+        actorPrincipalRef: actor.principalRef,
+        actor: actor.actor,
+        reason: body.reason,
+        requestId: req.requestId || '',
+      });
+      res.status(201).json(proposal);
+    } catch (error) { respondError(res, error); }
+  });
+
+  router.post('/legal-entities/lifecycle-proposals/:proposalRef/decision', authenticate, (req, res) => {
+    try {
+      const actor = principal(req, 'legal_entity.owner.approve');
+      const body = req.body || {};
+      const result = service(req).decideLifecycleProposal({
+        lifecycleProposalRef: req.params.proposalRef,
+        decision: body.decision,
+        actorPrincipalRef: actor.principalRef,
+        actor: actor.actor,
+        reason: body.reason,
+        resolveVerificationDecision,
+        hasPostedHistory,
+      });
+      res.json(result);
+    } catch (error) { respondError(res, error); }
+  });
+
   router.get('/legal-entities/ownership-diagnostics', authenticate, (req, res) => {
     try {
       principal(req, 'legal_entity.view');
