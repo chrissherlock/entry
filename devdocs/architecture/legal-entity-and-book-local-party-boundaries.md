@@ -1,6 +1,6 @@
 # Legal-Entity Identity and Book-Local Party Boundaries
 
-> **Status:** `Selected project direction; dependency-owner acceptance outstanding`
+> **Status:** `Project-owner accepted v1 design direction; #627 parent and #623 integration acceptance outstanding; detailed gates remain open`
 > **Owner:** Cross-cutting identity and Books domain; decisions remain with the owning issues identified below
 > **Updated:** `2026-12-27`
 > **Linked Issues:** [#628](https://github.com/chrissherlock/entry/issues/628), [#623](https://github.com/chrissherlock/entry/issues/623), [#627](https://github.com/chrissherlock/entry/issues/627), [#629](https://github.com/chrissherlock/entry/issues/629), [#630](https://github.com/chrissherlock/entry/issues/630), [#626](https://github.com/chrissherlock/entry/issues/626)
@@ -82,7 +82,7 @@ These constraints apply only to the identity-subject/profile relationship. They 
 
 ### 4.2 Legal person, arrangement and accounting entity
 
-**Proposed; requires #623 and #627 acceptance:**
+**Accepted project-level design direction; detailed jurisdictional and cardinality evidence remains subject to #623/#627 issue gates:**
 
 - A legal person may participate in, administer, represent or be associated with one or more legal arrangements, subject to jurisdiction and instrument.
 - An arrangement may have multiple participants, trustees, partners, beneficiaries, appointors or other capacities. Their permitted types, cardinality, authority and legal effect are not globally fixed.
@@ -126,7 +126,7 @@ No current Core field is a substitute for the typed references owned by #627/#62
 
 ### 6.1 Identifier interface — #629
 
-**Proposed consumer boundary:**
+**Accepted project-level consumer boundary:**
 
 - Identifier type definition, identifier assignment and protected identifier value are distinct concepts.
 - Consumers use an opaque typed `identifier_assignment_ref` and non-sensitive `identifier_type_ref` plus immutable type version and jurisdiction/authority context.
@@ -155,7 +155,7 @@ No current Core field is a substitute for the typed references owned by #627/#62
 
 ADR-0002 is accepted and binds every ledger in one Bookkeeping System to the same legal/accounting-entity boundary. This draft does not permit different accounting entities to own separate ledgers inside one Bookkeeping System under the current ADR.
 
-**Selected project direction — #623 owner acceptance outstanding:** the project owner has selected the ADR-0002-compatible v1 model recorded in [#623's decision comment](https://github.com/chrissherlock/entry/issues/623#issuecomment-8112898975):
+**Accepted #623 v1 ownership contract:** the project owner accepted the ADR-0002-compatible model recorded in [#623's acceptance comment](https://github.com/chrissherlock/entry/issues/623#issuecomment-8113400185):
 
 1. The Bookkeeping System holds exactly one authoritative canonical `accounting_entity_ref`.
 2. Every ledger in that system inherits its owner from that system-level binding; an accounting entity may own multiple ledgers.
@@ -164,13 +164,13 @@ ADR-0002 is accepted and binds every ledger in one Bookkeeping System to the sam
 5. Assignment, correction and supersession preserve actor, approval, reason, effective/recorded times and provenance. Ordinary administration cannot alter posted-history attribution; exceptional correction uses an explicitly governed compensating path.
 6. No existing owner is inferred or automatically backfilled from `default`, tenant/system IDs, slugs, names, caller context, ledger IDs or overloaded `entity_id` fields.
 
-This is the selected project direction, not yet an accepted #623 contract. The #623 owner must confirm it in the issue and complete the authority, approval, effective-time, correction and legal-basis contract. #624 remains blocked until the required domain contracts are accepted.
+The #623 v1 ownership contract is accepted. Its remaining granular gates still govern detailed authority, approval, effective-time, correction and legal-basis evidence. #628 consumes this accepted boundary; it does not replace #623's own verification or integrated review. #624 remains blocked until its own prerequisites and approvals are satisfied.
 
 If multiple accounting entities within one Bookkeeping System are required, ADR-0002 must be explicitly superseded and affected architecture and issue contracts re-reviewed before schema work.
 
 ## 8. Legacy entity-scope and reference preservation
 
-#626 owns the source inventory and mapping/compatibility design. Its source and immutable-history recheck was performed against `main` at `8ee26d876ec71e198c041c789efee3080d6a5c54` on 2026-12-27. The inventory confirms that similarly named `entity_id` fields may represent tenant/system/session routing, book/module scope, placeholders/defaults, ledger/event routing, typed target-object references, party/capacity references or historical/planned legal-entity fields. It also traced the immutable event and idempotency bindings described below.
+#626 owns the source inventory and mapping/compatibility design. Its source and immutable-history recheck was performed against `main` at `8ee26d876ec71e198c041c789efee3080d6a5c54` on 2026-12-27; #626 is now closed at 8/8 and its complete design handoff was explicitly accepted for #620/#623 on 2026-12-27. The inventory confirms that similarly named `entity_id` fields may represent tenant/system/session routing, book/module scope, placeholders/defaults, ledger/event routing, typed target-object references, party/capacity references or historical/planned legal-entity fields. It also traced the immutable event and idempotency bindings described below.
 
 A field name or value shape does not establish canonical entity ownership. No generic coercion of legacy `entity_id`/ `entityId` into a canonical accounting-entity reference is permitted.
 
@@ -228,7 +228,7 @@ The integrated contract must be checked against at least these cases:
 
 The scenario matrix is conceptual. #627 must validate jurisdictional effects and explicitly accept the #628 handoff; #623 must complete its own integrated review and accept the returned boundary; #629/#630 must complete their remaining granular identifier/evidence gates. #626's mapping/compatibility handoff is complete and accepted; it does not map actual legacy values.
 
-## 12. Outstanding owner decisions and acceptance gates
+## 12. Remaining owner reviews and acceptance gates
 
 | Owner | Required decision before #628 acceptance |
 |---|---|
