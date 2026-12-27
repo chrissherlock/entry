@@ -22,6 +22,11 @@ function assertActorAuthority(actor, principalRef, capability) {
   }
 }
 
+function nextMonotonicTimestamp(previousValue) {
+  const previous = Date.parse(previousValue || '') || 0;
+  return new Date(Math.max(Date.now(), previous + 1)).toISOString();
+}
+
 function mapEntity(row) {
   if (!row) return null;
   return {
@@ -239,7 +244,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
           SELECT 1 FROM bookkeeping_system_owner_history successor
           WHERE successor.supersedes_event_ref = bookkeeping_system_owner_history.owner_event_ref
         )
-        ORDER BY recorded_at DESC LIMIT 1
+        ORDER BY rowid DESC LIMIT 1
       `).get();
       const historyCount = Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count);
       if ((!current && latestHistory && latestHistory.eventType !== 'REVOCATION') ||
@@ -442,7 +447,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
           SELECT 1 FROM bookkeeping_system_owner_history successor
           WHERE successor.supersedes_event_ref = bookkeeping_system_owner_history.owner_event_ref
         )
-        ORDER BY recorded_at DESC LIMIT 1
+        ORDER BY rowid DESC LIMIT 1
       `).get();
       const historyCount = Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count);
       if ((!current && latestHistory && latestHistory.eventType !== 'REVOCATION') ||
@@ -532,12 +537,13 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
         const eventType = current ? 'CORRECTION' : 'ASSIGNMENT';
         const event = db.prepare(`
           INSERT INTO bookkeeping_system_owner_history
-            (event_type,accounting_entity_ref,effective_at,actor_principal_ref,approver_principal_ref,
+            (event_type,accounting_entity_ref,effective_at,recorded_at,actor_principal_ref,approver_principal_ref,
              reason,claim_ref,verification_decision_ref,supersedes_event_ref)
-          VALUES (?,?,?,?,?,?,?,?,?)
+          VALUES (?,?,?,?,?,?,?,?,?,?)
           RETURNING owner_event_ref
         `).get(
           eventType, latest.accounting_entity_ref, latest.effective_at,
+          nextMonotonicTimestamp(db.prepare('SELECT recorded_at FROM bookkeeping_system_owner_history ORDER BY rowid DESC LIMIT 1').get()?.recorded_at),
           latest.maker_principal_ref, checker, rationale,
           latest.claim_ref, latest.verification_decision_ref, currentEventRef
         );
@@ -922,12 +928,14 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
             (latest.event_type === 'ARCHIVED' || latest.event_type === 'SUPERSEDED')) {
           const revocation = db.prepare(`
             INSERT INTO bookkeeping_system_owner_history
-              (event_type,accounting_entity_ref,effective_at,actor_principal_ref,approver_principal_ref,
+              (event_type,accounting_entity_ref,effective_at,recorded_at,actor_principal_ref,approver_principal_ref,
                reason,claim_ref,verification_decision_ref,supersedes_event_ref)
-            VALUES ('REVOCATION',NULL,?,?,?,?,?,?,?)
+            VALUES ('REVOCATION',NULL,?,?,?,?,?,?,?,?)
             RETURNING owner_event_ref
           `).get(
-            latest.effective_at, latest.maker_principal_ref, checker, rationale,
+            latest.effective_at,
+            nextMonotonicTimestamp(db.prepare('SELECT recorded_at FROM bookkeeping_system_owner_history ORDER BY rowid DESC LIMIT 1').get()?.recorded_at),
+            latest.maker_principal_ref, checker, rationale,
             latest.claim_ref, latest.verification_decision_ref, currentOwner.ownerEventRef
           );
           ownerRevocationEventRef = revocation.owner_event_ref;
@@ -1031,7 +1039,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
           SELECT 1 FROM bookkeeping_system_owner_history successor
           WHERE successor.supersedes_event_ref = bookkeeping_system_owner_history.owner_event_ref
         )
-        ORDER BY recorded_at DESC LIMIT 1
+        ORDER BY rowid DESC LIMIT 1
       `).get();
       if (latestOwnerEvent?.eventType === 'REVOCATION' && latestOwnerEvent.supersedesEventRef) {
         const previous = db.prepare('SELECT accounting_entity_ref AS accountingEntityRef FROM bookkeeping_system_owner_history WHERE owner_event_ref = ?')
