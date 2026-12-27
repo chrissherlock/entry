@@ -33,7 +33,7 @@ function makeService() {
   return { db, service };
 }
 
-async function withServer(role, activeDuty, run) {
+async function withServer(role, activeDuty, run, options = {}) {
   const { db, service } = makeService();
   const app = express();
   app.use(express.json());
@@ -42,11 +42,11 @@ async function withServer(role, activeDuty, run) {
     requireAuth: (req, _res, next) => {
       const requestRole = String(req.headers['x-test-role'] || role);
       const id = requestRole === 'controller' ? 8 : 7;
-      req.user = { id, username: requestRole + '-user', role: requestRole, activeDuty, isDisabled: false };
+      req.user = { id, username: requestRole + '-user', role: requestRole, activeDuty, isDisabled: options.isDisabled ?? false };
       req.identityContext = {
-        tenantErpGuid: 'test-erp-guid',
-        principalType: 'human',
-        principalId: String(id),
+        tenantErpGuid: options.tenantErpGuid || 'test-erp-guid',
+        principalType: options.principalType || 'human',
+        principalId: options.principalId || String(id),
       };
       req.requestId = 'req:http-test';
       next();
@@ -127,4 +127,20 @@ test('independent Controller checker cannot approve ownership until #630 verific
     assert.equal((await controllerResponse.json()).code, 'VERIFICATION_RUNTIME_UNAVAILABLE');
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 0);
   });
+});
+
+test('disabled, integration and wrong-system principals cannot enumerate legal entities', async () => {
+  await withServer('owner', 'operator', async (base) => {
+    const response = await fetch(base + '/legal-entities');
+    assert.equal(response.status, 401);
+  }, { isDisabled: true });
+  await withServer('owner', 'operator', async (base) => {
+    const response = await fetch(base + '/legal-entities');
+    assert.equal(response.status, 401);
+  }, { principalType: 'integration', principalId: '44' });
+  await withServer('owner', 'operator', async (base) => {
+    const response = await fetch(base + '/legal-entities');
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, 'LEGAL_ENTITY_SYSTEM_IDENTITY_MISMATCH');
+  }, { tenantErpGuid: 'other-system' });
 });
