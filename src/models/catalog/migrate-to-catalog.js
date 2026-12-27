@@ -225,7 +225,7 @@ export function createCatalogMigrationOpener({
   );
   const workingArtifacts = [
     snapshotPath,
-    ...['', '-wal', '-shm', '-journal', '.pre-v6.bak'].map((suffix) =>
+    ...['', '-wal', '-shm', '-journal', '.pre-v7.bak'].map((suffix) =>
       catalogPath(workingDbRelativePath + suffix, 'Legacy migration working database artifact path')
     ),
     workingAttachmentsDir,
@@ -489,7 +489,7 @@ export function createCatalogMigrationOpener({
     }
 
     catalog.ensureDefaultSystemExists();
-    // createDatabase() may create this private pre-v6 snapshot while upgrading
+    // createDatabase() may create this private pre-v7 snapshot while upgrading
     // an older working copy. It is owned by this attempt because all UUID paths
     // were verified absent before any migration artifacts were created.
     for (const suffix of ['', '-wal', '-shm', '-journal', '.pre-v6.bak']) {
