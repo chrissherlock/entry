@@ -450,6 +450,60 @@ export function ensureCoreSchema(db) {
   `);
 }
 
+function migrateCoreSystemCurrencyBindingSchema(db) {
+  const columns = new Set(db.prepare('PRAGMA table_info(books)').all().map((column) => column.name));
+  if (!columns.has('system_book_id')) {
+    db.exec("ALTER TABLE books ADD COLUMN system_book_id TEXT NOT NULL DEFAULT ''");
+  }
+  if (!columns.has('catalog_path_generation_id')) {
+    db.exec("ALTER TABLE books ADD COLUMN catalog_path_generation_id TEXT NOT NULL DEFAULT ''");
+  }
+  if (!columns.has('base_currency_locked_at')) {
+    db.exec('ALTER TABLE books ADD COLUMN base_currency_locked_at TEXT NULL');
+  }
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_core_books_system_scope
+      ON books(system_book_id, tenant_erp_guid);
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_books_system_scope_insert
+    BEFORE INSERT ON books
+    WHEN NEW.system_book_id <> '' AND NEW.system_book_id <> NEW.book_id
+    BEGIN
+      SELECT CASE WHEN NOT EXISTS (
+        SELECT 1 FROM books system_book
+        WHERE system_book.book_id = NEW.system_book_id
+          AND system_book.tenant_erp_guid = NEW.tenant_erp_guid
+          AND system_book.system_book_id = system_book.book_id
+          AND system_book.base_currency = NEW.base_currency
+      ) THEN RAISE(ABORT, 'Core book currency must match its canonical system book.') END;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_books_system_scope_currency_update
+    BEFORE UPDATE OF base_currency, system_book_id, tenant_erp_guid ON books
+    WHEN NEW.system_book_id <> '' AND NEW.system_book_id <> NEW.book_id
+    BEGIN
+      SELECT CASE WHEN NOT EXISTS (
+        SELECT 1 FROM books system_book
+        WHERE system_book.book_id = NEW.system_book_id
+          AND system_book.tenant_erp_guid = NEW.tenant_erp_guid
+          AND system_book.system_book_id = system_book.book_id
+          AND system_book.base_currency = NEW.base_currency
+      ) THEN RAISE(ABORT, 'Core book currency must match its canonical system book.') END;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_books_system_identity_immutable
+    BEFORE UPDATE OF system_book_id, catalog_path_generation_id ON books
+    WHEN OLD.system_book_id <> '' AND (
+      NEW.system_book_id <> OLD.system_book_id OR
+      NEW.catalog_path_generation_id <> OLD.catalog_path_generation_id
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'Core book system identity and Catalog path generation are immutable.');
+    END;
+  `);
+}
+
 export function openCoreDatabase(dbPath = ':memory:') {
   const existedBeforeOpen = dbPath !== ':memory:' && fs.existsSync(dbPath);
   if (dbPath !== ':memory:') {
@@ -476,17 +530,33 @@ export function openCoreDatabase(dbPath = ':memory:') {
       const backupPath = `${dbPath}.pre-core-membership-v1-${timestamp}.bak`;
       fs.copyFileSync(dbPath, backupPath, fs.constants.COPYFILE_EXCL);
     }
+    if (existedBeforeOpen && hasExistingCoreSchema && currentVersion >= 1 && currentVersion < 2) {
+      const checkpoint = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+      if (Number(checkpoint?.busy || 0) !== 0) {
+        throw new Error('Core system-currency schema backup could not obtain a complete SQLite WAL checkpoint.');
+      }
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const backupPath = `${dbPath}.pre-core-system-currency-v2-${timestamp}.bak`;
+      fs.copyFileSync(dbPath, backupPath, fs.constants.COPYFILE_EXCL);
+    }
 
-    const migrations = [{
-      version: 1,
-      name: 'typed_core_book_membership_subject_and_lifecycle_fields',
-      up: migrateTypedCoreMembershipSchema,
-    }];
+    const migrations = [
+      {
+        version: 1,
+        name: 'typed_core_book_membership_subject_and_lifecycle_fields',
+        up: migrateTypedCoreMembershipSchema,
+      },
+      {
+        version: 2,
+        name: 'core_book_system_currency_identity_binding',
+        up: migrateCoreSystemCurrencyBindingSchema,
+      },
+    ];
     const migrationOptions = {
       dbName: 'core',
       dbPath,
       appVersion: APP_VERSION,
-      minSupported: 1,
+      minSupported: 2,
       migrations,
     };
     // Reject a database created by a newer binary before any idempotent
