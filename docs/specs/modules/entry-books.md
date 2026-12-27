@@ -326,7 +326,7 @@ Every configurable rule in `posting_rules` specifies four things:
 ### 5.4 Control Account Tie-Out Formula
 For every module-owned control account (e.g., `ACCOUNTS_PAYABLE`, `ACCOUNTS_RECEIVABLE`, `NOVATED_PACKAGING_POOL` — the fixed Novated opening-pool asset role):
 $$\text{GL Control Balance (Books)} - \text{Subledger Open Balance (Satellite)} = 0 \text{ cents}$$
-Verified via `GET /api/v1/reconciliation/control-tie-out` (`ADR-0006`, `#78`, `#79`).
+Verified via `GET /api/v1/reconciliation/control-tie-out` (`ADR-0006`, `#78`, `#79`). `NOVATED_PACKAGING_POOL` is a fixed opening-balance asset control role, not the operational Leasing profile-pool balance; operational pool rows do not enter this GL tie-out unless a separate accepted accounting contract establishes a corresponding subledger balance.
 
 ---
 
