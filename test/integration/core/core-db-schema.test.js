@@ -6,7 +6,7 @@ test('entry.core schema: applies the typed-membership schema migration and enfor
   const db = openCoreDatabase(':memory:');
   try {
     const uv = Number(db.prepare('PRAGMA user_version').get().user_version);
-    assert.equal(uv, 1, 'Core typed membership schema is migration v1');
+    assert.equal(uv, 2, 'Core schema v2 includes typed membership and Bookkeeping System currency binding migrations');
     const migration = db.prepare('SELECT version, name FROM schema_migrations ORDER BY version').all().map((row) => ({ ...row }));
     assert.deepEqual(migration, [{
       version: 1,
