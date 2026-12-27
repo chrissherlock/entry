@@ -299,7 +299,7 @@ test('owner proposal decision and owner mutation roll back together when audit p
       actorPrincipalRef: 'human:8', actor: { id: 8, username: 'checker' },
       reason: 'Audit failure.',
       hasPostedHistory: () => false,
-      resolveVerificationDecision: (refs) => ({ valid: true, finding: 'SUPPORTED', ...refs, basisRelationship }),
+      resolveVerificationDecision: (refs) => ({ valid: true, finding: 'SUPPORTED', ...refs, basisRelationship, evidenceRefs: [{ evidenceDocumentRef: 'evidence:synthetic:rollback', evidenceRoleRef: 'urn:entry:evidence-role:SUPPORTS', evidenceRoleVersion: '1' }] }),
     }), /synthetic audit failure/i);
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 0);
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_accounting_entity').get().count), 0);
