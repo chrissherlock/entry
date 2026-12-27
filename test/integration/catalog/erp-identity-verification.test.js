@@ -128,6 +128,28 @@ test('typed claims are system-scoped, versioned, idempotent and immutable', () =
   } finally { db.close(); }
 });
 
+test('all accepted #628 subject kinds bind exact system-scoped references', () => {
+  const db = database();
+  try {
+    const svc = service(db,{
+      resolveClaimPredicate:(a) => ({
+        valid:true,systemRef:SYSTEM,predicateRef:a.predicateRef,predicateVersion:a.predicateVersion,
+        allowedSubjectKinds:['LEGAL_PERSON','LEGAL_ARRANGEMENT','ACCOUNTING_ENTITY','CAPACITY_RELATIONSHIP'],
+        allowedValueKinds:['REFERENCE'],requiresIdentifierAssignment:false,
+      }),
+    });
+    for (const kind of ['LEGAL_PERSON','LEGAL_ARRANGEMENT','ACCOUNTING_ENTITY','CAPACITY_RELATIONSHIP']) {
+      const result = createClaim(svc,{
+        subjectKind:kind,subjectRef:'subject:'+kind.toLowerCase()+':synthetic',
+        valueRef:'basis:'+kind.toLowerCase()+':synthetic',
+        requestRef:'request:subject:'+kind.toLowerCase(),
+      });
+      assert.ok(result.claimRef);
+    }
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS n FROM erp_identity_claim_versions').get().n),4);
+  } finally { db.close(); }
+});
+
 test('typed claim rejects unsupported subjects, predicates, raw values and missing #629 resolution', () => {
   const db = database();
   try {
