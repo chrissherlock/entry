@@ -5,11 +5,11 @@
  */
 
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import {
   DEFAULT_TIMEZONE,
   normalizeUtcTimestamp,
   runInTransaction,
+  retireFirstRunSetupTokenFile,
   utcNowIso,
   verifySetupTokenHash,
 } from '../ledger/db.js';
@@ -2478,19 +2478,38 @@ export function createAuth(db) {
         allSystemsAccess: true,
         timezone,
       });
-      db.prepare("UPDATE system_settings SET first_run_setup_token_hash = '', updated_at = ? WHERE id = 1").run(
-        utcNowIso()
-      );
+      if (!db._setupTokenFilePath) {
+        // Automated/bootstrap paths without a token file have nothing to retire.
+        db.prepare("UPDATE system_settings SET first_run_setup_token_hash = '', updated_at = ? WHERE id = 1").run(
+          utcNowIso()
+        );
+      }
       return created;
     });
 
     if (db._setupTokenFilePath) {
+      const tokenPath = db._setupTokenFilePath;
       try {
-        fs.rmSync(db._setupTokenFilePath, { force: true });
-      } catch {
-        // Ignore cleanup errors
+        const pendingHash = db
+          .prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1')
+          .get()?.hash;
+        retireFirstRunSetupTokenFile(tokenPath, pendingHash);
+        runInTransaction(db, () => {
+          db.prepare("UPDATE system_settings SET first_run_setup_token_hash = '', updated_at = ? WHERE id = 1")
+            .run(utcNowIso());
+        });
+        db._setupTokenFilePath = null;
+      } catch (error) {
+        // Administrator creation is already committed. Keep the hash as a
+        // cleanup identity marker so startup can retry without accepting setup.
+        console.warn(
+          '[Books setup] Administrator creation succeeded, but first-run setup-token retirement remains pending. Restart Entry after correcting the filesystem issue to retry.',
+          {
+            path: tokenPath,
+            code: error?.code || 'SETUP_TOKEN_RETIREMENT_FAILED',
+          },
+        );
       }
-      db._setupTokenFilePath = null;
     }
     db._initialSetupToken = null;
 
