@@ -679,12 +679,12 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
       if (relatedRef) assertEntityAssignable(relatedRef);
       const row = db.prepare(`
         INSERT INTO accounting_entity_lifecycle_proposals
-          (accounting_entity_ref,event_type,related_accounting_entity_ref,effective_at,claim_ref,
+          (bookkeeping_system_ref,accounting_entity_ref,event_type,related_accounting_entity_ref,effective_at,claim_ref,
            verification_decision_ref,expected_lifecycle_event_ref,reason,maker_principal_ref,
            maker_role,maker_duty,maker_capability,request_id,correlation_id,idempotency_ref)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         RETURNING lifecycle_proposal_ref,created_at
-      `).get(entityRef, type, relatedRef, effective, claim, verificationDecision, expectedLifecycle,
+      `).get(systemRef, entityRef, type, relatedRef, effective, claim, verificationDecision, expectedLifecycle,
         rationale, principal, actor.role, actor.activeDuty, 'legal_entity.owner.propose', request, request, request);
       recordAudit(actor, 'erp.accounting_entity.lifecycle.proposed', 'accounting_entity_lifecycle_proposal',
         row.lifecycle_proposal_ref, {
@@ -722,7 +722,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
 
   function listLifecycleProposals() {
     return db.prepare(`
-      SELECT lifecycle_proposal_ref AS lifecycleProposalRef,
+      SELECT lifecycle_proposal_ref AS lifecycleProposalRef,bookkeeping_system_ref AS bookkeepingSystemRef,
              accounting_entity_ref AS accountingEntityRef,event_type AS eventType,
              related_accounting_entity_ref AS relatedAccountingEntityRef,effective_at AS effectiveAt,
              claim_ref AS claimRef,verification_decision_ref AS verificationDecisionRef,
