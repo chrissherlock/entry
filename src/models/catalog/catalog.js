@@ -872,7 +872,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const provisioner = service?.systemCurrency || service;
     if (!provisioner || typeof provisioner.provisionSystemBook !== 'function' ||
         typeof provisioner.activateSystemBookBinding !== 'function' ||
-        typeof provisioner.markSystemBookManualRepair !== 'function') {
+        typeof provisioner.markSystemBookManualRepair !== 'function' ||
+        typeof provisioner.getSystemCurrency !== 'function') {
       throw new Error('Catalog requires a complete Core system-currency provisioner.');
     }
     coreServiceInstance = service?.systemCurrency ? service : null;
@@ -7800,6 +7801,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           'SELECT COUNT(*) AS count, COUNT(DISTINCT currency) AS distinctCurrencies, MIN(currency) AS currency FROM ledgers'
         ).get();
         if (validatedCurrencyAnchor.currency !== row.currency ||
+            !validatedCurrencyAnchor.firstLedgerCreated ||
             Number(currencyIntegrity.count) < 1 ||
             Number(currencyIntegrity.distinctCurrencies) !== 1 ||
             currencyIntegrity.currency !== validatedCurrencyAnchor.currency) {
@@ -8615,6 +8617,33 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         required: true,
         allowedStates: ['active'],
       });
+      const targetBooksContext = getSystemContext(target.slug);
+      const targetCurrencyAnchor = resolveBooksSystemCurrency(targetBooksContext.db);
+      if (targetCurrencyAnchor.systemSlug !== target.slug ||
+          targetCurrencyAnchor.erpGuid !== target.erpGuid ||
+          targetCurrencyAnchor.pathGenerationId !== activeTargetGeneration.generationId ||
+          !targetCurrencyAnchor.firstLedgerCreated ||
+          targetCurrencyAnchor.currency !== target.currency ||
+          validatedCurrencyAnchor.currency !== targetCurrencyAnchor.currency) {
+        throw new LedgerError(
+          'Same-tenant restore cannot replace the target Bookkeeping System functional currency or its Catalog identity.',
+          409,
+          'RESTORE_FUNCTIONAL_CURRENCY_MISMATCH'
+        );
+      }
+      if (coreCurrencyProvisioner) {
+        const coreCurrency = coreCurrencyProvisioner.getSystemCurrency({
+          systemSlug: target.slug,
+          erpGuid: target.erpGuid,
+        });
+        if (coreCurrency.currency !== targetCurrencyAnchor.currency) {
+          throw new LedgerError(
+            'Core, Catalog and Books functional-currency authorities do not agree for the restore target.',
+            409,
+            'RESTORE_FUNCTIONAL_CURRENCY_MISMATCH'
+          );
+        }
+      }
 
       // Validate the complete target generation before constructing any
       // overwrite path. Every actual destination is then resolved from these
