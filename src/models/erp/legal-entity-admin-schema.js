@@ -1,0 +1,132 @@
+const VERSION = 1;
+const NAME = 'legal-entity-admin-v1';
+const MIGRATIONS = 'erp_legal_entity_admin_schema_migrations';
+
+function objectNames(db, type) {
+  return new Set(db.prepare('SELECT name FROM sqlite_master WHERE type = ?').all(type).map((row) => String(row.name)));
+}
+
+function verify(db) {
+  const tables = objectNames(db, 'table');
+  if (!tables.has(MIGRATIONS) || !tables.has('accounting_entity_descriptive_metadata')) {
+    throw new Error('Legal-entity administration schema is incomplete.');
+  }
+  const marker = db.prepare('SELECT version,name FROM ' + MIGRATIONS + ' WHERE version = ?').get(VERSION);
+  if (!marker || marker.name !== NAME) throw new Error('Legal-entity administration migration marker is missing or incompatible.');
+  const triggers = objectNames(db, 'trigger');
+  for (const name of [
+    'trg_entity_metadata_no_update',
+    'trg_entity_metadata_no_delete',
+    'trg_entity_metadata_supersession_guard',
+  ]) {
+    if (!triggers.has(name)) throw new Error('Legal-entity administration schema guard is missing: ' + name);
+  }
+  const columns = new Set(db.prepare('PRAGMA table_info(accounting_entity_descriptive_metadata)').all().map((row) => String(row.name)));
+  for (const column of [
+    'metadata_event_ref', 'accounting_entity_ref', 'display_label', 'description',
+    'version', 'recorded_at', 'actor_principal_ref', 'reason', 'supersedes_event_ref',
+  ]) {
+    if (!columns.has(column)) throw new Error('Entity descriptive-metadata column is missing: ' + column);
+  }
+  const view = db.prepare("SELECT 1 FROM sqlite_master WHERE type='view' AND name='accounting_entity_descriptive_metadata_current'").get();
+  if (!view) throw new Error('Current entity descriptive-metadata projection is missing.');
+  const violations = db.prepare('PRAGMA foreign_key_check').all();
+  if (violations.length) throw new Error('Legal-entity administration foreign-key check failed.');
+}
+
+function createSchema(db) {
+  db.exec(`
+    CREATE TABLE accounting_entity_descriptive_metadata (
+      metadata_event_ref TEXT PRIMARY KEY NOT NULL DEFAULT ('aemd_' || lower(hex(randomblob(16)))),
+      accounting_entity_ref TEXT NOT NULL REFERENCES accounting_entities(accounting_entity_ref) ON DELETE RESTRICT ON UPDATE RESTRICT,
+      display_label TEXT NOT NULL CHECK (length(trim(display_label)) BETWEEN 1 AND 120),
+      description TEXT NOT NULL DEFAULT '' CHECK (length(description) <= 2000),
+      version INTEGER NOT NULL CHECK (version > 0),
+      recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      actor_principal_ref TEXT NOT NULL CHECK (length(trim(actor_principal_ref)) > 0),
+      reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 1 AND 500),
+      supersedes_event_ref TEXT REFERENCES accounting_entity_descriptive_metadata(metadata_event_ref) ON DELETE RESTRICT ON UPDATE RESTRICT,
+      UNIQUE (accounting_entity_ref, version),
+      CHECK (length(metadata_event_ref)=37 AND substr(metadata_event_ref,1,5)='aemd_' AND substr(metadata_event_ref,6) NOT GLOB '*[^0-9a-f]*')
+    );
+    CREATE UNIQUE INDEX uq_entity_metadata_supersession
+      ON accounting_entity_descriptive_metadata(supersedes_event_ref)
+      WHERE supersedes_event_ref IS NOT NULL;
+    CREATE INDEX idx_entity_metadata_current
+      ON accounting_entity_descriptive_metadata(accounting_entity_ref, version DESC);
+    CREATE VIEW accounting_entity_descriptive_metadata_current AS
+      SELECT m.accounting_entity_ref, m.metadata_event_ref, m.display_label, m.description,
+             m.version, m.recorded_at, m.actor_principal_ref, m.reason
+      FROM accounting_entity_descriptive_metadata m
+      WHERE NOT EXISTS (
+        SELECT 1 FROM accounting_entity_descriptive_metadata successor
+        WHERE successor.supersedes_event_ref = m.metadata_event_ref
+      );
+    CREATE TRIGGER trg_entity_metadata_supersession_guard
+    BEFORE INSERT ON accounting_entity_descriptive_metadata
+    WHEN (NEW.version = 1 AND NEW.supersedes_event_ref IS NOT NULL)
+      OR (NEW.version > 1 AND NOT EXISTS (
+        SELECT 1 FROM accounting_entity_descriptive_metadata previous
+        WHERE previous.metadata_event_ref = NEW.supersedes_event_ref
+          AND previous.accounting_entity_ref = NEW.accounting_entity_ref
+          AND previous.version = NEW.version - 1
+      ))
+    BEGIN
+      SELECT RAISE(ABORT, 'Descriptive metadata must extend the entity version chain.');
+    END;
+    CREATE TRIGGER trg_entity_metadata_no_update
+    BEFORE UPDATE ON accounting_entity_descriptive_metadata
+    BEGIN SELECT RAISE(ABORT, 'Entity descriptive metadata is append-only'); END;
+    CREATE TRIGGER trg_entity_metadata_no_delete
+    BEFORE DELETE ON accounting_entity_descriptive_metadata
+    BEGIN SELECT RAISE(ABORT, 'Entity descriptive metadata cannot be deleted'); END;
+  `);
+}
+
+export function ensureLegalEntityAdminSchemaV1(db) {
+  if (!db || typeof db.exec !== 'function' || typeof db.prepare !== 'function') {
+    throw new TypeError('An ERP SQLite database connection is required.');
+  }
+  db.exec('PRAGMA foreign_keys = ON;');
+  let inTransaction = false;
+  try {
+    db.exec('BEGIN IMMEDIATE;');
+    inTransaction = true;
+    let tables = objectNames(db, 'table');
+    if (!tables.has('accounting_entities')) {
+      throw new Error('Canonical legal-entity registry schema must be installed before administration schema.');
+    }
+    if (!tables.has(MIGRATIONS)) {
+      if (tables.has('accounting_entity_descriptive_metadata')) {
+        throw new Error('Unregistered partial legal-entity administration schema; refusing automatic repair.');
+      }
+      db.exec('CREATE TABLE ' + MIGRATIONS + ' (version INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, applied_at TEXT NOT NULL)');
+    }
+    const applied = db.prepare('SELECT version,name FROM ' + MIGRATIONS + ' ORDER BY version').all();
+    if (applied.length) {
+      if (applied.length !== 1 || Number(applied[0].version) !== VERSION || applied[0].name !== NAME) {
+        throw new Error('Unknown or incompatible legal-entity administration migration history; refusing automatic repair.');
+      }
+      verify(db);
+      db.exec('COMMIT;');
+      inTransaction = false;
+      return { version: VERSION, applied: false };
+    }
+    tables = objectNames(db, 'table');
+    if (tables.has('accounting_entity_descriptive_metadata')) {
+      throw new Error('Unregistered partial legal-entity administration schema; refusing automatic repair.');
+    }
+    createSchema(db);
+    db.prepare('INSERT INTO ' + MIGRATIONS + ' (version,name,applied_at) VALUES (?,?,strftime(\'%Y-%m-%dT%H:%M:%fZ\',\'now\'))')
+      .run(VERSION, NAME);
+    verify(db);
+    db.exec('COMMIT;');
+    inTransaction = false;
+    return { version: VERSION, applied: true };
+  } catch (error) {
+    if (inTransaction) {
+      try { db.exec('ROLLBACK;'); } catch { /* preserve original error */ }
+    }
+    throw error;
+  }
+}
