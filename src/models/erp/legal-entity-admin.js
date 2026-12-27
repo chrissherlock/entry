@@ -648,6 +648,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
   }
 
   return Object.freeze({
+    bookkeepingSystemRef: systemRef,
     getAccountingEntity,
     listAccountingEntities,
     createAccountingEntity,
