@@ -203,6 +203,7 @@ test('claimant-upload and customer-supplied evidence retain separate acquisition
   const db = database();
   try {
     const svc = service(db), claim = createClaim(svc);
+    assert.throws(() => svc.registerEvidence({evidenceKind:'DOCUMENT',sourceRecordRef:'source-record:missing-authority',acquisitionMethod:'OFFICIAL_PORTAL_RETRIEVAL',acquiredAt:'2026-01-02T00:00:00.000Z',acquiredByPrincipalRef:'human:7',actorPrincipalRef:'human:7',actor:maker,reasonCode:'MISSING_AUTHORITY',reason:'Missing source authority.',requestRef:'request:evidence:missing-authority'}),(e) => e.code === 'IDENTITY_SOURCE_AUTHORITY_REQUIRED');
     const upload = svc.registerEvidence({
       evidenceKind:'DOCUMENT',sourceRecordRef:'source-record:claimant-upload',
       acquisitionMethod:'CLAIMANT_UPLOAD',acquiredAt:'2026-01-02T00:00:00.000Z',
@@ -399,6 +400,9 @@ test('wrong tenant, generic admin, missing capability and unavailable #627 adapt
     assert.deepEqual(Object.keys(svc).sort(),['correctClaim','createClaim','createVerificationDecision','getCurrentDecision','linkEvidence','recordLifecycleEvent','registerEvidence','resolveForAccountingEntity'].sort());
     const unavailable = service(db,{resolveSubject:undefined});
     assert.throws(() => createClaim(unavailable),(e) => e.code === 'IDENTITY_REFERENCE_RESOLVER_UNAVAILABLE');
+    const wrongSystemReference = service(db,{resolveSubject:(a) => ({valid:true,systemRef:OTHER_SYSTEM,subjectKind:a.subjectKind,subjectRef:a.subjectRef})});
+    assert.throws(() => createClaim(wrongSystemReference,{requestRef:'request:claim:wrong-system'}),(e) => e.code === 'IDENTITY_REFERENCE_NOT_ACCEPTABLE');
+    assert.throws(() => createClaim(svc,{subjectRef:'https://example.invalid/raw-id'}),/namespaced opaque reference/i);
   } finally { db.close(); }
 });
 
