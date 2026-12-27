@@ -589,6 +589,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
           employeeRef,
           effectiveDate: deduction.effectiveDate,
           sourceReference: deduction.sourceReference,
+          currency: batchCurrency,
           evidence,
         });
       }
@@ -734,6 +735,9 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       throw new LedgerError('Persisted Payroll posting intent has no acknowledgement evidence snapshot.', 500);
     }
     acknowledgementFacts = postingPayload.acknowledgementFacts;
+    for (const acknowledgement of acknowledgementFacts) {
+      assertCurrencyMatch(batchCurrency, acknowledgement.currency);
+    }
     if (operation.completed) return { ...operation.completed, idempotentReplay: true };
 
     const commandResult = accountingCommands.executeCommand({
@@ -799,7 +803,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
             .update(`${acknowledgement.agreementId}|${acknowledgement.componentType}|${acknowledgement.sourceReference}`)
             .digest('hex');
           const acknowledgementKey = `entry.pay:${runId}:${payrollLineId}:${identityHash}`;
-          const acknowledgementCurrency = assertCurrencyMatch(batchCurrency, activeLedger.currency);
+          const acknowledgementCurrency = assertCurrencyMatch(batchCurrency, acknowledgement.currency);
           const envelope = {
             eventType: 'PAYROLL_DEDUCTION_ACKNOWLEDGED',
             schemaVersion: 1,
