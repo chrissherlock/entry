@@ -9108,6 +9108,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let restorePlan = null;
     let newSystemDir = '';
     let verifiedDirectories = null;
+    let coreBookProvisioningAttempted = false;
+    let coreSystemBook = null;
+    const restoreBaseCurrency = String(
+      validatedLedgerMeta.currency || manifest?.system?.currency || DEFAULT_CURRENCY
+    ).trim().toUpperCase();
     try {
       provisioningReservation = reserveNewSystemPaths(finalName, scopedOperationKey, requestFingerprint);
       ({ slug, dbFilename, attachmentsDirname, erpGuid, erpDbFilename } = provisioningReservation);
@@ -9164,6 +9169,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         );
       }
       throw error;
+    }
+
+    // Bind the new Catalog generation to its canonical Core currency authority
+    // before any restored Books database can be published.
+    coreBookProvisioningAttempted = true;
+    coreSystemBook = getCoreService().governance.ensureCatalogSystemBook({
+      systemSlug: slug,
+      tenantErpGuid: erpGuid,
+      baseCurrency: restoreBaseCurrency,
+      pathGenerationId: provisioningReservation.generationId,
+      name: finalName,
+    });
+    if (coreSystemBook.baseCurrency !== restoreBaseCurrency) {
+      throw new LedgerError('The restored Core system book does not match the validated archive currency.', 409, 'RESTORE_CORE_CURRENCY_MISMATCH');
     }
 
     try {
