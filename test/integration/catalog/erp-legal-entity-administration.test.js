@@ -95,7 +95,7 @@ test('descriptive metadata updates reject stale versions without writing audit',
       displayLabel: 'Stale update',
       expectedVersion: 0,
       actorPrincipalRef: 'human:8',
-      actor: { id: 8, username: 'checker', role: 'controller', activeDuty: 'operator' },
+      actor: { id: 8, username: 'checker', role: 'controller', activeDuty: 'operator', isDisabled: false },
       reason: 'Stale version.',
     }), (error) => error.code === 'ENTITY_METADATA_VERSION_CONFLICT');
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM accounting_entity_descriptive_metadata').get().count), 1);
@@ -176,7 +176,7 @@ test('owner proposals require independent maker-checker and fail closed without 
       proposalRef: proposal.proposalRef,
       decision: 'APPROVED',
       actorPrincipalRef: 'human:8',
-      actor: { id: 8, username: 'checker', role: 'controller', activeDuty: 'operator' },
+      actor: { id: 8, username: 'checker', role: 'controller', activeDuty: 'operator', isDisabled: false },
       reason: 'Runtime is unavailable.',
     }), (error) => error.code === 'VERIFICATION_RUNTIME_UNAVAILABLE');
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 0);
@@ -230,7 +230,7 @@ test('owner proposal approval validates exact supported claim and commits basis,
       proposalRef: proposal.proposalRef,
       decision: 'APPROVED',
       actorPrincipalRef: 'human:8',
-      actor: { id: 8, username: 'independent-checker', role: 'controller', activeDuty: 'operator' },
+      actor: { id: 8, username: 'independent-checker', role: 'controller', activeDuty: 'operator', isDisabled: false },
       reason: 'Independent approval.',
       hasPostedHistory: () => false,
       resolveVerificationDecision: (refs) => ({
@@ -300,7 +300,7 @@ test('owner proposal decision and owner mutation roll back together when audit p
     shouldFail = true;
     assert.throws(() => service.decideOwnerProposal({
       proposalRef: proposal.proposalRef, decision: 'APPROVED',
-      actorPrincipalRef: 'human:8', actor: { id: 8, username: 'checker', role: 'controller', activeDuty: 'operator' },
+      actorPrincipalRef: 'human:8', actor: { id: 8, username: 'checker', role: 'controller', activeDuty: 'operator', isDisabled: false },
       reason: 'Audit failure.',
       hasPostedHistory: () => false,
       resolveVerificationDecision: (refs) => ({ valid: true, finding: 'SUPPORTED', ...refs, basisRelationship, evidenceRefs: [{ evidenceDocumentRef: 'evidence:synthetic:rollback', evidenceRoleRef: 'urn:entry:evidence-role:SUPPORTS', evidenceRoleVersion: '1' }] }),
