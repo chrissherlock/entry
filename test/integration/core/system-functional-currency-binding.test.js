@@ -42,6 +42,10 @@ test('Core canonical system book binds Catalog identity and one functional curre
     () => core.systemCurrency.updateSystemCurrency({ ...identity, currency: 'AUD' }),
     (error) => error instanceof CoreError && error.code === 'CORE_SYSTEM_CURRENCY_LOCKED'
   );
+  assert.throws(
+    () => db.prepare("UPDATE core_system_book_bindings SET currency = 'AUD' WHERE system_slug = ?").run(identity.systemSlug),
+    /Core system functional currency is locked/
+  );
 
   const booksDb = createDatabase(':memory:', {
     writeSetupTokenFile: false,

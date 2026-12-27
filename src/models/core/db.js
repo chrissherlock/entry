@@ -304,6 +304,19 @@ function migrateCoreSystemCurrencyBindingSchema(db) {
       SELECT RAISE(ABORT, 'Core system functional currency is locked after its first ledger.');
     END;
 
+    -- Separate guard name keeps this rule installable on Core databases
+    -- that already have the original first-ledger currency trigger.
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_currency_reservation_guard
+    BEFORE UPDATE OF currency ON core_system_book_bindings
+    WHEN NEW.currency IS NOT OLD.currency
+      AND EXISTS (
+        SELECT 1 FROM core_system_currency_operations operation
+        WHERE operation.system_slug = OLD.system_slug
+      )
+    BEGIN
+      SELECT RAISE(ABORT, 'Core system functional currency is locked once first-ledger provisioning begins or its first ledger exists.');
+    END;
+
     CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_currency_sync
     AFTER UPDATE OF currency ON core_system_book_bindings
     WHEN NEW.currency IS NOT OLD.currency
