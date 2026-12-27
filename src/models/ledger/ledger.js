@@ -28,6 +28,15 @@ import {
   resolveBooksSystemCurrency,
 } from './db.js';
 import { actorHasPermission } from '../auth/permissions.js';
+import {
+  buildGovernanceAuditEnvelope,
+  recordGovernanceAuditIntentInTransaction,
+  dispatchGovernanceAuditOutbox,
+  listGovernanceAuditOutbox,
+  getGovernanceAuditOutboxSummary,
+  replayDeadLetterGovernanceAuditIntent,
+} from './governance-audit-outbox.js';
+import { GOVERNANCE_AUDIT_TARGET_KINDS } from '../erp/governance-audit-receiver.js';
 
 import {
   assertBalancedLines,
@@ -1599,30 +1608,47 @@ export function createLedger(db, options = {}) {
           ledger.id
         );
 
-        if (controlConfigChanged && options.erpStore?.recordErpAudit) {
-          options.erpStore.recordErpAudit(
-            options.actor || 'system',
-            'books.control_account.configured',
-            'account',
-            String(id),
-            {
-              accountCode: nextCode,
-              accountName: nextName,
-              requestId: options.requestId || '',
-              before: {
-                isControlAccount: prevControl,
-                ownerModuleKey: prevOwnerKey,
-                ownerModuleGuid: prevOwnerGuid,
-                allowManualOverride: prevAllowOverride,
-              },
-              after: {
-                isControlAccount: nextControl,
-                ownerModuleKey: nextOwnerKey,
-                ownerModuleGuid: nextOwnerGuid,
-                allowManualOverride: nextAllowOverride,
-              },
-            }
-          );
+        if (controlConfigChanged) {
+          if (
+            (options.requireGovernanceAuditAdapter || options.erpStore) &&
+            typeof options.erpStore?.receiveBooksGovernanceAuditIntent !== 'function'
+          ) {
+            throw new LedgerError(
+              'A valid ERP governance audit receiver adapter (receiveBooksGovernanceAuditIntent) is required for control-account configuration changes.',
+              500,
+              'GOVERNANCE_AUDIT_ADAPTER_REQUIRED'
+            );
+          }
+          const envelope = buildGovernanceAuditEnvelope({
+            targetKind: GOVERNANCE_AUDIT_TARGET_KINDS.ACCOUNT_CONTROL_CONFIGURATION,
+            ledgerId: ledger.id,
+            accountId: id,
+            scope: options.accountingScope || null,
+            actor: options.actor || 'system',
+            activeDuty: options.activeDuty || 'admin',
+            reason:
+              options.reason ||
+              `Control account configuration updated for account ${nextCode} ${nextName}`,
+            requestId: options.requestId || null,
+            correlationId: options.correlationId || options.requestId || null,
+            before: {
+              isControlAccount: prevControl,
+              ownerModuleKey: prevOwnerKey,
+              ownerModuleGuid: prevOwnerGuid,
+              allowManualOverride: prevAllowOverride,
+            },
+            after: {
+              isControlAccount: nextControl,
+              ownerModuleKey: nextOwnerKey,
+              ownerModuleGuid: nextOwnerGuid,
+              allowManualOverride: nextAllowOverride,
+            },
+          });
+          recordGovernanceAuditIntentInTransaction(db, {
+            ledgerId: ledger.id,
+            accountId: id,
+            envelope,
+          });
         }
 
         return ledger.id;
@@ -4670,5 +4696,9 @@ export function createLedger(db, options = {}) {
     setPeriodLock,
     previewYearEndClose,
     closeFiscalYear,
+    dispatchGovernanceAuditOutbox: (opts = {}) => dispatchGovernanceAuditOutbox(db, opts),
+    listGovernanceAuditOutbox: (opts = {}) => listGovernanceAuditOutbox(db, opts),
+    getGovernanceAuditOutboxSummary: (opts = {}) => getGovernanceAuditOutboxSummary(db, opts),
+    replayDeadLetterGovernanceAuditIntent: (sourceEventId) => replayDeadLetterGovernanceAuditIntent(db, sourceEventId),
   };
 }

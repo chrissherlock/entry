@@ -3414,6 +3414,82 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
             `);
           },
         },
+        {
+          version: 9,
+          name: 'books_governance_audit_outbox',
+          up: (d) => {
+            d.exec(`
+              CREATE TABLE IF NOT EXISTS books_governance_audit_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_event_id TEXT NOT NULL UNIQUE,
+                schema_version INTEGER NOT NULL CHECK (schema_version = 2),
+                target_kind TEXT NOT NULL CHECK (target_kind IN ('ACCOUNT_CONTROL_CONFIGURATION', 'CONTROL_ACCOUNT_ROLE_ASSIGNMENT')),
+                event_type TEXT NOT NULL,
+                ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE RESTRICT,
+                account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+                payload_hash TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                occurred_at TEXT NOT NULL,
+                created_at TEXT NOT NULL
+              );
+
+              CREATE TRIGGER IF NOT EXISTS trg_books_gov_audit_events_immutable
+                BEFORE UPDATE ON books_governance_audit_events
+                BEGIN
+                  SELECT RAISE(ABORT, 'Books governance audit events are immutable.');
+                END;
+
+              CREATE TRIGGER IF NOT EXISTS trg_books_gov_audit_events_no_delete
+                BEFORE DELETE ON books_governance_audit_events
+                BEGIN
+                  SELECT RAISE(ABORT, 'Books governance audit events cannot be deleted.');
+                END;
+
+              CREATE TABLE IF NOT EXISTS books_governance_audit_outbox (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_event_id TEXT NOT NULL UNIQUE REFERENCES books_governance_audit_events(source_event_id) ON DELETE RESTRICT,
+                idempotency_key TEXT NOT NULL UNIQUE,
+                event_type TEXT NOT NULL,
+                ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE RESTRICT,
+                aggregate_id TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'failed', 'posted', 'dead_letter')),
+                attempts INTEGER NOT NULL DEFAULT 0,
+                next_retry_at TEXT,
+                lease_token TEXT,
+                lease_expires_at TEXT,
+                request_id TEXT,
+                response_json TEXT,
+                erp_receipt_ref TEXT,
+                erp_audit_log_id INTEGER,
+                last_error TEXT NOT NULL DEFAULT '',
+                replay_count INTEGER NOT NULL DEFAULT 0,
+                posted_at TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_books_gov_audit_outbox_status
+                ON books_governance_audit_outbox(status, next_retry_at, id);
+
+              CREATE INDEX IF NOT EXISTS idx_books_gov_audit_outbox_aggregate
+                ON books_governance_audit_outbox(aggregate_id, id);
+
+              CREATE TRIGGER IF NOT EXISTS trg_books_gov_audit_outbox_immutable_core
+                BEFORE UPDATE OF source_event_id, idempotency_key, event_type, ledger_id, aggregate_id, payload_json, created_at
+                ON books_governance_audit_outbox
+                BEGIN
+                  SELECT RAISE(ABORT, 'Books governance audit outbox core fields are immutable.');
+                END;
+
+              CREATE TRIGGER IF NOT EXISTS trg_books_gov_audit_outbox_no_delete
+                BEFORE DELETE ON books_governance_audit_outbox
+                BEGIN
+                  SELECT RAISE(ABORT, 'Books governance audit outbox rows cannot be deleted.');
+                END;
+            `);
+          },
+        },
       ],
     });
   } catch (error) {

@@ -195,15 +195,34 @@ export function createLedgerRouter(deps) {
     });
   });
 
-  router.patch('/accounts/:id', requireAuth, requireAccountsManageOrAdminDuty, (req, res) => {
+  router.patch('/accounts/:id', requireAuth, requireAccountsManageOrAdminDuty, async (req, res) => {
     const ledgerId = getLedgerId(req);
     const account = ledger.updateAccount(req.params.id, req.body ?? {}, ledgerId, {
       actor: req.user,
       erpStore: req.ctx?.erpStore || null,
       requestId: req.requestId || '',
+      reason: typeof req.body?.reason === 'string' ? req.body.reason : undefined,
     });
+    let governanceAuditDelivery = null;
+    if (req.ctx?.erpStore?.receiveBooksGovernanceAuditIntent) {
+      try {
+        governanceAuditDelivery = await ledger.dispatchGovernanceAuditOutbox({
+          erpStore: req.ctx.erpStore,
+          ledgerId,
+          limit: 10,
+        });
+      } catch (err) {
+        governanceAuditDelivery = {
+          processed: 0,
+          posted: 0,
+          failed: 1,
+          error: String(err?.message || err),
+        };
+      }
+    }
     res.json({
       account,
+      ...(governanceAuditDelivery ? { governanceAuditDelivery } : {}),
       ...(shouldIncludeState(req) ? { state: buildStatePayload(account.ledgerId, req.user) } : {}),
     });
   });
