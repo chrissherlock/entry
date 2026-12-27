@@ -243,7 +243,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
       `).get();
       const historyCount = Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count);
       if ((!current && latestHistory && latestHistory.eventType !== 'REVOCATION') ||
-          (current && latestHistory?.ownerEventRef !== current.ownerEventRef)) {
+          (current && (latestHistory?.ownerEventRef !== current.ownerEventRef || historyCount !== Number(current.version)))) {
         const error = new Error('System owner projection and append-only ownership history are inconsistent.');
         error.status = 409;
         error.code = 'SYSTEM_OWNER_PROJECTION_CONFLICT';
@@ -251,6 +251,12 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
       }
       const currentVersion = current ? Number(current.version) : historyCount;
       const currentEventRef = current?.ownerEventRef || latestHistory?.ownerEventRef || null;
+      if (latestHistory && Date.parse(effective) <= Date.parse(db.prepare('SELECT effective_at AS effectiveAt FROM bookkeeping_system_owner_history WHERE owner_event_ref = ?').get(latestHistory.ownerEventRef).effectiveAt)) {
+        const error = new Error('A new owner proposal must be effective after the latest ownership event.');
+        error.status = 409;
+        error.code = 'OWNER_EVENT_EFFECTIVE_TIME_CONFLICT';
+        throw error;
+      }
       if (currentVersion !== expected || currentEventRef !== eventRef ||
           (current?.ownerRef || null) !== priorOwnerRef) {
         const error = new Error('System ownership changed; reload before proposing an assignment.');
@@ -435,7 +441,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
       `).get();
       const historyCount = Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count);
       if ((!current && latestHistory && latestHistory.eventType !== 'REVOCATION') ||
-          (current && latestHistory?.ownerEventRef !== current.ownerEventRef)) {
+          (current && (latestHistory?.ownerEventRef !== current.ownerEventRef || historyCount !== Number(current.version)))) {
         const error = new Error('System owner projection and append-only ownership history are inconsistent.');
         error.status = 409;
         error.code = 'SYSTEM_OWNER_PROJECTION_CONFLICT';
@@ -443,6 +449,12 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
       }
       const currentVersion = current ? Number(current.version) : historyCount;
       const currentEventRef = current?.ownerEventRef || latestHistory?.ownerEventRef || null;
+      if (latestHistory && Date.parse(latest.effective_at) <= Date.parse(db.prepare('SELECT effective_at AS effectiveAt FROM bookkeeping_system_owner_history WHERE owner_event_ref = ?').get(latestHistory.ownerEventRef).effectiveAt)) {
+        const error = new Error('A new owner event must be effective after the latest ownership event.');
+        error.status = 409;
+        error.code = 'OWNER_EVENT_EFFECTIVE_TIME_CONFLICT';
+        throw error;
+      }
       if (currentVersion !== Number(latest.expected_owner_version) ||
           currentEventRef !== (latest.expected_owner_event_ref || null) ||
           (current?.ownerRef || null) !== (latest.expected_owner_ref || null)) {
