@@ -4,7 +4,7 @@ import {
   assertPayrollSettlementCurrencyMatch,
   classifyLegacyPayrollCurrency,
   normalizePayrollCurrency,
-} from '../../../apps/payroll/payroll-currency.js';
+} from '../../../../apps/payroll/payroll-currency.js';
 
 test('Payroll currency normalization accepts supported ISO codes and rejects missing or unsupported values', () => {
   assert.equal(normalizePayrollCurrency(' aud '), 'AUD');
