@@ -93,7 +93,7 @@ export function createCoreGovernanceService(db) {
     const cleanTenantGuid = String(tenantErpGuid || '').trim().toLowerCase();
     const cleanCurrency = String(baseCurrency || '').trim().toUpperCase();
     const cleanGenerationId = String(pathGenerationId || '').trim();
-    if (!cleanSlug || !cleanGenerationId || !/^[A-Z]{3}$/.test(cleanCurrency)) {
+    if (!cleanSlug || !/^[A-Z]{3}$/.test(cleanCurrency)) {
       throw new CoreError('Catalog system identity, path generation and ISO base currency are required.', 400, 'INVALID_CATALOG_BOOK_BINDING');
     }
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(cleanTenantGuid)) {
