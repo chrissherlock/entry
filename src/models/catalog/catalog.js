@@ -2379,6 +2379,122 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return ctx;
   }
 
+  function resolveSystemBookIdentity(sys, dbPath) {
+    const core = getCoreService();
+    const governance = core.governance;
+    let canonical = governance.getBook(sys.slug);
+    if (!canonical) {
+      const probe = new DatabaseSync(dbPath);
+      try {
+        const hasLedgers = Boolean(probe.prepare(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ledgers'"
+        ).get());
+        if (hasLedgers) {
+          const currencies = probe.prepare('SELECT DISTINCT currency FROM ledgers').all()
+            .map((row) => String(row.currency || '').trim().toUpperCase());
+          if (currencies.some((currency) => currency !== String(sys.currency || '').trim().toUpperCase())) {
+            throw new LedgerError(
+              'Existing Books ledger currencies do not match Catalog system currency; refusing to create a Core currency authority.',
+              409,
+              'BOOK_SYSTEM_CURRENCY_MISMATCH'
+            );
+          }
+        }
+      } finally {
+        probe.close();
+      }
+    }
+
+    canonical = governance.ensureCatalogSystemBook({
+      systemSlug: sys.slug,
+      tenantErpGuid: sys.erpGuid,
+      baseCurrency: canonical?.baseCurrency || sys.currency,
+      pathGenerationId: sys.pathGenerationId || '',
+      name: sys.name,
+    });
+
+    if (canonical.baseCurrency !== String(sys.currency || '').trim().toUpperCase()) {
+      throw new LedgerError(
+        'Catalog currency metadata does not match the canonical Core Book base currency.',
+        409,
+        'CATALOG_CORE_CURRENCY_MISMATCH'
+      );
+    }
+
+    const tenantBooks = core.db.prepare(`
+      SELECT book_id AS bookId, base_currency AS baseCurrency,
+             system_book_id AS systemBookId
+      FROM books
+      WHERE tenant_erp_guid = ?
+    `).all(sys.erpGuid);
+    for (const book of tenantBooks) {
+      if (book.baseCurrency !== canonical.baseCurrency) {
+        throw new LedgerError(
+          'A Core governance book has a different currency from its canonical Bookkeeping System.',
+          409,
+          'CORE_BOOK_SCOPE_CURRENCY_MISMATCH',
+          { bookId: book.bookId, systemBookId: sys.slug }
+        );
+      }
+      if (book.systemBookId && book.systemBookId !== sys.slug) {
+        throw new LedgerError(
+          'A Core governance book is bound to a different Bookkeeping System.',
+          409,
+          'CORE_BOOK_SCOPE_SYSTEM_MISMATCH',
+          { bookId: book.bookId, expectedSystemBookId: sys.slug }
+        );
+      }
+      if (!book.systemBookId) {
+        const bound = core.db.prepare(`
+          UPDATE books
+          SET system_book_id = ?, updated_at = ?
+          WHERE book_id = ? AND tenant_erp_guid = ? AND system_book_id = ''
+            AND base_currency = ?
+        `).run(sys.slug, utcNowIso(), book.bookId, sys.erpGuid, canonical.baseCurrency);
+        if (Number(bound.changes) !== 1) {
+          throw new LedgerError('A legacy Core governance book could not be safely bound to the canonical system currency.', 409, 'CORE_BOOK_SCOPE_BINDING_CONFLICT');
+        }
+      }
+    }
+
+    return {
+      systemSlug: sys.slug,
+      erpGuid: sys.erpGuid,
+      baseCurrency: canonical.baseCurrency,
+      pathGenerationId: canonical.catalogPathGenerationId || sys.pathGenerationId || '',
+    };
+  }
+
+  function assertBooksSystemCurrency(db, identity) {
+    const row = db.prepare(`
+      SELECT system_slug AS systemSlug, erp_guid AS erpGuid,
+             base_currency AS baseCurrency, path_generation_id AS pathGenerationId
+      FROM book_system_identity WHERE id = 1
+    `).get();
+    if (
+      !row ||
+      row.systemSlug !== identity.systemSlug ||
+      row.erpGuid !== identity.erpGuid ||
+      row.baseCurrency !== identity.baseCurrency ||
+      row.pathGenerationId !== identity.pathGenerationId
+    ) {
+      throw new LedgerError(
+        'The Books-local system identity does not match the canonical Core Book binding.',
+        409,
+        'BOOKS_CORE_CURRENCY_BINDING_MISMATCH'
+      );
+    }
+    const currencies = db.prepare('SELECT DISTINCT currency FROM ledgers').all()
+      .map((item) => String(item.currency || '').trim().toUpperCase());
+    if (currencies.some((currency) => currency !== identity.baseCurrency)) {
+      throw new LedgerError(
+        'A ledger currency differs from the canonical Bookkeeping System currency.',
+        409,
+        'LEDGER_CURRENCY_MISMATCH'
+      );
+    }
+  }
+
   function getSystemContext(slug) {
     const sys = getSystemBySlug(slug);
     if (!sys) {
