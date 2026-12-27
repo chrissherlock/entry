@@ -4026,32 +4026,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       });
       const completedSystem = getSystemById(finalRegistered.id);
       if (!deferPathGenerationActivation) {
-        if (coreBindingProvisioned) {
-          coreCurrencyProvisioner.activateSystemBookBinding({
-            ...coreBindingIdentity,
-            currency: ledgerMeta.currency,
-          });
-        }
-        const anchorActivation = db.prepare(`
-          UPDATE books_system_currency_anchor
-          SET provisioning_state = 'ACTIVE', updated_at = ?
-          WHERE id = 1
-            AND system_slug = ?
-            AND erp_guid = ?
-            AND path_generation_id = ?
-            AND functional_currency = ?
-            AND provisioning_state = 'PROVISIONING'
-            AND first_ledger_created = 1
-        `).run(
-          utcNowIso(),
-          slug,
+        activateCoreBoundBooksSystem(db, {
+          systemSlug: slug,
           erpGuid,
-          provisioningReservation.generationId,
-          ledgerMeta.currency
-        );
-        if (Number(anchorActivation.changes) !== 1) {
-          throw new LedgerError('Books currency anchor could not be activated for the reserved Catalog system generation.', 409, 'BOOKS_CURRENCY_ANCHOR_ACTIVATION_FAILED');
-        }
+          pathGenerationId: provisioningReservation.generationId,
+          currency: ledgerMeta.currency,
+        });
         pathReservations.transition({
           generationId: provisioningReservation.generationId,
           erpGuid: provisioningReservation.erpGuid,
