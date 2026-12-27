@@ -63,13 +63,13 @@ test('Catalog adopts a private token file left behind before its database hash w
   const tokenPath = path.join(dir, '.first-run-setup-token');
   let catalog;
   try {
-    fs.writeFileSync(tokenPath, `${token}\\n`, { mode: 0o600 });
+    fs.writeFileSync(tokenPath, `${token}\n`, { mode: 0o600 });
     catalog = createCatalog(dir, { skipEnvInitialAdmin: true });
     const hash = catalog.catalogDb
       .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
       .get().hash;
     assert.equal(hash, hashSetupToken(token));
-    assert.equal(fs.readFileSync(tokenPath, 'utf8'), `${token}\\n`);
+    assert.equal(fs.readFileSync(tokenPath, 'utf8'), `${token}\n`);
   } finally {
     catalog?.closeAll();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -97,7 +97,7 @@ test('Catalog republishes only the configured token matching an existing hash af
     assert.equal(recovered.catalogDb
       .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
       .get().hash, originalHash);
-    assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\\n`);
+    assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
   } finally {
     recovered?.closeAll();
     first?.closeAll();
@@ -161,7 +161,7 @@ test('Catalog token publication failure leaves no committed hash and restart can
     assert.equal(recovered.catalogDb
       .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
       .get().hash, hashSetupToken(token));
-    assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\\n`);
+    assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
   } finally {
     recovered?.closeAll();
     fs.rmSync(dir, { recursive: true, force: true });
