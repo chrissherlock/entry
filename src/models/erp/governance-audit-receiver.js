@@ -299,7 +299,66 @@ export function ensureGovernanceAuditReceiptSchema(erpDb) {
     CREATE TRIGGER IF NOT EXISTS trg_erp_governance_audit_receipts_no_delete
       BEFORE DELETE ON erp_governance_audit_receipts
       BEGIN SELECT RAISE(ABORT, 'Governance audit receipts cannot be deleted.'); END;
+
+    CREATE TABLE IF NOT EXISTS erp_governance_audit_quarantine (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      quarantine_ref TEXT NOT NULL UNIQUE,
+      source_event_id TEXT NOT NULL,
+      expected_payload_hash TEXT NOT NULL,
+      received_payload_hash TEXT NOT NULL,
+      received_target_kind TEXT NOT NULL,
+      received_event_type TEXT NOT NULL,
+      original_receipt_ref TEXT NOT NULL,
+      original_audit_log_id INTEGER NOT NULL,
+      conflict_reason TEXT NOT NULL,
+      received_payload_json TEXT NOT NULL,
+      quarantined_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_erp_governance_audit_quarantine_source
+      ON erp_governance_audit_quarantine (source_event_id, quarantined_at);
+
+    CREATE TRIGGER IF NOT EXISTS trg_erp_governance_audit_quarantine_immutable_update
+      BEFORE UPDATE ON erp_governance_audit_quarantine
+      BEGIN SELECT RAISE(ABORT, 'Governance audit quarantine records are immutable.'); END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_erp_governance_audit_quarantine_no_delete
+      BEFORE DELETE ON erp_governance_audit_quarantine
+      BEGIN SELECT RAISE(ABORT, 'Governance audit quarantine records cannot be deleted.'); END;
   `);
+}
+
+export function listGovernanceAuditReceipts(erpDb, limit = 100) {
+  ensureGovernanceAuditReceiptSchema(erpDb);
+  const safeLimit = Math.max(1, Math.min(500, Number(limit) || 100));
+  return erpDb.prepare(`
+    SELECT id, receipt_ref AS receiptRef, source_event_id AS sourceEventId,
+           schema_version AS schemaVersion, target_kind AS targetKind,
+           event_type AS eventType, payload_hash AS payloadHash,
+           audit_log_id AS auditLogId, occurred_at AS occurredAt, received_at AS receivedAt
+    FROM erp_governance_audit_receipts
+    ORDER BY id DESC
+    LIMIT ?
+  `).all(safeLimit);
+}
+
+export function listGovernanceAuditQuarantine(erpDb, limit = 100) {
+  ensureGovernanceAuditReceiptSchema(erpDb);
+  const safeLimit = Math.max(1, Math.min(500, Number(limit) || 100));
+  return erpDb.prepare(`
+    SELECT id, quarantine_ref AS quarantineRef, source_event_id AS sourceEventId,
+           expected_payload_hash AS expectedPayloadHash, received_payload_hash AS receivedPayloadHash,
+           received_target_kind AS receivedTargetKind, received_event_type AS receivedEventType,
+           original_receipt_ref AS originalReceiptRef, original_audit_log_id AS originalAuditLogId,
+           conflict_reason AS conflictReason, received_payload_json AS receivedPayloadJson,
+           quarantined_at AS quarantinedAt
+    FROM erp_governance_audit_quarantine
+    ORDER BY id DESC
+    LIMIT ?
+  `).all(safeLimit).map((row) => ({
+    ...row,
+    receivedPayload: (() => { try { return JSON.parse(row.receivedPayloadJson); } catch { return null; } })(),
+  }));
 }
 
 export function receiveGovernanceAuditEnvelope(erpDb, envelope) {
@@ -315,10 +374,41 @@ export function receiveGovernanceAuditEnvelope(erpDb, envelope) {
 
   if (prior) {
     if (prior.payloadHash !== payloadHash) {
+      const quarantineRef = `gaq_${crypto.randomBytes(12).toString('hex')}`;
+      const quarantinedAt = new Date().toISOString();
+      const conflictReason = prior.targetKind !== targetKind
+        ? `Cross-target-kind sourceEventId collision (${prior.targetKind} vs ${targetKind}).`
+        : 'Payload hash mismatch for existing sourceEventId.';
+      erpDb.prepare(`
+        INSERT INTO erp_governance_audit_quarantine (
+          quarantine_ref, source_event_id, expected_payload_hash, received_payload_hash,
+          received_target_kind, received_event_type, original_receipt_ref, original_audit_log_id,
+          conflict_reason, received_payload_json, quarantined_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        quarantineRef,
+        sourceEventId,
+        prior.payloadHash,
+        payloadHash,
+        targetKind,
+        eventType,
+        prior.receiptRef,
+        Number(prior.auditLogId),
+        conflictReason,
+        JSON.stringify(envelope),
+        quarantinedAt
+      );
       throw new GovernanceAuditError(
         `Source event "${sourceEventId}" was already received with a different payload hash.`,
         409,
-        'GOVERNANCE_AUDIT_HASH_CONFLICT'
+        'GOVERNANCE_AUDIT_HASH_CONFLICT',
+        {
+          quarantineRef,
+          originalReceiptRef: prior.receiptRef,
+          originalAuditLogId: Number(prior.auditLogId),
+          expectedPayloadHash: prior.payloadHash,
+          receivedPayloadHash: payloadHash,
+        }
       );
     }
     return {

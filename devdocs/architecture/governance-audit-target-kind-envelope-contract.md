@@ -77,10 +77,12 @@ Represents a governed `#611` mutation of a canonical `#608` role assignment pers
 - **Books producer and `#610` registry responsibility:** Resolve `roleId` against `#608` and check canonical owner, account class, contra flag, scope keys, effective dates, and cardinality.
 - **ERP receiver responsibility (`src/models/erp/governance-audit-receiver.js`):** Check `schemaVersion: 2`, `targetKind`, `eventType`, admitted `roleId`, `#621` `scope`, actor/duty/reason/occurredAt, canonical `payloadHash`, and receipt idempotency (`erp_governance_audit_receipts`).
 
-## 4. ERP receiver receipts and legacy compatibility (`AC-03`, `AC-04`)
+## 4. ERP receiver receipts, quarantine, and legacy compatibility (`#604`, `#609`)
 
+- **Trusted store API (`createErpStore()`):** `receiveBooksGovernanceAuditIntent(envelope)` (also exported as `receiveGovernanceAuditEnvelope(envelope)`), `listGovernanceAuditReceipts(limit)`, and `listGovernanceAuditQuarantine(limit)`. Legacy `recordErpAudit()` and `listErpAuditLogs()` remain intact.
+- **Atomic persistence and retry after rollback:** `erp_audit_logs` and `erp_governance_audit_receipts` commit inside one `BEGIN IMMEDIATE` transaction. A failure on either insert rolls back both tables completely, allowing a clean retry with the same `sourceEventId`.
 - **Idempotent receipts:** Identical `(sourceEventId, payloadHash)` replays return the existing `{ receiptRef, auditLogId }` without duplicating `erp_audit_logs` or changing `occurredAt`.
-- **Tamper rejection:** Reusing `sourceEventId` with a different `payloadHash` fails closed with `409 GOVERNANCE_AUDIT_HASH_CONFLICT`.
+- **Durable collision quarantine:** Reusing `sourceEventId` with a different `payloadHash` writes an immutable record to `erp_governance_audit_quarantine`, leaves the original receipt and audit row unchanged, and fails closed with `409 GOVERNANCE_AUDIT_HASH_CONFLICT` including `quarantineRef`.
 - **Legacy v1 preservation:** Existing untyped `erp_audit_logs` rows stay readable via `listErpAuditLogs()` with zero inferred `targetKind` or `roleId`.
 
 ## 5. ERP receiver identity validation and fault matrix (`#607`)

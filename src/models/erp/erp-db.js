@@ -15,6 +15,8 @@ import { LedgerError } from '../ledger/ledger.js';
 import {
   ensureGovernanceAuditReceiptSchema,
   receiveGovernanceAuditEnvelope,
+  listGovernanceAuditReceipts,
+  listGovernanceAuditQuarantine,
 } from './governance-audit-receiver.js';
 import {
   CURRENT_UI_RELEASE,
@@ -1490,7 +1492,10 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     canAccessModule,
     migrateFromBooksDb,
     recordErpAudit,
+    receiveBooksGovernanceAuditIntent: (envelope) => receiveGovernanceAuditEnvelope(erpDb, envelope),
     receiveGovernanceAuditEnvelope: (envelope) => receiveGovernanceAuditEnvelope(erpDb, envelope),
+    listGovernanceAuditReceipts: (limit = 100) => listGovernanceAuditReceipts(erpDb, limit),
+    listGovernanceAuditQuarantine: (limit = 100) => listGovernanceAuditQuarantine(erpDb, limit),
     legalEntityAdministration,
     resolveIdentityVerification,
     resolveAuthoritativeLedgerOwner: (input) => legalEntityAdministration.resolveAuthoritativeLedgerOwner(input),

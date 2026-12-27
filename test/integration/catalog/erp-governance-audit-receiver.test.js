@@ -350,3 +350,87 @@ test('#607 AC-03.1 & AC-03.2: verifies hash sensitivity, cross-target-kind colli
   const orphan = erpDb.prepare(`SELECT id FROM erp_governance_audit_receipts WHERE source_event_id = ?`).get('gov_fault_rollback');
   assert.equal(orphan, undefined);
 });
+
+test('#604 AC-01–AC-04: receiveBooksGovernanceAuditIntent persists durable quarantine on collision, enforces immutability, rolls back both directions, and succeeds on retry', (t) => {
+  const erpGuid = '11111111-2222-4333-8444-555555555555';
+  const erpDb = openErpDatabase(':memory:', { erpGuid, systemName: 'Test ERP' });
+  const erp = createErpStore(erpDb, { erpGuid, systemName: 'Test ERP' });
+  t.after(() => erp.close());
+
+  // 1. Trusted store API receiveBooksGovernanceAuditIntent() commits audit + receipt atomically
+  const firstEnv = buildGenericConfigEnvelope({ sourceEventId: 'gov_604_001' });
+  const r1 = erp.receiveBooksGovernanceAuditIntent(firstEnv);
+  assert.equal(r1.idempotentReplay, false);
+  assert.equal(erp.listGovernanceAuditReceipts(20).length, 1);
+
+  // Sequential replay returns identical receipt and auditLogId
+  const r2 = erp.receiveBooksGovernanceAuditIntent(firstEnv);
+  assert.equal(r2.idempotentReplay, true);
+  assert.equal(r2.receiptRef, r1.receiptRef);
+  assert.equal(r2.auditLogId, r1.auditLogId);
+  assert.equal(erp.listGovernanceAuditReceipts(20).length, 1);
+
+  // 2. Conflicting payload on same sourceEventId durably quarantines without mutating original receipt
+  let collisionErr = null;
+  try {
+    erp.receiveBooksGovernanceAuditIntent(buildGenericConfigEnvelope({ sourceEventId: 'gov_604_001', reason: 'Mutated conflict' }));
+  } catch (err) {
+    collisionErr = err;
+  }
+  assert.ok(collisionErr instanceof GovernanceAuditError);
+  assert.equal(collisionErr.status, 409);
+  assert.equal(collisionErr.code, 'GOVERNANCE_AUDIT_HASH_CONFLICT');
+  assert.ok(collisionErr.details?.quarantineRef);
+  assert.equal(collisionErr.details.originalReceiptRef, r1.receiptRef);
+  assert.equal(collisionErr.details.originalAuditLogId, r1.auditLogId);
+
+  const quarantine = erp.listGovernanceAuditQuarantine(20);
+  assert.equal(quarantine.length, 1);
+  assert.equal(quarantine[0].quarantineRef, collisionErr.details.quarantineRef);
+  assert.equal(quarantine[0].sourceEventId, 'gov_604_001');
+  assert.equal(quarantine[0].originalReceiptRef, r1.receiptRef);
+  assert.equal(quarantine[0].originalAuditLogId, r1.auditLogId);
+
+  // Immutability triggers protect both receipt and quarantine tables
+  assert.throws(() => erpDb.prepare(`DELETE FROM erp_governance_audit_receipts WHERE source_event_id = ?`).run('gov_604_001'), /cannot be deleted/);
+  assert.throws(() => erpDb.prepare(`UPDATE erp_governance_audit_quarantine SET conflict_reason = 'tampered' WHERE source_event_id = ?`).run('gov_604_001'), /immutable/);
+  assert.throws(() => erpDb.prepare(`DELETE FROM erp_governance_audit_quarantine WHERE source_event_id = ?`).run('gov_604_001'), /cannot be deleted/);
+
+  // 3. Rollback direction A: audit-log insert fault leaves zero receipts and retry succeeds after fault clears
+  const auditCountBeforeA = erp.listErpAuditLogs(50).length;
+  const receiptCountBeforeA = erp.listGovernanceAuditReceipts(50).length;
+  erpDb.exec(`
+    CREATE TRIGGER trg_test_audit_fault_604
+      BEFORE INSERT ON erp_audit_logs
+      WHEN NEW.details_json LIKE '%gov_604_audit_fault%'
+      BEGIN SELECT RAISE(ABORT, 'Injected audit insert fault'); END;
+  `);
+  const auditFaultEnv = buildGenericConfigEnvelope({ sourceEventId: 'gov_604_audit_fault' });
+  assert.throws(() => erp.receiveBooksGovernanceAuditIntent(auditFaultEnv), /Injected audit insert fault/);
+  assert.equal(erp.listErpAuditLogs(50).length, auditCountBeforeA);
+  assert.equal(erp.listGovernanceAuditReceipts(50).length, receiptCountBeforeA);
+
+  erpDb.exec(`DROP TRIGGER trg_test_audit_fault_604;`);
+  const retryA = erp.receiveBooksGovernanceAuditIntent(auditFaultEnv);
+  assert.equal(retryA.idempotentReplay, false);
+  assert.equal(erp.listGovernanceAuditReceipts(50).length, receiptCountBeforeA + 1);
+
+  // 4. Rollback direction B: receipt insert fault leaves zero audit rows and retry succeeds after fault clears
+  const auditCountBeforeB = erp.listErpAuditLogs(50).length;
+  const receiptCountBeforeB = erp.listGovernanceAuditReceipts(50).length;
+  erpDb.exec(`
+    CREATE TRIGGER trg_test_receipt_fault_604
+      BEFORE INSERT ON erp_governance_audit_receipts
+      WHEN NEW.source_event_id = 'gov_604_receipt_fault'
+      BEGIN SELECT RAISE(ABORT, 'Injected receipt insert fault'); END;
+  `);
+  const receiptFaultEnv = buildRoleAssignmentEnvelope({ sourceEventId: 'gov_604_receipt_fault' });
+  assert.throws(() => erp.receiveBooksGovernanceAuditIntent(receiptFaultEnv), /Injected receipt insert fault/);
+  assert.equal(erp.listErpAuditLogs(50).length, auditCountBeforeB);
+  assert.equal(erp.listGovernanceAuditReceipts(50).length, receiptCountBeforeB);
+
+  erpDb.exec(`DROP TRIGGER trg_test_receipt_fault_604;`);
+  const retryB = erp.receiveBooksGovernanceAuditIntent(receiptFaultEnv);
+  assert.equal(retryB.idempotentReplay, false);
+  assert.equal(erp.listGovernanceAuditReceipts(50).length, receiptCountBeforeB + 1);
+});
