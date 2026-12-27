@@ -536,6 +536,7 @@ export function createIdentityVerificationService(db, {
       actorPrincipalRef: input.actorPrincipalRef,actor: input.actor,
     });
     if (!['LEGAL_PERSON','LEGAL_ARRANGEMENT'].includes(resolvedDecision.subjectKind)) fail('IDENTITY_BASIS_SUBJECT_KIND_INVALID', 'Legal-entity ownership requires a legal-person or legal-arrangement basis subject.');
+    if (!resolvedDecision.legalFormRef || !resolvedDecision.legalFormVersion) fail('IDENTITY_BASIS_LEGAL_FORM_REQUIRED', 'Legal-entity ownership requires an exact legal-form reference and version.');
     const basisRelationship = {
       accountingEntityRef: entity,subjectKind: resolvedDecision.subjectKind,subjectRef: resolvedDecision.subjectRef,
       jurisdictionProfileRef: resolvedDecision.jurisdictionProfileRef,profileVersion: resolvedDecision.profileVersion,
