@@ -12,6 +12,7 @@ describe('Discovery & Onboarding Wizard — Per-Module RBAC & Calibration HTTP T
     const catalog = createCatalog(tmpDir, {
       initialAdmin: { username: 'sysadmin', password: 'CatalogPassword123!' },
       disableTraceStore: true,
+      withCoreCurrencyProvisioner: true,
     });
 
     const sys = catalog.createSystem(
