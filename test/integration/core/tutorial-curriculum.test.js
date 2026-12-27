@@ -139,3 +139,31 @@ test('Interactive Tutorial: Mazo Resells (Year 1) full 12-month curriculum, Try-
   assert.equal(zeroSummary.totals.assetsCents, 0);
   assert.equal(zeroSummary.totals.totalDebitCents, 0);
 });
+
+test('Tutorial provisioning rejects a curriculum that differs from the owning Books functional currency', (t) => {
+  const db = createDatabase(':memory:', {
+    seedDefaultAdmin: true,
+    bookkeepingSystemIdentity: {
+      systemSlug: 'tutorial-usd',
+      erpGuid: '123e4567-e89b-42d3-a456-426614174020',
+      pathGenerationId: '123e4567-e89b-42d3-a456-426614174021',
+      functionalCurrency: 'USD',
+    },
+  });
+  t.after(() => db.close());
+  db.prepare(
+    "UPDATE books_system_currency_anchor SET provisioning_state = 'ACTIVE', updated_at = CURRENT_TIMESTAMP WHERE id = 1"
+  ).run();
+
+  const ledger = createLedger(db);
+  const auth = createAuth(db);
+  const tutorial = createTutorial(db, ledger, auth);
+  const admin = auth.listUsers()[0];
+
+  assert.throws(
+    () => tutorial.startOrResume(admin),
+    (error) => error instanceof LedgerError && error.code === 'TUTORIAL_CURRENCY_MISMATCH'
+  );
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledgers').get().count, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM tutorial_progress').get().count, 0);
+});
