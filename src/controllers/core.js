@@ -203,22 +203,29 @@ export function createCoreRouter({
       const b = req.body || {};
       const bookId = assertCoreBookTenant(req, b.book_id ?? b.bookId);
       const book = withTransaction(svc.db, () => {
-        const createdBook = req.system?.slug && req.system?.erpGuid
-          ? svc.systemCurrency.ensureBookScope({
+        const requestedCurrency = b.base_currency ?? b.baseCurrency ?? null;
+        const systemCurrency = req.system?.slug && req.system?.erpGuid
+          ? svc.systemCurrency.assertNewBookCurrency({
+            systemSlug: req.system.slug,
+            erpGuid: req.system.erpGuid,
+            requestedCurrency,
+          })
+          : (requestedCurrency ?? 'AUD');
+        const createdBook = svc.governance.createBook({
+          bookId,
+          name: b.name,
+          baseCurrency: systemCurrency,
+          profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
+          fiscalYearStartMd: b.fiscal_year_start_md ?? b.fiscalYearStartMd ?? '07-01',
+        });
+        if (req.system?.slug && req.system?.erpGuid) {
+          svc.systemCurrency.bindBookScope({
             bookId,
             systemSlug: req.system.slug,
             erpGuid: req.system.erpGuid,
-            name: b.name,
-            requestedCurrency: b.base_currency ?? b.baseCurrency ?? null,
-            profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
-          })
-          : svc.governance.createBook({
-            bookId,
-            name: b.name,
-            baseCurrency: b.base_currency ?? b.baseCurrency ?? 'AUD',
-            profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
-            fiscalYearStartMd: b.fiscal_year_start_md ?? b.fiscalYearStartMd ?? '07-01',
+            requestedCurrency: systemCurrency,
           });
+        }
         const requestIdentity = req.identityContext;
         const provisioner = createCoreMembershipProvisioner(svc.db, {
           resolveBookTenant: () => {
@@ -647,12 +654,25 @@ export function createCoreRouter({
       const profileMode = String(bookProfile || '').toUpperCase() === 'PERSONAL'
         ? 'PERSONAL_BOOK'
         : 'MULTI_USER_SOD';
-      svc.systemCurrency.ensureBookScope({
+      const currency = svc.systemCurrency.assertNewBookCurrency({
+        systemSlug: system.slug,
+        erpGuid: system.erpGuid,
+      });
+      const existing = svc.db.prepare('SELECT book_id FROM books WHERE book_id = ?').get(cleanId);
+      if (!existing) {
+        svc.governance.createBook({
+          bookId: cleanId,
+          name: system.name || cleanId,
+          baseCurrency: currency,
+          profileMode,
+          fiscalYearStartMd: '07-01',
+        });
+      }
+      svc.systemCurrency.bindBookScope({
         bookId: cleanId,
         systemSlug: system.slug,
         erpGuid: system.erpGuid,
-        name: system.name || cleanId,
-        profileMode,
+        requestedCurrency: currency,
       });
       return;
     }
