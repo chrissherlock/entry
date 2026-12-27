@@ -864,6 +864,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   });
 
   const contextCache = new Map();
+  let coreCurrencyProvisioner = null;
+  function setCoreCurrencyProvisioner(service) {
+    if (!service || typeof service.provisionSystemBook !== 'function' ||
+        typeof service.activateSystemBookBinding !== 'function' ||
+        typeof service.markSystemBookManualRepair !== 'function') {
+      throw new Error('Catalog requires a complete Core system-currency provisioner.');
+    }
+    coreCurrencyProvisioner = service;
+    return true;
+  }
   const MAX_CACHED_CONTEXTS = 24;
   const CONTEXT_IDLE_TTL_MS = 15 * 60 * 1000;
 
@@ -3556,6 +3566,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let ctx = null;
     let provisioningReservation = null;
     let registered = null;
+    let coreBindingProvisioned = false;
+    let coreBindingIdentity = null;
     try {
       if (Array.isArray(enabledModules)) {
         for (const rawModule of enabledModules) {
@@ -3626,6 +3638,24 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         return { ...existingSystem, provisioningOperationReplayed: true };
       }
       ({ slug, dbFilename, attachmentsDirname, erpGuid, erpDbFilename } = provisioningReservation);
+      coreBindingIdentity = {
+        systemSlug: slug,
+        erpGuid,
+        pathGenerationId: provisioningReservation.generationId,
+        currency: cleanCurrency,
+      };
+      if (coreCurrencyProvisioner) {
+        const binding = coreCurrencyProvisioner.provisionSystemBook({
+          ...coreBindingIdentity,
+          name: cleanName,
+        });
+        if (binding?.currency !== cleanCurrency ||
+            binding?.erpGuid !== erpGuid ||
+            binding?.pathGenerationId !== provisioningReservation.generationId) {
+          throw new LedgerError('Core did not establish the expected canonical Bookkeeping System currency binding.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
+        }
+        coreBindingProvisioned = true;
+      }
       dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Books database path');
       attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory');
       erpDir = catalogStoragePath(`erps/${erpGuid}`, 'New ERP directory');
@@ -3663,7 +3693,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           systemSlug: slug,
           erpGuid,
           pathGenerationId: provisioningReservation.generationId,
-          functionalCurrency: cleanCurrency,
+          functionalCurrency: coreBindingIdentity?.currency || cleanCurrency,
         },
       });
       // Apply global catalog regional defaults to the new system's system_settings
@@ -3923,6 +3953,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       });
       const completedSystem = getSystemById(finalRegistered.id);
       if (!deferPathGenerationActivation) {
+        if (coreBindingProvisioned) {
+          coreCurrencyProvisioner.activateSystemBookBinding({
+            ...coreBindingIdentity,
+            currency: ledgerMeta.currency,
+          });
+        }
         const anchorActivation = db.prepare(`
           UPDATE books_system_currency_anchor
           SET provisioning_state = 'ACTIVE', updated_at = ?
@@ -3967,13 +4003,35 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       } catch {
         // ignore
       }
-      if (createPlan) {
-        rollbackNewCatalogPaths(createPlan.createdFiles, createPlan.createdDirectories);
+      if (coreBindingProvisioned && coreBindingIdentity && provisioningReservation) {
+        // Core is a separate durable store. Never retire Catalog-owned paths
+        // after its binding commits unless cleanup can prove ownership of both.
+        try {
+          coreCurrencyProvisioner.markSystemBookManualRepair({
+            ...coreBindingIdentity,
+            reasonCode: 'CATALOG_PROVISIONING_FAILED',
+          });
+        } catch {
+          // Keep the Catalog generation fenced even if Core repair marking fails.
+        }
+        try {
+          pathReservations.transition({
+            generationId: provisioningReservation.generationId,
+            erpGuid: provisioningReservation.erpGuid,
+            action: 'manual_repair',
+          });
+        } catch {
+          // Preserve all created resources for operator-led reconciliation.
+        }
+      } else {
+        if (createPlan) {
+          rollbackNewCatalogPaths(createPlan.createdFiles, createPlan.createdDirectories);
+        }
+        cleanupProvisioningGeneration(provisioningReservation, {
+          createdFiles: createPlan?.createdFiles || [],
+          createdDirectories: createPlan?.createdDirectories || [],
+        });
       }
-      cleanupProvisioningGeneration(provisioningReservation, {
-        createdFiles: createPlan?.createdFiles || [],
-        createdDirectories: createPlan?.createdDirectories || [],
-      });
       if (err?.code === 'PROVISIONING_TARGET_EXISTS') {
         throw new LedgerError('New system creation destination already exists; refusing to adopt or overwrite Catalog storage.', 409);
       }
@@ -9257,6 +9315,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     catalogDb,
     traceStore,
     pathReservations,
+    setCoreCurrencyProvisioner,
     getCatalogSettings,
     updateCatalogSettings,
     seedCatalogAdminFromHash,
