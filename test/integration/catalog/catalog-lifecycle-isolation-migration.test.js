@@ -226,7 +226,7 @@ test('legacy pre-v6 Catalog migration removes its private schema-upgrade backup 
       '.01234567-89ab-4def-8123-456789abcdef.migration-work.db-wal',
       '.01234567-89ab-4def-8123-456789abcdef.migration-work.db-shm',
       '.01234567-89ab-4def-8123-456789abcdef.migration-work.db-journal',
-      '.01234567-89ab-4def-8123-456789abcdef.migration-work.db.pre-v6.bak',
+      '.01234567-89ab-4def-8123-456789abcdef.migration-work.db.pre-v7.bak',
       '.01234567-89ab-4def-8123-456789abcdef.migration-work-attachments',
     ];
     assert.ok(expectedArtifactNames.every((name) => migrationArtifactPattern.test(name)));
@@ -250,7 +250,7 @@ test('legacy Catalog migration rejects a dangling symlink at a private working a
   const migrationId = '01234567-89ab-4def-8123-456789abcdef';
   const danglingSymlinkPath = path.join(
     migDir,
-    `.${migrationId}.migration-work.db.pre-v6.bak`
+    `.${migrationId}.migration-work.db.pre-v7.bak`
   );
   let legacyDb = null;
   try {
