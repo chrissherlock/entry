@@ -4,7 +4,7 @@
 - **Owner:** `#618` — define immutable role-level Payroll obligations and Books journal-line provenance.
 - **Parent:** `#615` — build durable Payroll obligation register and settlement evidence.
 - **Identity prerequisite:** `#617` verified identity gates (`#620`, `#621`, `#1014`, `#622`), consolidated in [Payroll Authoritative Identity Tuple Contract](./payroll-authoritative-identity-tuple-contract.md).
-- **Downstream consumers:** `#617` (`AC-02.3`), `#619` (settlement and reversal lifecycle), and `#615`/`#613` (control-account reconciliation).
+- **Downstream consumers:** `#617` (`AC-02.3`), `#619` ([settlement lifecycle contract](./payroll-obligation-settlement-lifecycle-contract.md)), and `#615`/`#613` (control-account reconciliation).
 
 ## 1. Purpose and authority boundaries
 
