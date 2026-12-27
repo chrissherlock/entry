@@ -203,6 +203,103 @@ function migrateTypedCoreMembershipSchema(db) {
   `);
 }
 
+function migrateCoreSystemCurrencyBindingSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS core_system_book_bindings (
+      system_slug TEXT PRIMARY KEY,
+      erp_guid TEXT NOT NULL UNIQUE,
+      path_generation_id TEXT NOT NULL UNIQUE,
+      canonical_book_id TEXT NOT NULL UNIQUE,
+      currency TEXT NOT NULL CHECK (
+        length(currency) = 3
+        AND currency = upper(currency)
+        AND currency NOT GLOB '*[^A-Z]*'
+      ),
+      provisioning_state TEXT NOT NULL CHECK (
+        provisioning_state IN ('PROVISIONING', 'ACTIVE', 'MANUAL_REPAIR')
+      ),
+      first_ledger_created INTEGER NOT NULL DEFAULT 0 CHECK (first_ledger_created IN (0, 1)),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      CHECK (canonical_book_id = system_slug),
+      FOREIGN KEY (canonical_book_id, erp_guid)
+        REFERENCES books(book_id, tenant_erp_guid) ON DELETE RESTRICT
+    );
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_insert_guard
+    BEFORE INSERT ON core_system_book_bindings
+    WHEN NOT EXISTS (
+      SELECT 1 FROM books
+      WHERE book_id = NEW.canonical_book_id
+        AND tenant_erp_guid = NEW.erp_guid
+        AND base_currency = NEW.currency
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'Core system-book binding must match its canonical tenant book and currency.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_identity_immutable
+    BEFORE UPDATE OF system_slug, erp_guid, path_generation_id, canonical_book_id
+    ON core_system_book_bindings
+    WHEN NEW.system_slug IS NOT OLD.system_slug
+      OR NEW.erp_guid IS NOT OLD.erp_guid
+      OR NEW.path_generation_id IS NOT OLD.path_generation_id
+      OR NEW.canonical_book_id IS NOT OLD.canonical_book_id
+    BEGIN
+      SELECT RAISE(ABORT, 'Core system-book binding identity is immutable.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_currency_immutable
+    BEFORE UPDATE OF currency ON core_system_book_bindings
+    WHEN OLD.first_ledger_created = 1
+      AND NEW.currency IS NOT OLD.currency
+    BEGIN
+      SELECT RAISE(ABORT, 'Core system functional currency is locked after its first ledger.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_first_ledger_monotonic
+    BEFORE UPDATE OF first_ledger_created ON core_system_book_bindings
+    WHEN OLD.first_ledger_created = 1 AND NEW.first_ledger_created <> 1
+    BEGIN
+      SELECT RAISE(ABORT, 'Core first-ledger state cannot be reversed.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_no_delete
+    BEFORE DELETE ON core_system_book_bindings
+    BEGIN
+      SELECT RAISE(ABORT, 'Core system-book currency bindings are retained and cannot be deleted.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_book_currency_matches_system_insert
+    BEFORE INSERT ON books
+    WHEN NEW.tenant_erp_guid IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM core_system_book_bindings binding
+        WHERE binding.erp_guid = NEW.tenant_erp_guid
+          AND binding.currency <> NEW.base_currency
+      )
+    BEGIN
+      SELECT RAISE(ABORT, 'Core book currency must match its owning Bookkeeping System.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_book_currency_matches_system_update
+    BEFORE UPDATE OF base_currency, tenant_erp_guid ON books
+    WHEN NEW.tenant_erp_guid IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM core_system_book_bindings binding
+        WHERE binding.erp_guid = NEW.tenant_erp_guid
+          AND (
+            binding.currency <> NEW.base_currency
+            OR binding.first_ledger_created = 1
+              AND NEW.base_currency <> OLD.base_currency
+          )
+      )
+    BEGIN
+      SELECT RAISE(ABORT, 'Core book currency must match the immutable Bookkeeping System functional currency.');
+    END;
+  `);
+}
+
 export function ensureCoreSchema(db) {
   db.exec(`
     -- Domain A: Book Tenancy & Governance Context
@@ -477,11 +574,18 @@ export function openCoreDatabase(dbPath = ':memory:') {
       fs.copyFileSync(dbPath, backupPath, fs.constants.COPYFILE_EXCL);
     }
 
-    const migrations = [{
-      version: 1,
-      name: 'typed_core_book_membership_subject_and_lifecycle_fields',
-      up: migrateTypedCoreMembershipSchema,
-    }];
+    const migrations = [
+      {
+        version: 1,
+        name: 'typed_core_book_membership_subject_and_lifecycle_fields',
+        up: migrateTypedCoreMembershipSchema,
+      },
+      {
+        version: 2,
+        name: 'core_system_book_currency_binding',
+        up: migrateCoreSystemCurrencyBindingSchema,
+      },
+    ];
     const migrationOptions = {
       dbName: 'core',
       dbPath,
