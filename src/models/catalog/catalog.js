@@ -36,6 +36,8 @@ import {
   OPENING_EQUITY_CODE,
   resolveInitialAdminFromEnv,
   runInTransaction,
+  resolveBooksSystemCurrency,
+  rebindBooksSystemCurrencyAnchor,
   utcNowIso,
   verifySetupTokenHash,
 } from '../ledger/db.js';
@@ -879,6 +881,69 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   }
   function getCoreService() {
     return coreServiceInstance;
+  }
+  function activateCoreBoundBooksSystem(db, identity) {
+    const currency = String(identity?.currency || '').trim().toUpperCase();
+    const anchorUpdate = db.prepare(`
+      UPDATE books_system_currency_anchor
+      SET provisioning_state = 'ACTIVE', updated_at = ?
+      WHERE id = 1
+        AND system_slug = ?
+        AND erp_guid = ?
+        AND path_generation_id = ?
+        AND functional_currency = ?
+        AND provisioning_state = 'PROVISIONING'
+        AND first_ledger_created = 1
+    `).run(
+      utcNowIso(),
+      identity.systemSlug,
+      identity.erpGuid,
+      identity.pathGenerationId,
+      currency
+    );
+    if (Number(anchorUpdate.changes) !== 1) {
+      const current = resolveBooksSystemCurrency(db, { allowProvisioning: true });
+      if (current.systemSlug !== identity.systemSlug ||
+          current.erpGuid !== identity.erpGuid ||
+          current.pathGenerationId !== identity.pathGenerationId ||
+          current.currency !== currency ||
+          current.provisioningState !== 'ACTIVE' ||
+          !current.firstLedgerCreated) {
+        throw new LedgerError('Books currency anchor could not be activated for the reserved Catalog system generation.', 409, 'BOOKS_CURRENCY_ANCHOR_ACTIVATION_FAILED');
+      }
+    }
+    if (coreCurrencyProvisioner) {
+      coreCurrencyProvisioner.activateSystemBookBinding({
+        systemSlug: identity.systemSlug,
+        erpGuid: identity.erpGuid,
+        pathGenerationId: identity.pathGenerationId,
+        currency,
+      });
+    }
+    return true;
+  }
+  function fenceCoreBoundProvisioning(identity, reasonCode = 'CATALOG_PROVISIONING_FAILED') {
+    if (!identity?.systemSlug || !identity?.erpGuid || !identity?.pathGenerationId) return false;
+    try {
+      coreCurrencyProvisioner?.markSystemBookManualRepair({
+        systemSlug: identity.systemSlug,
+        erpGuid: identity.erpGuid,
+        pathGenerationId: identity.pathGenerationId,
+        reasonCode,
+      });
+    } catch {
+      // The Catalog generation is still fenced below.
+    }
+    try {
+      pathReservations.transition({
+        generationId: identity.pathGenerationId,
+        erpGuid: identity.erpGuid,
+        action: 'manual_repair',
+      });
+    } catch {
+      // Preserve the generation's existing blocking state.
+    }
+    return true;
   }
   const MAX_CACHED_CONTEXTS = 24;
   const CONTEXT_IDLE_TTL_MS = 15 * 60 * 1000;
