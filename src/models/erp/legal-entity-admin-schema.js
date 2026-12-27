@@ -7,6 +7,10 @@ function objectNames(db, type) {
 }
 
 function verify(db) {
+  const proposalTables = ['bookkeeping_system_owner_proposals', 'bookkeeping_system_owner_proposal_decisions'];
+  const missingProposalTables = proposalTables.filter((name) => !tables.has(name));
+  if (missingProposalTables.length) throw new Error('Legal-entity owner-proposal schema is incomplete: ' + missingProposalTables.join(', '));
+
   const tables = objectNames(db, 'table');
   if (!tables.has(MIGRATIONS) || !tables.has('accounting_entity_descriptive_metadata')) {
     throw new Error('Legal-entity administration schema is incomplete.');
@@ -18,6 +22,9 @@ function verify(db) {
     'trg_entity_metadata_no_update',
     'trg_entity_metadata_no_delete',
     'trg_entity_metadata_supersession_guard',
+    'trg_owner_proposals_no_update', 'trg_owner_proposals_no_delete',
+    'trg_owner_proposal_decisions_no_update', 'trg_owner_proposal_decisions_no_delete',
+    'trg_owner_proposal_decision_guard',
   ]) {
     if (!triggers.has(name)) throw new Error('Legal-entity administration schema guard is missing: ' + name);
   }
@@ -62,6 +69,55 @@ function createSchema(db) {
         SELECT 1 FROM accounting_entity_descriptive_metadata successor
         WHERE successor.supersedes_event_ref = m.metadata_event_ref
       );
+    CREATE TABLE bookkeeping_system_owner_proposals (
+      proposal_ref TEXT PRIMARY KEY NOT NULL DEFAULT ('aop_' || lower(hex(randomblob(16)))),
+      accounting_entity_ref TEXT NOT NULL REFERENCES accounting_entities(accounting_entity_ref) ON DELETE RESTRICT ON UPDATE RESTRICT,
+      expected_owner_version INTEGER NOT NULL CHECK (expected_owner_version >= 0),
+      expected_owner_event_ref TEXT REFERENCES bookkeeping_system_owner_history(owner_event_ref) ON DELETE RESTRICT ON UPDATE RESTRICT,
+      effective_at TEXT NOT NULL,
+      claim_ref TEXT NOT NULL CHECK (length(trim(claim_ref)) > 0),
+      verification_decision_ref TEXT NOT NULL CHECK (length(trim(verification_decision_ref)) > 0),
+      reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 1 AND 500),
+      maker_principal_ref TEXT NOT NULL CHECK (length(trim(maker_principal_ref)) > 0),
+      request_id TEXT NOT NULL CHECK (length(trim(request_id)) > 0),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      CHECK (length(proposal_ref)=36 AND substr(proposal_ref,1,4)='aop_' AND substr(proposal_ref,5) NOT GLOB '*[^0-9a-f]*'),
+      CHECK ((expected_owner_version = 0 AND expected_owner_event_ref IS NULL) OR (expected_owner_version > 0 AND expected_owner_event_ref IS NOT NULL))
+    );
+    CREATE INDEX idx_owner_proposals_entity ON bookkeeping_system_owner_proposals(accounting_entity_ref, created_at);
+    CREATE TABLE bookkeeping_system_owner_proposal_decisions (
+      proposal_decision_ref TEXT PRIMARY KEY NOT NULL DEFAULT ('aod_' || lower(hex(randomblob(16)))),
+      proposal_ref TEXT NOT NULL UNIQUE REFERENCES bookkeeping_system_owner_proposals(proposal_ref) ON DELETE RESTRICT ON UPDATE RESTRICT,
+      decision TEXT NOT NULL CHECK (decision IN ('APPROVED','REJECTED')),
+      checker_principal_ref TEXT NOT NULL CHECK (length(trim(checker_principal_ref)) > 0),
+      reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 1 AND 500),
+      decided_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      CHECK (length(proposal_decision_ref)=36 AND substr(proposal_decision_ref,1,4)='aod_' AND substr(proposal_decision_ref,5) NOT GLOB '*[^0-9a-f]*')
+    );
+    CREATE VIEW bookkeeping_system_owner_proposals_current AS
+      SELECT p.*, d.proposal_decision_ref, d.decision, d.checker_principal_ref, d.reason AS decision_reason, d.decided_at
+      FROM bookkeeping_system_owner_proposals p
+      LEFT JOIN bookkeeping_system_owner_proposal_decisions d ON d.proposal_ref = p.proposal_ref;
+    CREATE TRIGGER trg_owner_proposal_decision_guard
+    BEFORE INSERT ON bookkeeping_system_owner_proposal_decisions
+    WHEN NOT EXISTS (
+      SELECT 1 FROM bookkeeping_system_owner_proposals p
+      WHERE p.proposal_ref = NEW.proposal_ref
+        AND p.maker_principal_ref <> NEW.checker_principal_ref
+    )
+    BEGIN SELECT RAISE(ABORT, 'Owner proposal requires a distinct maker and checker'); END;
+    CREATE TRIGGER trg_owner_proposals_no_update
+    BEFORE UPDATE ON bookkeeping_system_owner_proposals
+    BEGIN SELECT RAISE(ABORT, 'Owner proposals are immutable'); END;
+    CREATE TRIGGER trg_owner_proposals_no_delete
+    BEFORE DELETE ON bookkeeping_system_owner_proposals
+    BEGIN SELECT RAISE(ABORT, 'Owner proposals cannot be deleted'); END;
+    CREATE TRIGGER trg_owner_proposal_decisions_no_update
+    BEFORE UPDATE ON bookkeeping_system_owner_proposal_decisions
+    BEGIN SELECT RAISE(ABORT, 'Owner proposal decisions are immutable'); END;
+    CREATE TRIGGER trg_owner_proposal_decisions_no_delete
+    BEFORE DELETE ON bookkeeping_system_owner_proposal_decisions
+    BEGIN SELECT RAISE(ABORT, 'Owner proposal decisions cannot be deleted'); END;
     CREATE TRIGGER trg_entity_metadata_supersession_guard
     BEFORE INSERT ON accounting_entity_descriptive_metadata
     WHEN (NEW.version = 1 AND NEW.supersedes_event_ref IS NOT NULL)
