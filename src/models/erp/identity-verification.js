@@ -25,7 +25,7 @@ function clean(value, field, max = 160) {
 }
 function cleanOpaqueRef(value, field, max = 160) {
   const result = clean(value, field, max);
-  if (!/^[A-Za-z][A-Za-z0-9._-]*:/.test(result)) {
+  if (result.includes('://') || !/^[A-Za-z][A-Za-z0-9._-]*:/.test(result)) {
     throw new TypeError(field + ' must be a namespaced opaque reference, not a raw identifier value.');
   }
   return result;
@@ -156,6 +156,7 @@ export function createIdentityVerificationService(db, {
     }), { systemRef: system, predicateRef: input.predicateRef, predicateVersion: input.predicateVersion }, '#630 predicate');
     if (Array.isArray(predicate.allowedSubjectKinds) && !predicate.allowedSubjectKinds.includes(input.subjectKind)) fail('IDENTITY_CLAIM_SUBJECT_PREDICATE_MISMATCH', 'The predicate is not permitted for this typed subject.');
     if (Array.isArray(predicate.allowedValueKinds) && !predicate.allowedValueKinds.includes(input.valueKind)) fail('IDENTITY_CLAIM_VALUE_TYPE_INVALID', 'The predicate does not permit this typed claim value.');
+    if (input.valueKind !== 'REFERENCE' && predicate.valueStorage !== 'NON_SENSITIVE_INLINE') fail('IDENTITY_CLAIM_INLINE_VALUE_FORBIDDEN', 'Inline claim values require an explicit non-sensitive predicate storage classification.');
     effective(subject, at, '#628 subject'); effective(predicate, at, '#630 predicate');
     let identifier = false;
     if (predicate.requiresIdentifierAssignment === true) {
