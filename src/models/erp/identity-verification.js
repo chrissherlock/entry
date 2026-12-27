@@ -24,6 +24,31 @@ function clean(value, field, max = 160) {
   if (!s || s.length > max || /^\\d{6,}$/.test(s) || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(s)) throw new TypeError(field + ' must be a non-empty opaque reference or controlled code.');
   return s;
 }
+function cleanOpaqueRef(value, field, max = 160) {
+  const result = clean(value, field, max);
+  if (!/^[A-Za-z][A-Za-z0-9._-]*:/.test(result)) {
+    throw new TypeError(field + ' must be a namespaced opaque reference, not a raw identifier value.');
+  }
+  return result;
+}
+function typedValue(kind, value) {
+  if (kind === 'REFERENCE') return cleanOpaqueRef(value, 'valueRef');
+  if (kind === 'BOOLEAN') {
+    if (value !== true && value !== false && value !== 'true' && value !== 'false') throw new TypeError('BOOLEAN claim values must be true or false.');
+    return String(value);
+  }
+  if (kind === 'DATE') {
+    const date = String(value ?? '');
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !Number.isFinite(Date.parse(date + 'T00:00:00Z'))) throw new TypeError('DATE claim values must be ISO calendar dates.');
+    return date;
+  }
+  if (kind === 'ENUM') {
+    const code = String(value ?? '').trim();
+    if (!/^[A-Z][A-Z0-9_]{0,79}$/.test(code)) throw new TypeError('ENUM claim values must be controlled uppercase codes.');
+    return code;
+  }
+  throw new TypeError('Unsupported typed claim value kind.');
+}
 function time(value, field, optional = false) {
   if ((value === null || value === undefined || value === '') && optional) return null;
   const s = String(value ?? '').trim();
@@ -146,11 +171,11 @@ export function createIdentityVerificationService(db, {
     const at = time(input.assertedAt, 'assertedAt');
     const principal = assertActor(input.actor, input.actorPrincipalRef, 'identity.claim.create', system);
     const data = {
-      subjectKind: clean(input.subjectKind, 'subjectKind', 40), subjectRef: clean(input.subjectRef, 'subjectRef'),
-      predicateRef: clean(input.predicateRef, 'predicateRef'), predicateVersion: clean(input.predicateVersion, 'predicateVersion', 40),
-      valueKind: clean(input.valueKind, 'valueKind', 20), valueRef: clean(input.valueRef, 'valueRef'),
+      subjectKind: clean(input.subjectKind, 'subjectKind', 40), subjectRef: cleanOpaqueRef(input.subjectRef, 'subjectRef'),
+      predicateRef: cleanOpaqueRef(input.predicateRef, 'predicateRef'), predicateVersion: clean(input.predicateVersion, 'predicateVersion', 40),
+      valueKind: clean(input.valueKind, 'valueKind', 20), valueRef: typedValue(String(input.valueKind || '').toUpperCase(), input.valueRef),
       valueVersion: clean(input.valueVersion, 'valueVersion', 40),
-      identifierTypeRef: input.identifierTypeRef ? clean(input.identifierTypeRef, 'identifierTypeRef') : null,
+      identifierTypeRef: input.identifierTypeRef ? cleanOpaqueRef(input.identifierTypeRef, 'identifierTypeRef') : null,
       identifierTypeVersion: input.identifierTypeVersion ? clean(input.identifierTypeVersion, 'identifierTypeVersion', 40) : null,
       origin, assertedAt: at, actorPrincipalRef: principal,
       reasonCode: clean(input.reasonCode, 'reasonCode', 80), reason: rationale(input.reason),
@@ -179,9 +204,9 @@ export function createIdentityVerificationService(db, {
     const principal = assertActor(input.actor, input.actorPrincipalRef, 'identity.claim.correct', system);
     const at = time(input.assertedAt, 'assertedAt'), reasonCode = clean(input.reasonCode, 'reasonCode', 80), reason = rationale(input.reason);
     const value = {
-      valueKind: clean(input.valueKind, 'valueKind', 20), valueRef: clean(input.valueRef, 'valueRef'),
+      valueKind: clean(input.valueKind, 'valueKind', 20), valueRef: typedValue(String(input.valueKind || '').toUpperCase(), input.valueRef),
       valueVersion: clean(input.valueVersion, 'valueVersion', 40),
-      identifierTypeRef: input.identifierTypeRef ? clean(input.identifierTypeRef, 'identifierTypeRef') : null,
+      identifierTypeRef: input.identifierTypeRef ? cleanOpaqueRef(input.identifierTypeRef, 'identifierTypeRef') : null,
       identifierTypeVersion: input.identifierTypeVersion ? clean(input.identifierTypeVersion, 'identifierTypeVersion', 40) : null,
     };
     if (!VALUES.has(value.valueKind)) throw new TypeError('Unsupported claim value kind.');
@@ -210,9 +235,9 @@ export function createIdentityVerificationService(db, {
     const principal = assertActor(input.actor, input.actorPrincipalRef, 'identity.evidence.register', system);
     const acquiredBy = clean(input.acquiredByPrincipalRef, 'acquiredByPrincipalRef');
     if (acquiredBy !== principal) fail('IDENTITY_ACQUISITION_ACTOR_MISMATCH', 'The authenticated acquiring actor must match the recorded acquisition principal.', 403);
-    const authorityRef = input.sourceAuthorityRef ? clean(input.sourceAuthorityRef, 'sourceAuthorityRef') : null;
+    const authorityRef = input.sourceAuthorityRef ? cleanOpaqueRef(input.sourceAuthorityRef, 'sourceAuthorityRef') : null;
     const authorityVersion = input.sourceAuthorityVersion ? clean(input.sourceAuthorityVersion, 'sourceAuthorityVersion', 40) : null;
-    const channelRef = input.verificationChannelRef ? clean(input.verificationChannelRef, 'verificationChannelRef') : null;
+    const channelRef = input.verificationChannelRef ? cleanOpaqueRef(input.verificationChannelRef, 'verificationChannelRef') : null;
     const channelVersion = input.channelVersion ? clean(input.channelVersion, 'channelVersion', 40) : null;
     if ((authorityRef === null) !== (authorityVersion === null) || (channelRef === null) !== (channelVersion === null)) throw new TypeError('Authority/channel refs must be paired with exact versions.');
     const acquired = time(input.acquiredAt, 'acquiredAt');
@@ -229,7 +254,7 @@ export function createIdentityVerificationService(db, {
     if ((digestAlgorithm === null) !== (contentDigest === null) || (digestAlgorithm && !['sha256','sha512'].includes(digestAlgorithm)) ||
         (contentDigest && !new RegExp('^[a-f0-9]{' + (digestAlgorithm === 'sha256' ? 64 : 128) + '}$').test(contentDigest))) throw new TypeError('Only an optional SHA-256/SHA-512 content-digest pair is accepted.');
     const data = {
-      evidenceKind: kind, sourceRecordRef: clean(input.sourceRecordRef, 'sourceRecordRef'),
+      evidenceKind: kind, sourceRecordRef: cleanOpaqueRef(input.sourceRecordRef, 'sourceRecordRef'),
       sourceAuthorityRef: authorityRef, sourceAuthorityVersion: authorityVersion,
       verificationChannelRef: channelRef, channelVersion, acquisitionMethod: method,
       acquiredByPrincipalRef: acquiredBy, submitterPrincipalRef: input.submitterPrincipalRef ? clean(input.submitterPrincipalRef, 'submitterPrincipalRef') : null,
@@ -287,11 +312,11 @@ export function createIdentityVerificationService(db, {
     const principal = assertActor(input.actor, input.actorPrincipalRef, 'identity.verification.decide', system);
     const from = time(input.effectiveFrom, 'effectiveFrom'), to = time(input.effectiveTo, 'effectiveTo', true);
     if (to && to <= from) throw new TypeError('effectiveTo must be later than effectiveFrom.');
-    const profileRef = clean(input.jurisdictionProfileRef, 'jurisdictionProfileRef'), profileVer = clean(input.profileVersion, 'profileVersion', 40);
-    const authorityRef = clean(input.authorityRef, 'authorityRef'), authorityVer = clean(input.authorityVersion, 'authorityVersion', 40);
-    const channelRef = clean(input.verificationChannelRef, 'verificationChannelRef'), channelVer = clean(input.channelVersion, 'channelVersion', 40);
-    const ruleRef = clean(input.verifierEligibilityRuleRef, 'verifierEligibilityRuleRef'), ruleVer = clean(input.verifierRuleVersion, 'verifierRuleVersion', 40);
-    const legalFormRef = input.legalFormRef ? clean(input.legalFormRef, 'legalFormRef') : null;
+    const profileRef = cleanOpaqueRef(input.jurisdictionProfileRef, 'jurisdictionProfileRef'), profileVer = clean(input.profileVersion, 'profileVersion', 40);
+    const authorityRef = cleanOpaqueRef(input.authorityRef, 'authorityRef'), authorityVer = clean(input.authorityVersion, 'authorityVersion', 40);
+    const channelRef = cleanOpaqueRef(input.verificationChannelRef, 'verificationChannelRef'), channelVer = clean(input.channelVersion, 'channelVersion', 40);
+    const ruleRef = cleanOpaqueRef(input.verifierEligibilityRuleRef, 'verifierEligibilityRuleRef'), ruleVer = clean(input.verifierRuleVersion, 'verifierRuleVersion', 40);
+    const legalFormRef = input.legalFormRef ? cleanOpaqueRef(input.legalFormRef, 'legalFormRef') : null;
     const legalFormVer = input.legalFormVersion ? clean(input.legalFormVersion, 'legalFormVersion', 40) : null;
     if ((legalFormRef === null) !== (legalFormVer === null)) throw new TypeError('Legal-form reference and version must be paired.');
     const reasonCode = clean(input.reasonCode, 'reasonCode', 80), reason = rationale(input.reason);
