@@ -1,7 +1,8 @@
 import { CoreError } from './db.js';
 import { utcNowIso, withTransaction } from '../ledger/db.js';
 
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function requiredText(value, label, maxLength = 160) {
   const clean = String(value ?? '').trim();
@@ -31,7 +32,7 @@ export function createCoreSystemCurrencyService(db) {
     const pathGenerationId = requiredText(input.pathGenerationId, 'Catalog path-generation ID', 36).toLowerCase();
     const currency = requiredText(input.currency, 'Functional currency', 3).toUpperCase();
     if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(systemSlug) ||
-        !UUID_V4.test(erpGuid) || !UUID_V4.test(pathGenerationId) ||
+        !UUID_PATTERN.test(erpGuid) || !UUID_V4_PATTERN.test(pathGenerationId) ||
         !/^[A-Z]{3}$/.test(currency)) {
       throw new CoreError('Catalog provisioning identity or functional currency is invalid.', 400, 'INVALID_SYSTEM_CURRENCY_BINDING');
     }
