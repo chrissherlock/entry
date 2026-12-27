@@ -2656,6 +2656,7 @@ export function ensureBooksCoreSchema(db, options = {}) {
     existingAccountsTable = Boolean(
       db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'accounts'").get()
     ),
+    bookSystemIdentity = null,
   } = options;
 
   // Legacy pre-v6 tables that require table rebuilds toggle PRAGMA foreign_keys = OFF,
@@ -2978,9 +2979,73 @@ export function ensureBooksCoreSchema(db, options = {}) {
       CREATE INDEX IF NOT EXISTS idx_tutorial_progress_user ON tutorial_progress(user_id, tutorial_key);
     `);
 
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS book_system_identity (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        system_slug TEXT NOT NULL UNIQUE,
+        erp_guid TEXT NOT NULL UNIQUE,
+        base_currency TEXT NOT NULL CHECK (length(base_currency) = 3 AND base_currency = upper(base_currency)),
+        path_generation_id TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TRIGGER IF NOT EXISTS trg_books_system_identity_immutable
+      BEFORE UPDATE OF system_slug, erp_guid, path_generation_id ON book_system_identity
+      BEGIN
+        SELECT RAISE(ABORT, 'Books system identity is immutable.');
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_books_ledger_currency_inherit
+      BEFORE INSERT ON ledgers
+      WHEN EXISTS (SELECT 1 FROM book_system_identity WHERE id = 1)
+        AND NEW.currency <> (SELECT base_currency FROM book_system_identity WHERE id = 1)
+      BEGIN
+        SELECT RAISE(ABORT, 'Ledger functional currency must match the Bookkeeping System base currency.');
+      END;
+    `);
+
+    if (bookSystemIdentity) {
+      const systemSlug = String(bookSystemIdentity.systemSlug || '').trim();
+      const erpGuid = String(bookSystemIdentity.erpGuid || '').trim().toLowerCase();
+      const baseCurrency = String(bookSystemIdentity.baseCurrency || '').trim().toUpperCase();
+      const pathGenerationId = String(bookSystemIdentity.pathGenerationId || '').trim();
+      if (
+        !systemSlug ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(erpGuid) ||
+        !/^[A-Z]{3}$/.test(baseCurrency) ||
+        !pathGenerationId
+      ) {
+        throw new Error('A complete Catalog Bookkeeping System identity and authoritative currency are required.');
+      }
+      const existingIdentity = db.prepare('SELECT system_slug AS systemSlug, erp_guid AS erpGuid, base_currency AS baseCurrency, path_generation_id AS pathGenerationId FROM book_system_identity WHERE id = 1').get();
+      if (existingIdentity) {
+        if (
+          existingIdentity.systemSlug !== systemSlug ||
+          existingIdentity.erpGuid !== erpGuid ||
+          existingIdentity.baseCurrency !== baseCurrency ||
+          existingIdentity.pathGenerationId !== pathGenerationId
+        ) {
+          throw new Error('The Books-local system identity does not match the canonical Core Book binding.');
+        }
+      } else {
+        const currencies = db.prepare('SELECT DISTINCT currency FROM ledgers').all().map((row) => String(row.currency || '').toUpperCase());
+        if (currencies.some((currency) => currency !== baseCurrency)) {
+          throw new Error('Existing Books ledgers do not all match the canonical Core Book currency; refusing to bind this database.');
+        }
+        const now = utcNowIso();
+        db.prepare('INSERT INTO book_system_identity (id, system_slug, erp_guid, base_currency, path_generation_id, created_at, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?)')
+          .run(systemSlug, erpGuid, baseCurrency, pathGenerationId, now, now);
+      }
+    }
+
     const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();
     if (Number(ledgerCount.count) === 0) {
-      const info = db.prepare('INSERT INTO ledgers (name) VALUES (?)').run(DEFAULT_LEDGER_NAME);
+      const identity = db.prepare('SELECT base_currency AS baseCurrency FROM book_system_identity WHERE id = 1').get();
+      const info = db.prepare('INSERT INTO ledgers (name, currency) VALUES (?, ?)').run(
+        DEFAULT_LEDGER_NAME,
+        identity?.baseCurrency || 'AUD'
+      );
       seedDefaultAccounts(db, Number(info.lastInsertRowid));
     }
 
