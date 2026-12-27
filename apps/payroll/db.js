@@ -78,7 +78,8 @@ export function ensurePayrollAppSchema(db) {
       created_by_user_id INTEGER,
       created_by_username TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
-      currency TEXT CHECK (currency IS NULL OR (length(currency) = 3 AND currency GLOB '[A-Z][A-Z][A-Z]'))
+      currency TEXT CHECK (currency IS NULL OR (length(currency) = 3 AND currency GLOB '[A-Z][A-Z][A-Z]')),
+      currency_verified INTEGER NOT NULL DEFAULT 0 CHECK (currency_verified IN (0, 1))
     );
 
     CREATE TABLE IF NOT EXISTS payroll_lines (
@@ -281,12 +282,13 @@ export function ensurePayrollAppSchema(db) {
     BEGIN SELECT RAISE(ABORT, 'Payroll posting operation history cannot be deleted.'); END;`);
   const runCols = new Set(db.prepare('PRAGMA table_info(payroll_runs)').all().map((c) => c.name));
   if (!runCols.has('currency')) db.exec("ALTER TABLE payroll_runs ADD COLUMN currency TEXT CHECK (currency IS NULL OR (length(currency) = 3 AND currency GLOB '[A-Z][A-Z][A-Z]'));");
+  if (!runCols.has('currency_verified')) db.exec('ALTER TABLE payroll_runs ADD COLUMN currency_verified INTEGER NOT NULL DEFAULT 0 CHECK (currency_verified IN (0, 1));');
   if (!runCols.has('posting_operation_id')) {
     db.exec('ALTER TABLE payroll_runs ADD COLUMN posting_operation_id INTEGER;');
   }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_runs_posting_operation ON payroll_runs(posting_operation_id) WHERE posting_operation_id IS NOT NULL;');
   db.exec(`CREATE TRIGGER IF NOT EXISTS trg_payroll_runs_currency_immutable_update
-    BEFORE UPDATE OF currency ON payroll_runs
+    BEFORE UPDATE OF currency, currency_verified ON payroll_runs
     BEGIN SELECT RAISE(ABORT, 'Payroll run currency is immutable; historical currency cannot be promoted or relabelled.'); END;`);
 }
 
