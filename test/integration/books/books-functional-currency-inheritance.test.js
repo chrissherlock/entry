@@ -55,6 +55,8 @@ test('Books persistence rejects direct ledger currency inserts and updates', (t)
     /Persisted ledger functional currency is immutable/
   );
 
+  db.prepare("UPDATE ledgers SET name = 'Renamed GBP ledger' WHERE id = 1").run();
+  assert.equal(db.prepare('SELECT name FROM ledgers WHERE id = 1').get().name, 'Renamed GBP ledger');
   assert.equal(db.prepare('SELECT currency FROM ledgers WHERE id = 1').get().currency, 'GBP');
 });
 
