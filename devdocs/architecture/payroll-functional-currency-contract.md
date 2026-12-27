@@ -17,7 +17,7 @@ Define one authoritative functional currency for Payroll calculations and postin
 2. Every ledger created within that Bookkeeping System snapshots that base currency into its persisted `ledgers.currency` field at creation.
 3. `ledgers.currency` is the ledger's functional currency and is immutable after ledger creation. All ledgers within the same Bookkeeping System share that functional currency; parallel ledgers provide alternative accounting bases, not a second functional currency.
 4. A legal entity or separately governed accounting environment with a different functional currency is represented by a separate Bookkeeping System with its own base currency and ledgers. A company-wide group may therefore contain multiple Bookkeeping Systems with different functional currencies.
-5. Changing `books.base_currency` must not cascade into or rewrite existing ledger currencies. A change in an entity's functional currency requires a separately governed accounting transition/environment, not an in-place ledger currency edit.
+5. `books.base_currency` may be changed before the first ledger exists. Once any ledger exists, ordinary changes to the system base currency are rejected. This freeze prevents later ledger creation from introducing a second functional currency into the same Bookkeeping System. A different functional currency requires a separately governed Bookkeeping System, not an in-place ledger currency edit.
 6. Books/Core must enforce the invariant at authoritative creation and update boundaries, including administrative and supported direct-write paths. Payroll must not repair or override Books ledger currency.
 
 The Books contract is deliberately distinct from transaction currency and presentation currency:
@@ -74,7 +74,7 @@ The architecture is accepted. Books/Core must demonstrate:
 
 1. The actual `books.base_currency` to `ledgers.currency` provisioning path for every ledger-creation route.
 2. That every ledger in one Bookkeeping System inherits the same functional currency and that persisted ledger currency is immutable after creation, including administrative and supported direct-write paths.
-3. That changing the system base-currency setting cannot silently rewrite existing ledger currencies.
+3. That the system base currency can change before its first ledger but is locked after the first ledger, including administrative and supported direct-write paths.
 4. That separate Bookkeeping Systems can retain different functional currencies without cross-system currency leakage.
 5. Source, test and documentation evidence recorded in [#1014](https://github.com/chrissherlock/entry/issues/1014) and linked to [#617](https://github.com/chrissherlock/entry/issues/617)/[#622](https://github.com/chrissherlock/entry/issues/622).
 
