@@ -469,3 +469,132 @@ test('expired legal-basis references are reported without exposing evidence or i
     assert.equal(Object.hasOwn(diagnostics, 'evidenceDocumentRef'), false);
   } finally { db.close(); }
 });
+
+test('lifecycle archive revokes current owner atomically and permits a later independently approved owner', () => {
+  const db = database();
+  try {
+    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db), bookkeepingSystemRef: 'test-erp-guid' });
+    const makeVerification = (entityRef, claimRef, decisionRef, subjectSuffix) => (refs) => ({
+      valid: true,
+      finding: 'SUPPORTED',
+      ...refs,
+      evidenceRefs: [{
+        evidenceDocumentRef: 'evidence:lifecycle:' + subjectSuffix,
+        evidenceRoleRef: 'urn:entry:evidence-role:SUPPORTS',
+        evidenceRoleVersion: '1',
+      }],
+      basisRelationship: {
+        accountingEntityRef: entityRef,
+        subjectKind: 'LEGAL_PERSON',
+        subjectRef: 'subject:lifecycle:' + subjectSuffix,
+        jurisdictionProfileRef: 'urn:entry:jurisdiction-profile:AU:NSW',
+        profileVersion: '1',
+        legalFormRef: 'urn:entry:legal-form:AU:COMPANY',
+        legalFormVersion: '1',
+        authorityRef: 'urn:entry:authority:AU:ASIC',
+        authorityVersion: '1',
+        verificationChannelRef: 'urn:entry:verification-channel:AU:ASIC-ORG-REGISTER',
+        channelVersion: '1',
+        verifierEligibilityRuleRef: 'urn:entry:verifier-rule:AU:COMPANY',
+        ruleVersion: '1',
+        claimRef,
+        claimVersion: '1',
+        verificationDecisionRef: decisionRef,
+        validFrom: '2000-01-01T00:00:00.000Z',
+        actorPrincipalRef: 'human:9',
+        reason: 'Synthetic verified basis.',
+      },
+    });
+    const first = service.createAccountingEntity({
+      displayLabel: 'Entity to archive',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Initial entity.',
+    });
+    const firstProposal = service.createOwnerProposal({
+      accountingEntityRef: first.accountingEntityRef,
+      expectedOwnerVersion: 0,
+      effectiveAt: '2000-01-01T00:00:00.000Z',
+      claimRef: 'claim:lifecycle:first',
+      verificationDecisionRef: 'decision:lifecycle:first',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Initial owner proposal.',
+      requestId: 'req:lifecycle:first',
+    });
+    service.decideOwnerProposal({
+      proposalRef: firstProposal.proposalRef,
+      decision: 'APPROVED',
+      actorPrincipalRef: 'human:8',
+      actor: { id: 8, username: 'controller', role: 'controller', activeDuty: 'operator', isDisabled: false },
+      reason: 'Approve initial owner.',
+      hasPostedHistory: () => false,
+      resolveVerificationDecision: makeVerification(first.accountingEntityRef, 'claim:lifecycle:first', 'decision:lifecycle:first', 'first'),
+    });
+    const lifecycleProposal = service.createLifecycleProposal({
+      accountingEntityRef: first.accountingEntityRef,
+      eventType: 'ARCHIVED',
+      effectiveAt: '2001-01-01T00:00:00.000Z',
+      claimRef: 'claim:lifecycle:archive',
+      verificationDecisionRef: 'decision:lifecycle:archive',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Entity ceased.',
+      requestId: 'req:lifecycle:archive',
+    });
+    const lifecycleResult = service.decideLifecycleProposal({
+      lifecycleProposalRef: lifecycleProposal.lifecycleProposalRef,
+      decision: 'APPROVED',
+      actorPrincipalRef: 'human:8',
+      actor: { id: 8, username: 'controller', role: 'controller', activeDuty: 'operator', isDisabled: false },
+      reason: 'Approve archival.',
+      hasPostedHistory: () => false,
+      resolveVerificationDecision: (refs) => ({
+        valid: true,
+        finding: 'SUPPORTED',
+        ...refs,
+        evidenceRefs: [{
+          evidenceDocumentRef: 'evidence:lifecycle:archive',
+          evidenceRoleRef: 'urn:entry:evidence-role:SUPPORTS',
+          evidenceRoleVersion: '1',
+        }],
+      }),
+    });
+    assert.ok(lifecycleResult.lifecycleEventRef);
+    assert.ok(lifecycleResult.ownerRevocationEventRef);
+    assert.equal(db.prepare('SELECT 1 FROM bookkeeping_system_accounting_entity WHERE id = 1').get(), undefined);
+    assert.equal(db.prepare('SELECT event_type FROM bookkeeping_system_owner_history ORDER BY recorded_at DESC LIMIT 1').get().event_type, 'REVOCATION');
+
+    const second = service.createAccountingEntity({
+      displayLabel: 'Successor owner',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Create successor entity.',
+    });
+    const revocation = db.prepare('SELECT owner_event_ref AS ownerEventRef FROM bookkeeping_system_owner_history ORDER BY recorded_at DESC LIMIT 1').get();
+    const secondProposal = service.createOwnerProposal({
+      accountingEntityRef: second.accountingEntityRef,
+      expectedOwnerVersion: 2,
+      expectedOwnerEventRef: revocation.ownerEventRef,
+      expectedOwnerRef: null,
+      effectiveAt: '2002-01-01T00:00:00.000Z',
+      claimRef: 'claim:lifecycle:second',
+      verificationDecisionRef: 'decision:lifecycle:second',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Propose successor owner after revocation.',
+      requestId: 'req:lifecycle:second',
+    });
+    service.decideOwnerProposal({
+      proposalRef: secondProposal.proposalRef,
+      decision: 'APPROVED',
+      actorPrincipalRef: 'human:8',
+      actor: { id: 8, username: 'controller', role: 'controller', activeDuty: 'operator', isDisabled: false },
+      reason: 'Approve successor owner.',
+      hasPostedHistory: () => false,
+      resolveVerificationDecision: makeVerification(second.accountingEntityRef, 'claim:lifecycle:second', 'decision:lifecycle:second', 'second'),
+    });
+    assert.equal(db.prepare('SELECT accounting_entity_ref FROM bookkeeping_system_accounting_entity WHERE id = 1').get().accounting_entity_ref, second.accountingEntityRef);
+    assert.equal(Number(db.prepare('SELECT version FROM bookkeeping_system_accounting_entity WHERE id = 1').get().version), 3);
+  } finally { db.close(); }
+});
