@@ -3696,6 +3696,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let ctx = null;
     let provisioningReservation = null;
     let registered = null;
+    let coreBookProvisioningAttempted = false;
     let coreBookProvisioned = false;
     let coreSystemBook = null;
     let systemIdentity = null;
@@ -3800,6 +3801,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       erpCreationCapability = reserveNewErpDatabase(erpDbPath, createPlan.createdFiles);
 
       // Establish the canonical Core currency authority before the first Books ledger exists.
+      coreBookProvisioningAttempted = true;
       coreSystemBook = getCoreService().governance.ensureCatalogSystemBook({
         systemSlug: slug,
         tenantErpGuid: erpGuid,
@@ -4111,7 +4113,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       if (createPlan) {
         rollbackNewCatalogPaths(createPlan.createdFiles, createPlan.createdDirectories);
       }
-      if (coreBookProvisioned && provisioningReservation) {
+      if (coreBookProvisioningAttempted && provisioningReservation) {
         // Core committed an identity-bearing currency authority. Do not retire its
         // Catalog generation while leaving that authority orphaned; fence for repair.
         try {
