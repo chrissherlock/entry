@@ -497,6 +497,6 @@ No universal retention duration is selected. This implementation does not delete
 
 ### 11.8 Verification and explicit limitations
 
-Synthetic integration coverage is maintained in **test/integration/catalog/erp-identity-verification.test.js**. It covers system binding and explicit migration, typed subjects/predicates, correction immutability, evidence provenance/association, independent verifier eligibility, exact evidence binding, current-decision resolution, disputes/revocation, #625 basis output, access denial, idempotency and audit-failure rollback.
+Column-level schema definitions are maintained in **devdocs/architecture/identity-claims-evidence-verification-data-dictionary.md**. Synthetic integration coverage is maintained in **test/integration/catalog/erp-identity-verification.test.js**. It covers system binding and explicit migration, typed subjects/predicates, correction immutability, evidence provenance/association, independent verifier eligibility, exact evidence binding, current-decision resolution, disputes/revocation, #625 basis output, access denial, idempotency and audit-failure rollback.
 
 The #627 profile/authority/channel/verifier catalogue and #629 identifier assignment/type runtime are owning dependencies, not implemented or fabricated here. Until their authoritative adapters are connected, the relevant claim and decision operations remain unavailable. No production migration, source retrieval, evidence-payload access, raw protected-value access, legacy promotion, backfill or real ledger-owner assignment is part of #1000.
