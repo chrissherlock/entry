@@ -19,19 +19,20 @@ The separate `legal-entity-admin-v1` migration adds:
 - `accounting_entity_descriptive_metadata`: append-only, versioned display-label/description events with actor, reason and supersession reference. A current view exposes the unsuperseded event.
 - `bookkeeping_system_owner_proposals`: immutable maker-authored proposal containing the target entity, expected owner version/event, effective time, exact opaque claim/decision references, reason and request ID.
 - `bookkeeping_system_owner_proposal_decisions`: one immutable independent checker decision per proposal. A database trigger rejects maker/checker identity equality.
+- `accounting_entity_lifecycle_proposals` and `accounting_entity_lifecycle_proposal_decisions`: immutable maker/checker workflows for ARCHIVED, REACTIVATED and SUPERSEDED transitions. Supersession also appends a typed predecessor/successor lineage relationship. Archiving/superseding the current system owner appends a REVOCATION owner-history event and deletes the singleton projection in the same transaction; a later owner assignment must extend the revocation event chain and preserve the monotonically increasing history version.
 
 The migration is additive and non-populating. It does not create accounting entities, ownership events, proposals or metadata for existing records. It refuses unknown/partial migration history rather than repairing it automatically.
 
 ## 3. Authority and separation of duties
 
-The API requires a verified active tenant human principal, an operational-duty session and the relevant explicit permission:
+The API and service layer require a verified active tenant human principal, an exact ERP system identity match, an operational-duty session and the relevant explicit permission:
 
 | Operation | Permission | Predefined role |
 |---|---|---|
 | Read entity metadata and proposals | `legal_entity.view` | Owner, Controller |
 | Create entity / update descriptive metadata | `legal_entity.manage` | Owner |
-| Propose system-level ownership | `legal_entity.owner.propose` | Owner |
-| Approve or reject a proposal | `legal_entity.owner.approve` | Controller |
+| Propose system-level ownership or lifecycle change | `legal_entity.owner.propose` | Owner |
+| Approve or reject an ownership/lifecycle proposal | `legal_entity.owner.approve` | Controller |
 
 Admin role and Admin Duty are rejected by the route guard. A general ERP administrator flag, book membership or service principal does not confer the governance permissions. Maker and checker are distinct authenticated human principals; the proposal binds the exact entity, expected owner version, claim reference and verification-decision reference.
 
@@ -45,11 +46,11 @@ The project-owner-accepted #630 document explicitly says it is a design contract
 
 Accordingly, ownership approval requires an injected resolver that can resolve the exact claim and verification-decision references, confirm the decision is current/effective and SUPPORTED, and return the verified #627/#628 basis references plus the exact evidence-reference set. The administration service checks that the returned entity, claim and decision references match the immutable proposal. If the resolver is absent or returns an incomplete, stale, incompatible or non-supported result, approval fails closed and writes no basis, owner-history or owner-projection row.
 
-The production route currently has no #630 runtime resolver. Therefore ownership proposals may be recorded, but production approval remains blocked with `VERIFICATION_RUNTIME_UNAVAILABLE`. No claim/evidence/decision record is fabricated from Core document metadata, caller-supplied values or a hash.
+The production route currently has no #630 runtime resolver. Child [#1000](https://github.com/chrissherlock/entry/issues/1000) owns the missing system-scoped runtime. Therefore ownership and lifecycle proposals may be recorded, but production approval remains blocked with `VERIFICATION_RUNTIME_UNAVAILABLE`. No claim/evidence/decision record is fabricated from Core document metadata, caller-supplied values or a hash.
 
 ## 6. Posted-history and future-effective boundaries
 
-An ordinary owner change is not permitted after posted accounting history. A correction to an existing owner requires a posted-history resolver and an independently accepted exceptional-correction authority; absent either, it fails closed. A future-effective proposal may be recorded, but it cannot update the current-owner projection before its effective time. A scheduler/effective-time activation mechanism is not included in this implementation and remains a separately tracked integration requirement.
+An ordinary owner change is not permitted after posted accounting history. The ERP store checks for any journal entry in the system Books database, across all ledgers; voided entries still count as posted history. If the Books database or query is unavailable, the result is unknown and approval fails closed. A correction to an existing owner after postings requires a separately accepted exceptional-correction authority; absent it, it fails closed. Archiving or superseding the current owner also requires a definitive no-posted-history result before revocation. A future-effective proposal may be recorded, but it cannot update the current-owner projection before its effective time. A scheduler/effective-time activation mechanism is not included in this implementation and remains a separately tracked integration requirement.
 
 ## 7. API surface
 
@@ -59,8 +60,12 @@ An ordinary owner change is not permitted after posted accounting history. A cor
 - `GET /api/v1/legal-entities/owner-proposals`
 - `POST /api/v1/legal-entities/owner-proposals`
 - `POST /api/v1/legal-entities/owner-proposals/:proposalRef/decision`
+- `GET /api/v1/legal-entities/lifecycle-proposals`
+- `POST /api/v1/legal-entities/:entityRef/lifecycle-proposals`
+- `POST /api/v1/legal-entities/lifecycle-proposals/:proposalRef/decision`
+- `GET /api/v1/legal-entities/ownership-diagnostics`
 
-Responses expose opaque references and non-identity metadata only. They never return protected values, evidence payloads, storage locations, reusable comparison tokens or raw claim values.
+Ownership diagnostics report non-sensitive missing, conflicting, expired, future-dated, inactive and pending-review states, with opaque proposal/event references only. Responses expose opaque references and non-identity metadata only. They never return protected values, evidence payloads, storage locations, reusable comparison tokens or raw claim values.
 
 ## 8. Explicit exclusions
 
