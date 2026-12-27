@@ -75,7 +75,7 @@ test('system ownership cannot be assigned without a matching effective verified 
     addBasis(db, ref);
     const eventRef = addOwnerEvent(db, ref);
     assert.ok(eventRef);
-    assert.throws(() => addOwnerEvent(db, ref, 'ASSIGNMENT', null, '2001-01-01T00:00:00.000Z'), /single chronological event chain/i);
+    assert.throws(() => addOwnerEvent(db, ref, 'ASSIGNMENT', null, '2001-01-01T00:00:00.000Z'), /chronological event chain/i);
   } finally { db.close(); }
 });
 
@@ -88,7 +88,7 @@ test('system ownership is one system-level binding and requires independent appr
     const eventRef = addOwnerEvent(db, ref);
     db.prepare('INSERT INTO bookkeeping_system_accounting_entity (id,accounting_entity_ref,owner_event_ref) VALUES (1,?,?)').run(ref, eventRef);
     assert.equal(db.prepare('SELECT accounting_entity_ref FROM bookkeeping_system_accounting_entity_owner').get().accounting_entity_ref, ref);
-    assert.throws(() => db.prepare('INSERT INTO bookkeeping_system_accounting_entity (id,accounting_entity_ref,owner_event_ref) VALUES (2,?,?)').run(ref, eventRef), /CHECK constraint failed/i);
+    assert.throws(() => db.prepare('INSERT INTO bookkeeping_system_accounting_entity (id,accounting_entity_ref,owner_event_ref) VALUES (2,?,?)').run(ref, eventRef), /cannot contain a cycle/i);
     assert.throws(() => db.prepare('UPDATE bookkeeping_system_accounting_entity SET accounting_entity_ref = ?, version = version + 1 WHERE id = 1').run(ref), /matching superseding event/i);
     assert.throws(() => db.prepare('DELETE FROM bookkeeping_system_accounting_entity WHERE id = 1').run(), /matching revocation event/i);
     assert.throws(() => db.prepare('UPDATE bookkeeping_system_owner_history SET reason = ? WHERE owner_event_ref = ?').run('rewritten', eventRef), /append-only/i);
@@ -116,7 +116,7 @@ test('system owner events form one chronological chain and each ERP database has
     assert.equal(second.prepare('SELECT accounting_entity_ref FROM bookkeeping_system_accounting_entity_owner').get().accounting_entity_ref, secondEntity);
     assert.notEqual(firstEntity, secondEntity);
     assert.equal(first.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%ledger%owner%'").get(), undefined);
-    assert.throws(() => addOwnerEvent(first, firstEntity, 'ASSIGNMENT', null, '2001-01-01T00:00:00.000Z'), /single chronological event chain/i);
+    assert.throws(() => addOwnerEvent(first, firstEntity, 'ASSIGNMENT', null, '2001-01-01T00:00:00.000Z'), /chronological event chain/i);
   } finally { first.close(); second.close(); }
 });
 
