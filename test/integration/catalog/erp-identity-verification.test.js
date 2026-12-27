@@ -204,6 +204,13 @@ test('current-reliance resolver returns exact #625 basis and fails closed for st
     assert.equal(result.basisRelationship.legalFormRef,'urn:entry:legal-form:COMPANY');
     assert.equal(result.basisRelationship.legalFormVersion,'1');
     assert.equal(result.evidenceRefs[0].evidenceDocumentRef,evidence.evidenceDocumentRef);
+    const supersession = svc.resolveForAccountingEntity({
+      claimRef:claim.claimRef,verificationDecisionRef:decision.verificationDecisionRef,
+      accountingEntityRef:'ae_synthetic_1',relatedAccountingEntityRef:'ae_synthetic_2',
+      effectiveAt:'2026-01-04T00:00:00.000Z',actorPrincipalRef:'human:9',actor:resolver,
+    });
+    assert.equal(supersession.relatedAccountingEntityRef,'ae_synthetic_2');
+    assert.deepEqual(supersession.lineageRelationship,{predecessorAccountingEntityRef:'ae_synthetic_1',successorAccountingEntityRef:'ae_synthetic_2',relationshipTypeRef:'urn:entry:entity-lineage:SUCCESSOR',relationshipTypeVersion:'1'});
     assert.throws(() => svc.getCurrentDecision({
       claimRef:claim.claimRef,verificationDecisionRef:decision.verificationDecisionRef,
       effectiveAt:'2027-01-01T00:00:00.000Z',actorPrincipalRef:'human:9',actor:resolver,
