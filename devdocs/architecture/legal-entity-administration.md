@@ -80,6 +80,10 @@ Marking a candidate `READY_FOR_OWNER_PROPOSAL` requires an active candidate enti
 
 Ownership diagnostics report non-sensitive missing, conflicting, expired, future-dated, inactive, and pending-review states using opaque references only. Responses never return protected values, evidence payloads, storage locations, reusable comparison tokens, or raw claim values.
 
-## 9. Explicit exclusions
+## 9. Authoritative active-ledger owner resolver (`#620` handoff to `#617`)
+
+Modules such as Payroll call `erpStore.resolveAuthoritativeLedgerOwner({ ledgerId, bookkeepingSystemRef, expectedOwnerVersion, now })` to resolve the single canonical `accountingEntityRef` for an active Books ledger. The resolver derives ownership from the Bookkeeping System singleton projection and fails closed for unassigned, conflicting, inactive, expired, future-dated, cross-system, or stale-session states. It never falls back to `default`, tenant GUID, slug, or caller-supplied values.
+
+## 10. Explicit exclusions
 
 No production migration, production-data inspection, real entity assignment, legacy backfill, protected-value access, identifier enablement, journal-history rewrite, or destructive operation is authorised by `#625`.

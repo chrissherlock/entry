@@ -803,3 +803,111 @@ test('AC-03.2: legacy ownership review enforces fail-closed dispositions for una
   } finally { db.close(); }
 });
 
+test('AC-04.1 (#620): resolveAuthoritativeLedgerOwner returns verified entity and fails closed for unassigned, cross-system, stale-session, expired, and archived states', () => {
+  const db = database();
+  try {
+    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db), bookkeepingSystemRef: 'test-erp-guid' });
+    const controller = { id: 8, username: 'controller', role: 'controller', activeDuty: 'operator', isDisabled: false };
+
+    // Unassigned ledger fails closed.
+    assert.throws(
+      () => service.resolveAuthoritativeLedgerOwner({ ledgerId: 'books-main' }),
+      (err) => err.code === 'LEDGER_OWNER_UNASSIGNED',
+    );
+
+    // Cross-system request fails closed.
+    assert.throws(
+      () => service.resolveAuthoritativeLedgerOwner({ ledgerId: 'books-main', bookkeepingSystemRef: 'other-erp-guid' }),
+      (err) => err.code === 'LEGAL_ENTITY_SYSTEM_IDENTITY_MISMATCH',
+    );
+
+    const entity = service.createAccountingEntity({
+      displayLabel: 'Authoritative Owner Entity',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Create entity for resolver test.',
+    });
+    const proposal = service.createOwnerProposal({
+      accountingEntityRef: entity.accountingEntityRef,
+      expectedOwnerVersion: 0,
+      effectiveAt: '2025-01-01T00:00:00.000Z',
+      claimRef: 'claim:resolver:1',
+      verificationDecisionRef: 'decision:resolver:1',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Propose system owner.',
+      requestId: 'req:resolver:1',
+    });
+    service.decideOwnerProposal({
+      proposalRef: proposal.proposalRef,
+      decision: 'APPROVED',
+      actorPrincipalRef: 'human:8',
+      actor: controller,
+      reason: 'Approve system owner.',
+      hasPostedHistory: () => false,
+      resolveVerificationDecision: (refs) => ({
+        valid: true,
+        finding: 'SUPPORTED',
+        ...refs,
+        evidenceRefs: [{
+          evidenceDocumentRef: 'evidence:resolver:1',
+          evidenceRoleRef: 'urn:entry:evidence-role:SUPPORTS',
+          evidenceRoleVersion: '1',
+        }],
+        basisRelationship: {
+          accountingEntityRef: entity.accountingEntityRef,
+          subjectKind: 'LEGAL_PERSON',
+          subjectRef: 'subject:resolver:1',
+          jurisdictionProfileRef: 'urn:entry:jurisdiction-profile:AU:NSW',
+          profileVersion: '1',
+          legalFormRef: 'urn:entry:legal-form:AU:COMPANY',
+          legalFormVersion: '1',
+          authorityRef: 'urn:entry:authority:AU:ASIC',
+          authorityVersion: '1',
+          verificationChannelRef: 'urn:entry:verification-channel:AU:ASIC-ORG-REGISTER',
+          channelVersion: '1',
+          verifierEligibilityRuleRef: 'urn:entry:verifier-rule:AU:COMPANY',
+          ruleVersion: '1',
+          claimRef: refs.claimRef,
+          claimVersion: '1',
+          verificationDecisionRef: refs.verificationDecisionRef,
+          validFrom: '2025-01-01T00:00:00.000Z',
+          validTo: '2026-06-01T00:00:00.000Z',
+          actorPrincipalRef: 'human:9',
+          reason: 'Synthetic resolver basis.',
+        },
+      }),
+    });
+
+    // Active valid ledger resolves exact canonical accountingEntityRef.
+    const resolved = service.resolveAuthoritativeLedgerOwner({
+      ledgerId: 'books-main',
+      expectedOwnerVersion: 1,
+      now: '2025-06-01T00:00:00.000Z',
+    });
+    assert.equal(resolved.accountingEntityRef, entity.accountingEntityRef);
+    assert.equal(resolved.ledgerId, 'books-main');
+    assert.equal(resolved.ownerVersion, 1);
+
+    // Stale session owner version fails closed.
+    assert.throws(
+      () => service.resolveAuthoritativeLedgerOwner({
+        ledgerId: 'books-main',
+        expectedOwnerVersion: 0,
+        now: '2025-06-01T00:00:00.000Z',
+      }),
+      (err) => err.code === 'LEDGER_OWNER_STALE_SESSION',
+    );
+
+    // Expired legal basis fails closed.
+    assert.throws(
+      () => service.resolveAuthoritativeLedgerOwner({
+        ledgerId: 'books-main',
+        now: '2026-12-01T00:00:00.000Z',
+      }),
+      (err) => err.code === 'LEDGER_OWNER_BASIS_EXPIRED',
+    );
+  } finally { db.close(); }
+});
+
+

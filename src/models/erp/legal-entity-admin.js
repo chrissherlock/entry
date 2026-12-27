@@ -1374,6 +1374,79 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     });
   }
 
+  function resolveAuthoritativeLedgerOwner({
+    ledgerId,
+    bookkeepingSystemRef = systemRef,
+    expectedOwnerVersion = null,
+    now = null,
+  } = {}) {
+    const cleanLedgerId = cleanText(ledgerId, 'ledgerId', 160, { required: true });
+    const requestedSystem = cleanText(bookkeepingSystemRef, 'bookkeepingSystemRef', 160, { required: true });
+    if (requestedSystem.toLowerCase() !== systemRef.toLowerCase()) {
+      const error = new Error('Requested ledger belongs to a different Bookkeeping System.');
+      error.status = 409;
+      error.code = 'LEGAL_ENTITY_SYSTEM_IDENTITY_MISMATCH';
+      throw error;
+    }
+
+    const diagnostics = getOwnershipDiagnostics({ now: now || new Date().toISOString() });
+    if (diagnostics.status === 'UNASSIGNED' || !diagnostics.accountingEntityRef) {
+      const error = new Error('Active Books ledger has no verified legal-entity owner; posting fails closed.');
+      error.status = 409;
+      error.code = 'LEDGER_OWNER_UNASSIGNED';
+      throw error;
+    }
+    if (diagnostics.lifecycleState === 'ARCHIVED' || diagnostics.lifecycleState === 'SUPERSEDED') {
+      const error = new Error('Assigned legal entity is archived or superseded; posting fails closed.');
+      error.status = 409;
+      error.code = 'LEDGER_OWNER_INACTIVE';
+      throw error;
+    }
+    if (diagnostics.status === 'CONFLICT') {
+      const error = new Error('Conflicting system-level legal-entity ownership state; posting fails closed.');
+      error.status = 409;
+      error.code = 'LEDGER_OWNER_CONFLICT';
+      throw error;
+    }
+    if (diagnostics.status === 'EXPIRED' || diagnostics.reasonCodes.includes('LEGAL_BASIS_EXPIRED')) {
+      const error = new Error('Legal-entity ownership basis has expired; posting fails closed.');
+      error.status = 409;
+      error.code = 'LEDGER_OWNER_BASIS_EXPIRED';
+      throw error;
+    }
+    if (diagnostics.status === 'FUTURE_DATED') {
+      const error = new Error('Legal-entity ownership is future-dated and not yet effective; posting fails closed.');
+      error.status = 409;
+      error.code = 'LEDGER_OWNER_NOT_YET_EFFECTIVE';
+      throw error;
+    }
+    if (diagnostics.status !== 'VALID' && diagnostics.status !== 'PENDING_REVIEW') {
+      const error = new Error('Active Books ledger legal-entity ownership is unresolved; posting fails closed.');
+      error.status = 409;
+      error.code = 'LEDGER_OWNER_UNRESOLVED';
+      throw error;
+    }
+    if (expectedOwnerVersion !== null && expectedOwnerVersion !== undefined &&
+        Number(expectedOwnerVersion) !== diagnostics.ownerVersion) {
+      const error = new Error('Session legal-entity owner version is stale; re-authenticate posting scope.');
+      error.status = 409;
+      error.code = 'LEDGER_OWNER_STALE_SESSION';
+      throw error;
+    }
+
+    return {
+      bookkeepingSystemRef: systemRef,
+      ledgerId: cleanLedgerId,
+      accountingEntityRef: diagnostics.accountingEntityRef,
+      ownerEventRef: diagnostics.ownerEventRef,
+      ownerVersion: diagnostics.ownerVersion,
+      effectiveAt: diagnostics.effectiveAt,
+      basisRelationshipRef: diagnostics.basisRelationshipRef,
+      lifecycleState: diagnostics.lifecycleState,
+      evaluatedAt: diagnostics.evaluatedAt,
+    };
+  }
+
   return Object.freeze({
     bookkeepingSystemRef: systemRef,
     getAccountingEntity,
@@ -1389,5 +1462,6 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     decideLifecycleProposal,
     listLegacyOwnershipReviews,
     recordLegacyOwnershipReview,
+    resolveAuthoritativeLedgerOwner,
   });
 }

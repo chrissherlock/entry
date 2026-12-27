@@ -1487,6 +1487,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     recordErpAudit,
     legalEntityAdministration,
     resolveIdentityVerification,
+    resolveAuthoritativeLedgerOwner: (input) => legalEntityAdministration.resolveAuthoritativeLedgerOwner(input),
     hasPostedHistory,
     listErpAuditLogs,
     close,
