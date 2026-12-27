@@ -95,18 +95,6 @@ function effective(result, at, name) {
     fail('IDENTITY_REFERENCE_OUTSIDE_VALIDITY', 'The ' + name + ' reference is not effective at the requested business time.');
   }
 }
-function mapEvidence(row) {
-  return {
-    evidenceDocumentRef: row.evidence_document_ref, evidenceKind: row.evidence_kind,
-    sourceRecordRef: row.source_record_ref, sourceAuthorityRef: row.source_authority_ref,
-    sourceAuthorityVersion: row.source_authority_version, verificationChannelRef: row.verification_channel_ref,
-    channelVersion: row.channel_version, acquisitionMethod: row.acquisition_method,
-    acquiredByPrincipalRef: row.acquired_by_principal_ref, submitterPrincipalRef: row.submitter_principal_ref,
-    acquiredAt: row.acquired_at, sourceIssuedAt: row.source_issued_at,
-    sourceValidFrom: row.source_valid_from, sourceValidTo: row.source_valid_to,
-    recordedAt: row.recorded_at, reasonCode: row.reason_code,
-  };
-}
 
 export function createIdentityVerificationService(db, {
   systemRef, recordAudit, resolveSubject, resolveClaimPredicate,
