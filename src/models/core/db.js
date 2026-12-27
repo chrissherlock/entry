@@ -466,6 +466,10 @@ function migrateCoreSystemCurrencyBindingSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_core_books_system_scope
       ON books(system_book_id, tenant_erp_guid);
 
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_core_books_one_system_currency_anchor
+      ON books(tenant_erp_guid)
+      WHERE tenant_erp_guid IS NOT NULL AND system_book_id = book_id;
+
     CREATE TRIGGER IF NOT EXISTS trg_core_books_system_scope_insert
     BEFORE INSERT ON books
     WHEN NEW.system_book_id <> '' AND NEW.system_book_id <> NEW.book_id
