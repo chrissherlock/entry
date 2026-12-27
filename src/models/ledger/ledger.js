@@ -278,6 +278,41 @@ export function createLedger(db, options = {}) {
   const attachmentsDir = path.resolve(
     options.attachmentsDir || db.attachmentsDir || DEFAULT_ATTACHMENTS_DIR
   );
+  const requireBookSystemIdentity = options.requireBookSystemIdentity === true;
+
+  function resolveBookSystemIdentity() {
+    const table = db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'book_system_identity'"
+    ).get();
+    const identity = table
+      ? db.prepare(`
+          SELECT system_slug AS systemSlug, erp_guid AS erpGuid,
+                 base_currency AS baseCurrency, path_generation_id AS pathGenerationId
+          FROM book_system_identity WHERE id = 1
+        `).get()
+      : null;
+    if (!identity && requireBookSystemIdentity) {
+      throw new LedgerError('The authoritative Bookkeeping System currency identity is unavailable.', 409, 'BOOK_SYSTEM_CURRENCY_UNAVAILABLE');
+    }
+    return identity || null;
+  }
+
+  function resolveBookSystemCurrency(requestedCurrency) {
+    const identity = resolveBookSystemIdentity();
+    if (!identity) return validateCurrency(requestedCurrency ?? DEFAULT_CURRENCY);
+    const cleanRequested = requestedCurrency === undefined || requestedCurrency === null || requestedCurrency === ''
+      ? identity.baseCurrency
+      : validateCurrency(requestedCurrency);
+    if (cleanRequested !== identity.baseCurrency) {
+      throw new LedgerError(
+        'A ledger must inherit the functional currency of its owning Bookkeeping System.',
+        409,
+        'LEDGER_CURRENCY_MISMATCH',
+        { systemCurrency: identity.baseCurrency, requestedCurrency: cleanRequested }
+      );
+    }
+    return identity.baseCurrency;
+  }
 
   function resolveAttachmentFilePath(storageKey) {
     const safeBase = path.basename(String(storageKey || ''));
@@ -635,7 +670,7 @@ export function createLedger(db, options = {}) {
   function createLedgerSystem(
     {
       name,
-      currency = DEFAULT_CURRENCY,
+      currency,
       fiscalYearStart,
       fiscalYearEnd,
       fiscalYearStartMonth,
@@ -653,7 +688,7 @@ export function createLedger(db, options = {}) {
       throw new LedgerError('System name is required (1–80 characters).');
     }
 
-    const cleanCurrency = validateCurrency(currency);
+    const cleanCurrency = resolveBookSystemCurrency(currency);
     const hasOpeningBalances = Array.isArray(openingBalances) && openingBalances.length > 0;
     if (actor && !actorHasPermission(actor, 'systems.create')) {
       throw new LedgerError('Permission "systems.create" is required to create a bookkeeping system.', 403);
@@ -4587,6 +4622,8 @@ export function createLedger(db, options = {}) {
     getLedger: resolveLedger,
     listLedgers,
     createLedgerSystem,
+    getBookSystemCurrency: () => resolveBookSystemCurrency(undefined),
+    getBookSystemIdentity: resolveBookSystemIdentity,
     setLedgerArchived,
     deleteLedgerSystem,
     listAccounts,
