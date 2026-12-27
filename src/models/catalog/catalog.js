@@ -7262,9 +7262,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         'BOOKS_SYSTEM_CURRENCY_UNAVAILABLE'
       );
     }
-    const currencyAuthority = currencyAnchor.provisioningState === 'ACTIVE'
-      ? (assertCatalogBooksCurrencyBinding(ctx.db, sys), 'CORE_BOOKS_BOUND')
-      : 'UNBOUND';
+    let currencyAuthority = 'UNBOUND';
+    if (currencyAnchor.provisioningState === 'ACTIVE') {
+      assertCatalogBooksCurrencyBinding(ctx.db, sys);
+      currencyAuthority = 'CORE_BOOKS_BOUND';
+    }
     const { attachmentsDir } = getSystemPaths(sys);
     const dbBuffer = snapshotSqliteToBuffer(ctx.db);
     const dateStamp = utcNowIso().slice(0, 10);
