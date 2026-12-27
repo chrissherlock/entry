@@ -66,10 +66,14 @@ export function createLegalEntityAdministrationRouter({
   }
 
   function verificationResolver(req) {
-    if (typeof resolveVerificationDecision !== 'function') return null;
+    const store = erpStore(req);
+    const resolver = typeof resolveVerificationDecision === 'function'
+      ? resolveVerificationDecision
+      : store?.resolveIdentityVerification;
+    if (typeof resolver !== 'function') return null;
     return (input) => {
       const resolverActor = principal(req, 'identity.verification.resolve');
-      return resolveVerificationDecision({
+      return resolver({
         ...input,
         actorPrincipalRef: resolverActor.principalRef,
         actor: { ...resolverActor.actor, identityContext: req.identityContext },
