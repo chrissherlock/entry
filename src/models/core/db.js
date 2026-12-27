@@ -498,12 +498,16 @@ function migrateCoreSystemCurrencyBindingSchema(db) {
 
     CREATE TRIGGER IF NOT EXISTS trg_core_books_system_identity_immutable
     BEFORE UPDATE OF system_book_id, catalog_path_generation_id ON books
-    WHEN OLD.system_book_id <> '' AND (
+    WHEN (
+      OLD.tenant_erp_guid IS NOT NULL OR
+      OLD.catalog_path_generation_id <> '' OR
+      OLD.base_currency_locked_at IS NOT NULL
+    ) AND (
       NEW.system_book_id <> OLD.system_book_id OR
       NEW.catalog_path_generation_id <> OLD.catalog_path_generation_id
     )
     BEGIN
-      SELECT RAISE(ABORT, 'Core book system identity and Catalog path generation are immutable.');
+      SELECT RAISE(ABORT, 'Bound Core book system identity and Catalog path generation are immutable.');
     END;
   `);
 }
