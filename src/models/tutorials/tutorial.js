@@ -4,7 +4,7 @@
  * month replay, and year-end scorecard calculation.
  */
 
-import { defaultNormalBalanceForType, utcNowIso } from '../ledger/db.js';
+import { defaultNormalBalanceForType, resolveBooksSystemCurrency, utcNowIso } from '../ledger/db.js';
 import { LedgerError, parseAmountToCents } from '../ledger/ledger.js';
 import { COUNTRY_PRESETS } from '../../../public/regional.js';
 import {
@@ -186,6 +186,16 @@ export function createTutorial(db, ledger, auth) {
       suffix++;
     }
 
+    const systemCurrency = resolveBooksSystemCurrency(db).currency;
+    const curriculumCurrency = String(cur.currency || 'AUD').trim().toUpperCase();
+    if (curriculumCurrency !== systemCurrency) {
+      throw new LedgerError(
+        'This tutorial curriculum currency does not match the active Bookkeeping System functional currency. Use a dedicated tutorial Bookkeeping System or a matching curriculum.',
+        409,
+        'TUTORIAL_CURRENCY_MISMATCH'
+      );
+    }
+
     db.exec('BEGIN IMMEDIATE;');
     try {
       const info = db
@@ -196,7 +206,7 @@ export function createTutorial(db, ledger, auth) {
         `)
         .run(
           candidate,
-          cur.currency || 'AUD',
+          systemCurrency,
           cur.fiscalYearStart,
           cur.fiscalYearEnd,
           `Interactive 12-Month Accounting Tutorial — ${cur.title}`,
