@@ -56,6 +56,25 @@ test('Catalog system currency is authoritative for primary, secondary, and Core 
       () => usdContext.ledger.createLedgerSystem({ name: 'Wrong Currency Ledger', currency: 'AUD' }, usdAdmin),
       (error) => error instanceof LedgerError && error.code === 'LEDGER_CURRENCY_MISMATCH'
     );
+    const matchingCurrencyLedger = usdContext.ledger.createLedgerSystem(
+      { name: 'USD Explicit Match Ledger', currency: 'USD' },
+      usdAdmin
+    );
+    assert.equal(matchingCurrencyLedger.currency, 'USD');
+    assert.throws(
+      () => usdContext.db.prepare('INSERT INTO ledgers (name, currency) VALUES (?, ?)').run('Direct SQL AUD Ledger', 'AUD'),
+      /must match the Bookkeeping System base currency/
+    );
+    assert.throws(
+      () => usdContext.tutorial.createTutorialLedgerForUser(usdAdmin, {
+        key: 'currency-mismatch-tutorial',
+        title: 'Currency Mismatch Tutorial',
+        currency: 'AUD',
+        fiscalYearStart: '2026-07-01',
+        fiscalYearEnd: '2027-06-30',
+      }),
+      /Tutorial currency must match/
+    );
 
     const scopedBook = core.governance.createBook({
       bookId: 'usd-governance-scope',
