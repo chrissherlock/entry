@@ -842,8 +842,16 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
       let lifecycleEventRef = null;
       let lineageRelationshipRef = null;
       let ownerRevocationEventRef = null;
+      let priorOwnerRef = null;
+      let priorOwnerEventRef = null;
+      let ownershipDecisionVersion = null;
       if (decision === 'APPROVED') {
-        const currentOwner = db.prepare('SELECT owner_event_ref AS ownerEventRef,accounting_entity_ref AS accountingEntityRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
+        const currentOwner = db.prepare('SELECT owner_event_ref AS ownerEventRef,accounting_entity_ref AS accountingEntityRef,version FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
+        if (currentOwner?.accountingEntityRef === latest.accounting_entity_ref) {
+          priorOwnerRef = currentOwner.accountingEntityRef;
+          priorOwnerEventRef = currentOwner.ownerEventRef;
+          ownershipDecisionVersion = Number(currentOwner.version) + 1;
+        }
         if (currentOwner?.accountingEntityRef === latest.accounting_entity_ref &&
             (latest.event_type === 'ARCHIVED' || latest.event_type === 'SUPERSEDED')) {
           if (typeof hasPostedHistory !== 'function') {
@@ -939,6 +947,9 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
           lifecycleEventRef,
           lineageRelationshipRef,
           ownerRevocationEventRef,
+          priorOwnerRef,
+          priorOwnerEventRef,
+          ownershipDecisionVersion,
           accountingEntityRef: latest.accounting_entity_ref,
           relatedAccountingEntityRef: latest.related_accounting_entity_ref,
           eventType: latest.event_type,
