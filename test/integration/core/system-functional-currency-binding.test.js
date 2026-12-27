@@ -33,17 +33,21 @@ test('Core canonical system book binds Catalog identity and one functional curre
   });
   assert.equal(canonical.currency, 'USD');
 
-  const governanceBook = core.systemCurrency.ensureBookScope({
+  const governanceBook = core.governance.createBook({
     bookId: 'northwind-us-management',
+    name: 'Northwind Management',
+    baseCurrency: 'USD',
+  });
+  const boundGovernanceBook = core.systemCurrency.bindBookScope({
+    bookId: governanceBook.bookId,
     systemSlug: identity.systemSlug,
     erpGuid: identity.erpGuid,
     requestedCurrency: 'USD',
   });
-  assert.equal(governanceBook.baseCurrency, 'USD');
+  assert.equal(boundGovernanceBook.baseCurrency, 'USD');
 
   assert.throws(
-    () => core.systemCurrency.ensureBookScope({
-      bookId: 'northwind-us-aud',
+    () => core.systemCurrency.assertNewBookCurrency({
       systemSlug: identity.systemSlug,
       erpGuid: identity.erpGuid,
       requestedCurrency: 'AUD',
