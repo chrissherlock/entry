@@ -150,6 +150,108 @@ Similarly, GST/ABN legislation can treat a trust as an entity for tax administra
 | S11 | *Business Names Registration Act 2011* (Cth), s 5 — https://www.legislation.gov.au/C2011A00126/2026-07-01/2026-07-01/text/original/epub/OEBPS/document_1/document_1.html | Broad “entity” definition for business-name legislation includes individuals, bodies corporate, partnerships, unincorporated associations, trusts and superannuation funds; purpose-specific capacity treatment. | Primary Commonwealth legislation, Compilation No. 10 (1 July 2026; registered 24 July 2026). Section 5's statutory “entity” scope is not a general legal-personality classification. |
 | S12 | ASIC, “Trading names are not registered business names” — https://www.asic.gov.au/for-business-and-companies/business-basics/trading-names-are-not-registered-business-names | Business, company and trading names differ; historical trading name is unregistered category; business name identifies the name under which a business operates. | Official regulator guidance; name registration does not create a legal person. |
 
+### 5A. Stable profile, authority, channel and verifier-eligibility catalogue (design v1)
+
+The S-numbers above identify evidence sources; they are not authority references. The following opaque references are the #627-owned v1 catalogue identities consumed by #629/#630. Each reference has its own immutable version. A source URL, register result or uploaded document is not itself an authority record. Do not mint aliases in a consuming issue.
+
+#### Jurisdiction profile references
+
+| `profile_ref` | `profile_version` | Jurisdiction scope | Effective/version rule |
+|---|---:|---|---|
+| `urn:entry:jurisdiction-profile:AU:CTH` | 1 | Commonwealth legal-form, ABR and Corporations Act profile. | Version 1 is the design baseline reviewed 2026-12-27; apply the exact legislation/registry source version effective at the claim's legal-effective date. |
+| `urn:entry:jurisdiction-profile:AU:ACT` | 1 | Australian Capital Territory overlay. | Same rule; ACT conventional-LP availability and unsupported identifier formats remain unresolved. |
+| `urn:entry:jurisdiction-profile:AU:NSW` | 1 | New South Wales overlay. | Same rule; NSW association and LP/ILP registration events are distinct. |
+| `urn:entry:jurisdiction-profile:AU:NT` | 1 | Northern Territory overlay. | Same rule; conflicting ABLIS statements and NT association-number disclosure/format remain unresolved. |
+| `urn:entry:jurisdiction-profile:AU:QLD` | 1 | Queensland overlay. | Same rule; use the exact current statute and official register source. |
+| `urn:entry:jurisdiction-profile:AU:SA` | 1 | South Australia overlay. | Same rule; source-version currency is limited by the official Current Titles index. |
+| `urn:entry:jurisdiction-profile:AU:TAS` | 1 | Tasmania overlay. | Same rule; no incorporated-association identifier type is enabled from the current source set. |
+| `urn:entry:jurisdiction-profile:AU:VIC` | 1 | Victoria overlay. | Same rule; use the exact authorised version/effective interval. |
+| `urn:entry:jurisdiction-profile:AU:WA` | 1 | Western Australia overlay. | Same rule; use the 2015 Associations Act and 2016 Limited Partnerships Act, not superseded legislation. |
+
+These are stable design references, not deployed identifiers. The `AU` profile key remains the proposed parent jurisdiction key; the Commonwealth and State/Territory profile references are explicit overlays, not a default inference from address, currency, tax preset or user location. Version 1 does not freeze legislation: every decision still records the exact source version, effective interval and retrieval/recorded time.
+
+#### Issuing and competent authority references
+
+| `authority_ref` | `authority_version` | Authority identity and competence | Permitted channels | Boundaries / source evidence |
+|---|---:|---|---|---|
+| `urn:entry:authority:AU:ABR-REGISTRAR` | 1 | Registrar of the Australian Business Register; the ABR is administered by the ATO. Responsible for ABR registration and maintenance, including ABNs. | ABR public lookup; Registrar-issued certified public extract; authenticated Registrar response. | Public ABR fields only. Non-public ABR information is restricted to the holder/authorised contact and eligible government agencies; no Entry access or implied entitlement. [S38–S39] |
+| `urn:entry:authority:AU:ASIC` | 1 | Australian Securities and Investments Commission. Maintains company and organisation registers and issues/records ACN, ARBN and ARSN identifiers within the relevant statutory regimes. | ASIC company/organisation public register; ASIC-issued extract/certificate; authenticated ASIC response. | A register hit establishes only the fields/status shown for that record. It does not prove a foreign body's home-law personality, every registered body's legal effect, a director's current authority or a scheme's legal-person status. [S40] |
+| `urn:entry:authority:AU:NSW-FAIR-TRADING` | 1 | NSW Fair Trading maintains the register of NSW incorporated associations, limited partnerships and incorporated limited partnerships. | NSW Associations and Other Registers search; official extract/document access; authenticated NSW Fair Trading response. | Ordinary/general partnerships are not registered in this register. Preserve distinct association, LP and ILP type and registration events. [S41] |
+| `urn:entry:authority:AU:VIC-CONSUMER-AFFAIRS` | 1 | Consumer Affairs Victoria registers and maintains the Victorian incorporated-association register. | Victorian Names Register search by registration number/name; CAV extract/document request; authenticated CAV response. | Register content may lag processing; a result is bounded to the fields and status displayed. [S42] |
+| `urn:entry:authority:AU:QLD-OFT` | 1 | Queensland Office of Fair Trading, Department of Justice, registers incorporated associations and administers the relevant association services. | Queensland incorporated-association public register; official extract/certificate; authenticated OFT response. | Public search is informational; obtain an official extract for formal use. [S43] |
+| `urn:entry:authority:AU:SA-CBS` | 1 | South Australian Consumer and Business Services administers the Associations Incorporation Act 1985 and regulates incorporated associations. | CBS public incorporated-association register; official extract/document request; authenticated CBS response. | Do not infer company-equivalent powers beyond the Act or the specific association's rules. [S44] |
+| `urn:entry:authority:AU:WA-CONSUMER-PROTECTION` | 1 | WA Consumer Protection, within the Department of Local Government, Industry Regulation and Safety, maintains the incorporated-association register. | AssociationsOnline public search; official certificate/current extract; authenticated Consumer Protection response. | IARN is the WA association identifier, not an ABN. Only the register's published fields are public. [S45] |
+| `urn:entry:authority:AU:NT-ASSOCIATIONS-COMPLIANCE` | 1 | NT Government Associations Compliance / Consumer Affairs administers the incorporated-association registration service and issues an incorporation number. | Issuer-issued certificate; authenticated NT Government response. | The reviewed sources do not establish a public register search or general public-disclosure status for the number. No public-register channel or public sensitivity class is inferred. [S46] |
+| `urn:entry:authority:AU:TAS-CONSUMER-AFFAIRS` | 1 | Consumer Affairs Tasmania / Consumer, Building and Occupational Services administers the Associations Incorporation Act 1964 and provides association extract/certificate services. | Association Extract Search/request; certificate request; authenticated agency response. | The reviewed source set does not establish a public searchable identifier format for a generic Tasmania association-number type. No #629 identifier type is enabled. [S47] |
+
+No ACT incorporated-association or conventional-LP issuing authority reference is added here: the reviewed evidence does not yet establish the exact identifier/registry authority needed by #629. The ACT profile and statutory sources remain available for legal-form interpretation; the unsupported identifier/issuer case stays unresolved.
+
+#### Verification channel references
+
+| `channel_ref` | `channel_version` | Meaning and admissible use |
+|---|---:|---|
+| `urn:entry:verification-channel:AU:ABR-PUBLIC-LOOKUP` | 1 | Official ABN Lookup public view. Confirms only public ABR fields returned at retrieval time; never exposes or authorises non-public ABR data. |
+| `urn:entry:verification-channel:AU:ABR-CERTIFIED-PUBLIC-EXTRACT` | 1 | Certified public ABR details issued by the Registrar. The certified extract remains limited to legally disclosable public details. |
+| `urn:entry:verification-channel:AU:ASIC-ORG-REGISTER` | 1 | Official ASIC company/organisation register search for ACN, ARBN and ARSN and the record fields actually exposed. |
+| `urn:entry:verification-channel:AU:ASIC-EXTRACT-CERTIFICATE` | 1 | ASIC-issued current/historical extract or certificate, subject to the product's actual scope and date. |
+| `urn:entry:verification-channel:AU:NSW-FAIR-TRADING-REGISTER` | 1 | Official NSW register search for incorporated associations, LPs and ILPs; result must retain organisation type. |
+| `urn:entry:verification-channel:AU:NSW-FAIR-TRADING-EXTRACT` | 1 | Official NSW register extract or file/document access. |
+| `urn:entry:verification-channel:AU:VIC-CAV-REGISTER` | 1 | Official Victorian incorporated-association public-register search. |
+| `urn:entry:verification-channel:AU:VIC-CAV-EXTRACT` | 1 | CAV-issued extract or official registration certificate/document. |
+| `urn:entry:verification-channel:AU:QLD-OFT-REGISTER` | 1 | Official Queensland incorporated-association public-register search. |
+| `urn:entry:verification-channel:AU:QLD-OFT-EXTRACT` | 1 | Official extract, certified certificate or filed-document copy from OFT. |
+| `urn:entry:verification-channel:AU:SA-CBS-REGISTER` | 1 | Official CBS incorporated-association public-register search. |
+| `urn:entry:verification-channel:AU:SA-CBS-EXTRACT` | 1 | Official CBS extract or document copy. |
+| `urn:entry:verification-channel:AU:WA-ASSOCIATIONSONLINE` | 1 | Official AssociationsOnline public search for IARN, name, incorporation date and status. |
+| `urn:entry:verification-channel:AU:WA-CERTIFICATE-EXTRACT` | 1 | Official WA certificate, current extract or certified copy issued through Consumer Protection. |
+| `urn:entry:verification-channel:AU:NT-ISSUER-CERTIFICATE` | 1 | NT-issued certificate showing the incorporation number and registration event. Not a public-register lookup. |
+| `urn:entry:verification-channel:AU:NT-AUTHENTICATED-RESPONSE` | 1 | Authenticated response from the NT registration authority; scope is limited to the exact question answered. |
+| `urn:entry:verification-channel:AU:TAS-ASSOCIATION-EXTRACT` | 1 | Association Extract Search/request for current registered details from Consumer Affairs Tasmania/CBOS. |
+| `urn:entry:verification-channel:AU:TAS-CERTIFICATE` | 1 | Official Tasmanian Certificate of Registration or certified copy. |
+| `urn:entry:verification-channel:AU:PRIMARY-LEGISLATION` | 1 | Official authorised legislation/version history, used to establish legal rules and effective provisions; not proof that an individual entity is registered. |
+| `urn:entry:verification-channel:AU:GOVERNING-INSTRUMENT` | 1 | Executed trust deed, partnership agreement, constitution/rules or other governing instrument, including amendments and schedules. |
+| `urn:entry:verification-channel:AU:APPOINTMENT-RESOLUTION` | 1 | Executed appointment, removal, resignation, board/member resolution, delegation or consent record. |
+| `urn:entry:verification-channel:AU:COURT-TRIBUNAL-ORDER` | 1 | Authenticated court/tribunal order or sealed record, with operative scope and effective date. |
+| `urn:entry:verification-channel:AU:STATUTORY-FILING` | 1 | Officially lodged notice/return/filing. A filing proves only what the filing and acceptance record establish; it is not automatically proof that every underlying assertion is true. |
+
+An unlisted channel is not implicitly permitted. A channel may be used only with an authority/profile combination that expressly allows it. A generic uploaded scan, email forwarded by a claimant, third-party aggregator or document hash is not an issuer channel.
+
+#### Verifier-eligibility rule references
+
+All rules require an authenticated, attributable verifier; an explicit purpose and permission to perform the review; separation from the subject and claimant/submitter; a conflict-of-interest check; exact source/evidence references and retrieval/recorded times; and a decision within the verifier's demonstrated competence. General administrator, developer, book-owner or customer-support access does not itself confer verifier eligibility.
+
+| `verifier_eligibility_rule_ref` | `rule_version` | Eligibility and required checks |
+|---|---:|---|
+| `urn:entry:verifier-eligibility:AU:PUBLIC-REGISTER-REVIEW` | 1 | Reviewer must be authorised and trained for the named official register. Confirm the domain/authority, exact record/type, query key, returned fields, status and retrieval time. Do not infer legal personality, capacity, ownership or authority beyond the register's stated scope. |
+| `urn:entry:verifier-eligibility:AU:ISSUER-DOCUMENT-REVIEW` | 1 | Reviewer must be authorised and competent to assess the issuing authority's certificate/extract. Check issuer identity, document/certificate reference, authenticity features or validation path, issue/effective date, amendments and current status where available. An uploaded scan/hash alone is insufficient. |
+| `urn:entry:verifier-eligibility:AU:AUTHENTICATED-ISSUER-RESPONSE` | 1 | Reviewer must verify the response came through the authority's official authenticated channel, identify the responding unit/authority, retain the enquiry reference and exact scope/date, and avoid extending the answer beyond what was confirmed. |
+| `urn:entry:verifier-eligibility:AU:PRIMARY-LEGISLATION-REVIEW` | 1 | Reviewer must have documented legal/policy competence for the jurisdiction and subject. Confirm the in-force version, commencement, amendments/transitional provisions, pinpoint section and legal-effective interval. Escalate uncertain interpretation; do not turn a source summary into a legal conclusion. |
+| `urn:entry:verifier-eligibility:AU:LEGAL-INSTRUMENT-REVIEW` | 1 | Reviewer must have demonstrated competence in the relevant instrument and jurisdiction. Check parties, execution, authority to execute, operative clauses, schedules, conditions, amendments, commencement, expiry, revocation and effective interval. Require an independent second reviewer for high-risk, conflicting or instrument-specific authority decisions; obtain qualified legal review where interpretation is uncertain. |
+| `urn:entry:verifier-eligibility:AU:CONFLICT-ESCALATION` | 1 | Independent reviewer, not the original submitter or first verifier, must assess contradictory, disputed, stale or ambiguous evidence. Legal counsel or the competent authority must resolve questions outside the reviewer's competence. Fail closed for new reliance until a supported decision is recorded. |
+
+These rules define eligibility criteria, not application roles or a deployed permission system. #630 owns the decision record and exact verifier attribution; #627 owns the eligibility-rule references; downstream implementation must not invent role names or grant permissions from this design text.
+
+#### Exact #629 candidate-type binding matrix
+
+The following is the #627-owned binding consumed by #629 AC-02.1.4. Profile, authority, channel and verifier references above are exact v1 design refs. Source versions and legal-effective intervals remain recorded per decision. A candidate type is not enabled merely because a binding exists.
+
+| #629 `identifier_type_ref` | Exact profile ref / version | Exact authority ref / version | Permitted channel refs | Verifier eligibility ref / version | Permitted subject-kind boundary and disposition |
+|---|---|---|---|---|---|
+| `AU.ABR.ABN` | `urn:entry:jurisdiction-profile:AU:CTH` / 1 | `urn:entry:authority:AU:ABR-REGISTRAR` / 1 | ABR public lookup; certified public extract | Public-register review / 1; issuer-document review / 1 | Conditional on the ABR entity type and #627/#628 legal-form mapping. May relate to an individual/sole trader, company, partnership or trust in its applicable tax/registration capacity. Never infer a separate legal person from ABN presence; non-public ABR data is excluded. |
+| `AU.ASIC.ACN` | `urn:entry:jurisdiction-profile:AU:CTH` / 1 | `urn:entry:authority:AU:ASIC` / 1 | ASIC organisation register; ASIC extract/certificate | Public-register review / 1; issuer-document review / 1 | Company/legal-person subject only, after matching the exact company record and current status. |
+| `AU.ASIC.ARBN` | `urn:entry:jurisdiction-profile:AU:CTH` / 1 | `urn:entry:authority:AU:ASIC` / 1 | ASIC organisation register; ASIC extract/certificate | Public-register review / 1; issuer-document review / 1 | Exact registered-body subtype required. Use legal-person subject only where the body and its home-law status are independently established; no universal personality inference from ARBN alone. |
+| `AU.ASIC.ARSN` | `urn:entry:jurisdiction-profile:AU:CTH` / 1 | `urn:entry:authority:AU:ASIC` / 1 | ASIC organisation register; ASIC extract/certificate | Public-register review / 1; issuer-document review / 1 | Registered-scheme subject only; not the responsible entity or an investor. #628/#623 must accept the distinct registered-scheme subject kind before enablement; format/uniqueness remain unresolved. |
+| `AU.NSW.FAIR_TRADING.ASSOCIATION` | `urn:entry:jurisdiction-profile:AU:NSW` / 1 | `urn:entry:authority:AU:NSW-FAIR-TRADING` / 1 | NSW Fair Trading register; NSW Fair Trading extract | Public-register review / 1; issuer-document review / 1 | Incorporated-association legal-person subject only after registration under the NSW Act and applicable continuity branch are established. |
+| `AU.VIC.CAV.ASSOCIATION` | `urn:entry:jurisdiction-profile:AU:VIC` / 1 | `urn:entry:authority:AU:VIC-CONSUMER-AFFAIRS` / 1 | CAV public register; CAV extract | Public-register review / 1; issuer-document review / 1 | Victorian incorporated-association legal-person subject only after registration is established. |
+| `AU.QLD.FAIR_TRADING.ASSOCIATION` | `urn:entry:jurisdiction-profile:AU:QLD` / 1 | `urn:entry:authority:AU:QLD-OFT` / 1 | QLD OFT public register; QLD OFT extract/certificate | Public-register review / 1; issuer-document review / 1 | Queensland incorporated-association legal-person subject only after registration is established. |
+| `AU.SA.CBS.ASSOCIATION` | `urn:entry:jurisdiction-profile:AU:SA` / 1 | `urn:entry:authority:AU:SA-CBS` / 1 | SA CBS public register; SA CBS extract | Public-register review / 1; issuer-document review / 1 | South Australian incorporated-association legal-person subject only after registration is established. |
+| `AU.WA.CONSUMER_PROTECTION.ASSOCIATION` | `urn:entry:jurisdiction-profile:AU:WA` / 1 | `urn:entry:authority:AU:WA-CONSUMER-PROTECTION` / 1 | WA AssociationsOnline; WA certificate/current extract | Public-register review / 1; issuer-document review / 1 | Western Australian incorporated-association legal-person subject only after registration is established. IARN is not an ABN/ACN. |
+| `AU.NT.ASSOCIATIONS_COMPLIANCE.ASSOCIATION` | `urn:entry:jurisdiction-profile:AU:NT` / 1 | `urn:entry:authority:AU:NT-ASSOCIATIONS-COMPLIANCE` / 1 | NT issuer certificate; authenticated NT issuer response | Issuer-document review / 1; authenticated-issuer-response review / 1 | Incorporated-association legal-person subject only after certificate/registration evidence. Identifier syntax and public-disclosure class remain unresolved; do not enable as a public reference. |
+| `AU.NSW.FAIR_TRADING.LP` | `urn:entry:jurisdiction-profile:AU:NSW` / 1 | `urn:entry:authority:AU:NSW-FAIR-TRADING` / 1 | NSW Fair Trading register; NSW Fair Trading extract | Public-register review / 1; issuer-document review / 1 | Registered limited-partnership arrangement; not a separate legal person. Keep LP distinct from ILP. |
+| `AU.NSW.FAIR_TRADING.ILP` | `urn:entry:jurisdiction-profile:AU:NSW` / 1 | `urn:entry:authority:AU:NSW-FAIR-TRADING` / 1 | NSW Fair Trading register; NSW Fair Trading extract | Public-register review / 1; issuer-document review / 1 | Registered incorporated-limited-partnership legal-person subject, subject to exact registration and current status. |
+
+ACT and Tasmania incorporated-association identifier candidates remain absent because the reviewed source set does not establish an exact identifier type/issuer. NT remains restricted/unclassified as above. Other State/Territory LP/ILP identifier types are not inferred from statutory existence. Candidate status and enablement remain #629-owned; this table supplies only the #627 authority/profile/channel/verifier references.
+
 ## 6. Unsupported and deferred Australian cases
 
 The following must remain `UNRESOLVED_OR_UNSUPPORTED` or `CONDITIONAL_OR_LIMITED` until the exact legal form and authority are researched:
