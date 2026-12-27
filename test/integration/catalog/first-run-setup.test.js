@@ -76,15 +76,16 @@ test('Catalog adopts a private token file left behind before its database hash w
   }
 });
 
-test('Catalog republishes only the configured token matching an existing hash after restart', () => {
+test('Catalog republishes only ENTRY_SETUP_TOKEN matching an existing hash after restart', () => {
   const dir = makeTempDir('entry-catalog-token-republish-');
   const token = 'catalog-configured-recovery-token';
   let first;
   let recovered;
+  const originalSetupToken = process.env.ENTRY_SETUP_TOKEN;
   try {
+    process.env.ENTRY_SETUP_TOKEN = token;
     first = createCatalog(dir, {
       skipEnvInitialAdmin: true,
-      setupToken: token,
       writeSetupTokenFile: false,
     });
     const originalHash = first.catalogDb
@@ -93,7 +94,7 @@ test('Catalog republishes only the configured token matching an existing hash af
     first.closeAll();
     first = null;
 
-    recovered = createCatalog(dir, { skipEnvInitialAdmin: true, setupToken: token });
+    recovered = createCatalog(dir, { skipEnvInitialAdmin: true });
     assert.equal(recovered.catalogDb
       .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
       .get().hash, originalHash);
@@ -101,6 +102,8 @@ test('Catalog republishes only the configured token matching an existing hash af
   } finally {
     recovered?.closeAll();
     first?.closeAll();
+    if (originalSetupToken === undefined) delete process.env.ENTRY_SETUP_TOKEN;
+    else process.env.ENTRY_SETUP_TOKEN = originalSetupToken;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -164,6 +167,43 @@ test('Catalog token publication failure leaves no committed hash and restart can
     assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
   } finally {
     recovered?.closeAll();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('Catalog refuses to recover a committed hash when ENTRY_SETUP_TOKEN is absent', () => {
+  const dir = makeTempDir('entry-catalog-token-absent-');
+  const token = 'catalog-original-token-when-env-absent';
+  let first;
+  const originalSetupToken = process.env.ENTRY_SETUP_TOKEN;
+  try {
+    delete process.env.ENTRY_SETUP_TOKEN;
+    first = createCatalog(dir, {
+      skipEnvInitialAdmin: true,
+      setupToken: token,
+      writeSetupTokenFile: false,
+    });
+    const originalHash = first.catalogDb
+      .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
+      .get().hash;
+    first.closeAll();
+    first = null;
+    assert.throws(
+      () => createCatalog(dir, { skipEnvInitialAdmin: true }),
+      /token hash exists but its token file is missing/i,
+    );
+    const probe = new DatabaseSync(path.join(dir, 'catalog.db'));
+    try {
+      assert.equal(probe.prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1').get().hash, originalHash);
+      assert.equal(fs.existsSync(path.join(dir, '.first-run-setup-token')), false);
+    } finally {
+      probe.close();
+    }
+  } finally {
+    first?.closeAll();
+    if (originalSetupToken === undefined) delete process.env.ENTRY_SETUP_TOKEN;
+    else process.env.ENTRY_SETUP_TOKEN = originalSetupToken;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
