@@ -324,6 +324,15 @@ export function createIdentityVerificationService(db, {
     if (!claim) fail('IDENTITY_CLAIM_NOT_FOUND', 'Identity claim not found.', 404);
     if (Number(claim.currentVersion) !== version) fail('IDENTITY_CLAIM_VERSION_STALE', 'A decision cannot be created for a superseded claim version.');
     const claimRow = claimVersion(input.claimRef, version);
+    const claimLifecycle = db.prepare("SELECT event_type AS eventType FROM erp_identity_lifecycle_events WHERE system_ref=? AND target_kind='CLAIM' AND target_ref=? AND affected_purpose IN ('IDENTITY_REVIEW','LEGAL_ENTITY_OWNER_ASSIGNMENT') AND effective_at<=? ORDER BY effective_at,recorded_at,rowid")
+      .all(system, claim, from);
+    if (claimLifecycle.some((e) => ['WITHDRAWN','SUPERSEDED','INVALIDATED'].includes(e.eventType))) fail('IDENTITY_CLAIM_NOT_RELIABLE', 'A withdrawn, superseded or invalidated claim cannot receive a new decision.');
+    let claimDisputed = false;
+    for (const event of claimLifecycle) {
+      if (event.eventType === 'DISPUTE_OPENED') claimDisputed = true;
+      if (event.eventType === 'DISPUTE_RESOLVED') claimDisputed = false;
+    }
+    if (claimDisputed) fail('IDENTITY_CLAIM_DISPUTED', 'A claim with an unresolved dispute cannot receive a new decision.');
     const ctx = { systemRef: system, effectiveAt: from };
     const profile = resolved(adapter(resolveJurisdictionProfile, '#627 jurisdiction profile')({ ...ctx, jurisdictionProfileRef: profileRef, profileVersion: profileVer, legalFormRef, legalFormVersion: legalFormVer }), { systemRef: system, jurisdictionProfileRef: profileRef, profileVersion: profileVer }, '#627 profile');
     const authority = resolved(adapter(resolveAuthority, '#627 authority')({ ...ctx, authorityRef, authorityVersion: authorityVer, jurisdictionProfileRef: profileRef, profileVersion: profileVer }), { systemRef: system, authorityRef, authorityVersion: authorityVer }, '#627 authority');
@@ -347,7 +356,15 @@ export function createIdentityVerificationService(db, {
         .get(system, claim, version, ref, role, roleVersion);
       if (!link) fail('IDENTITY_DECISION_EVIDENCE_MISMATCH', 'The exact evidence set contains an unlinked, wrong-system or wrong-claim reference.');
       if ((link.sourceValidFrom && from < link.sourceValidFrom) || (link.sourceValidTo && from >= link.sourceValidTo)) fail('IDENTITY_EVIDENCE_OUTSIDE_VALIDITY', 'An evidence source is not valid at the decision effective time.');
-      if (db.prepare("SELECT 1 FROM erp_identity_lifecycle_events WHERE system_ref=? AND target_kind='EVIDENCE' AND target_ref=? AND event_type IN ('INVALIDATED','REVOKED','EXPIRED') AND effective_at<=? LIMIT 1").get(system,ref,from)) fail('IDENTITY_EVIDENCE_NOT_CURRENT', 'The evidence set contains an invalidated, revoked or expired source.');
+      const evidenceLifecycle = db.prepare("SELECT event_type AS eventType FROM erp_identity_lifecycle_events WHERE system_ref=? AND target_kind='EVIDENCE' AND target_ref=? AND affected_purpose IN ('IDENTITY_REVIEW','LEGAL_ENTITY_OWNER_ASSIGNMENT') AND effective_at<=? ORDER BY effective_at,recorded_at,rowid")
+        .all(system, ref, from);
+      if (evidenceLifecycle.some((e) => ['INVALIDATED','REVOKED','EXPIRED'].includes(e.eventType))) fail('IDENTITY_EVIDENCE_NOT_CURRENT', 'The evidence set contains an invalidated, revoked or expired source.');
+      let evidenceDisputed = false;
+      for (const event of evidenceLifecycle) {
+        if (event.eventType === 'DISPUTE_OPENED') evidenceDisputed = true;
+        if (event.eventType === 'DISPUTE_RESOLVED') evidenceDisputed = false;
+      }
+      if (evidenceDisputed) fail('IDENTITY_EVIDENCE_DISPUTED', 'Disputed evidence cannot support a new decision until the dispute is resolved.');
       if (method === 'INDEPENDENT_AUTHORITY_CONFIRMATION' && (link.sourceAuthorityRef !== authorityRef || link.sourceAuthorityVersion !== authorityVer || link.verificationChannelRef !== channelRef || link.channelVersion !== channelVer)) {
         fail('IDENTITY_EVIDENCE_SOURCE_CONTEXT_MISMATCH', 'Independent confirmation requires evidence from the exact decision authority and channel.');
       }
