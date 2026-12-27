@@ -100,8 +100,19 @@ function createBook(db, {
   canReleaseFunds = roleKey === 'OWNER',
   membership = true,
 } = {}) {
-  createCoreGovernanceService(db).createBook({ bookId, name: `Test ${bookId}` });
-  db.prepare('UPDATE books SET tenant_erp_guid = ? WHERE book_id = ?').run(tenantErpGuid, bookId);
+  const existingSystemBook = db.prepare(`
+    SELECT book_id AS bookId
+    FROM books
+    WHERE tenant_erp_guid = ? AND system_book_id = book_id
+    LIMIT 1
+  `).get(tenantErpGuid);
+  createCoreGovernanceService(db).createBook({
+    bookId,
+    name: `Test ${bookId}`,
+    baseCurrency: 'AUD',
+    tenantErpGuid,
+    systemBookId: existingSystemBook?.bookId || bookId,
+  });
   if (!membership) return;
   db.prepare(`
     INSERT INTO book_memberships (
