@@ -16,6 +16,11 @@ import {
 import { LedgerError } from '../ledger/ledger.js';
 import { hashPassword, verifyPassword } from './password.js';
 import {
+  validateUsername as validateUsernameValue,
+  validateEmail as validateEmailValue,
+  validateNamePart as validateNamePartValue,
+} from './identity-validation.js';
+import {
   validatePasswordPolicy,
   isDevelopmentWeakPasswordMode,
   getEffectiveMinPasswordLength,
@@ -487,28 +492,15 @@ function mapUser(row, sysSettings, allowedLedgerIds = [], activeDutyOverride = n
 }
 
 function validateUsername(username) {
-  const clean = typeof username === 'string' ? username.trim() : '';
-  if (clean.length < 3 || clean.length > 80 || /\s/.test(clean)) {
-    throw new LedgerError('Username must be 3–80 characters with no spaces.');
-  }
-  return clean;
+  return validateUsernameValue(username, LedgerError);
 }
 
 function validateEmail(email) {
-  const clean = typeof email === 'string' ? email.trim() : '';
-  if (!clean) return '';
-  if (clean.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
-    throw new LedgerError('Enter a valid email address (or leave blank).');
-  }
-  return clean;
+  return validateEmailValue(email, LedgerError);
 }
 
 function validateNamePart(value, label, maxLen = 80) {
-  const clean = typeof value === 'string' ? value.trim() : '';
-  if (clean.length > maxLen) {
-    throw new LedgerError(`${label} must be ${maxLen} characters or fewer.`);
-  }
-  return clean;
+  return validateNamePartValue(value, label, maxLen, LedgerError);
 }
 
 function validateNameOrder(order) {

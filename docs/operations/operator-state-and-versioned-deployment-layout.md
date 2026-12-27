@@ -29,6 +29,21 @@ Books and Catalog use separate database/hash and filesystem paths, but share thi
 
 A missing-file recovery never treats a newly supplied, non-matching token as permission to rotate the hash. If the original raw token is unavailable, retain the database and token-related state for controlled recovery; do not clear the hash while it is uncertain whether the original token was delivered. Token values must not appear in logs, issue comments or diagnostic bundles.
 
+## 1.2 Initial Administrator Bootstrap Configuration (#708)
+
+Books initial-administrator credentials are optional, but if any bootstrap field is supplied the configuration must be complete and unambiguous. Validation runs before Books schema migration or other database mutation.
+
+| Setting | Contract |
+|---|---|
+| `ENTRY_INITIAL_ADMIN_USERNAME` | Required with `ENTRY_INITIAL_ADMIN_PASSWORD`; 3–80 characters after trimming, with no whitespace. |
+| `ENTRY_INITIAL_ADMIN_PASSWORD` | Required with the username; at least 10 characters and cannot be `admin`. Never log or include in diagnostics. |
+| `ENTRY_INITIAL_ADMIN_NAME` | Optional; at most 80 characters. Defaults to the username when omitted or blank. |
+| `ENTRY_INITIAL_ADMIN_EMAIL` | Optional; blank is allowed, otherwise maximum 120 characters and basic email syntax. Normalized to lowercase for bootstrap storage. |
+| `ENTRY_INITIAL_ADMIN_MUST_CHANGE_PASSWORD` | Optional; accepts only `0` or `1`. |
+| `ENTRY_ADMIN_USERNAME`, `ENTRY_ADMIN_PASSWORD` | Supported legacy aliases. They must be supplied together. If both legacy and new pairs are present, the trimmed usernames and exact passwords must match. |
+
+An explicitly supplied `options.initialAdmin` object takes precedence over process environment values and must itself contain a complete username/password pair; it never falls through to environment credentials when incomplete. Username, email and name validation share the ordinary Books account-creation rules. Partial pairs, conflicting aliases, invalid fields and invalid password values fail closed with secret-safe errors before schema mutation. If no initial-admin fields are supplied, first-run setup-token mode remains unchanged.
+
 ## 2. Canonical Deployment Root and Immutable Release Layout (`AC-01.2`)
 
 ```text

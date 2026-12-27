@@ -151,6 +151,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/catalog/posting-rule-presets-provisioning.test.js`
 - `test/integration/core/core-audit.test.js`
 - `test/integration/core/core-db-schema.test.js`
+- `test/unit/books/initial-admin-config.test.js` — initial administrator configuration contract: complete/partial pairs, new and legacy alias parity/conflicts, option-source precedence, username/email/name/password bounds, and fail-closed validation before database schema mutation.
 - `test/integration/core/database-schema-transactions.test.js` — real SQLite DDL commit/rollback and nested savepoint behavior across Books and satellite schemas, including legacy role/theme migration-only preflight, atomic administrator/settings bootstrap rollback, setup-token hash rollback/restart adoption, and fail-closed nested legacy rebuild handling.
 - `test/integration/core/core-membership-provisioning.test.js` — trusted first-owner bootstrap; independently resolved book tenant and target principal; active exact-book OWNER/ADMIN grantor; non-authorising PENDING requests; server-derived capability policy; principal/profile limits; idempotent replay and duplicate rejection; stale-version denial; append-only audit verification and atomic rollback on audit failure.
 - `test/integration/core/core-governance.test.js`
