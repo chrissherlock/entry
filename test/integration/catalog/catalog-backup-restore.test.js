@@ -1451,8 +1451,7 @@ test('same-tenant overwrite refuses a backup whose Books currency differs from t
     systemSlug: target.slug,
     erpGuid: target.erpGuid,
   }).currency, 'AUD');
-  assert.equal(catalog.pathReservations.read({
-    generationId: target.pathGenerationId,
-    erpGuid: target.erpGuid,
-  }).lifecycleState, 'active');
+  assert.equal(catalog.catalogDb.prepare(
+    'SELECT lifecycle_state FROM catalog_path_generations WHERE generation_id = ? AND erp_guid = ?'
+  ).get(target.pathGenerationId, target.erpGuid).lifecycle_state, 'active');
 });
