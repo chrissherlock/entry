@@ -55,7 +55,7 @@ test('calculation batches default only to the resolved Books currency and reject
 
     assert.equal(batch.currency, 'AUD');
     assert.equal(batch.currency_verified, 1);
-    assert.equal(batch.currencyStatus, 'AUD');
+    assert.equal(batch.currencyStatus, 'VERIFIED');
 
     assert.throws(
       () => payroll.createPayrollCalculationBatch(calculationInput('currency-mismatch-usd', 'USD'), 1, actor),
