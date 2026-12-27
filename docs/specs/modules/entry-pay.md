@@ -8,7 +8,7 @@
 | **Codebase Path** | `apps/payroll/` |
 | **Canonical UI / API Mount** | `/payroll` (v2 workbench `/v2/#payroll`) and `/payroll/api/v1/*` |
 | **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md) |
-| **Last Source Audit** | 2026-12-22 |
+| **Last Source Audit** | 2026-12-27 |
 
 ---
 
@@ -34,24 +34,24 @@ Because payroll is one of the highest-fraud areas in any business (for example, 
 - **PAYG Withholding:** Income tax collected by the employer from employee wages and held in a clearing liability until remitted to the ATO.
 - **OTE (Ordinary Time Earnings):** The statutory earnings base on which employer Superannuation Guarantee is calculated (excludes most overtime).
 - **STP Phase 2 (Single Touch Payroll):** Australia's mandatory digital reporting protocol sending pay-run totals and disaggregated income types to the ATO on or before payday.
-- **Clearing Account:** A temporary liability account (e.g. `2200` Payroll & PAYG Clearing) credited when a pay run is posted and debited back to \$0.00 when the bank transfers leave `Entry.Treasury`.
+- **Clearing Account:** A balance-sheet account used to hold an amount pending settlement or allocation. Its allowed account type is defined by the Payroll mapping key; it is not automatically a liability or a cash movement. A posted Payroll journal does not zero the balance. Reduce it only when source-specific authoritative settlement evidence is recorded; no Payroll-to-Treasury payment integration is currently implemented.
 
 ### 1.2 Where `Entry.Pay` Fits in Entry.ERP
 
-`Entry.Pay` is the **authoritative payroll execution subledger**. It owns employee pay profiles, immutable gross-to-net calculation snapshots, pay-run lifecycles, and typed deduction components. When a pay run is posted, `Entry.Pay` posts balanced payroll journals to `Entry.Books` using effective-dated clearing account roles, dispatches signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` messages to `Entry.Lease` via its durable acknowledgement outbox (`#541`), and hands net-pay disbursement batches to `Entry.Treasury`.
+`Entry.Pay` is the **authoritative payroll execution subledger**. It owns employee pay profiles, immutable gross-to-net calculation snapshots, pay-run lifecycles, and typed deduction components. When a pay run is posted, `Entry.Pay` resolves effective-dated Payroll mapping keys and posts balanced journal lines to `Entry.Books`; it also dispatches signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` messages to `Entry.Lease` via its durable acknowledgement outbox (`#541`). The acknowledgement records actual withholding only. Payroll does not currently hand payment batches to Treasury; payment initiation, bank evidence and settlement remain separate Treasury workflows.
 
 ```mermaid
 flowchart LR
     LEASE_IN["Entry.Lease<br/>(Novated Deduction<br/>Instructions)"]
     PAY["Entry.Pay<br/>(Employees, 7-Step Gross-to-Net,<br/>Pay Runs & Durable<br/>Acknowledgement Dispatcher)"]
     BOOKS["Entry.Books<br/>(Wages, Super Expense &<br/>Payroll/PAYG Clearing)"]
-    TREAS["Entry.Treasury<br/>(Net Pay ABA/EFT<br/>Disbursement)"]
+    TREAS["Entry.Treasury<br/>(Generic Bank Payment &<br/>Statement Evidence)"]
     LEASE_OUT["Entry.Lease<br/>(Signed Deduction<br/>Acknowledgement Inbox)"]
 
     LEASE_IN -.->|"Pre-tax / Post-tax ECM<br/>deduction instructions"| PAY
     PAY -->|"Balanced Payroll Journals<br/>(effective-dated account roles)"| BOOKS
     PAY -->|"Signed PAYROLL_DEDUCTION_ACKNOWLEDGED<br/>(durable retry outbox)"| LEASE_OUT
-    PAY -->|"Net Pay & Super<br/>payment instructions"| TREAS
+    PAY -.->|"Future Payroll payment interface<br/>(not implemented; no batch link)"| TREAS
 ```
 
 ### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
@@ -72,23 +72,41 @@ flowchart LR
 
 | Reference | Decision | Rationale & Impact |
 | :--- | :--- | :--- |
-| `#541` & Ack Outbox | Introduce a durable, leased, signed `Payroll → Leasing` acknowledgement dispatcher (`acknowledgement-dispatcher.js`) that restarts cleanly after process restart | Payroll instructions in Leasing are never proof of deduction; Leasing only credits a packaging pool after receiving a signed, idempotent deduction acknowledgement from Payroll. |
+| `#541` & Ack Outbox | Introduce a durable, leased, signed `Payroll → Leasing` acknowledgement dispatcher (`acknowledgement-dispatcher.js`) that restarts cleanly after process restart | The signed acknowledgement confirms an actual withheld component and is persisted as an operational fact. It does not credit the Leasing profile pool, create a Books journal or prove provider remittance. |
 | Calculation Batches | Persist immutable, idempotent per-worker calculation snapshots (`payroll_calculation_batches`, `payroll_calculation_lines`, `payroll_calculation_deductions`) with explicit effective-dated OTE, SG, PAYG, and payroll-tax rule identifiers | Guarantees every historical payslip and tax calculation is 100% reproducible even after statutory tax tables change in a new financial year. |
-| `accounting-configuration.js` | Drive all payroll ledger mappings via effective-dated account roles rather than hardcoded account numbers | Allows each tenant to map Wages, Superannuation, PAYG Clearing, and Novated Clearing to their own Chart of Accounts cleanly. |
+| `accounting-configuration.js` | Drive all payroll ledger mappings via effective-dated Payroll mapping keys rather than hardcoded account numbers | The eleven module-owned keys are validated against permitted Books account types. These keys are not canonical Books control-account roles; `PRETAX_PACKAGING_CLEARING` is a Payroll liability mapping, not a Leasing pool role. |
 | `ADR-0012` | Enforce `SOD-HIGH-02` (Payroll Processor vs. Treasury Cash/Reconciliation) and `payroll:employee:manage` vs. `payroll:run:approve` | Prevents ghost-employee creation combined with self-approved pay runs or concealed bank reconciliation. |
 
 ### 2.2 Account & Ledger Decisions
 
-`Entry.Pay` maps every earnings, deduction, and employer on-cost component through effective-dated account roles in `Entry.Books`:
-- **Expenses:** `payroll.wages_expense` (`5200`), `payroll.super_expense` (`5250`), `payroll.payroll_tax_expense` (`5260`).
-- **Clearing / Liabilities:** `payroll.net_pay_clearing` (`2200`), `payroll.payg_withholding_payable` (`2210`), `payroll.super_payable` (`2250`), `payroll.novated_deduction_clearing` (`2260`).
-- **Clearing Zero-Out Principle:** Posting a pay run credits clearing accounts; disbursements in `Entry.Treasury` debit them back to \$0.00. Any non-zero balance after payday flags an unremitted liability.
+`Entry.Pay` resolves these module-owned mapping keys through effective-dated configuration. They are mapping identifiers, not canonical Books role IDs or universal chart-account codes:
+
+| Payroll mapping key | Permitted Books account type | Meaning / boundary |
+|---|---|---|
+| `GROSS_WAGES_EXPENSE` | `expense` | Gross wage expense. |
+| `EMPLOYER_SUPER_EXPENSE` | `expense` | Employer superannuation expense. |
+| `PAYROLL_TAX_EXPENSE` | `expense` | Employer payroll-tax expense. |
+| `LEAVE_ACCRUAL_EXPENSE` | `expense` | Leave accrual expense. |
+| `NET_PAY_CLEARING` | `asset` or `liability` | Net-pay clearing balance; account class is explicitly validated, not inferred from the label. |
+| `PAYG_WITHHOLDING_PAYABLE` | `liability` | PAYG/withholding payable, including applicable HELP withholding. |
+| `PRETAX_PACKAGING_CLEARING` | `liability` | Payroll-owned pre-tax packaging deduction liability; not a Leasing pool/asset role. |
+| `POSTTAX_DEDUCTION_CLEARING` | `liability` | Payroll-owned post-tax deduction liability. |
+| `SUPER_PAYABLE` | `liability` | Employer superannuation payable. |
+| `PAYROLL_TAX_PAYABLE` | `liability` | Payroll-tax payable. |
+| `LEAVE_PROVISION_LIABILITY` | `liability` | Leave provision liability. |
+
+The legacy labels `payroll.novated_deduction_clearing` and hard-coded chart code `2260` are not current mapping keys or canonical roles. Do not alias them to `PRETAX_PACKAGING_CLEARING` or `NOVATED_PACKAGING_POOL`. The latter is a separate Books asset role used only by the approved Novated opening-balance contract.
+
+**Settlement boundary:** Posting a pay run establishes Payroll expense/liability journal lines; it does not establish payment. There is no generic clearing zero-out rule. Liability reduction requires authoritative, role-specific settlement evidence (for example bank-cleared payment plus batch/payee allocation, ATO receipt, super clearing-house confirmation, or provider remittance evidence). Treasury approval, Payroll acknowledgement and a journal entry are not settlement proof.
 
 ### 2.3 Module Domain Decisions
 
 1. **Per-Worker & Per-Component Fidelity:** Calculation snapshots preserve individual worker lines and typed deduction components (with `agreement_id`) so clearing accounts and novated acknowledgements never lose attribution.
-2. **Never Infer Provider Remittance from Payroll Posting:** Posting a pay run proves wages were earned and deductions were withheld — it does *not* prove cash reached the novated provider or super fund.
+2. **Never Infer Provider Remittance from Payroll Posting:** Posting a pay run proves wages were earned and deductions were withheld — it does *not* prove cash reached the novated provider or super fund. `PAYROLL_DEDUCTION_ACKNOWLEDGED` is an operational deduction fact only; it does not move the Leasing profile pool or settle the Payroll liability.
 3. **Personal vs. Business Context:** Personal books use `Entry.Pay` as an **Income & Payslip Tracker** (Discovery anchor `primary_net_income`); Business books run the full **Employer Pay Run, Approval & Clearing Workbench**.
+
+### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
+- **Entry.Payroll Specification** ([2026-12-12-entry_payroll_module_specification.md](../../../devdocs/plans/completed/2026-12-12-entry_payroll_module_specification.md)): Codifies the deterministic 7-step Australian Gross-to-Net pipeline and strict `DRAFT → CALCULATED → APPROVED → POSTED` state machine. Payroll posting (`Entry.Books`) and Treasury payment/settlement evidence are separate; this reference does not imply a current Payroll-to-Treasury integration.
 
 ---
 
@@ -154,12 +172,11 @@ stateDiagram-v2
 
 > **Source-Verified Live Audit:** See [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md) for current direct-journal vs. outbox producer status.
 
-| Event / Posting | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
-| :--- | :--- | :--- | :--- | :--- |
-| `payroll.run_posted` | Approved pay run posted | `payroll.wages_expense` (`5200`) | `payroll.net_pay_clearing` (`2200`) + `payroll.payg_withholding_payable` (`2210`) + `payroll.novated_deduction_clearing` (`2260`) | `NONE` (Wages are out-of-scope for GST) |
-| `payroll.super_accrued` | Employer SG accrued on posted pay run | `payroll.super_expense` (`5250`) | `payroll.super_payable` (`2250`) | `NONE` |
-| `payroll.payroll_tax_accrued` | State payroll tax accrued (where above threshold) | `payroll.payroll_tax_expense` (`5260`) | `payroll.payroll_tax_payable` (`2265`) | `NONE` |
-| `payroll.net_disbursed` | Net pay & super remitted via `Entry.Treasury` | `payroll.net_pay_clearing` (`2200`) / `payroll.super_payable` (`2250`) | `treasury.cash_at_bank` (`1000`) | `NONE` |
+**Current posting path (source-verified):** Payroll resolves the effective-dated mapping keys, synthesizes journal lines from the calculated role/side/amount components, and submits them to Books through the accounting command path (with a legacy direct `createJournalEntry()` fallback). The persisted run stores the Books journal-entry reference; the calculation/posting intent retains its source and mapping context.
+
+The names `payroll.run_posted`, `payroll.super_accrued`, `payroll.payroll_tax_accrued` and `payroll.net_disbursed` are present in the default posting-rule preset catalogue, but repository source has no current Payroll producer for them. They are not the live Payroll posting path. The `novated.deduction` preset is likewise not a current Payroll/Leasing event. Do not enable or use these preset event names as a substitute for the current Payroll command path or for settlement evidence; their separate code disposition is tracked under the role/ownership work.
+
+`PAYROLL_DEDUCTION_ACKNOWLEDGED` is the current signed Payroll-to-Leasing event. It records an actual withheld component only; it creates no Books journal, does not credit the operational profile pool and does not prove provider remittance. No Payroll net-pay/super payment instruction is currently emitted to Treasury. A liability may be reduced only by the accepted role-specific settlement evidence contract (see #619).
 
 ---
 
@@ -329,6 +346,29 @@ Base path: `/payroll/api/v1`.
 
 ---
 
+### 10.1 Payroll control-balance reconciliation (current contract)
+
+`GET /api/v1/reconciliation/control-balances?asOf=YYYY-MM-DD` is an authenticated, server-ledger-scoped status endpoint. The active Books ledger is resolved from the trusted request context; callers do not supply a `moduleGuid` or choose an arbitrary ledger through this endpoint. If `asOf` is omitted, the server uses the current UTC date. A supplied date must be a real calendar date in strict `YYYY-MM-DD` form.
+
+**Current result: reconciliation is unavailable.** Payroll does not yet persist the obligation-level subledger, committed Books journal-line allocation and authoritative settlement evidence required to calculate role-level control balances. The endpoint therefore returns `reconciliationStatus: UNAVAILABLE` and `balances: []`. It must not emit `PAYROLL_CLEARING`, a substitute role, a zero balance or a gross-payroll amount as a GL/control-account balance.
+
+| Field | Meaning and source |
+|---|---|
+| `scope.ledgerId` | Server-resolved active ledger ID. |
+| `scope.entityId` / `scope.entityScopeStatus` | `null` / `NOT_PERSISTED_ON_PAYROLL_RUN` for legacy run records; this is not an entity verification. |
+| `scope.currency` / `scope.currencyStatus` | `null` / `NOT_PERSISTED_ON_LEGACY_PAYROLL_RUN`; do not infer currency from current settings or account defaults. |
+| `scope.asOfDate` | Validated cutoff date applied to persisted Payroll runs (`pay_date <= asOfDate`). |
+| `operationalSummary.persistedRunCount` | Count of persisted `payroll_runs` for the active ledger through the as-of date. |
+| `operationalSummary.journalLinkedRunCount` | Count of those runs with non-null `journal_entry_id`; this is a run-level link indicator, not proof that journal lines reconcile. |
+| `operationalSummary.missingJournalIdentityRunCount` | Count of those runs with null `journal_entry_id`; do not fill missing references from inferred/default values. |
+| `operationalSummary.grossPayrollCents` | Sum of `payroll_runs.total_gross_cents` for the same ledger/date scope. Operational gross-payroll total only; never a GL balance. |
+| `operationalSummary.pendingBooksPostingOperationCount` | Count of `payroll_posting_operations` for the ledger with `status = 'PENDING_BOOKS'`; posting backlog, not cash settlement. |
+| `operationalSummary.unresolvedLeasingAcknowledgementCount` | Count of `payroll_acknowledgement_outbox` rows for the ledger where `status != 'posted'` (pending, failed or dead-letter delivery). This is notification-delivery state only, not provider remittance or liability settlement. |
+
+Invalid `asOf` returns HTTP 400 / `INVALID_RECONCILIATION_DATE`; an invalid active ledger returns HTTP 400 / `INVALID_RECONCILIATION_LEDGER`. The endpoint's explicit `UNAVAILABLE` result is a successful status response, not an `IN_BALANCE` finding.
+
+Operational investigation steps and the exact source queries are in the [Payroll reconciliation operations runbook](../../operations/payroll-reconciliation-runbook.md). The Books tie-out consumer currently has a separately recorded integration gap: it does not yet dispatch `entry.pay` and must not convert an unavailable/missing Payroll subledger into an overall `IN_BALANCE` result; see #613 for the scope disposition.
+
 ## 11. Common Platform Functionality & Shared Infrastructure
 
 - Enforces tenant, entity, and ledger scoping on every request and outbox payload.
@@ -338,6 +378,10 @@ Base path: `/payroll/api/v1`.
 ---
 
 ## 12. UI/UX Architecture, ASCII Wireframes, Role-to-UI Mapping & Form Contracts
+
+![Entry.Pay v2.0 Daintree Workbench Wireframe](wireframes/entry-pay/workbench.svg)
+
+> **Wireframe Callouts:** **①** Role-gated primary CTAs (open full-page inline forms, never cramped modals) · **②** Concise 3-KPI headline strip · **③** Governance & Segregation of Duties control banner.
 
 ### 12.1 Workbench Layout (`/v2/#payroll`)
 
@@ -414,3 +458,4 @@ Base path: `/payroll/api/v1`.
 | `0.2` | `2026-12-20` | Audited cross-module payroll posting rules and clearing accounts. | `#227`, `6917cc96` |
 | `0.3` | `2026-12-22` | Clarified Payroll source-of-truth, evidence-backed calculation snapshots, and Novated deduction acknowledgement contract. | `#529`, `#530`, `#541` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
+| `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
