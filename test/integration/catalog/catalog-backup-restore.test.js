@@ -1384,7 +1384,7 @@ test('AC-03.01: restore-overwrite recovers each publication boundary before ackn
 
 test('same-tenant overwrite refuses a backup whose Books currency differs from the active Core/Catalog/Books target', async (t) => {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-currency-guard-')));
-  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true, withCoreCurrencyProvisioner: true });
   t.after(async () => {
     try { await catalog.closeAll(); } finally {
       fs.rmSync(dataDir, { recursive: true, force: true });
