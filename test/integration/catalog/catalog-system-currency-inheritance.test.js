@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createTestCatalog } from '../../helpers/catalog-identity.js';
 import { LedgerError } from '../../../src/models/ledger/ledger.js';
-import { CoreError } from '../../../src/models/core/governance.js';
+import { CoreError } from '../../../src/models/core/db.js';
 
 test('Catalog system currency is authoritative for primary, secondary, and Core governance books', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-books-currency-'));
