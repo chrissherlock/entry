@@ -1,6 +1,6 @@
 # ADR-0025: Tenant-Scoped Party Identity Anchors and Book-Local Profiles
 
-- **Status:** Proposed — architecture approved by #631; parent integration acceptance by #628 pending
+- **Status:** Accepted — architecture only; not implemented. #631 approved the decision and #628 explicitly accepted the identity architecture and six safeguards on 2026-12-27.
 - **Date:** 2026-12-27
 - **Tracks:** [Issue #631](https://github.com/chrissherlock/entry/issues/631)
 - **Extends:** [ADR-0001](0001-financial-system-of-record-architecture.md), [ADR-0002](0002-accounting-entity-and-ledger-boundaries.md), [ADR-0005](0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0008](0008-cross-module-domain-ownership-matrix.md)
@@ -12,7 +12,7 @@ Core's current party records are book-local. A party profile carries operational
 
 Keeping every book-local party permanently unrelated is also insufficient. The same person or organisation may legitimately participate in more than one book, and a tenant may need governed identity provenance across those profiles. The architecture therefore needs to represent a shared identity relationship without turning that relationship into a shared profile or an access grant.
 
-The decision is cross-cutting. It affects Core party ownership, tenant identity, relationship lifecycle, disclosure controls, evidence and legal-capacity boundaries, audit history and future schema/API design. The design was developed through #631 and its direct design children #633 and #634. #633 accepted the sibling interface with #634; #634's lifecycle contract was explicitly accepted by #631 and closed. On 2026-12-27, #631 explicitly approved the architecture and safeguards in its [parent decision record](https://github.com/chrissherlock/entry/issues/631#issuecomment-8106787086). #628 remains the higher-level parent and must explicitly accept the consolidated legal-entity/party boundary before this ADR is promoted from Proposed to Accepted.
+The decision is cross-cutting. It affects Core party ownership, tenant identity, relationship lifecycle, disclosure controls, evidence and legal-capacity boundaries, audit history and future schema/API design. The design was developed through #631 and its direct design children #633 and #634. #633 accepted the sibling interface with #634; #634's lifecycle contract was explicitly accepted by #631 and closed. On 2026-12-27, #631 explicitly approved the architecture and safeguards in its [decision record](https://github.com/chrissherlock/entry/issues/631#issuecomment-8106787086), and #628 explicitly accepted that identity architecture and its six safeguards in [parent acceptance comment 8107031947](https://github.com/chrissherlock/entry/issues/628#issuecomment-8107031947). The ADR is therefore Accepted as an architecture decision. #628's broader legal-entity/party boundary remains open for integration with #627/#623; that wider work does not leave this specific identity architecture decision Proposed.
 
 This ADR records the approved identity architecture. It does not settle policy parameters owned by #633 or legal-entity, identifier and evidence domains owned by #623, #627, #629 and #630.
 
@@ -78,7 +78,7 @@ This ADR does not absorb neighbouring domain decisions:
 - **#629:** registration-identifier sensitivity, storage and verification policy.
 - **#630:** evidence provenance, verification and assurance policy.
 - **#633:** cross-book discovery/disclosure, grant scope, purpose, expiry, revocation, consent/legal basis and exceptional disclosure policy.
-- **#628:** overarching legal-entity versus book-scoped Universal Party Master boundary and consolidated parent acceptance.
+- **#628:** overarching legal-entity versus book-scoped Universal Party Master boundary; it has explicitly accepted this ADR's identity-anchor/book-local-profile architecture, while its broader legal-entity integration remains in progress.
 
 Commercial roles must not be used as substitutes for these legal or authority domains.
 
@@ -117,7 +117,7 @@ This ADR approves an architecture only. It does not authorise source implementat
 - Cross-book discovery is intentionally unavailable by default; useful discovery requires the separately governed #633 grant policy and implementation.
 - Evidence, reviewer authority, legal capacity, identifier assurance and retention depend on other domain owners and cannot be inferred from this ADR.
 - The accepted design is not implemented. Existing Core records remain book-local, and no schema or runtime capability is implied.
-- #628 may require changes to the consolidated legal-entity/party boundary. Until its explicit review is recorded, this ADR remains Proposed and is not yet a final parent-level binding contract.
+- #628's broader legal-entity/party integration with #627/#623 remains in progress. The specific identity architecture in this ADR has been accepted by #631 and #628; any later change to that architecture requires a superseding ADR rather than silently rewriting this decision.
 
 ## References
 
@@ -125,4 +125,4 @@ This ADR approves an architecture only. It does not authorise source implementat
 - [#633 — Cross-book discovery, disclosure and access policy](https://github.com/chrissherlock/entry/issues/633)
 - [#634 — Governed identity relationship lifecycle](https://github.com/chrissherlock/entry/issues/634)
 - [#635 — Server-side book authorization](https://github.com/chrissherlock/entry/issues/635)
-- [#628 — Legal-entity identity and book-scoped Universal Party Master boundary](https://github.com/chrissherlock/entry/issues/628)
+- [#628 — Legal-entity identity and book-scoped Universal Party Master boundary](https://github.com/chrissherlock/entry/issues/628) — identity architecture accepted 2026-12-27.
