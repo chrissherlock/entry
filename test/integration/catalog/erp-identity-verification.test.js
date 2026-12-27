@@ -196,6 +196,54 @@ test('evidence provenance separates submitter, acquirer, authority and channel; 
   } finally { db.close(); }
 });
 
+test('claimant-upload and customer-supplied evidence retain separate acquisition provenance for document review', () => {
+  const db = database();
+  try {
+    const svc = service(db), claim = createClaim(svc);
+    const upload = svc.registerEvidence({
+      evidenceKind:'DOCUMENT',sourceRecordRef:'source-record:claimant-upload',
+      acquisitionMethod:'CLAIMANT_UPLOAD',acquiredAt:'2026-01-02T00:00:00.000Z',
+      acquiredByPrincipalRef:'human:7',submitterPrincipalRef:'human:6',
+      actorPrincipalRef:'human:7',actor:maker,reasonCode:'UPLOAD',reason:'Synthetic claimant upload.',
+      requestRef:'request:evidence:upload',
+    });
+    const customer = svc.registerEvidence({
+      evidenceKind:'DOCUMENT',sourceRecordRef:'source-record:customer-supplied',
+      acquisitionMethod:'CUSTOMER_SUPPLIED',acquiredAt:'2026-01-02T01:00:00.000Z',
+      acquiredByPrincipalRef:'human:7',submitterPrincipalRef:'human:6',
+      actorPrincipalRef:'human:7',actor:maker,reasonCode:'CUSTOMER_SUPPLY',reason:'Synthetic customer supplied document.',
+      requestRef:'request:evidence:customer',
+    });
+    for (const item of [upload,customer]) {
+      svc.linkEvidence({
+        claimRef:claim.claimRef,claimVersion:1,evidenceDocumentRef:item.evidenceDocumentRef,
+        evidenceRoleRef:'urn:entry:evidence-role:CONTEXTUAL',actorPrincipalRef:'human:7',actor:maker,
+        reasonCode:'CONTEXT',reason:'Contextual synthetic evidence.',requestRef:'request:context:'+item.evidenceDocumentRef,
+      });
+    }
+    const docs = db.prepare('SELECT acquisition_method,source_authority_ref,verification_channel_ref,submitter_principal_ref,acquired_by_principal_ref FROM erp_identity_evidence_documents ORDER BY acquired_at').all();
+    assert.deepEqual(docs.map((d) => d.acquisition_method),['CLAIMANT_UPLOAD','CUSTOMER_SUPPLIED']);
+    assert.ok(docs.every((d) => d.source_authority_ref === null && d.verification_channel_ref === null));
+    assert.ok(docs.every((d) => d.submitter_principal_ref === 'human:6' && d.acquired_by_principal_ref === 'human:7'));
+    const decision = svc.createVerificationDecision({
+      claimRef:claim.claimRef,claimVersion:1,
+      evidenceRefs:[
+        {evidenceDocumentRef:upload.evidenceDocumentRef,evidenceRoleRef:'urn:entry:evidence-role:CONTEXTUAL',evidenceRoleVersion:'1'},
+        {evidenceDocumentRef:customer.evidenceDocumentRef,evidenceRoleRef:'urn:entry:evidence-role:CONTEXTUAL',evidenceRoleVersion:'1'},
+      ],
+      finding:'INCONCLUSIVE',assessmentMethod:'DOCUMENT_REVIEW',
+      jurisdictionProfileRef:PROFILE,profileVersion:'1',legalFormRef:'urn:entry:legal-form:COMPANY',legalFormVersion:'1',
+      authorityRef:AUTHORITY,authorityVersion:'1',verificationChannelRef:CHANNEL,channelVersion:'1',
+      verifierEligibilityRuleRef:VERIFIER_RULE,verifierRuleVersion:'1',
+      effectiveFrom:'2026-01-03T00:00:00.000Z',actorPrincipalRef:'human:8',actor:verifier,
+      reasonCode:'DOCUMENT_REVIEW',reason:'Synthetic document review is inconclusive.',
+      requestRef:'request:decision:document-review',
+    });
+    assert.equal(decision.finding,'INCONCLUSIVE');
+    assert.equal(decision.assuranceLevel,'DOCUMENT_REVIEWED');
+  } finally { db.close(); }
+});
+
 test('decision requires exact linked evidence, profile, authority, channel and eligible independent verifier', () => {
   const db = database();
   try {
