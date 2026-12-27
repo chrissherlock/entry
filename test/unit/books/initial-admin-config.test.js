@@ -190,7 +190,7 @@ test('valid initial administrator configuration seeds a fresh disposable Books d
       const user = db.prepare(
         'SELECT username, email, given_name, role, must_change_password FROM users',
       ).get();
-      assert.deepEqual(user, {
+      assert.deepEqual({ ...user }, {
         username: 'bootstrap.admin',
         email: 'admin@example.com',
         given_name: 'Bootstrap Admin',
