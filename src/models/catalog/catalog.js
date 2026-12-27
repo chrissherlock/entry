@@ -5123,6 +5123,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (cleanMode === 'structure_only') {
       // Extract clean configuration snapshot and apply to a brand-new empty DB
       const srcCtx = measureClonePhase('sourceContextOpenMs', () => getSystemContext(source.slug));
+      const sourceCurrencyAnchor = resolveBooksSystemCurrency(srcCtx.db);
+      if (sourceCurrencyAnchor.currency !== source.currency) {
+        throw new LedgerError('Source Catalog currency does not match its verified Books functional-currency anchor.', 409, 'CLONE_SOURCE_CURRENCY_INCONSISTENT');
+      }
       const snapshot = measureClonePhase('configurationSnapshotMs', () =>
         extractConfigSnapshot(srcCtx.db, { includeOpeningBalances: false })
       );
@@ -5184,6 +5188,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           copiedAccountsDisabled: true,
           ...userMigrationSummary,
         });
+        const targetCurrency = tgtCtx.ledger.resolveLedger(1).currency;
+        if (targetCurrency !== sourceCurrencyAnchor.currency) {
+          throw new LedgerError('Structure clone target ledger currency differs from the verified source system currency.', 409, 'CLONE_TARGET_CURRENCY_INCONSISTENT');
+        }
+        activateCoreBoundBooksSystem(tgtCtx.db, {
+          systemSlug: created.slug,
+          erpGuid: created.erpGuid,
+          pathGenerationId: created.pathGenerationId,
+          currency: targetCurrency,
+        });
         const completedSystem = getSystemById(created.id);
         measureClonePhase('pathGenerationActivationMs', () => pathReservations.transition({
           generationId: created.pathGenerationId,
@@ -5198,14 +5212,22 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         };
       } catch (error) {
         closeSystemContext(created.slug);
-        rollbackNewCatalogPaths(
-          provisioningOwnership.createdFiles,
-          provisioningOwnership.createdDirectories
-        );
-        measureClonePhase('rollbackCleanupMs', () => cleanupProvisioningGeneration({
-          generationId: created.pathGenerationId,
-          erpGuid: created.erpGuid,
-        }, provisioningOwnership));
+        if (coreCurrencyProvisioner) {
+          fenceCoreBoundProvisioning({
+            systemSlug: created.slug,
+            erpGuid: created.erpGuid,
+            pathGenerationId: created.pathGenerationId,
+          }, 'STRUCTURE_CLONE_FAILED');
+        } else {
+          rollbackNewCatalogPaths(
+            provisioningOwnership.createdFiles,
+            provisioningOwnership.createdDirectories
+          );
+          measureClonePhase('rollbackCleanupMs', () => cleanupProvisioningGeneration({
+            generationId: created.pathGenerationId,
+            erpGuid: created.erpGuid,
+          }, provisioningOwnership));
+        }
         throw error;
       } finally {
         reportCloneTimings('structure_only', 'completed_or_failed');
