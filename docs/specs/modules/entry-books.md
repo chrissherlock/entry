@@ -7,7 +7,7 @@
 | **Canonical Module Key** | `entry.books` (aliases: `books`, `entry`) |
 | **Layer / Category** | Core — Mandatory Financial System of Record (Tier 3) |
 | **Codebase Paths** | Backend `src/models/ledger/`, `src/models/accounting/`, `src/controllers/ledger.js`, `src/controllers/ledger-events.js`, `src/controllers/accounting-commands.js`, `src/controllers/posting-rules.js`, `src/controllers/periods.js`, `src/controllers/reports.js`, `src/controllers/tax.js`, `src/controllers/approvals.js` · v2 UI `apps/shell/public/v2/workbenches/books-workbench.js`, `apps/shell/public/v2/workbenches/record-transaction-drawer.js` · Legacy UI `public/index.html`, `public/app.js` |
-| **Database File** | `data/systems/<slug>.db` (`books.db`, SQLite schema `v6`) · Companion ERP Governance DB `data/erps/<erp_guid>/erp.db` (`v1`) |
+| **Database File** | `data/systems/<slug>.db` (`books.db`, SQLite schema `v7`) · Companion ERP Governance DB `data/erps/<erp_guid>/erp.db` (`v1`) |
 | **Governing ADRs** | [ADR-0001](../../adr/0001-financial-system-of-record-architecture.md), [ADR-0002](../../adr/0002-accounting-entity-and-ledger-boundaries.md), [ADR-0005](../../adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0009](../../adr/0009-entity-book-type-vs-ui-profile.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0013](../../adr/0013-line-level-tax-classification-for-receivables.md), [ADR-0014](../../adr/0014-correlated-request-tracing-and-execution-diagnostics.md), [ADR-0015](../../adr/0015-effective-dated-tax-code-provenance.md) |
 | **Provenance Sources** | GitHub Issues/PRs `#29`, `#49`, `#55`, `#61`, `#63`, `#67`, `#76`, `#77`, `#78`, `#79`, `#90`, `#91`, `#93`, `#159`, `#172`, `#177`, `#182`, `#190`, `#196`, `#220`, `#290`, `#295`, `#409`, `#498`, `#552`, `#553`, `#562` · Related Docs: [`docs/api/books-v1.md`](../../api/books-v1.md), [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md), [`docs/specs/books-api-and-db-compatibility-matrix.md`](../books-api-and-db-compatibility-matrix.md), [`docs/specs/canonical-accounting-commands.md`](../canonical-accounting-commands.md), [`docs/specs/entry-ux-architecture-spec.md`](../entry-ux-architecture-spec.md), [`docs/specs/accounting-reporting-spec.md`](../accounting-reporting-spec.md), [`docs/guides/permission-graph-and-capabilities.md`](../../guides/permission-graph-and-capabilities.md) |
 | **Last Source Audit** | `2026-12-22` against `main` |
@@ -134,7 +134,7 @@ flowchart LR
     Sat["11 Satellite Modules\n(Payables, Receivables, Treasury,\nLease, Loan, Pay, Stock, Assets,\nProjects, Investments, Tax)"] -->|"Signed HMAC\nPOST /api/v1/ledger-events"| Inbox["Authoritative Ledger-Events Inbox\n(ledger_events_inbox)"]
     BooksAPI --> Rules["Posting Rules Engine &\nValidation Guards\n(Period Lock, Control Accounts,\nDr === Cr, Tax Provenance)"]
     Inbox --> Rules
-    Rules --> GL[("Entry.Books SQLite DB\nbooks.db v6\n(journal_entries + journal_lines)")]
+    Rules --> GL[("Entry.Books SQLite DB\nbooks.db v7\n(journal_entries + journal_lines)")]
     GL --> Reports["Financial Statements &\nBAS / GST Engine\n(TB, BS, P&L, Cash Flow,\nAccess-Tier Scoped Views)"]
     GL --> Audit["Tamper-Evident SHA-256\nAudit Chain & Trace Store"]
 ```
@@ -148,7 +148,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | **Financial System of Record** | `ADR-0001`, `ADR-0008` | Prevents split-brain accounting by making `Entry.Books` the sole journal authority; satellites own operations and submit intents. |
 | **Database-per-System + Companion `erp.db`** | `ADR-0002`, `ADR-0005` | Strict tenant isolation: each ERP system has its own `books.db` and `erp.db` (identity/grants/UI preferences) while Catalog Admin stays in `catalog.db`. |
-| **Books Schema Consolidated to `v6`** | `#63`, `#290`, `#409`, `46fcba6c` | Consolidated alpha `v1–v5` migrations into a fast transacted baseline + forward-only `v5 → v6` upgrade with automatic `.pre-v<N>.bak` disk backups. |
+| **Books Schema Consolidated to `v7`** | `#63`, `#290`, `#409`, `46fcba6c` | Consolidated alpha `v1–v5` migrations into a fast transacted baseline + forward-only `v5 → v6` upgrade, followed by the additive v7 currency anchor. Existing files remain UNBOUND; no historical currency inference, relabelling or backfill occurs. Automatic `.pre-v<N>.bak` disk backups apply. |
 | **Retired Legacy In-Books Operational Writes** | `#159`, `#553`, `35f1fb3b` | Old monolithic AP/AR/Stock/Payroll/Novated tables inside `books.db` are retired; satellites own operational workflows. |
 | **HMAC Producer Trust Boundary** | `#67`, `#76`, `#219`, `#220` | Separated *module producer authority* (HMAC-signed `source_system`) from *human user journal permissions* so spoofed callers cannot inject arbitrary journal lines. |
 | **Immutability Triggers & No Hard Deletes** | `#77`, `#90`, `#91`, `#93`, `a77c1489` | Replaced hard deletes with reversing journals (`journal.reverse`), added SQLite immutability triggers on `journal_lines` and `tax_code_versions`, and fixed UTC midnight period-lock edge cases. |
@@ -172,7 +172,7 @@ flowchart LR
 
 ### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
 - **Control Account Enforcement Blueprint** ([control_account_enforcement_implementation_plan.md](../../../devdocs/plans/completed/2026-11-08-control_account_enforcement_implementation_plan.md)): Established the server-side `is_control_account` / `owner_module_key` guards, deterministic `403 CONTROL_ACCOUNT_LOCKED` contract, audited override metadata on `journal_entries`, and standardized `/reconciliation/control-tie-out` verification.
-- **Parallel Ledgers / Multiple Accounting Bases** ([2026-12-21-entry-books-parallel-ledgers-plan.md](../../../devdocs/plans/2026-12-21-entry-books-parallel-ledgers-plan.md)): Defines the additive `books.db` v6 → v7 ledger-group architecture and mirroring engine so a single entity can maintain parallel statutory/tax/management accounting bases without duplicating operational subledgers.
+- **Parallel Ledgers / Multiple Accounting Bases** ([2026-12-21-entry-books-parallel-ledgers-plan.md](../../../devdocs/plans/2026-12-21-entry-books-parallel-ledgers-plan.md)): Defines the additive `books.db` v7 → v8 ledger-group architecture and mirroring engine so a single entity can maintain parallel statutory/tax/management accounting bases without duplicating operational subledgers.
 
 ---
 
@@ -333,7 +333,7 @@ Verified via `GET /api/v1/reconciliation/control-tie-out` (`ADR-0006`, `#78`, `#
 ## 6. Database Schema & Persistence Architecture
 
 ### 6.1 Database Topology
-- **File:** `data/systems/<slug>.db` (`PRAGMA user_version = 6`, `journal_mode = WAL`, `foreign_keys = ON`).
+- **File:** `data/systems/<slug>.db` (`PRAGMA user_version = 7`, `journal_mode = WAL`, `foreign_keys = ON`).
 - **Migrations:** Forward-only in `src/models/ledger/db.js`; writes `<db>.pre-v<N>.bak` before upgrading (`3e206f77`). Downgrading binary against newer schema fails fast with `SCHEMA_NEWER_THAN_APP`.
 
 ### 6.2 Core Entity-Relationship Diagram
@@ -713,7 +713,7 @@ All endpoints live under `/api/v1/*`, require session/token authentication, enfo
 | `409` | `ALREADY_REVERSED` | Attempt to reverse a journal that already has `voided_by_entry_id` | *"This entry has already been reversed."* |
 | `423` | `PERIOD_LOCKED` | `entry_date <= lock_through_date` or closed fiscal period (`nonRetryable: true`) | *"This accounting period is closed. Choose an open date or record an adjusting entry in the current period."* |
 
-- **Diagnostics:** `GET /api/v1/erp/diagnostics` reports `Entry.Books` health (`ok`), schema `v6`, and links to Tenant Request Traces (`/request-traces.html`) filtered by `module=entry.books`.
+- **Diagnostics:** `GET /api/v1/erp/diagnostics` reports `Entry.Books` health (`ok`), schema `v7`, and links to Tenant Request Traces (`/request-traces.html`) filtered by `module=entry.books`.
 
 ---
 
@@ -727,7 +727,7 @@ All endpoints live under `/api/v1/*`, require session/token authentication, enfo
 | **Ledger Events & Posting Rules** | `test/integration/books/ledger-events-http-authority.test.js`, `ledger-event-idempotency-replay.test.js`, `test/integration/cross-module/posting-rules-engine.test.js` | HMAC producer trust, idempotent replay, `BigInt` GST split, rule resolution |
 | **Tax, BAS & Jurisdictions** | `test/integration/books/bas-snapshots-and-cash-gst.test.js`, `tax-engine-jurisdictions.test.js` | AU/NZ/UK/US tax presets, effective-dated tax versions, SHA-256 lodged BAS |
 | **Access-Tier Scoping & SoD** | `test/integration/accounting/account-access-tier-scoping.test.js`, `test/unit/auth/permission-graph.test.js` | Masked contra lines (`Dr === Cr`), Admin Duty SoD isolation |
-| **v2 UI & Migrations** | `test/unit/ui/ux-stage3-4-books-treasury-v2.test.js`, `test/migrations/books/v5-to-v6-current-schema-upgrade.test.js` | `/v2/#books` CSP safety, schema `v5 → v6` upgrade |
+| **v2 UI & Migrations** | `test/unit/ui/ux-stage3-4-books-treasury-v2.test.js`, `test/migrations/books/v5-to-v6-current-schema-upgrade.test.js` | `/v2/#books` CSP safety, schema `v5 → v7` upgrade |
 
 ```bash
 # Fast Books verification command
