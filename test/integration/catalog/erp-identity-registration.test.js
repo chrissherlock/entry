@@ -22,17 +22,6 @@ function scopedCreateOperationKey(rawKey) {
   return `catalog-create:${digest}`;
 }
 
-function deterministicProvisioningUuid(operationKey, purpose) {
-  const bytes = crypto.createHash('sha256')
-    .update('entry-catalog-provisioning-v1\\0' + purpose + '\\0' + operationKey)
-    .digest()
-    .subarray(0, 16);
-  bytes[6] = (bytes[6] & 0x0f) | 0x50;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = bytes.toString('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
 function scalar(db, sql, ...params) {
   return Number(db.prepare(sql).get(...params).count);
 }
@@ -169,9 +158,16 @@ test('ERP and module identity collisions fail closed without reassigning or part
       });
 
       const rawKey = `issue-649-${collision}-collision`;
-      const operationKey = scopedCreateOperationKey(rawKey);
-      const collidingErpGuid = deterministicProvisioningUuid(operationKey, 'erp');
-      const collidingModuleGuid = deterministicProvisioningUuid(operationKey, 'module:books');
+      const collidingErpGuid = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+      const collidingModuleGuid = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      const originalRandomUUID = crypto.randomUUID.bind(crypto);
+      let uuidCalls = 0;
+      t.mock.method(crypto, 'randomUUID', () => {
+        uuidCalls += 1;
+        if (collision === 'erp' && uuidCalls === 1) return collidingErpGuid;
+        if (collision === 'module' && uuidCalls === 2 + ERP_MODULE_TYPES.indexOf('books')) return collidingModuleGuid;
+        return originalRandomUUID();
+      });
       const now = new Date().toISOString();
       const seedErpGuid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
