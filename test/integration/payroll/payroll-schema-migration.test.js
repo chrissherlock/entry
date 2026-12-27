@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { ensurePayrollAppSchema } from '../../../apps/payroll/db.js';
+import { ensurePayrollAppSchema, openPayrollDatabase } from '../../../apps/payroll/db.js';
+import { migratePayrollFromEntryDb } from '../../../apps/payroll/migrate.js';
 import { classifyLegacyPayrollCurrency } from '../../../apps/payroll/payroll-currency.js';
 
 test('Payroll schema adds calculation-batch posting identity to an existing posting-operations table', () => {
@@ -77,5 +78,63 @@ test('Payroll schema adds calculation-batch posting identity to an existing post
     );
   } finally {
     db.close();
+  }
+});
+
+test('legacy Entry payroll migration preserves UNKNOWN when the source schema has no currency provenance columns', () => {
+  const source = new DatabaseSync(':memory:');
+  const target = openPayrollDatabase(':memory:');
+  try {
+    source.exec(`
+      CREATE TABLE payroll_runs (
+        id INTEGER PRIMARY KEY,
+        ledger_id INTEGER NOT NULL,
+        pay_period_start TEXT NOT NULL,
+        pay_period_end TEXT NOT NULL,
+        pay_date TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        total_gross_cents INTEGER NOT NULL,
+        total_employer_tax_cents INTEGER NOT NULL DEFAULT 0,
+        total_tax_withheld_cents INTEGER NOT NULL DEFAULT 0,
+        total_super_benefit_cents INTEGER NOT NULL DEFAULT 0,
+        total_net_pay_cents INTEGER NOT NULL,
+        cash_account_id INTEGER NOT NULL,
+        wages_expense_account_id INTEGER NOT NULL,
+        payroll_tax_expense_account_id INTEGER,
+        tax_payable_account_id INTEGER,
+        super_payable_account_id INTEGER,
+        journal_entry_id INTEGER,
+        created_by_user_id INTEGER,
+        created_by_username TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO payroll_runs (
+        id, ledger_id, pay_period_start, pay_period_end, pay_date, description,
+        total_gross_cents, total_net_pay_cents, cash_account_id, wages_expense_account_id,
+        created_at
+      ) VALUES (1, 1, '2025-12-01', '2025-12-14', '2025-12-15', 'legacy unknown', 10000, 9000, 1, 1, '2025-12-15T00:00:00.000Z');
+      CREATE TABLE payroll_lines (
+        id INTEGER PRIMARY KEY,
+        run_id INTEGER NOT NULL,
+        employee_name TEXT NOT NULL,
+        gross_cents INTEGER NOT NULL,
+        employer_tax_cents INTEGER NOT NULL DEFAULT 0,
+        tax_withheld_cents INTEGER NOT NULL DEFAULT 0,
+        super_benefit_cents INTEGER NOT NULL DEFAULT 0,
+        net_pay_cents INTEGER NOT NULL
+      );
+      INSERT INTO payroll_lines (id, run_id, employee_name, gross_cents, net_pay_cents)
+      VALUES (1, 1, 'Legacy Worker', 10000, 9000);
+    `);
+
+    const result = migratePayrollFromEntryDb(source, target);
+    assert.equal(result.migratedRows, 2);
+    const migrated = target.prepare('SELECT currency, currency_verified FROM payroll_runs WHERE id = 1').get();
+    assert.equal(migrated.currency, null);
+    assert.equal(migrated.currency_verified, 0);
+    assert.equal(classifyLegacyPayrollCurrency({ currency: migrated.currency, currencyVerified: migrated.currency_verified }), 'UNKNOWN');
+  } finally {
+    target.close();
+    source.close();
   }
 });
