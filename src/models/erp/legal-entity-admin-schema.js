@@ -55,7 +55,7 @@ function verify(db) {
   const proposalView = db.prepare("SELECT 1 FROM sqlite_master WHERE type='view' AND name='bookkeeping_system_owner_proposals_current'").get();
   if (!proposalView) throw new Error('Current owner-proposal projection is missing.');
   const lifecycleProposalColumns = new Set(db.prepare('PRAGMA table_info(accounting_entity_lifecycle_proposals)').all().map((row) => String(row.name)));
-  for (const column of ['accounting_entity_ref','event_type','related_accounting_entity_ref','effective_at','claim_ref','verification_decision_ref','expected_lifecycle_event_ref','maker_principal_ref','maker_role','maker_duty','maker_capability','request_id','correlation_id','idempotency_ref']) {
+  for (const column of ['bookkeeping_system_ref','accounting_entity_ref','event_type','related_accounting_entity_ref','effective_at','claim_ref','verification_decision_ref','expected_lifecycle_event_ref','maker_principal_ref','maker_role','maker_duty','maker_capability','request_id','correlation_id','idempotency_ref']) {
     if (!lifecycleProposalColumns.has(column)) throw new Error('Entity lifecycle proposal column is missing: ' + column);
   }
   const lifecycleDecisionColumns = new Set(db.prepare('PRAGMA table_info(accounting_entity_lifecycle_proposal_decisions)').all().map((row) => String(row.name)));
@@ -139,6 +139,7 @@ function createSchema(db) {
       LEFT JOIN bookkeeping_system_owner_proposal_decisions d ON d.proposal_ref = p.proposal_ref;
     CREATE TABLE accounting_entity_lifecycle_proposals (
       lifecycle_proposal_ref TEXT PRIMARY KEY NOT NULL DEFAULT ('alp_' || lower(hex(randomblob(16)))),
+      bookkeeping_system_ref TEXT NOT NULL CHECK (length(trim(bookkeeping_system_ref)) > 0),
       accounting_entity_ref TEXT NOT NULL REFERENCES accounting_entities(accounting_entity_ref) ON DELETE RESTRICT ON UPDATE RESTRICT,
       event_type TEXT NOT NULL CHECK (event_type IN ('ARCHIVED','REACTIVATED','SUPERSEDED')),
       related_accounting_entity_ref TEXT REFERENCES accounting_entities(accounting_entity_ref) ON DELETE RESTRICT ON UPDATE RESTRICT,
