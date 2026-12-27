@@ -30,6 +30,11 @@ test('acknowledgement and settlement currency boundaries require exact verified 
     (error) => error.code === 'PAYROLL_CURRENCY_MISMATCH'
   );
   assert.throws(
+    () => assertPayrollSettlementCurrencyMatch({ sourceCurrency: 'AUD', targetCurrency: 'NZD' }),
+    (error) => error.code === 'PAYROLL_CURRENCY_MISMATCH',
+    'a reversal must preserve the originating currency'
+  );
+  assert.throws(
     () => assertPayrollSettlementCurrencyMatch({ sourceCurrency: null, targetCurrency: 'AUD' }),
     (error) => error.code === 'PAYROLL_CURRENCY_UNKNOWN'
   );
