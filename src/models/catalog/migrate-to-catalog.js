@@ -530,6 +530,23 @@ export function createCatalogMigrationOpener({
       fs.closeSync(dataDirFd);
     }
       resources.release(catalogOwnership);
+      // Re-run the ownership-scoped cleanup after all tenant/catalog handles
+      // have been released. This catches SQLite sidecars or schema backups
+      // materialized during the final close boundary without scanning or
+      // deleting unrelated migration artifacts.
+      cleanupOwnedWorkingArtifacts();
+      const remainingOwnedArtifacts = [
+        workingDbPath,
+        workingDbPath + '-wal',
+        workingDbPath + '-shm',
+        workingDbPath + '-journal',
+        workingDbPath + '.pre-v7.bak',
+        snapshotPath,
+        workingAttachmentsDir,
+      ].filter(filesystemEntryExists);
+      if (remainingOwnedArtifacts.length) {
+        throw new Error('Legacy Catalog migration could not remove every attempt-owned working artifact.');
+      }
       return catalog;
   });
   } catch (migrationError) {
