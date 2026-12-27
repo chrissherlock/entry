@@ -1,6 +1,6 @@
 # Legal-Entity Identity and Book-Local Party Boundaries
 
-> **Status:** `Project-owner accepted v1 design direction; all six AC-03 design gates verified (14/16 overall); #627 parent acceptance and #623 integration acceptance outstanding`
+> **Status:** `Project-owner accepted v1 design direction; all six AC-03 design gates verified and explicitly accepted by #627 (15/16 overall); #623 has verified AC-02.1/.2 integration, with AC-02.3 and full integrated acceptance outstanding`
 > **Owner:** Cross-cutting identity and Books domain; decisions remain with the owning issues identified below
 > **Updated:** `2026-12-27`
 > **Linked Issues:** [#628](https://github.com/chrissherlock/entry/issues/628), [#623](https://github.com/chrissherlock/entry/issues/623), [#627](https://github.com/chrissherlock/entry/issues/627), [#629](https://github.com/chrissherlock/entry/issues/629), [#630](https://github.com/chrissherlock/entry/issues/630), [#626](https://github.com/chrissherlock/entry/issues/626)
@@ -248,21 +248,21 @@ The integrated contract must be checked against at least these cases:
 13. A legacy `entity_id` is a book, project, routing or placeholder value rather than a legal entity.
 14. A book closes while historical profile, identity and ledger-owner references must remain reconstructable.
 
-The scenario matrix is conceptual. #627 must validate jurisdictional effects and explicitly accept the #628 handoff; #623 must complete its own integrated review and accept the returned boundary; #629 must complete its remaining granular identifier gates; #630's evidence/verification contract is complete and accepted by #627. #626's mapping/compatibility handoff is complete and accepted; it does not map actual legacy values.
+The scenario matrix is conceptual. #627 has validated its bounded jurisdictional inputs and explicitly accepted the six-gate #628 AC-03 package; unsupported legal effects remain unresolved. #623 has verified its AC-02.1 canonical accounting-entity identity and AC-02.2 legal-basis/relationship contracts, including the generic one-or-more supported legal-basis relationship rule. #623 must still complete AC-02.3, its owner-control gates and full integrated acceptance of this consolidated boundary. #629's design gates are 13/14 verified; only explicit #627 immediate-parent acceptance remains. #630's evidence/verification contract is complete and accepted by #627. #626's mapping/compatibility handoff is complete and accepted; it does not map actual legacy values.
 
 ## 12. Remaining owner reviews and acceptance gates
 
 | Owner | Required decision before #628 acceptance |
 |---|---|
-| #627 | Complete its remaining jurisdiction-specific personality/legal-form/arrangement/branch/capacity classifications with authoritative sources, review the verified #628 scenario/relationship matrices and explicitly accept the consolidated boundary as immediate parent. The v1 profile contract is project-owner accepted. |
-| #623 | Complete its remaining accounting-entity legal-basis/profile-cardinality and owner authority/approval/effective-time/correction evidence, then explicitly accept the integrated #628 handoff after #627 parent acceptance. The ADR-0002-compatible system owner/ledger-inheritance v1 contract is project-owner accepted. |
-| #629 | Complete remaining granular identifier-type, permitted-subject, sensitivity, uniqueness, protected-value and assignment-lifecycle gates with authoritative sources. The v1 assignment/protected-value contract and its #628 consumer reference mapping are project-owner accepted. |
+| #627 | **Complete for the #628 AC-03 handoff:** its AC-02 jurisdiction/profile, legal-form and capacity/authority catalogue is verified at 11/11; it explicitly accepted #628's six-gate AC-03 package in [comment 8115418293](https://github.com/chrissherlock/entry/issues/627#issuecomment-8115418293). Unsupported jurisdictional effects remain unresolved rather than inferred. |
+| #623 | **Integrated review in progress:** AC-02.1 canonical accounting-entity identity and AC-02.2 legal-basis/relationship lifecycle are verified in [#623](https://github.com/chrissherlock/entry/issues/623) (6/13 gates). AC-02.3 identifier/evidence integration, AC-03 owner authority/approval/effective-time/correction gates and full-package #628 acceptance remain. Arrangement/profile and accounting-entity/profile cardinalities remain unresolved under #627/#628; no global profile cardinality is inferred. The ADR-0002-compatible system owner/ledger-inheritance v1 contract is project-owner accepted. |
+| #629 | Design contract is 13/14 VERIFIED; only explicit #627 immediate-parent acceptance remains. The v1 assignment/protected-value contract and its #628 consumer reference mapping are project-owner accepted. Candidate identifier types remain disabled until the parent decision is recorded. |
 | #630 | CLOSED at 8/8 VERIFIED and accepted by #627. The v1 claim/evidence/decision contract and #628 consumer boundary are project-owner accepted; detailed contract merged in PR #990. |
 | #626 | **Complete — closed 8/8.** Source/persistence and producer/consumer inventory, provenance/immutable-history analysis, evidence-based mapping design and staged compatibility handoff accepted for #620/#623. No real legacy values were mapped. |
-| #627 (immediate parent) | Explicitly accept the consolidated #628 boundary after the above owner contracts are reconciled. |
-| #623 (higher-level integrator) | Accept the returned consolidated contract and reconcile it with the broader legal-entity and Books-ledger ownership model. |
+| #627 (immediate parent) | **Accepted:** the six #628 AC-03 gates and exact cross-contract reference map were accepted in [comment 8115418293](https://github.com/chrissherlock/entry/issues/627#issuecomment-8115418293). |
+| #623 (higher-level integrator) | Complete AC-02.3 and the remaining owner-control gates, then explicitly accept or return exact changes for the complete #628 package. Its AC-02.1/.2 review is recorded; this is not yet full-package acceptance. |
 
-The remaining jurisdiction-specific review and explicit #627/#623 parent decisions are tracked in #628. The project owner accepted the v1 draft; all six AC-03 design gates are now verified (14/16 total). The AC-03 parent group remains open pending #627's disposition of jurisdiction-dependent rows and explicit acceptance; #623 integrated acceptance follows. The issue dashboard remains authoritative.
+The #627 immediate-parent decision is complete: all six #628 AC-03 gates are verified and explicitly accepted, bringing the issue to 15/16 gates (93.75%). The only remaining #628 gate is AC-04.2: #623's full integrated acceptance. #623 has verified its own AC-02.1/.2 contracts (6/13 gates); AC-02.3 and owner-control gates remain. The project-owner v1 design direction does not resolve unsupported jurisdiction-specific effects or authorize implementation. The issue dashboard remains authoritative.
 
 ## 13. Explicit non-goals and implementation gate
 
