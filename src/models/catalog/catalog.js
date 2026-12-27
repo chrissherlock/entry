@@ -585,7 +585,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   let coreService = null;
   function getCoreService() {
     if (!coreService) {
-      coreDb = openCoreDatabase(path.join(resolvedDataDir, 'core.db'));
+      coreDb = openCoreDatabase(path.join(canonicalDataDir, 'core.db'));
       coreService = createEntryCoreService(coreDb);
     }
     return coreService;
