@@ -26,6 +26,46 @@ A newly migrated or upgraded database remains unassigned until a separately auth
 | bookkeeping_system_accounting_entity_owner | Read-only view of the singleton system owner. Ledger consumers resolve the same system owner; they do not select an independent owner. |
 | erp_legal_entity_schema_migrations | Versioned migration register for this additive schema package. |
 
+## 2A. Relationship diagram
+
+```mermaid
+erDiagram
+  ACCOUNTING_ENTITIES ||--o{ ACCOUNTING_ENTITY_BASIS_RELATIONSHIPS : supports
+  ACCOUNTING_ENTITY_BASIS_RELATIONSHIPS ||--o{ ACCOUNTING_ENTITY_BASIS_EVIDENCE_REFS : cites
+  ACCOUNTING_ENTITIES ||--o{ ACCOUNTING_ENTITY_LIFECYCLE_EVENTS : lifecycle
+  ACCOUNTING_ENTITIES ||--o{ ACCOUNTING_ENTITY_LINEAGE : predecessor
+  ACCOUNTING_ENTITIES ||--o{ ACCOUNTING_ENTITY_LINEAGE : successor
+  ACCOUNTING_ENTITIES ||--o{ BOOKKEEPING_SYSTEM_OWNER_HISTORY : assigned_owner
+  BOOKKEEPING_SYSTEM_OWNER_HISTORY ||--o| BOOKKEEPING_SYSTEM_ACCOUNTING_ENTITY : current_projection
+```
+
+## 2B. Key data dictionary
+
+| Table / column | Meaning and constraint |
+|---|---|
+| accounting_entities.accounting_entity_ref | Database-generated opaque ae_ reference; primary key; immutable and never reused. |
+| accounting_entities.created_at | UTC recorded creation time; the entity row carries no mutable legal name or inferred identity attributes. |
+| accounting_entity_basis_relationships.subject_kind / subject_ref | Typed legal-person or legal-arrangement endpoint; never a bare party ID or tenant/system/ledger ID. |
+| accounting_entity_basis_relationships.jurisdiction_profile_ref / profile_version | Exact #627 jurisdiction profile and immutable version. |
+| accounting_entity_basis_relationships.legal_form_ref / legal_form_version | Profile-qualified legal-form reference and immutable version. |
+| accounting_entity_basis_relationships.authority_ref / authority_version | Exact issuing/competent authority and version. |
+| accounting_entity_basis_relationships.verification_channel_ref / channel_version | Permitted source channel and version. |
+| accounting_entity_basis_relationships.verifier_eligibility_rule_ref / rule_version | Applicable verifier-eligibility rule and version. |
+| accounting_entity_basis_relationships.identifier_assignment_ref / identifier_type_ref / identifier_type_version | Optional all-or-none opaque #629 references; no raw or protected value. |
+| accounting_entity_basis_relationships.claim_ref / claim_version / verification_decision_ref | Exact #630 claim version and decision used for the legal-basis assertion. |
+| accounting_entity_basis_relationships.valid_from / valid_to / recorded_at | Legal-effective interval and separate UTC system-recorded time. |
+| accounting_entity_basis_relationships.actor_principal_ref / reason / supersedes_relationship_ref | Attributable append-only assertion and correction chain. |
+| accounting_entity_basis_evidence_refs.evidence_document_ref / evidence_role_ref / evidence_role_version | Opaque #630 evidence and role references; no payload or storage locator. |
+| accounting_entity_lifecycle_events.event_type / effective_at / recorded_at | Append-only archive, reactivation or supersession event with separate effective and recorded times. |
+| accounting_entity_lineage.predecessor_accounting_entity_ref / successor_accounting_entity_ref | Typed internal entity-to-entity lineage endpoints; cycle-checked and non-transferable by implication. |
+| bookkeeping_system_owner_history.event_type / accounting_entity_ref | Assignment, correction or revocation in the single Bookkeeping System owner event chain. |
+| bookkeeping_system_owner_history.actor_principal_ref / approver_principal_ref | Distinct maker/checker references; self-approval is rejected. |
+| bookkeeping_system_owner_history.claim_ref / verification_decision_ref | Exact evidence-backed claim and decision required for assignment. |
+| bookkeeping_system_owner_history.supersedes_event_ref / effective_at / recorded_at | Single chronological event chain with append-only correction and distinct business/system time. |
+| bookkeeping_system_accounting_entity.version / owner_event_ref | Singleton current projection, guarded by a matching event and optimistic version increment. |
+
+Local foreign keys enforce relationships among registry/history rows. References owned by #627–#630 are deliberately stored as typed opaque references rather than duplicated as local tables; #625 must resolve and revalidate them through their owning contracts before any assignment.
+
 ## 3. Sensitive-data and domain boundaries
 
 The registry stores references, not the records owned by other domains:
