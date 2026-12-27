@@ -1,0 +1,222 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" role="img" aria-labelledby="title desc">
+  <title id="title">Entry.ERP — v2.0 Daintree Application Shell &amp; 4-Slot Workbench Wireframe</title>
+  <desc id="desc">Mid-fidelity desktop wireframe of the canonical Entry.ERP v2.0 Daintree shell showing the slim top context bar with sidebar toggle and Help button, collapsible and resizable left sidebar, 3 functional summary KPI cards with icons and drill-down links, classic underline domain tabs, and an in-place Review-Before-Commit drawer displaying a balanced Entry.Books Dr/Cr preview.</desc>
+  <defs>
+    <style>text { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }</style>
+  </defs>
+
+  <!-- Explicit Light Canvas for GitHub Light & Dark Mode Readability -->
+  <rect x="0" y="0" width="1200" height="720" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- 1. Slim Top Context Bar -->
+  <rect x="0" y="0" width="1200" height="56" rx="12" fill="#FFFFFF"/>
+  <rect x="0" y="44" width="1200" height="12" fill="#FFFFFF"/>
+  <line x1="0" y1="56" x2="1200" y2="56" stroke="#CBD5E1" stroke-width="1"/>
+
+  <!-- Sidebar Collapse Toggle (Cmd+\) -->
+  <rect x="14" y="13" width="30" height="30" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <line x1="22" y1="22" x2="36" y2="22" stroke="#334155" stroke-width="1.8" stroke-linecap="round"/>
+  <line x1="22" y1="28" x2="36" y2="28" stroke="#334155" stroke-width="1.8" stroke-linecap="round"/>
+  <line x1="22" y1="34" x2="36" y2="34" stroke="#334155" stroke-width="1.8" stroke-linecap="round"/>
+
+  <!-- Brand Mark -->
+  <rect x="54" y="14" width="28" height="28" rx="6" fill="#0F4C3A"/>
+  <text x="68" y="33" text-anchor="middle" font-size="14" font-weight="700" fill="#FFFFFF">E</text>
+  <text x="92" y="34" font-size="16" font-weight="700" fill="#0F172A">Entry.ERP</text>
+
+  <!-- Active System Context + Compact PROD Pill -->
+  <line x1="186" y1="16" x2="186" y2="40" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="202" y="33" font-size="13" font-weight="600" fill="#334155">Acme Trading Pty Ltd · AUD</text>
+  <rect x="386" y="17" width="48" height="22" rx="11" fill="#DCFCE7" stroke="#16A34A" stroke-width="1"/>
+  <text x="410" y="32" text-anchor="middle" font-size="11" font-weight="700" fill="#166534">PROD</text>
+
+  <!-- Right Top-Bar Controls: View Indicator, ? Help, Theme, Account Menu -->
+  <text x="846" y="33" font-size="12" font-weight="600" fill="#475569">Business View</text>
+  <rect x="942" y="13" width="30" height="30" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="957" y="33" text-anchor="middle" font-size="14" font-weight="700" fill="#0F4C3A">?</text>
+  <rect x="982" y="13" width="36" height="30" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <circle cx="1000" cy="28" r="6" fill="none" stroke="#334155" stroke-width="1.6"/>
+  <rect x="1028" y="13" width="136" height="30" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="1096" y="32" text-anchor="middle" font-size="12" font-weight="600" fill="#0F172A">Account Menu &#9662;</text>
+
+  <!-- Callout Pin 1: Slim Top Context Bar -->
+  <circle cx="1182" cy="18" r="11" fill="#1D4ED8"/>
+  <text x="1182" y="22" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+
+  <!-- 2. Persistent Collapsible & Resizable Left Sidebar -->
+  <rect x="0" y="56" width="216" height="664" fill="#FFFFFF"/>
+  <line x1="216" y1="56" x2="216" y2="720" stroke="#CBD5E1" stroke-width="1"/>
+
+  <text x="18" y="84" font-size="11" font-weight="700" letter-spacing="0.8" fill="#64748B">WORKSPACE</text>
+  <rect x="12" y="94" width="192" height="32" rx="6" fill="#F8FAFC"/>
+  <text x="26" y="115" font-size="13" fill="#334155">Home Overview</text>
+
+  <text x="18" y="150" font-size="11" font-weight="700" letter-spacing="0.8" fill="#64748B">FINANCE</text>
+  <text x="26" y="174" font-size="13" fill="#334155">Entry.Books</text>
+  <text x="26" y="200" font-size="13" fill="#334155">Entry.Treasury</text>
+  <text x="26" y="226" font-size="13" fill="#334155">Entry.Tax</text>
+
+  <text x="18" y="260" font-size="11" font-weight="700" letter-spacing="0.8" fill="#64748B">OPERATIONS</text>
+  <rect x="12" y="270" width="192" height="34" rx="6" fill="#ECFDF5" stroke="#0F4C3A" stroke-width="1.2"/>
+  <text x="26" y="292" font-size="13" font-weight="700" fill="#0F4C3A">Entry.Payables</text>
+  <text x="26" y="324" font-size="13" fill="#334155">Entry.Receivables</text>
+  <text x="26" y="350" font-size="13" fill="#334155">Entry.Stock</text>
+  <text x="26" y="376" font-size="13" fill="#334155">Entry.Assets</text>
+  <text x="26" y="402" font-size="13" fill="#334155">Entry.Projects</text>
+
+  <text x="18" y="436" font-size="11" font-weight="700" letter-spacing="0.8" fill="#64748B">PEOPLE &amp; FINANCE</text>
+  <text x="26" y="460" font-size="13" fill="#334155">Entry.Pay</text>
+  <text x="26" y="486" font-size="13" fill="#334155">Entry.Lease · Loan</text>
+  <text x="26" y="512" font-size="13" fill="#334155">Entry.Investments</text>
+
+  <line x1="16" y1="612" x2="200" y2="612" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="26" y="638" font-size="13" font-weight="600" fill="#334155">Tenant Settings &amp; IAM</text>
+  <text x="26" y="664" font-size="13" fill="#475569">Tenant Diagnostics</text>
+  <text x="18" y="700" font-size="11" fill="#64748B">Cmd+\ collapse · drag edge</text>
+
+  <!-- Callout Pin 2: Sidebar -->
+  <circle cx="216" cy="287" r="11" fill="#1D4ED8"/>
+  <text x="216" y="291" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+
+  <!-- Main Fluid Workbench Pane (Left of Drawer) -->
+  <!-- Slot 1: Header + Primary CTAs -->
+  <text x="240" y="96" font-size="22" font-weight="700" fill="#0F172A">Entry.Payables</text>
+  <text x="240" y="118" font-size="12.5" fill="#475569">Supplier bills, 3-way match, approvals &amp; payment release.</text>
+  <rect x="572" y="76" width="134" height="34" rx="7" fill="#0F4C3A"/>
+  <text x="639" y="98" text-anchor="middle" font-size="12.5" font-weight="600" fill="#FFFFFF">+ New Bill</text>
+  <rect x="716" y="76" width="128" height="34" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="780" y="98" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0F172A">Draft Batch</text>
+
+  <!-- Slot 2: 3 Functional Summary / KPI Cards (Enriched with Icon, Context & Drill-Down Link) -->
+  <!-- Card 1 -->
+  <rect x="240" y="138" width="194" height="104" rx="9" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <rect x="254" y="150" width="22" height="22" rx="5" fill="#ECFDF5"/>
+  <text x="265" y="165" text-anchor="middle" font-size="12" font-weight="700" fill="#0F4C3A">$</text>
+  <text x="284" y="165" font-size="10.5" font-weight="700" letter-spacing="0.5" fill="#475569">OPEN PAYABLES</text>
+  <text x="254" y="196" font-size="21" font-weight="700" fill="#0F172A">$24,850.00</text>
+  <text x="254" y="214" font-size="11" fill="#64748B">6 approved bills unpaid</text>
+  <text x="254" y="232" font-size="11" font-weight="600" fill="#0F4C3A">View Ledger &#8594;</text>
+
+  <!-- Card 2 (Warning tint because overdue > 0) -->
+  <rect x="444" y="138" width="194" height="104" rx="9" fill="#FFFFFF" stroke="#D97706" stroke-width="1.2"/>
+  <rect x="458" y="150" width="22" height="22" rx="5" fill="#FEF3C7"/>
+  <text x="469" y="165" text-anchor="middle" font-size="12" font-weight="700" fill="#B45309">!</text>
+  <text x="488" y="165" font-size="10.5" font-weight="700" letter-spacing="0.5" fill="#92400E">AWAITING APPROVAL</text>
+  <text x="458" y="196" font-size="21" font-weight="700" fill="#0F172A">4 bills</text>
+  <text x="458" y="214" font-size="11" fill="#92400E">2 past due · 3-way matched</text>
+  <text x="458" y="232" font-size="11" font-weight="600" fill="#B45309">Review Queue &#8594;</text>
+
+  <!-- Card 3 -->
+  <rect x="648" y="138" width="196" height="104" rx="9" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <rect x="662" y="150" width="22" height="22" rx="5" fill="#EFF6FF"/>
+  <text x="673" y="165" text-anchor="middle" font-size="12" font-weight="700" fill="#1D4ED8">&#10003;</text>
+  <text x="692" y="165" font-size="10.5" font-weight="700" letter-spacing="0.5" fill="#475569">MATCHED POs</text>
+  <text x="662" y="196" font-size="21" font-weight="700" fill="#0F172A">12 / 12</text>
+  <text x="662" y="214" font-size="11" fill="#64748B">Zero price/qty variances</text>
+  <text x="662" y="232" font-size="11" font-weight="600" fill="#0F4C3A">POs &amp; Receipts &#8594;</text>
+
+  <!-- Callout Pin 3: Functional Summary Cards -->
+  <circle cx="240" cy="138" r="11" fill="#1D4ED8"/>
+  <text x="240" y="142" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+
+  <!-- Slot 3: Single-Row Underline Domain Tabs + Table -->
+  <rect x="240" y="258" width="604" height="442" rx="9" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="256" y="286" font-size="13" font-weight="700" fill="#0F4C3A">Supplier Bills</text>
+  <rect x="256" y="294" width="84" height="3" rx="1.5" fill="#0F4C3A"/>
+  <text x="360" y="286" font-size="13" font-weight="500" fill="#475569">POs &amp; Receipts</text>
+  <text x="478" y="286" font-size="13" font-weight="500" fill="#475569">Payment Batches</text>
+  <text x="606" y="286" font-size="13" font-weight="500" fill="#475569">Suppliers</text>
+  <line x1="240" y1="297" x2="844" y2="297" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Filter Toolbar (Compact Search + Dropdown — Zero Pills) -->
+  <rect x="256" y="310" width="230" height="32" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="268" y="330" font-size="12" fill="#64748B">Filter supplier or bill #...</text>
+  <rect x="496" y="310" width="140" height="32" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="508" y="330" font-size="12" fill="#334155">Status: All &#9662;</text>
+
+  <!-- Table Header -->
+  <rect x="241" y="354" width="602" height="34" fill="#F8FAFC"/>
+  <line x1="240" y1="388" x2="844" y2="388" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="256" y="376" font-size="11" font-weight="700" fill="#475569">BILL #</text>
+  <text x="348" y="376" font-size="11" font-weight="700" fill="#475569">SUPPLIER</text>
+  <text x="540" y="376" font-size="11" font-weight="700" fill="#475569">TOTAL</text>
+  <text x="650" y="376" font-size="11" font-weight="700" fill="#475569">STATUS</text>
+
+  <!-- Row 1 (Selected) -->
+  <rect x="241" y="389" width="602" height="52" fill="#F0FDF4"/>
+  <text x="256" y="420" font-size="12.5" font-weight="700" fill="#0F172A">BILL-409</text>
+  <text x="348" y="420" font-size="12.5" fill="#0F172A">Pacific Timber Co</text>
+  <text x="540" y="420" font-size="12.5" font-weight="600" fill="#0F172A">$1,100.00</text>
+  <rect x="650" y="404" width="128" height="22" rx="11" fill="#FEF3C7" stroke="#D97706" stroke-width="1"/>
+  <text x="714" y="419" text-anchor="middle" font-size="11" font-weight="700" fill="#92400E">Awaiting Approval</text>
+  <line x1="240" y1="441" x2="844" y2="441" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Row 2 -->
+  <text x="256" y="474" font-size="12.5" font-weight="600" fill="#0F172A">BILL-408</text>
+  <text x="348" y="474" font-size="12.5" fill="#0F172A">CloudHost Australia</text>
+  <text x="540" y="474" font-size="12.5" fill="#0F172A">$440.00</text>
+  <rect x="650" y="458" width="144" height="22" rx="11" fill="#DCFCE7" stroke="#16A34A" stroke-width="1"/>
+  <text x="722" y="473" text-anchor="middle" font-size="11" font-weight="700" fill="#166534">Approved · Posted</text>
+  <line x1="240" y1="495" x2="844" y2="495" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Row 3 -->
+  <text x="256" y="528" font-size="12.5" font-weight="600" fill="#0F172A">BILL-407</text>
+  <text x="348" y="528" font-size="12.5" fill="#0F172A">Metro Freight Logistics</text>
+  <text x="540" y="528" font-size="12.5" fill="#0F172A">$2,310.00</text>
+  <rect x="650" y="512" width="102" height="22" rx="11" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1"/>
+  <text x="701" y="527" text-anchor="middle" font-size="11" font-weight="700" fill="#334155">Saved (Draft)</text>
+  <line x1="240" y1="549" x2="844" y2="549" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Minimal-Pill Discipline Note -->
+  <text x="256" y="682" font-size="11" fill="#64748B">Underline tabs &amp; dropdown filters (zero nav pills); lifecycle status pills used sparingly.</text>
+
+  <!-- Slot 4: In-Place Detail / Review-Before-Commit Drawer -->
+  <rect x="860" y="72" width="324" height="628" rx="10" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5"/>
+  <text x="880" y="102" font-size="16" font-weight="700" fill="#0F172A">Review Before Commit</text>
+  <text x="880" y="122" font-size="12" fill="#475569">Approve BILL-409 · Pacific Timber Co</text>
+  <line x1="860" y1="136" x2="1184" y2="136" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Inline Control Evidence (Left Accent Border) -->
+  <rect x="880" y="150" width="284" height="84" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <rect x="880" y="150" width="4" height="84" rx="2" fill="#0F4C3A"/>
+  <text x="896" y="172" font-size="11.5" font-weight="700" fill="#0F4C3A">Control Evidence Verified</text>
+  <text x="896" y="192" font-size="11.5" fill="#334155">&#10003; 3-Way Match: PO-118 + GRN-92</text>
+  <text x="896" y="210" font-size="11.5" fill="#334155">&#10003; SoD: Maker (A. Lee) &#8800; Checker (You)</text>
+  <text x="896" y="226" font-size="11" fill="#64748B">Reversible via credit note / reversal</text>
+
+  <!-- Resulting Entry.Books Journal Preview -->
+  <text x="880" y="264" font-size="12.5" font-weight="700" fill="#0F172A">Resulting Entry.Books Journal</text>
+  <rect x="880" y="276" width="284" height="170" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="892" y="298" font-size="10.5" font-weight="700" fill="#475569">ACCOUNT</text>
+  <text x="1050" y="298" font-size="10.5" font-weight="700" fill="#475569">DR</text>
+  <text x="1118" y="298" font-size="10.5" font-weight="700" fill="#475569">CR</text>
+  <line x1="880" y1="308" x2="1164" y2="308" stroke="#CBD5E1" stroke-width="1"/>
+
+  <text x="892" y="330" font-size="11.5" fill="#0F172A">5100 Materials</text>
+  <text x="1032" y="330" font-size="11.5" fill="#0F172A">$1,000.00</text>
+  <text x="1126" y="330" font-size="11.5" fill="#64748B">—</text>
+
+  <text x="892" y="356" font-size="11.5" fill="#0F172A">1410 GST Paid</text>
+  <text x="1044" y="356" font-size="11.5" fill="#0F172A">$100.00</text>
+  <text x="1126" y="356" font-size="11.5" fill="#64748B">—</text>
+
+  <text x="892" y="382" font-size="11.5" fill="#0F172A">2000 AP Control</text>
+  <text x="1056" y="382" font-size="11.5" fill="#64748B">—</text>
+  <text x="1102" y="382" font-size="11.5" fill="#0F172A">$1,100.00</text>
+
+  <line x1="880" y1="402" x2="1164" y2="402" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="892" y="426" font-size="11.5" font-weight="700" fill="#0F4C3A">BALANCED TOTAL</text>
+  <text x="1032" y="426" font-size="11.5" font-weight="700" fill="#0F4C3A">$1,100.00</text>
+  <text x="1102" y="426" font-size="11.5" font-weight="700" fill="#0F4C3A">$1,100.00</text>
+
+  <!-- Drawer Footer Buttons -->
+  <line x1="860" y1="636" x2="1184" y2="636" stroke="#E2E8F0" stroke-width="1"/>
+  <rect x="880" y="650" width="110" height="36" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="935" y="673" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0F172A">Cancel</text>
+  <rect x="1002" y="650" width="162" height="36" rx="7" fill="#0F4C3A"/>
+  <text x="1083" y="673" text-anchor="middle" font-size="12.5" font-weight="600" fill="#FFFFFF">Approve &amp; Post</text>
+
+  <!-- Callout Pin 4: Review-Before-Commit Drawer -->
+  <circle cx="860" cy="72" r="11" fill="#1D4ED8"/>
+  <text x="860" y="76" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">4</text>
+</svg>
