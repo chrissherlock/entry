@@ -316,11 +316,12 @@ sequenceDiagram
     Lease-->>Pay: 200 OK (ack_id)
 
     Note over Pay,Books: Deduction acknowledgement creates no pool transaction or Books journal
-    Note over Lease,Books: Approved opening-balance posting is a separate workflow
-    Lease->>Outbox: Enqueue LEASE_NOVATED_OPENING_RECORDED / LEASE_NOVATED_OPENING_REVERSED
-    Outbox->>Books: POST /api/v1/ledger/events (Idempotency-Key)
-    Books->>Books: Validate period, resolve account roles, post balanced journal
-    Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
+    opt Separately approved opening-balance workflow (not triggered by the acknowledgement)
+        Lease->>Outbox: Enqueue LEASE_NOVATED_OPENING_RECORDED or LEASE_NOVATED_OPENING_REVERSED
+        Outbox->>Books: POST /api/v1/ledger/events (Idempotency-Key)
+        Books->>Books: Validate period, resolve asset roles, post balanced opening journal
+        Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
+    end
     Outbox->>Outbox: Mark ACKNOWLEDGED & store both Books IDs
 ```
 
