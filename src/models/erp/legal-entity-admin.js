@@ -512,6 +512,124 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     });
   }
 
+  function getOwnershipDiagnostics({ now = new Date().toISOString() } = {}) {
+    const instant = new Date(now);
+    if (!Number.isFinite(instant.getTime())) throw new TypeError('now must be a valid timestamp.');
+    const at = instant.toISOString();
+    const current = db.prepare(`
+      SELECT accounting_entity_ref AS accountingEntityRef,
+             owner_event_ref AS ownerEventRef, version, updated_at AS updatedAt
+      FROM bookkeeping_system_accounting_entity WHERE id = 1
+    `).get();
+    const pending = db.prepare(`
+      SELECT proposal_ref AS proposalRef, accounting_entity_ref AS accountingEntityRef,
+             effective_at AS effectiveAt, expected_owner_version AS expectedOwnerVersion,
+             created_at AS createdAt
+      FROM bookkeeping_system_owner_proposals_current
+      WHERE decision IS NULL
+      ORDER BY created_at, proposal_ref
+    `).all();
+    const future = pending.filter((proposal) => Date.parse(proposal.effectiveAt) > instant.getTime());
+    const reasons = [];
+    let status = 'VALID';
+    let basisRelationshipRef = null;
+    let lifecycleState = 'ACTIVE';
+
+    if (!current) {
+      status = 'UNASSIGNED';
+      reasons.push('SYSTEM_OWNER_MISSING');
+    } else {
+      const event = db.prepare(`
+        SELECT owner_event_ref AS ownerEventRef, event_type AS eventType,
+               accounting_entity_ref AS accountingEntityRef, effective_at AS effectiveAt,
+               claim_ref AS claimRef, verification_decision_ref AS verificationDecisionRef
+        FROM bookkeeping_system_owner_history WHERE owner_event_ref = ?
+      `).get(current.ownerEventRef);
+      if (!event || event.accountingEntityRef !== current.accountingEntityRef) {
+        status = 'CONFLICT';
+        reasons.push('OWNER_PROJECTION_HISTORY_MISMATCH');
+      } else {
+        if (Date.parse(event.effectiveAt) > instant.getTime()) {
+          status = 'FUTURE_DATED';
+          reasons.push('OWNER_EVENT_NOT_YET_EFFECTIVE');
+        }
+        const basis = db.prepare(`
+          SELECT basis_relationship_ref AS basisRelationshipRef,
+                 valid_from AS validFrom, valid_to AS validTo
+          FROM accounting_entity_basis_relationships
+          WHERE accounting_entity_ref = ? AND claim_ref = ?
+            AND verification_decision_ref = ?
+            AND valid_from <= ?
+            AND (valid_to IS NULL OR valid_to > ?)
+          ORDER BY valid_from DESC, rowid DESC LIMIT 1
+        `).get(current.accountingEntityRef, event.claimRef, event.verificationDecisionRef, event.effectiveAt, event.effectiveAt);
+        if (!basis) {
+          status = 'CONFLICT';
+          reasons.push('OWNER_EVENT_BASIS_MISSING');
+        } else {
+          basisRelationshipRef = basis.basisRelationshipRef;
+          if (Date.parse(basis.validFrom) > instant.getTime()) {
+            status = 'FUTURE_DATED';
+            reasons.push('LEGAL_BASIS_NOT_YET_EFFECTIVE');
+          } else if (basis.validTo && Date.parse(basis.validTo) <= instant.getTime()) {
+            status = 'EXPIRED';
+            reasons.push('LEGAL_BASIS_EXPIRED');
+          }
+        }
+        const lifecycle = db.prepare(`
+          SELECT event_type AS eventType
+          FROM accounting_entity_lifecycle_events
+          WHERE accounting_entity_ref = ?
+          ORDER BY rowid DESC LIMIT 1
+        `).get(current.accountingEntityRef);
+        if (lifecycle?.eventType === 'ARCHIVED' || lifecycle?.eventType === 'SUPERSEDED') {
+          lifecycleState = lifecycle.eventType;
+          status = 'INACTIVE';
+          reasons.push(lifecycle.eventType === 'ARCHIVED' ? 'ENTITY_ARCHIVED' : 'ENTITY_SUPERSEDED');
+        }
+        const historyCount = Number(db.prepare(
+          'SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history'
+        ).get().count);
+        if (historyCount !== Number(current.version)) {
+          status = 'CONFLICT';
+          reasons.push('OWNER_HISTORY_VERSION_MISMATCH');
+        }
+      }
+    }
+
+    if (pending.length > 1) {
+      reasons.push('MULTIPLE_PENDING_OWNER_PROPOSALS');
+      if (status === 'VALID' || status === 'UNASSIGNED') status = 'CONFLICT';
+    }
+    if (future.length && status === 'VALID') {
+      status = 'FUTURE_DATED';
+      reasons.push('FUTURE_OWNER_PROPOSAL_PENDING');
+    }
+    if (pending.length && status === 'VALID') {
+      status = 'PENDING_REVIEW';
+      reasons.push('OWNER_PROPOSAL_PENDING');
+    }
+
+    return {
+      bookkeepingSystemRef: systemRef,
+      status,
+      accountingEntityRef: current?.accountingEntityRef || null,
+      ownerEventRef: current?.ownerEventRef || null,
+      ownerVersion: Number(current?.version || 0),
+      effectiveAt: current
+        ? db.prepare('SELECT effective_at AS effectiveAt FROM bookkeeping_system_owner_history WHERE owner_event_ref = ?')
+          .get(current.ownerEventRef)?.effectiveAt || null
+        : null,
+      basisRelationshipRef,
+      lifecycleState,
+      pendingProposalCount: pending.length,
+      pendingProposalRefs: pending.map((proposal) => proposal.proposalRef),
+      futureProposalRefs: future.map((proposal) => proposal.proposalRef),
+      reasonCodes: [...new Set(reasons)],
+      evaluatedAt: at,
+    };
+  }
+
   return Object.freeze({
     getAccountingEntity,
     listAccountingEntities,
@@ -520,5 +638,6 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     createOwnerProposal,
     listOwnerProposals,
     decideOwnerProposal,
+    getOwnershipDiagnostics,
   });
 }
