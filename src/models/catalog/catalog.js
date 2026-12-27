@@ -5198,7 +5198,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       });
       tgtDb = measureClonePhase('targetBooksOpenAndMigrateMs', () =>
-        createDatabase(tgtDbPath, { attachmentsDir: tgtAttachmentsDir })
+        createDatabase(tgtDbPath, { attachmentsDir: tgtAttachmentsDir, writeSetupTokenFile: false })
       );
       const cloneDesc =
         cleanMode === 'full_unmasked'
@@ -7563,7 +7563,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let validatedLedgerMeta = null;
     try {
       fs.writeFileSync(tmpDbPath, dbBytes);
-      const checkDb = createDatabase(tmpDbPath, { attachmentsDir: path.join(tmpDir, 'attachments') });
+      const checkDb = createDatabase(tmpDbPath, { attachmentsDir: path.join(tmpDir, 'attachments'), writeSetupTokenFile: false });
       try {
         const row = checkDb
           .prepare(
