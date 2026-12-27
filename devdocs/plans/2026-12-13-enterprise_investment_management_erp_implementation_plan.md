@@ -1,11 +1,15 @@
-# Enterprise Investment Management & Accounting ERP Module: Comprehensive Implementation Plan
+# Enterprise Investment Management & Accounting ERP Module: Deferred Enterprise Vision (Reference Only)
 
 <!-- lifecycle-metadata -->
-> **Status:** `In Progress`
+> **Status:** `Superseded`
+> **Superseded By:** [Entry.Investments Stage 2 and Stage 3 Implementation Plan](2026-12-27-entry-investments-stage-2-3-implementation-plan.md)
 > **Owner:** entry.investments
-> **Updated:** 2026-12-15
-> **Roadmap Stage:** Wave 4 / Layer 4 (Stage 1 MVP Implemented in `apps/investments/*`; Stages 2–3 staged per `docs/specs/investment-management-staged-delivery.md`)
-> **Linked Issues:** #68, #70
+> **Updated:** 2026-12-27
+> **Roadmap Stage:** Wave 5 (Deferred Enterprise Vision — Phases 4–6 require a new ADR before any work begins)
+> **Linked Issues:** #68, #70, #156
+
+> **Deferred Vision & Non-Executable Reference Notice (2026-12-27, `#156`):**
+> This document is retained strictly as a **deferred long-term enterprise reference** and is **not** an active implementation schedule. Active Stages 2–3 work is governed exclusively by [2026-12-27-entry-investments-stage-2-3-implementation-plan.md](2026-12-27-entry-investments-stage-2-3-implementation-plan.md) and [docs/specs/investment-management-staged-delivery.md](../../docs/specs/investment-management-staged-delivery.md) (Wave 5). Complex OTC derivatives, AASB 9 / ASC 815 hedge accounting, OAS lattices, Monte Carlo MBS valuation, Kimball OLAP warehouses, and GIPS composites are deferred until promoted via a new ADR. The PostgreSQL DDL in Section 8 and the historical multi-quarter staffing tables below are **non-executable reference material only** and must not be used as `node:sqlite` migrations or project commitments.
 
 > **Entry.ERP Architecture & Current-Practice Alignment (2026-12-15):**
 > This blueprint has been aligned to **Entry.ERP's actual production architecture** rather than a greenfield PostgreSQL/microservices stack:

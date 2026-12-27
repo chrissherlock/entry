@@ -1,10 +1,12 @@
 # Specification: Investment Management Staged Delivery & Accounting-Precision Boundaries
 
 - **Status:** Approved Architecture Specification
-- **Date:** 2026-12-14
+- **Date:** 2026-12-14 (Reconciled 2026-12-27 per `#156`)
+- **Roadmap Stage:** Wave 5 ([Unified Master ERP Roadmap](../../devdocs/plans/2026-12-10-entry_erp_unified_roadmap.md))
 - **Extends:** [ADR-0001](../adr/0001-financial-system-of-record-architecture.md), [ADR-0006](../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [11-Domain ERP Ownership Matrix](erp-module-ownership-matrix.md)
-- **Refines:** [Enterprise Investment Management ERP Implementation Plan](../../devdocs/plans/2026-12-13-enterprise_investment_management_erp_implementation_plan.md)
-- **GitHub Issue:** `#70`
+- **Active Implementation Plan:** [Entry.Investments Stage 2 and Stage 3 Implementation Plan](../../devdocs/plans/2026-12-27-entry-investments-stage-2-3-implementation-plan.md)
+- **Deferred Reference Vision:** [Enterprise Investment Management Deferred Vision](../../devdocs/plans/2026-12-13-enterprise_investment_management_erp_implementation_plan.md)
+- **GitHub Issues:** `#70`, `#156`
 - **Reference Implementation:** `src/models/investments/precision-boundary.js`
 
 ---

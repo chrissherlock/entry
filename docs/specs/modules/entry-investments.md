@@ -88,7 +88,7 @@ flowchart LR
 3. **Immutable Tax Lots:** Once created, a lot's `original_units_e8` and `original_cost_base_cents` are never overwritten (except via auditable corporate-action adjustment records); disposals decrement `remaining_units_e8` via linked `investment_disposals` rows.
 
 ### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
-- **Enterprise Investment Management Plan** ([2026-12-13-enterprise_investment_management_erp_implementation_plan.md](../../../devdocs/plans/2026-12-13-enterprise_investment_management_erp_implementation_plan.md)): Defines the three-subsystem target architecture — Enterprise Master & Legal Agreements, Trade/Position/Cost-Lot/Settlement Sub-Ledger (BigInt 8-dp/6-dp precision boundary), and Corporate Actions & Securities Event Engine.
+- **Active Stage 2–3 Implementation Plan** ([2026-12-27-entry-investments-stage-2-3-implementation-plan.md](../../../devdocs/plans/2026-12-27-entry-investments-stage-2-3-implementation-plan.md)) & **Deferred Enterprise Vision** ([2026-12-13-enterprise_investment_management_erp_implementation_plan.md](../../../devdocs/plans/2026-12-13-enterprise_investment_management_erp_implementation_plan.md)): Scopes active Wave 5 delivery strictly to Stages 2–3 (corporate actions, distributions, franking, CGT, fixed income, FX) on `node:sqlite`, while deferring OTC derivatives, AASB 9 hedge accounting, OLAP warehouses, and GIPS composites until a future ADR (`#70`, `#156`).
 
 ---
 
