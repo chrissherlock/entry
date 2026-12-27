@@ -3361,6 +3361,59 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
             }
           },
         },
+        {
+          version: 8,
+          name: 'canonical_control_account_role_assignments',
+          up: (d) => {
+            d.exec(`
+              CREATE TABLE IF NOT EXISTS control_account_role_assignments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                assignment_ref TEXT NOT NULL UNIQUE,
+                ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE RESTRICT,
+                role_id TEXT NOT NULL,
+                account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+                scope_key TEXT NOT NULL DEFAULT '',
+                owner_module_key TEXT NOT NULL,
+                owner_module_guid TEXT,
+                effective_from TEXT NOT NULL,
+                effective_to TEXT,
+                status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'SUPERSEDED', 'DEACTIVATED')),
+                created_at TEXT NOT NULL,
+                UNIQUE (ledger_id, role_id, scope_key, account_id, effective_from)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_role_assignments_lookup
+                ON control_account_role_assignments(ledger_id, role_id, scope_key, status, effective_from);
+
+              CREATE UNIQUE INDEX IF NOT EXISTS idx_role_assignments_active_account
+                ON control_account_role_assignments(ledger_id, role_id, scope_key, account_id)
+                WHERE status = 'ACTIVE';
+
+              CREATE TRIGGER IF NOT EXISTS trg_role_assignments_same_ledger_insert
+                BEFORE INSERT ON control_account_role_assignments
+                BEGIN
+                  SELECT CASE
+                    WHEN (SELECT ledger_id FROM accounts WHERE id = NEW.account_id) IS NULL
+                      OR (SELECT ledger_id FROM accounts WHERE id = NEW.account_id) != NEW.ledger_id
+                    THEN RAISE(ABORT, 'Role assignment account must belong to the same ledger.')
+                  END;
+                END;
+
+              CREATE TRIGGER IF NOT EXISTS trg_role_assignments_immutable_core
+                BEFORE UPDATE OF assignment_ref, ledger_id, role_id, account_id, scope_key, owner_module_key, effective_from, created_at
+                ON control_account_role_assignments
+                BEGIN
+                  SELECT RAISE(ABORT, 'Canonical control-account role assignment core fields are immutable.');
+                END;
+
+              CREATE TRIGGER IF NOT EXISTS trg_role_assignments_no_delete
+                BEFORE DELETE ON control_account_role_assignments
+                BEGIN
+                  SELECT RAISE(ABORT, 'Canonical control-account role assignment history cannot be deleted.');
+                END;
+            `);
+          },
+        },
       ],
     });
   } catch (error) {
