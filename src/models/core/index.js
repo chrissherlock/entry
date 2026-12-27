@@ -9,6 +9,7 @@ import { createCorePartiesService } from './parties.js';
 import { createCoreReferenceDataService } from './reference-data.js';
 import { createCoreAuditService } from './audit.js';
 import { createOnboardingService } from './onboarding.js';
+import { createCoreSystemCurrencyService } from './system-currency.js';
 export { createCoreMembershipProvisioner } from './membership-provisioning.js';
 export { createCoreMembershipLookup } from './membership-lookup.js';
 
@@ -21,6 +22,7 @@ export function createEntryCoreService(db) {
   const audit = createCoreAuditService(db);
   const referenceData = createCoreReferenceDataService(db, { auditService: audit });
   const onboarding = createOnboardingService(db, { referenceData, audit });
+  const systemCurrency = createCoreSystemCurrencyService(db);
 
   return {
     db,
@@ -30,5 +32,6 @@ export function createEntryCoreService(db) {
     referenceData,
     audit,
     onboarding,
+    systemCurrency,
   };
 }
