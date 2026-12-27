@@ -3649,12 +3649,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           ...coreBindingIdentity,
           name: cleanName,
         });
+        // The Core transaction has committed before any subsequent validation
+        // or filesystem work; from here on cleanup must preserve both stores.
+        coreBindingProvisioned = true;
         if (binding?.currency !== cleanCurrency ||
             binding?.erpGuid !== erpGuid ||
             binding?.pathGenerationId !== provisioningReservation.generationId) {
           throw new LedgerError('Core did not establish the expected canonical Bookkeeping System currency binding.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
         }
-        coreBindingProvisioned = true;
       }
       dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Books database path');
       attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory');
