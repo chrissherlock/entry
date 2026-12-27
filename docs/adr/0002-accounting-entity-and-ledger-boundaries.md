@@ -40,7 +40,7 @@ To eliminate ambiguity across API contracts, permissions, and multi-entity workf
 4. A separate legal entity or separately governed accounting environment with a different functional currency is represented by a separate Bookkeeping System, with its own base currency and ledgers. A group of entities can therefore contain AUD-, USD- and GBP-functional Books systems.
 5. Foreign-currency transactions do not change ledger functional currency. They are measured and recorded under the applicable FX rules, retaining transaction-currency and rate provenance.
 6. Consolidated reporting may translate each entity's functional-currency financial statements into a group presentation currency and recognise the applicable translation differences. Translation is a reporting/consolidation operation; it never rewrites the source ledger's functional currency.
-7. Changing a Bookkeeping System's base-currency setting must not cascade into existing ledgers. A functional-currency change requires a separately governed accounting transition, not an ordinary update to an existing ledger.
+7. A Bookkeeping System's base currency may change before its first ledger exists. Once any ledger exists, ordinary base-currency changes are rejected. This prevents later ledger creation from introducing a second functional currency into the same system. A different functional currency requires a separately governed Bookkeeping System, not an ordinary update to the existing system or ledger.
 
 This boundary preserves the existing `1 Bookkeeping System = 1 Legal/Accounting Entity` model while allowing a multi-entity group to operate with multiple functional currencies. It does not imply that a single Bookkeeping System can contain ledgers with different functional currencies.
 
