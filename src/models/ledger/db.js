@@ -3048,7 +3048,8 @@ export function ensureBooksCoreSchema(db, options = {}) {
       const anchor = db.prepare(
         'SELECT functional_currency AS functionalCurrency, provisioning_state AS provisioningState FROM books_system_currency_anchor WHERE id = 1'
       ).get();
-      if (!anchor?.functionalCurrency || !['ACTIVE', 'PROVISIONING'].includes(anchor.provisioningState)) {
+      if (!anchor?.functionalCurrency || !['ACTIVE', 'PROVISIONING'].includes(anchor.provisioningState) ||
+        !Number(anchor.firstLedgerCreated)) {
         throw new Error('Books database has no verified functional-currency authority; refusing to seed a ledger.');
       }
       const info = db.prepare(
