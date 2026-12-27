@@ -100,6 +100,13 @@ export function createLegalEntityAdministrationRouter({
     } catch (error) { respondError(res, error); }
   });
 
+  router.get('/legal-entities/ownership-diagnostics', authenticate, (req, res) => {
+    try {
+      principal(req, 'legal_entity.view');
+      res.json({ diagnostics: service(req).getOwnershipDiagnostics() });
+    } catch (error) { respondError(res, error); }
+  });
+
   router.get('/legal-entities/owner-proposals', authenticate, (req, res) => {
     try {
       principal(req, 'legal_entity.view');
