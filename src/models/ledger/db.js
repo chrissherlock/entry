@@ -1421,15 +1421,42 @@ function upgradeLegacyUsersThemeConstraint(db) {
   }
 }
 
-function hasLegacyUsersTableRebuild(db) {
+function getLegacyUsersSchemaRebuilds(db) {
   const usersMeta = db
     .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
     .get();
-  if (!usersMeta?.sql) return false;
-  return (
-    /CHECK\s*\(\s*theme\s+IN\s*\(\s*'light'\s*,\s*'dark'\s*\)\s*\)/i.test(usersMeta.sql) ||
-    /CHECK\s*\(\s*role\s+IN\s*\(\s*'admin'\s*,\s*'user'\s*\)\s*\)/i.test(usersMeta.sql)
-  );
+  const sql = usersMeta?.sql || '';
+  return {
+    role: /CHECK\s*\(\s*role\s+IN\s*\(\s*'admin'\s*,\s*'user'\s*\)\s*\)/i.test(sql),
+    theme: /CHECK\s*\(\s*theme\s+IN\s*\(\s*'light'\s*,\s*'dark'\s*\)\s*\)/i.test(sql),
+  };
+}
+
+function hasLegacyUsersTableRebuild(db) {
+  const rebuilds = getLegacyUsersSchemaRebuilds(db);
+  return rebuilds.role || rebuilds.theme;
+}
+
+// Run only the SQLite table replacements that require foreign-key enforcement
+// to be disabled. Auth/bootstrap DDL and DML must remain in the caller's
+// transaction after these preflight migrations have completed.
+function prepareLegacyUsersSchema(db) {
+  const rebuilds = getLegacyUsersSchemaRebuilds(db);
+  if (!rebuilds.role && !rebuilds.theme) return false;
+  if (db.isTransaction) {
+    throw new Error(
+      'Legacy Books users-table rebuilds must complete before the auth/bootstrap transaction begins.'
+    );
+  }
+
+  if (rebuilds.role) {
+    ensureRolesTable(db);
+    ensureUsersRoleSchema(db);
+  }
+  if (rebuilds.theme) {
+    upgradeLegacyUsersThemeConstraint(db);
+  }
+  return true;
 }
 
 export function ensureAuthTables(db, options = {}) {
@@ -1439,7 +1466,7 @@ export function ensureAuthTables(db, options = {}) {
     // Legacy SQLite table rebuilds toggle PRAGMA foreign_keys = OFF, which SQLite
     // only honors outside an active transaction. Run those rebuilds before opening
     // the batched schema transaction when upgrading a legacy users table.
-    const needsLegacyUsersRebuild = !db.isTransaction && hasLegacyUsersTableRebuild(db);
+    prepareLegacyUsersSchema(db);
     const runAuthSetup = () => {
       timing.measure('roleSetupMs', () => ensureRolesTable(db));
 
@@ -1923,11 +1950,7 @@ export function ensureAuthTables(db, options = {}) {
       }
     };
 
-    if (needsLegacyUsersRebuild) {
-      runAuthSetup();
-    } else {
-      runInTransaction(db, runAuthSetup);
-    }
+    runInTransaction(db, runAuthSetup);
 
     if (pendingSetupToken) {
       db._initialSetupToken = pendingSetupToken;
@@ -2452,7 +2475,7 @@ export function ensureBooksCoreSchema(db, options = {}) {
   // only a single atomic commit while legacy upgrades preserve FK-safe rebuild semantics.
   if (existingAccountsTable && !db.isTransaction) {
     if (hasLegacyUsersTableRebuild(db)) {
-      ensureAuthTables(db, { ...options, dbPath });
+      prepareLegacyUsersSchema(db);
     }
     if (hasLegacyJournalEntriesRebuild(db)) {
       ensureJournalEntryUserColumns(db);
