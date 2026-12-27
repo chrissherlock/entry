@@ -44,7 +44,7 @@ async function withServer(role, activeDuty, run) {
       const id = requestRole === 'controller' ? 8 : 7;
       req.user = { id, username: requestRole + '-user', role: requestRole, activeDuty, isDisabled: false };
       req.identityContext = {
-        tenantErpGuid: '123e4567-e89b-42d3-a456-426614174000',
+        tenantErpGuid: 'test-erp-guid',
         principalType: 'human',
         principalId: String(id),
       };
