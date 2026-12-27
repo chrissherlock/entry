@@ -21,7 +21,7 @@ const PURPOSES = new Set(['LEGAL_ENTITY_OWNER_ASSIGNMENT','IDENTITY_REVIEW','CLA
 function fail(code, message, status = 409) { const e = new Error(message); e.code = code; e.status = status; throw e; }
 function clean(value, field, max = 160) {
   const s = String(value ?? '').trim();
-  if (!s || s.length > max || /^\\d{6,}$/.test(s) || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(s)) throw new TypeError(field + ' must be a non-empty opaque reference or controlled code.');
+  if (!s || s.length > max || /^\d{6,}$/.test(s) || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(s)) throw new TypeError(field + ' must be a non-empty opaque reference or controlled code.');
   return s;
 }
 function cleanOpaqueRef(value, field, max = 160) {
@@ -39,7 +39,7 @@ function typedValue(kind, value) {
   }
   if (kind === 'DATE') {
     const date = String(value ?? '');
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !Number.isFinite(Date.parse(date + 'T00:00:00Z'))) throw new TypeError('DATE claim values must be ISO calendar dates.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date + 'T00:00:00Z'))) throw new TypeError('DATE claim values must be ISO calendar dates.');
     return date;
   }
   if (kind === 'ENUM') {
@@ -195,8 +195,8 @@ export function createIdentityVerificationService(db, {
       resolveTyped(data, at);
       const claim = newRef('ic'), recorded = new Date().toISOString();
       db.prepare('INSERT INTO erp_identity_claims (claim_ref,system_ref,current_version,created_at) VALUES (?,?,1,?)').run(claim, system, recorded);
-      db.prepare('INSERT INTO erp_identity_claim_versions (claim_ref,version,system_ref,subject_kind,subject_ref,predicate_ref,predicate_version,value_kind,value_ref,value_version,identifier_type_ref,identifier_type_version,origin,asserting_principal_ref,asserted_at,recorded_at,reason_code,reason,supersedes_version) VALUES (?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)')
-        .run(claim, system, data.subjectKind, data.subjectRef, data.predicateRef, data.predicateVersion, data.valueKind, data.valueRef, data.valueVersion, data.identifierTypeRef, data.identifierTypeVersion, origin, principal, at, recorded, data.reasonCode, data.reason);
+      db.prepare('INSERT INTO erp_identity_claim_versions (claim_ref,version,system_ref,subject_kind,subject_ref,predicate_ref,predicate_version,value_kind,value_ref,value_version,identifier_type_ref,identifier_type_version,origin,asserting_principal_ref,asserted_at,recorded_at,reason_code,reason,supersedes_version) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(claim, 1, system, data.subjectKind, data.subjectRef, data.predicateRef, data.predicateVersion, data.valueKind, data.valueRef, data.valueVersion, data.identifierTypeRef, data.identifierTypeVersion, origin, principal, at, recorded, data.reasonCode, data.reason, null);
       audit(input.actor, 'erp.identity.claim.created', 'identity_claim', claim, {
         systemRef: system, claimVersion: 1, subjectKind: data.subjectKind, subjectRef: data.subjectRef,
         predicateRef: data.predicateRef, predicateVersion: data.predicateVersion, origin, actorPrincipalRef: principal, reasonCode: data.reasonCode,
