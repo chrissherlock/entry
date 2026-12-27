@@ -29,6 +29,18 @@ export function createLedgerRouter(deps) {
   } = deps;
   const router = express.Router();
 
+  function rejectLedgerCurrencyMutation(req, res, next) {
+    const body = req.body ?? {};
+    if (['currency', 'baseCurrency', 'base_currency'].some((key) => Object.hasOwn(body, key))) {
+      throw new LedgerError(
+        'A persisted ledger functional currency cannot be changed through an ordinary update.',
+        409,
+        'LEDGER_CURRENCY_IMMUTABLE'
+      );
+    }
+    next();
+  }
+
   router.get('/ledgers', requireAuth, requirePermission('ledger.view'), (req, res) => {
     const includeAll =
       req.query.all === '1' &&
@@ -95,6 +107,7 @@ export function createLedgerRouter(deps) {
   router.patch(
     '/ledgers/:id/archive',
     requireAuth,
+    rejectLedgerCurrencyMutation,
     requirePermission('systems.delete'),
     (req, res) => {
       if (!auth.userCanAccessLedger(req.user, req.params.id)) {
