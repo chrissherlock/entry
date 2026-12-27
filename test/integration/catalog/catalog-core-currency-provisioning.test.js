@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { fork } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -6,6 +8,40 @@ import path from 'node:path';
 
 import { createTestCatalog } from '../../helpers/catalog-identity.js';
 import { LedgerError } from '../../../src/models/ledger/ledger.js';
+
+function spawnCurrencyRaceWorker(dataDir, role, systemSlug = 'currency-race-system') {
+  const scriptPath = fileURLToPath(new URL('../../../scripts/test-fixtures/catalog-currency-race-worker.mjs', import.meta.url));
+  const child = fork(scriptPath, [dataDir, role, systemSlug], {
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+    execArgv: [],
+  });
+  let readyResolve;
+  let readyReject;
+  let resultResolve;
+  let resultReject;
+  const ready = new Promise((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
+  const result = new Promise((resolve, reject) => { resultResolve = resolve; resultReject = reject; });
+  child.on('message', (message) => {
+    if (message.type === 'ready') readyResolve();
+    else if (message.type === 'startup-error') {
+      const error = new Error(message.message);
+      readyReject(error);
+      resultReject(error);
+    } else if (message.type === 'result') resultResolve(message);
+  });
+  child.on('error', (error) => {
+    readyReject(error);
+    resultReject(error);
+  });
+  child.on('exit', (code) => {
+    if (code !== 0) {
+      const error = new Error(`Currency race worker exited with code ${code}.`);
+      readyReject(error);
+      resultReject(error);
+    }
+  });
+  return { child, ready, result, start: () => child.send({ type: 'start' }) };
+}
 
 test('Catalog provisioning binds Core currency before creating the primary Books ledger', (t) => {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-core-currency-provisioning-')));
@@ -82,6 +118,73 @@ test('Catalog provisioning binds Core currency before creating the primary Books
   assert.equal(
     core.systemCurrency.getSystemCurrency({ systemSlug: system.slug, erpGuid: system.erpGuid }).currency,
     'USD'
+  );
+});
+
+test('concurrent first-ledger provisioning rejects a competing Core base-currency change', async (t) => {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-core-currency-race-')));
+  const bootstrap = createTestCatalog(dataDir, {
+    skipAutoSeed: true,
+    disableTraceStore: true,
+    withCoreCurrencyProvisioner: true,
+  });
+  await bootstrap.closeAll();
+
+  const workers = [
+    spawnCurrencyRaceWorker(dataDir, 'provision'),
+    spawnCurrencyRaceWorker(dataDir, 'currency-update'),
+  ];
+  let catalog = null;
+  t.after(async () => {
+    await catalog?.closeAll();
+    await Promise.all(workers.map(async ({ child }) => {
+      if (child.exitCode === null && child.signalCode === null) {
+        await new Promise((resolve) => {
+          child.once('exit', resolve);
+          child.kill();
+        });
+      }
+    }));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  await Promise.all(workers.map((worker) => worker.ready));
+  workers.forEach((worker) => worker.start());
+  const results = await Promise.all(workers.map((worker) => worker.result));
+  const provision = results.find((result) => result.role === 'provision');
+  const currencyUpdate = results.find((result) => result.role === 'currency-update');
+
+  assert.equal(provision?.ok, true, JSON.stringify(results));
+  assert.equal(currencyUpdate?.ok, true, JSON.stringify(results));
+  assert.equal(currencyUpdate.observedState, 'PROVISIONING');
+  assert.equal(currencyUpdate.updateRejected, true);
+  assert.match(currencyUpdate.rejection, /Core book currency must match its owning Bookkeeping System/);
+
+  catalog = createTestCatalog(dataDir, {
+    skipAutoSeed: true,
+    disableTraceStore: true,
+    withCoreCurrencyProvisioner: true,
+  });
+  const core = catalog.getCoreService();
+  const system = catalog.catalogDb.prepare(
+    'SELECT id, slug, erp_guid AS erpGuid FROM systems WHERE slug = ?'
+  ).get('currency-race-system');
+  assert.ok(system);
+  assert.equal(
+    catalog.catalogDb.prepare('SELECT COUNT(*) AS count FROM systems').get().count,
+    1,
+  );
+
+  const binding = core.systemCurrency.getSystemCurrency({
+    systemSlug: system.slug,
+    erpGuid: system.erpGuid,
+  });
+  assert.equal(binding.currency, 'USD');
+  const ctx = catalog.getSystemContext(system.slug);
+  assert.equal(ctx.ledger.resolveLedger(1).currency, 'USD');
+  assert.equal(
+    ctx.db.prepare('SELECT functional_currency FROM books_system_currency_anchor WHERE id = 1').get().functional_currency,
+    'USD',
   );
 });
 
