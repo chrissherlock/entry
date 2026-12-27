@@ -556,7 +556,7 @@ export function openCoreDatabase(dbPath = ':memory:') {
       dbName: 'core',
       dbPath,
       appVersion: APP_VERSION,
-      minSupported: 2,
+      minSupported: 1,
       migrations,
     };
     // Reject a database created by a newer binary before any idempotent
