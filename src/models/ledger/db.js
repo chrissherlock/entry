@@ -3350,7 +3350,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
             }
           },
         },
-      }],
+      ],
     });
   } catch (error) {
     try {
