@@ -501,6 +501,9 @@ export function createLedger(db, options = {}) {
     let currency;
     let systemCurrency;
     try {
+      if (typeof row.currency !== 'string' || !row.currency.trim()) {
+        throw new Error('Persisted ledger currency is empty.');
+      }
       currency = validateCurrency(row.currency);
       systemCurrency = resolveBooksSystemCurrency(db, { allowProvisioning: true }).currency;
     } catch {
