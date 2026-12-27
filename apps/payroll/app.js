@@ -17,6 +17,7 @@ import { migratePayrollFromEntryDb } from './migrate.js';
 import { dispatchPayrollAcknowledgementOutbox } from './acknowledgement-dispatcher.js';
 import { mountStandardModuleEndpoints } from '../../packages/shared-config/index.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
+import { normalizePayrollCurrency } from './payroll-currency.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -301,11 +302,32 @@ export function createPayrollApp({
 
   router.get('/api/v1/reconciliation/control-balances', requireAuth, (req, res) => {
     const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
-    const { payrollDb } = getPayrollContext(req);
-    const row = payrollDb
-      .prepare('SELECT COALESCE(SUM(total_gross_cents), 0) AS gross, COUNT(*) AS cnt FROM payroll_runs WHERE pay_date <= ?')
-      .get(asOfDate);
+    const ctx = getPayrollContext(req);
+    const activeLedger = ctx.ledger.resolveLedger(getLedgerId(req));
+    const ledgerCurrency = normalizePayrollCurrency(activeLedger?.currency);
+    if (!ledgerCurrency) {
+      return res.status(409).json({
+        error: 'The resolved Books ledger has no verified functional currency; Payroll reconciliation cannot aggregate amounts.',
+        code: 'PAYROLL_LEDGER_CURRENCY_UNAVAILABLE',
+      });
+    }
+    const row = ctx.payrollDb
+      .prepare(`SELECT
+        COALESCE(SUM(CASE WHEN currency = ? THEN total_gross_cents ELSE 0 END), 0) AS gross,
+        COUNT(*) AS cnt,
+        COALESCE(SUM(CASE WHEN currency IS NULL OR TRIM(currency) = '' THEN 1 ELSE 0 END), 0) AS unknown_currency_count,
+        COALESCE(SUM(CASE WHEN currency IS NOT NULL AND TRIM(currency) <> '' AND currency <> ? THEN 1 ELSE 0 END), 0) AS currency_mismatch_count
+        FROM payroll_runs WHERE ledger_id = ? AND pay_date <= ?`)
+      .get(ledgerCurrency, ledgerCurrency, activeLedger.id, asOfDate);
     const balCents = Number(row?.gross || 0);
+    if (!Number.isSafeInteger(balCents)) {
+      return res.status(409).json({
+        error: 'Payroll reconciliation gross total exceeds the safe integer-cent range.',
+        code: 'PAYROLL_RECONCILIATION_AMOUNT_UNSAFE',
+      });
+    }
+    const unknownCurrencyRunCount = Number(row?.unknown_currency_count || 0);
+    const currencyMismatchRunCount = Number(row?.currency_mismatch_count || 0);
     res.json({
       asOfDate,
       moduleKey: 'entry.pay',
@@ -313,6 +335,10 @@ export function createPayrollApp({
       balances: [
         {
           controlAccountRole: 'PAYROLL_CLEARING',
+          currency: ledgerCurrency,
+          currencyStatus: unknownCurrencyRunCount || currencyMismatchRunCount ? 'REVIEW_REQUIRED' : 'VERIFIED',
+          unknownCurrencyRunCount,
+          currencyMismatchRunCount,
           subledgerBalanceCents: balCents,
           subledgerBalance: Number((balCents / 100).toFixed(2)),
           activeContractCount: Number(row?.cnt || 0),
