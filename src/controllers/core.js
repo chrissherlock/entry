@@ -203,13 +203,22 @@ export function createCoreRouter({
       const b = req.body || {};
       const bookId = assertCoreBookTenant(req, b.book_id ?? b.bookId);
       const book = withTransaction(svc.db, () => {
-        const createdBook = svc.governance.createBook({
-          bookId,
-          name: b.name,
-          baseCurrency: b.base_currency ?? b.baseCurrency ?? 'AUD',
-          profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
-          fiscalYearStartMd: b.fiscal_year_start_md ?? b.fiscalYearStartMd ?? '07-01',
-        });
+        const createdBook = req.system?.slug && req.system?.erpGuid
+          ? svc.systemCurrency.ensureBookScope({
+            bookId,
+            systemSlug: req.system.slug,
+            erpGuid: req.system.erpGuid,
+            name: b.name,
+            requestedCurrency: b.base_currency ?? b.baseCurrency ?? null,
+            profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
+          })
+          : svc.governance.createBook({
+            bookId,
+            name: b.name,
+            baseCurrency: b.base_currency ?? b.baseCurrency ?? 'AUD',
+            profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
+            fiscalYearStartMd: b.fiscal_year_start_md ?? b.fiscalYearStartMd ?? '07-01',
+          });
         const requestIdentity = req.identityContext;
         const provisioner = createCoreMembershipProvisioner(svc.db, {
           resolveBookTenant: () => {
@@ -634,22 +643,28 @@ export function createCoreRouter({
   function ensureCoreBookExists(svc, bookId, bookProfile, system = null) {
     const cleanId = String(bookId || '').trim();
     if (!cleanId) return;
-    try {
-      const existing = svc.db.prepare('SELECT book_id FROM books WHERE book_id = ?').get(cleanId);
-      if (existing) return;
-      const now = new Date().toISOString();
-      const profileMode = String(bookProfile || '').toUpperCase() === 'PERSONAL' ? 'PERSONAL_BOOK' : 'MULTI_USER_SOD';
-      const currency = String(system?.currency || 'AUD').trim().toUpperCase().slice(0, 3) || 'AUD';
-      const name = String(system?.name || cleanId).trim() || cleanId;
-      svc.db
-        .prepare(
-          `INSERT OR IGNORE INTO books (book_id, name, base_currency, profile_mode, fiscal_year_start_md, status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, '07-01', 'ACTIVE', ?, ?)`
-        )
-        .run(cleanId, name, currency, profileMode, now, now);
-    } catch {
-      // ignore if schema differs
+    if (system?.slug && system?.erpGuid) {
+      const profileMode = String(bookProfile || '').toUpperCase() === 'PERSONAL'
+        ? 'PERSONAL_BOOK'
+        : 'MULTI_USER_SOD';
+      svc.systemCurrency.ensureBookScope({
+        bookId: cleanId,
+        systemSlug: system.slug,
+        erpGuid: system.erpGuid,
+        name: system.name || cleanId,
+        profileMode,
+      });
+      return;
     }
+
+    const existing = svc.db.prepare('SELECT book_id FROM books WHERE book_id = ?').get(cleanId);
+    if (existing) return;
+    const now = new Date().toISOString();
+    const profileMode = String(bookProfile || '').toUpperCase() === 'PERSONAL' ? 'PERSONAL_BOOK' : 'MULTI_USER_SOD';
+    svc.db.prepare(
+      `INSERT INTO books (book_id, name, base_currency, profile_mode, fiscal_year_start_md, status, created_at, updated_at)
+       VALUES (?, ?, 'AUD', ?, '07-01', 'ACTIVE', ?, ?)`
+    ).run(cleanId, String(system?.name || cleanId).trim() || cleanId, profileMode, now, now);
   }
 
   router.post('/core/onboarding/sessions', authMw, (req, res) => {
