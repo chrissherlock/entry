@@ -459,3 +459,4 @@ Operational investigation steps and the exact source queries are in the [Payroll
 | `0.3` | `2026-12-22` | Clarified Payroll source-of-truth, evidence-backed calculation snapshots, and Novated deduction acknowledgement contract. | `#529`, `#530`, `#541` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+| `1.2` | `2026-12-27` | Corrected Payroll posting/settlement ownership and documented the unavailable control-balance endpoint, operational metrics and runbook boundary. | `#613`, `#614`, `#615`, PR `#616` |
