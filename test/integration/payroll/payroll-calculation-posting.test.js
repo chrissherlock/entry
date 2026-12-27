@@ -210,6 +210,13 @@ test('calculated Payroll batch posts through Books and recovers after a lost res
     assert.equal(posted.run.calculationBatchId, batch.id);
     assert.ok(posted.run.id > 0);
     assert.ok(posted.journalEntry.id > 0);
+    assert.equal(posted.run.currency, 'AUD');
+    assert.equal(posted.run.currencyStatus, 'AUD');
+    assert.equal(payrollDb.prepare('SELECT currency FROM payroll_runs WHERE id = ?').get(posted.run.id).currency, 'AUD');
+    assert.throws(
+      () => payrollDb.prepare('UPDATE payroll_runs SET currency = ? WHERE id = ?').run('USD', posted.run.id),
+      /currency is immutable/i
+    );
     assert.equal(posted.run.lines.length, 1);
     assert.equal(posted.run.lines[0].calculationLineId, batchLine.id);
     assert.equal(posted.run.lines[0].grossCents, 100000);
