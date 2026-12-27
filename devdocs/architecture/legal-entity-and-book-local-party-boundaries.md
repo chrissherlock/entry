@@ -1,12 +1,12 @@
 # Legal-Entity Identity and Book-Local Party Boundaries
 
-> **Status:** `Proposed — design draft; not an accepted domain contract`
+> **Status:** `Selected project direction; dependency-owner acceptance outstanding`
 > **Owner:** Cross-cutting identity and Books domain; decisions remain with the owning issues identified below
 > **Updated:** `2026-12-27`
 > **Linked Issues:** [#628](https://github.com/chrissherlock/entry/issues/628), [#623](https://github.com/chrissherlock/entry/issues/623), [#627](https://github.com/chrissherlock/entry/issues/627), [#629](https://github.com/chrissherlock/entry/issues/629), [#630](https://github.com/chrissherlock/entry/issues/630), [#626](https://github.com/chrissherlock/entry/issues/626)
 > **Accepted related architecture:** [ADR-0002 — Accounting Entity and Ledger Boundaries](../../docs/adr/0002-accounting-entity-and-ledger-boundaries.md); [ADR-0025 — Tenant-Scoped Party Identity Anchors and Book-Local Profiles](../../docs/adr/0025-tenant-scoped-party-identity-anchors-and-book-local-profiles.md)
 
-> **Authority warning:** This document consolidates the current #628 design proposal and accepted neighbouring architecture for review. It does not create or approve legal-form policy, jurisdictional classifications, identifier catalogues, evidence/verification policy, accounting-entity ownership rules or implementation authority. Statements marked **Proposed** remain subject to explicit acceptance by the owning issue. If this document conflicts with an accepted ADR or an accepted owner contract, the accepted decision takes precedence and this draft must be reconciled.
+> **Authority warning:** This document consolidates accepted neighbouring architecture and the project owner's selected v1 design directions recorded on 2026-12-27 in [#623](https://github.com/chrissherlock/entry/issues/623#issuecomment-8112898975), [#627](https://github.com/chrissherlock/entry/issues/627#issuecomment-8112899469), [#629](https://github.com/chrissherlock/entry/issues/629#issuecomment-8112899961) and [#630](https://github.com/chrissherlock/entry/issues/630#issuecomment-8112900438). Those selections establish project direction; they do **not** substitute for each owning issue's explicit contract review/acceptance, complete jurisdiction-specific evidence, or parent acceptance of #628. No schema/API implementation, migration, ledger assignment, backfill, production-data inspection or other data operation is authorised. If an accepted ADR or subsequently accepted owner contract conflicts with this draft, the accepted decision takes precedence and this document must be reconciled.
 
 ## 1. Purpose
 
@@ -155,15 +155,22 @@ No current Core field is a substitute for the typed references owned by #627/#62
 
 ADR-0002 is accepted and binds every ledger in one Bookkeeping System to the same legal/accounting-entity boundary. This draft does not permit different accounting entities to own separate ledgers inside one Bookkeeping System under the current ADR.
 
-**Open #623 decision:** the #628/#620 review recommendation is that the Bookkeeping System hold one canonical `accounting_entity_ref` and each ledger derive its owner from that reference. A ledger-level reference may be materialised only if a demonstrated need exists and it is constrained to equal the system-level owner, with no independent write path. #623 must explicitly accept or reject this representation and decide stored-versus-derived ownership.
+**Selected project direction — #623 owner acceptance outstanding:** the project owner has selected the ADR-0002-compatible v1 model recorded in [#623's decision comment](https://github.com/chrissherlock/entry/issues/623#issuecomment-8112898975):
 
-If the product requirement is multiple accounting entities inside one Bookkeeping System, ADR-0002 must be explicitly superseded and the affected architecture, issue hierarchy and implementation design re-reviewed before schema work. This draft does not make that change.
+1. The Bookkeeping System holds exactly one authoritative canonical `accounting_entity_ref`.
+2. Every ledger in that system inherits its owner from that system-level binding; an accounting entity may own multiple ledgers.
+3. Ledger ownership is derived. A ledger-level owner reference may be materialised only for a demonstrated technical need; it is non-authoritative and must be atomically constrained to equal the system owner, with no independent write path.
+4. No intra-system mixed ownership is permitted while ADR-0002 remains in force. Supporting it requires an explicitly accepted superseding ADR and re-review of affected architecture and issues.
+5. Assignment, correction and supersession preserve actor, approval, reason, effective/recorded times and provenance. Ordinary administration cannot alter posted-history attribution; exceptional correction uses an explicitly governed compensating path.
+6. No existing owner is inferred or automatically backfilled from `default`, tenant/system IDs, slugs, names, caller context, ledger IDs or overloaded `entity_id` fields.
 
-The final #623 contract must also define owner assignment authority, approval, effective dating, correction, historical immutability after postings, and how the accounting entity's legal basis is represented. #624 remains blocked until the required domain contracts are accepted.
+This is the selected project direction, not yet an accepted #623 contract. The #623 owner must confirm it in the issue and complete the authority, approval, effective-time, correction and legal-basis contract. #624 remains blocked until the required domain contracts are accepted.
+
+If multiple accounting entities within one Bookkeeping System are required, ADR-0002 must be explicitly superseded and affected architecture and issue contracts re-reviewed before schema work.
 
 ## 8. Legacy entity-scope and reference preservation
 
-#626 owns the source inventory and mapping/compatibility design. The source-level inventory has found that similarly named `entity_id` fields may represent different things, including tenant/system/session routing, book/module scope, placeholders/defaults, ledger/event routing, typed target-object references, party/capacity references or historical/planned legal-entity fields.
+#626 owns the source inventory and mapping/compatibility design. Its source and immutable-history recheck was performed against `main` at `8ee26d876ec71e198c041c789efee3080d6a5c54` on 2026-12-27. The inventory confirms that similarly named `entity_id` fields may represent tenant/system/session routing, book/module scope, placeholders/defaults, ledger/event routing, typed target-object references, party/capacity references or historical/planned legal-entity fields. It also traced the immutable event and idempotency bindings described below.
 
 A field name or value shape does not establish canonical entity ownership. No generic coercion of legacy `entity_id`/ `entityId` into a canonical accounting-entity reference is permitted.
 
@@ -177,7 +184,7 @@ Any future mapping register must preserve, at minimum:
 - accepted #623 ownership-binding contract/version;
 - mapping state, effective time, correction lineage and historical disposition.
 
-Unknown, overloaded, placeholder or ambiguous fields remain explicitly unmapped. Persisted outbox/inbox, idempotency, signature, acknowledgement and audit context must remain replayable and historically intact. A correction to future events is a compensating/new event, not a rewrite of an already persisted envelope. No actual legacy values have been mapped or production values inspected under this design.
+Unknown, overloaded, placeholder or ambiguous fields remain explicitly unmapped. Persisted outbox/inbox, idempotency, signature, acknowledgement and audit context must remain replayable and historically intact. A correction to future events is a compensating/new event, not a rewrite of an already persisted envelope. Source revalidation found: Payroll acknowledgement outbox identity/envelope columns are protected by update and delete triggers (`apps/payroll/db.js:170–194`); the Payroll/Leasing signature hashes the canonical complete envelope together with entity and ledger scope (`packages/shared-config/employee-vehicle-event-signature.js:16–27`), and the dispatcher reconstructs that signature from the persisted row and sends the exact persisted `payload_json` bytes (`apps/payroll/acknowledgement-dispatcher.js:107–129`). The shared outbox lifecycle changes delivery/lease/retry/response metadata while preserving the persisted event payload and routing context (`packages/shared-outbox/index.js:203–225,332–373`). Books computes its inbox payload hash over event type, source system, entity, ledger, effective date, external reference and payload; a reused idempotency key with a different hash is rejected rather than replayed (`src/models/accounting/ledger-events.js:341,1123–1150`). Receivables request idempotency includes the resolved entity context in its request hash and retains expired-key tombstones (`src/middleware/idempotency.js:58–68,158–164`; `apps/receivables/app.js:205–214`). Synthetic integration tests cover exact persisted-envelope delivery, signature verification and timeout-after-commit replay with the same idempotency identity (`test/integration/payroll/payroll-acknowledgement-dispatch.test.js:73–116,193–240`). These controls demonstrate why a legacy scope value cannot be replaced in-place by a new canonical reference. No actual legacy values were mapped and no production values were inspected.
 
 ## 9. Prohibited inference and mutation rules
 
@@ -225,11 +232,11 @@ The scenario matrix is conceptual. #627 must validate jurisdictional effects; #6
 
 | Owner | Required decision before #628 acceptance |
 |---|---|
-| #627 | Validate legal-personality, legal-form, arrangement, branch/establishment and capacity/authority scenarios; identify jurisdiction/profile-dependent exceptions and permitted relationship classes/cardinality. |
-| #623 | Define the canonical accounting entity and its legal basis; accept accounting-entity/profile cardinality; resolve ADR-0002-compatible system-level ownership and stored-versus-derived representation; define owner authority, effective time and posting immutability. |
-| #629 | Accept the typed identifier assignment interface, permitted subject kinds, sensitivity/protected-value controls, lifecycle and non-sensitive consumer projection. |
-| #630 | Accept typed claim subjects/values, evidence and decision references, exact claim/evidence binding, provenance, decision lifecycle and current-reliance semantics. |
-| #626 | Complete the typed legacy mapping/compatibility design, with unresolved fields explicitly unmapped and historical event/idempotency/signature context preserved. |
+| #627 | Accept or specify changes to the selected typed, jurisdiction-qualified, versioned profile model; supply actual jurisdiction-specific personality/legal-form/arrangement/branch/capacity classifications and authoritative sources. |
+| #623 | Confirm and formalise the selected ADR-0002-compatible system-level owner / ledger-inheritance contract; complete accounting-entity legal-basis and profile cardinality, owner authority, approval, effective-time and correction rules. |
+| #629 | Accept or specify changes to the selected immutable opaque assignment / protected-value boundary; complete jurisdiction-specific permitted-type and sensitivity matrices with authoritative sources. |
+| #630 | Accept or specify changes to the selected separation of typed claims, evidence and attributable verification decisions; complete evidence provenance, verifier authority, dispute and current-reliance rules. |
+| #626 | Complete source-provenance and immutable-history registers plus the staged, fail-closed mapping/compatibility design against the selected #623 direction; leave unknown and ambiguous sources unmapped. |
 | #627 (immediate parent) | Explicitly accept the consolidated #628 boundary after the above owner contracts are reconciled. |
 | #623 (higher-level integrator) | Accept the returned consolidated contract and reconcile it with the broader legal-entity and Books-ledger ownership model. |
 
