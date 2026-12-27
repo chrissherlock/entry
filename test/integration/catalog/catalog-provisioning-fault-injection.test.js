@@ -28,6 +28,57 @@ function assertAllClaimsAbsentAndReleased(catalog, dataDir, generationRow) {
   }
 }
 
+test('#1014: pre-Core provisioning failure rolls back without leaving a Core binding', async (t) => {
+  const dataDir = tempDir();
+  let catalog;
+  let armed = false;
+  let fired = false;
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      disableTraceStore: true,
+      withCoreCurrencyProvisioner: true,
+      provisioningFaultInjector(detail) {
+        if (armed && !fired && detail.boundary === 'mkdir' && detail.phase === 'before') {
+          fired = true;
+          throw new Error('Injected pre-Core mkdir fault');
+        }
+      },
+    });
+    const core = catalog.getCoreService();
+    armed = true;
+    assert.throws(
+      () => catalog.createSystem({
+        name: 'Core Pre-binding Fault',
+        currency: 'USD',
+        provisionModulesNow: false,
+        provisioningOperationKey: 'core-pre-binding-fault-create',
+      }, 'admin'),
+      /Injected pre-Core mkdir fault/,
+    );
+    armed = false;
+    assert.equal(fired, true);
+    assert.equal(
+      catalog.catalogDb.prepare("SELECT COUNT(*) AS count FROM systems WHERE slug = 'core-pre-binding-fault'").get().count,
+      0,
+    );
+    assert.equal(
+      core.db.prepare('SELECT COUNT(*) AS count FROM core_system_book_bindings').get().count,
+      0,
+      'failure before Core commit must leave no orphan Core binding',
+    );
+    const generation = catalog.catalogDb.prepare(`
+      SELECT lifecycle_state AS lifecycleState
+      FROM catalog_path_generations
+      ORDER BY rowid DESC LIMIT 1
+    `).get();
+    assert.equal(generation.lifecycleState, 'retired');
+  } finally {
+    await catalog?.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
 test('#1014: failure after Core currency binding commit fences both stores for manual repair', async (t) => {
   const dataDir = tempDir();
   let catalog;
