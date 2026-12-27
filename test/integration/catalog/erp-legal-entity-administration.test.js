@@ -68,7 +68,7 @@ test('entity creation and descriptive metadata updates are append-only and versi
       description: 'Updated operator label.',
       expectedVersion: 1,
       actorPrincipalRef: 'human:8',
-      actor: { id: 8, username: 'entity-checker', role: 'controller', activeDuty: 'operator', isDisabled: false },
+      actor: { id: 8, username: 'entity-editor', role: 'owner', activeDuty: 'operator', isDisabled: false, permissions: ['legal_entity.manage'] },
       reason: 'Clarify internal display label.',
     });
     assert.equal(updated.displayLabel, 'Operating entity');
@@ -308,5 +308,66 @@ test('owner proposal decision and owner mutation roll back together when audit p
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 0);
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_accounting_entity').get().count), 0);
     assert.equal(service.listOwnerProposals()[0].decision, null);
+  } finally { db.close(); }
+});
+
+test('archived entities cannot be proposed as system owner and immutable IDs cannot be deleted', () => {
+  const db = database();
+  try {
+    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db), bookkeepingSystemRef: 'test-erp-guid' });
+    const entity = service.createAccountingEntity({
+      displayLabel: 'Archived candidate',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Synthetic lifecycle fixture.',
+    });
+    db.prepare(`
+      INSERT INTO accounting_entity_lifecycle_events
+        (accounting_entity_ref,event_type,effective_at,actor_principal_ref,approver_principal_ref,reason)
+      VALUES (?,'ARCHIVED','2000-01-01T00:00:00.000Z','human:7','human:8','Synthetic archive.')
+    `).run(entity.accountingEntityRef);
+    assert.throws(() => service.createOwnerProposal({
+      accountingEntityRef: entity.accountingEntityRef,
+      expectedOwnerVersion: 0,
+      effectiveAt: '2000-01-01T00:00:00.000Z',
+      claimRef: 'claim:archived:1',
+      verificationDecisionRef: 'decision:archived:1',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Must reject archived entity.',
+      requestId: 'req:archived:1',
+    }), (error) => error.code === 'ACCOUNTING_ENTITY_NOT_ACTIVE');
+    assert.throws(() => db.prepare('DELETE FROM accounting_entities WHERE accounting_entity_ref = ?').run(entity.accountingEntityRef), /cannot be deleted/i);
+    assert.equal(service.getOwnershipDiagnostics().status, 'UNASSIGNED');
+  } finally { db.close(); }
+});
+
+test('future-dated owner proposals are exposed as non-sensitive diagnostics and cannot be mistaken for current ownership', () => {
+  const db = database();
+  try {
+    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db), bookkeepingSystemRef: 'test-erp-guid' });
+    const entity = service.createAccountingEntity({
+      displayLabel: 'Future candidate',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Synthetic future fixture.',
+    });
+    const proposal = service.createOwnerProposal({
+      accountingEntityRef: entity.accountingEntityRef,
+      expectedOwnerVersion: 0,
+      effectiveAt: '2099-01-01T00:00:00.000Z',
+      claimRef: 'claim:future:1',
+      verificationDecisionRef: 'decision:future:1',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Future-dated proposal.',
+      requestId: 'req:future:1',
+    });
+    const diagnostics = service.getOwnershipDiagnostics({ now: '2026-12-27T00:00:00.000Z' });
+    assert.equal(diagnostics.status, 'UNASSIGNED');
+    assert.equal(diagnostics.accountingEntityRef, null);
+    assert.deepEqual(diagnostics.futureProposalRefs, [proposal.proposalRef]);
+    assert.equal(Object.hasOwn(diagnostics, 'claimRef'), false);
+    assert.equal(Object.hasOwn(diagnostics, 'verificationDecisionRef'), false);
   } finally { db.close(); }
 });
