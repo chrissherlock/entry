@@ -923,6 +923,38 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     }
     return true;
   }
+  function assertCatalogBooksCurrencyBinding(db, system, generation = null) {
+    const activeGeneration = generation || readSystemPathGeneration(system, {
+      required: true,
+      allowedStates: ['active'],
+    });
+    const anchor = resolveBooksSystemCurrency(db);
+    if (anchor.systemSlug !== system.slug ||
+        anchor.erpGuid !== system.erpGuid ||
+        anchor.pathGenerationId !== activeGeneration.generationId ||
+        !anchor.firstLedgerCreated ||
+        anchor.currency !== system.currency) {
+      throw new LedgerError(
+        'Catalog system identity, Books currency anchor and persisted ledger currency are inconsistent.',
+        409,
+        'BOOKS_CATALOG_CURRENCY_BINDING_INCONSISTENT'
+      );
+    }
+    if (coreCurrencyProvisioner) {
+      const coreCurrency = coreCurrencyProvisioner.getSystemCurrency({
+        systemSlug: system.slug,
+        erpGuid: system.erpGuid,
+      });
+      if (coreCurrency.currency !== anchor.currency) {
+        throw new LedgerError(
+          'Core, Catalog and Books functional-currency authorities do not agree.',
+          409,
+          'BOOKS_CATALOG_CURRENCY_BINDING_INCONSISTENT'
+        );
+      }
+    }
+    return anchor;
+  }
   function fenceCoreBoundProvisioning(identity, reasonCode = 'CATALOG_PROVISIONING_FAILED') {
     if (!identity?.systemSlug || !identity?.erpGuid || !identity?.pathGenerationId) return false;
     try {
@@ -5124,10 +5156,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (cleanMode === 'structure_only') {
       // Extract clean configuration snapshot and apply to a brand-new empty DB
       const srcCtx = measureClonePhase('sourceContextOpenMs', () => getSystemContext(source.slug));
-      const sourceCurrencyAnchor = resolveBooksSystemCurrency(srcCtx.db);
-      if (sourceCurrencyAnchor.currency !== source.currency) {
-        throw new LedgerError('Source Catalog currency does not match its verified Books functional-currency anchor.', 409, 'CLONE_SOURCE_CURRENCY_INCONSISTENT');
-      }
+      const sourceCurrencyAnchor = assertCatalogBooksCurrencyBinding(srcCtx.db, source);
       const snapshot = measureClonePhase('configurationSnapshotMs', () =>
         extractConfigSnapshot(srcCtx.db, { includeOpeningBalances: false })
       );
@@ -5266,10 +5295,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         reserveNewSystemPaths(cleanName, scopedOperationKey, requestFingerprint)
       );
       ({ slug, dbFilename, attachmentsDirname, erpGuid, erpDbFilename } = provisioningReservation);
-      const sourceCurrencyAnchor = resolveBooksSystemCurrency(srcCtx.db);
-      if (sourceCurrencyAnchor.currency !== source.currency) {
-        throw new LedgerError('Source Catalog currency does not match its verified Books functional-currency anchor.', 409, 'CLONE_SOURCE_CURRENCY_INCONSISTENT');
-      }
+      const sourceCurrencyAnchor = assertCatalogBooksCurrencyBinding(srcCtx.db, source);
       coreBindingIdentity = {
         systemSlug: slug,
         erpGuid,
@@ -7221,6 +7247,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError('Invalid system slug format.', 400);
     }
     const ctx = getSystemContext(sys.slug);
+    assertCatalogBooksCurrencyBinding(ctx.db, sys);
     const { attachmentsDir } = getSystemPaths(sys);
     const dbBuffer = snapshotSqliteToBuffer(ctx.db);
     const dateStamp = utcNowIso().slice(0, 10);
@@ -7319,6 +7346,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       system: {
         slug: sys.slug,
         name: sys.name,
+        pathGenerationId: sys.pathGenerationId,
         enabledModules: [...(sys.enabledModules || [])].sort(),
         erpGuid: sys.erpGuid || '',
         dbFilename: sys.dbFilename,
@@ -7801,6 +7829,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           'SELECT COUNT(*) AS count, COUNT(DISTINCT currency) AS distinctCurrencies, MIN(currency) AS currency FROM ledgers'
         ).get();
         if (validatedCurrencyAnchor.currency !== row.currency ||
+            validatedCurrencyAnchor.systemSlug !== manifest?.system?.slug ||
+            validatedCurrencyAnchor.erpGuid !== sourceErpGuidFromManifest(manifest) ||
+            (manifest?.system?.pathGenerationId &&
+              validatedCurrencyAnchor.pathGenerationId !== manifest.system.pathGenerationId) ||
             !validatedCurrencyAnchor.firstLedgerCreated ||
             Number(currencyIntegrity.count) < 1 ||
             Number(currencyIntegrity.distinctCurrencies) !== 1 ||
@@ -8618,33 +8650,21 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         allowedStates: ['active'],
       });
       const targetBooksContext = getSystemContext(target.slug);
-      const targetCurrencyAnchor = resolveBooksSystemCurrency(targetBooksContext.db);
-      if (targetCurrencyAnchor.systemSlug !== target.slug ||
-          targetCurrencyAnchor.erpGuid !== target.erpGuid ||
-          targetCurrencyAnchor.pathGenerationId !== activeTargetGeneration.generationId ||
-          !targetCurrencyAnchor.firstLedgerCreated ||
-          targetCurrencyAnchor.currency !== target.currency ||
-          validatedCurrencyAnchor.currency !== targetCurrencyAnchor.currency) {
+      const targetCurrencyAnchor = assertCatalogBooksCurrencyBinding(
+        targetBooksContext.db,
+        target,
+        activeTargetGeneration
+      );
+      if (validatedCurrencyAnchor.currency !== targetCurrencyAnchor.currency ||
+          validatedCurrencyAnchor.systemSlug !== target.slug ||
+          validatedCurrencyAnchor.erpGuid !== target.erpGuid ||
+          validatedCurrencyAnchor.pathGenerationId !== activeTargetGeneration.generationId) {
         throw new LedgerError(
           'Same-tenant restore cannot replace the target Bookkeeping System functional currency or its Catalog identity.',
           409,
           'RESTORE_FUNCTIONAL_CURRENCY_MISMATCH'
         );
       }
-      if (coreCurrencyProvisioner) {
-        const coreCurrency = coreCurrencyProvisioner.getSystemCurrency({
-          systemSlug: target.slug,
-          erpGuid: target.erpGuid,
-        });
-        if (coreCurrency.currency !== targetCurrencyAnchor.currency) {
-          throw new LedgerError(
-            'Core, Catalog and Books functional-currency authorities do not agree for the restore target.',
-            409,
-            'RESTORE_FUNCTIONAL_CURRENCY_MISMATCH'
-          );
-        }
-      }
-
       // Validate the complete target generation before constructing any
       // overwrite path. Every actual destination is then resolved from these
       // immutable claims, not from archive paths or mutable row fields.
