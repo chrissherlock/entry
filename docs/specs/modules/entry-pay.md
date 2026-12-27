@@ -343,7 +343,16 @@ Base path: `/payroll/api/v1`.
 | `POST /calculations` · `GET /calculations/:id` | Persist or inspect immutable, idempotent calculation batch snapshots | `payroll:run:create` / `:read` |
 | `POST /pay-runs/validate-transition` | Validate allowed pay-run state transitions | `payroll:run:read` |
 | `GET /acknowledgements` · `POST /acknowledgements/dispatch` | Inspect and trigger signed Leasing deduction acknowledgement delivery | `payroll:run:approve` |
+| `GET /reconciliation/control-balances` | Report honest reconciliation availability and separately labelled operational run/backlog metrics | Authenticated Payroll app access |
 
+
+### 10.1 Payroll control-balance reconciliation — current contract
+
+`GET /reconciliation/control-balances?asOf=YYYY-MM-DD` is authenticated and uses the active Books ledger resolved from trusted request context. Callers cannot select an arbitrary ledger, entity, currency or `moduleGuid` through this endpoint. `asOf` is optional, defaults to the current UTC date and must be a real calendar date in strict `YYYY-MM-DD` form when supplied.
+
+**Current status is `UNAVAILABLE` with `balances: []`.** Payroll does not yet persist the accepted obligation-level subledger, committed Books journal-line allocations and authoritative settlement evidence needed to derive role-level control balances. Legacy run records also do not carry the verified entity/currency identity required for a scoped tie-out. The response may expose operational gross-payroll totals and run counts, but those are not GL/control-account balances. Posting-operation and Leasing-acknowledgement counts are current backlog snapshots, not historical metrics filtered by `asOf`; neither proves payment or settlement.
+
+See the dedicated [Entry.Pay v1 API reference](../../api/payroll-v1.md) for the response schema, field definitions, error codes and operator safety rules, and the [Payroll reconciliation operations runbook](../../operations/payroll-reconciliation-runbook.md) for exact source queries and triage. Do not enable `IN_BALANCE` or substitute a balance until #615 and #617–#619 contracts are accepted and implemented. The separate Books tie-out consumer gap remains subject to #612/#608 scope disposition.
 ---
 
 ## 11. Common Platform Functionality & Shared Infrastructure
@@ -436,3 +445,4 @@ Base path: `/payroll/api/v1`.
 | `0.3` | `2026-12-22` | Clarified Payroll source-of-truth, evidence-backed calculation snapshots, and Novated deduction acknowledgement contract. | `#529`, `#530`, `#541` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+| `1.2` | `2026-12-27` | Documented the truthful Payroll reconciliation availability contract, dedicated API reference and operator runbook. | `#613`, PR `#984`, current #613 implementation PR |
