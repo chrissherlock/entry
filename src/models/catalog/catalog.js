@@ -9227,25 +9227,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw error;
     }
 
-    coreBindingIdentity = {
-      systemSlug: slug,
-      erpGuid,
-      pathGenerationId: provisioningReservation.generationId,
-      currency: validatedCurrencyAnchor.currency,
-    };
-    if (coreCurrencyProvisioner) {
-      const binding = coreCurrencyProvisioner.provisionSystemBook({
-        ...coreBindingIdentity,
-        name: finalName,
-      });
-      coreBindingProvisioned = true;
-      if (binding?.currency !== validatedCurrencyAnchor.currency ||
-          binding?.erpGuid !== erpGuid ||
-          binding?.pathGenerationId !== provisioningReservation.generationId) {
-        throw new LedgerError('Core restore binding does not match the reserved target identity and verified source currency.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
-      }
-    }
-
     // Provisioning generations are the #660 authority for restore-as-new.
     // Hold a Catalog write transaction across each synchronous filesystem
     // mutation, and revalidate the exact reserved generation/claim inventory
@@ -9277,6 +9258,24 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const createdRestoreFiles = [];
     let restoreJournalCreated = false;
     try {
+      coreBindingIdentity = {
+        systemSlug: slug,
+        erpGuid,
+        pathGenerationId: provisioningReservation.generationId,
+        currency: validatedCurrencyAnchor.currency,
+      };
+      if (coreCurrencyProvisioner) {
+        const binding = coreCurrencyProvisioner.provisionSystemBook({
+          ...coreBindingIdentity,
+          name: finalName,
+        });
+        coreBindingProvisioned = true;
+        if (binding?.currency !== validatedCurrencyAnchor.currency ||
+            binding?.erpGuid !== erpGuid ||
+            binding?.pathGenerationId !== provisioningReservation.generationId) {
+          throw new LedgerError('Core restore binding does not match the reserved target identity and verified source currency.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
+        }
+      }
       restoreOperationJournal.create({
         operationId: restorePlan.operationId,
         mode: 'restore_as_new',
