@@ -3742,6 +3742,31 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         return { ...existingSystem, provisioningOperationReplayed: true };
       }
       ({ slug, dbFilename, attachmentsDirname, erpGuid, erpDbFilename } = provisioningReservation);
+      const canonicalGuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (!canonicalGuidPattern.test(String(erpGuid || ''))) {
+        throw new LedgerError(
+          'System creation requires a canonical reserved ERP GUID before any Books database is created.',
+          409,
+          'ERP_IDENTITY_INVALID'
+        );
+      }
+      if (!canonicalGuidPattern.test(String(provisioningReservation.generationId || ''))) {
+        throw new LedgerError(
+          'System creation requires a canonical path-generation ID before any Books database is created.',
+          409,
+          'CATALOG_PATH_GENERATION_INVALID'
+        );
+      }
+      const reservedModuleGuids = Object.values(provisioningReservation.moduleGuidsByType || {});
+      if (reservedModuleGuids.length !== ERP_MODULE_TYPES.length ||
+          reservedModuleGuids.some((guid) => !canonicalGuidPattern.test(String(guid || ''))) ||
+          new Set(reservedModuleGuids.map((guid) => String(guid).toLowerCase())).size !== ERP_MODULE_TYPES.length) {
+        throw new LedgerError(
+          'System creation requires a complete, unique canonical module identity set before any Books database is created.',
+          409,
+          'ERP_MODULE_IDENTITY_INVALID'
+        );
+      }
       coreBindingIdentity = {
         systemSlug: slug,
         erpGuid,
