@@ -403,7 +403,7 @@ test('Books injected token-file write failure rolls back the hash and permits re
 
     recovered = createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: token });
     assert.equal(recovered.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, hashSetupToken(token));
-    assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\\n`);
+    assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
   } finally {
     recovered?.close();
     fs.rmSync(dir, { recursive: true, force: true });
