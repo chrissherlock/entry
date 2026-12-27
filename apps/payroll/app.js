@@ -382,8 +382,11 @@ export function createPayrollApp({
         asOfDate,
       }));
     } catch (error) {
-      return res.status(Number(error?.status || 500)).json({
-        error: error?.message || 'Unable to produce Payroll reconciliation status.',
+      const status = Number(error?.status || 500);
+      return res.status(status).json({
+        error: status === 400
+          ? error?.message || 'Invalid Payroll reconciliation request.'
+          : 'Unable to produce Payroll reconciliation status.',
         code: error?.code || 'PAYROLL_RECONCILIATION_FAILED',
       });
     }
