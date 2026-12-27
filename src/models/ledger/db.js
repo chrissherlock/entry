@@ -3328,8 +3328,9 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
             )
           `).run();
         },
-        {
-          version: 7,
+      },
+      {
+        version: 7,
           name: 'bookkeeping_system_currency_anchor_and_ledger_guards',
           up: (d) => {
             const anchor = d.prepare(
