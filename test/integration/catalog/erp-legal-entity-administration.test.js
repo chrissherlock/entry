@@ -34,7 +34,7 @@ function auditWriter(db) {
   };
 }
 
-const actor = { id: 7, username: 'entity-maker' };
+const actor = { id: 7, username: 'entity-maker', role: 'owner', activeDuty: 'operator' };
 const principal = 'human:7';
 
 test('administration schema is additive, empty and idempotent', () => {
@@ -50,7 +50,7 @@ test('administration schema is additive, empty and idempotent', () => {
 test('entity creation and descriptive metadata updates are append-only and versioned', () => {
   const db = database();
   try {
-    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db) });
+    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db), bookkeepingSystemRef: 'test-erp-guid' });
     const created = service.createAccountingEntity({
       displayLabel: 'Primary operating entity',
       description: 'Non-identity operator label.',
@@ -68,7 +68,7 @@ test('entity creation and descriptive metadata updates are append-only and versi
       description: 'Updated operator label.',
       expectedVersion: 1,
       actorPrincipalRef: 'human:8',
-      actor: { id: 8, username: 'entity-checker' },
+      actor: { id: 8, username: 'entity-checker', role: 'controller', activeDuty: 'operator' },
       reason: 'Clarify internal display label.',
     });
     assert.equal(updated.displayLabel, 'Operating entity');
@@ -83,7 +83,7 @@ test('entity creation and descriptive metadata updates are append-only and versi
 test('descriptive metadata updates reject stale versions without writing audit', () => {
   const db = database();
   try {
-    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db) });
+    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db), bookkeepingSystemRef: 'test-erp-guid' });
     const created = service.createAccountingEntity({
       displayLabel: 'Entity',
       actorPrincipalRef: principal,
@@ -95,7 +95,7 @@ test('descriptive metadata updates reject stale versions without writing audit',
       displayLabel: 'Stale update',
       expectedVersion: 0,
       actorPrincipalRef: 'human:8',
-      actor: { id: 8, username: 'checker' },
+      actor: { id: 8, username: 'checker', role: 'controller', activeDuty: 'operator' },
       reason: 'Stale version.',
     }), (error) => error.code === 'ENTITY_METADATA_VERSION_CONFLICT');
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM accounting_entity_descriptive_metadata').get().count), 1);
@@ -123,7 +123,7 @@ test('entity and audit writes roll back together when durable audit persistence 
 test('descriptive metadata is separate from legal identity and protected/evidence values', () => {
   const db = database();
   try {
-    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db) });
+    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db), bookkeepingSystemRef: 'test-erp-guid' });
     const created = service.createAccountingEntity({
       displayLabel: 'Internal label only',
       description: 'Not a legal name, identifier or trading name.',
@@ -144,7 +144,7 @@ test('descriptive metadata is separate from legal identity and protected/evidenc
 test('owner proposals require independent maker-checker and fail closed without #630 runtime', () => {
   const db = database();
   try {
-    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db) });
+    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db), bookkeepingSystemRef: 'test-erp-guid' });
     const entity = service.createAccountingEntity({
       displayLabel: 'Ownership candidate',
       actorPrincipalRef: 'human:7',
@@ -186,7 +186,7 @@ test('owner proposals require independent maker-checker and fail closed without 
 test('owner proposal approval validates exact supported claim and commits basis, owner history, projection and audit atomically', () => {
   const db = database();
   try {
-    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db) });
+    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db), bookkeepingSystemRef: 'test-erp-guid' });
     const entity = service.createAccountingEntity({
       displayLabel: 'Verified ownership candidate',
       actorPrincipalRef: 'human:7',
