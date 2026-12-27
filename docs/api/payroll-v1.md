@@ -6,7 +6,7 @@
 
 ## Authentication and scope
 
-All `/payroll/api/v1/*` routes are behind the platform's authenticated Payroll application middleware. The reconciliation endpoint uses the active ledger resolved from the trusted request context. It does not accept a caller-selected `ledgerId`, `moduleGuid`, entity reference or currency override.
+All `/payroll/api/v1/*` routes are behind the platform's authenticated Payroll application middleware. The reconciliation endpoint uses the active ledger resolved from the trusted request context. It does not accept a caller-selected `ledgerId`, entity reference or currency override. `moduleGuid` is accepted only as correlation/display metadata and does not alter ledger or currency authority.
 
 ## Payroll control-balance reconciliation
 
@@ -53,10 +53,10 @@ The example is illustrative: only same-ledger runs whose persisted currency exac
 | Field | Source / meaning | Interpretation boundary |
 |---|---|---|
 | `balances[].currency` | Server-resolved active Books ledger functional currency. | No caller override, default or Catalog mirror is authoritative. |
-| `balances[].currencyStatus` | `VERIFIED` only when all included ledger runs have `currency_verified = 1` and the exact active-ledger currency; otherwise `REVIEW_REQUIRED`. | A review state, not a genuine Books control-account reconciliation result. |
+| `balances[].currencyStatus` | `VERIFIED` only when no same-ledger run has unknown or mismatched currency; otherwise `REVIEW_REQUIRED`. | A review state, not a genuine Books control-account reconciliation result. |
 | `balances[].unknownCurrencyRunCount` | Same-ledger runs with `currency_verified != 1` or missing/blank currency, including historical rows that contain an unverified default. | Legacy currency remains unknown; do not infer or backfill. |
 | `balances[].currencyMismatchRunCount` | Same-ledger runs marked verified whose nonblank currency differs from the active Books ledger currency. | Mismatched runs are excluded from the reported amount and require review. |
-| `balances[].subledgerBalanceCents` | Sum of `total_gross_cents` for same-ledger runs through the cutoff whose currency exactly matches the active ledger currency. | Operational gross-payroll measure only; not an obligation balance, settlement balance or GL control-account tie-out. |
+| `balances[].subledgerBalanceCents` | Sum of `total_gross_cents` for same-ledger runs through the cutoff with `currency_verified = 1` and currency exactly matching the active ledger currency. | Operational gross-payroll measure only; not an obligation balance, settlement balance or GL control-account tie-out. |
 | `balances[].activeContractCount` | Count of same-ledger Payroll run rows through the cutoff date, including unknown/mismatched currency rows. | Historical field name; it counts runs, not contracts or liabilities. |
 | `balances[].pendingOutboxCount` / `pendingOutboxNetCents` | Currently fixed at zero by this response builder. | Does not claim no pending posting or acknowledgement work exists. |
 
