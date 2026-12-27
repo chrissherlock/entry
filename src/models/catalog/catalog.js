@@ -1467,10 +1467,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     try {
       const openedStat = fs.fstatSync(fd);
       if (!openedStat.isFile() || openedStat.dev !== pathStat.dev || openedStat.ino !== pathStat.ino) {
+        throw new LedgerError('First-run setup token changed during validation; refusing to adopt it.', 409);
+      }
       if (openedStat.size > 513) {
         throw new LedgerError('First-run setup token file is unexpectedly large; refusing to adopt it.', 409);
-      }
-        throw new LedgerError('First-run setup token changed during validation; refusing to adopt it.', 409);
       }
       if (process.platform !== 'win32' && (openedStat.mode & 0o077) !== 0) {
         throw new LedgerError('First-run setup token file permissions are not private; refusing to adopt it.', 409);
@@ -1486,7 +1486,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     } finally {
       fs.closeSync(fd);
     }
-      if (!contents.endsWith('\n')) {
+    if (!contents.endsWith('\n')) {
       throw new LedgerError('First-run setup token file is incomplete; refusing to adopt it.', 409);
     }
     const token = contents.slice(0, -1);
