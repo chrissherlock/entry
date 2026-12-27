@@ -45,6 +45,10 @@ test('v6-to-v7 upgrade leaves existing Books currency UNBOUND without inferring 
       assert.equal(anchor.firstLedgerCreated, 0);
       assert.equal(upgraded.prepare('SELECT currency FROM ledgers WHERE id = 1').get().currency, 'AUD');
       assert.equal(upgraded.prepare('SELECT default_currency FROM system_settings WHERE id = 1').get().default_currency, 'USD');
+      assert.throws(
+        () => upgraded.prepare("UPDATE ledgers SET currency = 'USD' WHERE id = 1").run(),
+        /Persisted ledger functional currency is immutable/
+      );
 
       const ledger = createLedger(upgraded);
       assert.throws(
