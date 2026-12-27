@@ -768,8 +768,8 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         ledger_id, pay_period_start, pay_period_end, pay_date, description,
         total_gross_cents, total_employer_tax_cents, total_tax_withheld_cents, total_super_benefit_cents, total_net_pay_cents,
         cash_account_id, wages_expense_account_id, payroll_tax_expense_account_id, tax_payable_account_id, super_payable_account_id,
-        journal_entry_id, created_by_user_id, created_by_username, created_at, posting_operation_id, currency
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        journal_entry_id, created_by_user_id, created_by_username, created_at, posting_operation_id, currency, currency_verified
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         activeLedger.id, batch.pay_period_start, batch.pay_period_end, batch.pay_date, postingPayload.description,
         postingPayload.totals.grossCents, postingPayload.totals.employerTaxCents,
         postingPayload.totals.taxWithheldCents, postingPayload.totals.superBenefitCents, postingPayload.totals.netPayCents,
