@@ -552,6 +552,368 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     });
   }
 
+  function createLifecycleProposal({
+    accountingEntityRef,
+    eventType,
+    relatedAccountingEntityRef = null,
+    expectedLifecycleEventRef = null,
+    effectiveAt,
+    claimRef,
+    verificationDecisionRef,
+    actorPrincipalRef,
+    actor,
+    reason,
+    requestId,
+  } = {}) {
+    const entityRef = cleanText(accountingEntityRef, 'accountingEntityRef', 80, { required: true });
+    const type = String(eventType || '').trim().toUpperCase();
+    if (!['ARCHIVED', 'REACTIVATED', 'SUPERSEDED'].includes(type)) throw new TypeError('eventType must be ARCHIVED, REACTIVATED or SUPERSEDED.');
+    const relatedRef = type === 'SUPERSEDED'
+      ? cleanText(relatedAccountingEntityRef, 'relatedAccountingEntityRef', 80, { required: true })
+      : null;
+    if (type !== 'SUPERSEDED' && relatedAccountingEntityRef) throw new TypeError('Only a SUPERSEDED lifecycle proposal may name a related entity.');
+    if (relatedRef === entityRef) throw new TypeError('An entity cannot supersede itself.');
+    const expectedLifecycle = expectedLifecycleEventRef
+      ? cleanText(expectedLifecycleEventRef, 'expectedLifecycleEventRef', 80, { required: true })
+      : null;
+    const effective = cleanText(effectiveAt, 'effectiveAt', 40, { required: true });
+    if (!Number.isFinite(Date.parse(effective))) throw new TypeError('effectiveAt must be a valid timestamp.');
+    const claim = cleanText(claimRef, 'claimRef', 160, { required: true });
+    const verificationDecision = cleanText(verificationDecisionRef, 'verificationDecisionRef', 160, { required: true });
+    const principal = cleanText(actorPrincipalRef, 'actorPrincipalRef', 160, { required: true });
+    const rationale = cleanText(reason, 'reason', 500, { required: true });
+    const request = cleanText(requestId, 'requestId', 160, { required: true });
+    assertActorAuthority(actor, principal, 'legal_entity.owner.propose');
+    return withTransaction(db, () => {
+      if (!db.prepare('SELECT 1 FROM accounting_entities WHERE accounting_entity_ref = ?').get(entityRef)) {
+        const error = new Error('Accounting entity not found.');
+        error.status = 404;
+        error.code = 'ACCOUNTING_ENTITY_NOT_FOUND';
+        throw error;
+      }
+      if (relatedRef && !db.prepare('SELECT 1 FROM accounting_entities WHERE accounting_entity_ref = ?').get(relatedRef)) {
+        const error = new Error('Related successor entity not found.');
+        error.status = 404;
+        error.code = 'RELATED_ACCOUNTING_ENTITY_NOT_FOUND';
+        throw error;
+      }
+      const latest = db.prepare(`
+        SELECT lifecycle_event_ref AS lifecycleEventRef,event_type AS eventType
+        FROM accounting_entity_lifecycle_events
+        WHERE accounting_entity_ref = ?
+        ORDER BY rowid DESC LIMIT 1
+      `).get(entityRef);
+      if ((latest?.lifecycleEventRef || null) !== expectedLifecycle) {
+        const error = new Error('Entity lifecycle changed; reload before proposing another transition.');
+        error.status = 409;
+        error.code = 'ENTITY_LIFECYCLE_VERSION_CONFLICT';
+        throw error;
+      }
+      if ((type === 'ARCHIVED' || type === 'SUPERSEDED') &&
+          (latest?.eventType === 'ARCHIVED' || latest?.eventType === 'SUPERSEDED')) {
+        const error = new Error('An archived or superseded entity cannot be transitioned again without reactivation.');
+        error.status = 409;
+        error.code = 'ENTITY_LIFECYCLE_TRANSITION_INVALID';
+        throw error;
+      }
+      if (type === 'REACTIVATED' && latest?.eventType !== 'ARCHIVED') {
+        const error = new Error('Only an archived entity can be reactivated.');
+        error.status = 409;
+        error.code = 'ENTITY_LIFECYCLE_TRANSITION_INVALID';
+        throw error;
+      }
+      if (relatedRef) assertEntityAssignable(relatedRef);
+      const row = db.prepare(`
+        INSERT INTO accounting_entity_lifecycle_proposals
+          (accounting_entity_ref,event_type,related_accounting_entity_ref,effective_at,claim_ref,
+           verification_decision_ref,expected_lifecycle_event_ref,reason,maker_principal_ref,
+           maker_role,maker_duty,maker_capability,request_id,correlation_id,idempotency_ref)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        RETURNING lifecycle_proposal_ref,created_at
+      `).get(entityRef, type, relatedRef, effective, claim, verificationDecision, expectedLifecycle,
+        rationale, principal, actor.role, actor.activeDuty, 'legal_entity.owner.propose', request, request, request);
+      recordAudit(actor, 'erp.accounting_entity.lifecycle.proposed', 'accounting_entity_lifecycle_proposal',
+        row.lifecycle_proposal_ref, {
+          bookkeepingSystemRef: systemRef,
+          accountingEntityRef: entityRef,
+          eventType: type,
+          relatedAccountingEntityRef: relatedRef,
+          expectedLifecycleEventRef: expectedLifecycle,
+          claimRef: claim,
+          verificationDecisionRef: verificationDecision,
+          makerPrincipalRef: principal,
+          makerRole: actor.role,
+          makerDuty: actor.activeDuty,
+          makerCapability: 'legal_entity.owner.propose',
+          effectiveAt: effective,
+          requestId: request,
+          correlationId: request,
+          idempotencyRef: request,
+          reason: rationale,
+        });
+      return {
+        lifecycleProposalRef: row.lifecycle_proposal_ref,
+        accountingEntityRef: entityRef,
+        eventType: type,
+        relatedAccountingEntityRef: relatedRef,
+        effectiveAt: effective,
+        claimRef: claim,
+        verificationDecisionRef: verificationDecision,
+        expectedLifecycleEventRef: expectedLifecycle,
+        makerPrincipalRef: principal,
+        createdAt: row.created_at,
+      };
+    });
+  }
+
+  function listLifecycleProposals() {
+    return db.prepare(`
+      SELECT lifecycle_proposal_ref AS lifecycleProposalRef,
+             accounting_entity_ref AS accountingEntityRef,event_type AS eventType,
+             related_accounting_entity_ref AS relatedAccountingEntityRef,effective_at AS effectiveAt,
+             claim_ref AS claimRef,verification_decision_ref AS verificationDecisionRef,
+             expected_lifecycle_event_ref AS expectedLifecycleEventRef,reason,
+             maker_principal_ref AS makerPrincipalRef,maker_role AS makerRole,maker_duty AS makerDuty,
+             maker_capability AS makerCapability,request_id AS requestId,
+             correlation_id AS correlationId,idempotency_ref AS idempotencyRef,
+             created_at AS createdAt,decision,checker_principal_ref AS checkerPrincipalRef,
+             checker_role AS checkerRole,checker_duty AS checkerDuty,
+             checker_capability AS checkerCapability,decided_at AS decidedAt,
+             decision_reason AS decisionReason
+      FROM accounting_entity_lifecycle_proposals_current
+      ORDER BY created_at DESC,lifecycle_proposal_ref
+    `).all();
+  }
+
+  function decideLifecycleProposal({
+    lifecycleProposalRef,
+    decision: decisionType,
+    actorPrincipalRef,
+    actor,
+    reason,
+    resolveVerificationDecision = null,
+    hasPostedHistory = null,
+  } = {}) {
+    const proposalRef = cleanText(lifecycleProposalRef, 'lifecycleProposalRef', 80, { required: true });
+    const decision = String(decisionType || '').trim().toUpperCase();
+    if (!['APPROVED', 'REJECTED'].includes(decision)) throw new TypeError('decision must be APPROVED or REJECTED.');
+    const checker = cleanText(actorPrincipalRef, 'actorPrincipalRef', 160, { required: true });
+    const rationale = cleanText(reason, 'reason', 500, { required: true });
+    assertActorAuthority(actor, checker, 'legal_entity.owner.approve');
+    const pending = db.prepare('SELECT * FROM accounting_entity_lifecycle_proposals_current WHERE lifecycle_proposal_ref = ?').get(proposalRef);
+    if (!pending) {
+      const error = new Error('Entity lifecycle proposal not found.');
+      error.status = 404;
+      error.code = 'ENTITY_LIFECYCLE_PROPOSAL_NOT_FOUND';
+      throw error;
+    }
+    if (pending.decision) {
+      const error = new Error('Entity lifecycle proposal has already been decided.');
+      error.status = 409;
+      error.code = 'ENTITY_LIFECYCLE_PROPOSAL_ALREADY_DECIDED';
+      throw error;
+    }
+    if (pending.maker_principal_ref === checker) {
+      const error = new Error('The lifecycle proposal maker cannot decide their own proposal.');
+      error.status = 403;
+      error.code = 'ENTITY_LIFECYCLE_SELF_APPROVAL';
+      throw error;
+    }
+    let verification = null;
+    if (decision === 'APPROVED') {
+      if (typeof resolveVerificationDecision !== 'function') {
+        const error = new Error('The #630 identity verification runtime is unavailable; lifecycle approval is blocked.');
+        error.status = 503;
+        error.code = 'VERIFICATION_RUNTIME_UNAVAILABLE';
+        throw error;
+      }
+      verification = resolveVerificationDecision({
+        claimRef: pending.claim_ref,
+        verificationDecisionRef: pending.verification_decision_ref,
+        accountingEntityRef: pending.accounting_entity_ref,
+        relatedAccountingEntityRef: pending.related_accounting_entity_ref,
+        effectiveAt: pending.effective_at,
+      });
+      if (!verification || verification.valid !== true ||
+          verification.claimRef !== pending.claim_ref ||
+          verification.verificationDecisionRef !== pending.verification_decision_ref ||
+          verification.accountingEntityRef !== pending.accounting_entity_ref ||
+          verification.finding !== 'SUPPORTED' ||
+          !Array.isArray(verification.evidenceRefs) || verification.evidenceRefs.length === 0) {
+        const error = new Error('The exact lifecycle claim and verification decision could not be independently resolved as current and supported.');
+        error.status = 409;
+        error.code = 'VERIFICATION_DECISION_NOT_ACCEPTABLE';
+        throw error;
+      }
+      if (Date.parse(pending.effective_at) > Date.now()) {
+        const error = new Error('Future-effective lifecycle transitions cannot be activated without a governed scheduler.');
+        error.status = 409;
+        error.code = 'FUTURE_LIFECYCLE_EVENT_NOT_ACTIVATABLE';
+        throw error;
+      }
+      if (pending.event_type === 'SUPERSEDED' &&
+          (!verification.lineageRelationship ||
+           verification.lineageRelationship.predecessorAccountingEntityRef !== pending.accounting_entity_ref ||
+           verification.lineageRelationship.successorAccountingEntityRef !== pending.related_accounting_entity_ref)) {
+        const error = new Error('The verified lineage relationship does not match the supersession proposal.');
+        error.status = 409;
+        error.code = 'ENTITY_LINEAGE_REFERENCE_MISMATCH';
+        throw error;
+      }
+    }
+    return withTransaction(db, () => {
+      const latest = db.prepare('SELECT * FROM accounting_entity_lifecycle_proposals_current WHERE lifecycle_proposal_ref = ?').get(proposalRef);
+      if (!latest || latest.decision) {
+        const error = new Error('Lifecycle proposal changed before the decision could be committed.');
+        error.status = 409;
+        error.code = 'ENTITY_LIFECYCLE_PROPOSAL_VERSION_CONFLICT';
+        throw error;
+      }
+      const lifecycle = db.prepare(`
+        SELECT lifecycle_event_ref AS lifecycleEventRef,event_type AS eventType
+        FROM accounting_entity_lifecycle_events
+        WHERE accounting_entity_ref = ?
+        ORDER BY rowid DESC LIMIT 1
+      `).get(latest.accounting_entity_ref);
+      if ((lifecycle?.lifecycleEventRef || null) !== (latest.expected_lifecycle_event_ref || null)) {
+        const error = new Error('Entity lifecycle changed after this proposal was created.');
+        error.status = 409;
+        error.code = 'ENTITY_LIFECYCLE_VERSION_CONFLICT';
+        throw error;
+      }
+      let lifecycleEventRef = null;
+      let lineageRelationshipRef = null;
+      let ownerRevocationEventRef = null;
+      if (decision === 'APPROVED') {
+        const currentOwner = db.prepare('SELECT owner_event_ref AS ownerEventRef,accounting_entity_ref AS accountingEntityRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
+        if (currentOwner?.accountingEntityRef === latest.accounting_entity_ref &&
+            (latest.event_type === 'ARCHIVED' || latest.event_type === 'SUPERSEDED')) {
+          if (typeof hasPostedHistory !== 'function') {
+            const error = new Error('Posted-history resolution is unavailable; lifecycle revocation is blocked.');
+            error.status = 503;
+            error.code = 'POSTED_HISTORY_RESOLVER_UNAVAILABLE';
+            throw error;
+          }
+          if (hasPostedHistory() === true) {
+            const error = new Error('Archiving or superseding the current owner after posted history requires separately accepted exceptional authority.');
+            error.status = 409;
+            error.code = 'POSTED_HISTORY_OWNERSHIP_CHANGE_FORBIDDEN';
+            throw error;
+          }
+          const latestOwner = db.prepare('SELECT effective_at AS effectiveAt FROM bookkeeping_system_owner_history WHERE owner_event_ref = ?').get(currentOwner.ownerEventRef);
+          if (latestOwner && Date.parse(latest.effective_at) <= Date.parse(latestOwner.effectiveAt)) {
+            const error = new Error('Lifecycle revocation must follow the current owner event; backdated correction requires separate authority.');
+            error.status = 409;
+            error.code = 'OWNER_REVOCATION_BACKDATE_FORBIDDEN';
+            throw error;
+          }
+        }
+        const event = db.prepare(`
+          INSERT INTO accounting_entity_lifecycle_events
+            (accounting_entity_ref,event_type,effective_at,actor_principal_ref,approver_principal_ref,
+             reason,claim_ref,verification_decision_ref,related_accounting_entity_ref,supersedes_event_ref)
+          VALUES (?,?,?,?,?,?,?,?,?,?)
+          RETURNING lifecycle_event_ref
+        `).get(
+          latest.accounting_entity_ref, latest.event_type, latest.effective_at,
+          latest.maker_principal_ref, checker, rationale,
+          latest.claim_ref, latest.verification_decision_ref,
+          latest.related_accounting_entity_ref, latest.expected_lifecycle_event_ref
+        );
+        lifecycleEventRef = event.lifecycle_event_ref;
+        if (latest.event_type === 'SUPERSEDED') {
+          const lineage = verification.lineageRelationship;
+          const required = ['relationshipTypeRef','relationshipTypeVersion'];
+          for (const key of required) {
+            if (typeof lineage[key] !== 'string' || !lineage[key].trim()) {
+              const error = new Error('Verified lineage relationship metadata is incomplete.');
+              error.status = 409;
+              error.code = 'ENTITY_LINEAGE_METADATA_INCOMPLETE';
+              throw error;
+            }
+          }
+          const lineageRow = db.prepare(`
+            INSERT INTO accounting_entity_lineage
+              (predecessor_accounting_entity_ref,successor_accounting_entity_ref,
+               relationship_type_ref,relationship_type_version,effective_at,
+               actor_principal_ref,approver_principal_ref,reason,verification_decision_ref)
+            VALUES (?,?,?,?,?,?,?,?,?)
+            RETURNING lineage_relationship_ref
+          `).get(
+            latest.accounting_entity_ref, latest.related_accounting_entity_ref,
+            lineage.relationshipTypeRef, lineage.relationshipTypeVersion, latest.effective_at,
+            latest.maker_principal_ref, checker, rationale, latest.verification_decision_ref
+          );
+          lineageRelationshipRef = lineageRow.lineage_relationship_ref;
+        }
+        if (currentOwner?.accountingEntityRef === latest.accounting_entity_ref &&
+            (latest.event_type === 'ARCHIVED' || latest.event_type === 'SUPERSEDED')) {
+          const revocation = db.prepare(`
+            INSERT INTO bookkeeping_system_owner_history
+              (event_type,accounting_entity_ref,effective_at,actor_principal_ref,approver_principal_ref,
+               reason,claim_ref,verification_decision_ref,supersedes_event_ref)
+            VALUES ('REVOCATION',NULL,?,?,?,?,?,?,?)
+            RETURNING owner_event_ref
+          `).get(
+            latest.effective_at, latest.maker_principal_ref, checker, rationale,
+            latest.claim_ref, latest.verification_decision_ref, currentOwner.ownerEventRef
+          );
+          ownerRevocationEventRef = revocation.owner_event_ref;
+          db.prepare('DELETE FROM bookkeeping_system_accounting_entity WHERE id = 1 AND owner_event_ref = ?')
+            .run(currentOwner.ownerEventRef);
+        }
+      }
+      const decisionRow = db.prepare(`
+        INSERT INTO accounting_entity_lifecycle_proposal_decisions
+          (lifecycle_proposal_ref,decision,checker_principal_ref,checker_role,checker_duty,checker_capability,reason)
+        VALUES (?,?,?,?,?,?,?)
+        RETURNING lifecycle_decision_ref,decided_at
+      `).get(proposalRef, decision, checker, actor.role, actor.activeDuty,
+        'legal_entity.owner.approve', rationale);
+      recordAudit(actor, 'erp.accounting_entity.lifecycle.proposal.' + decision.toLowerCase(),
+        'accounting_entity_lifecycle_proposal', proposalRef, {
+          bookkeepingSystemRef: systemRef,
+          lifecycleEventRef,
+          lineageRelationshipRef,
+          ownerRevocationEventRef,
+          accountingEntityRef: latest.accounting_entity_ref,
+          relatedAccountingEntityRef: latest.related_accounting_entity_ref,
+          eventType: latest.event_type,
+          makerPrincipalRef: latest.maker_principal_ref,
+          makerRole: latest.maker_role,
+          makerDuty: latest.maker_duty,
+          makerCapability: latest.maker_capability,
+          checkerPrincipalRef: checker,
+          checkerRole: actor.role,
+          checkerDuty: actor.activeDuty,
+          checkerCapability: 'legal_entity.owner.approve',
+          claimRef: latest.claim_ref,
+          verificationDecisionRef: latest.verification_decision_ref,
+          evidenceRefs: verification?.evidenceRefs?.map((item) => ({
+            evidenceDocumentRef: item.evidenceDocumentRef,
+            evidenceRoleRef: item.evidenceRoleRef,
+            evidenceRoleVersion: item.evidenceRoleVersion,
+          })) || [],
+          effectiveAt: latest.effective_at,
+          recordedAt: decisionRow.decided_at,
+          requestId: latest.request_id,
+          correlationId: latest.correlation_id,
+          idempotencyRef: latest.idempotency_ref,
+          decision,
+          reason: rationale,
+        });
+      return {
+        lifecycleProposalRef: proposalRef,
+        decision,
+        lifecycleDecisionRef: decisionRow.lifecycle_decision_ref,
+        lifecycleEventRef,
+        lineageRelationshipRef,
+        ownerRevocationEventRef,
+        decidedAt: decisionRow.decided_at,
+      };
+    });
+  }
+
   function getOwnershipDiagnostics({ now = new Date().toISOString() } = {}) {
     const instant = new Date(now);
     if (!Number.isFinite(instant.getTime())) throw new TypeError('now must be a valid timestamp.');
@@ -680,5 +1042,8 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     listOwnerProposals,
     decideOwnerProposal,
     getOwnershipDiagnostics,
+    createLifecycleProposal,
+    listLifecycleProposals,
+    decideLifecycleProposal,
   });
 }
