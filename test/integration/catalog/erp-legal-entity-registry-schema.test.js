@@ -9,7 +9,7 @@ function database() {
 
 function addEntity(db) {
   db.prepare('INSERT INTO accounting_entities DEFAULT VALUES').run();
-  return db.prepare('SELECT accounting_entity_ref FROM accounting_entities').get().accounting_entity_ref;
+  return db.prepare('SELECT accounting_entity_ref FROM accounting_entities ORDER BY rowid DESC LIMIT 1').get().accounting_entity_ref;
 }
 
 function addBasis(db, entityRef) {
