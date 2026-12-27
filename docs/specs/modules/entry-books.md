@@ -262,6 +262,19 @@ stateDiagram-v2
 - **Multi-Currency / FX (`#61`):** Functional currency stored in `debit_cents`/`credit_cents`; original transaction currency preserved in `tx_currency`, `tx_amount_cents`, `fx_rate`, `fx_rate_date`, `fx_rate_source`, and `fx_rounding_cents`.
 - **Zero-Drift Invariant:** Every transaction commits inside SQLite `runInTransaction` only if `SUM(debit_cents) === SUM(credit_cents)` and `COUNT(lines) >= 2`.
 
+### 4.3.1 Ledger Functional Currency & Multi-Ledger Boundaries
+
+- **Authoritative scope:** `books.base_currency` belongs to the Bookkeeping System, which represents one legal/accounting entity. It is the authoritative functional-currency source for ledgers created within that system.
+- **Creation snapshot:** Each new ledger snapshots the Bookkeeping System's base currency into `ledgers.currency`. That persisted value is the ledger's functional currency and is immutable after creation.
+- **Same-system multi-ledger rule:** All ledgers within one Bookkeeping System share the same functional currency. Parallel ledgers may represent different accounting bases (for example statutory, management or tax books), but they do not provide different functional currencies.
+- **Multiple entities and currencies:** A subsidiary or other separately governed legal/accounting entity with a different functional currency is represented by a separate Bookkeeping System, with its own base currency and ledgers. A group can therefore operate separate AUD-, USD- and GBP-functional systems.
+- **Foreign-currency transactions:** A ledger may record transactions denominated in currencies other than its functional currency. The transaction currency and FX-rate provenance are retained, while journal amounts and financial statements remain measured in the ledger's functional currency under the applicable accounting rules.
+- **Consolidation:** Group reporting may translate each Bookkeeping System's financial statements into a presentation currency and recognise applicable translation differences. This does not convert or relabel the source ledgers.
+- **Immutability:** Changing `books.base_currency` does not cascade into existing ledgers. A functional-currency change requires a separately governed accounting transition; it is not an ordinary ledger update.
+- **Payroll:** Payroll resolves functional currency from the specific active Books ledger. It must not use a company-wide presentation currency, a different entity's currency or a client-supplied default.
+
+This is the boundary defined by [ADR-0002](../../adr/0002-accounting-entity-and-ledger-boundaries.md) and the [Payroll functional-currency contract](../../../devdocs/architecture/payroll-functional-currency-contract.md).
+
 ### 4.4 Period Locking, Concurrency & Cutover Calibration
 - **Period Lock (`423 PERIOD_LOCKED`):** Any posting with `entry_date <= ledgers.lock_through_date` (evaluated in date-only `YYYY-MM-DD`, never vulnerable to UTC midnight drift `#90`) or inside a closed `fiscal_periods` range is rejected with HTTP `423` (`code: 'PERIOD_LOCKED'`, `nonRetryable: true`).
 - **Concurrency:** SQLite WAL mode + savepoint-safe `runInTransaction` + unique `idempotency_key` constraints prevent double-posting on retries or concurrent requests.
