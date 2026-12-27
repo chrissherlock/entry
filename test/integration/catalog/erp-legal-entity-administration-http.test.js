@@ -29,7 +29,7 @@ function makeService() {
     `).run(Number(actor?.id) || null, String(actor?.username || 'test'), action,
       targetType, targetId, JSON.stringify(details));
   };
-  const service = createLegalEntityAdministrationService(db, { recordAudit });
+  const service = createLegalEntityAdministrationService(db, { recordAudit, bookkeepingSystemRef: 'test-erp-guid' });
   return { db, service };
 }
 
