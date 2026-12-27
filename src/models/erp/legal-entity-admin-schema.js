@@ -36,6 +36,22 @@ function verify(db) {
   }
   const view = db.prepare("SELECT 1 FROM sqlite_master WHERE type='view' AND name='accounting_entity_descriptive_metadata_current'").get();
   if (!view) throw new Error('Current entity descriptive-metadata projection is missing.');
+  const proposalColumns = new Set(db.prepare('PRAGMA table_info(bookkeeping_system_owner_proposals)').all().map((row) => String(row.name)));
+  for (const column of [
+    'bookkeeping_system_ref', 'accounting_entity_ref', 'expected_owner_version',
+    'expected_owner_event_ref', 'expected_owner_ref', 'claim_ref',
+    'verification_decision_ref', 'maker_principal_ref', 'maker_role',
+    'maker_duty', 'maker_capability', 'request_id', 'correlation_id', 'idempotency_ref',
+  ]) {
+    if (!proposalColumns.has(column)) throw new Error('Owner-proposal provenance column is missing: ' + column);
+  }
+  const decisionColumns = new Set(db.prepare('PRAGMA table_info(bookkeeping_system_owner_proposal_decisions)').all().map((row) => String(row.name)));
+  for (const column of ['proposal_ref', 'decision', 'checker_principal_ref', 'checker_role', 'checker_duty', 'checker_capability', 'reason', 'decided_at']) {
+    if (!decisionColumns.has(column)) throw new Error('Owner-decision provenance column is missing: ' + column);
+  }
+  const proposalView = db.prepare("SELECT 1 FROM sqlite_master WHERE type='view' AND name='bookkeeping_system_owner_proposals_current'").get();
+  if (!proposalView) throw new Error('Current owner-proposal projection is missing.');
+
   const violations = db.prepare('PRAGMA foreign_key_check').all();
   if (violations.length) throw new Error('Legal-entity administration foreign-key check failed.');
 }
