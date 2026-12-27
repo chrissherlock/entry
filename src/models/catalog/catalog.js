@@ -7779,6 +7779,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-check-'));
     const tmpDbPath = path.join(tmpDir, 'restore.db');
     let validatedLedgerMeta = null;
+    let validatedCurrencyAnchor = null;
     try {
       fs.writeFileSync(tmpDbPath, dbBytes);
       const checkDb = createDatabase(tmpDbPath, { attachmentsDir: path.join(tmpDir, 'attachments'), writeSetupTokenFile: false });
@@ -7793,6 +7794,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           .get();
         if (!row) {
           throw new LedgerError('Backup database does not contain a valid Entry bookkeeping ledger.', 400);
+        }
+        validatedCurrencyAnchor = resolveBooksSystemCurrency(checkDb);
+        const currencyIntegrity = checkDb.prepare(
+          'SELECT COUNT(*) AS count, COUNT(DISTINCT currency) AS distinctCurrencies, MIN(currency) AS currency FROM ledgers'
+        ).get();
+        if (validatedCurrencyAnchor.currency !== row.currency ||
+            Number(currencyIntegrity.count) < 1 ||
+            Number(currencyIntegrity.distinctCurrencies) !== 1 ||
+            currencyIntegrity.currency !== validatedCurrencyAnchor.currency) {
+          throw new LedgerError('Backup Books ledgers do not agree with the verified Bookkeeping System functional currency.', 409, 'RESTORE_SOURCE_CURRENCY_INCONSISTENT');
         }
         validatedLedgerMeta = row;
       } finally {
