@@ -10,6 +10,7 @@ import { withTransaction } from '../ledger/db.js';
 
 const TABLES = [
   'erp_identity_schema_migrations',
+  'erp_identity_idempotency',
   'erp_identity_claims',
   'erp_identity_claim_versions',
   'erp_identity_evidence_documents',
@@ -58,6 +59,8 @@ function verifyInstalled(db) {
     'erp_identity_decision_pointer_insert_guard',
     'erp_identity_decision_pointer_update_guard',
     'erp_identity_decision_pointer_no_delete',
+    'erp_identity_idempotency_no_update',
+    'erp_identity_idempotency_no_delete',
     'erp_identity_migrations_no_update',
     'erp_identity_migrations_no_delete',
     'erp_identity_claims_no_delete',
@@ -97,6 +100,16 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
         applied_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS erp_identity_idempotency (
+        system_ref TEXT NOT NULL,
+        request_ref TEXT NOT NULL,
+        operation TEXT NOT NULL,
+        request_digest TEXT NOT NULL,
+        result_ref TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (system_ref, request_ref)
+      );
+
       CREATE TABLE IF NOT EXISTS erp_identity_claims (
         claim_ref TEXT PRIMARY KEY,
         system_ref TEXT NOT NULL,
@@ -116,6 +129,8 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
         value_kind TEXT NOT NULL CHECK (value_kind IN ('REFERENCE','BOOLEAN','DATE','ENUM')),
         value_ref TEXT NOT NULL,
         value_version TEXT NOT NULL,
+        identifier_type_ref TEXT,
+        identifier_type_version TEXT,
         origin TEXT NOT NULL CHECK (origin IN ('CUSTOMER_ASSERTED','THIRD_PARTY_ASSERTED','AUTHORITY_SOURCED','LEGACY_IMPORTED','INTERNAL_DERIVED')),
         asserting_principal_ref TEXT NOT NULL,
         asserted_at TEXT NOT NULL,
@@ -127,7 +142,8 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
         UNIQUE (system_ref, claim_ref, version),
         FOREIGN KEY (system_ref, claim_ref) REFERENCES erp_identity_claims(system_ref, claim_ref),
         FOREIGN KEY (claim_ref, supersedes_version) REFERENCES erp_identity_claim_versions(claim_ref, version),
-        CHECK (supersedes_version IS NULL OR supersedes_version = version - 1)
+        CHECK (supersedes_version IS NULL OR supersedes_version = version - 1),
+        CHECK ((identifier_type_ref IS NULL) = (identifier_type_version IS NULL))
       );
 
       CREATE TABLE IF NOT EXISTS erp_identity_evidence_documents (
@@ -258,6 +274,14 @@ export function ensureIdentityVerificationSchemaV1(db, { systemRef } = {}) {
       CREATE INDEX IF NOT EXISTS erp_identity_lifecycle_target_idx
         ON erp_identity_lifecycle_events(system_ref, target_kind, target_ref, effective_at);
 
+      CREATE TRIGGER IF NOT EXISTS erp_identity_idempotency_no_update
+      BEFORE UPDATE ON erp_identity_idempotency BEGIN
+        SELECT RAISE(ABORT, 'Identity idempotency records are immutable');
+      END;
+      CREATE TRIGGER IF NOT EXISTS erp_identity_idempotency_no_delete
+      BEFORE DELETE ON erp_identity_idempotency BEGIN
+        SELECT RAISE(ABORT, 'Identity idempotency records cannot be deleted');
+      END;
       CREATE TRIGGER IF NOT EXISTS erp_identity_migrations_no_update
       BEFORE UPDATE ON erp_identity_schema_migrations BEGIN
         SELECT RAISE(ABORT, 'Identity schema migration history is immutable');
