@@ -58,15 +58,15 @@ The current product supports no in-place functional-currency correction, includi
 - **Authority on every request:** Payroll obtains the active ledger by calling the injected Books ledger resolver (`ledger.resolveLedger(ledgerId)`). The returned, validated `ledger.currency` is the sole currency authority. Payroll must not use a request default, `DEFAULT_CURRENCY`, a cached value, a Catalog mirror or a caller-selected currency as a fallback.
 - **Calculation snapshot:** Resolve the ledger before accepting a calculation. If the request omits `currency` (or supplies `null`), use the resolved ledger currency. If it supplies a value, trim and normalize the ISO code to uppercase, validate that it is a supported three-letter currency, and require equality with the resolved ledger currency; an empty string, malformed code or mismatch is rejected. Persist both the already-resolved `ledger_id` and the authoritative currency on the immutable calculation batch. Include currency in the idempotency payload fingerprint so a retry cannot change the currency of an existing batch.
 - **Posting and retry:** Resolve the requested active ledger again for every posting attempt, including recovery and idempotent replay. The batch must belong to that same ledger, contain a supported currency, and exactly match the newly resolved ledger currency. Reject a missing/invalid authority, a missing/invalid batch currency or any mismatch before creating/replaying a posting operation or sending a Books command. Never rewrite the batch to make it match.
-- **Run provenance:** Insert the batch's verified currency into `payroll_runs.currency` in the same Payroll transaction that creates the run and its immutable calculation links. New run currency is non-null and uppercase. Existing historical rows remain `NULL`; `NULL` means `UNKNOWN`, not AUD. A database trigger prevents changing a run's currency after insertion, including attempting to promote a legacy `NULL`.
+- **Run provenance:** Insert the batch's verified currency into `payroll_runs.currency` in the same Payroll transaction that creates the run and its immutable calculation links. Both the calculation-batch posting path and the supported direct Payroll run path snapshot the server-resolved Books currency. New run currency is non-null and uppercase. Existing historical rows remain `NULL`; `NULL` means `UNKNOWN`, not AUD. A database trigger prevents changing a run's currency after insertion, including attempting to promote a legacy `NULL`.
 - **Effective-time rule:** No currency-effective-time version or fingerprint is required for this boundary. Books/Core locks the Bookkeeping System base currency at the durable first-ledger provisioning reservation and makes each ledger's persisted functional currency immutable for its lifetime. A valid Payroll batch is ledger-bound; therefore the authoritative currency is the ledger currency resolved at calculation and must remain identical whenever posting/retry resolves that same ledger. If Books ever permits an in-place ledger currency change, that is an invariant breach requiring a new approved architecture and migration plan, not a Payroll effective-date fallback.
 - **Failure semantics:** Missing ledger context/currency fails closed. A caller-supplied currency that differs from the resolver result is rejected before calculation. A stale/mismatched batch is rejected at posting/retry without changing the original batch, posting intent, run or outbox. No FX conversion, relabelling or substitution is attempted.
 
 ## 4. Historical and legacy records
 
-- Existing records with missing, defaulted or independently unverified currency remain unverified and are classified as `UNKNOWN` for decision-making.
+- Existing records with missing, defaulted or independently unverified currency remain unverified and are classified as `UNKNOWN` for decision-making. In particular, legacy `payroll_calculation_batches.currency = 'AUD'` values that predate the verified-currency marker retain `currency_verified = 0` and remain `UNKNOWN`; the old schema default is not evidence. Existing `payroll_runs.currency` values remain `NULL` after the additive migration.
 - Do not infer historical currency from today's `books.base_currency`, today's ledger currency, a schema migration default, tenant/system defaults or caller input.
-- Do not automatically backfill, relabel, rewrite or promote historical records.
+- Do not automatically backfill, relabel, rewrite or promote historical records. Legacy calculation batches with `currency_verified = 0` cannot be posted or replayed under a new currency contract; they require a new calculation with a new idempotency key and independently supplied current inputs, not automatic promotion of the old batch.
 - Any future remediation requires independent source evidence, a separately approved plan and an auditable record of the decision.
 
 ## 5. Ownership and boundaries
@@ -78,7 +78,7 @@ The current product supports no in-place functional-currency correction, includi
 | Ledger currency resolution | Books/Core | Expose the authoritative currency with the resolved ledger |
 | Calculation and posting validation | Payroll | Enforce exact equality at calculation and posting/retry |
 | Payroll currency provenance | Payroll | Persist the exact currency used without rewriting history |
-| Settlement and reversal currency checks | Payroll with settlement owner | Preserve exact originating currency and reject mismatches |
+| Settlement and reversal currency checks | Payroll with settlement owner | Reuse `assertPayrollSettlementCurrencyMatch(...)` to preserve exact originating currency and reject mismatches; #619 owns actual settlement lifecycle and payment evidence |
 
 ## 6. Required failure cases
 
@@ -92,6 +92,7 @@ The current product supports no in-place functional-currency correction, includi
 | Ledger currency appears to have changed after batch creation | Treat as an invariant violation/stale batch; reject and escalate to Books/Core |
 | Legacy record has no independently verified currency | Classify as `UNKNOWN`; do not infer or backfill |
 | Settlement, acknowledgement or reversal currency differs | Reject the cross-currency operation |
+| Reconciliation contains legacy unknown or mismatched run currency | Exclude those rows from the same-currency gross measure and return `REVIEW_REQUIRED` with separate counts; never infer or backfill |
 
 ## 7. Implementation conformance and verification gates
 
@@ -103,7 +104,16 @@ The architecture is accepted. Books/Core must demonstrate:
 4. That separate Bookkeeping Systems can retain different functional currencies without cross-system currency leakage.
 5. Source, test and documentation evidence recorded in [#1014](https://github.com/chrissherlock/entry/issues/1014) and linked to [#617](https://github.com/chrissherlock/entry/issues/617)/[#622](https://github.com/chrissherlock/entry/issues/622).
 
-Books/Core implementation conformance is complete and accepted in #1014 (11/11 VERIFIED; PR #1015 merged), with canonical architecture documentation in merged PR #1013. Payroll implementation is unblocked and owned by #622. Payroll-side schema/API work remains subject to #622's acceptance criteria. No production-data inspection, backfill, relabelling or destructive production operation is authorised.
+Books/Core implementation conformance is complete and accepted in #1014 (11/11 VERIFIED; PR #1015 merged), with canonical architecture documentation in merged PR #1013. Payroll implementation is owned by #622 and must demonstrate:
+
+1. Calculation rejects missing/unverified Books currency, uses the resolver currency when omitted, rejects a supplied mismatch, and records a verified currency snapshot in the immutable batch.
+2. Posting, retry and idempotent replay re-resolve the same ledger, require exact equality with the immutable batch currency, and include currency in the posting intent.
+3. Every new run path persists the verified currency in `payroll_runs.currency`; the field cannot be changed after insertion.
+4. Historical batches with `currency_verified = 0` and historical runs with `currency IS NULL` remain `UNKNOWN` and are not auto-promoted.
+5. Acknowledgement and downstream settlement/reversal boundaries reuse `assertPayrollSettlementCurrencyMatch(...)`. The current Payroll-to-Leasing acknowledgement remains operational notification only; #619 owns actual settlement evidence and balance-reducing lifecycle semantics.
+6. Reconciliation is scoped to the active ledger and includes only exact matching-currency runs in its operational gross measure; unknown/mismatched rows force `REVIEW_REQUIRED` and are reported separately.
+
+Payroll-side schema/API work remains subject to #622's acceptance criteria. No production-data inspection, backfill, relabelling or destructive production operation is authorised.
 
 ## 8. Related source and decisions
 
