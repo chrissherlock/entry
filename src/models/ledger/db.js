@@ -1800,17 +1800,6 @@ export function ensureAuthTables(db, options = {}) {
 
     if (pendingSetupToken) {
       db._initialSetupToken = pendingSetupToken;
-      if (
-        !options._deferSetupTokenWrite &&
-        options.dbPath &&
-        options.dbPath !== ':memory:' &&
-        options.writeSetupTokenFile !== false
-      ) {
-        db._setupTokenFilePath = writeFirstRunSetupTokenFile(
-          path.dirname(path.resolve(options.dbPath)),
-          pendingSetupToken
-        );
-      }
     }
     return pendingSetupToken;
   } finally {
@@ -2341,7 +2330,6 @@ export function ensureBooksCoreSchema(db, options = {}) {
     }
   }
 
-  let pendingSetupToken = null;
   runInTransaction(db, () => {
     if (!existingAccountsTable) {
       db.exec(`
@@ -2512,7 +2500,7 @@ export function ensureBooksCoreSchema(db, options = {}) {
       createIndexes(db);
     }
 
-    pendingSetupToken = ensureAuthTables(db, { ...options, dbPath, _deferSetupTokenWrite: false });
+    ensureAuthTables(db, { ...options, dbPath, _deferSetupTokenWrite: false });
     ensureAccountHierarchyColumn(db);
     ensureAccountTaxonomyColumns(db);
     ensureDepartmentsSchema(db);
