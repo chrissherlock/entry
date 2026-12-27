@@ -92,7 +92,8 @@ export const DOMAIN_OWNERSHIP_MATRIX = Object.freeze({
       'packaging_pool_transactions',
     ]),
     readConsumers: Object.freeze(['entry.pay', 'entry.tax', 'entry.books']),
-    emittedEvents: Object.freeze(['lease.novated_schedule_updated', 'lease.packaging_pool_posted']),
+    // Only implemented Leasing-owned Novated Books events (#980, #614, #601).
+    emittedEvents: Object.freeze(['LEASE_NOVATED_OPENING_RECORDED', 'LEASE_NOVATED_OPENING_REVERSED']),
     correctionAuthority: 'entry.lease',
   }),
   payroll_deduction_execution: Object.freeze({
@@ -106,7 +107,8 @@ export const DOMAIN_OWNERSHIP_MATRIX = Object.freeze({
     ]),
     readConsumers: Object.freeze(['entry.lease', 'entry.tax', 'entry.books']),
     consumedReadModels: Object.freeze(['entry.lease:novated_deduction_schedules']),
-    emittedEvents: Object.freeze(['payroll.pay_run_posted', 'payroll.novated_deduction_remitted']),
+    // Operational deduction acknowledgement only (#980, #619); PROVIDER_REMITTANCE_ACKNOWLEDGED is contract-only with no producer.
+    emittedEvents: Object.freeze(['PAYROLL_DEDUCTION_ACKNOWLEDGED']),
     correctionAuthority: 'entry.pay',
   }),
   fbt_and_statutory_tax_reporting: Object.freeze({
@@ -205,7 +207,7 @@ export const ERP_MODULE_OWNERSHIP_MATRIX = Object.freeze({
     operationalOwner: 'entry.pay',
     accountingOwner: 'entry.books',
     controlAccountRelation: 'Payroll Clearing, PAYG Withholding, Superannuation Payable & Novated Deduction Clearing control accounts',
-    commandsAndEvents: Object.freeze(['payroll.pay_run_posted', 'payroll.novated_deduction_remitted']),
+    commandsAndEvents: Object.freeze(['PAYROLL_DEDUCTION_ACKNOWLEDGED']),
     reconciliation: Object.freeze({
       owner: 'entry.pay',
       cadence: 'per_pay_run_and_monthly',

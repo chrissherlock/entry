@@ -120,3 +120,35 @@ test('#127: Books and satellite placement criteria are documented and Payables o
   assert.equal(payables.operationalOwner, 'entry.books.ap');
   assert.equal(payables.accountingOwner, 'entry.books');
 });
+
+test('#980: Novated domain ownership matrices list only implemented emitted events and reject obsolete/contract-only names', () => {
+  const leaseDomain = DOMAIN_OWNERSHIP_MATRIX.novated_deduction_schedules;
+  const payrollDomain = DOMAIN_OWNERSHIP_MATRIX.payroll_deduction_execution;
+  const payrollModule = ERP_MODULE_OWNERSHIP_MATRIX.payroll;
+
+  assert.deepEqual(leaseDomain.emittedEvents, [
+    'LEASE_NOVATED_OPENING_RECORDED',
+    'LEASE_NOVATED_OPENING_REVERSED',
+  ]);
+  assert.deepEqual(payrollDomain.emittedEvents, ['PAYROLL_DEDUCTION_ACKNOWLEDGED']);
+  assert.deepEqual(payrollModule.commandsAndEvents, ['PAYROLL_DEDUCTION_ACKNOWLEDGED']);
+
+  const allNovatedEvents = [
+    ...leaseDomain.emittedEvents,
+    ...payrollDomain.emittedEvents,
+    ...payrollModule.commandsAndEvents,
+  ];
+  for (const forbidden of [
+    'lease.novated_schedule_updated',
+    'lease.packaging_pool_posted',
+    'payroll.pay_run_posted',
+    'payroll.novated_deduction_remitted',
+    'PROVIDER_REMITTANCE_ACKNOWLEDGED',
+  ]) {
+    assert.equal(
+      allNovatedEvents.includes(forbidden),
+      false,
+      `Obsolete or unimplemented event "${forbidden}" must not appear as an emitted event`
+    );
+  }
+});
