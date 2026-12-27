@@ -22,13 +22,14 @@ function mapEntity(row) {
   };
 }
 
-export function createLegalEntityAdministrationService(db, { recordAudit } = {}) {
+export function createLegalEntityAdministrationService(db, { recordAudit, bookkeepingSystemRef } = {}) {
   if (!db || typeof db.prepare !== 'function' || typeof db.exec !== 'function') {
     throw new TypeError('An ERP SQLite database connection is required.');
   }
   if (typeof recordAudit !== 'function') {
     throw new TypeError('A same-database durable ERP audit writer is required.');
   }
+  const systemRef = cleanText(bookkeepingSystemRef, 'bookkeepingSystemRef', 160, { required: true });
   ensureLegalEntityAdminSchemaV1(db);
 
   function getAccountingEntity(accountingEntityRef) {
@@ -179,6 +180,15 @@ export function createLegalEntityAdministrationService(db, { recordAudit } = {})
     const principal = cleanText(actorPrincipalRef, 'actorPrincipalRef', 160, { required: true });
     const rationale = cleanText(reason, 'reason', 500, { required: true });
     const request = cleanText(requestId, 'requestId', 160, { required: true });
+    const makerRole = cleanText(actor?.role, 'makerRole', 80, { required: true });
+    const makerDuty = cleanText(actor?.activeDuty, 'makerDuty', 40, { required: true });
+    const makerCapability = 'legal_entity.owner.propose';
+    if (makerRole === 'admin' || makerDuty !== 'operator') {
+      const error = new Error('Owner proposals require an operational-duty non-admin maker.');
+      error.status = 403;
+      error.code = 'OWNER_PROPOSAL_AUTHORITY_INVALID';
+      throw error;
+    }
     return withTransaction(db, () => {
       if (!db.prepare('SELECT 1 FROM accounting_entities WHERE accounting_entity_ref = ?').get(entityRef)) {
         const error = new Error('Accounting entity not found.');
@@ -186,9 +196,10 @@ export function createLegalEntityAdministrationService(db, { recordAudit } = {})
         error.code = 'ACCOUNTING_ENTITY_NOT_FOUND';
         throw error;
       }
-      const current = db.prepare('SELECT version,owner_event_ref AS ownerEventRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
+      const current = db.prepare('SELECT version,owner_event_ref AS ownerEventRef,accounting_entity_ref AS ownerRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
       const currentVersion = Number(current?.version || 0);
-      if (currentVersion !== expected || (current?.ownerEventRef || null) !== eventRef) {
+      if (currentVersion !== expected || (current?.ownerEventRef || null) !== eventRef ||
+          (current?.ownerRef || null) !== (expected === 0 ? null : current?.ownerRef)) {
         const error = new Error('System ownership changed; reload before proposing an assignment.');
         error.status = 409;
         error.code = 'SYSTEM_OWNER_VERSION_CONFLICT';
@@ -196,26 +207,41 @@ export function createLegalEntityAdministrationService(db, { recordAudit } = {})
       }
       const row = db.prepare(`
         INSERT INTO bookkeeping_system_owner_proposals
-          (accounting_entity_ref,expected_owner_version,expected_owner_event_ref,effective_at,
-           claim_ref,verification_decision_ref,reason,maker_principal_ref,request_id)
-        VALUES (?,?,?,?,?,?,?,?,?)
+          (bookkeeping_system_ref,accounting_entity_ref,expected_owner_version,expected_owner_event_ref,expected_owner_ref,
+           effective_at,claim_ref,verification_decision_ref,reason,maker_principal_ref,maker_role,maker_duty,
+           maker_capability,request_id,correlation_id,idempotency_ref)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         RETURNING proposal_ref,created_at
-      `).get(entityRef, expected, eventRef, effective, claim, decision, rationale, principal, request);
+      `).get(systemRef, entityRef, expected, eventRef, current?.ownerRef || null, effective, claim, decision,
+        rationale, principal, makerRole, makerDuty, makerCapability, request, request, request);
       recordAudit(actor, 'erp.accounting_entity.owner.proposed', 'bookkeeping_system_owner_proposal',
         row.proposal_ref, {
-          accountingEntityRef: entityRef,
+          bookkeepingSystemRef: systemRef,
+          priorOwnerRef: current?.ownerRef || null,
+          nextOwnerRef: entityRef,
           expectedOwnerVersion: expected,
+          ownershipDecisionVersion: expected + 1,
           claimRef: claim,
           verificationDecisionRef: decision,
           actorPrincipalRef: principal,
+          makerRole,
+          makerDuty,
+          makerCapability,
           reason: rationale,
           requestId: request,
+          correlationId: request,
+          idempotencyRef: request,
         });
       return {
         proposalRef: row.proposal_ref,
         accountingEntityRef: entityRef,
         expectedOwnerVersion: expected,
         expectedOwnerEventRef: eventRef,
+        expectedOwnerRef: current?.ownerRef || null,
+        bookkeepingSystemRef: systemRef,
+        makerRole,
+        makerDuty,
+        makerCapability,
         effectiveAt: effective,
         claimRef: claim,
         verificationDecisionRef: decision,
@@ -228,8 +254,11 @@ export function createLegalEntityAdministrationService(db, { recordAudit } = {})
 
   function listOwnerProposals() {
     return db.prepare(`
-      SELECT proposal_ref AS proposalRef, accounting_entity_ref AS accountingEntityRef,
-             expected_owner_version AS expectedOwnerVersion, expected_owner_event_ref AS expectedOwnerEventRef,
+      SELECT proposal_ref AS proposalRef, bookkeeping_system_ref AS bookkeepingSystemRef,
+             accounting_entity_ref AS accountingEntityRef, expected_owner_version AS expectedOwnerVersion,
+             expected_owner_event_ref AS expectedOwnerEventRef, expected_owner_ref AS expectedOwnerRef,
+             maker_role AS makerRole, maker_duty AS makerDuty, maker_capability AS makerCapability,
+             correlation_id AS correlationId, idempotency_ref AS idempotencyRef,
              effective_at AS effectiveAt, claim_ref AS claimRef,
              verification_decision_ref AS verificationDecisionRef, reason,
              maker_principal_ref AS makerPrincipalRef, request_id AS requestId,
@@ -265,6 +294,15 @@ export function createLegalEntityAdministrationService(db, { recordAudit } = {})
       const error = new Error('Owner proposal has already been decided.');
       error.status = 409;
       error.code = 'OWNER_PROPOSAL_ALREADY_DECIDED';
+      throw error;
+    }
+    const checkerRole = cleanText(actor?.role, 'checkerRole', 80, { required: true });
+    const checkerDuty = cleanText(actor?.activeDuty, 'checkerDuty', 40, { required: true });
+    const checkerCapability = 'legal_entity.owner.approve';
+    if (checkerRole === 'admin' || checkerDuty !== 'operator') {
+      const error = new Error('Owner proposal decisions require an operational-duty non-admin checker.');
+      error.status = 403;
+      error.code = 'OWNER_PROPOSAL_CHECKER_AUTHORITY_INVALID';
       throw error;
     }
     if (String(pending.maker_principal_ref) === checker) {
@@ -425,14 +463,37 @@ export function createLegalEntityAdministrationService(db, { recordAudit } = {})
 
       const decisionRow = db.prepare(`
         INSERT INTO bookkeeping_system_owner_proposal_decisions
-          (proposal_ref,decision,checker_principal_ref,reason)
-        VALUES (?,?,?,?)
+          (proposal_ref,decision,checker_principal_ref,checker_role,checker_duty,checker_capability,reason)
+        VALUES (?,?,?,?,?,?,?)
         RETURNING proposal_decision_ref,decided_at
-      `).get(proposal, decision, checker, rationale);
+      `).get(proposal, decision, checker, checkerRole, checkerDuty, checkerCapability, rationale);
       recordAudit(actor, 'erp.accounting_entity.owner.proposal.' + decision.toLowerCase(),
         'bookkeeping_system_owner_proposal', proposal, {
           proposalDecisionRef: decisionRow.proposal_decision_ref,
+          bookkeepingSystemRef: systemRef,
+          priorOwnerRef: latest.expected_owner_ref || null,
+          nextOwnerRef: decision === 'APPROVED' ? latest.accounting_entity_ref : null,
+          ownershipDecisionVersion: Number(latest.expected_owner_version) + (decision === 'APPROVED' ? 1 : 0),
+          effectiveAt: latest.effective_at,
+          recordedAt: decisionRow.decided_at,
+          makerPrincipalRef: latest.maker_principal_ref,
+          makerRole: latest.maker_role,
+          makerDuty: latest.maker_duty,
+          makerCapability: latest.maker_capability,
           checkerPrincipalRef: checker,
+          checkerRole,
+          checkerDuty,
+          checkerCapability,
+          claimRef: latest.claim_ref,
+          verificationDecisionRef: latest.verification_decision_ref,
+          evidenceRefs: verification?.evidenceRefs?.map((item) => ({
+            evidenceDocumentRef: item.evidenceDocumentRef,
+            evidenceRoleRef: item.evidenceRoleRef,
+            evidenceRoleVersion: item.evidenceRoleVersion,
+          })) || [],
+          requestId: latest.request_id,
+          correlationId: latest.correlation_id,
+          idempotencyRef: latest.idempotency_ref,
           decision,
           reason: rationale,
           ownerEventCreated: decision === 'APPROVED',
