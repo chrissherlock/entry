@@ -19,10 +19,14 @@ export function createCoreSystemCurrencyService(db) {
              canonical_book_id AS canonicalBookId, currency,
              provisioning_state AS provisioningState,
              first_ledger_created AS firstLedgerCreated,
+             EXISTS (
+               SELECT 1 FROM core_system_currency_operations operation
+               WHERE operation.system_slug = core_system_book_bindings.system_slug
+             ) AS firstLedgerProvisioning,
              created_at AS createdAt, updated_at AS updatedAt
       FROM core_system_book_bindings WHERE system_slug = ?
     `).get(String(systemSlug || ''));
-    return row ? Object.freeze({ ...row, firstLedgerCreated: Boolean(row.firstLedgerCreated) }) : null;
+    return row ? Object.freeze({ ...row, firstLedgerCreated: Boolean(row.firstLedgerCreated), firstLedgerProvisioning: Boolean(row.firstLedgerProvisioning) }) : null;
   }
 
   function normalizeIdentity(input = {}) {
@@ -120,7 +124,7 @@ export function createCoreSystemCurrencyService(db) {
       if (binding.provisioningState === 'MANUAL_REPAIR') {
         throw new CoreError('Core system-book binding is fenced for manual repair.', 409, 'CORE_SYSTEM_CURRENCY_MANUAL_REPAIR');
       }
-      if (binding.provisioningState !== 'PROVISIONING' || binding.firstLedgerCreated) {
+      if (binding.provisioningState !== 'PROVISIONING' || binding.firstLedgerCreated || binding.firstLedgerProvisioning) {
         throw new CoreError('Core system functional currency is locked after its first ledger.', 409, 'CORE_SYSTEM_CURRENCY_LOCKED');
       }
 
@@ -154,10 +158,47 @@ export function createCoreSystemCurrencyService(db) {
     });
   }
 
+  function beginFirstLedgerProvisioning(input = {}) {
+    const identity = normalizeIdentity(input);
+    return withTransaction(db, () => {
+      const binding = assertBindingIdentity(readBinding(identity.systemSlug), identity);
+      if (binding.provisioningState !== 'PROVISIONING' || binding.firstLedgerCreated) {
+        throw new CoreError('First-ledger provisioning cannot begin after activation or first-ledger completion.', 409, 'CORE_FIRST_LEDGER_PROVISIONING_INVALID');
+      }
+      const existing = db.prepare(`
+        SELECT erp_guid AS erpGuid, path_generation_id AS pathGenerationId,
+               currency, operation_kind AS operationKind
+        FROM core_system_currency_operations WHERE system_slug = ?
+      `).get(identity.systemSlug);
+      if (existing) {
+        if (existing.erpGuid !== identity.erpGuid ||
+            existing.pathGenerationId !== identity.pathGenerationId ||
+            existing.currency !== identity.currency ||
+            existing.operationKind !== 'FIRST_LEDGER_PROVISIONING') {
+          throw new CoreError('First-ledger provisioning reservation conflicts with the requested identity or currency.', 409, 'CORE_FIRST_LEDGER_PROVISIONING_CONFLICT');
+        }
+        return readBinding(identity.systemSlug);
+      }
+      db.prepare(`
+        INSERT INTO core_system_currency_operations (
+          system_slug, erp_guid, path_generation_id, currency, operation_kind, created_at
+        ) VALUES (?, ?, ?, ?, 'FIRST_LEDGER_PROVISIONING', ?)
+      `).run(identity.systemSlug, identity.erpGuid, identity.pathGenerationId, identity.currency, utcNowIso());
+      return readBinding(identity.systemSlug);
+    });
+  }
+
   function activateSystemBookBinding(input = {}) {
     const identity = normalizeIdentity(input);
     return withTransaction(db, () => {
       const binding = assertBindingIdentity(readBinding(identity.systemSlug), identity);
+      const reservation = db.prepare(`
+        SELECT 1 AS present FROM core_system_currency_operations
+        WHERE system_slug = ? AND erp_guid = ? AND path_generation_id = ? AND currency = ?
+      `).get(identity.systemSlug, identity.erpGuid, identity.pathGenerationId, identity.currency);
+      if (!reservation) {
+        throw new CoreError('First-ledger activation requires a matching durable provisioning reservation.', 409, 'CORE_FIRST_LEDGER_RESERVATION_REQUIRED');
+      }
       const canonical = db.prepare(
         'SELECT base_currency AS baseCurrency, tenant_erp_guid AS tenantErpGuid FROM books WHERE book_id = ?'
       ).get(identity.systemSlug);
@@ -264,7 +305,7 @@ export function createCoreSystemCurrencyService(db) {
   }
 
   return Object.freeze({
-    readBinding, provisionSystemBook, updateSystemCurrency, activateSystemBookBinding,
+    readBinding, provisionSystemBook, updateSystemCurrency, beginFirstLedgerProvisioning, activateSystemBookBinding,
     markSystemBookManualRepair, getSystemCurrency, bindBookScope, assertNewBookCurrency,
   });
 }

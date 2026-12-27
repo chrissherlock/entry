@@ -872,6 +872,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const provisioner = service?.systemCurrency || service;
     if (!provisioner || typeof provisioner.provisionSystemBook !== 'function' ||
         typeof provisioner.activateSystemBookBinding !== 'function' ||
+        typeof provisioner.beginFirstLedgerProvisioning !== 'function' ||
         typeof provisioner.markSystemBookManualRepair !== 'function' ||
         typeof provisioner.getSystemCurrency !== 'function') {
       throw new Error('Catalog requires a complete Core system-currency provisioner.');
@@ -3802,6 +3803,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             binding?.pathGenerationId !== provisioningReservation.generationId) {
           throw new LedgerError('Core did not establish the expected canonical Bookkeeping System currency binding.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
         }
+        coreCurrencyProvisioner.beginFirstLedgerProvisioning(coreBindingIdentity);
         injectProvisioningFault('core-binding', 'after', {
           systemSlug: slug,
           erpGuid,
@@ -5402,6 +5404,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             binding?.pathGenerationId !== provisioningReservation.generationId) {
           throw new LedgerError('Core clone binding does not match the reserved target identity and source currency.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
         }
+        coreCurrencyProvisioner.beginFirstLedgerProvisioning(coreBindingIdentity);
       }
       measureClonePhase('booksDatabaseCopyMs', () =>
         fs.copyFileSync(srcDbPath, tgtDbPath, fs.constants.COPYFILE_EXCL)
@@ -9376,6 +9379,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             binding?.pathGenerationId !== provisioningReservation.generationId) {
           throw new LedgerError('Core restore binding does not match the reserved target identity and verified source currency.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
         }
+        coreCurrencyProvisioner.beginFirstLedgerProvisioning(coreBindingIdentity);
       }
       restoreOperationJournal.create({
         operationId: restorePlan.operationId,

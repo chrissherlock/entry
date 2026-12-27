@@ -48,6 +48,14 @@ test('Core canonical system book binds Catalog identity and one functional curre
   t.after(() => booksDb.close());
   assert.equal(booksDb.prepare('SELECT currency FROM ledgers WHERE id = 1').get().currency, 'GBP');
 
+  const reservation = core.systemCurrency.beginFirstLedgerProvisioning({ ...identity, currency: 'GBP' });
+  assert.equal(reservation.firstLedgerProvisioning, true);
+  assert.equal(reservation.firstLedgerCreated, false);
+  assert.throws(
+    () => core.systemCurrency.updateSystemCurrency({ ...identity, currency: 'AUD' }),
+    (error) => error instanceof CoreError && error.code === 'CORE_SYSTEM_CURRENCY_LOCKED'
+  );
+
   const active = core.systemCurrency.activateSystemBookBinding({ ...identity, currency: 'GBP' });
   assert.equal(active.provisioningState, 'ACTIVE');
   assert.equal(active.firstLedgerCreated, true);
@@ -116,6 +124,7 @@ test('Core currency resolution rejects missing and mismatched owning-system iden
   };
 
   core.systemCurrency.provisionSystemBook(identity);
+  core.systemCurrency.beginFirstLedgerProvisioning(identity);
   core.systemCurrency.activateSystemBookBinding(identity);
 
   assert.throws(

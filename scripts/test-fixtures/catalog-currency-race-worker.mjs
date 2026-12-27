@@ -42,30 +42,45 @@ process.on('message', async (message) => {
       const deadline = Date.now() + 10000;
       while (Date.now() < deadline) {
         binding = core.systemCurrency.readBinding(systemSlug);
-        if (binding?.provisioningState === 'PROVISIONING') break;
+        if (binding?.provisioningState === 'PROVISIONING' && binding.firstLedgerProvisioning) break;
         if (binding?.provisioningState === 'ACTIVE' || binding?.provisioningState === 'MANUAL_REPAIR') {
           throw new Error(`Provisioning race window was missed; observed ${binding.provisioningState}.`);
         }
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
-      if (binding?.provisioningState !== 'PROVISIONING') {
+      if (binding?.provisioningState !== 'PROVISIONING' || !binding.firstLedgerProvisioning) {
         throw new Error('Timed out waiting for the Core currency binding to enter PROVISIONING.');
       }
+      let serviceRejection = '';
       try {
-        core.db.prepare("UPDATE books SET base_currency = 'AUD' WHERE book_id = ?").run(systemSlug);
-        throw new Error('Concurrent base-currency update unexpectedly succeeded.');
+        core.systemCurrency.updateSystemCurrency({
+          systemSlug,
+          erpGuid: binding.erpGuid,
+          currency: 'AUD',
+        });
+        throw new Error('Concurrent Core currency service update unexpectedly succeeded.');
       } catch (error) {
         if (/unexpectedly succeeded/.test(error?.message || '')) throw error;
-        result = {
-          type: 'result',
-          role,
-          ok: true,
-          observedState: binding.provisioningState,
-          firstLedgerCreated: binding.firstLedgerCreated,
-          updateRejected: true,
-          rejection: error?.message || String(error),
-        };
+        serviceRejection = error?.code || error?.message || String(error);
       }
+      let directWriteRejected = false;
+      try {
+        core.db.prepare("UPDATE books SET base_currency = 'AUD' WHERE book_id = ?").run(systemSlug);
+      } catch {
+        directWriteRejected = true;
+      }
+      if (!directWriteRejected) throw new Error('Concurrent direct Core base-currency update unexpectedly succeeded.');
+      result = {
+        type: 'result',
+        role,
+        ok: true,
+        observedState: binding.provisioningState,
+        firstLedgerCreated: binding.firstLedgerCreated,
+        firstLedgerProvisioning: binding.firstLedgerProvisioning,
+        updateRejected: true,
+        serviceRejection,
+        directWriteRejected,
+      };
     } else {
       throw new Error(`Unknown worker role: ${role}`);
     }

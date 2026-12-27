@@ -226,6 +226,47 @@ function migrateCoreSystemCurrencyBindingSchema(db) {
         REFERENCES books(book_id, tenant_erp_guid) ON DELETE RESTRICT
     );
 
+    CREATE TABLE IF NOT EXISTS core_system_currency_operations (
+      system_slug TEXT PRIMARY KEY,
+      erp_guid TEXT NOT NULL,
+      path_generation_id TEXT NOT NULL,
+      currency TEXT NOT NULL CHECK (
+        length(currency) = 3
+        AND currency = upper(currency)
+        AND currency NOT GLOB '*[^A-Z]*'
+      ),
+      operation_kind TEXT NOT NULL CHECK (operation_kind = 'FIRST_LEDGER_PROVISIONING'),
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (system_slug) REFERENCES core_system_book_bindings(system_slug) ON DELETE RESTRICT
+    );
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_currency_operation_insert_guard
+    BEFORE INSERT ON core_system_currency_operations
+    WHEN NOT EXISTS (
+      SELECT 1 FROM core_system_book_bindings binding
+      WHERE binding.system_slug = NEW.system_slug
+        AND binding.erp_guid = NEW.erp_guid
+        AND binding.path_generation_id = NEW.path_generation_id
+        AND binding.currency = NEW.currency
+        AND binding.provisioning_state = 'PROVISIONING'
+        AND binding.first_ledger_created = 0
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'First-ledger provisioning reservation must match an unlocked Core system-book binding.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_currency_operation_immutable
+    BEFORE UPDATE ON core_system_currency_operations
+    BEGIN
+      SELECT RAISE(ABORT, 'First-ledger provisioning reservations are immutable.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_currency_operation_no_delete
+    BEFORE DELETE ON core_system_currency_operations
+    BEGIN
+      SELECT RAISE(ABORT, 'First-ledger provisioning reservations are retained and cannot be deleted.');
+    END;
+
     CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_insert_guard
     BEFORE INSERT ON core_system_book_bindings
     WHEN NOT EXISTS (
@@ -251,8 +292,14 @@ function migrateCoreSystemCurrencyBindingSchema(db) {
 
     CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_currency_immutable
     BEFORE UPDATE OF currency ON core_system_book_bindings
-    WHEN OLD.first_ledger_created = 1
-      AND NEW.currency IS NOT OLD.currency
+    WHEN NEW.currency IS NOT OLD.currency
+      AND (
+        OLD.first_ledger_created = 1
+        OR EXISTS (
+          SELECT 1 FROM core_system_currency_operations operation
+          WHERE operation.system_slug = OLD.system_slug
+        )
+      )
     BEGIN
       SELECT RAISE(ABORT, 'Core system functional currency is locked after its first ledger.');
     END;
@@ -261,11 +308,30 @@ function migrateCoreSystemCurrencyBindingSchema(db) {
     AFTER UPDATE OF currency ON core_system_book_bindings
     WHEN NEW.currency IS NOT OLD.currency
       AND OLD.first_ledger_created = 0
+      AND NOT EXISTS (
+        SELECT 1 FROM core_system_currency_operations operation
+        WHERE operation.system_slug = OLD.system_slug
+      )
     BEGIN
       UPDATE books
       SET base_currency = NEW.currency, updated_at = NEW.updated_at
       WHERE book_id = NEW.canonical_book_id
         AND tenant_erp_guid = NEW.erp_guid;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_first_ledger_requires_reservation
+    BEFORE UPDATE OF first_ledger_created ON core_system_book_bindings
+    WHEN OLD.first_ledger_created = 0
+      AND NEW.first_ledger_created = 1
+      AND NOT EXISTS (
+        SELECT 1 FROM core_system_currency_operations operation
+        WHERE operation.system_slug = OLD.system_slug
+          AND operation.erp_guid = OLD.erp_guid
+          AND operation.path_generation_id = OLD.path_generation_id
+          AND operation.currency = OLD.currency
+      )
+    BEGIN
+      SELECT RAISE(ABORT, 'First-ledger activation requires a matching durable provisioning reservation.');
     END;
 
     CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_first_ledger_monotonic
