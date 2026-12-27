@@ -105,6 +105,20 @@ test('Payroll reconciliation rejects invalid as-of dates', () => {
   }
 });
 
+test('Payroll reconciliation rejects invalid ledger identifiers', () => {
+  const db = openPayrollDatabase(':memory:');
+  try {
+    for (const ledgerId of [0, -1, 1.5, Number.NaN]) {
+      assert.throws(
+        () => buildPayrollControlBalanceReconciliation(db, { ledgerId, asOfDate: '2026-12-22' }),
+        (error) => error.status === 400 && error.code === 'INVALID_RECONCILIATION_LEDGER'
+      );
+    }
+  } finally {
+    db.close();
+  }
+});
+
 test('Payroll operational backlog metrics remain null when their optional source tables are absent', () => {
   const db = openPayrollDatabase(':memory:');
   try {
