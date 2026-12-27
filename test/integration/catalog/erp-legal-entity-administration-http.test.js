@@ -126,6 +126,27 @@ test('independent Controller checker cannot approve ownership until #630 verific
     assert.equal(controllerResponse.status, 503);
     assert.equal((await controllerResponse.json()).code, 'VERIFICATION_RUNTIME_UNAVAILABLE');
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 0);
+    const lifecycle = await fetch(base + '/legal-entities/' + entity.accountingEntityRef + '/lifecycle-proposals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        eventType: 'ARCHIVED',
+        effectiveAt: '2000-01-01T00:00:00.000Z',
+        claimRef: 'claim:http:lifecycle',
+        verificationDecisionRef: 'decision:http:lifecycle',
+        reason: 'Synthetic lifecycle request.',
+      }),
+    });
+    assert.equal(lifecycle.status, 201);
+    const lifecycleProposal = await lifecycle.json();
+    const lifecycleDecision = await fetch(base + '/legal-entities/lifecycle-proposals/' + lifecycleProposal.lifecycleProposalRef + '/decision', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-test-role': 'controller' },
+      body: JSON.stringify({ decision: 'APPROVED', reason: 'Synthetic lifecycle checker.' }),
+    });
+    assert.equal(lifecycleDecision.status, 503);
+    assert.equal((await lifecycleDecision.json()).code, 'VERIFICATION_RUNTIME_UNAVAILABLE');
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM accounting_entity_lifecycle_events').get().count), 0);
   });
 });
 
