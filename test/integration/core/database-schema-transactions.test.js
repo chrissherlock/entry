@@ -894,7 +894,7 @@ test('legacy setup-token hash failure rolls back bootstrap state and restart ado
       'SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1'
     ).get().hash;
     assert.equal(hash, hashSetupToken(publishedToken));
-    assert.equal(fs.readFileSync(tokenPath, 'utf8'), `${publishedToken}\\n`);
+    assert.equal(fs.readFileSync(tokenPath, 'utf8'), `${publishedToken}\n`);
     assert.equal(restarted.isTransaction, false);
   } finally {
     try { db?.close(); } catch { /* already closed */ }
