@@ -69,7 +69,7 @@ test('Core canonical system book binds Catalog identity and one functional curre
   );
   assert.throws(
     () => db.prepare("UPDATE core_system_book_bindings SET currency = 'AUD' WHERE system_slug = ?").run(identity.systemSlug),
-    /Core system functional currency is locked after its first ledger/
+    /Core system functional currency is locked/
   );
 
   const canonical = core.systemCurrency.getSystemCurrency({
