@@ -343,3 +343,27 @@ test('Books refuses to recover a committed hash when ENTRY_SETUP_TOKEN is absent
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test('Books preserves an existing valid setup token file and matching hash across restart', () => {
+  const dir = makeTempDir('entry-books-token-valid-restart-');
+  const dbPath = path.join(dir, 'ledger.db');
+  let first;
+  let restarted;
+  try {
+    first = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+    const tokenPath = path.join(dir, '.first-run-setup-token');
+    const originalToken = fs.readFileSync(tokenPath, 'utf8');
+    const originalHash = first.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
+    first.close();
+    first = null;
+
+    restarted = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+    assert.equal(restarted.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, originalHash);
+    assert.equal(fs.readFileSync(tokenPath, 'utf8'), originalToken);
+  } finally {
+    restarted?.close();
+    first?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
