@@ -44,7 +44,7 @@ export function createCoreGovernanceService(db) {
       ? null
       : String(tenantErpGuid).trim().toLowerCase();
     const cleanGenerationId = String(catalogPathGenerationId || '').trim();
-    if (cleanTenantGuid && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(cleanTenantGuid)) {
+    if (cleanTenantGuid && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(cleanTenantGuid)) {
       throw new CoreError('Invalid Catalog ERP tenant identity.', 400, 'INVALID_TENANT_IDENTITY');
     }
     if (cleanGenerationId && (!cleanTenantGuid || cleanSystemBookId !== cleanBookId)) {
@@ -96,7 +96,7 @@ export function createCoreGovernanceService(db) {
     if (!cleanSlug || !/^[A-Z]{3}$/.test(cleanCurrency)) {
       throw new CoreError('Catalog system identity, path generation and ISO base currency are required.', 400, 'INVALID_CATALOG_BOOK_BINDING');
     }
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(cleanTenantGuid)) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(cleanTenantGuid)) {
       throw new CoreError('Invalid Catalog ERP tenant identity.', 400, 'INVALID_TENANT_IDENTITY');
     }
     const existing = getBook(cleanSlug);
