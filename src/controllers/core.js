@@ -720,7 +720,7 @@ export function createCoreRouter({
     }
   });
 
-  function ensureCoreBookExists(svc, bookId, bookProfile, system = null) {
+  function ensureCoreBookExists(svc, bookId, bookProfile, system = null, identityContext = null) {
     const cleanId = String(bookId || '').trim();
     if (!cleanId) return null;
     const profileMode = String(bookProfile || '').toUpperCase() === 'PERSONAL' ? 'PERSONAL_BOOK' : 'MULTI_USER_SOD';
@@ -738,14 +738,11 @@ export function createCoreRouter({
 
       const existing = svc.governance.getBook(cleanId);
       if (existing) {
-        if (
-          existing.baseCurrency !== canonical.baseCurrency ||
-          existing.tenantErpGuid !== system.erpGuid ||
-          existing.systemBookId !== system.slug
-        ) {
-          throw new CoreError('The Core governance book does not match its canonical Bookkeeping System currency and identity.', 409, 'CORE_BOOK_SCOPE_CURRENCY_MISMATCH');
-        }
-        return existing;
+        return svc.governance.bindBookToSystem({
+          bookId: cleanId,
+          systemBookId: system.slug,
+          tenantErpGuid: system.erpGuid,
+        });
       }
       return svc.governance.createBook({
         bookId: cleanId,
@@ -754,6 +751,48 @@ export function createCoreRouter({
         profileMode,
         tenantErpGuid: system.erpGuid,
         systemBookId: system.slug,
+      });
+    }
+
+    const tenantGuid = String(identityContext?.tenantErpGuid || '').trim().toLowerCase();
+    if (tenantGuid) {
+      const anchor = svc.db.prepare(`
+        SELECT book_id AS bookId, base_currency AS baseCurrency
+        FROM books
+        WHERE tenant_erp_guid = ? AND system_book_id = book_id
+        LIMIT 1
+      `).get(tenantGuid);
+      if (anchor) {
+        if (cleanId === anchor.bookId) return svc.governance.getBook(cleanId);
+        const existing = svc.governance.getBook(cleanId);
+        return existing
+          ? svc.governance.bindBookToSystem({ bookId: cleanId, systemBookId: anchor.bookId, tenantErpGuid: tenantGuid })
+          : svc.governance.createBook({
+            bookId: cleanId,
+            name,
+            baseCurrency: anchor.baseCurrency,
+            profileMode,
+            tenantErpGuid: tenantGuid,
+            systemBookId: anchor.bookId,
+          });
+      }
+      const existing = svc.governance.getBook(cleanId);
+      if (existing) {
+        return svc.governance.ensureCatalogSystemBook({
+          systemSlug: cleanId,
+          tenantErpGuid: tenantGuid,
+          baseCurrency: existing.baseCurrency,
+          pathGenerationId: '',
+          name: existing.name || name,
+        });
+      }
+      return svc.governance.createBook({
+        bookId: cleanId,
+        name,
+        baseCurrency: 'AUD',
+        profileMode,
+        tenantErpGuid: tenantGuid,
+        systemBookId: cleanId,
       });
     }
 
@@ -773,7 +812,7 @@ export function createCoreRouter({
       const b = req.body || {};
       const bookId = b.book_id ?? b.bookId ?? req.system?.slug ?? 'default';
       const bookProfile = b.book_profile ?? b.bookProfile ?? 'PERSONAL';
-      ensureCoreBookExists(svc, bookId, bookProfile, req.system);
+      ensureCoreBookExists(svc, bookId, bookProfile, req.system, req.identityContext);
       const out = svc.onboarding.startOrResumeOnboarding({
         bookId,
         bookProfile,
@@ -878,7 +917,7 @@ export function createCoreRouter({
         });
       }
       const bookId = req.params.bookId;
-      ensureCoreBookExists(svc, bookId, b.bookProfile || 'PERSONAL', req.system);
+      ensureCoreBookExists(svc, bookId, b.bookProfile || 'PERSONAL', req.system, req.identityContext);
       let session = svc.onboarding.getSession(bookId);
       if (!session) {
         const started = svc.onboarding.startOrResumeOnboarding({
