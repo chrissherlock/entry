@@ -138,6 +138,38 @@ export function createCoreGovernanceService(db) {
     });
   }
 
+  function bindBookToSystem({ bookId, systemBookId, tenantErpGuid }) {
+    const cleanBookId = String(bookId || '').trim();
+    const cleanSystemBookId = String(systemBookId || '').trim();
+    const cleanTenantGuid = String(tenantErpGuid || '').trim().toLowerCase();
+    const book = getBook(cleanBookId);
+    const canonical = getBook(cleanSystemBookId);
+    if (!book || !canonical || canonical.systemBookId !== cleanSystemBookId || canonical.tenantErpGuid !== cleanTenantGuid) {
+      throw new CoreError('The canonical Core Bookkeeping System identity is unavailable.', 409, 'CORE_SYSTEM_BOOK_NOT_FOUND');
+    }
+    if (book.baseCurrency !== canonical.baseCurrency) {
+      throw new CoreError('A Core governance book cannot differ from its system functional currency.', 409, 'CORE_BOOK_SYSTEM_CURRENCY_MISMATCH');
+    }
+    if (book.tenantErpGuid && book.tenantErpGuid !== cleanTenantGuid) {
+      throw new CoreError('The Core governance book is already bound to another tenant.', 409, 'CORE_BOOK_TENANT_MISMATCH');
+    }
+    if (book.systemBookId && book.systemBookId !== book.bookId && book.systemBookId !== cleanSystemBookId) {
+      throw new CoreError('The Core governance book is already bound to another Bookkeeping System.', 409, 'CORE_BOOK_SYSTEM_MISMATCH');
+    }
+    if (cleanBookId === cleanSystemBookId) return canonical;
+    const result = db.prepare(`
+      UPDATE books
+      SET tenant_erp_guid = ?, system_book_id = ?, updated_at = ?
+      WHERE book_id = ?
+        AND (tenant_erp_guid IS NULL OR tenant_erp_guid = ?)
+        AND (system_book_id = '' OR system_book_id = ? OR system_book_id = book_id)
+    `).run(cleanTenantGuid, cleanSystemBookId, utcNowIso(), cleanBookId, cleanTenantGuid, cleanSystemBookId);
+    if (Number(result.changes) !== 1) {
+      throw new CoreError('The Core governance book could not be safely bound to its canonical system currency.', 409, 'CORE_BOOK_SYSTEM_BINDING_CONFLICT');
+    }
+    return getBook(cleanBookId);
+  }
+
   function getBook(bookId) {
     const row = db
       .prepare(`
@@ -351,6 +383,7 @@ export function createCoreGovernanceService(db) {
   return {
     createBook,
     ensureCatalogSystemBook,
+    bindBookToSystem,
     getBook,
     upsertMembership,
     upsertSodPolicy,
