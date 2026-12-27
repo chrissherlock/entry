@@ -1026,6 +1026,14 @@ Books and Catalog publish the exclusive, private token file **before** committin
 
 If an older installation has a committed token hash but no token file, set `ENTRY_SETUP_TOKEN` to the **original raw token** and restart. Entry recreates the file only when that value matches the committed hash. A missing value, mismatched value, unsafe file, or file/hash mismatch is rejected without changing the stored hash or overwriting an existing entry. If the original token is unavailable, stop and preserve the database and data directory for controlled recovery; do not clear the hash or invent a replacement while delivery of the original token is uncertain.
 
+#### Books token-file retirement after administrator creation
+
+After Books first-run setup commits the initial administrator, the setup token is no longer accepted because an administrator now exists. Entry then verifies that the private token file is the same credential represented by the stored hash and removes that file. The hash is retained only as a cleanup-verification marker until deletion succeeds or the file is confirmed absent.
+
+If file retirement fails, Books keeps the administrator active, emits a warning containing the token-file path and a filesystem error code (never the raw token), and leaves the hash marker in place. After correcting the underlying permission or I/O problem, restart Entry: startup retries removal only when the path is still a regular, non-symlink, service-owned private file and its contents match the marker. The marker is cleared only after successful deletion or confirmed absence.
+
+A legacy installation may already have an empty hash while a stale token file remains from an earlier silently ignored cleanup failure. Entry warns and preserves that file because the original hash is unavailable to prove its identity. Stop Entry, inspect the exact path from the warning, and remove it manually only after confirming it is the reserved stale Books setup-token file. Do not follow or remove a symlink, do not delete an unverified replacement, and do not include token contents in support material. Catalog's separate guarded unlink behavior is unchanged by #706.
+
 Do not post the setup token or initial password in a support issue or log excerpt.
 
 ### OCR helper cache and temporary files
