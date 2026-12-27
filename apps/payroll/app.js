@@ -313,10 +313,10 @@ export function createPayrollApp({
     }
     const row = ctx.payrollDb
       .prepare(`SELECT
-        COALESCE(SUM(CASE WHEN currency = ? THEN total_gross_cents ELSE 0 END), 0) AS gross,
+        COALESCE(SUM(CASE WHEN currency_verified = 1 AND currency = ? THEN total_gross_cents ELSE 0 END), 0) AS gross,
         COUNT(*) AS cnt,
-        COALESCE(SUM(CASE WHEN currency IS NULL OR TRIM(currency) = '' THEN 1 ELSE 0 END), 0) AS unknown_currency_count,
-        COALESCE(SUM(CASE WHEN currency IS NOT NULL AND TRIM(currency) <> '' AND currency <> ? THEN 1 ELSE 0 END), 0) AS currency_mismatch_count
+        COALESCE(SUM(CASE WHEN currency_verified <> 1 OR currency IS NULL OR TRIM(currency) = '' THEN 1 ELSE 0 END), 0) AS unknown_currency_count,
+        COALESCE(SUM(CASE WHEN currency_verified = 1 AND currency IS NOT NULL AND TRIM(currency) <> '' AND currency <> ? THEN 1 ELSE 0 END), 0) AS currency_mismatch_count
         FROM payroll_runs WHERE ledger_id = ? AND pay_date <= ?`)
       .get(ledgerCurrency, ledgerCurrency, activeLedger.id, asOfDate);
     const balCents = Number(row?.gross || 0);
