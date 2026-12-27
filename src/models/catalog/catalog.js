@@ -9113,6 +9113,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const restoreBaseCurrency = String(
       validatedLedgerMeta.currency || manifest?.system?.currency || DEFAULT_CURRENCY
     ).trim().toUpperCase();
+
+    function fenceRestoreProvisioningFailure() {
+      if (coreBookProvisioningAttempted && provisioningReservation) {
+        try {
+          markGenerationManualRepair(provisioningReservation);
+        } catch {
+          // Preserve the original failure; the generation remains fail-closed.
+        }
+      } else {
+        cleanupProvisioningGeneration(provisioningReservation);
+      }
+    }
     try {
       provisioningReservation = reserveNewSystemPaths(finalName, scopedOperationKey, requestFingerprint);
       ({ slug, dbFilename, attachmentsDirname, erpGuid, erpDbFilename } = provisioningReservation);
@@ -9174,15 +9186,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     // Bind the new Catalog generation to its canonical Core currency authority
     // before any restored Books database can be published.
     coreBookProvisioningAttempted = true;
-    coreSystemBook = getCoreService().governance.ensureCatalogSystemBook({
-      systemSlug: slug,
-      tenantErpGuid: erpGuid,
-      baseCurrency: restoreBaseCurrency,
-      pathGenerationId: provisioningReservation.generationId,
-      name: finalName,
-    });
-    if (coreSystemBook.baseCurrency !== restoreBaseCurrency) {
-      throw new LedgerError('The restored Core system book does not match the validated archive currency.', 409, 'RESTORE_CORE_CURRENCY_MISMATCH');
+    try {
+      coreSystemBook = getCoreService().governance.ensureCatalogSystemBook({
+        systemSlug: slug,
+        tenantErpGuid: erpGuid,
+        baseCurrency: restoreBaseCurrency,
+        pathGenerationId: provisioningReservation.generationId,
+        name: finalName,
+      });
+      if (coreSystemBook.baseCurrency !== restoreBaseCurrency) {
+        throw new LedgerError('The restored Core system book does not match the validated archive currency.', 409, 'RESTORE_CORE_CURRENCY_MISMATCH');
+      }
+    } catch (error) {
+      fenceRestoreProvisioningFailure();
+      throw error;
     }
 
     try {
@@ -9231,7 +9248,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError('Restore-as-new destination already exists; refusing to overwrite Catalog storage: ' + destination, 409);
     }
     } catch (error) {
-      cleanupProvisioningGeneration(provisioningReservation);
+      fenceRestoreProvisioningFailure();
       throw error;
     }
 
@@ -9286,7 +9303,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         },
       });
     } catch (error) {
-      cleanupProvisioningGeneration(provisioningReservation);
+      fenceRestoreProvisioningFailure();
       throw error;
     }
 
