@@ -17,11 +17,6 @@ function tempDir(prefix = 'entry-catalog-identity-registration-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-function scopedCreateOperationKey(rawKey) {
-  const digest = crypto.createHash('sha256').update('create\\0' + rawKey.trim()).digest('hex');
-  return `catalog-create:${digest}`;
-}
-
 function scalar(db, sql, ...params) {
   return Number(db.prepare(sql).get(...params).count);
 }
