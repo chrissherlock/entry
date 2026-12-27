@@ -206,12 +206,12 @@ test('Books recovers a token file left behind before the database hash was commi
   const token = 'books-recovery-token-2026';
   const tokenPath = path.join(dir, '.first-run-setup-token');
   try {
-    fs.writeFileSync(tokenPath, `${token}\\n`, { mode: 0o600 });
+    fs.writeFileSync(tokenPath, `${token}\n`, { mode: 0o600 });
     const db = createDatabase(dbPath, { skipEnvInitialAdmin: true });
     try {
       const hash = db.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
       assert.equal(hash, (hashSetupToken(token)));
-      assert.equal(fs.readFileSync(tokenPath, 'utf8'), `${token}\\n`);
+      assert.equal(fs.readFileSync(tokenPath, 'utf8'), `${token}\n`);
     } finally {
       db.close();
     }
@@ -236,7 +236,7 @@ test('Books republishes only the configured token matching an existing hash afte
     const recovered = createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: token });
     try {
       assert.equal(recovered.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, originalHash);
-      assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\\n`);
+      assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
     } finally {
       recovered.close();
     }
@@ -296,7 +296,7 @@ test('Books token publication failure leaves no committed hash and restart can c
     const recovered = createDatabase(dbPath, { skipEnvInitialAdmin: true, setupToken: token });
     try {
       assert.equal(recovered.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash, (awaitlessHash(token)));
-      assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\\n`);
+      assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
     } finally {
       recovered.close();
     }
