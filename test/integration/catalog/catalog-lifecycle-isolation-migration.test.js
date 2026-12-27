@@ -219,7 +219,7 @@ test('legacy pre-v6 Catalog migration removes its private schema-upgrade backup 
 
     migratedCat = await openOrMigrateCatalog(migDir);
     const migrationArtifactPattern =
-      /^\.[0-9a-f-]+\.(?:legacy-snapshot\.db|migration-work\.db(?:-(?:wal|shm|journal)|\.pre-v6\.bak)?|migration-work-attachments)$/;
+      /^\.[0-9a-f-]+\.(?:legacy-snapshot\.db|migration-work\.db(?:-(?:wal|shm|journal)|\.pre-v7\.bak)?|migration-work-attachments)$/;
     const expectedArtifactNames = [
       '.01234567-89ab-4def-8123-456789abcdef.legacy-snapshot.db',
       '.01234567-89ab-4def-8123-456789abcdef.migration-work.db',
