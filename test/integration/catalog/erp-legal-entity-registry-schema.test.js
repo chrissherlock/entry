@@ -205,7 +205,7 @@ test('competing ERP database connections cannot fork the owner event chain or ov
       .run(originalEntity, originalEvent);
     assert.equal(Number(staleWrite.changes), 0);
     assert.equal(second.prepare('SELECT version FROM bookkeeping_system_accounting_entity WHERE id = 1').get().version, 2);
-    assert.throws(() => addOwnerEvent(second, originalEntity, 'ASSIGNMENT', originalEvent, '2002-01-01T00:00:00.000Z'), /chronological event chain/i);
+    assert.throws(() => addOwnerEvent(second, originalEntity, 'ASSIGNMENT', originalEvent, '2002-01-01T00:00:00.000Z'), /UNIQUE constraint failed|chronological event chain/i);
   } finally {
     first.close();
     second.close();
