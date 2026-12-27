@@ -564,13 +564,16 @@ export function openCoreDatabase(dbPath = ':memory:') {
       "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('books', 'book_memberships') LIMIT 1"
     ).get());
     const currentVersion = Number(db.prepare('PRAGMA user_version').get().user_version || 0);
-    if (existedBeforeOpen && hasExistingCoreSchema && currentVersion < 1) {
+    if (existedBeforeOpen && hasExistingCoreSchema && currentVersion < 2) {
       const checkpoint = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
       if (Number(checkpoint?.busy || 0) !== 0) {
-        throw new Error('Core membership schema backup could not obtain a complete SQLite WAL checkpoint.');
+        throw new Error('Core schema backup could not obtain a complete SQLite WAL checkpoint.');
       }
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const backupPath = `${dbPath}.pre-core-membership-v1-${timestamp}.bak`;
+      const backupLabel = currentVersion < 1
+        ? 'core-membership-v1'
+        : 'core-system-book-currency-v2';
+      const backupPath = `${dbPath}.pre-${backupLabel}-${timestamp}.bak`;
       fs.copyFileSync(dbPath, backupPath, fs.constants.COPYFILE_EXCL);
     }
 
