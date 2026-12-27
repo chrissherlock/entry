@@ -2618,7 +2618,7 @@ export function ensurePhase10EnterpriseModulesSchema(db) {
         ON payroll_runs(ledger_id, pay_date, id);
     `);
     const payrollRunCols = new Set(db.prepare('PRAGMA table_info(payroll_runs)').all().map((column) => column.name));
-    if (payrollRunCols.has('currency')) {
+    if (payrollRunCols.has('currency') && payrollRunCols.has('currency_verified')) {
       db.exec(`CREATE TRIGGER IF NOT EXISTS trg_legacy_payroll_runs_currency_immutable_update
         BEFORE UPDATE OF currency, currency_verified ON payroll_runs
         BEGIN SELECT RAISE(ABORT, 'Payroll run currency is immutable; historical currency cannot be promoted or relabelled.'); END;`);
