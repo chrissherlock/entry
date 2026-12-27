@@ -530,6 +530,8 @@ export function createIdentityVerificationService(db, {
 
   function resolveForAccountingEntity(input = {}) {
     const entity = clean(input.accountingEntityRef, 'accountingEntityRef', 80);
+    const relatedEntity = input.relatedAccountingEntityRef ? clean(input.relatedAccountingEntityRef, 'relatedAccountingEntityRef', 80) : null;
+    if (relatedEntity === entity) throw new TypeError('A legal entity cannot supersede itself.');
     const resolvedDecision = getCurrentDecision({
       claimRef: input.claimRef,verificationDecisionRef: input.verificationDecisionRef,
       purpose: 'LEGAL_ENTITY_OWNER_ASSIGNMENT',effectiveAt: input.effectiveAt,
@@ -551,9 +553,16 @@ export function createIdentityVerificationService(db, {
       actorPrincipalRef: resolvedDecision.verifierPrincipalRef,
       reason: 'Current supported identity verification decision resolved for legal-entity ownership purpose.',
     };
+    const lineageRelationship = relatedEntity ? {
+      predecessorAccountingEntityRef: entity,
+      successorAccountingEntityRef: relatedEntity,
+      relationshipTypeRef: 'urn:entry:entity-lineage:SUCCESSOR',
+      relationshipTypeVersion: '1',
+    } : null;
     return { valid: true,systemRef: system,claimRef: resolvedDecision.claimRef,
       verificationDecisionRef: resolvedDecision.verificationDecisionRef,accountingEntityRef: entity,
-      finding: resolvedDecision.finding,basisRelationship,evidenceRefs: resolvedDecision.evidenceRefs };
+      relatedAccountingEntityRef: relatedEntity, finding: resolvedDecision.finding,
+      basisRelationship,lineageRelationship,evidenceRefs: resolvedDecision.evidenceRefs };
   }
 
   return Object.freeze({ createClaim,correctClaim,registerEvidence,linkEvidence,createVerificationDecision,recordLifecycleEvent,getCurrentDecision,resolveForAccountingEntity });
