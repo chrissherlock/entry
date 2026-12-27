@@ -3644,20 +3644,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         pathGenerationId: provisioningReservation.generationId,
         currency: cleanCurrency,
       };
-      if (coreCurrencyProvisioner) {
-        const binding = coreCurrencyProvisioner.provisionSystemBook({
-          ...coreBindingIdentity,
-          name: cleanName,
-        });
-        // The Core transaction has committed before any subsequent validation
-        // or filesystem work; from here on cleanup must preserve both stores.
-        coreBindingProvisioned = true;
-        if (binding?.currency !== cleanCurrency ||
-            binding?.erpGuid !== erpGuid ||
-            binding?.pathGenerationId !== provisioningReservation.generationId) {
-          throw new LedgerError('Core did not establish the expected canonical Bookkeeping System currency binding.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
-        }
-      }
       dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Books database path');
       attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory');
       erpDir = catalogStoragePath(`erps/${erpGuid}`, 'New ERP directory');
@@ -3687,6 +3673,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       reserveNewCatalogDatabase(dbPath, createPlan.createdFiles);
       erpCreationCapability = reserveNewErpDatabase(erpDbPath, createPlan.createdFiles);
+      if (coreCurrencyProvisioner) {
+        const binding = coreCurrencyProvisioner.provisionSystemBook({
+          ...coreBindingIdentity,
+          name: cleanName,
+        });
+        // Core is committed before the tenant Books database is created.
+        // Later failures must preserve both stores and fence the generation.
+        coreBindingProvisioned = true;
+        if (binding?.currency !== cleanCurrency ||
+            binding?.erpGuid !== erpGuid ||
+            binding?.pathGenerationId !== provisioningReservation.generationId) {
+          throw new LedgerError('Core did not establish the expected canonical Bookkeeping System currency binding.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
+        }
+      }
       db = createDatabase(dbPath, {
         attachmentsDir,
         writeSetupTokenFile: false,
