@@ -1422,117 +1422,117 @@ function upgradeLegacyUsersThemeConstraint(db) {
 }
 
 function ensureUsersTableColumns(db) {
-// Migrate existing users table if role / is_disabled / timezone columns were added later
-const userCols = db.prepare('PRAGMA table_info(users)').all();
-const colNames = new Set(userCols.map((c) => c.name));
-
-if (!colNames.has('email')) {
-  db.exec("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT '';");
-}
-if (!colNames.has('title')) {
-  db.exec("ALTER TABLE users ADD COLUMN title TEXT NOT NULL DEFAULT '';");
-}
-if (!colNames.has('full_name')) {
-  db.exec("ALTER TABLE users ADD COLUMN full_name TEXT NOT NULL DEFAULT '';");
-  db.exec("UPDATE users SET full_name = display_name WHERE full_name = '' AND display_name != '';");
-}
-if (!colNames.has('given_name')) {
-  db.exec("ALTER TABLE users ADD COLUMN given_name TEXT NOT NULL DEFAULT '';");
-  db.exec("ALTER TABLE users ADD COLUMN middle_names TEXT NOT NULL DEFAULT '';");
-  db.exec("ALTER TABLE users ADD COLUMN family_name TEXT NOT NULL DEFAULT '';");
-  db.exec("ALTER TABLE users ADD COLUMN suffix TEXT NOT NULL DEFAULT '';");
-  db.exec(
-    'ALTER TABLE users ADD COLUMN is_mononym INTEGER NOT NULL DEFAULT 0 CHECK (is_mononym IN (0, 1));'
-  );
-  db.exec(
-    "ALTER TABLE users ADD COLUMN name_order TEXT NOT NULL DEFAULT 'given_first' CHECK (name_order IN ('given_first', 'family_first'));"
-  );
-
-  // Migrate any existing full_name values into structured fields
-  const existingUsers = db
-    .prepare('SELECT id, full_name AS fullName, display_name AS displayName FROM users')
-    .all();
-  const updateMigrated = db.prepare(
-    'UPDATE users SET given_name = ?, middle_names = ?, family_name = ?, is_mononym = ? WHERE id = ?'
-  );
-  for (const u of existingUsers) {
-    const raw = String(u.fullName || u.displayName || '').trim();
-    if (!raw) continue;
-    const parts = raw.split(/\s+/);
-    if (parts.length === 1) {
-      updateMigrated.run(parts[0], '', '', 1, u.id);
-    } else if (parts.length === 2) {
-      updateMigrated.run(parts[0], '', parts[1], 0, u.id);
-    } else {
-      updateMigrated.run(parts[0], parts.slice(1, -1).join(' '), parts[parts.length - 1], 0, u.id);
+  // Migrate existing users table if role / is_disabled / timezone columns were added later
+  const userCols = db.prepare('PRAGMA table_info(users)').all();
+  const colNames = new Set(userCols.map((c) => c.name));
+  
+  if (!colNames.has('email')) {
+    db.exec("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT '';");
+  }
+  if (!colNames.has('title')) {
+    db.exec("ALTER TABLE users ADD COLUMN title TEXT NOT NULL DEFAULT '';");
+  }
+  if (!colNames.has('full_name')) {
+    db.exec("ALTER TABLE users ADD COLUMN full_name TEXT NOT NULL DEFAULT '';");
+    db.exec("UPDATE users SET full_name = display_name WHERE full_name = '' AND display_name != '';");
+  }
+  if (!colNames.has('given_name')) {
+    db.exec("ALTER TABLE users ADD COLUMN given_name TEXT NOT NULL DEFAULT '';");
+    db.exec("ALTER TABLE users ADD COLUMN middle_names TEXT NOT NULL DEFAULT '';");
+    db.exec("ALTER TABLE users ADD COLUMN family_name TEXT NOT NULL DEFAULT '';");
+    db.exec("ALTER TABLE users ADD COLUMN suffix TEXT NOT NULL DEFAULT '';");
+    db.exec(
+      'ALTER TABLE users ADD COLUMN is_mononym INTEGER NOT NULL DEFAULT 0 CHECK (is_mononym IN (0, 1));'
+    );
+    db.exec(
+      "ALTER TABLE users ADD COLUMN name_order TEXT NOT NULL DEFAULT 'given_first' CHECK (name_order IN ('given_first', 'family_first'));"
+    );
+  
+    // Migrate any existing full_name values into structured fields
+    const existingUsers = db
+      .prepare('SELECT id, full_name AS fullName, display_name AS displayName FROM users')
+      .all();
+    const updateMigrated = db.prepare(
+      'UPDATE users SET given_name = ?, middle_names = ?, family_name = ?, is_mononym = ? WHERE id = ?'
+    );
+    for (const u of existingUsers) {
+      const raw = String(u.fullName || u.displayName || '').trim();
+      if (!raw) continue;
+      const parts = raw.split(/\s+/);
+      if (parts.length === 1) {
+        updateMigrated.run(parts[0], '', '', 1, u.id);
+      } else if (parts.length === 2) {
+        updateMigrated.run(parts[0], '', parts[1], 0, u.id);
+      } else {
+        updateMigrated.run(parts[0], parts.slice(1, -1).join(' '), parts[parts.length - 1], 0, u.id);
+      }
     }
   }
-}
-if (!colNames.has('role')) {
-  db.exec(`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT '${DEFAULT_USER_ROLE}';`);
-}
-if (!colNames.has('is_disabled')) {
-  db.exec('ALTER TABLE users ADD COLUMN is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1));');
-}
-if (!colNames.has('timezone')) {
-  db.exec("ALTER TABLE users ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC';");
-}
-if (!colNames.has('country')) {
-  db.exec("ALTER TABLE users ADD COLUMN country TEXT NOT NULL DEFAULT 'INTL';");
-}
-if (!colNames.has('theme')) {
-  db.exec("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'auto'));");
-}
-if (!colNames.has('locale')) {
-  db.exec("ALTER TABLE users ADD COLUMN locale TEXT NOT NULL DEFAULT 'en-US';");
-}
-if (!colNames.has('date_format')) {
-  db.exec("ALTER TABLE users ADD COLUMN date_format TEXT NOT NULL DEFAULT 'YMD';");
-}
-if (!colNames.has('time_format')) {
-  db.exec("ALTER TABLE users ADD COLUMN time_format TEXT NOT NULL DEFAULT '24h';");
-}
-if (!colNames.has('default_currency')) {
-  db.exec("ALTER TABLE users ADD COLUMN default_currency TEXT NOT NULL DEFAULT 'AUD';");
-}
-if (!colNames.has('use_system_regional')) {
-  db.exec(
-    'ALTER TABLE users ADD COLUMN use_system_regional INTEGER NOT NULL DEFAULT 1 CHECK (use_system_regional IN (0, 1));'
-  );
-  // Preserve custom settings for any existing user who already customized their region
-  db.exec(
-    "UPDATE users SET use_system_regional = 0 WHERE country != 'INTL' OR timezone != 'UTC';"
-  );
-}
-if (!colNames.has('has_default_password')) {
-  db.exec(
-    'ALTER TABLE users ADD COLUMN has_default_password INTEGER NOT NULL DEFAULT 0 CHECK (has_default_password IN (0, 1));'
-  );
-  // One-time check on migration: flag default admin if password is still the default 'admin'
-  const existingAdmin = db
-    .prepare('SELECT id, password_hash AS passwordHash FROM users WHERE username = ?')
-    .get(DEFAULT_ADMIN_USERNAME);
-  if (existingAdmin && verifyPassword(DEFAULT_ADMIN_PASSWORD, existingAdmin.passwordHash)) {
-    db.prepare('UPDATE users SET has_default_password = 1 WHERE id = ?').run(existingAdmin.id);
+  if (!colNames.has('role')) {
+    db.exec(`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT '${DEFAULT_USER_ROLE}';`);
   }
-}
-if (!colNames.has('admin_role')) {
-  db.exec('ALTER TABLE users ADD COLUMN admin_role TEXT REFERENCES roles(key) ON DELETE RESTRICT;');
-}
-if (!colNames.has('admin_password_hash')) {
-  db.exec('ALTER TABLE users ADD COLUMN admin_password_hash TEXT;');
-}
-if (!colNames.has('must_change_password')) {
-  db.exec(
-    'ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1));'
-  );
-}
-if (!colNames.has('pending_admin_confirmation')) {
-  db.exec(
-    'ALTER TABLE users ADD COLUMN pending_admin_confirmation INTEGER NOT NULL DEFAULT 0 CHECK (pending_admin_confirmation IN (0, 1));'
-  );
-}
-}
+  if (!colNames.has('is_disabled')) {
+    db.exec('ALTER TABLE users ADD COLUMN is_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_disabled IN (0, 1));');
+  }
+  if (!colNames.has('timezone')) {
+    db.exec("ALTER TABLE users ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC';");
+  }
+  if (!colNames.has('country')) {
+    db.exec("ALTER TABLE users ADD COLUMN country TEXT NOT NULL DEFAULT 'INTL';");
+  }
+  if (!colNames.has('theme')) {
+    db.exec("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'dark', 'auto'));");
+  }
+  if (!colNames.has('locale')) {
+    db.exec("ALTER TABLE users ADD COLUMN locale TEXT NOT NULL DEFAULT 'en-US';");
+  }
+  if (!colNames.has('date_format')) {
+    db.exec("ALTER TABLE users ADD COLUMN date_format TEXT NOT NULL DEFAULT 'YMD';");
+  }
+  if (!colNames.has('time_format')) {
+    db.exec("ALTER TABLE users ADD COLUMN time_format TEXT NOT NULL DEFAULT '24h';");
+  }
+  if (!colNames.has('default_currency')) {
+    db.exec("ALTER TABLE users ADD COLUMN default_currency TEXT NOT NULL DEFAULT 'AUD';");
+  }
+  if (!colNames.has('use_system_regional')) {
+    db.exec(
+      'ALTER TABLE users ADD COLUMN use_system_regional INTEGER NOT NULL DEFAULT 1 CHECK (use_system_regional IN (0, 1));'
+    );
+    // Preserve custom settings for any existing user who already customized their region
+    db.exec(
+      "UPDATE users SET use_system_regional = 0 WHERE country != 'INTL' OR timezone != 'UTC';"
+    );
+  }
+  if (!colNames.has('has_default_password')) {
+    db.exec(
+      'ALTER TABLE users ADD COLUMN has_default_password INTEGER NOT NULL DEFAULT 0 CHECK (has_default_password IN (0, 1));'
+    );
+    // One-time check on migration: flag default admin if password is still the default 'admin'
+    const existingAdmin = db
+      .prepare('SELECT id, password_hash AS passwordHash FROM users WHERE username = ?')
+      .get(DEFAULT_ADMIN_USERNAME);
+    if (existingAdmin && verifyPassword(DEFAULT_ADMIN_PASSWORD, existingAdmin.passwordHash)) {
+      db.prepare('UPDATE users SET has_default_password = 1 WHERE id = ?').run(existingAdmin.id);
+    }
+  }
+  if (!colNames.has('admin_role')) {
+    db.exec('ALTER TABLE users ADD COLUMN admin_role TEXT REFERENCES roles(key) ON DELETE RESTRICT;');
+  }
+  if (!colNames.has('admin_password_hash')) {
+    db.exec('ALTER TABLE users ADD COLUMN admin_password_hash TEXT;');
+  }
+  if (!colNames.has('must_change_password')) {
+    db.exec(
+      'ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1));'
+    );
+  }
+  if (!colNames.has('pending_admin_confirmation')) {
+    db.exec(
+      'ALTER TABLE users ADD COLUMN pending_admin_confirmation INTEGER NOT NULL DEFAULT 0 CHECK (pending_admin_confirmation IN (0, 1));'
+    );
+  }
+  }
 
 function getLegacyUsersSchemaRebuilds(db) {
   const usersMeta = db
