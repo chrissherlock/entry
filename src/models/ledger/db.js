@@ -1773,6 +1773,7 @@ export function ensureAuthTables(db, options = {}) {
             if (configuredToken && configuredToken !== rawToken) {
               throw new Error('An existing first-run setup token file conflicts with ENTRY_SETUP_TOKEN; refusing to replace either token.');
             }
+            db._setupTokenFilePath = tokenPath;
           } else {
             rawToken = configuredToken || generateSetupToken();
             if (tokenFileEnabled) {
