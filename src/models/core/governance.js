@@ -25,8 +25,13 @@ export function createCoreGovernanceService(db) {
     baseCurrency = 'AUD',
     profileMode = 'MULTI_USER_SOD',
     fiscalYearStartMd = '07-01',
+    tenantErpGuid = null,
+    systemBookId = bookId,
+    catalogPathGenerationId = '',
   }) {
+    const cleanBookId = String(bookId || '').trim();
     const cleanName = String(name || '').trim();
+    if (!cleanBookId) throw new CoreError('Book ID is required.', 400, 'INVALID_BOOK_ID');
     if (!cleanName) throw new CoreError('Book name is required.', 400, 'INVALID_BOOK_NAME');
     const ccy = String(baseCurrency || 'AUD').trim().toUpperCase();
     if (!/^[A-Z]{3}$/.test(ccy)) throw new CoreError('Invalid ISO-4217 baseCurrency.', 400, 'INVALID_CURRENCY');
@@ -34,19 +39,113 @@ export function createCoreGovernanceService(db) {
     if (!PROFILE_MODES.includes(mode)) {
       throw new CoreError(`Invalid profileMode "${profileMode}".`, 400, 'INVALID_PROFILE_MODE');
     }
+    const cleanSystemBookId = String(systemBookId || cleanBookId).trim();
+    const cleanTenantGuid = tenantErpGuid === null || tenantErpGuid === undefined
+      ? null
+      : String(tenantErpGuid).trim().toLowerCase();
+    const cleanGenerationId = String(catalogPathGenerationId || '').trim();
+    if (cleanTenantGuid && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(cleanTenantGuid)) {
+      throw new CoreError('Invalid Catalog ERP tenant identity.', 400, 'INVALID_TENANT_IDENTITY');
+    }
+    if (cleanGenerationId && (!cleanTenantGuid || cleanSystemBookId !== cleanBookId)) {
+      throw new CoreError('A Catalog path generation may bind only the canonical system book and its tenant identity.', 400, 'INVALID_CATALOG_BOOK_BINDING');
+    }
+    if (cleanSystemBookId !== cleanBookId) {
+      const canonical = getBook(cleanSystemBookId);
+      if (
+        !canonical ||
+        canonical.systemBookId !== cleanSystemBookId ||
+        canonical.tenantErpGuid !== cleanTenantGuid ||
+        canonical.baseCurrency !== ccy
+      ) {
+        throw new CoreError('A Core governance book must inherit currency and tenant identity from its canonical system book.', 409, 'CORE_BOOK_SYSTEM_CURRENCY_MISMATCH');
+      }
+    }
     const now = utcNowIso();
     db.prepare(`
-      INSERT INTO books (book_id, name, base_currency, profile_mode, fiscal_year_start_md, status, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?)
-    `).run(String(bookId), cleanName, ccy, mode, String(fiscalYearStartMd || '07-01'), now, now);
-    return getBook(bookId);
+      INSERT INTO books (
+        book_id, name, base_currency, profile_mode, fiscal_year_start_md, status,
+        tenant_erp_guid, system_book_id, catalog_path_generation_id, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?)
+    `).run(
+      cleanBookId,
+      cleanName,
+      ccy,
+      mode,
+      String(fiscalYearStartMd || '07-01'),
+      cleanTenantGuid,
+      cleanSystemBookId,
+      cleanGenerationId,
+      now,
+      now
+    );
+    return getBook(cleanBookId);
+  }
+
+  function ensureCatalogSystemBook({
+    systemSlug,
+    tenantErpGuid,
+    baseCurrency,
+    pathGenerationId,
+    name,
+  }) {
+    const cleanSlug = String(systemSlug || '').trim();
+    const cleanTenantGuid = String(tenantErpGuid || '').trim().toLowerCase();
+    const cleanCurrency = String(baseCurrency || '').trim().toUpperCase();
+    const cleanGenerationId = String(pathGenerationId || '').trim();
+    if (!cleanSlug || !cleanGenerationId || !/^[A-Z]{3}$/.test(cleanCurrency)) {
+      throw new CoreError('Catalog system identity, path generation and ISO base currency are required.', 400, 'INVALID_CATALOG_BOOK_BINDING');
+    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(cleanTenantGuid)) {
+      throw new CoreError('Invalid Catalog ERP tenant identity.', 400, 'INVALID_TENANT_IDENTITY');
+    }
+    const existing = getBook(cleanSlug);
+    if (existing) {
+      if (
+        existing.baseCurrency !== cleanCurrency ||
+        (existing.tenantErpGuid && existing.tenantErpGuid !== cleanTenantGuid) ||
+        (existing.systemBookId && existing.systemBookId !== cleanSlug) ||
+        (existing.catalogPathGenerationId && existing.catalogPathGenerationId !== cleanGenerationId)
+      ) {
+        throw new CoreError('The existing canonical Core system book does not match this Catalog provisioning generation.', 409, 'CORE_SYSTEM_BOOK_IDENTITY_MISMATCH');
+      }
+      if (!existing.tenantErpGuid || !existing.systemBookId || !existing.catalogPathGenerationId) {
+        const update = db.prepare(`
+          UPDATE books
+          SET tenant_erp_guid = COALESCE(tenant_erp_guid, ?),
+              system_book_id = CASE WHEN system_book_id = '' THEN ? ELSE system_book_id END,
+              catalog_path_generation_id = CASE WHEN catalog_path_generation_id = '' THEN ? ELSE catalog_path_generation_id END,
+              updated_at = ?
+          WHERE book_id = ?
+            AND (tenant_erp_guid IS NULL OR tenant_erp_guid = ?)
+            AND (system_book_id = '' OR system_book_id = ?)
+            AND (catalog_path_generation_id = '' OR catalog_path_generation_id = ?)
+        `).run(cleanTenantGuid, cleanSlug, cleanGenerationId, utcNowIso(), cleanSlug,
+          cleanTenantGuid, cleanSlug, cleanGenerationId);
+        if (Number(update.changes) !== 1) {
+          throw new CoreError('The canonical Core system book could not be safely bound to this Catalog generation.', 409, 'CORE_SYSTEM_BOOK_BINDING_CONFLICT');
+        }
+      }
+      return getBook(cleanSlug);
+    }
+    return createBook({
+      bookId: cleanSlug,
+      systemBookId: cleanSlug,
+      tenantErpGuid: cleanTenantGuid,
+      catalogPathGenerationId: cleanGenerationId,
+      name: name || cleanSlug,
+      baseCurrency: cleanCurrency,
+    });
   }
 
   function getBook(bookId) {
     const row = db
       .prepare(`
         SELECT book_id AS bookId, name, base_currency AS baseCurrency, profile_mode AS profileMode,
-               fiscal_year_start_md AS fiscalYearStartMd, status, created_at AS createdAt, updated_at AS updatedAt
+               fiscal_year_start_md AS fiscalYearStartMd, status, created_at AS createdAt, updated_at AS updatedAt,
+               tenant_erp_guid AS tenantErpGuid, system_book_id AS systemBookId,
+               catalog_path_generation_id AS catalogPathGenerationId,
+               base_currency_locked_at AS baseCurrencyLockedAt
         FROM books WHERE book_id = ?
       `)
       .get(String(bookId || ''));
@@ -251,6 +350,7 @@ export function createCoreGovernanceService(db) {
 
   return {
     createBook,
+    ensureCatalogSystemBook,
     getBook,
     upsertMembership,
     upsertSodPolicy,
