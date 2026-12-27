@@ -5,19 +5,16 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { createTestCatalog } from '../../helpers/catalog-identity.js';
-import { createEntryCoreService, openCoreDatabase } from '../../../src/models/core/index.js';
 import { LedgerError } from '../../../src/models/ledger/ledger.js';
 
 test('Catalog provisioning binds Core currency before creating the primary Books ledger', (t) => {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-core-currency-provisioning-')));
   const catalog = createTestCatalog(dataDir);
-  const coreDb = openCoreDatabase(path.join(dataDir, 'core.db'));
-  const core = createEntryCoreService(coreDb);
-  catalog.setCoreCurrencyProvisioner(core.systemCurrency);
+  const core = catalog.getCoreService();
+  assert.ok(core);
 
   t.after(() => {
-    try { catalog.closeAll(); } finally {
-      coreDb.close();
+    try { await catalog.closeAll(); } finally {
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
   });
