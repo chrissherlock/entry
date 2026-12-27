@@ -12,6 +12,7 @@ import {
   createDatabase,
   ensureAuthTables,
   ensureBooksCoreSchema,
+  hashSetupToken,
   ensurePhase10EnterpriseModulesSchema,
   ensureEnterpriseModuleSchemas,
 } from '../../../src/models/ledger/db.js';
@@ -370,10 +371,12 @@ test('auth schema initialisation uses a savepoint inside a caller transaction an
   }
 });
 
-test('Books core schema rolls back completely on mid-DDL failure without writing setup token file', () => {
+test('Books core schema rollback leaves a published token that restart safely adopts', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-books-tx-rollback-'));
   const dbPath = path.join(tmpDir, 'books.db');
+  const tokenPath = path.join(tmpDir, '.first-run-setup-token');
   const db = new DatabaseSync(dbPath);
+  let recovered;
   try {
     db.exec('PRAGMA foreign_keys = ON;');
     const failingDb = failAfterSchemaDdl(db, 'CREATE TABLE IF NOT EXISTS tax_settings');
@@ -383,13 +386,19 @@ test('Books core schema rolls back completely on mid-DDL failure without writing
     );
     assert.equal(db.isTransaction, false, 'failed Books core init must not leave a transaction open');
     assert.deepEqual(userTables(db), [], 'all earlier tables, roles and default ledger must be rolled back');
-    assert.equal(
-      fs.existsSync(path.join(tmpDir, '.first-run-setup-token')),
-      false,
-      'setup token file must not be written when schema transaction rolls back',
-    );
-  } finally {
+    assert.equal(fs.existsSync(tokenPath), true, 'file-first publication remains available for restart recovery');
+    const publishedToken = fs.readFileSync(tokenPath, 'utf8');
+    assert.equal(publishedToken.endsWith('\\n'), true);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(tokenPath).mode & 0o077, 0);
     db.close();
+
+    recovered = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+    const hash = recovered.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash;
+    assert.equal(hash, hashSetupToken(publishedToken.slice(0, -1)));
+    assert.equal(fs.readFileSync(tokenPath, 'utf8'), publishedToken);
+  } finally {
+    try { db.close(); } catch { /* already closed after the failed schema transaction */ }
+    recovered?.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
