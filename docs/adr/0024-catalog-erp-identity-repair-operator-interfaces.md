@@ -1,6 +1,6 @@
 # ADR-0024: Catalog ERP Identity Repair Operator Interfaces
 
-- **Status:** Accepted & Implementing
+- **Status:** Accepted — architecture only (not implemented). Accepted by #642 on 2026-12-27; external HTTP/CLI implementation is separately tracked in [#903](https://github.com/chrissherlock/entry/issues/903) under #772.
 - **Date:** 2026-12-26
 - **Tracks:** [Issue #646](https://github.com/chrissherlock/entry/issues/646)
 - **Extends:** [ADR-0001](0001-financial-system-of-record-architecture.md), [ADR-0021](0021-catalog-database-inventory-and-read-api.md), [ADR-0022](0022-durable-catalog-security-audit-events.md), [ADR-0023](0023-erp-tenant-identity-verification-and-exceptional-repair.md)
