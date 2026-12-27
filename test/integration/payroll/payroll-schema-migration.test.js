@@ -50,13 +50,16 @@ test('Payroll schema adds calculation-batch posting identity to an existing post
     assert.ok(batchColumns.has('currency'));
     assert.ok(batchColumns.has('currency_verified'));
     assert.ok(runColumns.has('currency'));
+    assert.ok(runColumns.has('currency_verified'));
     const legacyBatch = db.prepare('SELECT currency, currency_verified FROM payroll_calculation_batches WHERE id = 1').get();
     assert.equal(legacyBatch.currency, 'AUD', 'the old migration default remains visible as raw legacy data');
     assert.equal(legacyBatch.currency_verified, 0, 'existing defaulted currency is not promoted to verified');
     assert.equal(classifyLegacyPayrollCurrency({ currency: legacyBatch.currency, currencyVerified: legacyBatch.currency_verified }), 'UNKNOWN');
-    assert.equal(db.prepare('SELECT currency FROM payroll_runs WHERE id = 1').get().currency, null, 'legacy run currency remains NULL/UNKNOWN');
+    const legacyRun = db.prepare('SELECT currency, currency_verified FROM payroll_runs WHERE id = 1').get();
+    assert.equal(legacyRun.currency, null, 'legacy run currency remains NULL/UNKNOWN');
+    assert.equal(legacyRun.currency_verified, 0, 'legacy run currency marker remains unverified');
     assert.throws(
-      () => db.prepare('UPDATE payroll_runs SET currency = ? WHERE id = 1').run('AUD'),
+      () => db.prepare('UPDATE payroll_runs SET currency = ?, currency_verified = 1 WHERE id = 1').run('AUD'),
       /currency is immutable/i,
       'legacy NULL run currency cannot be silently promoted'
     );
