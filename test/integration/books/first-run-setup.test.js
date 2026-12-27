@@ -409,3 +409,195 @@ test('Books injected token-file write failure rolls back the hash and permits re
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test('Books setup keeps administrator creation committed and retries token retirement after unlink failure', () => {
+  const dir = makeTempDir('entry-books-token-retirement-retry-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const tokenPath = path.join(dir, '.first-run-setup-token');
+  const db = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+  const auth = createAuth(db);
+  const rawToken = fs.readFileSync(tokenPath, 'utf8').trim();
+  const originalUnlinkSync = fs.unlinkSync;
+  const originalWarn = console.warn;
+  const warnings = [];
+
+  try {
+    fs.unlinkSync = function patchedUnlinkSync(target, ...args) {
+      if (path.resolve(String(target)) === path.resolve(tokenPath)) {
+        const error = new Error('injected setup-token retirement permission failure');
+        error.code = 'EACCES';
+        throw error;
+      }
+      return originalUnlinkSync.call(this, target, ...args);
+    };
+    console.warn = (...args) => warnings.push(args);
+
+    const result = auth.completeFirstRunSetup({
+      setupToken: rawToken,
+      username: 'books.retirement.admin',
+      givenName: 'Books',
+      familyName: 'Retirement',
+      password: 'StrongPassword#2026!',
+    });
+
+    assert.equal(result.user.username, 'books.retirement.admin');
+    assert.equal(auth.hasUsers(), true);
+    assert.equal(auth.isSetupRequired(), false);
+    assert.equal(fs.existsSync(tokenPath), true);
+    assert.equal(
+      db.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash,
+      hashSetupToken(rawToken),
+      'the hash remains only as a pending-cleanup identity marker',
+    );
+    assert.equal(warnings.length, 1);
+    const warningText = warnings.flat().map((value) => (
+      typeof value === 'string' ? value : JSON.stringify(value)
+    )).join(' ');
+    assert.match(warningText, /EACCES/);
+    assert.doesNotMatch(warningText, new RegExp(rawToken));
+  } finally {
+    fs.unlinkSync = originalUnlinkSync;
+    console.warn = originalWarn;
+    db.close();
+  }
+
+  const restarted = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+  try {
+    assert.equal(fs.existsSync(tokenPath), false, 'startup retries and completes the matching token-file retirement');
+    assert.equal(
+      restarted.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash,
+      '',
+      'the cleanup marker is cleared only after the file is absent',
+    );
+    assert.equal(Number(restarted.prepare('SELECT COUNT(*) AS count FROM users').get().count), 1);
+  } finally {
+    restarted.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Books setup preserves a replaced symlink and does not delete its outside target during retirement', (t) => {
+  if (process.platform === 'win32') t.skip('Symlink creation requires platform-specific privileges on Windows.');
+  const dir = makeTempDir('entry-books-token-retirement-symlink-');
+  const outsideDir = makeTempDir('entry-books-token-retirement-outside-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const tokenPath = path.join(dir, '.first-run-setup-token');
+  const outsideFile = path.join(outsideDir, 'operator-sentinel.txt');
+  const db = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+  const auth = createAuth(db);
+  const rawToken = fs.readFileSync(tokenPath, 'utf8').trim();
+  const originalWarn = console.warn;
+  const warnings = [];
+
+  try {
+    fs.writeFileSync(outsideFile, 'preserve-this-operator-file');
+    fs.unlinkSync(tokenPath);
+    fs.symlinkSync(outsideFile, tokenPath);
+    console.warn = (...args) => warnings.push(args);
+
+    const result = auth.completeFirstRunSetup({
+      setupToken: rawToken,
+      username: 'books.symlink.admin',
+      givenName: 'Books',
+      familyName: 'Symlink',
+      password: 'StrongPassword#2026!',
+    });
+
+    assert.equal(result.user.username, 'books.symlink.admin');
+    assert.equal(auth.hasUsers(), true);
+    assert.equal(fs.lstatSync(tokenPath).isSymbolicLink(), true);
+    assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'preserve-this-operator-file');
+    assert.equal(
+      db.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash,
+      hashSetupToken(rawToken),
+    );
+    const warningText = warnings.flat().map((value) => (
+      typeof value === 'string' ? value : JSON.stringify(value)
+    )).join(' ');
+    assert.doesNotMatch(warningText, new RegExp(rawToken));
+  } finally {
+    console.warn = originalWarn;
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test('Books setup treats an already-absent token file as retired and clears its hash marker', () => {
+  const dir = makeTempDir('entry-books-token-retirement-absent-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const tokenPath = path.join(dir, '.first-run-setup-token');
+  const db = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+  const auth = createAuth(db);
+  const rawToken = fs.readFileSync(tokenPath, 'utf8').trim();
+
+  try {
+    fs.unlinkSync(tokenPath);
+    const result = auth.completeFirstRunSetup({
+      setupToken: rawToken,
+      username: 'books.absent.admin',
+      givenName: 'Books',
+      familyName: 'Absent',
+      password: 'StrongPassword#2026!',
+    });
+    assert.equal(result.user.username, 'books.absent.admin');
+    assert.equal(fs.existsSync(tokenPath), false);
+    assert.equal(
+      db.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash,
+      '',
+    );
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Books startup warns and preserves a legacy stale token file when its cleanup hash is already empty', () => {
+  const dir = makeTempDir('entry-books-token-retirement-legacy-stale-');
+  const dbPath = path.join(dir, 'ledger.db');
+  const tokenPath = path.join(dir, '.first-run-setup-token');
+  const db = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+  const auth = createAuth(db);
+  const rawToken = fs.readFileSync(tokenPath, 'utf8').trim();
+  const originalWarn = console.warn;
+  let restarted;
+
+  try {
+    auth.completeFirstRunSetup({
+      setupToken: rawToken,
+      username: 'books.legacy.stale.admin',
+      givenName: 'Books',
+      familyName: 'Legacy',
+      password: 'StrongPassword#2026!',
+    });
+    assert.equal(fs.existsSync(tokenPath), false);
+
+    // Simulate a pre-fix installation where cleanup failed after the hash was cleared.
+    fs.writeFileSync(tokenPath, `${rawToken}\\n`, { mode: 0o600 });
+    console.warn = (...args) => {
+      const text = args.map((value) => (
+        typeof value === 'string' ? value : JSON.stringify(value)
+      )).join(' ');
+      assert.doesNotMatch(text, new RegExp(rawToken));
+      if (text.includes('SETUP_TOKEN_CLEANUP_HASH_MISSING')) {
+        console.warn = originalWarn;
+        restarted._legacyCleanupWarning = text;
+      }
+    };
+    db.close();
+
+    restarted = createDatabase(dbPath, { skipEnvInitialAdmin: true });
+    assert.equal(fs.existsSync(tokenPath), true, 'legacy file is preserved because its identity cannot be proven');
+    assert.equal(
+      restarted.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash,
+      '',
+    );
+    assert.match(restarted._legacyCleanupWarning || '', /SETUP_TOKEN_CLEANUP_HASH_MISSING/);
+  } finally {
+    console.warn = originalWarn;
+    if (restarted) restarted.close();
+    try { db.close(); } catch {}
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
