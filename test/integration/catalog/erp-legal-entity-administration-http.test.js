@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import { createLegalEntityAdministrationRouter } from '../../../src/controllers/legal-entity-administration.js';
+import { ensureLegalEntityRegistrySchemaV1 } from '../../../src/models/erp/legal-entity-schema.js';
+import { createLegalEntityAdministrationService } from '../../../src/models/erp/legal-entity-admin.js';
+import { DatabaseSync } from 'node:sqlite';
+
+function makeService() {
+  const db = new DatabaseSync(':memory:');
+  ensureLegalEntityRegistrySchemaV1(db);
+  db.exec(`
+    CREATE TABLE erp_audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      actor_user_id INTEGER,
+      actor_username TEXT NOT NULL DEFAULT 'system',
+      action TEXT NOT NULL,
+      target_type TEXT NOT NULL DEFAULT '',
+      target_id TEXT NOT NULL DEFAULT '',
+      details_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL
+    );
+  `);
+  const recordAudit = (actor, action, targetType, targetId, details) => {
+    db.prepare(`
+      INSERT INTO erp_audit_logs
+        (actor_user_id,actor_username,action,target_type,target_id,details_json,created_at)
+      VALUES (?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    `).run(Number(actor?.id) || null, String(actor?.username || 'test'), action,
+      targetType, targetId, JSON.stringify(details));
+  };
+  const service = createLegalEntityAdministrationService(db, { recordAudit });
+  return { db, service };
+}
+
+async function withServer(role, activeDuty, run) {
+  const { db, service } = makeService();
+  const app = express();
+  app.use(express.json());
+  app.use(createLegalEntityAdministrationRouter({
+    express,
+    requireAuth: (req, _res, next) => {
+      const id = role === 'controller' ? 8 : 7;
+      req.user = { id, username: role + '-user', role, activeDuty, isDisabled: false };
+      req.identityContext = {
+        tenantErpGuid: '123e4567-e89b-42d3-a456-426614174000',
+        principalType: 'human',
+        principalId: String(id),
+      };
+      req.requestId = 'req:http-test';
+      next();
+    },
+    resolveErpStore: () => ({ legalEntityAdministration: service }),
+  }));
+  const server = app.listen(0);
+  try {
+    await new Promise((resolve) => server.once('listening', resolve));
+    const address = server.address();
+    await run('http://127.0.0.1:' + address.port, db);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    db.close();
+  }
+}
+
+test('operational owner can create and view non-identity entity metadata over the tenant API', async () => {
+  await withServer('owner', 'operational', async (base) => {
+    const created = await fetch(base + '/legal-entities', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ displayLabel: 'Synthetic entity', description: 'Internal label only', reason: 'HTTP integration test.' }),
+    });
+    assert.equal(created.status, 201);
+    const entity = await created.json();
+    assert.match(entity.accountingEntityRef, /^ae_[0-9a-f]{32}$/);
+    const listed = await fetch(base + '/legal-entities');
+    assert.equal(listed.status, 200);
+    assert.equal((await listed.json()).entities[0].displayLabel, 'Synthetic entity');
+  });
+});
+
+test('generic Admin role and Admin Duty cannot use legal-entity operational permissions', async () => {
+  await withServer('admin', 'operational', async (base) => {
+    const response = await fetch(base + '/legal-entities');
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, 'LEGAL_ENTITY_OPERATIONAL_DUTY_REQUIRED');
+  });
+  await withServer('owner', 'admin', async (base) => {
+    const response = await fetch(base + '/legal-entities');
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, 'LEGAL_ENTITY_OPERATIONAL_DUTY_REQUIRED');
+  });
+});
+
+test('independent Controller checker cannot approve ownership until #630 verification runtime is connected', async () => {
+  await withServer('owner', 'operational', async (base, db) => {
+    const created = await fetch(base + '/legal-entities', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ displayLabel: 'Proposal entity', reason: 'Synthetic HTTP proposal.' }),
+    });
+    const entity = await created.json();
+    const proposalResponse = await fetch(base + '/legal-entities/owner-proposals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        accountingEntityRef: entity.accountingEntityRef,
+        expectedOwnerVersion: 0,
+        effectiveAt: '2000-01-01T00:00:00.000Z',
+        claimRef: 'claim:http:1',
+        verificationDecisionRef: 'decision:http:1',
+        reason: 'Synthetic owner proposal.',
+      }),
+    });
+    assert.equal(proposalResponse.status, 201);
+    const proposal = await proposalResponse.json();
+    const controllerResponse = await fetch(base + '/legal-entities/owner-proposals/' + proposal.proposalRef + '/decision', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ decision: 'APPROVED', reason: 'Checker approval.' }),
+    });
+    assert.equal(controllerResponse.status, 403);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 0);
+  });
+});
