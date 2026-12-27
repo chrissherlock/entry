@@ -1483,8 +1483,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     } finally {
       fs.closeSync(fd);
     }
-    const token = contents.endsWith('\\n') ? contents.slice(0, -1) : contents;
-    if (!token || token.length > 512 || /[\\r\\n\\t ]/.test(token)) {
+    const token = contents.endsWith('\n') ? contents.slice(0, -1) : contents;
+    if (!token || token.length > 512 || /[\r\n\t ]/.test(token)) {
       throw new LedgerError('First-run setup token file has an invalid format; refusing to adopt it.', 409);
     }
     return token;
