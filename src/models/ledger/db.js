@@ -143,6 +143,73 @@ export function readFirstRunSetupTokenFile(dirPath) {
   return token;
 }
 
+export function retireFirstRunSetupTokenFile(tokenPath, expectedHash) {
+  if (!tokenPath) return 'not-configured';
+
+  let originalStat;
+  try {
+    originalStat = fs.lstatSync(tokenPath);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return 'already-absent';
+    throw error;
+  }
+
+  if (originalStat.isSymbolicLink() || !originalStat.isFile()) {
+    const error = new Error('First-run setup token retirement requires the expected regular, non-symlink file; preserving the entry.');
+    error.code = 'ERR_SETUP_TOKEN_FILE_UNSAFE';
+    throw error;
+  }
+
+  const token = readFirstRunSetupTokenFile(path.dirname(tokenPath));
+  if (!verifySetupTokenHash(token, expectedHash)) {
+    const error = new Error('First-run setup token file does not match the pending retirement hash; preserving the entry.');
+    error.code = 'ERR_SETUP_TOKEN_FILE_HASH_MISMATCH';
+    throw error;
+  }
+
+  let currentStat;
+  try {
+    currentStat = fs.lstatSync(tokenPath);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return 'already-absent';
+    throw error;
+  }
+
+  if (currentStat.isSymbolicLink()
+    || !currentStat.isFile()
+    || currentStat.dev !== originalStat.dev
+    || currentStat.ino !== originalStat.ino
+    || currentStat.uid !== originalStat.uid
+    || currentStat.gid !== originalStat.gid
+    || currentStat.mode !== originalStat.mode
+    || currentStat.size !== originalStat.size) {
+    const error = new Error('First-run setup token changed during retirement; preserving the current entry.');
+    error.code = 'ERR_SETUP_TOKEN_FILE_CHANGED';
+    throw error;
+  }
+
+  fs.unlinkSync(tokenPath);
+  try {
+    fs.lstatSync(tokenPath);
+    const error = new Error('First-run setup token path was recreated during retirement; preserving the new entry.');
+    error.code = 'ERR_SETUP_TOKEN_FILE_RECREATED';
+    throw error;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return 'removed';
+    throw error;
+  }
+}
+
+function warnPendingSetupTokenRetirement(tokenPath, error) {
+  console.warn(
+    '[Books setup] Administrator creation is committed, but first-run setup-token retirement remains pending. Correct the filesystem issue and restart Entry to retry.',
+    {
+      path: tokenPath,
+      code: error?.code || 'SETUP_TOKEN_RETIREMENT_FAILED',
+    },
+  );
+}
+
 export function writeFirstRunSetupTokenFile(dirPath, token) {
   if (!dirPath || !token) return null;
   const resolvedDir = path.resolve(dirPath);
@@ -1812,7 +1879,47 @@ export function ensureAuthTables(db, options = {}) {
           }
         }
       } else {
-        db.prepare("UPDATE system_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
+        const currentHash = db
+          .prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1')
+          .get()?.hash;
+        const tokenFileEnabled = options.writeSetupTokenFile !== false
+          && options.dbPath && options.dbPath !== ':memory:';
+        const tokenDir = tokenFileEnabled ? path.dirname(path.resolve(options.dbPath)) : null;
+        const tokenPath = tokenDir ? path.join(tokenDir, '.first-run-setup-token') : null;
+
+        if (currentHash && tokenFileEnabled) {
+          db._setupTokenFilePath = tokenPath;
+          try {
+            retireFirstRunSetupTokenFile(tokenPath, currentHash);
+            db.prepare("UPDATE system_settings SET first_run_setup_token_hash = '', updated_at = ? WHERE id = 1")
+              .run(utcNowIso());
+            db._setupTokenFilePath = null;
+          } catch (error) {
+            warnPendingSetupTokenRetirement(tokenPath, error);
+          }
+        } else {
+          if (currentHash) {
+            // Staged/clone/migration database opens intentionally do not touch the live token file.
+            db.prepare("UPDATE system_settings SET first_run_setup_token_hash = '', updated_at = ? WHERE id = 1")
+              .run(utcNowIso());
+          }
+          if (tokenFileEnabled && !currentHash) {
+            try {
+              fs.lstatSync(tokenPath);
+              console.warn(
+                '[Books setup] A first-run setup-token file remains after administrator setup, but its cleanup hash is unavailable. The file was preserved for operator review.',
+                { path: tokenPath, code: 'SETUP_TOKEN_CLEANUP_HASH_MISSING' },
+              );
+            } catch (error) {
+              if (error?.code !== 'ENOENT') {
+                console.warn(
+                  '[Books setup] Could not inspect the possible stale first-run setup-token path.',
+                  { path: tokenPath, code: error?.code || 'SETUP_TOKEN_CLEANUP_INSPECTION_FAILED' },
+                );
+              }
+            }
+          }
+        }
       }
     };
 
