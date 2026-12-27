@@ -1432,7 +1432,11 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
 
   const hasPostedHistory = () => {
     if (!booksDb || typeof booksDb.prepare !== 'function') return null;
-    return Boolean(booksDb.prepare('SELECT 1 FROM journal_entries LIMIT 1').get());
+    try {
+      return Boolean(booksDb.prepare('SELECT 1 FROM journal_entries LIMIT 1').get());
+    } catch {
+      return null;
+    }
   };
 
   const legalEntityAdministration = createLegalEntityAdministrationService(erpDb, { recordAudit: recordErpAudit, bookkeepingSystemRef: erpGuid });
