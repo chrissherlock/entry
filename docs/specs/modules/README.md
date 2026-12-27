@@ -19,7 +19,6 @@ Each specification documents module boundaries, storage, APIs, accounting respon
 | 9 | **Entry.Assets** | `entry.assets` (`assets`) | Layer 4 | [entry-assets.md](entry-assets.md) |
 | 10 | **Entry.Projects** | `entry.projects` (`projects`) | Layer 4 | [entry-projects.md](entry-projects.md) |
 | 11 | **Entry.Investments** | `entry.investments` (`investments`) | Layer 4 | [entry-investments.md](entry-investments.md) |
-
 | 12 | **Entry.Receivables** | `entry.books.ar` (`entry.receivables` alias) | Layer 3 | [entry-receivables.md](entry-receivables.md) |
 
 

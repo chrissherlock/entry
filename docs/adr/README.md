@@ -44,17 +44,18 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0012](0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md) | Per-Module RBAC & Cross-Module Segregation of Duties (SoD) Conflict Matrix | Accepted & Implementing |
 | [ADR-0013](0013-line-level-tax-classification-for-receivables.md) | Line-Level Tax Classification for Receivables Posting | Accepted & Implemented |
 | [ADR-0014](0014-correlated-request-tracing-and-execution-diagnostics.md) | Correlated Request Tracing & Execution Diagnostics | Accepted & Implemented |
-| [ADR-0015](0015-effective-dated-tax-code-provenance.md) | Effective-Dated Tax-Code Provenance | Proposed |
+| [ADR-0015](0015-effective-dated-tax-code-provenance.md) | Effective-Dated Tax-Code Provenance | Accepted & Implemented |
 | [ADR-0016](0016-receivables-cash-settlement-across-treasury-and-books.md) | Receivables Cash Settlement Across Treasury and Books | Accepted & Implementing |
 | [ADR-0017](0017-shared-csv-parsing.md) | Shared CSV Parsing | Accepted & Implementing |
 | [ADR-0018](0018-shared-outbox-delivery-infrastructure.md) | Shared Outbox Delivery Infrastructure | Accepted & Implementing |
 | [ADR-0019](0019-receivables-source-invoice-adjustments.md) | Receivables Debit Memos and Late Fees Are Source-Invoice Adjustments | Accepted & Implementing |
-| [ADR-0020](0020-browser-acceptance-testing-and-accounting-verification.md) | Browser Acceptance Testing & Accounting Verification | Proposed |
-| [ADR-0021](0021-catalog-database-inventory-and-read-api.md) | Catalog Database Inventory & Read-Only API Credentials | Accepted & Implementing |
+| [ADR-0020](0020-browser-acceptance-testing-and-accounting-verification.md) | Browser Acceptance Testing & Accounting Verification | Accepted & Implemented |
+| [ADR-0021](0021-catalog-database-inventory-and-read-api.md) | Catalog Database Inventory & Read-Only API Credentials | Accepted & Implemented |
 | [ADR-0022](0022-durable-catalog-security-audit-events.md) | Durable Catalog Security Audit Events | Accepted & Implementing |
 | [ADR-0023](0023-erp-tenant-identity-verification-and-exceptional-repair.md) | ERP Tenant Identity Verification & Exceptional Repair | Accepted & Implementing |
 | [ADR-0024](0024-catalog-erp-identity-repair-operator-interfaces.md) | Catalog ERP Identity Repair Operator Interfaces | Accepted — architecture only (not implemented) |
 | [ADR-0025](0025-tenant-scoped-party-identity-anchors-and-book-local-profiles.md) | Tenant-Scoped Party Identity Anchors and Book-Local Profiles | Accepted — architecture only; not implemented |
+| [ADR-0026](0026-sqlite-persistence-profile-and-boundary.md) | Supported SQLite Persistence Profile, Limits and Import Boundary | Accepted & Implemented |
 
 ---
 
