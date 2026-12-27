@@ -40,12 +40,13 @@ const OPENAPI_V1_PATH = path.resolve(__dirname, '..', '..', 'docs', 'openapi', '
 
 export function createApiV1Router(deps) {
   const router = deps.express.Router();
-  const ownsCoreService = !deps.coreService;
+  const inheritedCoreService = deps.coreService || deps.catalog?.getCoreService?.() || null;
+  const ownsCoreService = !inheritedCoreService;
   const coreDbPath = deps.dataDir ? path.join(path.resolve(deps.dataDir), 'core.db') : ':memory:';
-  const coreService = deps.coreService || createEntryCoreService(openCoreDatabase(coreDbPath));
+  const coreService = inheritedCoreService || createEntryCoreService(openCoreDatabase(coreDbPath));
   const sharedDeps = { ...deps, coreService };
   if (typeof sharedDeps.catalog?.setCoreCurrencyProvisioner === 'function') {
-    sharedDeps.catalog.setCoreCurrencyProvisioner(coreService.systemCurrency);
+    sharedDeps.catalog.setCoreCurrencyProvisioner(coreService);
   }
 
   router.get('/meta', (_req, res) => {
