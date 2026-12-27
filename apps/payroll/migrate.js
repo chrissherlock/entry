@@ -17,7 +17,7 @@ const TABLES_IN_ORDER = [
       'total_tax_withheld_cents', 'total_super_benefit_cents', 'total_net_pay_cents',
       'cash_account_id', 'wages_expense_account_id', 'payroll_tax_expense_account_id',
       'tax_payable_account_id', 'super_payable_account_id', 'journal_entry_id',
-      'created_by_user_id', 'created_by_username', 'created_at',
+      'created_by_user_id', 'created_by_username', 'created_at', 'currency', 'currency_verified',
     ],
   },
   {
@@ -62,14 +62,17 @@ export function migratePayrollFromEntryDb(sourceEntryDb, targetPayrollDb) {
           .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
           .get(tbl.name);
         if (!exists) continue;
-        const rows = sourceEntryDb.prepare(`SELECT ${tbl.cols.join(', ')} FROM ${tbl.name}`).all();
+        const sourceColumns = new Set(sourceEntryDb.prepare(`PRAGMA table_info(${tbl.name})`).all().map((column) => column.name));
+        const availableColumns = tbl.cols.filter((column) => sourceColumns.has(column));
+        if (availableColumns.length === 0) continue;
+        const rows = sourceEntryDb.prepare(`SELECT ${availableColumns.join(', ')} FROM ${tbl.name}`).all();
         if (rows.length === 0) continue;
-        const placeholders = tbl.cols.map(() => '?').join(', ');
+        const placeholders = availableColumns.map(() => '?').join(', ');
         const insert = targetPayrollDb.prepare(
-          `INSERT OR IGNORE INTO ${tbl.name} (${tbl.cols.join(', ')}) VALUES (${placeholders})`
+          `INSERT OR IGNORE INTO ${tbl.name} (${availableColumns.join(', ')}) VALUES (${placeholders})`
         );
         for (const row of rows) {
-          insert.run(...tbl.cols.map((c) => row[c]));
+          insert.run(...availableColumns.map((column) => row[column]));
           totalMigrated += 1;
         }
       }
