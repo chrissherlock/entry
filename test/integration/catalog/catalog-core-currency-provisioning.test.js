@@ -8,6 +8,7 @@ import path from 'node:path';
 
 import { createTestCatalog } from '../../helpers/catalog-identity.js';
 import { LedgerError } from '../../../src/models/ledger/ledger.js';
+import { rebindBooksSystemCurrencyAnchor } from '../../../src/models/ledger/db.js';
 
 function spawnCurrencyRaceWorker(dataDir, role, systemSlug = 'currency-race-system') {
   const scriptPath = fileURLToPath(new URL('../../../scripts/test-fixtures/catalog-currency-race-worker.mjs', import.meta.url));
@@ -276,6 +277,10 @@ test('structure clone, full clone and restore-as-new preserve the same Core-boun
   assert.equal(fullBinding.currency, 'USD');
   const fullContext = catalog.getSystemContext(fullClone.system.slug);
   assert.equal(fullContext.ledger.resolveLedger(1).currency, 'USD');
+  assert.throws(
+    () => fullContext.db.prepare("UPDATE ledgers SET currency = 'AUD' WHERE id = 1").run(),
+    /Persisted ledger functional currency is immutable/
+  );
   const fullAnchor = fullContext.db.prepare(
     'SELECT system_slug AS systemSlug, erp_guid AS erpGuid, path_generation_id AS pathGenerationId FROM books_system_currency_anchor WHERE id = 1'
   ).get();
@@ -301,6 +306,16 @@ test('structure clone, full clone and restore-as-new preserve the same Core-boun
     () => restoredContext.db.prepare("UPDATE ledgers SET currency = 'AUD' WHERE id = 1").run(),
     /Persisted ledger functional currency is immutable/
   );
+  assert.throws(
+    () => rebindBooksSystemCurrencyAnchor(restoredContext.db, {
+      systemSlug: restored.system.slug,
+      erpGuid: restored.system.erpGuid,
+      pathGenerationId: restored.system.pathGenerationId,
+      functionalCurrency: 'AUD',
+    }),
+    /Cloned Books ledger currencies do not agree with the verified source and target functional currency/
+  );
+  assert.equal(restoredContext.ledger.resolveLedger(1).currency, 'USD');
   const restoredAnchor = restoredContext.db.prepare(
     'SELECT system_slug AS systemSlug, erp_guid AS erpGuid, path_generation_id AS pathGenerationId FROM books_system_currency_anchor WHERE id = 1'
   ).get();
