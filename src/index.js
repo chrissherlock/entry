@@ -14,7 +14,10 @@ import { DEFAULT_DATA_DIR } from './models/catalog/catalog.js';
 import { openOrMigrateCatalog } from './models/catalog/migrate-to-catalog.js';
 import { createApp } from './app.js';
 import { createGracefulShutdown, validateRuntimeConfig } from './runtime.js';
+import { assertSupportedNodeRuntime } from './utils/node-runtime-contract.js';
 import { createCatalogStorageTrustAuditor, ensureCatalogDataDirectory } from '../scripts/catalog-storage-trust.mjs';
+
+assertSupportedNodeRuntime({ version: process.versions.node });
 
 // Enforce owner-only creation for Catalog data, SQLite files and attachments,
 // even when the server is launched directly rather than through start-entry.sh.

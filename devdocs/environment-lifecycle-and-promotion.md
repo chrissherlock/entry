@@ -80,3 +80,9 @@ Any bookkeeping system (typically `PROD`) can be cloned into a `DEV` or `TEST` e
   - Grouped into `<optgroup>` sections: `Production Systems`, `Testing Systems`, `Development Systems`, `Tutorial Systems`.
   - Colour-coded `<option>` items and active `<select>` control for `PROD` (emerald/neutral), `TEST` (amber/gold), `DEV` (blue/cyan), and `Tutorial` (purple).
   - Pre-selects the Catalog Admin's configured Default System.
+
+## Release Tagging and Environment Promotion Rule (`#925`)
+
+1. Tag every tested `main` commit intended for promotion with an annotated semantic tag (`v<major>.<minor>.<patch>`).
+2. Deploy the tagged commit to `DEV` first, validate in `TEST` (`Verify in TEST`), and promote that exact tag to `PROD`.
+3. Never promote untagged or failing-CI commits to `PROD`.

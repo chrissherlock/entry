@@ -190,6 +190,27 @@ export function createCatalogMigrationOpener({
   } finally {
     sourceDb.close();
   }
+  const cleanupOwnedWorkingArtifacts = () => {
+    for (const suffix of ['', '-wal', '-shm', '-journal', '.pre-v6.bak']) {
+      try {
+        fs.rmSync(workingDbPath + suffix, { force: true });
+      } catch {
+        // best-effort cleanup of attempt-owned working copy
+      }
+    }
+    try {
+      fs.rmSync(snapshotPath, { force: true });
+    } catch {
+      // ignore
+    }
+    try {
+      fs.rmSync(workingAttachmentsDir, { recursive: true, force: true });
+    } catch {
+      // ignore
+    }
+  };
+  let completedStatePath = null;
+  try {
   fs.copyFileSync(snapshotPath, workingDbPath, fs.constants.COPYFILE_EXCL);
 
   // Schema setup/migrations run only against the private working copy.
@@ -312,7 +333,7 @@ export function createCatalogMigrationOpener({
   fs.mkdirSync(systemsDir, { recursive: true });
 
   // Create catalog.db without auto-seeding default system yet.
-  return withAsyncResourceScope(async (resources) => {
+  return await withAsyncResourceScope(async (resources) => {
     const catalog = createCatalogInstance(resolvedDataDir, { ...catalogOptions, skipAutoSeed: true });
     const catalogOwnership = resources.defer(() => catalog.closeAll());
     // This is a newly-created target Catalog; install the current identity schema
@@ -425,7 +446,7 @@ export function createCatalogMigrationOpener({
     // working-artifact cleanup have succeeded. A crash before rename leaves the
     // durable in_progress marker, so restart fails closed.
     const completedStateRelativePath = `.${migrationId}.migration-state.tmp`;
-    const completedStatePath = catalogPath(completedStateRelativePath, 'Legacy Catalog migration completion state path');
+    completedStatePath = catalogPath(completedStateRelativePath, 'Legacy Catalog migration completion state path');
     const completedStateFd = fs.openSync(completedStatePath, 'wx', 0o600);
     try {
       fs.writeFileSync(
@@ -454,6 +475,17 @@ export function createCatalogMigrationOpener({
       resources.release(catalogOwnership);
       return catalog;
   });
+  } catch (migrationError) {
+    cleanupOwnedWorkingArtifacts();
+    if (completedStatePath) {
+      try {
+        fs.rmSync(completedStatePath, { force: true });
+      } catch {
+        // ignore
+      }
+    }
+    throw migrationError;
+  }
   };
 }
 

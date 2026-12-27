@@ -147,7 +147,7 @@ test('system installer stages and validates the exact release before mutating th
   const entryDirectoryChown = installer.indexOf('chown "root:$SVC_GROUP" /etc/entry');
   const ocrInstall = installer.indexOf('apt-get install -y -qq tesseract-ocr poppler-utils');
   const brewOcrInstall = installer.indexOf('brew install tesseract poppler');
-  const npmInstall = installer.indexOf('"$NPM_BIN" --prefix "$INSTALL_DIR" install');
+  const npmInstall = installer.indexOf('"$NPM_BIN" --prefix "$INSTALL_DIR" ci --omit=dev');
   const serviceActivation = installer.indexOf('install-service.sh" --system --data-dir "$DATA_DIR"');
   assert.ok(stagedClone >= 0 && stagedFreshClone >= 0 && stagedClone < preflight && stagedFreshClone < preflight);
   assert.ok(installPathCheck >= 0 && installPathCheck < preflight);

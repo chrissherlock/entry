@@ -2437,6 +2437,11 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     };
   }
 
+  function injectProvisioningFault(boundary, phase, detail = {}) {
+    if (process.env.NODE_ENV !== 'test' || typeof options.provisioningFaultInjector !== 'function') return;
+    options.provisioningFaultInjector({ boundary, phase, ...detail });
+  }
+
   function ensureNewCatalogDirectory(target, verifiedDirectories, createdDirectories) {
     const relative = path.relative(canonicalDataDir, target);
     if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
@@ -2459,15 +2464,21 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       // Single-component creation prevents recursive mkdir from adopting a
       // path that appeared after the trust preflight.
+      const relPath = path.relative(canonicalDataDir, current).split(path.sep).join('/');
+      injectProvisioningFault('mkdir', 'before', { target: current, relativePath: relPath });
       fs.mkdirSync(current, { mode: 0o700 });
       createdDirectories.push(current);
+      injectProvisioningFault('mkdir', 'after', { target: current, relativePath: relPath });
     }
   }
 
   function reserveNewCatalogDatabase(dbPath, createdFiles) {
+    const relPath = path.relative(canonicalDataDir, dbPath).split(path.sep).join('/');
+    injectProvisioningFault('open-db', 'before', { target: dbPath, relativePath: relPath });
     const fd = fs.openSync(dbPath, 'wx', 0o600);
     fs.closeSync(fd);
     createdFiles.push(dbPath);
+    injectProvisioningFault('open-db', 'after', { target: dbPath, relativePath: relPath });
   }
 
   function writeNewCatalogFile(target, data, label) {
@@ -2490,9 +2501,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let created = false;
     let writeError = null;
     try {
+      const relPath = path.relative(canonicalDataDir, target).split(path.sep).join('/');
+      injectProvisioningFault('write-file', 'before', { target, relativePath: relPath, label });
       fd = fs.openSync(target, 'wx', 0o600);
       created = true;
       fs.writeFileSync(fd, data);
+      injectProvisioningFault('write-file', 'after', { target, relativePath: relPath, label });
     } catch (error) {
       writeError = error;
     }
@@ -4024,12 +4038,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         const dbFile = catalogDatabasePath(`apps/${storageDir}/${sys.slug}.db`, 'Module database path');
         // The path is already audited and either verified as a regular file or
         // exclusively reserved by the preflight. No recursive mkdir here.
+        const relModPath = path.relative(canonicalDataDir, dbFile).split(path.sep).join('/');
+        injectProvisioningFault('lazy-module-open', 'before', { target: dbFile, relativePath: relModPath, moduleType: modType });
         const d = opener(dbFile);
         try {
           d.close();
         } catch {
           // ignore
         }
+        injectProvisioningFault('lazy-module-open', 'after', { target: dbFile, relativePath: relModPath, moduleType: modType });
         provisionedTypes.push(modType);
       }
 

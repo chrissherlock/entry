@@ -273,3 +273,9 @@ For test design and evidence, follow the normative [Entry testing methodology](d
 - [ ] **Permissions & security covered:** Mutating operations check `actorHasPermission(...)`, file/CSV/ZIP inputs use `src/security/file-hardening.js`, and errors use `LedgerError` with appropriate HTTP status codes.
 - [ ] **Clean working tree:** No leftover temporary helper scripts, scratch databases (`data/*.db`), or debug logs left behind in `git status`.
 - [ ] **Clear module documentation & commit message:** Any new module includes a concise leading JSDoc overview comment, and your commit message clearly summarizes *what* changed and *why*.
+
+### Branch Protection and Release Tagging (`#925`)
+
+- **Merge rule on `main`:** Merge changes through a pull request after all required jobs in `.github/workflows/ci.yml` pass (governance, test shards, release gates, dependency audit, and browser checks; the advisory STE baseline report is excluded).
+- **Force-push and deletion:** Force-pushes and deletion of `main` are prohibited. Any solo-maintainer administrator bypass setting is recorded explicitly in `#925`.
+- **Release tagging rule:** Tag every tested release on `main` with an annotated semantic version tag (`v<major>.<minor>.<patch>`, for example `git tag -a v0.1.0 -m "Release v0.1.0"`). Promote only tagged, green-CI commits across `DEV`, `TEST`, and `PROD` (see [devdocs/environment-lifecycle-and-promotion.md](devdocs/environment-lifecycle-and-promotion.md)).
