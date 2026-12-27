@@ -134,7 +134,9 @@ function createSchema(db) {
       CHECK (length(proposal_decision_ref)=36 AND substr(proposal_decision_ref,1,4)='aod_' AND substr(proposal_decision_ref,5) NOT GLOB '*[^0-9a-f]*')
     );
     CREATE VIEW bookkeeping_system_owner_proposals_current AS
-      SELECT p.*, d.proposal_decision_ref, d.decision, d.checker_principal_ref, d.reason AS decision_reason, d.decided_at
+      SELECT p.*, d.proposal_decision_ref, d.decision, d.checker_principal_ref,
+             d.checker_role, d.checker_duty, d.checker_capability,
+             d.reason AS decision_reason, d.decided_at
       FROM bookkeeping_system_owner_proposals p
       LEFT JOIN bookkeeping_system_owner_proposal_decisions d ON d.proposal_ref = p.proposal_ref;
     CREATE TABLE accounting_entity_lifecycle_proposals (
