@@ -27,6 +27,9 @@ export function createCoreRouter({
   let ownsSharedService = false;
 
   function getService() {
+    if (!sharedService && typeof catalog?.getCoreService === 'function') {
+      sharedService = catalog.getCoreService();
+    }
     if (!sharedService) {
       const dbPath = dataDir ? path.join(path.resolve(dataDir), 'core.db') : ':memory:';
       sharedService = createEntryCoreService(openCoreDatabase(dbPath));
