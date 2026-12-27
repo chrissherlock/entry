@@ -156,6 +156,7 @@ Every module specification **MUST** contain the following **16 sections in exact
   - Inline error banners (never raw stack traces or C-style `!=` / internal keys).
   - WCAG 2.2 AA + Entry AAA invariants (`>= 7:1` Light & Dark across all colour palettes, `>= 44×44px` hit targets, `font-variant-numeric: tabular-nums`, keyboard navigation, zero inline `onclick=`, strict CSP).
   - **Minimal-Pill Discipline:** Use rounded pills **absolutely sparingly** (only for high-signal lifecycle statuses or compact environment markers — never for tabs, filter bars, or dense matrix cells).
+  - **Functional Summary Cards:** Limit each workbench to 2–3 high-signal KPI cards that are **carefully enriched** to be functional and useful — pairing the metric with a crisp inline icon, concise grounding context, and a direct drill-down link to the relevant tab or ledger (never bare decorative numbers and never cluttered mini-dashboards).
 
 ### Section 13 — Failure Modes, Error Catalogue & Operational Diagnostics
 - **Error Code Catalogue:** Table of machine error codes, HTTP statuses, root cause, and user-facing plain-English recovery guidance.
