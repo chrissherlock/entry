@@ -2656,6 +2656,7 @@ export function ensureBooksCoreSchema(db, options = {}) {
     existingAccountsTable = Boolean(
       db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'accounts'").get()
     ),
+    bookkeepingSystemIdentity = null,
   } = options;
 
   // Legacy pre-v6 tables that require table rebuilds toggle PRAGMA foreign_keys = OFF,
@@ -2674,6 +2675,70 @@ export function ensureBooksCoreSchema(db, options = {}) {
   }
 
   runInTransaction(db, () => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS books_system_currency_anchor (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        system_slug TEXT NOT NULL DEFAULT '',
+        erp_guid TEXT NOT NULL DEFAULT '',
+        path_generation_id TEXT NOT NULL DEFAULT '',
+        functional_currency TEXT NULL CHECK (
+          functional_currency IS NULL OR (
+            length(functional_currency) = 3
+            AND functional_currency = upper(functional_currency)
+            AND functional_currency NOT GLOB '*[^A-Z]*'
+          )
+        ),
+        provisioning_state TEXT NOT NULL CHECK (
+          provisioning_state IN ('UNBOUND', 'PROVISIONING', 'ACTIVE', 'MANUAL_REPAIR')
+        ),
+        first_ledger_created INTEGER NOT NULL DEFAULT 0 CHECK (first_ledger_created IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
+
+    const existingCurrencyAnchor = db.prepare(
+      'SELECT id FROM books_system_currency_anchor WHERE id = 1'
+    ).get();
+    if (!existingCurrencyAnchor) {
+      const now = utcNowIso();
+      let anchor;
+      if (bookkeepingSystemIdentity) {
+        const systemSlug = String(bookkeepingSystemIdentity.systemSlug || '').trim();
+        const erpGuid = String(bookkeepingSystemIdentity.erpGuid || '').trim().toLowerCase();
+        const pathGenerationId = String(bookkeepingSystemIdentity.pathGenerationId || '').trim().toLowerCase();
+        const functionalCurrency = String(bookkeepingSystemIdentity.functionalCurrency || '').trim().toUpperCase();
+        if (!systemSlug || !/^[0-9a-f-]{36}$/.test(erpGuid) ||
+            !/^[0-9a-f-]{36}$/.test(pathGenerationId) || !/^[A-Z]{3}$/.test(functionalCurrency)) {
+          throw new Error('A complete Catalog system identity and functional currency are required to bind a new Books database.');
+        }
+        anchor = {
+          systemSlug, erpGuid, pathGenerationId, functionalCurrency, provisioningState: 'PROVISIONING',
+        };
+      } else if (!existingAccountsTable) {
+        anchor = {
+          systemSlug: '', erpGuid: '', pathGenerationId: '',
+          functionalCurrency: DEFAULT_CURRENCY, provisioningState: 'ACTIVE',
+        };
+      } else {
+        // Existing Books files are not assigned a currency from a setting or
+        // current default. They remain unbound until a governed system bind.
+        anchor = {
+          systemSlug: '', erpGuid: '', pathGenerationId: '',
+          functionalCurrency: null, provisioningState: 'UNBOUND',
+        };
+      }
+      db.prepare(`
+        INSERT INTO books_system_currency_anchor (
+          id, system_slug, erp_guid, path_generation_id, functional_currency,
+          provisioning_state, first_ledger_created, created_at, updated_at
+        ) VALUES (1, ?, ?, ?, ?, ?, 0, ?, ?)
+      `).run(
+        anchor.systemSlug, anchor.erpGuid, anchor.pathGenerationId,
+        anchor.functionalCurrency, anchor.provisioningState, now, now
+      );
+    }
+
     if (!existingAccountsTable) {
       db.exec(`
         CREATE TABLE IF NOT EXISTS ledgers (
@@ -2980,15 +3045,103 @@ export function ensureBooksCoreSchema(db, options = {}) {
 
     const ledgerCount = db.prepare('SELECT COUNT(*) AS count FROM ledgers').get();
     if (Number(ledgerCount.count) === 0) {
-      const info = db.prepare('INSERT INTO ledgers (name) VALUES (?)').run(DEFAULT_LEDGER_NAME);
+      const anchor = db.prepare(
+        'SELECT functional_currency AS functionalCurrency, provisioning_state AS provisioningState FROM books_system_currency_anchor WHERE id = 1'
+      ).get();
+      if (!anchor?.functionalCurrency || !['ACTIVE', 'PROVISIONING'].includes(anchor.provisioningState)) {
+        throw new Error('Books database has no verified functional-currency authority; refusing to seed a ledger.');
+      }
+      const info = db.prepare(
+        'INSERT INTO ledgers (name, currency) VALUES (?, ?)'
+      ).run(DEFAULT_LEDGER_NAME, anchor.functionalCurrency);
       seedDefaultAccounts(db, Number(info.lastInsertRowid));
+      db.prepare(
+        'UPDATE books_system_currency_anchor SET first_ledger_created = 1, updated_at = ? WHERE id = 1'
+      ).run(utcNowIso());
     }
+
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS trg_books_ledger_currency_anchor_insert
+      BEFORE INSERT ON ledgers
+      WHEN NOT EXISTS (
+        SELECT 1 FROM books_system_currency_anchor anchor
+        WHERE anchor.id = 1
+          AND anchor.provisioning_state IN ('PROVISIONING', 'ACTIVE')
+          AND anchor.functional_currency = NEW.currency
+      )
+      BEGIN
+        SELECT RAISE(ABORT, 'Ledger currency must match the Bookkeeping System functional currency anchor.');
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_books_ledger_currency_anchor_update
+      BEFORE UPDATE OF currency ON ledgers
+      WHEN NEW.currency IS NOT OLD.currency
+      BEGIN
+        SELECT RAISE(ABORT, 'Persisted ledger functional currency is immutable.');
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_books_currency_anchor_immutable
+      BEFORE UPDATE OF functional_currency ON books_system_currency_anchor
+      WHEN OLD.first_ledger_created = 1
+        AND NEW.functional_currency IS NOT OLD.functional_currency
+      BEGIN
+        SELECT RAISE(ABORT, 'Bookkeeping System functional currency is locked after its first ledger.');
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_books_currency_anchor_identity_immutable
+      BEFORE UPDATE OF system_slug, erp_guid, path_generation_id ON books_system_currency_anchor
+      WHEN OLD.system_slug <> ''
+        AND (
+          NEW.system_slug IS NOT OLD.system_slug
+          OR NEW.erp_guid IS NOT OLD.erp_guid
+          OR NEW.path_generation_id IS NOT OLD.path_generation_id
+        )
+      BEGIN
+        SELECT RAISE(ABORT, 'Books database system identity is immutable once bound.');
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS trg_books_currency_anchor_first_ledger_monotonic
+      BEFORE UPDATE OF first_ledger_created ON books_system_currency_anchor
+      WHEN OLD.first_ledger_created = 1 AND NEW.first_ledger_created <> 1
+      BEGIN
+        SELECT RAISE(ABORT, 'Books first-ledger state cannot be reversed.');
+      END;
+    `);
 
     ensureFxSchema(db);
     ensureLoanAuditSchema(db);
     ensureNovatedLeaseSchema(db);
   });
 
+}
+
+export function resolveBooksSystemCurrency(db, { allowProvisioning = false } = {}) {
+  if (!db || typeof db.prepare !== 'function') {
+    throw new Error('A Books database is required to resolve its functional currency.');
+  }
+  const anchor = db.prepare(`
+    SELECT system_slug AS systemSlug, erp_guid AS erpGuid,
+           path_generation_id AS pathGenerationId,
+           functional_currency AS functionalCurrency,
+           provisioning_state AS provisioningState,
+           first_ledger_created AS firstLedgerCreated
+    FROM books_system_currency_anchor
+    WHERE id = 1
+  `).get();
+  const acceptedStates = allowProvisioning ? ['ACTIVE', 'PROVISIONING'] : ['ACTIVE'];
+  if (!anchor?.functionalCurrency || !acceptedStates.includes(anchor.provisioningState)) {
+    const error = new Error('The Bookkeeping System functional currency is unbound or not active.');
+    error.code = 'BOOKS_SYSTEM_CURRENCY_UNAVAILABLE';
+    throw error;
+  }
+  return Object.freeze({
+    systemSlug: anchor.systemSlug || null,
+    erpGuid: anchor.erpGuid || null,
+    pathGenerationId: anchor.pathGenerationId || null,
+    currency: anchor.functionalCurrency,
+    provisioningState: anchor.provisioningState,
+    firstLedgerCreated: Boolean(anchor.firstLedgerCreated),
+  });
 }
 
 export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
