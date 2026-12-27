@@ -205,6 +205,7 @@ export function createCoreRouter({
       const svc = getService();
       const b = req.body || {};
       const bookId = assertCoreBookTenant(req, b.book_id ?? b.bookId ?? req.system?.slug);
+      const requestIdentity = req.identityContext;
       const book = withTransaction(svc.db, () => {
         let createdBook;
         if (req.system?.slug && req.system?.erpGuid) {
@@ -235,15 +236,70 @@ export function createCoreRouter({
             }
           }
         } else {
-          createdBook = svc.governance.createBook({
-            bookId,
-            name: b.name,
-            baseCurrency: b.base_currency ?? b.baseCurrency ?? 'AUD',
-            profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
-            fiscalYearStartMd: b.fiscal_year_start_md ?? b.fiscalYearStartMd ?? '07-01',
-          });
+          const tenantGuid = String(requestIdentity?.tenantErpGuid ?? '').trim().toLowerCase();
+          const requestedCurrency = b.base_currency ?? b.baseCurrency;
+          if (tenantGuid) {
+            const anchor = svc.db.prepare(`
+              SELECT book_id AS bookId, base_currency AS baseCurrency
+              FROM books
+              WHERE tenant_erp_guid = ? AND system_book_id = book_id
+              LIMIT 1
+            `).get(tenantGuid);
+            if (anchor) {
+              if (requestedCurrency !== undefined && String(requestedCurrency).trim().toUpperCase() !== anchor.baseCurrency) {
+                throw new CoreError('A Core governance book must inherit its tenant system currency.', 409, 'CORE_BOOK_CURRENCY_MISMATCH');
+              }
+              const existing = svc.governance.getBook(bookId);
+              createdBook = existing
+                ? svc.governance.bindBookToSystem({
+                  bookId,
+                  systemBookId: anchor.bookId,
+                  tenantErpGuid: tenantGuid,
+                })
+                : svc.governance.createBook({
+                  bookId,
+                  name: b.name || bookId,
+                  baseCurrency: anchor.baseCurrency,
+                  profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
+                  fiscalYearStartMd: b.fiscal_year_start_md ?? b.fiscalYearStartMd ?? '07-01',
+                  tenantErpGuid: tenantGuid,
+                  systemBookId: anchor.bookId,
+                });
+            } else {
+              const existing = svc.governance.getBook(bookId);
+              if (existing) {
+                if (requestedCurrency !== undefined && String(requestedCurrency).trim().toUpperCase() !== existing.baseCurrency) {
+                  throw new CoreError('A Core book cannot change its currency while being bound to a tenant.', 409, 'CORE_BOOK_CURRENCY_MISMATCH');
+                }
+                createdBook = svc.governance.ensureCatalogSystemBook({
+                  systemSlug: bookId,
+                  tenantErpGuid: tenantGuid,
+                  baseCurrency: existing.baseCurrency,
+                  pathGenerationId: '',
+                  name: b.name || existing.name,
+                });
+              } else {
+                createdBook = svc.governance.createBook({
+                  bookId,
+                  name: b.name || bookId,
+                  baseCurrency: requestedCurrency ?? 'AUD',
+                  profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
+                  fiscalYearStartMd: b.fiscal_year_start_md ?? b.fiscalYearStartMd ?? '07-01',
+                  tenantErpGuid: tenantGuid,
+                  systemBookId: bookId,
+                });
+              }
+            }
+          } else {
+            createdBook = svc.governance.createBook({
+              bookId,
+              name: b.name,
+              baseCurrency: requestedCurrency ?? 'AUD',
+              profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
+              fiscalYearStartMd: b.fiscal_year_start_md ?? b.fiscalYearStartMd ?? '07-01',
+            });
+          }
         }
-        const requestIdentity = req.identityContext;
         const provisioner = createCoreMembershipProvisioner(svc.db, {
           resolveBookTenant: () => {
             const identityTenantGuid = String(requestIdentity?.tenantErpGuid ?? '').trim().toLowerCase();
