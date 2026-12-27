@@ -672,3 +672,134 @@ test('lifecycle archive revokes current owner atomically and permits a later ind
     assert.equal(service.getOwnershipDiagnostics().accountingEntityRef, second.accountingEntityRef);
   } finally { db.close(); }
 });
+
+test('AC-03.2: legacy ownership review enforces fail-closed dispositions for unassigned, conflicting, ambiguous, duplicate-looking, missing-evidence and rejected cases', () => {
+  const db = database();
+  try {
+    const service = createLegalEntityAdministrationService(db, { recordAudit: auditWriter(db), bookkeepingSystemRef: 'test-erp-guid' });
+    const controller = { id: 8, username: 'controller', role: 'controller', activeDuty: 'operator', isDisabled: false };
+    const candidate = service.createAccountingEntity({
+      displayLabel: 'Candidate legal entity',
+      actorPrincipalRef: 'human:7',
+      actor,
+      reason: 'Synthetic legacy review candidate.',
+    });
+
+    // Owner (non-approver) and generic Admin cannot record legacy ownership reviews.
+    const ownerOnly = { id: 7, username: 'owner-only', role: 'owner', activeDuty: 'operator', isDisabled: false };
+    assert.throws(() => service.recordLegacyOwnershipReview({
+      legacyScopeRef: 'legacy:book:books-1',
+      classification: 'UNASSIGNED',
+      disposition: 'REMAIN_UNASSIGNED',
+      actorPrincipalRef: 'human:7',
+      actor: ownerOnly,
+      reason: 'Owner lacks approve capability.',
+    }), (err) => err.code === 'LEGAL_ENTITY_SERVICE_AUTHORITY_DENIED');
+
+    // Unassigned, conflicting, ambiguous, duplicate-looking, missing-evidence and rejected cases fail closed if marked READY_FOR_OWNER_PROPOSAL.
+    for (const [classification, safeDisposition, mappingRef] of [
+      ['UNASSIGNED', 'REMAIN_UNASSIGNED', null],
+      ['CONFLICTING', 'BLOCKED_CONFLICT', null],
+      ['AMBIGUOUS', 'REMAIN_UNASSIGNED', null],
+      ['DUPLICATE_CANDIDATE', 'BLOCKED_CONFLICT', null],
+      ['MISSING_EVIDENCE', 'NEEDS_INDEPENDENT_EVIDENCE', null],
+      ['REJECTED_MAPPING', 'REJECTED', 'mapdec:legacy:rejected-1'],
+    ]) {
+      assert.throws(() => service.recordLegacyOwnershipReview({
+        legacyScopeRef: 'legacy:book:' + classification.toLowerCase(),
+        classification,
+        disposition: 'READY_FOR_OWNER_PROPOSAL',
+        candidateAccountingEntityRef: candidate.accountingEntityRef,
+        claimRef: 'claim:legacy:1',
+        verificationDecisionRef: 'decision:legacy:1',
+        mappingDecisionRef: 'mapdec:legacy:1',
+        actorPrincipalRef: 'human:8',
+        actor: controller,
+        reason: 'Must fail closed.',
+      }), (err) => err.code === 'LEGACY_REVIEW_DISPOSITION_MISMATCH');
+
+      const recorded = service.recordLegacyOwnershipReview({
+        legacyScopeRef: 'legacy:book:' + classification.toLowerCase(),
+        classification,
+        disposition: safeDisposition,
+        mappingDecisionRef: mappingRef,
+        actorPrincipalRef: 'human:8',
+        actor: controller,
+        reason: 'Fail-closed legacy review disposition for ' + classification + '.',
+      });
+      assert.match(recorded.reviewRef, /^alr_[0-9a-f]{32}$/);
+      assert.equal(recorded.classification, classification);
+      assert.equal(recorded.disposition, safeDisposition);
+    }
+
+    // Reject inferred placeholder values such as "default" or system GUID.
+    assert.throws(() => service.recordLegacyOwnershipReview({
+      legacyScopeRef: 'legacy:book:placeholder',
+      classification: 'EVIDENCE_BACKED_CANDIDATE',
+      disposition: 'READY_FOR_OWNER_PROPOSAL',
+      candidateAccountingEntityRef: candidate.accountingEntityRef,
+      claimRef: 'default',
+      verificationDecisionRef: 'decision:legacy:ok',
+      mappingDecisionRef: 'mapdec:legacy:ok',
+      actorPrincipalRef: 'human:8',
+      actor: controller,
+      reason: 'Inferred default placeholder must fail.',
+    }), (err) => err.code === 'LEGACY_REVIEW_INFERRED_PLACEHOLDER_REJECTED');
+
+    // Evidence-backed candidate fails closed without #1000 resolver (503) and on unsupported findings (409).
+    assert.throws(() => service.recordLegacyOwnershipReview({
+      legacyScopeRef: 'legacy:book:verified-1',
+      classification: 'EVIDENCE_BACKED_CANDIDATE',
+      disposition: 'READY_FOR_OWNER_PROPOSAL',
+      candidateAccountingEntityRef: candidate.accountingEntityRef,
+      claimRef: 'claim:legacy:ok',
+      verificationDecisionRef: 'decision:legacy:ok',
+      mappingDecisionRef: 'mapdec:legacy:ok',
+      actorPrincipalRef: 'human:8',
+      actor: controller,
+      reason: 'No resolver supplied.',
+    }), (err) => err.code === 'VERIFICATION_RUNTIME_UNAVAILABLE');
+
+    assert.throws(() => service.recordLegacyOwnershipReview({
+      legacyScopeRef: 'legacy:book:verified-1',
+      classification: 'EVIDENCE_BACKED_CANDIDATE',
+      disposition: 'READY_FOR_OWNER_PROPOSAL',
+      candidateAccountingEntityRef: candidate.accountingEntityRef,
+      claimRef: 'claim:legacy:ok',
+      verificationDecisionRef: 'decision:legacy:ok',
+      mappingDecisionRef: 'mapdec:legacy:ok',
+      actorPrincipalRef: 'human:8',
+      actor: controller,
+      reason: 'Unsupported finding.',
+      resolveVerificationDecision: (refs) => ({ ...refs, finding: 'INCONCLUSIVE', evidenceRefs: ['ev:1'] }),
+    }), (err) => err.code === 'LEGACY_REVIEW_VERIFICATION_REJECTED');
+
+    // Succeeds only with exact SUPPORTED decision from #1000 resolver; does not directly mutate owner history.
+    const approved = service.recordLegacyOwnershipReview({
+      legacyScopeRef: 'legacy:book:verified-1',
+      classification: 'EVIDENCE_BACKED_CANDIDATE',
+      disposition: 'READY_FOR_OWNER_PROPOSAL',
+      candidateAccountingEntityRef: candidate.accountingEntityRef,
+      claimRef: 'claim:legacy:ok',
+      verificationDecisionRef: 'decision:legacy:ok',
+      mappingDecisionRef: 'mapdec:legacy:ok',
+      actorPrincipalRef: 'human:8',
+      actor: controller,
+      reason: 'Independent evidence and #626 mapping decision verified.',
+      resolveVerificationDecision: (refs) => ({
+        ...refs,
+        finding: 'SUPPORTED',
+        evidenceRefs: [{ evidenceDocumentRef: 'ev:legacy:1' }],
+      }),
+    });
+    assert.equal(approved.disposition, 'READY_FOR_OWNER_PROPOSAL');
+    assert.equal(service.listLegacyOwnershipReviews().length, 7);
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 0);
+    assert.equal(service.getOwnershipDiagnostics().legacyReviewCount, 7);
+
+    // Review records are immutable (no UPDATE or DELETE).
+    assert.throws(() => db.prepare("UPDATE legacy_ownership_review_records SET disposition='REJECTED'").run());
+    assert.throws(() => db.prepare('DELETE FROM legacy_ownership_review_records').run());
+  } finally { db.close(); }
+});
+

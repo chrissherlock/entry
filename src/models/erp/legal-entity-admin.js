@@ -1135,6 +1135,17 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
       reasons.push('OWNER_PROPOSAL_PENDING');
     }
 
+    const legacyReviewCount = Number(
+      db.prepare('SELECT COUNT(*) AS count FROM legacy_ownership_review_records WHERE bookkeeping_system_ref = ?')
+        .get(systemRef).count,
+    );
+    const latestLegacyReview = db.prepare(`
+      SELECT review_ref AS reviewRef, classification, disposition, recorded_at AS recordedAt
+      FROM legacy_ownership_review_records
+      WHERE bookkeeping_system_ref = ?
+      ORDER BY rowid DESC LIMIT 1
+    `).get(systemRef) || null;
+
     return {
       bookkeepingSystemRef: systemRef,
       status,
@@ -1153,9 +1164,214 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
       pendingLifecycleProposalCount: lifecyclePending.length,
       pendingLifecycleProposalRefs: lifecyclePending.map((proposal) => proposal.proposalRef),
       futureLifecycleProposalRefs: futureLifecycle.map((proposal) => proposal.proposalRef),
+      legacyReviewCount,
+      latestLegacyReview,
       reasonCodes: [...new Set(reasons)],
       evaluatedAt: at,
     };
+  }
+
+  const LEGACY_CLASSIFICATIONS = new Set([
+    'UNASSIGNED',
+    'CONFLICTING',
+    'AMBIGUOUS',
+    'DUPLICATE_CANDIDATE',
+    'MISSING_EVIDENCE',
+    'REJECTED_MAPPING',
+    'EVIDENCE_BACKED_CANDIDATE',
+  ]);
+  const LEGACY_DISPOSITIONS = new Set([
+    'REMAIN_UNASSIGNED',
+    'BLOCKED_CONFLICT',
+    'NEEDS_INDEPENDENT_EVIDENCE',
+    'REJECTED',
+    'READY_FOR_OWNER_PROPOSAL',
+  ]);
+  const FORBIDDEN_PLACEHOLDERS = new Set(['default', 'entity-1', 'null', 'none', 'unknown']);
+
+  function mapLegacyReview(row) {
+    if (!row) return null;
+    return {
+      reviewRef: row.review_ref,
+      bookkeepingSystemRef: row.bookkeeping_system_ref,
+      legacyScopeRef: row.legacy_scope_ref,
+      classification: row.classification,
+      disposition: row.disposition,
+      candidateAccountingEntityRef: row.candidate_accounting_entity_ref ?? null,
+      claimRef: row.claim_ref ?? null,
+      verificationDecisionRef: row.verification_decision_ref ?? null,
+      mappingDecisionRef: row.mapping_decision_ref ?? null,
+      reviewerPrincipalRef: row.reviewer_principal_ref,
+      reviewerRole: row.reviewer_role,
+      reviewerDuty: row.reviewer_duty,
+      reviewerCapability: row.reviewer_capability,
+      reason: row.reason,
+      requestId: row.request_id,
+      correlationId: row.correlation_id,
+      idempotencyRef: row.idempotency_ref,
+      recordedAt: row.recorded_at,
+    };
+  }
+
+  function listLegacyOwnershipReviews() {
+    return db.prepare(`
+      SELECT * FROM legacy_ownership_review_records
+      WHERE bookkeeping_system_ref = ?
+      ORDER BY recorded_at ASC, rowid ASC
+    `).all(systemRef).map(mapLegacyReview);
+  }
+
+  function recordLegacyOwnershipReview({
+    legacyScopeRef,
+    classification,
+    disposition,
+    candidateAccountingEntityRef = null,
+    claimRef = null,
+    verificationDecisionRef = null,
+    mappingDecisionRef = null,
+    effectiveAt = null,
+    actorPrincipalRef,
+    actor,
+    reason,
+    requestId = '',
+    correlationId = '',
+    idempotencyRef = '',
+    resolveVerificationDecision = null,
+  } = {}) {
+    const scopeRef = cleanText(legacyScopeRef, 'legacyScopeRef', 160, { required: true });
+    const cls = cleanText(classification, 'classification', 40, { required: true });
+    const disp = cleanText(disposition, 'disposition', 40, { required: true });
+    const principal = cleanText(actorPrincipalRef, 'actorPrincipalRef', 160, { required: true });
+    const rationale = cleanText(reason, 'reason', 500, { required: true });
+    assertActorAuthority(actor, principal, 'legal_entity.owner.approve');
+
+    if (!LEGACY_CLASSIFICATIONS.has(cls)) {
+      throw new TypeError('Unsupported legacy ownership review classification.');
+    }
+    if (!LEGACY_DISPOSITIONS.has(disp)) {
+      throw new TypeError('Unsupported legacy ownership review disposition.');
+    }
+    if (disp === 'READY_FOR_OWNER_PROPOSAL' && cls !== 'EVIDENCE_BACKED_CANDIDATE') {
+      const error = new Error('Only an evidence-backed candidate can be marked ready for an owner proposal; unassigned, conflicting, ambiguous, duplicate-looking, missing-evidence and rejected cases must fail closed.');
+      error.status = 409;
+      error.code = 'LEGACY_REVIEW_DISPOSITION_MISMATCH';
+      throw error;
+    }
+
+    const candidateRef = candidateAccountingEntityRef
+      ? cleanText(candidateAccountingEntityRef, 'candidateAccountingEntityRef', 80)
+      : null;
+    const claim = claimRef ? cleanText(claimRef, 'claimRef', 160) : null;
+    const decisionRef = verificationDecisionRef
+      ? cleanText(verificationDecisionRef, 'verificationDecisionRef', 160)
+      : null;
+    const mappingRef = mappingDecisionRef
+      ? cleanText(mappingDecisionRef, 'mappingDecisionRef', 160)
+      : null;
+
+    for (const [label, value] of [
+      ['claimRef', claim],
+      ['verificationDecisionRef', decisionRef],
+      ['mappingDecisionRef', mappingRef],
+    ]) {
+      if (value && (FORBIDDEN_PLACEHOLDERS.has(value.toLowerCase()) || value.toLowerCase() === systemRef.toLowerCase())) {
+        const error = new Error(label + ' cannot be inferred from a legacy placeholder or system identifier.');
+        error.status = 409;
+        error.code = 'LEGACY_REVIEW_INFERRED_PLACEHOLDER_REJECTED';
+        throw error;
+      }
+    }
+
+    if (disp === 'READY_FOR_OWNER_PROPOSAL') {
+      if (!candidateRef || !claim || !decisionRef || !mappingRef) {
+        const error = new Error('Evidence-backed legacy approval requires candidateAccountingEntityRef, claimRef, verificationDecisionRef and mappingDecisionRef.');
+        error.status = 409;
+        error.code = 'LEGACY_REVIEW_EVIDENCE_REQUIRED';
+        throw error;
+      }
+      const entity = getAccountingEntity(candidateRef);
+      if (!entity) {
+        const error = new Error('Candidate accounting entity does not exist.');
+        error.status = 404;
+        error.code = 'ACCOUNTING_ENTITY_NOT_FOUND';
+        throw error;
+      }
+      assertEntityAssignable(candidateRef);
+      if (typeof resolveVerificationDecision !== 'function') {
+        const error = new Error('The #630/#1000 identity-verification runtime resolver is unavailable; legacy mapping approval fails closed.');
+        error.status = 503;
+        error.code = 'VERIFICATION_RUNTIME_UNAVAILABLE';
+        throw error;
+      }
+      const verifiedAt = effectiveAt ? cleanText(effectiveAt, 'effectiveAt', 64) : new Date().toISOString();
+      const resolved = resolveVerificationDecision({
+        claimRef: claim,
+        verificationDecisionRef: decisionRef,
+        accountingEntityRef: candidateRef,
+        effectiveAt: verifiedAt,
+      });
+      if (!resolved || resolved.finding !== 'SUPPORTED' ||
+          resolved.claimRef !== claim ||
+          resolved.verificationDecisionRef !== decisionRef ||
+          resolved.accountingEntityRef !== candidateRef ||
+          !Array.isArray(resolved.evidenceRefs) || resolved.evidenceRefs.length === 0) {
+        const error = new Error('The #1000 identity verification resolver did not confirm an exact current SUPPORTED decision for the candidate entity.');
+        error.status = 409;
+        error.code = 'LEGACY_REVIEW_VERIFICATION_REJECTED';
+        throw error;
+      }
+    } else if (disp === 'REJECTED' && !mappingRef) {
+      const error = new Error('A rejected legacy mapping review must record an opaque mappingDecisionRef.');
+      error.status = 409;
+      error.code = 'LEGACY_REVIEW_MAPPING_REF_REQUIRED';
+      throw error;
+    }
+
+    const reqId = cleanText(requestId || 'req:legacy-review', 'requestId', 160, { required: true });
+    const corrId = cleanText(correlationId || reqId, 'correlationId', 160, { required: true });
+    const idemRef = cleanText(idempotencyRef || ('idem:' + reqId + ':' + scopeRef), 'idempotencyRef', 160, { required: true });
+
+    return withTransaction(db, () => {
+      const row = db.prepare(`
+        INSERT INTO legacy_ownership_review_records (
+          bookkeeping_system_ref, legacy_scope_ref, classification, disposition,
+          candidate_accounting_entity_ref, claim_ref, verification_decision_ref, mapping_decision_ref,
+          reviewer_principal_ref, reviewer_role, reviewer_duty, reviewer_capability,
+          reason, request_id, correlation_id, idempotency_ref
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'legal_entity.owner.approve', ?, ?, ?, ?)
+        RETURNING *
+      `).get(
+        systemRef,
+        scopeRef,
+        cls,
+        disp,
+        candidateRef,
+        claim,
+        decisionRef,
+        mappingRef,
+        principal,
+        String(actor.role),
+        String(actor.activeDuty),
+        rationale,
+        reqId,
+        corrId,
+        idemRef,
+      );
+      recordAudit(actor, 'legal_entity.legacy_review.record', 'legacy_ownership_review', row.review_ref, {
+        bookkeepingSystemRef: systemRef,
+        legacyScopeRef: scopeRef,
+        classification: cls,
+        disposition: disp,
+        candidateAccountingEntityRef: candidateRef,
+        claimRef: claim,
+        verificationDecisionRef: decisionRef,
+        mappingDecisionRef: mappingRef,
+        reviewerPrincipalRef: principal,
+        requestId: reqId,
+        correlationId: corrId,
+      });
+      return mapLegacyReview(row);
+    });
   }
 
   return Object.freeze({
@@ -1171,5 +1387,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     createLifecycleProposal,
     listLifecycleProposals,
     decideLifecycleProposal,
+    listLegacyOwnershipReviews,
+    recordLegacyOwnershipReview,
   });
 }

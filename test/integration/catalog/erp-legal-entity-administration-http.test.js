@@ -260,3 +260,38 @@ test('tenant ERP store supplies the #1000 resolver with the authenticated checke
     },
   });
 });
+
+test('AC-03.2 HTTP: legacy ownership review routes enforce Controller approval permission and fail closed', async () => {
+  await withServer('owner', 'operator', async (base) => {
+    const ownerDenied = await fetch(base + '/legal-entities/legacy-reviews', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        legacyScopeRef: 'legacy:book:http-1',
+        classification: 'CONFLICTING',
+        disposition: 'BLOCKED_CONFLICT',
+        reason: 'Owner cannot record legacy review.',
+      }),
+    });
+    assert.equal(ownerDenied.status, 403);
+
+    const created = await fetch(base + '/legal-entities/legacy-reviews', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-test-role': 'controller' },
+      body: JSON.stringify({
+        legacyScopeRef: 'legacy:book:http-1',
+        classification: 'CONFLICTING',
+        disposition: 'BLOCKED_CONFLICT',
+        reason: 'Conflicting legacy scope remains unassigned.',
+      }),
+    });
+    assert.equal(created.status, 201);
+    const review = await created.json();
+    assert.equal(review.disposition, 'BLOCKED_CONFLICT');
+
+    const listed = await fetch(base + '/legal-entities/legacy-reviews');
+    assert.equal(listed.status, 200);
+    assert.equal((await listed.json()).reviews.length, 1);
+  });
+});
+

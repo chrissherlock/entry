@@ -183,6 +183,36 @@ export function createLegalEntityAdministrationRouter({
     } catch (error) { respondError(res, error); }
   });
 
+  router.get('/legal-entities/legacy-reviews', authenticate, (req, res) => {
+    try {
+      principal(req, 'legal_entity.view');
+      res.json({ reviews: service(req).listLegacyOwnershipReviews() });
+    } catch (error) { respondError(res, error); }
+  });
+
+  router.post('/legal-entities/legacy-reviews', authenticate, (req, res) => {
+    try {
+      const actor = principal(req, 'legal_entity.owner.approve');
+      const body = req.body || {};
+      const review = service(req).recordLegacyOwnershipReview({
+        legacyScopeRef: body.legacyScopeRef ?? body.legacy_scope_ref,
+        classification: body.classification,
+        disposition: body.disposition,
+        candidateAccountingEntityRef: body.candidateAccountingEntityRef ?? body.candidate_accounting_entity_ref ?? null,
+        claimRef: body.claimRef ?? body.claim_ref ?? null,
+        verificationDecisionRef: body.verificationDecisionRef ?? body.verification_decision_ref ?? null,
+        mappingDecisionRef: body.mappingDecisionRef ?? body.mapping_decision_ref ?? null,
+        effectiveAt: body.effectiveAt ?? body.effective_at ?? null,
+        actorPrincipalRef: actor.principalRef,
+        actor: actor.actor,
+        reason: body.reason,
+        requestId: req.requestId || '',
+        resolveVerificationDecision: verificationResolver(req),
+      });
+      res.status(201).json(review);
+    } catch (error) { respondError(res, error); }
+  });
+
   router.get('/legal-entities/owner-proposals', authenticate, (req, res) => {
     try {
       principal(req, 'legal_entity.view');

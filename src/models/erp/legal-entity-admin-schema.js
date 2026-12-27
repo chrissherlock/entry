@@ -8,7 +8,7 @@ function objectNames(db, type) {
 
 function verify(db) {
   const tables = objectNames(db, 'table');
-  const proposalTables = ['bookkeeping_system_owner_proposals', 'bookkeeping_system_owner_proposal_decisions', 'accounting_entity_lifecycle_proposals', 'accounting_entity_lifecycle_proposal_decisions'];
+  const proposalTables = ['bookkeeping_system_owner_proposals', 'bookkeeping_system_owner_proposal_decisions', 'accounting_entity_lifecycle_proposals', 'accounting_entity_lifecycle_proposal_decisions', 'legacy_ownership_review_records'];
   const missingProposalTables = proposalTables.filter((name) => !tables.has(name));
   if (missingProposalTables.length) throw new Error('Legal-entity owner-proposal schema is incomplete: ' + missingProposalTables.join(', '));
   if (!tables.has(MIGRATIONS) || !tables.has('accounting_entity_descriptive_metadata')) {
@@ -27,6 +27,7 @@ function verify(db) {
     'trg_entity_lifecycle_proposals_no_update', 'trg_entity_lifecycle_proposals_no_delete',
     'trg_entity_lifecycle_decisions_no_update', 'trg_entity_lifecycle_decisions_no_delete',
     'trg_entity_lifecycle_decision_guard',
+    'trg_legacy_reviews_no_update', 'trg_legacy_reviews_no_delete',
   ]) {
     if (!triggers.has(name)) throw new Error('Legal-entity administration schema guard is missing: ' + name);
   }
@@ -241,6 +242,56 @@ function createSchema(db) {
     BEFORE DELETE ON accounting_entity_descriptive_metadata
     BEGIN SELECT RAISE(ABORT, 'Entity descriptive metadata cannot be deleted'); END;
   `);
+  ensureLegacyReviewTable(db);
+}
+
+function ensureLegacyReviewTable(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS legacy_ownership_review_records (
+      review_ref TEXT PRIMARY KEY NOT NULL DEFAULT ('alr_' || lower(hex(randomblob(16)))),
+      bookkeeping_system_ref TEXT NOT NULL CHECK (length(trim(bookkeeping_system_ref)) > 0),
+      legacy_scope_ref TEXT NOT NULL CHECK (length(trim(legacy_scope_ref)) BETWEEN 1 AND 160),
+      classification TEXT NOT NULL CHECK (classification IN (
+        'UNASSIGNED','CONFLICTING','AMBIGUOUS','DUPLICATE_CANDIDATE',
+        'MISSING_EVIDENCE','REJECTED_MAPPING','EVIDENCE_BACKED_CANDIDATE'
+      )),
+      disposition TEXT NOT NULL CHECK (disposition IN (
+        'REMAIN_UNASSIGNED','BLOCKED_CONFLICT','NEEDS_INDEPENDENT_EVIDENCE',
+        'REJECTED','READY_FOR_OWNER_PROPOSAL'
+      )),
+      candidate_accounting_entity_ref TEXT REFERENCES accounting_entities(accounting_entity_ref) ON DELETE RESTRICT ON UPDATE RESTRICT,
+      claim_ref TEXT,
+      verification_decision_ref TEXT,
+      mapping_decision_ref TEXT,
+      reviewer_principal_ref TEXT NOT NULL CHECK (length(trim(reviewer_principal_ref)) > 0),
+      reviewer_role TEXT NOT NULL CHECK (length(trim(reviewer_role)) > 0 AND reviewer_role <> 'admin'),
+      reviewer_duty TEXT NOT NULL CHECK (reviewer_duty = 'operator'),
+      reviewer_capability TEXT NOT NULL CHECK (reviewer_capability = 'legal_entity.owner.approve'),
+      reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 1 AND 500),
+      request_id TEXT NOT NULL CHECK (length(trim(request_id)) > 0),
+      correlation_id TEXT NOT NULL CHECK (length(trim(correlation_id)) > 0),
+      idempotency_ref TEXT NOT NULL CHECK (length(trim(idempotency_ref)) > 0),
+      recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      CHECK (length(review_ref)=36 AND substr(review_ref,1,4)='alr_' AND substr(review_ref,5) NOT GLOB '*[^0-9a-f]*'),
+      CHECK (
+        (disposition = 'READY_FOR_OWNER_PROPOSAL'
+          AND classification = 'EVIDENCE_BACKED_CANDIDATE'
+          AND candidate_accounting_entity_ref IS NOT NULL
+          AND claim_ref IS NOT NULL AND length(trim(claim_ref)) > 0
+          AND verification_decision_ref IS NOT NULL AND length(trim(verification_decision_ref)) > 0
+          AND mapping_decision_ref IS NOT NULL AND length(trim(mapping_decision_ref)) > 0)
+        OR (disposition <> 'READY_FOR_OWNER_PROPOSAL')
+      )
+    );
+    CREATE INDEX IF NOT EXISTS idx_legacy_reviews_system
+      ON legacy_ownership_review_records(bookkeeping_system_ref, recorded_at);
+    CREATE TRIGGER IF NOT EXISTS trg_legacy_reviews_no_update
+    BEFORE UPDATE ON legacy_ownership_review_records
+    BEGIN SELECT RAISE(ABORT, 'Legacy ownership review records are immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS trg_legacy_reviews_no_delete
+    BEFORE DELETE ON legacy_ownership_review_records
+    BEGIN SELECT RAISE(ABORT, 'Legacy ownership review records cannot be deleted'); END;
+  `);
 }
 
 export function ensureLegalEntityAdminSchemaV1(db) {
@@ -266,6 +317,9 @@ export function ensureLegalEntityAdminSchemaV1(db) {
     if (applied.length) {
       if (applied.length !== 1 || Number(applied[0].version) !== VERSION || applied[0].name !== NAME) {
         throw new Error('Unknown or incompatible legal-entity administration migration history; refusing automatic repair.');
+      }
+      if (!tables.has('legacy_ownership_review_records')) {
+        ensureLegacyReviewTable(db);
       }
       verify(db);
       db.exec('COMMIT;');
