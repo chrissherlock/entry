@@ -115,7 +115,8 @@ export function createIdentityVerificationService(db, {
   if (!db || typeof db.prepare !== 'function' || typeof db.exec !== 'function') throw new TypeError('An ERP SQLite database connection is required.');
   if (typeof recordAudit !== 'function') throw new TypeError('A same-database durable ERP audit writer is required.');
   const system = clean(systemRef, 'systemRef', 64).toLowerCase();
-  const installed = db.prepare('SELECT name FROM erp_identity_schema_migrations WHERE version=1').get();
+  const migrationTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='erp_identity_schema_migrations'").get();
+  const installed = migrationTable ? db.prepare('SELECT name FROM erp_identity_schema_migrations WHERE version=1').get() : null;
   if (installed?.name !== 'system_scoped_identity_claims_evidence_verification_v1') {
     fail('IDENTITY_SCHEMA_NOT_INSTALLED', 'The explicit identity-verification schema migration has not been installed for this ERP system.', 503);
   }
