@@ -24,3 +24,10 @@ test('#692: package.json production dependencies contain only express and zero i
   assert.equal(pkg.scripts?.install, undefined);
   assert.equal(pkg.scripts?.postinstall, undefined);
 });
+
+test('#692: start-entry.sh missing-dependencies recovery instructs npm ci --omit=dev, never npm install', () => {
+  const startScript = fs.readFileSync(path.join(ROOT, 'scripts', 'start-entry.sh'), 'utf8');
+  assert.match(startScript, /npm --prefix \\"\$REPO_DIR\\" ci --omit=dev/);
+  assert.equal(/npm --prefix \\"\$REPO_DIR\\" install\b/.test(startScript), false);
+});
+
