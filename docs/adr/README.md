@@ -14,7 +14,7 @@ Code shows *what* the system does today, but it rarely explains *why* a particul
 
 Every ADR in this directory follows a lightweight, consistent structure:
 
-1. **Metadata Header:** Status (`Proposed`, `Accepted & Implemented`, `Accepted & Implementing`, `Superseded by ADR-XXXX`), Date, related ADRs, and tracked GitHub issues.
+1. **Metadata Header:** Status (`Proposed`, `Accepted — architecture only (not implemented)`, `Accepted & Implementing`, `Accepted & Implemented`, `Superseded by ADR-XXXX`), Date, related ADRs, and tracked GitHub issues.
 2. **Context:** The problem, constraints, forces, and risks that prompted the decision.
 3. **Decision:** The concrete architectural rule, boundary, schema, or pattern chosen.
 4. **Consequences:** The positive outcomes, trade-offs, operational requirements, and follow-on work resulting from the decision.
@@ -55,7 +55,6 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0023](0023-erp-tenant-identity-verification-and-exceptional-repair.md) | ERP Tenant Identity Verification & Exceptional Repair | Accepted & Implementing |
 | [ADR-0024](0024-catalog-erp-identity-repair-operator-interfaces.md) | Catalog ERP Identity Repair Operator Interfaces | Accepted & Implementing |
 | [ADR-0025](0025-tenant-scoped-party-identity-anchors-and-book-local-profiles.md) | Tenant-Scoped Party Identity Anchors and Book-Local Profiles | Accepted — architecture only; not implemented |
-| **2** | **Architecture Decision Records** | `docs/adr/0001-*.md` – latest (`docs/adr/README.md`) | Accepted ADRs are binding and preserve supersession history. Proposed ADRs are visible for review but are not binding until accepted. |
 
 ---
 
@@ -64,7 +63,7 @@ Every ADR in this directory follows a lightweight, consistent structure:
 ```markdown
 # ADR-XXXX: <Short Decision Title>
 
-- **Status:** Proposed | Accepted & Implemented | Superseded by ADR-YYYY
+- **Status:** Proposed | Accepted — architecture only (not implemented) | Accepted & Implementing | Accepted & Implemented | Superseded by ADR-YYYY
 - **Date:** YYYY-MM-DD
 - **Extends:** [ADR-0001](0001-financial-system-of-record-architecture.md)
 - **Tracks:** Issue `#NN`
