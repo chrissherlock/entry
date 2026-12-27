@@ -272,22 +272,30 @@ These are conceptual contract checks, not conclusions that a particular person's
 | Branch, merger or successor relationship | Record the exact branch/successor relationship and its supported scope; separately assess transfer/vesting of each authority, right or obligation. | Branch address, successor label or merger event automatically transfers all capacities, identifier assignments, evidence, contracts or ledger ownership. |
 
 The scenarios exercise the separation required by the accepted #630 model: relationship assertion, claim lifecycle, evidence set, assessment assurance, decision finding, dispute overlay and current decision validity remain independently traceable.
-### 9.6 AC-02.3 verification boundary and remaining dependencies
+### 9.6 AC-02.3 verification boundary and accepted relationship contract
 
-The relationship types, subject direction, scope attributes, effective/recorded time distinction, append-only correction semantics and prohibited inferences are drafted here and align with #628's verified AC-03.2 relationship matrix.
+The typed relationship model, subject direction, authority scope/basis, jurisdiction/profile version, exact #630 claim/evidence/decision references, effective/recorded time distinction, append-only correction and revocation lifecycle, conflict handling and prohibited inferences have been reviewed against:
 
-**AC-02.3 is not yet VERIFIED.** Remaining evidence/owner work:
-- The project owner has accepted #630's v1 claim/evidence/decision separation, including exact-version binding and distinct claim, dispute, assessment, finding and current-validity dimensions. #630 still owns the detailed gate evidence and access/redaction/retention controls; AC-02.3 must not treat that high-level acceptance as completion of #630's granular gates.
-- AC-02.2 is VERIFIED following explicit project-owner acceptance of the all-eight-jurisdiction statutory profile. The Australian partnership/company examples remain bounded to the cited provisions; trust/power-of-attorney and other instrument-specific conclusions remain unresolved until authoritative evidence is available.
-- The applicable jurisdiction profile must identify source authority competence, permitted verification channel and verifier eligibility for each relationship type.
-- #628 immediate-parent acceptance of its AC-03 package remains pending #627's jurisdiction-specific disposition.
-- #623 integrated acceptance remains a separate downstream gate.
+- #628 AC-03.1–AC-03.6, including its legal-person/arrangement/accounting-entity distinction, representative/capacity relationship matrix, profile cardinality/provenance rules and explicit unresolved jurisdiction-specific legal effects.
+- The completed #630 contract, including exact claim/evidence/profile/authority/channel/verifier-rule version binding, separate claim/dispute/assessment/finding/current-validity dimensions, append-only decision history, and evidence access/redaction/retention safeguards.
+- The accepted eight-jurisdiction partnership/ILP/incorporated-association profile in AC-02.2 and its source-version register.
+- Bounded authority examples: NSW ordinary-partnership agency and authority provisions in *Partnership Act 1892* ss 5–6; Commonwealth company board, delegation and agent provisions in *Corporations Act 2001* ss 198A, 198C, 198D and 126, with the distinct replaceable-rule and appointment/cessation qualifications recorded in §9.3.
 
-No implementation, authority check against a real person, registry lookup, document/payload inspection, identifier storage, schema/API change, ledger assignment, migration or production-data operation is authorised by this draft.
+<badge>AC-02.3 — VERIFIED</badge>
 
+**Verification outcome:** The jurisdiction-profile contract defines the required typed relationship and authority attributes and the source/evidence/decision conditions for relying on them. The #628 relationship model and #630 claim/evidence/decision contract provide the exact consumer boundaries. The design does not infer authority from a commercial role, title, identity match, registry identifier or document hash.
 
-| 2026-12-27 | Expanded the Australian statutory evidence profile from a partial NSW overlay to all eight States and Territories. Added a jurisdiction matrix for ordinary/limited partnerships, incorporated limited partnerships and incorporated associations; resolved the NT Act citation discrepancy in favour of the in-force Partnership Act 1997 (REPP066); replaced obsolete WA Associations Incorporation Act 1987 references with the 2015 Act; and recorded compilation-date caveats for older Victoria and SA official consolidations. AC-02.2 remains unverified pending explicit owner review; no implementation or legal certification. | [Draft PR #987](https://github.com/chrissherlock/entry/pull/987); source register S17–S37. |
+**Explicit unresolved cases (not positive authority conclusions):**
+- Trustee authority, appointment/retirement/vesting and successor powers remain specific to the trust deed, applicable State/Territory law and any court order.
+- Power-of-attorney execution, commencement, scope, conditions, registration and revocation remain specific to the applicable State/Territory law and instrument.
+- Special statutory forms and any relationship/authority rule without an authoritative source remain unresolved. The profile must not populate a positive authority rule until its competent source, permitted channel and verifier-eligibility rule are established.
+- Concrete authority/channel/verifier catalogue entries remain #627-owned and are not inferred from the conceptual relationship model.
 
+**Parent/child disposition:** #627 has explicitly accepted #630's complete contract in [comment 8115134524](https://github.com/chrissherlock/entry/issues/627#issuecomment-8115134524); #630 is closed at 8/8 and its contract is merged via [PR #990](https://github.com/chrissherlock/entry/pull/990), commit `10829d424a7796555b34a6bc06b653c2b9f51012`. #628's six AC-03 design gates are verified and its relationship model was reviewed for AC-02.3, but #628's own immediate-parent acceptance remains a later #627 handoff gate; this AC-02.3 verification does not pre-empt that decision.
+
+No implementation, authority check against a real person, registry lookup, document/payload inspection, identifier storage, schema/API change, ledger assignment, migration or production-data operation is authorised.
+
+**Historical update (superseded):** The earlier 2026-12-27 entry recorded AC-02.2 as awaiting owner review and AC-02.3 as not verified while #630's detailed contract remained incomplete. AC-02.2 was subsequently accepted and merged in PR #987; #630 was completed, explicitly accepted by #627 and merged in PR #990. The current AC-02.3 disposition above supersedes that earlier status.
 
 ### 9.7 AC-02.2 owner acceptance and merge record
 
