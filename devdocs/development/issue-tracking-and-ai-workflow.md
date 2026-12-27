@@ -67,6 +67,17 @@ The acceptance-gate standard applies independently at every level: parent issues
 
 The issue title is the short, searchable statement of the work item. It must let a reader understand the affected subject and the intended change or problem without opening the body. Write titles consistently; do not use the title as a substitute for metadata, hierarchy or acceptance criteria.
 
+### Meta issue title prefix
+
+Use the exact prefix **`[META]`** for a top-level issue whose sole purpose is issue tracking and coordination. This includes repository-wide or workstream-level inventory, dependency scheduling, wave tracking, progress roll-up, and acceptance coordination where the issue does not itself own a product, code, documentation or operational deliverable beyond maintaining the tracker.
+
+- Format: `[META] <concise tracking purpose>`.
+- Apply the prefix only to genuinely top-level tracking records. A normal parent/umbrella issue that owns a substantive system outcome or deliverable is not a meta issue and must use the ordinary outcome-oriented title.
+- Do not apply `[META]` to child issues, implementation issues, design/specification issues, or issues that merely contain a child checklist.
+- The prefix is a deliberate exception to the normal prohibition on title tags. It is a type marker, not priority, status or hierarchy metadata.
+- Before classifying an issue, inspect its purpose, scope and acceptance criteria. If it tracks work only, use `[META]`. If it delivers or changes something beyond the tracking record itself, do not.
+- Example: `[META] Coordinate dependency-ordered engineering remediation across Entry.ERP`.
+
 ### Required construction
 
 Use a concise, specific, outcome-oriented phrase in this form:
@@ -93,7 +104,7 @@ Examples:
 4. **Be specific and standalone:** A reader should understand the title without relying on a parent title, issue number or surrounding conversation. Use domain terms consistently with the code and canonical documentation.
 5. **Keep it concise:** Prefer one short line, generally about 8–16 words. Retain necessary technical specificity rather than truncating into ambiguity. Avoid trailing punctuation.
 6. **Do not encode metadata in the title:** Do not add priority, impact, urgency, wave, scope labels, status, dates, assignee, milestone or progress percentages.
-7. **Do not encode hierarchy in the title:** Do not prefix titles with `[Child of #N]`, `[Parent]`, `[P0]` or similar tags. Parent/child relationships belong in the metadata table, issue links and the early child-issues checklist.
+7. **Do not encode hierarchy in the title:** Do not prefix titles with `[Child of #N]`, `[Parent]`, `[P0]` or similar tags. Parent/child relationships belong in the metadata table, issue links and the early child-issues checklist. The sole title-tag exception is `[META]`, used only for a genuinely top-level issue whose sole purpose is issue tracking and coordination, as defined above.
 8. **Avoid generic or activity-only wording:** Avoid titles such as `Fix bug`, `Investigate issue`, `Code cleanup`, `Update tests` or `Improve security` unless the subject and intended outcome are made explicit.
 9. **Use consistent casing:** Use sentence case; capitalize proper nouns, product/domain names, acronyms and code identifiers as required. Do not use all caps for emphasis.
 10. **Preserve identity when revising:** Improve clarity without silently broadening or narrowing the issue's agreed scope. Update linked references only when a title is repeated as prose; GitHub issue links themselves remain stable.
