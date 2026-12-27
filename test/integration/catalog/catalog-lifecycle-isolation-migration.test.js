@@ -219,15 +219,15 @@ test('legacy pre-v6 Catalog migration removes its private schema-upgrade backup 
 
     migratedCat = await openOrMigrateCatalog(migDir);
     const migrationArtifactPattern =
-      /^\.[0-9a-f-]+\.(?:legacy-snapshot\.db|migration-work\.db(?:-(?:wal|shm|journal)|\.pre-v6\.bak)?|migration-work-attachments)$/;
+      /^\.[0-9a-f-]+\.(?:legacy-snapshot\.db|migration-work\.db(?:-(?:wal|shm|journal)|\.pre-v7\.bak)?|migration-work-attachments)$/;
     const expectedArtifactNames = [
-      '.01234567-89ab-cdef-0123-456789abcdef.legacy-snapshot.db',
-      '.01234567-89ab-cdef-0123-456789abcdef.migration-work.db',
-      '.01234567-89ab-cdef-0123-456789abcdef.migration-work.db-wal',
-      '.01234567-89ab-cdef-0123-456789abcdef.migration-work.db-shm',
-      '.01234567-89ab-cdef-0123-456789abcdef.migration-work.db-journal',
-      '.01234567-89ab-cdef-0123-456789abcdef.migration-work.db.pre-v6.bak',
-      '.01234567-89ab-cdef-0123-456789abcdef.migration-work-attachments',
+      '.01234567-89ab-4def-8123-456789abcdef.legacy-snapshot.db',
+      '.01234567-89ab-4def-8123-456789abcdef.migration-work.db',
+      '.01234567-89ab-4def-8123-456789abcdef.migration-work.db-wal',
+      '.01234567-89ab-4def-8123-456789abcdef.migration-work.db-shm',
+      '.01234567-89ab-4def-8123-456789abcdef.migration-work.db-journal',
+      '.01234567-89ab-4def-8123-456789abcdef.migration-work.db.pre-v7.bak',
+      '.01234567-89ab-4def-8123-456789abcdef.migration-work-attachments',
     ];
     assert.ok(expectedArtifactNames.every((name) => migrationArtifactPattern.test(name)));
     assert.equal(migrationArtifactPattern.test('unrelated-file.db'), false);
@@ -247,10 +247,10 @@ test('legacy pre-v6 Catalog migration removes its private schema-upgrade backup 
 test('legacy Catalog migration rejects a dangling symlink at a private working artifact path', async () => {
   const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migrate-dangling-symlink-test-'));
   const legacyPath = path.join(migDir, 'ledger.db');
-  const migrationId = '01234567-89ab-cdef-0123-456789abcdef';
+  const migrationId = '01234567-89ab-4def-8123-456789abcdef';
   const danglingSymlinkPath = path.join(
     migDir,
-    `.${migrationId}.migration-work.db.pre-v6.bak`
+    `.${migrationId}.migration-work.db.pre-v7.bak`
   );
   let legacyDb = null;
   try {

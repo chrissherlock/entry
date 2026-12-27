@@ -203,13 +203,29 @@ export function createCoreRouter({
       const b = req.body || {};
       const bookId = assertCoreBookTenant(req, b.book_id ?? b.bookId);
       const book = withTransaction(svc.db, () => {
+        const requestedCurrency = b.base_currency ?? b.baseCurrency ?? null;
+        const systemCurrency = req.system?.slug && req.system?.erpGuid
+          ? svc.systemCurrency.assertNewBookCurrency({
+            systemSlug: req.system.slug,
+            erpGuid: req.system.erpGuid,
+            requestedCurrency,
+          })
+          : (requestedCurrency ?? 'AUD');
         const createdBook = svc.governance.createBook({
           bookId,
           name: b.name,
-          baseCurrency: b.base_currency ?? b.baseCurrency ?? 'AUD',
+          baseCurrency: systemCurrency,
           profileMode: b.profile_mode ?? b.profileMode ?? 'MULTI_USER_SOD',
           fiscalYearStartMd: b.fiscal_year_start_md ?? b.fiscalYearStartMd ?? '07-01',
         });
+        if (req.system?.slug && req.system?.erpGuid) {
+          svc.systemCurrency.bindBookScope({
+            bookId,
+            systemSlug: req.system.slug,
+            erpGuid: req.system.erpGuid,
+            requestedCurrency: systemCurrency,
+          });
+        }
         const requestIdentity = req.identityContext;
         const provisioner = createCoreMembershipProvisioner(svc.db, {
           resolveBookTenant: () => {
@@ -634,22 +650,44 @@ export function createCoreRouter({
   function ensureCoreBookExists(svc, bookId, bookProfile, system = null) {
     const cleanId = String(bookId || '').trim();
     if (!cleanId) return;
-    try {
-      const existing = svc.db.prepare('SELECT book_id FROM books WHERE book_id = ?').get(cleanId);
-      if (existing) return;
-      const now = new Date().toISOString();
-      const profileMode = String(bookProfile || '').toUpperCase() === 'PERSONAL' ? 'PERSONAL_BOOK' : 'MULTI_USER_SOD';
-      const currency = String(system?.currency || 'AUD').trim().toUpperCase().slice(0, 3) || 'AUD';
-      const name = String(system?.name || cleanId).trim() || cleanId;
-      svc.db
-        .prepare(
-          `INSERT OR IGNORE INTO books (book_id, name, base_currency, profile_mode, fiscal_year_start_md, status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, '07-01', 'ACTIVE', ?, ?)`
-        )
-        .run(cleanId, name, currency, profileMode, now, now);
-    } catch {
-      // ignore if schema differs
+    if (system?.slug && system?.erpGuid) {
+      const profileMode = String(bookProfile || '').toUpperCase() === 'PERSONAL'
+        ? 'PERSONAL_BOOK'
+        : 'MULTI_USER_SOD';
+      withTransaction(svc.db, () => {
+        const currency = svc.systemCurrency.assertNewBookCurrency({
+          systemSlug: system.slug,
+          erpGuid: system.erpGuid,
+        });
+        const existing = svc.db.prepare('SELECT book_id FROM books WHERE book_id = ?').get(cleanId);
+        if (!existing) {
+          svc.governance.createBook({
+            bookId: cleanId,
+            name: system.name || cleanId,
+            baseCurrency: currency,
+            profileMode,
+            fiscalYearStartMd: '07-01',
+          });
+        }
+        svc.systemCurrency.bindBookScope({
+          bookId: cleanId,
+          systemSlug: system.slug,
+          erpGuid: system.erpGuid,
+          requestedCurrency: currency,
+        });
+      });
+      return;
     }
+
+    const existing = svc.db.prepare('SELECT book_id FROM books WHERE book_id = ?').get(cleanId);
+    if (existing) return;
+    const now = new Date().toISOString();
+    const profileMode = String(bookProfile || '').toUpperCase() === 'PERSONAL' ? 'PERSONAL_BOOK' : 'MULTI_USER_SOD';
+    const currency = String(system?.currency || 'AUD').trim().toUpperCase().slice(0, 3) || 'AUD';
+    svc.db.prepare(
+      `INSERT INTO books (book_id, name, base_currency, profile_mode, fiscal_year_start_md, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, '07-01', 'ACTIVE', ?, ?)`
+    ).run(cleanId, String(system?.name || cleanId).trim() || cleanId, currency, profileMode, now, now);
   }
 
   router.post('/core/onboarding/sessions', authMw, (req, res) => {

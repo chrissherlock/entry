@@ -25,6 +25,7 @@ import {
   seedDefaultAccounts,
   utcNowIso,
   runInTransaction,
+  resolveBooksSystemCurrency,
 } from './db.js';
 import { actorHasPermission } from '../auth/permissions.js';
 
@@ -497,7 +498,30 @@ export function createLedger(db, options = {}) {
   }
 
   function mapLedgerRow(row) {
-    const currency = row.currency || DEFAULT_CURRENCY;
+    let currency;
+    let systemCurrency;
+    try {
+      if (typeof row.currency !== 'string' ||
+          !row.currency.trim() ||
+          row.currency !== row.currency.trim().toUpperCase()) {
+        throw new Error('Persisted ledger currency is empty or not in canonical uppercase form.');
+      }
+      currency = validateCurrency(row.currency);
+      systemCurrency = resolveBooksSystemCurrency(db, { allowProvisioning: true }).currency;
+    } catch {
+      throw new LedgerError(
+        'Persisted ledger functional currency is missing, invalid or unbound.',
+        409,
+        'LEDGER_CURRENCY_UNAVAILABLE'
+      );
+    }
+    if (currency !== systemCurrency) {
+      throw new LedgerError(
+        'Persisted ledger functional currency does not match the authoritative Bookkeeping System currency.',
+        409,
+        'LEDGER_CURRENCY_AUTHORITY_MISMATCH'
+      );
+    }
     const createdAt = normalizeUtcTimestamp(row.createdAt);
     const fallbackFy = computeDefaultFiscalYear(currency, createdAt);
     return {
@@ -635,7 +659,7 @@ export function createLedger(db, options = {}) {
   function createLedgerSystem(
     {
       name,
-      currency = DEFAULT_CURRENCY,
+      currency,
       fiscalYearStart,
       fiscalYearEnd,
       fiscalYearStartMonth,
@@ -653,7 +677,26 @@ export function createLedger(db, options = {}) {
       throw new LedgerError('System name is required (1–80 characters).');
     }
 
-    const cleanCurrency = validateCurrency(currency);
+    let systemCurrency;
+    try {
+      systemCurrency = resolveBooksSystemCurrency(db).currency;
+    } catch (error) {
+      throw new LedgerError(
+        error?.message || 'The owning Bookkeeping System currency is unavailable.',
+        409,
+        error?.code || 'BOOKS_SYSTEM_CURRENCY_UNAVAILABLE'
+      );
+    }
+    const cleanCurrency = currency === undefined || currency === null || currency === ''
+      ? systemCurrency
+      : validateCurrency(currency);
+    if (cleanCurrency !== systemCurrency) {
+      throw new LedgerError(
+        'A ledger must inherit the owning Bookkeeping System functional currency.',
+        409,
+        'LEDGER_CURRENCY_MISMATCH'
+      );
+    }
     const hasOpeningBalances = Array.isArray(openingBalances) && openingBalances.length > 0;
     if (actor && !actorHasPermission(actor, 'systems.create')) {
       throw new LedgerError('Permission "systems.create" is required to create a bookkeeping system.', 403);

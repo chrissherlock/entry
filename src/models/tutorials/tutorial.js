@@ -4,7 +4,7 @@
  * month replay, and year-end scorecard calculation.
  */
 
-import { defaultNormalBalanceForType, utcNowIso } from '../ledger/db.js';
+import { defaultNormalBalanceForType, resolveBooksSystemCurrency, utcNowIso } from '../ledger/db.js';
 import { LedgerError, parseAmountToCents } from '../ledger/ledger.js';
 import { COUNTRY_PRESETS } from '../../../public/regional.js';
 import {
@@ -164,13 +164,30 @@ export function createTutorial(db, ledger, auth) {
   function createTutorialLedgerForUser(user, cur = MAZO_CURRICULUM) {
     const spec = getTutorialSystemSpec(cur.key);
     const baseName = spec?.systemName || `Tutorial: ${cur.title}`;
+    const systemCurrency = resolveBooksSystemCurrency(db).currency;
+    const curriculumCurrency = String(cur.currency || 'AUD').trim().toUpperCase();
+    if (curriculumCurrency !== systemCurrency) {
+      throw new LedgerError(
+        'This tutorial curriculum currency does not match the active Bookkeeping System functional currency. Use a dedicated tutorial Bookkeeping System or a matching curriculum.',
+        409,
+        'TUTORIAL_CURRENCY_MISMATCH'
+      );
+    }
+
     // In Database-Per-System mode, the dedicated tutorial DB already has its single primary ledger.
     // Reuse it instead of creating a duplicate second ledger inside the same DB!
-    const allLedgers = db.prepare('SELECT id, name FROM ledgers ORDER BY id ASC').all();
+    const allLedgers = db.prepare('SELECT id, name, currency FROM ledgers ORDER BY id ASC').all();
     if (
       allLedgers.length === 1 &&
       /mazo\s*resells|^tutorial:/i.test(String(allLedgers[0].name || ''))
     ) {
+      if (allLedgers[0].currency !== systemCurrency) {
+        throw new LedgerError(
+          'The existing tutorial ledger does not match its Bookkeeping System functional currency.',
+          409,
+          'TUTORIAL_CURRENCY_MISMATCH'
+        );
+      }
       ensureTutorialAccounts(Number(allLedgers[0].id), cur);
       return Number(allLedgers[0].id);
     }
@@ -196,7 +213,7 @@ export function createTutorial(db, ledger, auth) {
         `)
         .run(
           candidate,
-          cur.currency || 'AUD',
+          systemCurrency,
           cur.fiscalYearStart,
           cur.fiscalYearEnd,
           `Interactive 12-Month Accounting Tutorial — ${cur.title}`,

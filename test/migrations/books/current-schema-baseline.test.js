@@ -46,8 +46,12 @@ test('fresh Books database starts directly at the complete current schema', () =
       'tax_code_versions_no_delete',
     ]) assert.ok(objects.has(name), `fresh Books schema is missing ${name}`);
 
-    assert.equal(getSchemaVersion(db), 6);
-    assert.deepEqual(listAppliedMigrations(db).map((migration) => migration.version), [6]);
+    assert.equal(getSchemaVersion(db), 7);
+    assert.deepEqual(listAppliedMigrations(db).map((migration) => migration.version), [6, 7]);
+    const anchor = db.prepare('SELECT functional_currency AS currency, provisioning_state AS state, first_ledger_created AS firstLedgerCreated FROM books_system_currency_anchor WHERE id = 1').get();
+    assert.equal(anchor.currency, 'AUD');
+    assert.equal(anchor.state, 'ACTIVE');
+    assert.equal(anchor.firstLedgerCreated, 1);
   } finally {
     db.close();
   }

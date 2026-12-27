@@ -203,6 +203,193 @@ function migrateTypedCoreMembershipSchema(db) {
   `);
 }
 
+function migrateCoreSystemCurrencyBindingSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS core_system_book_bindings (
+      system_slug TEXT PRIMARY KEY,
+      erp_guid TEXT NOT NULL UNIQUE,
+      path_generation_id TEXT NOT NULL UNIQUE,
+      canonical_book_id TEXT NOT NULL UNIQUE,
+      currency TEXT NOT NULL CHECK (
+        length(currency) = 3
+        AND currency = upper(currency)
+        AND currency NOT GLOB '*[^A-Z]*'
+      ),
+      provisioning_state TEXT NOT NULL CHECK (
+        provisioning_state IN ('PROVISIONING', 'ACTIVE', 'MANUAL_REPAIR')
+      ),
+      first_ledger_created INTEGER NOT NULL DEFAULT 0 CHECK (first_ledger_created IN (0, 1)),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      CHECK (canonical_book_id = system_slug),
+      FOREIGN KEY (canonical_book_id, erp_guid)
+        REFERENCES books(book_id, tenant_erp_guid) ON DELETE RESTRICT
+    );
+
+    CREATE TABLE IF NOT EXISTS core_system_currency_operations (
+      system_slug TEXT PRIMARY KEY,
+      erp_guid TEXT NOT NULL,
+      path_generation_id TEXT NOT NULL,
+      currency TEXT NOT NULL CHECK (
+        length(currency) = 3
+        AND currency = upper(currency)
+        AND currency NOT GLOB '*[^A-Z]*'
+      ),
+      operation_kind TEXT NOT NULL CHECK (operation_kind = 'FIRST_LEDGER_PROVISIONING'),
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (system_slug) REFERENCES core_system_book_bindings(system_slug) ON DELETE RESTRICT
+    );
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_currency_operation_insert_guard
+    BEFORE INSERT ON core_system_currency_operations
+    WHEN NOT EXISTS (
+      SELECT 1 FROM core_system_book_bindings binding
+      WHERE binding.system_slug = NEW.system_slug
+        AND binding.erp_guid = NEW.erp_guid
+        AND binding.path_generation_id = NEW.path_generation_id
+        AND binding.currency = NEW.currency
+        AND binding.provisioning_state = 'PROVISIONING'
+        AND binding.first_ledger_created = 0
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'First-ledger provisioning reservation must match an unlocked Core system-book binding.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_currency_operation_immutable
+    BEFORE UPDATE ON core_system_currency_operations
+    BEGIN
+      SELECT RAISE(ABORT, 'First-ledger provisioning reservations are immutable.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_currency_operation_no_delete
+    BEFORE DELETE ON core_system_currency_operations
+    BEGIN
+      SELECT RAISE(ABORT, 'First-ledger provisioning reservations are retained and cannot be deleted.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_insert_guard
+    BEFORE INSERT ON core_system_book_bindings
+    WHEN NOT EXISTS (
+      SELECT 1 FROM books
+      WHERE book_id = NEW.canonical_book_id
+        AND tenant_erp_guid = NEW.erp_guid
+        AND base_currency = NEW.currency
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'Core system-book binding must match its canonical tenant book and currency.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_identity_immutable
+    BEFORE UPDATE OF system_slug, erp_guid, path_generation_id, canonical_book_id
+    ON core_system_book_bindings
+    WHEN NEW.system_slug IS NOT OLD.system_slug
+      OR NEW.erp_guid IS NOT OLD.erp_guid
+      OR NEW.path_generation_id IS NOT OLD.path_generation_id
+      OR NEW.canonical_book_id IS NOT OLD.canonical_book_id
+    BEGIN
+      SELECT RAISE(ABORT, 'Core system-book binding identity is immutable.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_currency_immutable
+    BEFORE UPDATE OF currency ON core_system_book_bindings
+    WHEN NEW.currency IS NOT OLD.currency
+      AND (
+        OLD.first_ledger_created = 1
+        OR EXISTS (
+          SELECT 1 FROM core_system_currency_operations operation
+          WHERE operation.system_slug = OLD.system_slug
+        )
+      )
+    BEGIN
+      SELECT RAISE(ABORT, 'Core system functional currency is locked after its first ledger.');
+    END;
+
+    -- Separate guard name keeps this rule installable on Core databases
+    -- that already have the original first-ledger currency trigger.
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_currency_reservation_guard
+    BEFORE UPDATE OF currency ON core_system_book_bindings
+    WHEN NEW.currency IS NOT OLD.currency
+      AND EXISTS (
+        SELECT 1 FROM core_system_currency_operations operation
+        WHERE operation.system_slug = OLD.system_slug
+      )
+    BEGIN
+      SELECT RAISE(ABORT, 'Core system functional currency is locked once first-ledger provisioning begins or its first ledger exists.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_currency_sync
+    AFTER UPDATE OF currency ON core_system_book_bindings
+    WHEN NEW.currency IS NOT OLD.currency
+      AND OLD.first_ledger_created = 0
+      AND NOT EXISTS (
+        SELECT 1 FROM core_system_currency_operations operation
+        WHERE operation.system_slug = OLD.system_slug
+      )
+    BEGIN
+      UPDATE books
+      SET base_currency = NEW.currency, updated_at = NEW.updated_at
+      WHERE book_id = NEW.canonical_book_id
+        AND tenant_erp_guid = NEW.erp_guid;
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_first_ledger_requires_reservation
+    BEFORE UPDATE OF first_ledger_created ON core_system_book_bindings
+    WHEN OLD.first_ledger_created = 0
+      AND NEW.first_ledger_created = 1
+      AND NOT EXISTS (
+        SELECT 1 FROM core_system_currency_operations operation
+        WHERE operation.system_slug = OLD.system_slug
+          AND operation.erp_guid = OLD.erp_guid
+          AND operation.path_generation_id = OLD.path_generation_id
+          AND operation.currency = OLD.currency
+      )
+    BEGIN
+      SELECT RAISE(ABORT, 'First-ledger activation requires a matching durable provisioning reservation.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_first_ledger_monotonic
+    BEFORE UPDATE OF first_ledger_created ON core_system_book_bindings
+    WHEN OLD.first_ledger_created = 1 AND NEW.first_ledger_created <> 1
+    BEGIN
+      SELECT RAISE(ABORT, 'Core first-ledger state cannot be reversed.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_system_book_binding_no_delete
+    BEFORE DELETE ON core_system_book_bindings
+    BEGIN
+      SELECT RAISE(ABORT, 'Core system-book currency bindings are retained and cannot be deleted.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_book_currency_matches_system_insert
+    BEFORE INSERT ON books
+    WHEN NEW.tenant_erp_guid IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM core_system_book_bindings binding
+        WHERE binding.erp_guid = NEW.tenant_erp_guid
+          AND binding.currency <> NEW.base_currency
+      )
+    BEGIN
+      SELECT RAISE(ABORT, 'Core book currency must match its owning Bookkeeping System.');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_core_book_currency_matches_system_update
+    BEFORE UPDATE OF base_currency, tenant_erp_guid ON books
+    WHEN NEW.tenant_erp_guid IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM core_system_book_bindings binding
+        WHERE binding.erp_guid = NEW.tenant_erp_guid
+          AND (
+            binding.currency <> NEW.base_currency
+            OR binding.first_ledger_created = 1
+              AND NEW.base_currency <> OLD.base_currency
+          )
+      )
+    BEGIN
+      SELECT RAISE(ABORT, 'Core book currency must match the immutable Bookkeeping System functional currency.');
+    END;
+  `);
+}
+
 export function ensureCoreSchema(db) {
   db.exec(`
     -- Domain A: Book Tenancy & Governance Context
@@ -467,21 +654,31 @@ export function openCoreDatabase(dbPath = ':memory:') {
       "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('books', 'book_memberships') LIMIT 1"
     ).get());
     const currentVersion = Number(db.prepare('PRAGMA user_version').get().user_version || 0);
-    if (existedBeforeOpen && hasExistingCoreSchema && currentVersion < 1) {
+    if (existedBeforeOpen && hasExistingCoreSchema && currentVersion < 2) {
       const checkpoint = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
       if (Number(checkpoint?.busy || 0) !== 0) {
-        throw new Error('Core membership schema backup could not obtain a complete SQLite WAL checkpoint.');
+        throw new Error('Core schema backup could not obtain a complete SQLite WAL checkpoint.');
       }
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const backupPath = `${dbPath}.pre-core-membership-v1-${timestamp}.bak`;
+      const backupLabel = currentVersion < 1
+        ? 'core-membership-v1'
+        : 'core-system-book-currency-v2';
+      const backupPath = `${dbPath}.pre-${backupLabel}-${timestamp}.bak`;
       fs.copyFileSync(dbPath, backupPath, fs.constants.COPYFILE_EXCL);
     }
 
-    const migrations = [{
-      version: 1,
-      name: 'typed_core_book_membership_subject_and_lifecycle_fields',
-      up: migrateTypedCoreMembershipSchema,
-    }];
+    const migrations = [
+      {
+        version: 1,
+        name: 'typed_core_book_membership_subject_and_lifecycle_fields',
+        up: migrateTypedCoreMembershipSchema,
+      },
+      {
+        version: 2,
+        name: 'core_system_book_currency_binding',
+        up: migrateCoreSystemCurrencyBindingSchema,
+      },
+    ];
     const migrationOptions = {
       dbName: 'core',
       dbPath,

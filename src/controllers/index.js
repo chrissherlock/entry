@@ -30,6 +30,7 @@ import { createIntegrationsRouter } from './integrations.js';
 import { createDimensionsRouter } from './dimensions.js';
 import { createPostingRulesRouter } from './posting-rules.js';
 import { createCoreRouter } from './core.js';
+import { createEntryCoreService, openCoreDatabase } from '../models/core/index.js';
 import { createLegalEntityAdministrationRouter } from './legal-entity-administration.js';
 import { createCommercialRouter } from './commercial.js';
 import { createLegacyOperationalGuard } from '../middleware/legacy-operational-deprecation.js';
@@ -39,6 +40,14 @@ const OPENAPI_V1_PATH = path.resolve(__dirname, '..', '..', 'docs', 'openapi', '
 
 export function createApiV1Router(deps) {
   const router = deps.express.Router();
+  const inheritedCoreService = deps.coreService || deps.catalog?.getCoreService?.() || null;
+  const ownsCoreService = !inheritedCoreService;
+  const coreDbPath = deps.dataDir ? path.join(path.resolve(deps.dataDir), 'core.db') : ':memory:';
+  const coreService = inheritedCoreService || createEntryCoreService(openCoreDatabase(coreDbPath));
+  const sharedDeps = { ...deps, coreService };
+  if (typeof sharedDeps.catalog?.setCoreCurrencyProvisioner === 'function') {
+    sharedDeps.catalog.setCoreCurrencyProvisioner(coreService);
+  }
 
   router.get('/meta', (_req, res) => {
     res.json({ apiVersion: '1', status: 'ok' });
@@ -51,37 +60,42 @@ export function createApiV1Router(deps) {
   });
 
   router.use(createLegacyOperationalGuard());
-  router.use(createAuthRouter(deps));
-  router.use(createTokensRouter(deps));
-  router.use(createCatalogRouter(deps));
-  router.use(createSettingsRouter(deps));
-  router.use(createLedgerRouter(deps));
-  router.use(createReportsRouter(deps));
-  router.use(createReconciliationsRouter(deps));
-  router.use(createBudgetsRouter(deps));
-  router.use(createPeriodsRouter(deps));
-  router.use(createAssetsRouter(deps));
-  router.use(createPayablesRouter(deps));
-  router.use(createReceivablesRouter(deps));
-  router.use(createApprovalsRouter(deps));
+  router.use(createAuthRouter(sharedDeps));
+  router.use(createTokensRouter(sharedDeps));
+  router.use(createCatalogRouter(sharedDeps));
+  router.use(createSettingsRouter(sharedDeps));
+  router.use(createLedgerRouter(sharedDeps));
+  router.use(createReportsRouter(sharedDeps));
+  router.use(createReconciliationsRouter(sharedDeps));
+  router.use(createBudgetsRouter(sharedDeps));
+  router.use(createPeriodsRouter(sharedDeps));
+  router.use(createAssetsRouter(sharedDeps));
+  router.use(createPayablesRouter(sharedDeps));
+  router.use(createReceivablesRouter(sharedDeps));
+  router.use(createApprovalsRouter(sharedDeps));
   const disableLegacyRoutes = process.env.ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES === '1';
   if (!disableLegacyRoutes) {
   }
-  router.use(createTaxRouter(deps));
-  router.use(createFxRouter(deps));
+  router.use(createTaxRouter(sharedDeps));
+  router.use(createFxRouter(sharedDeps));
   if (!disableLegacyRoutes) {
-    router.use(createNovatedLeaseRouter(deps));
+    router.use(createNovatedLeaseRouter(sharedDeps));
   }
-  router.use(createTutorialsRouter(deps));
-  router.use(createAccountingCommandsRouter(deps));
-  router.use(createIntegrationsRouter(deps));
-  router.use(createDimensionsRouter(deps));
-  router.use(createPostingRulesRouter(deps));
-  router.use(createLegalEntityAdministrationRouter(deps));
-  const coreRouter = createCoreRouter(deps);
+  router.use(createTutorialsRouter(sharedDeps));
+  router.use(createAccountingCommandsRouter(sharedDeps));
+  router.use(createIntegrationsRouter(sharedDeps));
+  router.use(createDimensionsRouter(sharedDeps));
+  router.use(createPostingRulesRouter(sharedDeps));
+  router.use(createLegalEntityAdministrationRouter(sharedDeps));
+  const coreRouter = createCoreRouter(sharedDeps);
   router.use(coreRouter);
-  router.closeAll = () => coreRouter.closeAll?.();
-  router.use(createCommercialRouter(deps));
+  router.closeAll = () => {
+    coreRouter.closeAll?.();
+    if (ownsCoreService) {
+      try { coreService.db.close(); } catch { /* best-effort shared Core shutdown */ }
+    }
+  };
+  router.use(createCommercialRouter(sharedDeps));
 
   return router;
 }

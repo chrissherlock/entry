@@ -225,7 +225,7 @@ export function createCatalogMigrationOpener({
   );
   const workingArtifacts = [
     snapshotPath,
-    ...['', '-wal', '-shm', '-journal', '.pre-v6.bak'].map((suffix) =>
+    ...['', '-wal', '-shm', '-journal', '.pre-v7.bak'].map((suffix) =>
       catalogPath(workingDbRelativePath + suffix, 'Legacy migration working database artifact path')
     ),
     workingAttachmentsDir,
@@ -254,7 +254,7 @@ export function createCatalogMigrationOpener({
     sourceDb.close();
   }
   const cleanupOwnedWorkingArtifacts = () => {
-    for (const suffix of ['', '-wal', '-shm', '-journal', '.pre-v6.bak']) {
+    for (const suffix of ['', '-wal', '-shm', '-journal', '.pre-v7.bak']) {
       try {
         fs.rmSync(workingDbPath + suffix, { force: true });
       } catch {
@@ -489,10 +489,10 @@ export function createCatalogMigrationOpener({
     }
 
     catalog.ensureDefaultSystemExists();
-    // createDatabase() may create this private pre-v6 snapshot while upgrading
+    // createDatabase() may create this private pre-v7 snapshot while upgrading
     // an older working copy. It is owned by this attempt because all UUID paths
     // were verified absent before any migration artifacts were created.
-    for (const suffix of ['', '-wal', '-shm', '-journal', '.pre-v6.bak']) {
+    for (const suffix of ['', '-wal', '-shm', '-journal', '.pre-v7.bak']) {
       fs.rmSync(workingDbPath + suffix, { force: true });
     }
     fs.rmSync(snapshotPath, { force: true });
@@ -530,6 +530,23 @@ export function createCatalogMigrationOpener({
       fs.closeSync(dataDirFd);
     }
       resources.release(catalogOwnership);
+      // Re-run the ownership-scoped cleanup after all tenant/catalog handles
+      // have been released. This catches SQLite sidecars or schema backups
+      // materialized during the final close boundary without scanning or
+      // deleting unrelated migration artifacts.
+      cleanupOwnedWorkingArtifacts();
+      const remainingOwnedArtifacts = [
+        workingDbPath,
+        workingDbPath + '-wal',
+        workingDbPath + '-shm',
+        workingDbPath + '-journal',
+        workingDbPath + '.pre-v7.bak',
+        snapshotPath,
+        workingAttachmentsDir,
+      ].filter(filesystemEntryExists);
+      if (remainingOwnedArtifacts.length) {
+        throw new Error('Legacy Catalog migration could not remove every attempt-owned working artifact.');
+      }
       return catalog;
   });
   } catch (migrationError) {

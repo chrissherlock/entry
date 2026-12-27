@@ -69,6 +69,12 @@ function makeV5Copy(dbPath, label) {
       ALTER TABLE journal_lines DROP COLUMN tx_amount_cents;
       ALTER TABLE journal_lines DROP COLUMN tx_currency;
 
+      DROP TRIGGER IF EXISTS trg_books_ledger_currency_anchor_insert;
+      DROP TRIGGER IF EXISTS trg_books_ledger_currency_anchor_update;
+      DROP TRIGGER IF EXISTS trg_books_currency_anchor_immutable;
+      DROP TRIGGER IF EXISTS trg_books_currency_anchor_identity_immutable;
+      DROP TRIGGER IF EXISTS trg_books_currency_anchor_first_ledger_monotonic;
+      DROP TABLE IF EXISTS books_system_currency_anchor;
       DELETE FROM schema_migrations WHERE version >= 6;
       PRAGMA user_version = 5;
     `);
@@ -79,14 +85,14 @@ function makeV5Copy(dbPath, label) {
 }
 
 for (const label of ['personal', 'tutorial']) {
-  test(`one-off v5-to-v6 Books upgrade preserves ${label} database data`, () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `entry-${label}-v6-`));
+  test(`v5-to-v7 Books upgrade preserves ${label} data and leaves currency unbound`, () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `entry-${label}-v7-`));
     const dbPath = path.join(tmpDir, 'books.db');
     try {
       const fixture = makeV5Copy(dbPath, label);
       const upgraded = createDatabase(dbPath);
       try {
-        assert.equal(getSchemaVersion(upgraded), 6);
+        assert.equal(getSchemaVersion(upgraded), 7);
         assert.equal(
           upgraded.prepare('SELECT description FROM journal_entries WHERE id = ?').get(fixture.entryId).description,
           `${label} preserved journal`
@@ -115,8 +121,8 @@ for (const label of ['personal', 'tutorial']) {
           upgraded.prepare('PRAGMA foreign_key_check').all().length,
           0
         );
-        assert.ok(fs.existsSync(`${dbPath}.pre-v6.bak`));
-        const backup = new DatabaseSync(`${dbPath}.pre-v6.bak`);
+        assert.ok(fs.existsSync(`${dbPath}.pre-v7.bak`));
+        const backup = new DatabaseSync(`${dbPath}.pre-v7.bak`);
         try {
           const backupAccounts = new Set(
             backup.prepare('PRAGMA table_info(accounts)').all().map((row) => row.name)
@@ -136,7 +142,7 @@ for (const label of ['personal', 'tutorial']) {
       // A second open must be a no-op; the one-off conversion is idempotent.
       const reopened = createDatabase(dbPath);
       try {
-        assert.equal(getSchemaVersion(reopened), 6);
+        assert.equal(getSchemaVersion(reopened), 7);
         assert.equal(
           reopened.prepare('SELECT COUNT(*) AS count FROM tax_code_versions WHERE tax_code_id = ?')
             .get(fixture.missingTaxCodeId).count,

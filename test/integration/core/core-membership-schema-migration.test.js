@@ -309,7 +309,7 @@ test('Core alpha schema migration preserves legacy actor rows as unresolved and 
       /history is immutable/i
     );
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 1);
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 2);
 
     const backupPath = fs.readdirSync(directory).find((name) => name.startsWith('core.db.pre-core-membership-v1-'));
     assert.ok(backupPath, 'expected a pre-migration backup');
@@ -330,7 +330,7 @@ test('Core alpha schema migration preserves legacy actor rows as unresolved and 
 
   const reopened = openCoreDatabase(dbPath);
   try {
-    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 1);
+    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 2);
     assert.equal(reopened.prepare('SELECT COUNT(*) AS count FROM book_memberships').get().count, 2);
   } finally {
     reopened.close();
@@ -399,12 +399,58 @@ test('Core membership schema migration rolls back schema changes when legacy ref
 });
 
 
+test('Core v1-to-v2 currency binding migration backs up the existing database before applying schema changes', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-core-currency-v2-backup-'));
+  const dbPath = path.join(directory, 'core.db');
+  const v2 = openCoreDatabase(dbPath);
+  try {
+    const triggers = v2.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%core_system_book_bindings%'"
+    ).all();
+    for (const trigger of triggers) {
+      v2.exec(`DROP TRIGGER "${String(trigger.name).replaceAll('"', '""')}"`);
+    }
+    v2.exec('DROP TABLE core_system_book_bindings;');
+    v2.exec('DELETE FROM schema_migrations WHERE version >= 2;');
+    v2.exec('PRAGMA user_version = 1;');
+  } finally {
+    v2.close();
+  }
+
+  const upgraded = openCoreDatabase(dbPath);
+  try {
+    assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version, 2);
+    assert.ok(upgraded.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'core_system_book_bindings'"
+    ).get());
+    const backupName = fs.readdirSync(directory).find((name) =>
+      name.startsWith('core.db.pre-core-system-book-currency-v2-')
+    );
+    assert.ok(backupName, 'v1-to-v2 migration must retain a pre-migration backup');
+    const backup = new DatabaseSync(path.join(directory, backupName));
+    try {
+      assert.equal(
+        backup.prepare(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'core_system_book_bindings'"
+        ).get(),
+        undefined
+      );
+      assert.equal(backup.prepare('PRAGMA user_version').get().user_version, 1);
+    } finally {
+      backup.close();
+    }
+  } finally {
+    upgraded.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('Core opener rejects a newer schema before baseline initialization mutates the database', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-core-newer-schema-'));
   const dbPath = path.join(directory, 'core.db');
   const newer = new DatabaseSync(dbPath);
   try {
-    newer.exec('PRAGMA user_version = 2;');
+    newer.exec('PRAGMA user_version = 3;');
   } finally {
     newer.close();
   }
@@ -416,7 +462,7 @@ test('Core opener rejects a newer schema before baseline initialization mutates 
 
   const unchanged = new DatabaseSync(dbPath);
   try {
-    assert.equal(unchanged.prepare('PRAGMA user_version').get().user_version, 2);
+    assert.equal(unchanged.prepare('PRAGMA user_version').get().user_version, 3);
     assert.equal(
       unchanged.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name = 'books'").get().count,
       0,

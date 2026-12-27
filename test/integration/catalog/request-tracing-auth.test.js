@@ -34,7 +34,7 @@ function addTrace(tracing, tenantSlug, requestId, upstreamTraceId = null) {
 
 async function fixture() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-auth-'));
-  const catalog = createCatalog(dataDir, { skipAutoSeed: true });
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true, withCoreCurrencyProvisioner: true });
   const adminPassword = 'Catalog-Admin-2026!';
   catalog.createCatalogAdmin({ username: 'catalog_admin', password: adminPassword });
 

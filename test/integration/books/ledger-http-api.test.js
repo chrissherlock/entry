@@ -208,6 +208,19 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     ).json();
     assert.equal(defaultState.totals.assetsCents, 0);
 
+    // Currency is immutable through the ordinary ledger update API.
+    const ledgerId = created.state.activeLedger.id;
+    const originalCurrency = db.prepare('SELECT currency FROM ledgers WHERE id = ?').get(ledgerId).currency;
+    const currencyMutationRes = await fetch(`${base}/api/v1/ledgers/${ledgerId}/archive`, {
+      method: 'PATCH',
+      headers: authHeaders,
+      body: JSON.stringify({ isArchived: false, currency: originalCurrency === 'AUD' ? 'USD' : 'AUD' }),
+    });
+    assert.equal(currencyMutationRes.status, 409);
+    const currencyMutationError = await currencyMutationRes.json();
+    assert.equal(currencyMutationError.code, 'LEDGER_CURRENCY_IMMUTABLE');
+    assert.equal(db.prepare('SELECT currency FROM ledgers WHERE id = ?').get(ledgerId).currency, originalCurrency);
+
     // Delete Side Hustle
     const delRes = await fetch(`${base}/api/v1/ledgers/${created.state.activeLedger.id}?include=state`, {
       method: 'DELETE',

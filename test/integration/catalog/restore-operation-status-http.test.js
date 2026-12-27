@@ -16,6 +16,7 @@ test('restore operation status API survives Catalog restart, is read-only and re
   let failAfterSystemRegistration = false;
   const catalogOptions = {
     skipAutoSeed: true,
+    withCoreCurrencyProvisioner: true,
     restoreFaultInjector(phase) {
       if (failAfterBooksSwitch && phase === 'after_books_database_switch') {
         failAfterBooksSwitch = false;
@@ -567,8 +568,8 @@ test('restore operation status API survives Catalog restart, is read-only and re
   assert.equal(restoreAsNewFailureEvent.reasonCode, 'RESTORE_OPERATION_FAILED');
   assert.ok(restoreAsNewFailureEvent.details.targetGenerationId);
   assert.ok(restoreAsNewFailureEvent.details.targetErpGuid);
-  assert.equal(restoreAsNewFailureEvent.details.journalPhase, 'rolled_back');
-  assert.equal(restoreAsNewFailureEvent.details.journalDisposition, 'owned_targets_removed_and_generation_retired');
+  assert.equal(restoreAsNewFailureEvent.details.journalPhase, 'manual_repair');
+  assert.equal(restoreAsNewFailureEvent.details.journalDisposition, 'cross_store_state_retained_or_cleanup_unverified_manual_repair');
   assert.equal(restoreAsNewFailureEvent.details.credentialDispositionStatus, 'started');
   assert.doesNotMatch(JSON.stringify(restoreAsNewFailureEvent), new RegExp(restoreAsNewBootstrapPassword));
   const restoreAsNewFailureStatusResponse = await request('/api/v1/catalog/restore-operations?limit=10', {
@@ -579,8 +580,8 @@ test('restore operation status API survives Catalog restart, is read-only and re
     entry.operationId === restoreAsNewFailureEvent.details.operationId
   );
   assert.ok(restoreAsNewFailureStatus);
-  assert.equal(restoreAsNewFailureStatus.phase, 'rolled_back');
-  assert.equal(restoreAsNewFailureStatus.disposition, 'owned_targets_removed_and_generation_retired');
+  assert.equal(restoreAsNewFailureStatus.phase, 'manual_repair');
+  assert.equal(restoreAsNewFailureStatus.disposition, 'cross_store_state_retained_or_cleanup_unverified_manual_repair');
   assert.equal((await (await request('/api/v1/catalog/audit-events/integrity', {
     headers: { Cookie: cookie },
   })).json()).valid, true);

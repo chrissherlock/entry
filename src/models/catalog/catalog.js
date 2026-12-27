@@ -36,6 +36,8 @@ import {
   OPENING_EQUITY_CODE,
   resolveInitialAdminFromEnv,
   runInTransaction,
+  resolveBooksSystemCurrency,
+  rebindBooksSystemCurrencyAnchor,
   utcNowIso,
   verifySetupTokenHash,
 } from '../ledger/db.js';
@@ -864,6 +866,119 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   });
 
   const contextCache = new Map();
+  let coreCurrencyProvisioner = null;
+  let coreServiceInstance = null;
+  function setCoreCurrencyProvisioner(service) {
+    const provisioner = service?.systemCurrency || service;
+    if (!provisioner || typeof provisioner.provisionSystemBook !== 'function' ||
+        typeof provisioner.activateSystemBookBinding !== 'function' ||
+        typeof provisioner.beginFirstLedgerProvisioning !== 'function' ||
+        typeof provisioner.markSystemBookManualRepair !== 'function' ||
+        typeof provisioner.getSystemCurrency !== 'function') {
+      throw new Error('Catalog requires a complete Core system-currency provisioner.');
+    }
+    coreServiceInstance = service?.systemCurrency ? service : null;
+    coreCurrencyProvisioner = provisioner;
+    return true;
+  }
+  function getCoreService() {
+    return coreServiceInstance;
+  }
+  function activateCoreBoundBooksSystem(db, identity) {
+    const currency = String(identity?.currency || '').trim().toUpperCase();
+    const anchorUpdate = db.prepare(`
+      UPDATE books_system_currency_anchor
+      SET provisioning_state = 'ACTIVE', updated_at = ?
+      WHERE id = 1
+        AND system_slug = ?
+        AND erp_guid = ?
+        AND path_generation_id = ?
+        AND functional_currency = ?
+        AND provisioning_state = 'PROVISIONING'
+        AND first_ledger_created = 1
+    `).run(
+      utcNowIso(),
+      identity.systemSlug,
+      identity.erpGuid,
+      identity.pathGenerationId,
+      currency
+    );
+    if (Number(anchorUpdate.changes) !== 1) {
+      const current = resolveBooksSystemCurrency(db, { allowProvisioning: true });
+      if (current.systemSlug !== identity.systemSlug ||
+          current.erpGuid !== identity.erpGuid ||
+          current.pathGenerationId !== identity.pathGenerationId ||
+          current.currency !== currency ||
+          current.provisioningState !== 'ACTIVE' ||
+          !current.firstLedgerCreated) {
+        throw new LedgerError('Books currency anchor could not be activated for the reserved Catalog system generation.', 409, 'BOOKS_CURRENCY_ANCHOR_ACTIVATION_FAILED');
+      }
+    }
+    if (coreCurrencyProvisioner) {
+      coreCurrencyProvisioner.activateSystemBookBinding({
+        systemSlug: identity.systemSlug,
+        erpGuid: identity.erpGuid,
+        pathGenerationId: identity.pathGenerationId,
+        currency,
+      });
+    }
+    return true;
+  }
+  function assertCatalogBooksCurrencyBinding(db, system, generation = null) {
+    const activeGeneration = generation || readSystemPathGeneration(system, {
+      required: true,
+      allowedStates: ['active'],
+    });
+    const anchor = resolveBooksSystemCurrency(db);
+    if (anchor.systemSlug !== system.slug ||
+        anchor.erpGuid !== system.erpGuid ||
+        anchor.pathGenerationId !== activeGeneration.generationId ||
+        !anchor.firstLedgerCreated ||
+        anchor.currency !== system.currency) {
+      throw new LedgerError(
+        'Catalog system identity, Books currency anchor and persisted ledger currency are inconsistent.',
+        409,
+        'BOOKS_CATALOG_CURRENCY_BINDING_INCONSISTENT'
+      );
+    }
+    if (coreCurrencyProvisioner) {
+      const coreCurrency = coreCurrencyProvisioner.getSystemCurrency({
+        systemSlug: system.slug,
+        erpGuid: system.erpGuid,
+      });
+      if (coreCurrency.currency !== anchor.currency) {
+        throw new LedgerError(
+          'Core, Catalog and Books functional-currency authorities do not agree.',
+          409,
+          'BOOKS_CATALOG_CURRENCY_BINDING_INCONSISTENT'
+        );
+      }
+    }
+    return anchor;
+  }
+  function fenceCoreBoundProvisioning(identity, reasonCode = 'CATALOG_PROVISIONING_FAILED') {
+    if (!identity?.systemSlug || !identity?.erpGuid || !identity?.pathGenerationId) return false;
+    try {
+      coreCurrencyProvisioner?.markSystemBookManualRepair({
+        systemSlug: identity.systemSlug,
+        erpGuid: identity.erpGuid,
+        pathGenerationId: identity.pathGenerationId,
+        reasonCode,
+      });
+    } catch {
+      // The Catalog generation is still fenced below.
+    }
+    try {
+      pathReservations.transition({
+        generationId: identity.pathGenerationId,
+        erpGuid: identity.erpGuid,
+        action: 'manual_repair',
+      });
+    } catch {
+      // Preserve the generation's existing blocking state.
+    }
+    return true;
+  }
   const MAX_CACHED_CONTEXTS = 24;
   const CONTEXT_IDLE_TTL_MS = 15 * 60 * 1000;
 
@@ -2859,17 +2974,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return `catalog-${scope}:${digest}`;
   }
 
-  function deterministicProvisioningUuid(operationKey, purpose) {
-    const bytes = crypto.createHash('sha256')
-      .update('entry-catalog-provisioning-v1\\0' + purpose + '\\0' + operationKey)
-      .digest()
-      .subarray(0, 16);
-    bytes[6] = (bytes[6] & 0x0f) | 0x50;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    const hex = bytes.toString('hex');
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-  }
-
   function reservationFromGeneration(generation, operationKey, existing = true) {
     const findClaim = (role) => generation.claims.find((claim) => claim.targetRole === role);
     const systemDirectory = findClaim('system-directory');
@@ -2963,14 +3067,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     assertLegacyPathDispositionComplete();
     const base = slugifySystemName(name);
-    const erpGuid = operationKey
-      ? deterministicProvisioningUuid(cleanOperationKey, 'erp')
-      : crypto.randomUUID();
+    // The durable operation reservation owns the generated UUIDv4 identities.
+    // Retries read and reuse the exact reserved tuple above; deterministic UUID
+    // derivation is unnecessary and would conflict with Core's UUIDv4 contract.
+    const erpGuid = crypto.randomUUID();
     const moduleGuidsByType = Object.fromEntries(
-      ERP_MODULE_TYPES.map((moduleType) => [
-        moduleType,
-        operationKey ? deterministicProvisioningUuid(cleanOperationKey, 'module:' + moduleType) : crypto.randomUUID(),
-      ])
+      ERP_MODULE_TYPES.map((moduleType) => [moduleType, crypto.randomUUID()])
     );
 
     for (let suffix = 1; suffix <= 1000; suffix += 1) {
@@ -3556,6 +3658,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     let ctx = null;
     let provisioningReservation = null;
     let registered = null;
+    let coreBindingProvisioned = false;
+    let coreBindingIdentity = null;
     try {
       if (Array.isArray(enabledModules)) {
         for (const rawModule of enabledModules) {
@@ -3626,6 +3730,37 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         return { ...existingSystem, provisioningOperationReplayed: true };
       }
       ({ slug, dbFilename, attachmentsDirname, erpGuid, erpDbFilename } = provisioningReservation);
+      const canonicalGuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (!canonicalGuidPattern.test(String(erpGuid || ''))) {
+        throw new LedgerError(
+          'System creation requires a canonical reserved ERP GUID before any Books database is created.',
+          409,
+          'ERP_IDENTITY_INVALID'
+        );
+      }
+      if (!canonicalGuidPattern.test(String(provisioningReservation.generationId || ''))) {
+        throw new LedgerError(
+          'System creation requires a canonical path-generation ID before any Books database is created.',
+          409,
+          'CATALOG_PATH_GENERATION_INVALID'
+        );
+      }
+      const reservedModuleGuids = Object.values(provisioningReservation.moduleGuidsByType || {});
+      if (reservedModuleGuids.length !== ERP_MODULE_TYPES.length ||
+          reservedModuleGuids.some((guid) => !canonicalGuidPattern.test(String(guid || ''))) ||
+          new Set(reservedModuleGuids.map((guid) => String(guid).toLowerCase())).size !== ERP_MODULE_TYPES.length) {
+        throw new LedgerError(
+          'System creation requires a complete, unique canonical module identity set before any Books database is created.',
+          409,
+          'ERP_MODULE_IDENTITY_INVALID'
+        );
+      }
+      coreBindingIdentity = {
+        systemSlug: slug,
+        erpGuid,
+        pathGenerationId: provisioningReservation.generationId,
+        currency: cleanCurrency,
+      };
       dbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Books database path');
       attachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Attachments directory');
       erpDir = catalogStoragePath(`erps/${erpGuid}`, 'New ERP directory');
@@ -3655,7 +3790,38 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       reserveNewCatalogDatabase(dbPath, createPlan.createdFiles);
       erpCreationCapability = reserveNewErpDatabase(erpDbPath, createPlan.createdFiles);
-      db = createDatabase(dbPath, { attachmentsDir, writeSetupTokenFile: false, skipEnvInitialAdmin: true });
+      if (coreCurrencyProvisioner) {
+        const binding = coreCurrencyProvisioner.provisionSystemBook({
+          ...coreBindingIdentity,
+          name: cleanName,
+        });
+        // Core is committed before the tenant Books database is created.
+        // Later failures must preserve both stores and fence the generation.
+        coreBindingProvisioned = true;
+        if (binding?.currency !== cleanCurrency ||
+            binding?.erpGuid !== erpGuid ||
+            binding?.pathGenerationId !== provisioningReservation.generationId) {
+          throw new LedgerError('Core did not establish the expected canonical Bookkeeping System currency binding.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
+        }
+        coreCurrencyProvisioner.beginFirstLedgerProvisioning(coreBindingIdentity);
+        injectProvisioningFault('core-binding', 'after', {
+          systemSlug: slug,
+          erpGuid,
+          pathGenerationId: provisioningReservation.generationId,
+          currency: cleanCurrency,
+        });
+      }
+      db = createDatabase(dbPath, {
+        attachmentsDir,
+        writeSetupTokenFile: false,
+        skipEnvInitialAdmin: true,
+        bookkeepingSystemIdentity: {
+          systemSlug: slug,
+          erpGuid,
+          pathGenerationId: provisioningReservation.generationId,
+          functionalCurrency: coreBindingIdentity?.currency || cleanCurrency,
+        },
+      });
       // Apply global catalog regional defaults to the new system's system_settings
       db.prepare(
         `UPDATE system_settings
@@ -3684,10 +3850,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }
       db.prepare(
         `UPDATE ledgers
-         SET name = ?, currency = ?, fiscal_year_start_month = ?, fiscal_year_start = ?,
+         SET name = ?, fiscal_year_start_month = ?, fiscal_year_start = ?,
              fiscal_year_end = ?, accounting_method = ?, description = ?
          WHERE id = 1`
-      ).run(cleanName, cleanCurrency, fyMonth, fyStart, fyEnd, cleanMethod, String(description || ''));
+      ).run(cleanName, fyMonth, fyStart, fyEnd, cleanMethod, String(description || ''));
 
       // Configure Break-Glass System Administrator (with Admin Duties enabled) inside the new system DB
       if (adminSpec) {
@@ -3913,6 +4079,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       });
       const completedSystem = getSystemById(finalRegistered.id);
       if (!deferPathGenerationActivation) {
+        activateCoreBoundBooksSystem(db, {
+          systemSlug: slug,
+          erpGuid,
+          pathGenerationId: provisioningReservation.generationId,
+          currency: ledgerMeta.currency,
+        });
         pathReservations.transition({
           generationId: provisioningReservation.generationId,
           erpGuid: provisioningReservation.erpGuid,
@@ -3937,13 +4109,35 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       } catch {
         // ignore
       }
-      if (createPlan) {
-        rollbackNewCatalogPaths(createPlan.createdFiles, createPlan.createdDirectories);
+      if (coreBindingProvisioned && coreBindingIdentity && provisioningReservation) {
+        // Core is a separate durable store. Never retire Catalog-owned paths
+        // after its binding commits unless cleanup can prove ownership of both.
+        try {
+          coreCurrencyProvisioner.markSystemBookManualRepair({
+            ...coreBindingIdentity,
+            reasonCode: 'CATALOG_PROVISIONING_FAILED',
+          });
+        } catch {
+          // Keep the Catalog generation fenced even if Core repair marking fails.
+        }
+        try {
+          pathReservations.transition({
+            generationId: provisioningReservation.generationId,
+            erpGuid: provisioningReservation.erpGuid,
+            action: 'manual_repair',
+          });
+        } catch {
+          // Preserve all created resources for operator-led reconciliation.
+        }
+      } else {
+        if (createPlan) {
+          rollbackNewCatalogPaths(createPlan.createdFiles, createPlan.createdDirectories);
+        }
+        cleanupProvisioningGeneration(provisioningReservation, {
+          createdFiles: createPlan?.createdFiles || [],
+          createdDirectories: createPlan?.createdDirectories || [],
+        });
       }
-      cleanupProvisioningGeneration(provisioningReservation, {
-        createdFiles: createPlan?.createdFiles || [],
-        createdDirectories: createPlan?.createdDirectories || [],
-      });
       if (err?.code === 'PROVISIONING_TARGET_EXISTS') {
         throw new LedgerError('New system creation destination already exists; refusing to adopt or overwrite Catalog storage.', 409);
       }
@@ -4982,6 +5176,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     if (cleanMode === 'structure_only') {
       // Extract clean configuration snapshot and apply to a brand-new empty DB
       const srcCtx = measureClonePhase('sourceContextOpenMs', () => getSystemContext(source.slug));
+      const sourceCurrencyAnchor = assertCatalogBooksCurrencyBinding(srcCtx.db, source);
       const snapshot = measureClonePhase('configurationSnapshotMs', () =>
         extractConfigSnapshot(srcCtx.db, { includeOpeningBalances: false })
       );
@@ -5043,6 +5238,16 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           copiedAccountsDisabled: true,
           ...userMigrationSummary,
         });
+        const targetCurrency = tgtCtx.ledger.resolveLedger(1).currency;
+        if (targetCurrency !== sourceCurrencyAnchor.currency) {
+          throw new LedgerError('Structure clone target ledger currency differs from the verified source system currency.', 409, 'CLONE_TARGET_CURRENCY_INCONSISTENT');
+        }
+        activateCoreBoundBooksSystem(tgtCtx.db, {
+          systemSlug: created.slug,
+          erpGuid: created.erpGuid,
+          pathGenerationId: created.pathGenerationId,
+          currency: targetCurrency,
+        });
         const completedSystem = getSystemById(created.id);
         measureClonePhase('pathGenerationActivationMs', () => pathReservations.transition({
           generationId: created.pathGenerationId,
@@ -5057,14 +5262,22 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         };
       } catch (error) {
         closeSystemContext(created.slug);
-        rollbackNewCatalogPaths(
-          provisioningOwnership.createdFiles,
-          provisioningOwnership.createdDirectories
-        );
-        measureClonePhase('rollbackCleanupMs', () => cleanupProvisioningGeneration({
-          generationId: created.pathGenerationId,
-          erpGuid: created.erpGuid,
-        }, provisioningOwnership));
+        if (coreCurrencyProvisioner) {
+          fenceCoreBoundProvisioning({
+            systemSlug: created.slug,
+            erpGuid: created.erpGuid,
+            pathGenerationId: created.pathGenerationId,
+          }, 'STRUCTURE_CLONE_FAILED');
+        } else {
+          rollbackNewCatalogPaths(
+            provisioningOwnership.createdFiles,
+            provisioningOwnership.createdDirectories
+          );
+          measureClonePhase('rollbackCleanupMs', () => cleanupProvisioningGeneration({
+            generationId: created.pathGenerationId,
+            erpGuid: created.erpGuid,
+          }, provisioningOwnership));
+        }
         throw error;
       } finally {
         reportCloneTimings('structure_only', 'completed_or_failed');
@@ -5080,6 +5293,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const { dbPath: srcDbPath, attachmentsDir: srcAttachmentsDir } = getSystemPaths(source);
     let provisioningReservation = null;
     let registered = null;
+    let coreBindingProvisioned = false;
+    let coreBindingIdentity = null;
     let slug = '';
     let dbFilename = '';
     let attachmentsDirname = '';
@@ -5100,6 +5315,13 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         reserveNewSystemPaths(cleanName, scopedOperationKey, requestFingerprint)
       );
       ({ slug, dbFilename, attachmentsDirname, erpGuid, erpDbFilename } = provisioningReservation);
+      const sourceCurrencyAnchor = assertCatalogBooksCurrencyBinding(srcCtx.db, source);
+      coreBindingIdentity = {
+        systemSlug: slug,
+        erpGuid,
+        pathGenerationId: provisioningReservation.generationId,
+        currency: sourceCurrencyAnchor.currency,
+      };
       tgtDbPath = catalogDatabasePath(`systems/${dbFilename}`, 'Cloned Books database path');
       tgtAttachmentsDir = catalogStoragePath(`systems/${attachmentsDirname}`, 'Cloned attachments directory');
       erpDir = catalogStoragePath(`erps/${erpGuid}`, 'Cloned ERP directory');
@@ -5171,6 +5393,19 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           ensureNewCatalogDirectory(entry.targetPath, clonePlan.verifiedDirectories, clonePlan.createdDirectories);
         }
       }
+      if (coreCurrencyProvisioner) {
+        const binding = coreCurrencyProvisioner.provisionSystemBook({
+          ...coreBindingIdentity,
+          name: cleanName,
+        });
+        coreBindingProvisioned = true;
+        if (binding?.currency !== sourceCurrencyAnchor.currency ||
+            binding?.erpGuid !== erpGuid ||
+            binding?.pathGenerationId !== provisioningReservation.generationId) {
+          throw new LedgerError('Core clone binding does not match the reserved target identity and source currency.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
+        }
+        coreCurrencyProvisioner.beginFirstLedgerProvisioning(coreBindingIdentity);
+      }
       measureClonePhase('booksDatabaseCopyMs', () =>
         fs.copyFileSync(srcDbPath, tgtDbPath, fs.constants.COPYFILE_EXCL)
       );
@@ -5209,6 +5444,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       tgtDb = measureClonePhase('targetBooksOpenAndMigrateMs', () =>
         createDatabase(tgtDbPath, { attachmentsDir: tgtAttachmentsDir, writeSetupTokenFile: false })
       );
+      rebindBooksSystemCurrencyAnchor(tgtDb, {
+        systemSlug: slug,
+        erpGuid,
+        pathGenerationId: provisioningReservation.generationId,
+        functionalCurrency: sourceCurrencyAnchor.currency,
+      });
       const cloneDesc =
         cleanMode === 'full_unmasked'
           ? `Unmasked (full data) ${cleanEnv.toUpperCase()} clone of ${source.name}`
@@ -5347,6 +5588,18 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           pathGenerationId: registered.pathGenerationId,
         });
       }
+      const targetCurrency = tgtDb.prepare(
+        'SELECT currency FROM ledgers WHERE id = 1'
+      ).get()?.currency;
+      if (targetCurrency !== sourceCurrencyAnchor.currency) {
+        throw new LedgerError('Full clone target ledger currency differs from the verified source system currency.', 409, 'CLONE_TARGET_CURRENCY_INCONSISTENT');
+      }
+      activateCoreBoundBooksSystem(tgtDb, {
+        systemSlug: slug,
+        erpGuid,
+        pathGenerationId: provisioningReservation.generationId,
+        currency: targetCurrency,
+      });
       const completedSystem = getSystemById(registered.id);
       pathReservations.transition({
         generationId: provisioningReservation.generationId,
@@ -5389,16 +5642,20 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           // ignore
         }
       }
-      if (clonePlan) {
-        // Do not infer ownership from post-failure existence. A sidecar may
-        // have appeared after preflight through an external actor; only paths
-        // explicitly created and recorded by this clone are eligible for rollback.
-        rollbackNewCatalogPaths(clonePlan.createdFiles, clonePlan.createdDirectories);
+      if (coreBindingProvisioned && coreBindingIdentity) {
+        fenceCoreBoundProvisioning(coreBindingIdentity, 'FULL_CLONE_FAILED');
+      } else {
+        if (clonePlan) {
+          // Do not infer ownership from post-failure existence. A sidecar may
+          // have appeared after preflight through an external actor; only paths
+          // explicitly created and recorded by this clone are eligible for rollback.
+          rollbackNewCatalogPaths(clonePlan.createdFiles, clonePlan.createdDirectories);
+        }
+        cleanupProvisioningGeneration(provisioningReservation, {
+          createdFiles: clonePlan?.createdFiles || [],
+          createdDirectories: clonePlan?.createdDirectories || [],
+        });
       }
-      cleanupProvisioningGeneration(provisioningReservation, {
-        createdFiles: clonePlan?.createdFiles || [],
-        createdDirectories: clonePlan?.createdDirectories || [],
-      });
       if (err?.code === 'PROVISIONING_TARGET_EXISTS') {
         throw new LedgerError('Full-data clone destination already exists; refusing to adopt or overwrite Catalog storage.', 409);
       }
@@ -7011,6 +7268,26 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       throw new LedgerError('Invalid system slug format.', 400);
     }
     const ctx = getSystemContext(sys.slug);
+    const currencyAnchor = ctx.db.prepare(`
+      SELECT system_slug AS systemSlug, erp_guid AS erpGuid,
+             path_generation_id AS pathGenerationId,
+             functional_currency AS functionalCurrency,
+             provisioning_state AS provisioningState,
+             first_ledger_created AS firstLedgerCreated
+      FROM books_system_currency_anchor WHERE id = 1
+    `).get();
+    if (!currencyAnchor || !['ACTIVE', 'UNBOUND'].includes(currencyAnchor.provisioningState)) {
+      throw new LedgerError(
+        'Backup is blocked because the Books currency anchor is missing or in an incomplete provisioning state.',
+        409,
+        'BOOKS_SYSTEM_CURRENCY_UNAVAILABLE'
+      );
+    }
+    let currencyAuthority = 'UNBOUND';
+    if (currencyAnchor.provisioningState === 'ACTIVE') {
+      assertCatalogBooksCurrencyBinding(ctx.db, sys);
+      currencyAuthority = 'CORE_BOOKS_BOUND';
+    }
     const { attachmentsDir } = getSystemPaths(sys);
     const dbBuffer = snapshotSqliteToBuffer(ctx.db);
     const dateStamp = utcNowIso().slice(0, 10);
@@ -7109,6 +7386,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       system: {
         slug: sys.slug,
         name: sys.name,
+        pathGenerationId: sys.pathGenerationId,
+        currencyAuthority,
         enabledModules: [...(sys.enabledModules || [])].sort(),
         erpGuid: sys.erpGuid || '',
         dbFilename: sys.dbFilename,
@@ -7411,6 +7690,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             const columns = stagedDb.prepare(`PRAGMA table_info(${quotedTable})`).all();
             for (const column of columns) {
               const columnName = String(column.name || '').toLowerCase();
+              if (label === 'Books' && tableName === 'books_system_currency_anchor' &&
+                  columnName === 'erp_guid') continue; // Rebound with the complete Catalog generation after staging.
               if (!['erp_guid', 'module_guid', 'owner_module_guid'].includes(columnName)) continue;
               if (tableName === 'accounts' && columnName === 'owner_module_guid' &&
                   columns.some((item) => String(item.name || '').toLowerCase() === 'owner_module_key')) continue;
@@ -7570,6 +7851,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-restore-check-'));
     const tmpDbPath = path.join(tmpDir, 'restore.db');
     let validatedLedgerMeta = null;
+    let validatedCurrencyAnchor = null;
     try {
       fs.writeFileSync(tmpDbPath, dbBytes);
       const checkDb = createDatabase(tmpDbPath, { attachmentsDir: path.join(tmpDir, 'attachments'), writeSetupTokenFile: false });
@@ -7584,6 +7866,21 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           .get();
         if (!row) {
           throw new LedgerError('Backup database does not contain a valid Entry bookkeeping ledger.', 400);
+        }
+        validatedCurrencyAnchor = resolveBooksSystemCurrency(checkDb);
+        const currencyIntegrity = checkDb.prepare(
+          'SELECT COUNT(*) AS count, COUNT(DISTINCT currency) AS distinctCurrencies, MIN(currency) AS currency FROM ledgers'
+        ).get();
+        if (validatedCurrencyAnchor.currency !== row.currency ||
+            validatedCurrencyAnchor.systemSlug !== manifest?.system?.slug ||
+            validatedCurrencyAnchor.erpGuid !== sourceErpGuid ||
+            (manifest?.system?.pathGenerationId &&
+              validatedCurrencyAnchor.pathGenerationId !== manifest.system.pathGenerationId) ||
+            !validatedCurrencyAnchor.firstLedgerCreated ||
+            Number(currencyIntegrity.count) < 1 ||
+            Number(currencyIntegrity.distinctCurrencies) !== 1 ||
+            currencyIntegrity.currency !== validatedCurrencyAnchor.currency) {
+          throw new LedgerError('Backup Books ledgers do not agree with the verified Bookkeeping System functional currency.', 409, 'RESTORE_SOURCE_CURRENCY_INCONSISTENT');
         }
         validatedLedgerMeta = row;
       } finally {
@@ -8395,7 +8692,34 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         required: true,
         allowedStates: ['active'],
       });
-
+      // Inspect the persisted Books currency binding without opening a
+      // tenant context. Context construction may migrate/write the database
+      // and requires the attachments directory to exist; restore-overwrite
+      // must be able to recover a missing attachment tree and must leave the
+      // target database byte-for-byte untouched until publication.
+      const { dbPath: targetBooksDbPath } = getSystemPaths(target);
+      let targetBooksDb = null;
+      let targetCurrencyAnchor;
+      try {
+        targetBooksDb = new DatabaseSync(targetBooksDbPath, { readOnly: true });
+        targetCurrencyAnchor = assertCatalogBooksCurrencyBinding(
+          targetBooksDb,
+          target,
+          activeTargetGeneration
+        );
+      } finally {
+        targetBooksDb?.close();
+      }
+      // Currency mismatch is reported here. Tenant identity mismatch is
+      // checked below against the complete ERP/module identity tuple so the
+      // established RESTORE_IDENTITY_MISMATCH result remains authoritative.
+      if (validatedCurrencyAnchor.currency !== targetCurrencyAnchor.currency) {
+        throw new LedgerError(
+          'Same-tenant restore cannot replace the target Bookkeeping System functional currency.',
+          409,
+          'RESTORE_FUNCTIONAL_CURRENCY_MISMATCH'
+        );
+      }
       // Validate the complete target generation before constructing any
       // overwrite path. Every actual destination is then resolved from these
       // immutable claims, not from archive paths or mutable row fields.
@@ -8835,6 +9159,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     let provisioningReservation = null;
     let registered = null;
+    let coreBindingProvisioned = false;
+    let coreBindingIdentity = null;
     let slug = '';
     let dbFilename = '';
     let attachmentsDirname = '';
@@ -9036,6 +9362,25 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     const createdRestoreFiles = [];
     let restoreJournalCreated = false;
     try {
+      coreBindingIdentity = {
+        systemSlug: slug,
+        erpGuid,
+        pathGenerationId: provisioningReservation.generationId,
+        currency: validatedCurrencyAnchor.currency,
+      };
+      if (coreCurrencyProvisioner) {
+        const binding = coreCurrencyProvisioner.provisionSystemBook({
+          ...coreBindingIdentity,
+          name: finalName,
+        });
+        coreBindingProvisioned = true;
+        if (binding?.currency !== validatedCurrencyAnchor.currency ||
+            binding?.erpGuid !== erpGuid ||
+            binding?.pathGenerationId !== provisioningReservation.generationId) {
+          throw new LedgerError('Core restore binding does not match the reserved target identity and verified source currency.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
+        }
+        coreCurrencyProvisioner.beginFirstLedgerProvisioning(coreBindingIdentity);
+      }
       restoreOperationJournal.create({
         operationId: restorePlan.operationId,
         mode: 'restore_as_new',
@@ -9094,6 +9439,21 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       restoreOperationJournal.advance(restorePlan.operationId, 'databases_published');
       restoreStage.cleanup();
 
+      const restoredBooksDb = createDatabase(dbPath, {
+        attachmentsDir,
+        writeSetupTokenFile: false,
+      });
+      try {
+        rebindBooksSystemCurrencyAnchor(restoredBooksDb, {
+          systemSlug: slug,
+          erpGuid,
+          pathGenerationId: provisioningReservation.generationId,
+          functionalCurrency: validatedCurrencyAnchor.currency,
+        });
+      } finally {
+        restoredBooksDb.close();
+      }
+
       registered = registerExistingSystemFile({
         slug,
         name: finalName,
@@ -9121,8 +9481,14 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       }));
       restoreOperationJournal.advance(restorePlan.operationId, 'registered');
 
+      const restoredContext = fencedProvisioningMutation(() => getSystemContext(registered.slug));
+      activateCoreBoundBooksSystem(restoredContext.db, {
+        systemSlug: slug,
+        erpGuid,
+        pathGenerationId: provisioningReservation.generationId,
+        currency: validatedCurrencyAnchor.currency,
+      });
       fencedProvisioningMutation(() => {
-        getSystemContext(registered.slug);
         recordCatalogEvent(actorUsername, 'system.restore', registered.slug, registered.name, {
           attachmentsRestored: attachmentFiles.length,
           erpRestored: Boolean(erpDbBytes),
@@ -9163,19 +9529,28 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         err = new AggregateError([err, cleanupError], 'Restore failed and its private staging workspace could not be safely removed.');
       }
       closeSystemContext(slug);
-      // Roll back only paths explicitly created by this restore attempt.
-      // Keep physical cleanup best-effort so a failed unlink cannot bypass the
-      // generation-level claim check, identity tombstoning and manual-repair fence.
-      rollbackNewCatalogPaths(createdRestoreFiles, createdRestoreDirectories);
-      const cleanupVerified = cleanupProvisioningGeneration(provisioningReservation, {
-        createdFiles: createdRestoreFiles,
-        createdDirectories: createdRestoreDirectories,
-      });
+      let cleanupVerified = false;
+      if (coreBindingProvisioned && coreBindingIdentity) {
+        // Core has committed in a separate database. Keep every restore-owned
+        // resource and fence the Catalog generation; cleanup cannot retire
+        // only one side of the cross-database operation.
+        fenceCoreBoundProvisioning(coreBindingIdentity, 'RESTORE_AS_NEW_FAILED');
+      } else {
+        rollbackNewCatalogPaths(createdRestoreFiles, createdRestoreDirectories);
+        cleanupVerified = cleanupProvisioningGeneration(provisioningReservation, {
+          createdFiles: createdRestoreFiles,
+          createdDirectories: createdRestoreDirectories,
+        });
+      }
       if (restoreJournalCreated) {
         restoreOperationJournal.advance(
           restorePlan.operationId,
           cleanupVerified ? 'rolled_back' : 'manual_repair',
-          { disposition: cleanupVerified ? 'owned_targets_removed_and_generation_retired' : 'cleanup_incomplete_or_unverified_manual_repair' },
+          { disposition: cleanupVerified
+            ? 'owned_targets_removed_and_generation_retired'
+            : (coreBindingProvisioned
+              ? 'cross_store_state_retained_or_cleanup_unverified_manual_repair'
+              : 'cleanup_incomplete_or_unverified_manual_repair') },
         );
       }
       throw err;
@@ -9227,6 +9602,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     catalogDb,
     traceStore,
     pathReservations,
+    setCoreCurrencyProvisioner,
+    getCoreService,
     getCatalogSettings,
     updateCatalogSettings,
     seedCatalogAdminFromHash,

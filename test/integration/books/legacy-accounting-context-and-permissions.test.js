@@ -158,18 +158,34 @@ test('wizard createLedgerSystem atomically creates custom metadata, custom Chart
     { name: 'AU Auto FY', currency: 'AUD', openingDate: '2026-11-29' },
     admin
   );
-  const ukDefault = ledger.createLedgerSystem(
-    { name: 'UK Auto FY', currency: 'GBP', openingDate: '2026-11-29' },
-    admin
-  );
-  const nzDefault = ledger.createLedgerSystem(
-    { name: 'NZ Auto FY', currency: 'NZD', openingDate: '2026-11-29' },
-    admin
-  );
-  const usDefault = ledger.createLedgerSystem(
-    { name: 'US Auto FY', currency: 'USD', openingDate: '2026-11-29' },
-    admin
-  );
+  const createCurrencySystem = (slug, currency, erpGuid, pathGenerationId) => {
+    const currencyDb = createDatabase(':memory:', {
+      bookkeepingSystemIdentity: {
+        systemSlug: slug,
+        erpGuid,
+        pathGenerationId,
+        functionalCurrency: currency,
+      },
+    });
+    currencyDb.prepare(
+      "UPDATE books_system_currency_anchor SET provisioning_state = 'ACTIVE', updated_at = ? WHERE id = 1"
+    ).run(new Date().toISOString());
+    return { db: currencyDb, ledger: createLedger(currencyDb) };
+  };
+  const uk = createCurrencySystem('uk-books', 'GBP',
+    '123e4567-e89b-42d3-a456-426614174010', '123e4567-e89b-42d3-a456-426614174011');
+  const nz = createCurrencySystem('nz-books', 'NZD',
+    '123e4567-e89b-42d3-a456-426614174012', '123e4567-e89b-42d3-a456-426614174013');
+  const us = createCurrencySystem('us-books', 'USD',
+    '123e4567-e89b-42d3-a456-426614174014', '123e4567-e89b-42d3-a456-426614174015');
+  t.after(() => {
+    uk.db.close();
+    nz.db.close();
+    us.db.close();
+  });
+  const ukDefault = uk.ledger.createLedgerSystem({ name: 'UK Auto FY', openingDate: '2026-11-29' });
+  const nzDefault = nz.ledger.createLedgerSystem({ name: 'NZ Auto FY', openingDate: '2026-11-29' });
+  const usDefault = us.ledger.createLedgerSystem({ name: 'US Auto FY', openingDate: '2026-11-29' });
   assert.equal(auDefault.fiscalYearStart, '2026-07-01T00:00:00.000Z');
   assert.equal(auDefault.fiscalYearEnd, '2027-06-30T00:00:00.000Z');
   assert.equal(ukDefault.fiscalYearStart, '2026-04-06T00:00:00.000Z');
