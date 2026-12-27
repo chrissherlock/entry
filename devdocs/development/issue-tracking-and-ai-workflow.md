@@ -65,6 +65,7 @@ The acceptance-gate standard applies independently at every level: parent issues
 
 ## 2.5 Issue title standard
 
+The issue title is the short, searchable statement of the work item. It must let a reader understand the affected subject and the intended change or problem without opening the body. Write titles consistently; do not use the title as a substitute for metadata, hierarchy or acceptance criteria.
 
 ### Metadata-only top-level tracker titles
 
