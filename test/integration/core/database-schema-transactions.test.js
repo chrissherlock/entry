@@ -532,11 +532,15 @@ test('createDatabase creates a fresh on-disk DB and supports idempotent repeated
     const db1 = createDatabase(dbPath, { skipEnvInitialAdmin: true });
     try {
       assert.equal(db1.isTransaction, false);
-      assert.equal(db1.prepare('PRAGMA user_version').get().user_version, 6);
+      assert.equal(db1.prepare('PRAGMA user_version').get().user_version, 7);
       assert.equal(fs.existsSync(path.join(tmpDir, '.first-run-setup-token')), true);
       const ledger = db1.prepare('SELECT id, name FROM ledgers').get();
       assert.equal(ledger.name, 'Default');
-      db1.prepare("INSERT INTO ledgers (name, currency) VALUES ('Secondary Entity', 'USD')").run();
+      assert.throws(
+        () => db1.prepare("INSERT INTO ledgers (name, currency) VALUES ('Secondary Entity', 'USD')").run(),
+        /Ledger currency must match the Bookkeeping System functional currency anchor/
+      );
+      db1.prepare("INSERT INTO ledgers (name, currency) VALUES ('Secondary Entity', 'AUD')").run();
     } finally {
       db1.close();
     }
@@ -545,13 +549,13 @@ test('createDatabase creates a fresh on-disk DB and supports idempotent repeated
     const db2 = createDatabase(dbPath, { skipEnvInitialAdmin: true });
     try {
       assert.equal(db2.isTransaction, false);
-      assert.equal(db2.prepare('PRAGMA user_version').get().user_version, 6);
+      assert.equal(db2.prepare('PRAGMA user_version').get().user_version, 7);
       const ledgers = db2.prepare('SELECT name, currency FROM ledgers ORDER BY id ASC').all();
       assert.deepEqual(
         ledgers.map((l) => ({ name: l.name, currency: l.currency })),
         [
           { name: 'Default', currency: 'AUD' },
-          { name: 'Secondary Entity', currency: 'USD' },
+          { name: 'Secondary Entity', currency: 'AUD' },
         ],
       );
     } finally {
