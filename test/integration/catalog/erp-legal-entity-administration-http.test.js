@@ -51,7 +51,7 @@ async function withServer(role, activeDuty, run, options = {}) {
       req.requestId = 'req:http-test';
       next();
     },
-    resolveErpStore: () => ({ legalEntityAdministration: service }),
+    resolveErpStore: () => ({ legalEntityAdministration: service, resolveIdentityVerification: options.resolveIdentityVerification, hasPostedHistory: () => false }),
   }));
   const server = app.listen(0);
   try {
@@ -164,4 +164,50 @@ test('disabled, integration and wrong-system principals cannot enumerate legal e
     assert.equal(response.status, 409);
     assert.equal((await response.json()).code, 'LEGAL_ENTITY_SYSTEM_IDENTITY_MISMATCH');
   }, { tenantErpGuid: 'other-system' });
+});
+
+
+test('tenant ERP store supplies the #1000 resolver with the authenticated checker context', async () => {
+  let resolverInput = null;
+  await withServer('owner', 'operator', async (base, db) => {
+    const created = await fetch(base + '/legal-entities', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ displayLabel: 'Resolver entity', reason: 'Synthetic resolver wiring test.' }),
+    });
+    const entity = await created.json();
+    const proposalResponse = await fetch(base + '/legal-entities/owner-proposals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        accountingEntityRef: entity.accountingEntityRef,
+        expectedOwnerVersion: 0,
+        effectiveAt: '2000-01-01T00:00:00.000Z',
+        claimRef: 'claim:http:resolver',
+        verificationDecisionRef: 'decision:http:resolver',
+        reason: 'Synthetic resolver proposal.',
+      }),
+    });
+    assert.equal(proposalResponse.status, 201);
+    const proposal = await proposalResponse.json();
+    const response = await fetch(base + '/legal-entities/owner-proposals/' + proposal.proposalRef + '/decision', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-test-role': 'controller' },
+      body: JSON.stringify({ decision: 'APPROVED', reason: 'Checker resolution attempt.' }),
+    });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).code, 'IDENTITY_REFERENCE_RESOLVER_UNAVAILABLE');
+    assert.equal(resolverInput.actorPrincipalRef, '8');
+    assert.equal(resolverInput.actor.identityContext.tenantErpGuid, 'test-erp-guid');
+    assert.equal(resolverInput.purpose, 'LEGAL_ENTITY_OWNER_ASSIGNMENT');
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS count FROM bookkeeping_system_owner_history').get().count), 0);
+  }, {
+    resolveIdentityVerification: (input) => {
+      resolverInput = input;
+      const error = new Error('The owning #627/#629 reference resolvers are not configured.');
+      error.status = 503;
+      error.code = 'IDENTITY_REFERENCE_RESOLVER_UNAVAILABLE';
+      throw error;
+    },
+  });
 });
