@@ -225,6 +225,12 @@ test('current-reliance resolver returns exact #625 basis and fails closed for st
       effectiveAt:'2027-01-01T00:00:00.000Z',actorPrincipalRef:'human:9',actor:resolver,
     }),(e) => e.code === 'IDENTITY_DECISION_NOT_CURRENT' || e.code === 'IDENTITY_DECISION_OUTSIDE_VALIDITY');
     svc.recordLifecycleEvent({
+      targetKind:'EVIDENCE',targetRef:evidence.evidenceDocumentRef,eventType:'DISPUTE_OPENED',
+      affectedPurpose:'LEGAL_ENTITY_OWNER_ASSIGNMENT',effectiveAt:'2026-01-05T00:00:00.000Z',
+      actorPrincipalRef:'human:8',actor:verifier,reasonCode:'SOURCE_CHALLENGE',reason:'Synthetic evidence dispute.',
+      correlationRef:'request:evidence-dispute:open',
+    });
+    svc.recordLifecycleEvent({
       targetKind:'DECISION',targetRef:decision.verificationDecisionRef,eventType:'DISPUTE_OPENED',
       affectedPurpose:'LEGAL_ENTITY_OWNER_ASSIGNMENT',effectiveAt:'2026-01-05T00:00:00.000Z',
       actorPrincipalRef:'human:8',actor:verifier,reasonCode:'CHALLENGE',reason:'Synthetic decision dispute.',
@@ -240,6 +246,17 @@ test('current-reliance resolver returns exact #625 basis and fails closed for st
       affectedPurpose:'LEGAL_ENTITY_OWNER_ASSIGNMENT',effectiveAt:'2026-01-07T00:00:00.000Z',
       actorPrincipalRef:'human:8',actor:verifier,reasonCode:'RESOLVED',reason:'Synthetic dispute resolution.',
       correlationRef:'request:dispute:resolve',
+    });
+    assert.throws(() => svc.resolveForAccountingEntity({
+      claimRef:claim.claimRef,verificationDecisionRef:decision.verificationDecisionRef,
+      accountingEntityRef:'ae_synthetic_1',effectiveAt:'2026-01-08T00:00:00.000Z',
+      actorPrincipalRef:'human:9',actor:resolver,
+    }),(e) => e.code === 'IDENTITY_DECISION_DISPUTED');
+    svc.recordLifecycleEvent({
+      targetKind:'EVIDENCE',targetRef:evidence.evidenceDocumentRef,eventType:'DISPUTE_RESOLVED',
+      affectedPurpose:'LEGAL_ENTITY_OWNER_ASSIGNMENT',effectiveAt:'2026-01-08T00:00:00.000Z',
+      actorPrincipalRef:'human:8',actor:verifier,reasonCode:'SOURCE_REVIEWED',reason:'Synthetic evidence dispute resolution.',
+      correlationRef:'request:evidence-dispute:resolve',
     });
     assert.equal(svc.resolveForAccountingEntity({
       claimRef:claim.claimRef,verificationDecisionRef:decision.verificationDecisionRef,
