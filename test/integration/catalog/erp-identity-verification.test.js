@@ -151,6 +151,7 @@ test('evidence provenance separates submitter, acquirer, authority and channel; 
   try {
     const svc = service(db), claim = createClaim(svc);
     const evidence = createEvidence(svc);
+    assert.deepEqual(createEvidence(service(db,{resolveAuthority:undefined})),evidence);
     assert.match(evidence.evidenceDocumentRef,/^ied_[0-9a-f]{32}$/);
     const row = db.prepare('SELECT * FROM erp_identity_evidence_documents').get();
     assert.equal(row.acquired_by_principal_ref,'human:7');
@@ -180,6 +181,7 @@ test('decision requires exact linked evidence, profile, authority, channel and e
     assert.throws(() => createDecision(svc,claim,evidence,{evidenceRefs:[]}),(e) => e.code === 'IDENTITY_DECISION_EVIDENCE_REQUIRED');
     svc.linkEvidence({claimRef:claim.claimRef,claimVersion:1,evidenceDocumentRef:evidence.evidenceDocumentRef,evidenceRoleRef:ROLE_SUPPORTS,actorPrincipalRef:'human:7',actor:maker,reasonCode:'LINK',reason:'Link synthetic evidence.',requestRef:'request:link:decision'});
     const decision = createDecision(svc,claim,evidence);
+    assert.deepEqual(createDecision(service(db,{resolveJurisdictionProfile:undefined}),claim,evidence),decision);
     assert.equal(decision.finding,'SUPPORTED');
     assert.equal(decision.assuranceLevel,'INDEPENDENTLY_AUTHORITY_CONFIRMED');
     assert.equal(Number(db.prepare('SELECT COUNT(*) AS n FROM erp_identity_decision_evidence').get().n),1);
