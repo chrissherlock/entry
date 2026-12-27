@@ -119,9 +119,9 @@ Each phase is one tracking issue, split into small commits with unit tests and t
 - **Exit:** `npm run test:accounting` and `npm test` unchanged; a test enumerates write paths so a new bypass fails CI.
 
 ### Phase 2 — Ledger groups: schema, configuration, mapping (M)
-- v7 schema and migration, group/member/mapping services, `mappings:sync`, completeness validation, Admin Duty permission, audit events, minimal Settings UI.
+- v8 schema and migration, group/member/mapping services, `mappings:sync`, completeness validation, Admin Duty permission, audit events, minimal Settings UI.
 - No mirroring yet; groups can be defined but not activated.
-- **Exit:** migration tests (v6 → v7, fresh v7, backup/restore round-trip); API contract tests; RBAC tests.
+- **Exit:** migration tests (v7 → v8, fresh v8, backup/restore round-trip); API contract tests; RBAC tests.
 
 ### Phase 3 — Mirroring engine (L, highest risk)
 - Mirror inside `createJournalEntry`, `createItemizedExpense` and `voidJournalEntry`; atomic failure; period-lock and control-account behaviour per D8/D12; direct-post guard (D10); recurring and auto-reversal flow; approvals; command and ledger-event responses with `mirrors`; one outbox event per leading entry.
@@ -136,7 +136,7 @@ Each phase is one tracking issue, split into small commits with unit tests and t
 - **Exit:** report reconciles to the consistency check; Playwright smoke test for group setup and a mirrored posting; accessibility targets preserved.
 
 ### Phase 6 — Promotion, compatibility and release gates (M)
-- Group-aware change packages and de-identified clones; catalog representation; compatibility matrix and manifest (`books-api` 1.3, `ledger-events` 1.2, `books.db` v7) with `npm run check:compatibility`; OpenAPI and `docs/api/books-v1.md`.
+- Group-aware change packages and de-identified clones; catalog representation; compatibility matrix and manifest (`books-api` 1.3, `ledger-events` 1.2, `books.db` v8) with `npm run check:compatibility`; OpenAPI and `docs/api/books-v1.md`.
 - **Exit:** DEV → TEST → PROD promotion test with a group; contract tests green.
 
 ### Phase 7 — Valuation differences (separate plan, deferred)
@@ -157,7 +157,7 @@ Invariant-first, following [test-methodology.md](../testing/test-methodology.md)
 | I6 | **Control-account tie-out:** zero variance in every ledger of the group. | cross-module |
 | I7 | **Access:** a user without access to a parallel ledger cannot read or post to it, yet their leading posts still mirror. | integration/core |
 | I8 | **Immutability:** new provenance columns cannot be changed after insert. | unit |
-| I9 | **Migration and promotion:** v6 → v7 preserves rows; backup/restore and change-package round trips include groups. | migrations |
+| I9 | **Migration and promotion:** v7 → v8 preserves rows; backup/restore and change-package round trips include groups. | migrations |
 
 Release gates: `npm run test:accounting`, `npm run check:compatibility`, `npm test`, and `npm run test:e2e` for the UI slice. Record actual command output in the completion record when this plan moves to `devdocs/plans/completed/`.
 
