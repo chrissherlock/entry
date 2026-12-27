@@ -43,10 +43,10 @@ function adapters(overrides = {}) {
     resolveClaimPredicate: (a) => ({ valid:true,systemRef:SYSTEM,predicateRef:a.predicateRef,predicateVersion:a.predicateVersion,allowedSubjectKinds:['LEGAL_PERSON'],allowedValueKinds:['REFERENCE'],requiresIdentifierAssignment:false,validFrom:'2000-01-01T00:00:00.000Z' }),
     resolveIdentifierAssignment: (a) => ({ valid:true,systemRef:SYSTEM,identifierAssignmentRef:a.identifierAssignmentRef,identifierTypeRef:a.identifierTypeRef,identifierTypeVersion:a.identifierTypeVersion }),
     resolveIdentifierType: (a) => ({ valid:true,systemRef:SYSTEM,identifierTypeRef:a.identifierTypeRef,identifierTypeVersion:a.identifierTypeVersion }),
-    resolveJurisdictionProfile: (a) => ({ valid:true,systemRef:SYSTEM,jurisdictionProfileRef:a.jurisdictionProfileRef,profileVersion:a.profileVersion,validFrom:'2000-01-01T00:00:00.000Z' }),
-    resolveAuthority: (a) => ({ valid:true,systemRef:SYSTEM,authorityRef:a.authorityRef,authorityVersion:a.authorityVersion,validFrom:'2000-01-01T00:00:00.000Z' }),
-    resolveVerificationChannel: (a) => ({ valid:true,systemRef:SYSTEM,verificationChannelRef:a.verificationChannelRef,channelVersion:a.channelVersion,authorityRef:a.authorityRef,authorityVersion:a.authorityVersion,validFrom:'2000-01-01T00:00:00.000Z' }),
-    resolveVerifierEligibility: (a) => ({ valid:true,systemRef:SYSTEM,verifierPrincipalRef:a.verifierPrincipalRef,verifierEligibilityRuleRef:a.verifierEligibilityRuleRef,verifierRuleVersion:a.verifierRuleVersion,makerVerifierMustDiffer:true,validFrom:'2000-01-01T00:00:00.000Z' }),
+    resolveJurisdictionProfile: (a) => ({ valid:true,systemRef:SYSTEM,jurisdictionProfileRef:a.jurisdictionProfileRef,profileVersion:a.profileVersion,legalFormRef:a.legalFormRef,legalFormVersion:a.legalFormVersion,validFrom:'2000-01-01T00:00:00.000Z' }),
+    resolveAuthority: (a) => ({ valid:true,systemRef:SYSTEM,authorityRef:a.authorityRef,authorityVersion:a.authorityVersion,jurisdictionProfileRef:a.jurisdictionProfileRef,profileVersion:a.profileVersion,validFrom:'2000-01-01T00:00:00.000Z' }),
+    resolveVerificationChannel: (a) => ({ valid:true,systemRef:SYSTEM,verificationChannelRef:a.verificationChannelRef,channelVersion:a.channelVersion,authorityRef:a.authorityRef,authorityVersion:a.authorityVersion,jurisdictionProfileRef:a.jurisdictionProfileRef,profileVersion:a.profileVersion,validFrom:'2000-01-01T00:00:00.000Z' }),
+    resolveVerifierEligibility: (a) => ({ valid:true,eligible:true,systemRef:SYSTEM,verifierPrincipalRef:a.verifierPrincipalRef,verifierEligibilityRuleRef:a.verifierEligibilityRuleRef,verifierRuleVersion:a.verifierRuleVersion,jurisdictionProfileRef:a.jurisdictionProfileRef,profileVersion:a.profileVersion,authorityRef:a.authorityRef,authorityVersion:a.authorityVersion,verificationChannelRef:a.verificationChannelRef,channelVersion:a.channelVersion,makerVerifierMustDiffer:true,validFrom:'2000-01-01T00:00:00.000Z' }),
     ...overrides,
   };
 }
