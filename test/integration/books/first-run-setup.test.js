@@ -574,15 +574,15 @@ test('Books startup warns and preserves a legacy stale token file when its clean
     assert.equal(fs.existsSync(tokenPath), false);
 
     // Simulate a pre-fix installation where cleanup failed after the hash was cleared.
-    fs.writeFileSync(tokenPath, `${rawToken}\\n`, { mode: 0o600 });
+    fs.writeFileSync(tokenPath, `${rawToken}\n`, { mode: 0o600 });
+    let legacyCleanupWarning = '';
     console.warn = (...args) => {
       const text = args.map((value) => (
         typeof value === 'string' ? value : JSON.stringify(value)
       )).join(' ');
       assert.doesNotMatch(text, new RegExp(rawToken));
       if (text.includes('SETUP_TOKEN_CLEANUP_HASH_MISSING')) {
-        console.warn = originalWarn;
-        restarted._legacyCleanupWarning = text;
+        legacyCleanupWarning = text;
       }
     };
     db.close();
@@ -593,7 +593,7 @@ test('Books startup warns and preserves a legacy stale token file when its clean
       restarted.prepare('SELECT first_run_setup_token_hash AS hash FROM system_settings WHERE id = 1').get().hash,
       '',
     );
-    assert.match(restarted._legacyCleanupWarning || '', /SETUP_TOKEN_CLEANUP_HASH_MISSING/);
+    assert.match(legacyCleanupWarning, /SETUP_TOKEN_CLEANUP_HASH_MISSING/);
   } finally {
     console.warn = originalWarn;
     if (restarted) restarted.close();
