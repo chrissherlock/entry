@@ -8664,6 +8664,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const dbPath = booksClaim.absolutePath;
       const attachmentsDir = attachmentsClaim.absolutePath;
       const erpDbPath = erpClaim.absolutePath;
+      const targetBooksIdentity = resolveSystemBookIdentity(target, dbPath);
+      if (targetBooksIdentity.baseCurrency !== String(validatedLedgerMeta.currency || '').trim().toUpperCase()) {
+        throw new LedgerError('Same-tenant restore cannot change the target Bookkeeping System functional currency.', 409, 'RESTORE_FUNCTIONAL_CURRENCY_MISMATCH');
+      }
       const bakPath = catalogPathExists(dbPath)
         ? catalogStoragePath(
             booksClaim.relativePath + '.pre-restore-' + Date.now() + '.bak',
