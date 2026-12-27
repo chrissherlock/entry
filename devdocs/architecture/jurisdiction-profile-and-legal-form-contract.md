@@ -134,13 +134,15 @@ Every relationship must identify:
 | `authority_basis_ref` | Typed basis: statute, trust deed, partnership agreement, constitution, resolution, appointment instrument, power of attorney, court/tribunal order, delegation or other recognised basis. |
 | `jurisdiction_profile_ref` + `profile_version` | Exact jurisdiction and immutable profile version governing interpretation. |
 | `authority_ref` + version | Source authority/issuer and version, including its competence and scope. A document issuer is not automatically the legal authority. |
-| `claim_ref`, `evidence_ref`, `verification_decision_ref` | Separate #630-owned claim/evidence/decision references. A relationship assertion or uploaded instrument does not verify itself. |
+| `claim_ref` + exact `claim_version` | The #630-owned typed claim that asserts this relationship, with the relationship assertion (`relationship_ref`) as the claim subject or proposition target according to the #630 claim schema. Preserve the exact claim version; do not create a second competing claim store. |
+| `verification_decision_ref` | Exact #630 decision used for a stated purpose and time. The decision binds the exact claim version, evidence set, profile/authority/channel/verifier-rule versions and any #629 identifier versions used. |
+| Evidence references | Evidence-document refs and the exact supporting/contradicting evidence set remain owned and versioned by #630. The relationship record must not duplicate evidence payloads, provenance or decision findings. |
 | `valid_from`, `valid_to` | Legal-effective interval. `valid_to` is exclusive; null means no known end, not proof of indefinite authority. |
 | `recorded_at`, `recorded_by` | System-recording time and attributable actor, separate from legal-effective time. |
-| `lifecycle_state` | Profile-governed state for proposed, evidenced, verified-for-scope, disputed, suspended, expired, revoked, superseded or corrected assertions. State transitions require #630 decision/provenance semantics. |
-| `supersedes_ref` / `correction_ref` | Append-only link to prior assertions; never overwrite a past relationship or its evidence. |
+| `assertion_record_state` | State of this relationship assertion record only (for example, proposed, recorded, withdrawn, superseded or corrected). It must not encode evidence assurance, verification finding, dispute, legal effectiveness, expiry or revocation; those are separate #630 decision/claim overlays and legally sourced relationship events. |
+| `supersedes_ref` / `correction_ref` | Append-only link to prior assertions; never overwrite a past relationship, claim, decision or evidence set. |
 
-The schema above is a conceptual contract, not an approved database shape. The #630 decision must bind to the exact claim version, evidence set, profile/authority/channel and verifier-eligibility versions. #629 remains owner of identifier assignments and their protected values. The holder/represented-subject distinction must remain compatible with #628 and must not reinterpret `HAS_REGISTRATION_IDENTIFIER` or its identifier assignment as another claim subject.
+The schema above is a conceptual contract, not an approved database shape. A relationship is an asserted legal/capacity proposition, not its own proof: #630 owns the typed claim, evidence set, assessment and decision history. The relationship record references the exact claim version and the applicable decision; it does not copy evidence provenance, decision findings or a second lifecycle state machine. Under the accepted #630 model, claim origin, claim lifecycle, dispute overlay, assessment method/assurance, decision finding and current decision validity remain separate dimensions. A decision must bind the exact claim version, evidence set, profile/authority/channel and verifier-eligibility versions. #629 remains owner of identifier assignments and their protected values. The holder/represented-subject distinction must remain compatible with #628 and must not reinterpret `HAS_REGISTRATION_IDENTIFIER` or its identifier assignment as another claim subject.
 
 ### 9.2 Relationship types and cardinality rules
 
@@ -178,13 +180,14 @@ These examples are intentionally bounded; they do not establish a complete natio
 8. Succession, merger, trustee replacement, partner retirement or officeholder change does not automatically transfer all prior authority, identifier assignments, claims, evidence or accounting/ledger ownership. Each transfer requires a source-backed typed transition and separate owner-domain decision.
 9. Current authority is a query over the exact subject, capacity, scope, effective time, profile version, governing instrument and current #630 decision. It is not a timeless property on the party/person record.
 10. No commercial Core role, login permission, tenant administrator role, payment-rail verification, name match, registry identifier or uploaded document hash proves legal capacity or authority.
+11. Do not collapse relationship-record status, legal-effective events, claim lifecycle, dispute state, assessment assurance, decision finding and current decision validity into one `lifecycle_state` or `active` flag. The relationship assertion points to #630's exact claim/decision versions; #630 remains authoritative for evidence and verification lifecycle.
 
 ### 9.5 AC-02.3 verification boundary and remaining dependencies
 
 The relationship types, subject direction, scope attributes, effective/recorded time distinction, append-only correction semantics and prohibited inferences are drafted here and align with #628's verified AC-03.2 relationship matrix.
 
 **AC-02.3 is not yet VERIFIED.** Remaining evidence/owner work:
-- #630 must complete its detailed claim/evidence/decision lifecycle and access/redaction/retention controls, then confirm that each relationship decision can bind to exact versions and evidence without rewriting history.
+- The project owner has accepted #630's v1 claim/evidence/decision separation, including exact-version binding and distinct claim, dispute, assessment, finding and current-validity dimensions. #630 still owns the detailed gate evidence and access/redaction/retention controls; AC-02.3 must not treat that high-level acceptance as completion of #630's granular gates.
 - #627 must validate the Australian partnership/company examples and the intentionally unresolved trust/power-of-attorney/State-Territory cases; AC-02.2 owner review remains open.
 - The applicable jurisdiction profile must identify source authority competence, permitted verification channel and verifier eligibility for each relationship type.
 - #628 immediate-parent acceptance of its AC-03 package remains pending #627's jurisdiction-specific disposition.
