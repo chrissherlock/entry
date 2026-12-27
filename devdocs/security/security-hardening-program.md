@@ -1005,7 +1005,7 @@ The bounded correction retains the setup-token hash after the administrator tran
 
 Regression coverage is being added to `test/integration/books/first-run-setup.test.js` for permission and I/O failures, committed-admin preservation, restart retry, already-absent files, unsafe symlink and mismatched-content replacement preservation, and legacy hash-cleared stale files. Operator guidance and the security/test inventories are being reconciled.
 
-**Verification status:** implementation and focused regressions are on branch `fix/706-retry-books-setup-token-retirement`; hosted CI and profiling are pending. No acceptance gate is promoted to VERIFIED until the exact PR head passes.
+**Verification status:** hosted CI [run #52121104662](https://github.com/chrissherlock/entry/actions/runs/52121104662) and Node.js profiling [run #52121104684](https://github.com/chrissherlock/entry/actions/runs/52121104684) passed on implementation/test head `c5d047e340611a5ad5059579d8fe6a71e41b19e1`. All four Node.js test shards and all nine CI jobs passed. The subsequent verification-status documentation reconciliation is non-functional and is rechecked by the final PR-head CI run; immediate-parent acceptance remains pending.
 
 ## AC-35 — Backup artifact and first-run token destination assurance (2026-12-24)
 
