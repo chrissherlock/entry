@@ -3815,6 +3815,12 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             binding?.pathGenerationId !== provisioningReservation.generationId) {
           throw new LedgerError('Core did not establish the expected canonical Bookkeeping System currency binding.', 409, 'CORE_SYSTEM_CURRENCY_BINDING_INCONSISTENT');
         }
+        injectProvisioningFault('core-binding', 'after', {
+          systemSlug: slug,
+          erpGuid,
+          pathGenerationId: provisioningReservation.generationId,
+          currency: cleanCurrency,
+        });
       }
       db = createDatabase(dbPath, {
         attachmentsDir,
