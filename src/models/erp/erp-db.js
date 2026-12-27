@@ -26,6 +26,7 @@ import {
 import { ensureLegalEntityRegistrySchemaV1 } from './legal-entity-schema.js';
 import { ensureLegalEntityAdminSchemaV1 } from './legal-entity-admin-schema.js';
 import { createLegalEntityAdministrationService } from './legal-entity-admin.js';
+import { createIdentityVerificationService } from './identity-verification.js';
 import {
   evaluateSodConflicts,
   mapLegacyGlobalRoleToModuleGrants,
@@ -1441,6 +1442,27 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
 
   const legalEntityAdministration = createLegalEntityAdministrationService(erpDb, { recordAudit: recordErpAudit, bookkeepingSystemRef: erpGuid });
 
+  // Resolve exact #630 decisions on demand. This never installs the optional
+  // identity schema: an absent schema or owning #627/#629 resolver remains fail-closed.
+  function resolveIdentityVerification(input = {}) {
+    let identityService;
+    try {
+      identityService = createIdentityVerificationService(erpDb, {
+        systemRef: canonicalErpGuid,
+        recordAudit: recordErpAudit,
+      });
+    } catch (error) {
+      if (error?.code === 'IDENTITY_SCHEMA_NOT_INSTALLED') {
+        const unavailable = new Error('The explicit #630 identity-verification schema is not installed for this ERP system.');
+        unavailable.status = 503;
+        unavailable.code = 'VERIFICATION_RUNTIME_UNAVAILABLE';
+        throw unavailable;
+      }
+      throw error;
+    }
+    return identityService.resolveForAccountingEntity(input);
+  }
+
   return {
     db: erpDb,
     erpGuid,
@@ -1464,6 +1486,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     migrateFromBooksDb,
     recordErpAudit,
     legalEntityAdministration,
+    resolveIdentityVerification,
     hasPostedHistory,
     listErpAuditLogs,
     close,
