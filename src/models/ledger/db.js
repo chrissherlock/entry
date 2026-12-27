@@ -104,17 +104,64 @@ export function generateSetupToken() {
 
 export function writeFirstRunSetupTokenFile(dirPath, token) {
   if (!dirPath || !token) return null;
-  const tokenPath = path.join(path.resolve(dirPath), '.first-run-setup-token');
-  fs.mkdirSync(path.resolve(dirPath), { recursive: true });
-  fs.writeFileSync(tokenPath, `${token}\n`, { mode: 0o600 });
+  const resolvedDir = path.resolve(dirPath);
+  const tokenPath = path.join(resolvedDir, '.first-run-setup-token');
+  fs.mkdirSync(resolvedDir, { recursive: true });
+
+  let fd;
+  let createdIdentity = null;
+  let writeError = null;
   try {
-    fs.chmodSync(tokenPath, 0o600);
-  } catch {
-    // Ignore on filesystems without POSIX chmod
+    // O_CREAT | O_EXCL semantics refuse every existing directory entry,
+    // including symlinks, rather than following or truncating it.
+    fd = fs.openSync(tokenPath, 'wx', 0o600);
+    createdIdentity = fs.fstatSync(fd);
+    if (process.platform !== 'win32') {
+      // Apply the private mode to the opened file descriptor, never by
+      // resolving the pathname again after creation.
+      fs.fchmodSync(fd, 0o600);
+    }
+    fs.writeFileSync(fd, `${token}\\n`);
+  } catch (error) {
+    writeError = error;
   }
+
+  if (fd !== undefined) {
+    try {
+      fs.closeSync(fd);
+    } catch (error) {
+      if (!writeError) writeError = error;
+    }
+  }
+
+  if (writeError) {
+    if (createdIdentity) {
+      try {
+        const currentIdentity = fs.lstatSync(tokenPath);
+        if (currentIdentity.isFile()
+          && !currentIdentity.isSymbolicLink()
+          && currentIdentity.dev === createdIdentity.dev
+          && currentIdentity.ino === createdIdentity.ino) {
+          fs.unlinkSync(tokenPath);
+        }
+      } catch (cleanupError) {
+        // Preserve the original creation/write error while retaining cleanup
+        // failure detail for diagnostics without exposing the token value.
+        try {
+          Object.defineProperty(writeError, 'cleanupError', {
+            value: cleanupError,
+            configurable: true,
+          });
+        } catch {
+          // The original error remains authoritative.
+        }
+      }
+    }
+    throw writeError;
+  }
+
   return tokenPath;
 }
-
 export function resolveInitialAdminFromEnv(options = {}) {
   const opt = options.initialAdmin;
   if (opt && opt.username && opt.password) {
