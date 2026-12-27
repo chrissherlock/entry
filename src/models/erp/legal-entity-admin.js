@@ -32,6 +32,21 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
   const systemRef = cleanText(bookkeepingSystemRef, 'bookkeepingSystemRef', 160, { required: true });
   ensureLegalEntityAdminSchemaV1(db);
 
+  function assertEntityAssignable(accountingEntityRef) {
+    const lifecycle = db.prepare(`
+      SELECT event_type AS eventType
+      FROM accounting_entity_lifecycle_events
+      WHERE accounting_entity_ref = ?
+      ORDER BY rowid DESC LIMIT 1
+    `).get(accountingEntityRef);
+    if (lifecycle?.eventType === 'ARCHIVED' || lifecycle?.eventType === 'SUPERSEDED') {
+      const error = new Error('Archived or superseded accounting entities cannot receive system ownership.');
+      error.status = 409;
+      error.code = 'ACCOUNTING_ENTITY_NOT_ACTIVE';
+      throw error;
+    }
+  }
+
   function getAccountingEntity(accountingEntityRef) {
     const ref = cleanText(accountingEntityRef, 'accountingEntityRef', 80, { required: true });
     return mapEntity(db.prepare(`
@@ -198,6 +213,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
         error.code = 'ACCOUNTING_ENTITY_NOT_FOUND';
         throw error;
       }
+      assertEntityAssignable(entityRef);
       const current = db.prepare('SELECT version,owner_event_ref AS ownerEventRef,accounting_entity_ref AS ownerRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
       const currentVersion = Number(current?.version || 0);
       if (currentVersion !== expected || (current?.ownerEventRef || null) !== eventRef ||
@@ -382,6 +398,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
       }
 
       if (decision === 'APPROVED') {
+        assertEntityAssignable(latest.accounting_entity_ref);
         const basis = verification.basisRelationship;
         const required = [
           'subjectKind', 'subjectRef', 'jurisdictionProfileRef', 'profileVersion',
