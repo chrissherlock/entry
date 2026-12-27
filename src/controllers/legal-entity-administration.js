@@ -35,7 +35,7 @@ export function createLegalEntityAdministrationRouter({
       error.code = 'LEGAL_ENTITY_HUMAN_PRINCIPAL_REQUIRED';
       throw error;
     }
-    if (req.user.role === 'admin' || req.user.activeDuty !== 'operational') {
+    if (req.user.role === 'admin' || req.user.activeDuty !== 'operator') {
       const error = new Error('Legal-entity governance requires a specifically authorised operational-duty principal.');
       error.status = 403;
       error.code = 'LEGAL_ENTITY_OPERATIONAL_DUTY_REQUIRED';
