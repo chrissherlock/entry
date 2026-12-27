@@ -124,7 +124,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         SELECT
           id, ledger_id AS ledgerId, pay_period_start AS payPeriodStart,
           pay_period_end AS payPeriodEnd, pay_date AS payDate, description,
-          currency, total_gross_cents AS totalGrossCents, total_employer_tax_cents AS totalEmployerTaxCents,
+          currency, currency_verified AS currencyVerified, total_gross_cents AS totalGrossCents, total_employer_tax_cents AS totalEmployerTaxCents,
           total_tax_withheld_cents AS totalTaxWithheldCents,
           total_super_benefit_cents AS totalSuperBenefitCents,
           total_net_pay_cents AS totalNetPayCents,
@@ -162,7 +162,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       payDate: r.payDate,
       description: r.description || '',
       currency: r.currency || null,
-      currencyStatus: classifyLegacyPayrollCurrency({ currency: r.currency, currencyVerified: r.currency !== null && r.currency !== undefined }) === 'UNKNOWN' ? 'UNKNOWN' : 'VERIFIED',
+      currencyStatus: classifyLegacyPayrollCurrency({ currency: r.currency, currencyVerified: r.currencyVerified }) === 'UNKNOWN' ? 'UNKNOWN' : 'VERIFIED',
       totalGrossCents: Number(r.totalGrossCents),
       totalEmployerTaxCents: Number(r.totalEmployerTaxCents),
       totalTaxWithheldCents: Number(r.totalTaxWithheldCents),
@@ -357,13 +357,13 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
           ledger_id, pay_period_start, pay_period_end, pay_date, description,
           total_gross_cents, total_employer_tax_cents, total_tax_withheld_cents, total_super_benefit_cents, total_net_pay_cents,
           cash_account_id, wages_expense_account_id, payroll_tax_expense_account_id, tax_payable_account_id, super_payable_account_id,
-          journal_entry_id, created_by_user_id, created_by_username, created_at, currency
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+          journal_entry_id, created_by_user_id, created_by_username, created_at, currency, currency_verified
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
           activeLedger.id, validStart, validEnd, validPayDate, cleanDesc, totalGrossCents, totalEmployerTaxCents,
           totalTaxWithheldCents, totalSuperBenefitCents, totalNetPayCents, Number(cashAcc.id), Number(wagesAcc.id),
           payrollTaxExpAcc ? Number(payrollTaxExpAcc.id) : null, taxPayableAcc ? Number(taxPayableAcc.id) : null,
           superPayableAcc ? Number(superPayableAcc.id) : null, Number(journalEntry.id), actor && actor.id ? Number(actor.id) : null,
-          actor && actor.username || 'system', utcNowIso(), ledgerCurrency
+          actor && actor.username || 'system', utcNowIso(), ledgerCurrency, 1
         );
         const runId = Number(info.lastInsertRowid);
         const insertLine = db.prepare('INSERT INTO payroll_lines (run_id, employee_name, gross_cents, employer_tax_cents, tax_withheld_cents, super_benefit_cents, net_pay_cents) VALUES (?, ?, ?, ?, ?, ?, ?)');
@@ -413,13 +413,13 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         ledger_id, pay_period_start, pay_period_end, pay_date, description,
         total_gross_cents, total_employer_tax_cents, total_tax_withheld_cents, total_super_benefit_cents, total_net_pay_cents,
         cash_account_id, wages_expense_account_id, payroll_tax_expense_account_id, tax_payable_account_id, super_payable_account_id,
-        journal_entry_id, created_by_user_id, created_by_username, created_at, posting_operation_id, currency
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        journal_entry_id, created_by_user_id, created_by_username, created_at, posting_operation_id, currency, currency_verified
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         activeLedger.id, validStart, validEnd, validPayDate, cleanDesc,
         totalGrossCents, totalEmployerTaxCents, totalTaxWithheldCents, totalSuperBenefitCents, totalNetPayCents,
         Number(cashAcc.id), Number(wagesAcc.id), payrollTaxExpAcc ? Number(payrollTaxExpAcc.id) : null,
         taxPayableAcc ? Number(taxPayableAcc.id) : null, superPayableAcc ? Number(superPayableAcc.id) : null,
-        Number(journalEntry.id), actor && actor.id ? Number(actor.id) : null, actor && actor.username || 'system', utcNowIso(), operation.id, ledgerCurrency
+        Number(journalEntry.id), actor && actor.id ? Number(actor.id) : null, actor && actor.username || 'system', utcNowIso(), operation.id, ledgerCurrency, 1
       );
       const runId = Number(runInfo.lastInsertRowid);
       const insertLine = db.prepare('INSERT INTO payroll_lines (run_id, employee_name, gross_cents, employer_tax_cents, tax_withheld_cents, super_benefit_cents, net_pay_cents) VALUES (?, ?, ?, ?, ?, ?, ?)');
@@ -777,7 +777,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
         roleAccountIds.PAYROLL_TAX_EXPENSE || roleAccountIds.EMPLOYER_SUPER_EXPENSE || null,
         roleAccountIds.PAYG_WITHHOLDING_PAYABLE || roleAccountIds.PAYROLL_TAX_PAYABLE || null,
         roleAccountIds.SUPER_PAYABLE || null,
-        Number(journalEntry.id), actor?.id ? Number(actor.id) : null, actor?.username || 'system', utcNowIso(), operation.id, batchCurrency
+        Number(journalEntry.id), actor?.id ? Number(actor.id) : null, actor?.username || 'system', utcNowIso(), operation.id, batchCurrency, 1
       );
       const runId = Number(runInfo.lastInsertRowid);
       const linkInfo = db.prepare(
