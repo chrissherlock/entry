@@ -295,6 +295,10 @@ test('structure clone, full clone and restore-as-new preserve the same Core-boun
   assert.equal(restoredBinding.currency, 'USD');
   const restoredContext = catalog.getSystemContext(restored.system.slug);
   assert.equal(restoredContext.ledger.resolveLedger(1).currency, 'USD');
+  assert.throws(
+    () => restoredContext.db.prepare("UPDATE ledgers SET currency = 'AUD' WHERE id = 1").run(),
+    /Persisted ledger functional currency is immutable/
+  );
   const restoredAnchor = restoredContext.db.prepare(
     'SELECT system_slug AS systemSlug, erp_guid AS erpGuid, path_generation_id AS pathGenerationId FROM books_system_currency_anchor WHERE id = 1'
   ).get();
