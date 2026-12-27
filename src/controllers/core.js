@@ -654,25 +654,27 @@ export function createCoreRouter({
       const profileMode = String(bookProfile || '').toUpperCase() === 'PERSONAL'
         ? 'PERSONAL_BOOK'
         : 'MULTI_USER_SOD';
-      const currency = svc.systemCurrency.assertNewBookCurrency({
-        systemSlug: system.slug,
-        erpGuid: system.erpGuid,
-      });
-      const existing = svc.db.prepare('SELECT book_id FROM books WHERE book_id = ?').get(cleanId);
-      if (!existing) {
-        svc.governance.createBook({
-          bookId: cleanId,
-          name: system.name || cleanId,
-          baseCurrency: currency,
-          profileMode,
-          fiscalYearStartMd: '07-01',
+      withTransaction(svc.db, () => {
+        const currency = svc.systemCurrency.assertNewBookCurrency({
+          systemSlug: system.slug,
+          erpGuid: system.erpGuid,
         });
-      }
-      svc.systemCurrency.bindBookScope({
-        bookId: cleanId,
-        systemSlug: system.slug,
-        erpGuid: system.erpGuid,
-        requestedCurrency: currency,
+        const existing = svc.db.prepare('SELECT book_id FROM books WHERE book_id = ?').get(cleanId);
+        if (!existing) {
+          svc.governance.createBook({
+            bookId: cleanId,
+            name: system.name || cleanId,
+            baseCurrency: currency,
+            profileMode,
+            fiscalYearStartMd: '07-01',
+          });
+        }
+        svc.systemCurrency.bindBookScope({
+          bookId: cleanId,
+          systemSlug: system.slug,
+          erpGuid: system.erpGuid,
+          requestedCurrency: currency,
+        });
       });
       return;
     }
