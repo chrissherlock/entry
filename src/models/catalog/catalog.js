@@ -1552,6 +1552,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           if (!verifySetupTokenHash(existingToken, existingHash)) {
             throw new LedgerError('The first-run setup token file does not match the committed token hash; refusing to replace or invalidate it.', 409);
           }
+          if (configuredToken && configuredToken !== existingToken) {
+            throw new LedgerError('ENTRY_SETUP_TOKEN conflicts with the existing valid first-run setup token; refusing to replace either token.', 409);
+          }
           setupTokenFilePath = candidatePath;
         } else {
           if (!configuredToken) {
