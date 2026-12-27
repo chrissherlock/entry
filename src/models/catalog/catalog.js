@@ -1467,6 +1467,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     try {
       const openedStat = fs.fstatSync(fd);
       if (!openedStat.isFile() || openedStat.dev !== pathStat.dev || openedStat.ino !== pathStat.ino) {
+      if (openedStat.size > 513) {
+        throw new LedgerError('First-run setup token file is unexpectedly large; refusing to adopt it.', 409);
+      }
         throw new LedgerError('First-run setup token changed during validation; refusing to adopt it.', 409);
       }
       if (process.platform !== 'win32' && (openedStat.mode & 0o077) !== 0) {
@@ -1483,7 +1486,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     } finally {
       fs.closeSync(fd);
     }
-    const token = contents.endsWith('\n') ? contents.slice(0, -1) : contents;
+      if (!contents.endsWith('\n')) {
+      throw new LedgerError('First-run setup token file is incomplete; refusing to adopt it.', 409);
+    }
+    const token = contents.slice(0, -1);
     if (!token || token.length > 512 || /[\r\n\t ]/.test(token)) {
       throw new LedgerError('First-run setup token file has an invalid format; refusing to adopt it.', 409);
     }
