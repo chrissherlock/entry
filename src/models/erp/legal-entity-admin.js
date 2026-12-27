@@ -160,6 +160,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     accountingEntityRef,
     expectedOwnerVersion,
     expectedOwnerEventRef = null,
+    expectedOwnerRef = null,
     effectiveAt,
     claimRef,
     verificationDecisionRef,
@@ -172,7 +173,8 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
     const expected = Number(expectedOwnerVersion);
     if (!Number.isSafeInteger(expected) || expected < 0) throw new TypeError('A non-negative expectedOwnerVersion is required.');
     const eventRef = expected === 0 ? null : cleanText(expectedOwnerEventRef, 'expectedOwnerEventRef', 80, { required: true });
-    if (expected === 0 && expectedOwnerEventRef) throw new TypeError('An initial owner proposal cannot include an existing owner event.');
+    const priorOwnerRef = expected === 0 ? null : cleanText(expectedOwnerRef, 'expectedOwnerRef', 80, { required: true });
+    if (expected === 0 && (expectedOwnerEventRef || expectedOwnerRef)) throw new TypeError('An initial owner proposal cannot include an existing owner binding.');
     const effective = cleanText(effectiveAt, 'effectiveAt', 40, { required: true });
     if (!Number.isFinite(Date.parse(effective))) throw new TypeError('effectiveAt must be a valid timestamp.');
     const claim = cleanText(claimRef, 'claimRef', 160, { required: true });
@@ -199,7 +201,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
       const current = db.prepare('SELECT version,owner_event_ref AS ownerEventRef,accounting_entity_ref AS ownerRef FROM bookkeeping_system_accounting_entity WHERE id = 1').get();
       const currentVersion = Number(current?.version || 0);
       if (currentVersion !== expected || (current?.ownerEventRef || null) !== eventRef ||
-          (current?.ownerRef || null) !== (expected === 0 ? null : current?.ownerRef)) {
+          (current?.ownerRef || null) !== priorOwnerRef) {
         const error = new Error('System ownership changed; reload before proposing an assignment.');
         error.status = 409;
         error.code = 'SYSTEM_OWNER_VERSION_CONFLICT';
@@ -212,7 +214,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
            maker_capability,request_id,correlation_id,idempotency_ref)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         RETURNING proposal_ref,created_at
-      `).get(systemRef, entityRef, expected, eventRef, current?.ownerRef || null, effective, claim, decision,
+      `).get(systemRef, entityRef, expected, eventRef, priorOwnerRef, effective, claim, decision,
         rationale, principal, makerRole, makerDuty, makerCapability, request, request, request);
       recordAudit(actor, 'erp.accounting_entity.owner.proposed', 'bookkeeping_system_owner_proposal',
         row.proposal_ref, {
@@ -237,7 +239,7 @@ export function createLegalEntityAdministrationService(db, { recordAudit, bookke
         accountingEntityRef: entityRef,
         expectedOwnerVersion: expected,
         expectedOwnerEventRef: eventRef,
-        expectedOwnerRef: current?.ownerRef || null,
+        expectedOwnerRef: priorOwnerRef,
         bookkeepingSystemRef: systemRef,
         makerRole,
         makerDuty,
