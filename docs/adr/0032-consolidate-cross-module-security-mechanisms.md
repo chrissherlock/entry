@@ -63,3 +63,8 @@ The detailed source-backed matrix is maintained in [the cross-module interaction
 | Loan → Books | Dedicated privileged route guard and event/scope/idempotency controls already delivered. | [#248](https://github.com/chrissherlock/entry/issues/248) — completed precedent; request-supplied module GUID remains in the architecture inventory for review, not presumed resolved. |
 
 This is an initial register, not the complete consolidation matrix required for #1104 Phase 1. Every row must be revisited as the remaining receiver and producer inventory is completed.
+
+
+| Remaining Books producers | Visible route/service divergence | Issue / disposition |
+|---|---|---|
+| Assets, Investments, Projects, Payables, Receivables | Authentication/app access and ledger context are present, but route-level operation-specific dispatch capability is not visible; service dispatcher methods do not accept an actor/permission decision. Declared module policies are inconsistent or incomplete. | [#1108](https://github.com/chrissherlock/entry/issues/1108) — grouped five-module adoption issue; implementation blocked pending #1104 architecture decision. |
