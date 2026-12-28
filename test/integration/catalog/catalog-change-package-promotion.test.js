@@ -158,7 +158,6 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
     assert.equal(testPromo.package.status, 'applied_test');
     assert.ok(fs.existsSync(testPromo.backupPath));
     assert.equal(fs.statSync(testPromo.backupPath).mode & 0o777, 0o600);
-    const testCtx = catalog.getSystemContext(testSys.slug);
     assert.ok(testCtx.ledger.listAccounts(1).some((a) => a.code === '6120'));
 
     // Still blocked from PROD until explicitly verified in TEST
