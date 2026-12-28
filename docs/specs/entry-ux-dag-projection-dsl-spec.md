@@ -6,7 +6,7 @@
 
 # Entry UX/UI Architecture & DAG-First Projection DSL Specification
 
-**Status:** Normative Architecture & Authoring Specification (v2.0.0)**Date:** December 29, 2026**Repository:** chrissherlock/entry**Scope:** End-to-End UX/UI Foundations, Canonical 16-Screen Architecture, DAG-First Security-Driven Projection DSL (Design-Time Only), Role-to-.ui Compiler Contract, organisation-size-aware SoD operating arrangements and compensating controls, Governance/CI Verification, and Companion Node.js Production Guardrails
+**Status:** Normative Architecture & Authoring Specification (v2.0.0; SoD operating-arrangement revision 2026-12-29)**Date:** December 29, 2026**Repository:** chrissherlock/entry**Scope:** End-to-End UX/UI Foundations, Canonical 16-Screen Architecture, DAG-First Security-Driven Projection DSL (Design-Time Only), Role-to-.ui Compiler Contract, organisation-size-aware SoD operating arrangements and compensating controls, Governance/CI Verification, and Companion Node.js Production Guardrails
 
 ## 1. Executive Summary & Architectural Vision
 
@@ -195,8 +195,8 @@ In Entry, **the design follows the security role**. Rather than designing a scre
 Permissions are modeled as two overlaid graphs on the same vertex set V (canonical module:resource:action nodes):
 
 - **Prerequisite DAG:** G\_dep = (V, E\_dep), where directed edge (u → v) means granting u requires v. Because a single permission can require multiple parents (e.g., module :read plus cross-module :lookup), G\_dep is a true DAG.
-- **SoD Conflict Graph:** G\_sod = (V, E\_sod), where undirected edge {u, v} means u and v cannot coexist in the same role.
-- **Role Validity Criterion:** Under governanceMode = 'DUAL\_DUTY\_MAKER\_CHECKER', a role R ⊆ V is valid if and only if R is **downward-closed in G\_dep** (an order ideal: for every u ∈ R, all reachable prerequisites ↓u are also in R) AND an **independent set in G\_sod** (no conflict edge has both endpoints in ↓R, automatically catching indirect SoD conflicts via transitive closure).
+- **SoD Conflict Graph:** G\_sod = (V, E\_sod), where undirected edge {u, v} identifies incompatible activities when their effective authority is controlled by the same responsible natural person. The conflict is detected independently of governance mode, operating arrangement and user-interface projection. It is not erased merely because duties are split between different people or a compensating control is assigned.
+- **Identity-aware Role Validity Criterion:** For each natural person p, the effective permission set R\_p MUST be **downward-closed in G\_dep** and an **independent set in G\_sod** for strict, unexcepted role validity. An organisation-wide aggregate of grants may contain both endpoints of a conflict only when the responsible-person assignments establish genuinely distinct people for the respective activities. Where the same person holds conflicting capabilities, the role remains conflict-bearing; a valid `MITIGATED` or `ACCEPTED` disposition may govern permitted operation but MUST NOT make the role appear as an independent set or fully segregated. Same-person multiple accounts/service principals are one identity for this test. Prerequisite closure remains per effective person and plane.
 
 ### 5.2 Structural Inference, Control Roles & Lookup Boundaries
 
@@ -313,7 +313,7 @@ Combinatorial role counts do NOT multiply screens to code:
 
 - **16 Canonical Screens** built and maintained.
 - **\~3–5 Visual Modes per Module** (Maker, Checker, Releaser, Custodian, Observer, Solo-Owner) visually inspected.
-- **Compositional Testing (Sum, Not Cartesian Product):** Automated suites test every valid per-module order ideal (sum across modules, \~90–137 states), minimal invalid witnesses per G\_dep / G\_sod edge, a cross-module 2-way covering array, and 250+ randomized fuzz roles asserting five hard UI invariants (no dead doors, no broken forms/pickers, no empty chrome, clean zero-permission fallback, zero SoD violations).
+- **Compositional Testing (Sum, Not Cartesian Product):** Automated suites test every valid per-person module order ideal, organisation-wide multi-person assignment fixtures, minimal invalid witnesses per G\_dep / G\_sod edge, a cross-module 2-way covering array, and randomized roles/organisations asserting no dead doors, broken forms/pickers, empty chrome, zero-permission fallback defects, hidden conflicts, false independence, stale controls or invalid risk acceptances.
 
 ## 6. Design-Time DAG-First Projection DSL Architecture
 
@@ -354,7 +354,7 @@ Production continues to ship the **16 permission-composed Canonical Screens** dr
 
 1. **Downward-Closure Completeness:** Every picker, preview endpoint, and supporting readout inside a form/drawer bound to u must bind to a node v ∈ ↓u in G\_dep.
 1. **Monotonicity & Safe Collapse:** Every non-empty valid ideal resolves to ≥ 1 authorized landing surface; removing a node collapses its slot cleanly with zero orphan chrome; adding a node enriches monotonically without breaking spatial memory.
-1. **SoD Disjointness & Positive Control-Role Transforms:** Under DUAL\_DUTY\_MAKER\_CHECKER, zero conflicting {u, v} ∈ E\_sod actions coexist; hard boundaries render handoffs; soft SoD renders inline explanations + Request Review.
+1. **SoD Disjointness, Identity and Disposition:** Strictly valid per-person grant sets contain no conflicting {u, v} ∈ E\_sod actions. Conflicts are detected for every governance mode; distinct-person assignments, compensating controls and risk acceptance are evaluated separately. Non-waivable conflicts remain blocked; mitigated/accepted conflicts remain visible and never count as independent segregation. Handoffs and Request Review expose the responsible parties and required evidence.
 1. **Strict lookup vs. read Boundary:** kind: lookup unlocks picker tuples only—never management tabs or sensitive fields.
 1. **Hard Plane Partition + Orthogonal access\_tier Masking:** Zero cross-plane links or keys; every ledger/report slot declares Full, Partially Scoped (balanced masked contra lines / anonymized summary), and Empty data states.
 1. **Governance, Operating Arrangement & Extension Isolation:** Every operational screen declares projections for relevant governance policies and operating arrangements (single operator, partnership, restricted employees, external review, structured team); all conflict dispositions remain explicit; ext.<namespace>:\* edges are strictly one-way into core Entry nodes.
@@ -364,7 +364,7 @@ Production continues to ship the **16 permission-composed Canonical Screens** dr
 ### 7.1 Four Artifact Formats
 
 1. **Read-Only Policy View (entry.dag):** Exported from permission-graph.js + sod-conflict-matrix.js. Declares planes, resource FK refs, nodes (kind, role, implies), SoD algebra + explicit conflicts, and lookup-field projections.
-1. **Role / Organisation Input (\*.role plus organisation/control bindings):** Declares role id, plane, governanceMode, access\_tier list and explicit grant set. Resolved projection context additionally binds operating arrangement, responsible natural-person identity references, delegated authority, external reviewer assignments, conflict dispositions and compensating-control instances; these are separate from role grants.
+1. **Role / Organisation Input (\*.role plus organisation/control bindings):** Declares role id, plane, governanceMode, access\_tier list and explicit grant set. Resolved projection context additionally binds operating arrangement, responsible natural-person identity references, delegated authority, external reviewer assignments, conflict dispositions and compensating-control instances; these are separate from role grants. The examples in §7.3 are illustrative contract notation pending a separately versioned concrete grammar/schema; they MUST NOT be parsed as existing runtime syntax.
 1. **Screen / UI Catalog Spec (screens/\*.ui.dsl):** One versioned spec per Canonical Screen (16 total) structured top-down from security bindings to visual/interactive craft:
     - @meta: id, dsl (2.0.0), version (SemVer), status, owner, updated, supersedes, sources, output, history.
     - @graph-binding: plane, module, sys-dep, roots, nodes + closure-uses, sod-edges, lookup-boundary, data-scope.
@@ -716,10 +716,10 @@ Every AI coding session follows a strict two-phase workflow before touching UI f
 | Verification Function | Formal Condition Checked | Drift / Defect Prevented |
 | --- | --- | --- |
 | `loadPermissionGraph` | Reads canonical permission-graph.js + sod-conflict-matrix.js | Hallucinated or misspelled permission keys |
-| `enumerateValidIdeals` | Enumerates every valid order ideal in G\_dep that is independent in G\_sod (plus SINGLE\_OWNER sets) | Untested sparse or hybrid role shapes |
+| `enumerateValidIdeals` | Enumerates per-person downward-closed order ideals that are independent in G\_sod; separately exercises organisation-wide multi-person assignments and explicit conflict dispositions (no SINGLE\_OWNER bypass) | Untested sparse/hybrid roles and single-owner conflict suppression |
 | `verifyDownwardClosure` | Confirms every binds-lookup= and preview call inside an action bound to u lies in ↓u | Forms triggering 403 when populating pickers |
 | `verifyLandingCoverage` | Confirms every non-empty valid ideal has ≥ 1 permitted entry in landing-order | Sparse roles (e.g., Releaser without bill:read) hitting a dead screen |
-| `verifySodDisjointness` | Confirms zero {u, v} ∈ E\_sod actions coexist under DUAL\_DUTY\_MAKER\_CHECKER | Conflicting Maker/Checker/Releaser buttons rendered together |
+| `verifySodDisjointness` | Confirms strict per-person role sets contain no conflict pair; evaluates any permitted exception through its explicit disposition without suppressing the conflict | Conflicting Maker/Checker/Releaser actions rendered together or hidden by governance mode |
 | `verifyPersonIndependence` | Evaluates independence by stable natural-person identity, not accounts, sessions or service principals | Same-person multi-account false separation |
 | `verifyConflictDisposition` | Confirms each detected conflict has one valid disposition and critical conflicts cannot be waived | Silent conflict suppression or unsafe waiver |
 | `verifyCompensatingControls` | Confirms scope, performer/reviewer independence, cadence, evidence, failure handling and expiry | Stale, missing or ineffective control |
