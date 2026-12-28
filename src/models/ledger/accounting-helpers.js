@@ -4,23 +4,34 @@
  */
 
 import { LedgerError, parseAmountToCents } from './ledger.js';
+import { formatMinorUnits } from './money.js';
 
 export {
   DEFAULT_CURRENCY_MINOR_UNITS,
+  ROUNDING_MODES,
+  FX_RATE_SCALE,
+  TAX_BPS_SCALE,
   normalizeCurrencyCode,
   resolveMinorUnits,
+  toMinorBigInt,
+  toSafeMinorNumber,
+  parseDecimalToMinorBigInt,
   parseAmountToMinorUnits,
   assertPositiveMinorInt,
   assertNonNegativeMinorInt,
   parsePositiveMinor,
   parseNonNegativeMinor,
   formatMinorUnits,
+  roundBigIntRatio,
   createMoney,
   assertSameCurrency,
   addMoney,
   subtractMoney,
   negateMoney,
   sumMoney,
+  calculateTaxMinor,
+  convertMoneyWithFxRate,
+  allocateMoney,
 } from './money.js';
 
 export function parsePositiveCents(value, label) {
@@ -47,7 +58,7 @@ export function parseNonNegativeCents(value, label) {
 }
 
 export function formatCentsToDecimal(cents) {
-  return (cents / 100).toFixed(2);
+  return formatMinorUnits(cents, 2);
 }
 
 export function findActiveAccount(db, ledgerId, accountId, label) {
