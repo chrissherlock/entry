@@ -29,7 +29,7 @@
 - **Offset Daily Balance Feed:** A day-by-day cleared balance table (`treasury_daily_balances`) used by `Entry.Loan` to verify daily mortgage offset interest savings to the exact cent.
 
 ### 1.3 Module Scope, Ownership & Boundaries (`ADR-0008`, `ADR-0016`)
-- **In Scope:** Bank institutions, physical bank/offset/credit-card accounts, CSV/QIF/MT940 bank statement imports (immutable statement evidence + append-only match/unmatch/exclude decisions), bank reconciliation sessions, virtual sinking-fund buckets, outbound payment initiation & 4-eyes approval, bank-side AR receipt settlement (`TREASURY_AR_RECEIPT_SETTLED`), daily value-dated balances, and 13-week cash flow forecasting.
+- **In Scope:** Bank institutions, physical bank/offset/credit-card accounts, CSV/QIF/MT940 bank statement imports (immutable statement evidence + append-only match/unmatch/exclude decisions), bank reconciliation sessions, virtual sinking-fund buckets, outbound payment initiation & 4-eyes approval, bank-side AR receipt settlement (`TREASURY_AR_RECEIPT_SETTLED`), bank-evidenced supplier-payment settlement & return (`TREASURY_AP_PAYMENT_SETTLED`, `TREASURY_AP_PAYMENT_RETURNED`, `ADR-0027`), daily value-dated balances, and 13-week cash flow forecasting.
 - **Out of Scope:** Authoritative General Ledger (`Entry.Books`), customer invoice balances (`Entry.Receivables`), supplier 3-way match (`Entry.Payables`), loan amortisation calculations (`Entry.Loan`).
 
 ### 1.4 Component / System Context Diagram (UML Component)
@@ -48,6 +48,7 @@ flowchart LR
 ## 2. Historical Decisions, Account Decisions & Module Domain Decisions
 - **Immutable Statement Evidence (`#196`, `b3d8e13e`):** Imported bank statement lines (`treasury_statement_lines`) are immutable; matching, unmatching, and excluding append decisions in `treasury_statement_matches` without rewriting bank evidence.
 - **AR Receipt Bank Settlement Separation (`ADR-0016`):** `Entry.Treasury` owns `TREASURY_AR_RECEIPT_SETTLED` (fixed Books-owned contract: `Dr Bank / Cr AR Cash Clearing`) — never overridable by a generic posting rule, preventing double-counting of customer revenue.
+- **Supplier Payment Settlement and Return Separation (`ADR-0027`, `#589`–`#594`):** `Entry.Treasury` owns `TREASURY_AP_PAYMENT_SETTLED` only after an authenticated Payables handoff (`#588`), canonical payment/statement linkage (`#590`), exact outgoing bank-statement match, and independent match approval. Books posts the fixed `Dr AP / Cr Treasury Bank` journal. A later full return is a separate `TREASURY_AP_PAYMENT_RETURNED` event, emitted only after a positive return credit is matched and independently approved; Books posts the linked compensation `Dr Treasury Bank / Cr AP` using the original governed accounts. Partial, net-of-fee, FX or ambiguous returns are held. Payment approval or an operator execution declaration alone is not settlement.
 - **Shared CSV Parser (`ADR-0017`):** Uses the platform RFC-4180 tokenizer with deterministic overlap fingerprinting to prevent duplicate statement imports.
 - **Account Confidentiality:** Bank GL accounts may be tagged `access_tier = 'banking'` in `Entry.Books`.
 
@@ -87,9 +88,12 @@ stateDiagram-v2
     [*] --> PendingApproval : Payment initiated
     PendingApproval --> Approved : Independent approver signs off
     PendingApproval --> Rejected : Approver rejects
-    Approved --> Settled : Bank settlement confirmed and outbox posted
-    Settled --> Reconciled : Matched to statement line
+    Approved --> Settled : Outgoing payment matched to imported statement line, independently approved, and acknowledged by Books
+    Settled --> Reconciled : Included in completed Treasury reconciliation
+    Settled --> Returned : Full bank return matched, independently approved, and compensated by Books
+    Reconciled --> Returned : Later full bank return matched, independently approved, and compensated by Books
     Rejected --> [*]
+    Returned --> [*]
     Reconciled --> [*]
 ```
 
