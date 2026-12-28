@@ -18,12 +18,35 @@ function quoteSqlIdentifier(identifier) {
   return `"${String(identifier).replaceAll('"', '""')}"`;
 }
 
+function collectUsernameAttributionValues(db) {
+  const tables = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+  ).all();
+  const values = [];
+  for (const { name: tableName } of tables) {
+    if (tableName === 'audit_logs') continue;
+    const quotedTable = quoteSqlIdentifier(tableName);
+    const columns = db.prepare(`PRAGMA table_info(${quotedTable})`).all();
+    for (const column of columns) {
+      if (!String(column.name || '').toLowerCase().endsWith('_username')) continue;
+      const quotedColumn = quoteSqlIdentifier(column.name);
+      values.push(...db.prepare(
+        `SELECT DISTINCT TRIM(CAST(${quotedColumn} AS TEXT)) AS value
+         FROM ${quotedTable}
+         WHERE ${quotedColumn} IS NOT NULL AND TRIM(CAST(${quotedColumn} AS TEXT)) <> ''`
+      ).all().map((row) => String(row.value || '').trim()));
+    }
+  }
+  return values;
+}
+
 function pseudonymizeUsernameAttribution(db, userPseudonyms) {
   const tables = db.prepare(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
   ).all();
   const attributionColumns = [];
   const unknownValues = new Set();
+  const preservedSystemActors = new Set(['system', 'anonymous', 'unknown', 'service']);
 
   for (const { name: tableName } of tables) {
     // Source audit rows are deliberately replaced by one fresh genesis event later.
@@ -41,15 +64,25 @@ function pseudonymizeUsernameAttribution(db, userPseudonyms) {
       attributionColumns.push({ quotedTable, quotedColumn, values });
       for (const row of values) {
         const key = String(row.value || '').trim().toLowerCase();
-        if (key && !userPseudonyms.has(key)) unknownValues.add(key);
+        if (key && !userPseudonyms.has(key) && !preservedSystemActors.has(key)) unknownValues.add(key);
       }
     }
   }
 
+  const sourceIdentifiers = new Set([...unknownValues, ...userPseudonyms.keys()]);
+  let actorPrefix = 'sandbox-actor-';
+  let actorSuffix = 0;
+  const actorPseudonymCollides = (prefix) => [...unknownValues].some((value, index) =>
+    sourceIdentifiers.has(`${prefix}${String(index + 1).padStart(3, '0')}`)
+  );
+  while (actorPseudonymCollides(actorPrefix)) {
+    actorSuffix += 1;
+    actorPrefix = `sandbox-clone-actor-${actorSuffix}-`;
+  }
   const unknownPseudonyms = new Map(
     [...unknownValues].sort().map((value, index) => [
       value,
-      `sandbox-actor-${String(index + 1).padStart(3, '0')}`,
+      `${actorPrefix}${String(index + 1).padStart(3, '0')}`,
     ])
   );
   let pseudonymisedRows = 0;
@@ -253,9 +286,10 @@ export function deidentifySystemDatabase(
       .all();
     const userPseudonyms = new Map();
     const sourceIdentityValues = new Set(
-      users.flatMap((user) => [user.username, user.email])
-        .map((value) => String(value || '').trim().toLowerCase())
-        .filter(Boolean)
+      [
+        ...users.flatMap((user) => [user.username, user.email]),
+        ...collectUsernameAttributionValues(db),
+      ].map((value) => String(value || '').trim().toLowerCase()).filter(Boolean)
     );
     let pseudonymPrefix = 'sandbox-user-';
     let pseudonymSuffix = 0;
