@@ -299,7 +299,38 @@
         <p>“Approve requires read” is sensible. But if “read requires approve” were also added, the rules would form a circular dependency. Entry must detect and reject that cycle rather than guess which permission comes first.</p>
         <h3>Second map: which responsibilities create a conflict?</h3>
         <p>Imagine one person can add a supplier, enter an invoice from that supplier, approve it and release the payment. That person could potentially create the supplier and send money to it without another person checking the transaction. This is a <strong>segregation-of-duties (SoD) conflict</strong>.</p>
-        <div class="diagram conflict"><div class="diagram-node risk">Maintain supplier details</div><div class="diagram-cross">↔ conflict ↔</div><div class="diagram-node risk">Release payment</div></div>
+        <figure class="graph-figure" aria-labelledby="sod-map-caption">
+          <svg class="graph-svg" viewBox="0 0 760 390" role="img" aria-labelledby="sod-map-title sod-map-desc">
+            <title id="sod-map-title">Standalone SoD conflict map</title>
+            <desc id="sod-map-desc">Four responsibility nodes are connected by undirected red conflict lines. Maintaining supplier details conflicts with releasing payment. Entering a supplier invoice conflicts with approving that invoice. Approving an invoice also conflicts with releasing its payment. The lines have no arrows because they represent incompatible combinations, not prerequisites or sequence.</desc>
+            <g fill="none" stroke="#b33d38" stroke-width="3.5" stroke-linecap="round">
+              <path d="M205 105 L555 105"/>
+              <path d="M205 285 L555 285"/>
+              <path d="M555 105 L555 285"/>
+            </g>
+            <g fill="#fff0ef" stroke="#c66b66" stroke-width="2">
+              <rect x="35" y="65" width="250" height="80" rx="12"/>
+              <rect x="475" y="65" width="250" height="80" rx="12"/>
+              <rect x="35" y="245" width="250" height="80" rx="12"/>
+              <rect x="475" y="245" width="250" height="80" rx="12"/>
+            </g>
+            <g fill="#762c2a" font-family="Inter, system-ui, sans-serif" font-size="19" font-weight="700" text-anchor="middle">
+              <text x="160" y="112">Maintain supplier</text><text x="160" y="137">details</text>
+              <text x="600" y="112">Release payment</text>
+              <text x="160" y="292">Enter supplier invoice</text>
+              <text x="600" y="292">Approve invoice</text>
+            </g>
+            <g fill="#9b302d" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="700" text-anchor="middle">
+              <text x="380" y="91">CONFLICT</text>
+              <text x="380" y="271">CONFLICT</text>
+              <text x="578" y="195" transform="rotate(90 578 195)">CONFLICT</text>
+            </g>
+            <g fill="#596a80" font-family="Inter, system-ui, sans-serif" font-size="14" text-anchor="middle">
+              <text x="380" y="365">Undirected links mean these responsibilities must not be combined</text>
+            </g>
+          </svg>
+          <figcaption id="sod-map-caption"><strong><code>G_sod</code> — the standalone segregation-of-duties conflict map.</strong> Each line marks an incompatible responsibility combination. Unlike <code>G_dep</code>, no line has an arrow: neither responsibility is a prerequisite for the other.</figcaption>
+        </figure>
         <p>Entry keeps a second map of responsibility pairs that may create this risk. Each item is again a node. A conflict is shown by a connecting line without an arrow: the concern is the combination, not a sequence. This is <code>G_sod</code>, the SoD conflict graph.</p>
         <p>The conflict is about the <strong>real person</strong> who controls the work. Giving one person two usernames, two sessions or an API token does not turn them into two independent people. If the same natural person controls both sides of a conflict, Entry must detect it.</p>
         <h3>How the two maps work together</h3>
