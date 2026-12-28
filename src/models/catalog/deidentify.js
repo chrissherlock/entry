@@ -72,7 +72,7 @@ function pseudonymizeUsernameAttribution(db, userPseudonyms) {
   const sourceIdentifiers = new Set([...unknownValues, ...userPseudonyms.keys()]);
   let actorPrefix = 'sandbox-actor-';
   let actorSuffix = 0;
-  const actorPseudonymCollides = (prefix) => [...unknownValues].some((value, index) =>
+  const actorPseudonymCollides = (prefix) => [...unknownValues].some((_, index) =>
     sourceIdentifiers.has(`${prefix}${String(index + 1).padStart(3, '0')}`)
   );
   while (actorPseudonymCollides(actorPrefix)) {
