@@ -68,3 +68,8 @@ This is an initial register, not the complete consolidation matrix required for 
 | Remaining Books producers | Visible route/service divergence | Issue / disposition |
 |---|---|---|
 | Assets, Investments, Projects, Payables, Receivables | Authentication/app access and ledger context are present, but route-level operation-specific dispatch capability is not visible; service dispatcher methods do not accept an actor/permission decision. Declared module policies are inconsistent or incomplete. | [#1108](https://github.com/chrissherlock/entry/issues/1108) — grouped five-module adoption issue; implementation blocked pending #1104 architecture decision. |
+
+
+## Example of justified separation: tenant identity authorities
+
+The two tenant identity binders in src/app.js produce the same trusted typed-principal envelope through packages/shared-identity, but their source authorities are intentionally different: Catalog mode resolves the tenant from the Catalog system record and checks the ERP metadata mirror; single-database mode resolves the tenant from its validated local ERP identity record. ADR-0032 does not require collapsing those authority sources. The common envelope factory remains canonical; source-resolution adapters may remain separate where the trust roots differ. No additional remediation issue is justified by the current evidence.
