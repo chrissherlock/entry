@@ -93,7 +93,7 @@ export function ensurePayablesSchema(db) {
       ledger_id          INTEGER NOT NULL DEFAULT 1,
       currency           TEXT,
       status             TEXT NOT NULL DEFAULT 'DRAFT'
-                           CHECK (status IN ('DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'HANDED_TO_TREASURY', 'SETTLED', 'VOIDED')),
+                           CHECK (status IN ('DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'HANDED_TO_TREASURY', 'SETTLED', 'RETURNED', 'VOIDED')),
       prepared_by        TEXT NOT NULL,
       approved_by        TEXT,
       created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
@@ -108,23 +108,70 @@ export function ensurePayablesSchema(db) {
       currency            TEXT NOT NULL,
       amount_cents        INTEGER NOT NULL CHECK (amount_cents > 0),
       idempotency_key     TEXT NOT NULL UNIQUE,
-      status              TEXT NOT NULL DEFAULT 'RESERVED' CHECK (status IN ('RESERVED', 'VOIDED', 'HANDED_TO_TREASURY', 'SETTLED')),
+      status              TEXT NOT NULL DEFAULT 'RESERVED' CHECK (status IN ('RESERVED', 'VOIDED', 'HANDED_TO_TREASURY', 'SETTLED', 'RETURNED')),
       created_by          TEXT NOT NULL,
       created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
       UNIQUE (batch_id, invoice_id)
     );
 
     CREATE UNIQUE INDEX IF NOT EXISTS uq_payables_payment_items_active_invoice
-      ON payables_payment_items(invoice_id) WHERE status != 'VOIDED';
+      ON payables_payment_items(invoice_id) WHERE status NOT IN ('VOIDED', 'RETURNED');
 
     CREATE TABLE IF NOT EXISTS payables_payment_batch_events (
       id                 INTEGER PRIMARY KEY AUTOINCREMENT,
       batch_id           INTEGER NOT NULL REFERENCES payables_payment_batches(id) ON DELETE RESTRICT,
-      event_type         TEXT NOT NULL CHECK (event_type IN ('BATCH_PREPARED', 'ITEM_ADDED', 'ITEM_VOIDED', 'SUBMITTED_FOR_APPROVAL', 'APPROVED', 'VOIDED')),
+      event_type         TEXT NOT NULL CHECK (event_type IN ('BATCH_PREPARED', 'ITEM_ADDED', 'ITEM_VOIDED', 'SUBMITTED_FOR_APPROVAL', 'APPROVED', 'HANDED_TO_TREASURY', 'SETTLED', 'RETURNED', 'ALLOCATION_RELEASED', 'VOIDED')),
       actor_id           TEXT NOT NULL,
       reason             TEXT NOT NULL DEFAULT '',
       payload_json       TEXT NOT NULL DEFAULT '{}',
       created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS payables_treasury_handoffs (
+      id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key      TEXT NOT NULL UNIQUE,
+      handoff_event_id     TEXT NOT NULL UNIQUE,
+      batch_id             INTEGER NOT NULL REFERENCES payables_payment_batches(id) ON DELETE RESTRICT,
+      payment_item_id      INTEGER NOT NULL UNIQUE REFERENCES payables_payment_items(id) ON DELETE RESTRICT,
+      invoice_id           INTEGER NOT NULL REFERENCES payables_invoices(id) ON DELETE RESTRICT,
+      supplier_id          INTEGER NOT NULL REFERENCES payables_suppliers(id) ON DELETE RESTRICT,
+      entity_id            TEXT NOT NULL DEFAULT 'default',
+      ledger_id            INTEGER NOT NULL DEFAULT 1,
+      amount_cents         INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency             TEXT NOT NULL,
+      payload_json         TEXT NOT NULL,
+      payload_sha256       TEXT NOT NULL,
+      status               TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'handed_off', 'failed', 'dead_letter')),
+      attempts             INTEGER NOT NULL DEFAULT 0,
+      next_retry_at        TEXT,
+      last_error           TEXT NOT NULL DEFAULT '',
+      treasury_payment_id  INTEGER,
+      released_by          TEXT NOT NULL,
+      handed_off_at        TEXT,
+      created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS payables_payment_returns (
+      id                             INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key                TEXT NOT NULL UNIQUE,
+      payment_batch_id               INTEGER NOT NULL REFERENCES payables_payment_batches(id) ON DELETE RESTRICT,
+      payment_item_id                INTEGER NOT NULL UNIQUE REFERENCES payables_payment_items(id) ON DELETE RESTRICT,
+      invoice_id                     INTEGER NOT NULL REFERENCES payables_invoices(id) ON DELETE RESTRICT,
+      supplier_id                    INTEGER NOT NULL REFERENCES payables_suppliers(id) ON DELETE RESTRICT,
+      entity_id                      TEXT NOT NULL DEFAULT 'default',
+      ledger_id                      INTEGER NOT NULL DEFAULT 1,
+      amount_cents                   INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency                       TEXT NOT NULL,
+      treasury_payment_id            INTEGER NOT NULL CHECK (treasury_payment_id > 0),
+      treasury_return_transaction_id INTEGER NOT NULL CHECK (treasury_return_transaction_id > 0),
+      books_return_event_id          INTEGER NOT NULL CHECK (books_return_event_id > 0),
+      books_return_journal_entry_id  INTEGER NOT NULL CHECK (books_return_journal_entry_id > 0),
+      books_return_register_id       INTEGER NOT NULL CHECK (books_return_register_id > 0),
+      bank_value_date                TEXT NOT NULL,
+      posting_date                   TEXT NOT NULL,
+      return_evidence_sha256         TEXT NOT NULL,
+      recorded_by                    TEXT NOT NULL,
+      created_at                     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
     CREATE TABLE IF NOT EXISTS payables_events_outbox (
@@ -234,7 +281,8 @@ export function ensurePayablesSchema(db) {
     BEFORE UPDATE OF status ON payables_payment_items
     WHEN NOT (
       (OLD.status = 'RESERVED' AND NEW.status IN ('VOIDED', 'HANDED_TO_TREASURY')) OR
-      (OLD.status = 'HANDED_TO_TREASURY' AND NEW.status = 'SETTLED')
+      (OLD.status = 'HANDED_TO_TREASURY' AND NEW.status = 'SETTLED') OR
+      (OLD.status = 'SETTLED' AND NEW.status = 'RETURNED')
     )
     BEGIN
       SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_ITEM_INVALID_STATE_TRANSITION');
@@ -294,7 +342,8 @@ export function ensurePayablesSchema(db) {
       (OLD.status = 'DRAFT' AND NEW.status IN ('PENDING_APPROVAL', 'VOIDED')) OR
       (OLD.status = 'PENDING_APPROVAL' AND NEW.status IN ('APPROVED', 'VOIDED')) OR
       (OLD.status = 'APPROVED' AND NEW.status IN ('HANDED_TO_TREASURY', 'VOIDED')) OR
-      (OLD.status = 'HANDED_TO_TREASURY' AND NEW.status = 'SETTLED')
+      (OLD.status = 'HANDED_TO_TREASURY' AND NEW.status = 'SETTLED') OR
+      (OLD.status = 'SETTLED' AND NEW.status = 'RETURNED')
     )
     BEGIN
       SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_INVALID_STATE_TRANSITION');

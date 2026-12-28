@@ -972,6 +972,499 @@ export function createTreasuryService(db) {
     };
   }
 
+  function mapPayablesRailToTreasuryRail(rail) {
+    const clean = String(rail || '').trim().toUpperCase();
+    if (clean === 'NPP_OSKO' || clean === 'NPP') return 'NPP';
+    if (clean === 'WIRE' || clean === 'SWIFT') return 'SWIFT';
+    if (clean === 'RTGS') return 'RTGS';
+    if (clean === 'CHEQUE' || clean === 'CHECK') return 'CHEQUE';
+    return 'ACH_BACS';
+  }
+
+  function getPayablesPaymentLink({ treasuryPaymentId = null, payablesPaymentItemId = null, entityId = 'default', ledgerId = 1 } = {}) {
+    if (treasuryPaymentId) {
+      return db.prepare('SELECT * FROM treasury_payables_handoffs WHERE treasury_payment_id = ?').get(Number(treasuryPaymentId)) || null;
+    }
+    if (payablesPaymentItemId) {
+      return db.prepare(
+        'SELECT * FROM treasury_payables_handoffs WHERE entity_id = ? AND ledger_id = ? AND payables_payment_item_id = ?'
+      ).get(String(entityId), Number(ledgerId), Number(payablesPaymentItemId)) || null;
+    }
+    return null;
+  }
+
+  function acceptPayablesHandoff({
+    entityId = 'default',
+    ledgerId = 1,
+    payablesModuleGuid,
+    sourceAccountId,
+    handoff,
+  } = {}) {
+    return withTransaction(db, () => {
+      const cleanGuid = String(payablesModuleGuid || '').trim();
+      if (!cleanGuid) {
+        throw new TreasuryError('Authenticated Payables module GUID is required to accept a payment hand-off.', 403, 'UNTRUSTED_PAYABLES_PRODUCER');
+      }
+      const payload = handoff?.payload || handoff || {};
+      const handoffEventId = String(handoff?.handoffEventId || payload.handoffEventId || '').trim();
+      const payloadJson = JSON.stringify(payload);
+      const computedSha = crypto.createHash('sha256').update(payloadJson).digest('hex');
+      const suppliedSha = String(handoff?.payloadSha256 || '').trim().toLowerCase();
+      if (suppliedSha && suppliedSha !== computedSha) {
+        throw new TreasuryError('Payables hand-off payload digest mismatch.', 400, 'PAYABLES_HANDOFF_DIGEST_MISMATCH');
+      }
+
+      const batchId = Number(payload.paymentBatchId);
+      const itemId = Number(payload.paymentItemId);
+      const invoiceId = Number(payload.invoiceId);
+      const supplierId = Number(payload.supplierId);
+      const amountCents = Number(payload.amountCents);
+      const booksInvoiceEventId = Number(payload.booksInvoiceEventId);
+      const booksInvoiceJournalEntryId = Number(payload.booksInvoiceJournalEntryId);
+      const currency = String(payload.currency || '').trim().toUpperCase();
+      const cleanEntity = String(entityId || payload.entityId || 'default');
+      const cleanLedger = Number(ledgerId || payload.ledgerId);
+
+      if (
+        !handoffEventId ||
+        String(payload.entityId || cleanEntity) !== cleanEntity ||
+        Number(payload.ledgerId || cleanLedger) !== cleanLedger ||
+        [batchId, itemId, invoiceId, supplierId, amountCents, booksInvoiceEventId, booksInvoiceJournalEntryId].some((v) => !Number.isSafeInteger(v) || v <= 0) ||
+        !String(payload.paymentItemIdempotencyKey || '').trim() ||
+        !String(payload.supplierName || '').trim() ||
+        !currency
+      ) {
+        throw new TreasuryError('Payables hand-off payload is incomplete or violates entity/ledger scope.', 400, 'PAYABLES_HANDOFF_PAYLOAD_INVALID');
+      }
+
+      const acct = getAccount(sourceAccountId);
+      if (!acct) throw new TreasuryError(`Source Treasury account #${sourceAccountId} not found.`, 404, 'ACCOUNT_NOT_FOUND');
+      if (String(acct.currency || '').toUpperCase() !== currency) {
+        throw new TreasuryError('Treasury source account currency must match Payables payment currency.', 422, 'CURRENCY_MISMATCH');
+      }
+
+      const existing = db.prepare(
+        'SELECT * FROM treasury_payables_handoffs WHERE entity_id = ? AND ledger_id = ? AND payables_payment_item_id = ?'
+      ).get(cleanEntity, cleanLedger, itemId);
+      if (existing) {
+        if (existing.handoff_event_id !== handoffEventId || existing.handoff_payload_sha256 !== computedSha) {
+          throw new TreasuryError('Payables payment item was already handed off with conflicting payload.', 409, 'PAYABLES_HANDOFF_CONFLICT');
+        }
+        return {
+          handoffId: Number(existing.id),
+          treasuryPaymentId: Number(existing.treasury_payment_id),
+          payablesPaymentItemId: Number(existing.payables_payment_item_id),
+          status: existing.status,
+          idempotentReplay: true,
+        };
+      }
+
+      const payInfo = db.prepare(`
+        INSERT INTO treasury_payments (
+          book_id, source_account_id, beneficiary_name, beneficiary_ref, rail,
+          amount_cents, currency, requested_value_date, status, initiated_by,
+          approved_by, self_attested
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'APPROVED', ?, ?, 0)
+      `).run(
+        cleanEntity,
+        Number(sourceAccountId),
+        String(payload.supplierName).trim(),
+        String(payload.beneficiaryRef || ''),
+        mapPayablesRailToTreasuryRail(payload.paymentRail),
+        amountCents,
+        currency,
+        String(payload.paymentDate || utcNowIso().slice(0, 10)).slice(0, 10),
+        String(payload.preparedBy || 'payables-maker'),
+        String(payload.approvedBy || 'payables-approver')
+      );
+      const treasuryPaymentId = Number(payInfo.lastInsertRowid);
+
+      const linkInfo = db.prepare(`
+        INSERT INTO treasury_payables_handoffs (
+          entity_id, ledger_id, payables_module_guid, handoff_event_id, handoff_payload_sha256,
+          payables_payment_batch_id, payables_payment_item_id, payment_item_idempotency_key,
+          invoice_id, supplier_id, supplier_name, books_invoice_event_id, books_invoice_journal_entry_id,
+          amount_cents, currency, treasury_payment_id, treasury_account_id, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACCEPTED')
+      `).run(
+        cleanEntity, cleanLedger, cleanGuid, handoffEventId, computedSha,
+        batchId, itemId, String(payload.paymentItemIdempotencyKey).trim(),
+        invoiceId, supplierId, String(payload.supplierName).trim(),
+        booksInvoiceEventId, booksInvoiceJournalEntryId,
+        amountCents, currency, treasuryPaymentId, Number(sourceAccountId)
+      );
+
+      return {
+        handoffId: Number(linkInfo.lastInsertRowid),
+        treasuryPaymentId,
+        payablesPaymentItemId: itemId,
+        status: 'ACCEPTED',
+        idempotentReplay: false,
+      };
+    });
+  }
+
+  function recordPayablesPaymentExecution({
+    treasuryPaymentId,
+    executionReference,
+    executedBy,
+    executionRecordedAt = utcNowIso(),
+  } = {}) {
+    return withTransaction(db, () => {
+      const ref = String(executionReference || '').trim();
+      const actor = String(executedBy || '').trim();
+      if (!ref || !actor) {
+        throw new TreasuryError('executionReference and executedBy are required to record external payment execution.', 400, 'EXECUTION_METADATA_REQUIRED');
+      }
+      const link = db.prepare('SELECT * FROM treasury_payables_handoffs WHERE treasury_payment_id = ?').get(Number(treasuryPaymentId));
+      if (!link) throw new TreasuryError(`Treasury payment #${treasuryPaymentId} has no canonical Payables linkage.`, 404, 'PAYABLES_LINK_NOT_FOUND');
+      if (link.status === 'EXECUTED' && link.execution_reference === ref) {
+        return { treasuryPaymentId: Number(treasuryPaymentId), status: 'EXECUTED', executionReference: ref, idempotentReplay: true };
+      }
+      if (link.status !== 'ACCEPTED') {
+        throw new TreasuryError(`Cannot record execution from status ${link.status}.`, 409, 'INVALID_PAYMENT_STATE');
+      }
+      const now = utcNowIso();
+      db.prepare(`
+        UPDATE treasury_payables_handoffs
+        SET execution_reference = ?, execution_recorded_at = ?, executed_by = ?, status = 'EXECUTED', updated_at = ?
+        WHERE id = ?
+      `).run(ref, String(executionRecordedAt), actor, now, Number(link.id));
+      db.prepare("UPDATE treasury_payments SET status = 'RELEASED', updated_at = ? WHERE id = ?")
+        .run(now, Number(treasuryPaymentId));
+      return { treasuryPaymentId: Number(treasuryPaymentId), status: 'EXECUTED', executionReference: ref, idempotentReplay: false };
+    });
+  }
+
+  async function settlePayablesPaymentWithBankEvidence({
+    treasuryPaymentId,
+    outgoingTransactionId,
+    statementImportId,
+    statementLineId,
+    matchDecisionId,
+    matchPreparedBy,
+    matchApprovedBy,
+    booksEventPoster,
+  } = {}) {
+    if (typeof booksEventPoster !== 'function') {
+      throw new TreasuryError('booksEventPoster callback is required to post TREASURY_AP_PAYMENT_SETTLED to Books.', 400, 'BOOKS_POSTER_REQUIRED');
+    }
+    const prep = String(matchPreparedBy || '').trim();
+    const appr = String(matchApprovedBy || '').trim();
+    const decId = String(matchDecisionId || '').trim();
+    if (!prep || !appr || !decId) {
+      throw new TreasuryError('matchDecisionId, matchPreparedBy and matchApprovedBy are required for settlement.', 400, 'MATCH_APPROVAL_REQUIRED');
+    }
+    if (prep.toLowerCase() === appr.toLowerCase()) {
+      throw new TreasuryError('Segregation of Duties violation: statement match preparer cannot approve their own match.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
+    }
+
+    const link = db.prepare('SELECT * FROM treasury_payables_handoffs WHERE treasury_payment_id = ?').get(Number(treasuryPaymentId));
+    if (!link) throw new TreasuryError(`Treasury payment #${treasuryPaymentId} has no canonical Payables linkage.`, 404, 'PAYABLES_LINK_NOT_FOUND');
+    if (link.status === 'SETTLED') {
+      if (
+        Number(link.outgoing_transaction_id) === Number(outgoingTransactionId) &&
+        Number(link.outgoing_statement_import_id) === Number(statementImportId) &&
+        Number(link.outgoing_statement_line_id) === Number(statementLineId)
+      ) {
+        return {
+          treasuryPaymentId: Number(treasuryPaymentId),
+          status: 'SETTLED',
+          booksLedgerEventId: Number(link.books_settlement_event_id),
+          booksJournalEntryId: Number(link.books_settlement_journal_entry_id),
+          booksSettlementRegisterId: Number(link.books_settlement_register_id),
+          idempotentReplay: true,
+        };
+      }
+      throw new TreasuryError('Payment is already settled with different bank evidence.', 409, 'PAYMENT_ALREADY_SETTLED');
+    }
+    if (link.status !== 'EXECUTED') {
+      throw new TreasuryError('Payment must have recorded external execution before bank-evidenced settlement.', 409, 'PAYMENT_NOT_EXECUTED');
+    }
+
+    const acct = getAccount(Number(link.treasury_account_id));
+    if (!acct || !Number.isSafeInteger(Number(acct.glAccountId)) || Number(acct.glAccountId) <= 0) {
+      throw new TreasuryError('Treasury source account must be mapped to a Books GL bank control account.', 422, 'TREASURY_GL_ACCOUNT_REQUIRED');
+    }
+
+    const tx = db.prepare('SELECT * FROM treasury_transactions WHERE id = ? AND account_id = ?').get(Number(outgoingTransactionId), Number(link.treasury_account_id));
+    if (!tx || tx.txn_type !== 'PAYMENT' || Math.abs(Number(tx.amount_cents)) !== Number(link.amount_cents)) {
+      throw new TreasuryError('Outgoing Treasury transaction must be a PAYMENT matching the exact Payables amount on the source account.', 422, 'OUTGOING_TX_MISMATCH');
+    }
+
+    const stmtImport = db.prepare('SELECT * FROM treasury_statement_imports WHERE id = ? AND account_id = ?').get(Number(statementImportId), Number(link.treasury_account_id));
+    const stmtLine = db.prepare('SELECT * FROM treasury_statement_lines WHERE id = ? AND import_id = ? AND account_id = ?').get(Number(statementLineId), Number(statementImportId), Number(link.treasury_account_id));
+    if (!stmtImport || !stmtLine) {
+      throw new TreasuryError('Statement import and line must belong to the Treasury source account.', 404, 'STATEMENT_EVIDENCE_NOT_FOUND');
+    }
+    if (Number(stmtLine.amount_cents) !== -Number(link.amount_cents)) {
+      throw new TreasuryError('Statement line must be an outgoing bank debit matching the exact full Payables amount.', 422, 'STATEMENT_AMOUNT_MISMATCH');
+    }
+    if (String(stmtLine.value_date) !== String(tx.value_date)) {
+      throw new TreasuryError('Statement line value_date must match outgoing Treasury transaction value_date.', 422, 'VALUE_DATE_MISMATCH');
+    }
+
+    const idempotencyKey = `tr_ap_settle_item_${link.payables_payment_item_id}_pay_${treasuryPaymentId}`;
+    const parsedRecordSha256 = crypto.createHash('sha256').update(JSON.stringify({
+      id: Number(stmtLine.id),
+      lineNumber: Number(stmtLine.line_number),
+      amountCents: Number(stmtLine.amount_cents),
+      valueDate: stmtLine.value_date,
+      externalRef: stmtLine.external_ref || '',
+    })).digest('hex');
+
+    const eventPayload = {
+      contractVersion: 1,
+      bankGlAccountId: Number(acct.glAccountId),
+      payables: {
+        paymentBatchId: Number(link.payables_payment_batch_id),
+        paymentItemId: Number(link.payables_payment_item_id),
+        invoiceId: Number(link.invoice_id),
+        supplierId: Number(link.supplier_id),
+        paymentItemIdempotencyKey: link.payment_item_idempotency_key,
+        handoffEventId: link.handoff_event_id,
+        handoffPayloadSha256: link.handoff_payload_sha256,
+      },
+      booksInvoice: {
+        ledgerEventId: Number(link.books_invoice_event_id),
+        journalEntryId: Number(link.books_invoice_journal_entry_id),
+        amountCents: Number(link.amount_cents),
+        currency: link.currency,
+      },
+      treasuryPayment: {
+        paymentId: Number(treasuryPaymentId),
+        treasuryAccountId: Number(link.treasury_account_id),
+        executionReference: link.execution_reference,
+        executionRecordedAt: link.execution_recorded_at,
+      },
+      treasuryTransaction: {
+        transactionId: Number(tx.id),
+        amountCents: Number(link.amount_cents),
+        currency: link.currency,
+        externalReference: tx.external_ref || link.execution_reference,
+        valueDate: String(tx.value_date),
+      },
+      statementEvidence: {
+        statementImportId: Number(stmtImport.id),
+        statementFileSha256: String(stmtImport.file_sha256),
+        sourceFormat: String(stmtImport.source_format || 'CSV'),
+        parserVersion: String(stmtImport.parser_version || '1'),
+        statementLineId: Number(stmtLine.id),
+        lineNumber: Number(stmtLine.line_number),
+        parsedRecordSha256,
+        signedAmountCents: Number(stmtLine.amount_cents),
+        currency: link.currency,
+        externalReference: stmtLine.external_ref || tx.external_ref || link.execution_reference,
+        valueDate: String(stmtLine.value_date),
+      },
+    };
+
+    const booksAck = await booksEventPoster({
+      idempotencyKey,
+      eventType: 'TREASURY_AP_PAYMENT_SETTLED',
+      sourceSystem: 'entry.treasury',
+      entityId: link.entity_id,
+      ledgerId: Number(link.ledger_id),
+      entryDate: String(stmtLine.value_date),
+      externalRef: link.execution_reference,
+      description: `Bank-evidenced supplier payment settlement for Payables item #${link.payables_payment_item_id}`,
+      payload: eventPayload,
+    });
+
+    const booksEventId = Number(booksAck?.eventId);
+    const booksJournalId = Number(booksAck?.journalEntryId);
+    const booksRegId = Number(booksAck?.settlementRegisterId);
+    if (!Number.isSafeInteger(booksEventId) || booksEventId <= 0 ||
+        !Number.isSafeInteger(booksJournalId) || booksJournalId <= 0 ||
+        !Number.isSafeInteger(booksRegId) || booksRegId <= 0) {
+      throw new TreasuryError('Books settlement acknowledgement is missing distinct eventId, journalEntryId or settlementRegisterId.', 502, 'INVALID_BOOKS_SETTLEMENT_ACK');
+    }
+
+    withTransaction(db, () => {
+      const now = utcNowIso();
+      db.prepare(`
+        UPDATE treasury_payables_handoffs
+        SET outgoing_transaction_id = ?, outgoing_statement_import_id = ?, outgoing_statement_line_id = ?,
+            match_decision_id = ?, match_prepared_by = ?, match_approved_by = ?,
+            books_settlement_event_id = ?, books_settlement_journal_entry_id = ?, books_settlement_register_id = ?,
+            settlement_treasury_event_id = ?, status = 'SETTLED', updated_at = ?
+        WHERE id = ?
+      `).run(
+        Number(tx.id), Number(stmtImport.id), Number(stmtLine.id),
+        decId, prep, appr,
+        booksEventId, booksJournalId, booksRegId,
+        idempotencyKey, now, Number(link.id)
+      );
+      db.prepare("UPDATE treasury_payments SET status = 'SETTLED', updated_at = ? WHERE id = ?")
+        .run(now, Number(treasuryPaymentId));
+      db.prepare("UPDATE treasury_transactions SET reconciliation_status = 'POSTED', journal_entry_id = ? WHERE id = ?")
+        .run(booksJournalId, Number(tx.id));
+    });
+
+    return {
+      treasuryPaymentId: Number(treasuryPaymentId),
+      payablesPaymentBatchId: Number(link.payables_payment_batch_id),
+      payablesPaymentItemId: Number(link.payables_payment_item_id),
+      status: 'SETTLED',
+      booksLedgerEventId: booksEventId,
+      booksJournalEntryId: booksJournalId,
+      booksSettlementRegisterId: booksRegId,
+      idempotentReplay: false,
+    };
+  }
+
+  async function returnSettledPayablesPaymentWithBankEvidence({
+    treasuryPaymentId,
+    returnTransactionId,
+    statementImportId,
+    statementLineId,
+    matchDecisionId,
+    matchPreparedBy,
+    matchApprovedBy,
+    booksEventPoster,
+  } = {}) {
+    if (typeof booksEventPoster !== 'function') {
+      throw new TreasuryError('booksEventPoster callback is required to post TREASURY_AP_PAYMENT_RETURNED to Books.', 400, 'BOOKS_POSTER_REQUIRED');
+    }
+    const prep = String(matchPreparedBy || '').trim();
+    const appr = String(matchApprovedBy || '').trim();
+    const decId = String(matchDecisionId || '').trim();
+    if (!prep || !appr || !decId) {
+      throw new TreasuryError('matchDecisionId, matchPreparedBy and matchApprovedBy are required for return settlement.', 400, 'MATCH_APPROVAL_REQUIRED');
+    }
+    if (prep.toLowerCase() === appr.toLowerCase()) {
+      throw new TreasuryError('Segregation of Duties violation: return match preparer cannot approve their own match.', 403, 'SOD_SELF_APPROVAL_FORBIDDEN');
+    }
+
+    const link = db.prepare('SELECT * FROM treasury_payables_handoffs WHERE treasury_payment_id = ?').get(Number(treasuryPaymentId));
+    if (!link) throw new TreasuryError(`Treasury payment #${treasuryPaymentId} has no canonical Payables linkage.`, 404, 'PAYABLES_LINK_NOT_FOUND');
+    if (link.status !== 'SETTLED') {
+      throw new TreasuryError(`Only SETTLED payments can record a post-settlement return (current: ${link.status}).`, 409, 'PAYMENT_NOT_SETTLED');
+    }
+
+    const retTx = db.prepare('SELECT * FROM treasury_transactions WHERE id = ? AND account_id = ?').get(Number(returnTransactionId), Number(link.treasury_account_id));
+    if (!retTx || Math.abs(Number(retTx.amount_cents)) !== Number(link.amount_cents)) {
+      throw new TreasuryError('Return Treasury transaction must match the exact original settled amount on the source account.', 422, 'RETURN_TX_MISMATCH');
+    }
+
+    const stmtImport = db.prepare('SELECT * FROM treasury_statement_imports WHERE id = ? AND account_id = ?').get(Number(statementImportId), Number(link.treasury_account_id));
+    const stmtLine = db.prepare('SELECT * FROM treasury_statement_lines WHERE id = ? AND import_id = ? AND account_id = ?').get(Number(statementLineId), Number(statementImportId), Number(link.treasury_account_id));
+    if (!stmtImport || !stmtLine) {
+      throw new TreasuryError('Return statement import and line must belong to the Treasury source account.', 404, 'STATEMENT_EVIDENCE_NOT_FOUND');
+    }
+    if (Number(stmtLine.amount_cents) !== Number(link.amount_cents)) {
+      throw new TreasuryError('Return statement line must be a positive bank credit matching the exact full settled amount.', 422, 'RETURN_STATEMENT_AMOUNT_MISMATCH');
+    }
+
+    const idempotencyKey = `tr_ap_return_item_${link.payables_payment_item_id}_pay_${treasuryPaymentId}`;
+    const parsedRecordSha256 = crypto.createHash('sha256').update(JSON.stringify({
+      id: Number(stmtLine.id),
+      lineNumber: Number(stmtLine.line_number),
+      amountCents: Number(stmtLine.amount_cents),
+      valueDate: stmtLine.value_date,
+      externalRef: stmtLine.external_ref || '',
+    })).digest('hex');
+
+    const eventPayload = {
+      contractVersion: 1,
+      originalSettlement: {
+        treasuryEventId: link.settlement_treasury_event_id,
+        booksSettlementRegisterId: Number(link.books_settlement_register_id),
+        booksLedgerEventId: Number(link.books_settlement_event_id),
+        booksJournalEntryId: Number(link.books_settlement_journal_entry_id),
+        payablesPaymentBatchId: Number(link.payables_payment_batch_id),
+        payablesPaymentItemId: Number(link.payables_payment_item_id),
+        invoiceId: Number(link.invoice_id),
+        supplierId: Number(link.supplier_id),
+        treasuryPaymentId: Number(treasuryPaymentId),
+        outgoingTreasuryTransactionId: Number(link.outgoing_transaction_id),
+        outgoingStatementImportId: Number(link.outgoing_statement_import_id),
+        outgoingStatementLineId: Number(link.outgoing_statement_line_id),
+      },
+      returnEvidence: {
+        treasuryReturnTransactionId: Number(retTx.id),
+        statementImportId: Number(stmtImport.id),
+        statementFileSha256: String(stmtImport.file_sha256),
+        sourceFormat: String(stmtImport.source_format || 'CSV'),
+        parserVersion: String(stmtImport.parser_version || '1'),
+        statementLineId: Number(stmtLine.id),
+        lineNumber: Number(stmtLine.line_number),
+        parsedRecordSha256,
+        signedAmountCents: Number(stmtLine.amount_cents),
+        currency: link.currency,
+        externalReference: stmtLine.external_ref || retTx.external_ref || 'RETURN',
+        valueDate: String(stmtLine.value_date),
+        matchDecisionId: decId,
+        matchApprovedBy: appr,
+      },
+    };
+
+    const booksAck = await booksEventPoster({
+      idempotencyKey,
+      eventType: 'TREASURY_AP_PAYMENT_RETURNED',
+      sourceSystem: 'entry.treasury',
+      entityId: link.entity_id,
+      ledgerId: Number(link.ledger_id),
+      entryDate: String(stmtLine.value_date),
+      externalRef: stmtLine.external_ref || retTx.external_ref || 'RETURN',
+      description: `Bank-evidenced supplier payment return for Payables item #${link.payables_payment_item_id}`,
+      payload: eventPayload,
+    });
+
+    const booksReturnEventId = Number(booksAck?.eventId);
+    const booksReturnJournalEntryId = Number(booksAck?.journalEntryId);
+    const booksReturnRegisterId = Number(booksAck?.returnRegisterId);
+    const postingDate = String(booksAck?.postingDate || stmtLine.value_date);
+    const bankValueDate = String(booksAck?.bankValueDate || stmtLine.value_date);
+
+    if (!Number.isSafeInteger(booksReturnEventId) || booksReturnEventId <= 0 ||
+        !Number.isSafeInteger(booksReturnJournalEntryId) || booksReturnJournalEntryId <= 0 ||
+        !Number.isSafeInteger(booksReturnRegisterId) || booksReturnRegisterId <= 0) {
+      throw new TreasuryError('Books return acknowledgement is missing distinct eventId, journalEntryId or returnRegisterId.', 502, 'INVALID_BOOKS_RETURN_ACK');
+    }
+
+    withTransaction(db, () => {
+      const now = utcNowIso();
+      db.prepare(`
+        UPDATE treasury_payables_handoffs
+        SET return_transaction_id = ?, return_statement_import_id = ?, return_statement_line_id = ?,
+            return_match_decision_id = ?, return_match_prepared_by = ?, return_match_approved_by = ?,
+            books_return_event_id = ?, books_return_journal_entry_id = ?, books_return_register_id = ?,
+            return_posting_date = ?, return_bank_value_date = ?, status = 'RETURNED', updated_at = ?
+        WHERE id = ?
+      `).run(
+        Number(retTx.id), Number(stmtImport.id), Number(stmtLine.id),
+        decId, prep, appr,
+        booksReturnEventId, booksReturnJournalEntryId, booksReturnRegisterId,
+        postingDate, bankValueDate, now, Number(link.id)
+      );
+      db.prepare("UPDATE treasury_payments SET status = 'RETURNED', updated_at = ? WHERE id = ?")
+        .run(now, Number(treasuryPaymentId));
+      db.prepare("UPDATE treasury_transactions SET clearing_status = 'RETURNED', reconciliation_status = 'REVERSED', reversal_journal_entry_id = ? WHERE id = ?")
+        .run(booksReturnJournalEntryId, Number(retTx.id));
+    });
+
+    return {
+      idempotencyKey: `ap_return_item_${link.payables_payment_item_id}_reg_${booksReturnRegisterId}`,
+      entityId: link.entity_id,
+      ledgerId: Number(link.ledger_id),
+      paymentBatchId: Number(link.payables_payment_batch_id),
+      paymentItemId: Number(link.payables_payment_item_id),
+      invoiceId: Number(link.invoice_id),
+      supplierId: Number(link.supplier_id),
+      amountCents: Number(link.amount_cents),
+      currency: link.currency,
+      treasuryPaymentId: Number(treasuryPaymentId),
+      treasuryReturnTransactionId: Number(retTx.id),
+      booksReturnEventId,
+      booksReturnJournalEntryId,
+      booksReturnRegisterId,
+      bankValueDate,
+      postingDate,
+      returnEvidenceSha256: parsedRecordSha256,
+    };
+  }
+
   return {
     getAccount,
     listAccounts,
@@ -993,6 +1486,11 @@ export function createTreasuryService(db) {
     createVirtualBucket,
     initiatePayment,
     approvePayment,
+    getPayablesPaymentLink,
+    acceptPayablesHandoff,
+    recordPayablesPaymentExecution,
+    settlePayablesPaymentWithBankEvidence,
+    returnSettledPayablesPaymentWithBankEvidence,
     enqueueOutboxEvent,
     computeCashForecast,
     getControlBalances,

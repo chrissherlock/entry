@@ -434,7 +434,7 @@ export function createPayablesService(db) {
       const alreadyAllocated = Number(db.prepare(`
         SELECT COALESCE(SUM(amount_cents), 0) AS amount
         FROM payables_payment_items
-        WHERE invoice_id = ? AND status != 'VOIDED'
+        WHERE invoice_id = ? AND status NOT IN ('VOIDED', 'RETURNED')
       `).get(Number(invoiceId)).amount);
       const outstanding = Number(invoice.totalCents) - alreadyAllocated;
       if (!Number.isSafeInteger(outstanding) || outstanding <= 0) {
@@ -554,7 +554,7 @@ export function createPayablesService(db) {
       }
       const otherAllocations = Number(db.prepare(`
         SELECT COALESCE(SUM(amount_cents), 0) AS amount FROM payables_payment_items
-        WHERE invoice_id = ? AND id != ? AND status != 'VOIDED'
+        WHERE invoice_id = ? AND id != ? AND status NOT IN ('VOIDED', 'RETURNED')
       `).get(Number(items[0].invoiceId), Number(items[0].id)).amount);
       if (Number(invoice.totalCents) - otherAllocations !== Number(items[0].amountCents)) {
         throw new PayablesError('Supplier invoice balance changed after payment item preparation.', 409, 'INVOICE_BALANCE_CHANGED');
@@ -650,6 +650,397 @@ export function createPayablesService(db) {
     });
   }
 
+  function handoffPaymentBatchToTreasury({ batchId, releaserId, entityId = 'default', ledgerId = 1 } = {}) {
+    return withTransaction(db, () => {
+      const batch = db.prepare(`
+        SELECT id, book_id AS bookId, batch_number AS batchNumber, payment_date AS paymentDate,
+               payment_rail AS paymentRail, total_cents AS totalCents, ledger_id AS ledgerId,
+               currency, status, prepared_by AS preparedBy, approved_by AS approvedBy
+        FROM payables_payment_batches WHERE id = ?
+      `).get(Number(batchId));
+      if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
+      if (Number(batch.ledgerId) !== Number(ledgerId)) {
+        throw new PayablesError('Payment batch is outside the authorized ledger context.', 403, 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH');
+      }
+      const releaser = String(releaserId || '').trim();
+      if (!releaser) throw new PayablesError('A stable releaser identity is required for Treasury hand-off.', 400, 'PAYMENT_BATCH_RELEASER_REQUIRED');
+      if (releaser.toLowerCase() === String(batch.preparedBy || '').trim().toLowerCase()) {
+        throw new PayablesError(
+          'Segregation of Duties violation: batch preparer cannot release their own payment batch to Treasury.',
+          403,
+          'SOD_SELF_RELEASE_FORBIDDEN'
+        );
+      }
+
+      const items = listPaymentBatchItems(batchId).filter((item) => !['VOIDED', 'RETURNED'].includes(item.status));
+      if (items.length !== 1 || Number(batch.totalCents) !== Number(items[0]?.amountCents)) {
+        throw new PayablesError('Payment batch does not satisfy the one-item full-balance hand-off contract.', 409, 'BATCH_ALLOCATION_INVALID');
+      }
+      const item = items[0];
+
+      const existing = db.prepare('SELECT * FROM payables_treasury_handoffs WHERE payment_item_id = ?').get(Number(item.id));
+      if (existing) {
+        return {
+          handoffId: Number(existing.id),
+          idempotencyKey: existing.idempotency_key,
+          handoffEventId: existing.handoff_event_id,
+          batchId: Number(existing.batch_id),
+          paymentItemId: Number(existing.payment_item_id),
+          invoiceId: Number(existing.invoice_id),
+          supplierId: Number(existing.supplier_id),
+          entityId: existing.entity_id,
+          ledgerId: Number(existing.ledger_id),
+          amountCents: Number(existing.amount_cents),
+          currency: existing.currency,
+          payloadSha256: existing.payload_sha256,
+          payload: JSON.parse(existing.payload_json),
+          status: existing.status,
+          treasuryPaymentId: existing.treasury_payment_id ? Number(existing.treasury_payment_id) : null,
+          idempotentReplay: true,
+        };
+      }
+
+      if (batch.status !== 'APPROVED') {
+        throw new PayablesError('Only APPROVED payment batches can be handed off to Treasury.', 409, 'BATCH_NOT_APPROVED');
+      }
+
+      const invoice = db.prepare(`
+        SELECT id, supplier_id AS supplierId, invoice_number_raw AS invoiceNumber, total_cents AS totalCents,
+               currency, ledger_id AS ledgerId, posting_status AS postingStatus,
+               approval_status AS approvalStatus, match_status AS matchStatus,
+               books_event_id AS booksEventId, journal_entry_id AS journalEntryId
+        FROM payables_invoices WHERE id = ?
+      `).get(Number(item.invoiceId));
+      if (
+        !invoice ||
+        invoice.postingStatus !== 'POSTED' ||
+        invoice.approvalStatus !== 'APPROVED' ||
+        invoice.matchStatus !== 'MATCHED' ||
+        !Number.isSafeInteger(Number(invoice.booksEventId)) || Number(invoice.booksEventId) <= 0 ||
+        !Number.isSafeInteger(Number(invoice.journalEntryId)) || Number(invoice.journalEntryId) <= 0
+      ) {
+        throw new PayablesError('Supplier invoice must be POSTED in Books with authoritative event and journal IDs before Treasury hand-off.', 409, 'INVOICE_BOOKS_PROVENANCE_REQUIRED');
+      }
+
+      const supplier = db.prepare(
+        'SELECT id, legal_name AS legalName, supplier_code AS supplierCode FROM payables_suppliers WHERE id = ?'
+      ).get(Number(item.supplierId));
+      if (!supplier) throw new PayablesError(`Supplier #${item.supplierId} not found.`, 404, 'SUPPLIER_NOT_FOUND');
+
+      const handoffEventId = `ap-handoff-b${batch.id}-i${item.id}`;
+      const idempotencyKey = `ap_treasury_handoff_${item.id}`;
+      const payload = {
+        contractVersion: 1,
+        eventType: 'PAYABLES_PAYMENT_BATCH_HANDED_OFF',
+        handoffEventId,
+        entityId: String(entityId || 'default'),
+        ledgerId: Number(ledgerId),
+        paymentBatchId: Number(batch.id),
+        batchNumber: batch.batchNumber,
+        paymentItemId: Number(item.id),
+        paymentItemIdempotencyKey: item.idempotencyKey,
+        invoiceId: Number(invoice.id),
+        invoiceNumber: invoice.invoiceNumber,
+        supplierId: Number(supplier.id),
+        supplierName: supplier.legalName,
+        beneficiaryRef: supplier.supplierCode || '',
+        amountCents: Number(item.amountCents),
+        currency: String(item.currency || batch.currency || 'AUD').toUpperCase(),
+        paymentDate: batch.paymentDate,
+        paymentRail: batch.paymentRail,
+        booksInvoiceEventId: Number(invoice.booksEventId),
+        booksInvoiceJournalEntryId: Number(invoice.journalEntryId),
+        preparedBy: batch.preparedBy,
+        approvedBy: batch.approvedBy,
+        releasedBy: releaser,
+      };
+      const payloadJson = JSON.stringify(payload);
+      const payloadSha256 = crypto.createHash('sha256').update(payloadJson).digest('hex');
+
+      const info = db.prepare(`
+        INSERT INTO payables_treasury_handoffs (
+          idempotency_key, handoff_event_id, batch_id, payment_item_id, invoice_id, supplier_id,
+          entity_id, ledger_id, amount_cents, currency, payload_json, payload_sha256,
+          status, released_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+      `).run(
+        idempotencyKey, handoffEventId, Number(batch.id), Number(item.id), Number(invoice.id), Number(supplier.id),
+        String(entityId || 'default'), Number(ledgerId), Number(item.amountCents), payload.currency,
+        payloadJson, payloadSha256, releaser
+      );
+
+      return {
+        handoffId: Number(info.lastInsertRowid),
+        idempotencyKey,
+        handoffEventId,
+        batchId: Number(batch.id),
+        paymentItemId: Number(item.id),
+        invoiceId: Number(invoice.id),
+        supplierId: Number(supplier.id),
+        entityId: String(entityId || 'default'),
+        ledgerId: Number(ledgerId),
+        amountCents: Number(item.amountCents),
+        currency: payload.currency,
+        payloadSha256,
+        payload,
+        status: 'pending',
+        treasuryPaymentId: null,
+        idempotentReplay: false,
+      };
+    });
+  }
+
+  async function dispatchPayablesTreasuryHandoffs({ deliverFn, limit = 25 } = {}) {
+    if (typeof deliverFn !== 'function') {
+      throw new PayablesError('A Payables-to-Treasury operational delivery adapter (deliverFn) is required.', 400, 'TREASURY_DELIVERY_ADAPTER_REQUIRED');
+    }
+    const pending = db.prepare(`
+      SELECT * FROM payables_treasury_handoffs
+      WHERE status IN ('pending', 'failed')
+      ORDER BY id ASC LIMIT ?
+    `).all(Math.max(1, Math.min(100, Number(limit) || 25)));
+
+    const results = [];
+    for (const row of pending) {
+      const payload = JSON.parse(row.payload_json);
+      try {
+        const ack = await deliverFn({
+          handoffId: Number(row.id),
+          idempotencyKey: row.idempotency_key,
+          handoffEventId: row.handoff_event_id,
+          payloadSha256: row.payload_sha256,
+          payload,
+        });
+        const treasuryPaymentId = Number(ack?.treasuryPaymentId);
+        if (!Number.isSafeInteger(treasuryPaymentId) || treasuryPaymentId <= 0) {
+          throw new PayablesError('Treasury hand-off acknowledgement is missing a valid treasuryPaymentId.', 502, 'INVALID_TREASURY_HANDOFF_ACK');
+        }
+        withTransaction(db, () => {
+          const now = utcNowIso();
+          db.prepare(`
+            UPDATE payables_treasury_handoffs
+            SET status = 'handed_off', attempts = attempts + 1, treasury_payment_id = ?, last_error = '', handed_off_at = ?
+            WHERE id = ?
+          `).run(treasuryPaymentId, now, Number(row.id));
+          db.prepare("UPDATE payables_payment_batches SET status = 'HANDED_TO_TREASURY' WHERE id = ? AND status = 'APPROVED'")
+            .run(Number(row.batch_id));
+          db.prepare("UPDATE payables_payment_items SET status = 'HANDED_TO_TREASURY' WHERE id = ? AND status = 'RESERVED'")
+            .run(Number(row.payment_item_id));
+          db.prepare(`
+            INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, payload_json)
+            VALUES (?, 'HANDED_TO_TREASURY', ?, ?)
+          `).run(Number(row.batch_id), row.released_by, JSON.stringify({
+            handoffId: Number(row.id),
+            handoffEventId: row.handoff_event_id,
+            paymentItemId: Number(row.payment_item_id),
+            treasuryPaymentId,
+          }));
+        });
+        results.push({ handoffId: Number(row.id), status: 'handed_off', treasuryPaymentId });
+      } catch (err) {
+        const permanent = Boolean(err?.nonRetryable) || (err?.status >= 400 && err?.status < 500 && err?.status !== 408 && err?.status !== 429);
+        db.prepare(`
+          UPDATE payables_treasury_handoffs
+          SET status = ?, attempts = attempts + 1, last_error = ?
+          WHERE id = ?
+        `).run(permanent ? 'dead_letter' : 'failed', String(err?.message || err), Number(row.id));
+        results.push({ handoffId: Number(row.id), status: permanent ? 'dead_letter' : 'failed', error: String(err?.message || err) });
+      }
+    }
+    return { dispatched: results.length, results };
+  }
+
+  function recordPaymentSettled({
+    paymentBatchId,
+    paymentItemId,
+    treasuryPaymentId,
+    booksLedgerEventId,
+    booksJournalEntryId,
+    booksSettlementRegisterId,
+    entityId = 'default',
+    ledgerId = 1,
+    actorId = 'treasury-callback',
+  } = {}) {
+    return withTransaction(db, () => {
+      const ids = [paymentBatchId, paymentItemId, treasuryPaymentId, booksLedgerEventId, booksJournalEntryId, booksSettlementRegisterId];
+      if (ids.some((v) => !Number.isSafeInteger(Number(v)) || Number(v) <= 0)) {
+        throw new PayablesError('Settlement acknowledgement requires valid Payables, Treasury and Books settlement IDs.', 422, 'INVALID_SETTLEMENT_ACK');
+      }
+      const handoff = db.prepare(
+        'SELECT * FROM payables_treasury_handoffs WHERE batch_id = ? AND payment_item_id = ? AND entity_id = ? AND ledger_id = ?'
+      ).get(Number(paymentBatchId), Number(paymentItemId), String(entityId), Number(ledgerId));
+      if (!handoff || handoff.status !== 'handed_off' || Number(handoff.treasury_payment_id) !== Number(treasuryPaymentId)) {
+        throw new PayablesError('Payment item has no matching accepted Treasury hand-off.', 409, 'HANDOFF_MISMATCH');
+      }
+      const item = db.prepare('SELECT id, status FROM payables_payment_items WHERE id = ?').get(Number(paymentItemId));
+      if (item?.status === 'SETTLED') {
+        return { paymentBatchId: Number(paymentBatchId), paymentItemId: Number(paymentItemId), status: 'SETTLED', idempotentReplay: true };
+      }
+      if (item?.status !== 'HANDED_TO_TREASURY') {
+        throw new PayablesError(`Payment item #${paymentItemId} cannot transition to SETTLED from ${item?.status}.`, 409, 'INVALID_PAYMENT_ITEM_STATE');
+      }
+      db.prepare("UPDATE payables_payment_items SET status = 'SETTLED' WHERE id = ?").run(Number(paymentItemId));
+      db.prepare("UPDATE payables_payment_batches SET status = 'SETTLED' WHERE id = ?").run(Number(paymentBatchId));
+      db.prepare(`
+        INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, payload_json)
+        VALUES (?, 'SETTLED', ?, ?)
+      `).run(Number(paymentBatchId), String(actorId), JSON.stringify({
+        paymentItemId: Number(paymentItemId),
+        treasuryPaymentId: Number(treasuryPaymentId),
+        booksLedgerEventId: Number(booksLedgerEventId),
+        booksJournalEntryId: Number(booksJournalEntryId),
+        booksSettlementRegisterId: Number(booksSettlementRegisterId),
+      }));
+      return { paymentBatchId: Number(paymentBatchId), paymentItemId: Number(paymentItemId), status: 'SETTLED', idempotentReplay: false };
+    });
+  }
+
+  function recordSupplierPaymentReturn({
+    idempotencyKey,
+    entityId = 'default',
+    ledgerId = 1,
+    paymentBatchId,
+    paymentItemId,
+    invoiceId,
+    supplierId,
+    amountCents,
+    currency,
+    treasuryPaymentId,
+    treasuryReturnTransactionId,
+    booksReturnEventId,
+    booksReturnJournalEntryId,
+    booksReturnRegisterId,
+    bankValueDate,
+    postingDate,
+    returnEvidenceSha256,
+    recordedBy = 'treasury-callback',
+  } = {}) {
+    return withTransaction(db, () => {
+      const cleanKey = String(idempotencyKey || '').trim();
+      if (!cleanKey) throw new PayablesError('idempotencyKey is required for supplier payment return.', 400, 'RETURN_IDEMPOTENCY_KEY_REQUIRED');
+
+      const requiredBooksIds = [booksReturnEventId, booksReturnJournalEntryId, booksReturnRegisterId];
+      if (requiredBooksIds.some((v) => !Number.isSafeInteger(Number(v)) || Number(v) <= 0) || !/^\d{4}-\d{2}-\d{2}$/.test(String(postingDate || ''))) {
+        throw new PayablesError(
+          'Payables cannot record a supplier payment return before Books acknowledges the compensating journal.',
+          422,
+          'BOOKS_RETURN_ACKNOWLEDGEMENT_REQUIRED'
+        );
+      }
+
+      const existingByKey = db.prepare('SELECT * FROM payables_payment_returns WHERE idempotency_key = ?').get(cleanKey);
+      if (existingByKey) {
+        if (
+          Number(existingByKey.payment_item_id) !== Number(paymentItemId) ||
+          Number(existingByKey.books_return_event_id) !== Number(booksReturnEventId) ||
+          Number(existingByKey.books_return_journal_entry_id) !== Number(booksReturnJournalEntryId) ||
+          Number(existingByKey.books_return_register_id) !== Number(booksReturnRegisterId)
+        ) {
+          throw new PayablesError('Return idempotencyKey was already used for a different return outcome.', 409, 'RETURN_IDEMPOTENCY_CONFLICT');
+        }
+        return {
+          returnId: Number(existingByKey.id),
+          paymentBatchId: Number(existingByKey.payment_batch_id),
+          paymentItemId: Number(existingByKey.payment_item_id),
+          invoiceId: Number(existingByKey.invoice_id),
+          status: 'RETURNED',
+          allocationReleased: true,
+          idempotentReplay: true,
+        };
+      }
+
+      const requiredIds = [paymentBatchId, paymentItemId, invoiceId, supplierId, amountCents, treasuryPaymentId, treasuryReturnTransactionId];
+      if (
+        requiredIds.some((v) => !Number.isSafeInteger(Number(v)) || Number(v) <= 0) ||
+        !/^[a-f0-9]{64}$/.test(String(returnEvidenceSha256 || '').trim().toLowerCase()) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(String(bankValueDate || ''))
+      ) {
+        throw new PayablesError('Supplier payment return payload is missing required canonical identifiers or evidence.', 400, 'RETURN_PAYLOAD_INVALID');
+      }
+
+      const handoff = db.prepare(
+        'SELECT * FROM payables_treasury_handoffs WHERE batch_id = ? AND payment_item_id = ? AND entity_id = ? AND ledger_id = ?'
+      ).get(Number(paymentBatchId), Number(paymentItemId), String(entityId), Number(ledgerId));
+      if (
+        !handoff ||
+        Number(handoff.invoice_id) !== Number(invoiceId) ||
+        Number(handoff.supplier_id) !== Number(supplierId) ||
+        Number(handoff.treasury_payment_id) !== Number(treasuryPaymentId)
+      ) {
+        throw new PayablesError('Return references do not match the canonical Payables hand-off in this entity and ledger.', 409, 'RETURN_HANDOFF_MISMATCH');
+      }
+
+      const item = db.prepare('SELECT * FROM payables_payment_items WHERE id = ? AND batch_id = ?').get(Number(paymentItemId), Number(paymentBatchId));
+      if (!item || item.status !== 'SETTLED') {
+        throw new PayablesError(`Payment item #${paymentItemId} must be SETTLED before recording a post-settlement return (current: ${item?.status || 'MISSING'}).`, 409, 'PAYMENT_ITEM_NOT_SETTLED');
+      }
+
+      const cleanCurrency = String(currency || '').trim().toUpperCase();
+      if (Number(item.amount_cents) !== Number(amountCents) || String(item.currency).toUpperCase() !== cleanCurrency) {
+        throw new PayablesError('Only an exact full-amount, same-currency return is supported under v1; partial, net-of-fee or FX returns are held.', 422, 'UNSUPPORTED_RETURN_AMOUNT_OR_CURRENCY');
+      }
+
+      const invoice = db.prepare('SELECT * FROM payables_invoices WHERE id = ?').get(Number(invoiceId));
+      if (!invoice || invoice.posting_status !== 'POSTED' || Number(invoice.total_cents) !== Number(amountCents)) {
+        throw new PayablesError('Invoice balance no longer matches the exact full-gross v1 return contract; held for manual reconciliation.', 409, 'INVOICE_BALANCE_HELD');
+      }
+
+      const otherActiveItems = Number(db.prepare(
+        "SELECT COUNT(*) AS cnt FROM payables_payment_items WHERE invoice_id = ? AND id != ? AND status NOT IN ('VOIDED', 'RETURNED')"
+      ).get(Number(invoiceId), Number(paymentItemId)).cnt);
+      if (otherActiveItems > 0) {
+        throw new PayablesError('Invoice has another active payment item; held for manual reconciliation.', 409, 'INVOICE_HAS_OTHER_ACTIVE_ALLOCATION');
+      }
+
+      const info = db.prepare(`
+        INSERT INTO payables_payment_returns (
+          idempotency_key, payment_batch_id, payment_item_id, invoice_id, supplier_id,
+          entity_id, ledger_id, amount_cents, currency, treasury_payment_id,
+          treasury_return_transaction_id, books_return_event_id, books_return_journal_entry_id,
+          books_return_register_id, bank_value_date, posting_date, return_evidence_sha256, recorded_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        cleanKey, Number(paymentBatchId), Number(paymentItemId), Number(invoiceId), Number(supplierId),
+        String(entityId), Number(ledgerId), Number(amountCents), cleanCurrency, Number(treasuryPaymentId),
+        Number(treasuryReturnTransactionId), Number(booksReturnEventId), Number(booksReturnJournalEntryId),
+        Number(booksReturnRegisterId), String(bankValueDate), String(postingDate),
+        String(returnEvidenceSha256).trim().toLowerCase(), String(recordedBy || 'treasury-callback')
+      );
+
+      db.prepare("UPDATE payables_payment_items SET status = 'RETURNED' WHERE id = ?").run(Number(paymentItemId));
+      db.prepare("UPDATE payables_payment_batches SET status = 'RETURNED' WHERE id = ?").run(Number(paymentBatchId));
+      const eventPayload = JSON.stringify({
+        returnId: Number(info.lastInsertRowid),
+        paymentItemId: Number(paymentItemId),
+        invoiceId: Number(invoiceId),
+        amountCents: Number(amountCents),
+        booksReturnEventId: Number(booksReturnEventId),
+        booksReturnJournalEntryId: Number(booksReturnJournalEntryId),
+        booksReturnRegisterId: Number(booksReturnRegisterId),
+        bankValueDate: String(bankValueDate),
+        postingDate: String(postingDate),
+      });
+      db.prepare(`
+        INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, payload_json)
+        VALUES (?, 'RETURNED', ?, ?)
+      `).run(Number(paymentBatchId), String(recordedBy || 'treasury-callback'), eventPayload);
+      db.prepare(`
+        INSERT INTO payables_payment_batch_events (batch_id, event_type, actor_id, payload_json)
+        VALUES (?, 'ALLOCATION_RELEASED', ?, ?)
+      `).run(Number(paymentBatchId), String(recordedBy || 'treasury-callback'), eventPayload);
+
+      return {
+        returnId: Number(info.lastInsertRowid),
+        paymentBatchId: Number(paymentBatchId),
+        paymentItemId: Number(paymentItemId),
+        invoiceId: Number(invoiceId),
+        status: 'RETURNED',
+        allocationReleased: true,
+        idempotentReplay: false,
+      };
+    });
+  }
+
   return {
     createSupplier,
     createPurchaseOrder,
@@ -661,6 +1052,10 @@ export function createPayablesService(db) {
     submitPaymentBatchForApproval,
     approvePaymentBatch,
     voidPaymentBatch,
+    handoffPaymentBatchToTreasury,
+    dispatchPayablesTreasuryHandoffs,
+    recordPaymentSettled,
+    recordSupplierPaymentReturn,
     dispatchPayablesOutbox,
   };
 }
