@@ -5,12 +5,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
+import { createApp } from '../../../src/app.js';
 
 const RealDate = Date;
 
 test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamper checks, auto-backup, and preserve PROD entries', async () => {
   const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pkg-promote-')));
   let catalog = null;
+  let app = null;
+  let server = null;
   const previousUmask = process.umask();
   try {
     catalog = createCatalog(tmpDir, {
@@ -60,8 +63,32 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
       prodAdmin
     );
 
-    // Make configuration changes in DEV: add a new account 6120 Cloud Hosting AND rename an existing account
+    // Seed matching department/template keys across stages so promotion diffs include
+    // changed tenant descriptions and recurring line memos (not merely added item labels).
     const devCtx = catalog.getSystemContext(devSys.slug);
+    const testCtx = catalog.getSystemContext(testSys.slug);
+    const departmentDescriptionSentinel = 'TENANT_DEPARTMENT_DESCRIPTION_SENTINEL_736';
+    const recurringMemoSentinel = 'TENANT_RECURRING_LINE_MEMO_SENTINEL_736';
+    const seedSensitiveConfig = (ctx, description, memo) => {
+      ctx.db.prepare(
+        `INSERT INTO departments (ledger_id, code, name, description, is_active, created_at)
+         VALUES (1, 'D736', 'Audit Boundary Department', ?, 1, '2026-12-28T00:00:00.000Z')`
+      ).run(description);
+      ctx.db.prepare(
+        `INSERT INTO recurring_templates (
+          ledger_id, code, name, description, entry_type, adjusting_category, template_kind,
+          frequency, start_date, next_run_date, auto_reverse, lines_json, formula_json,
+          is_active, created_by_username, created_at
+        ) VALUES (1, 'RT736', 'Audit Boundary Template', '', 'standard', '', 'fixed',
+          'monthly', '2026-12-01', '2027-01-01', 0, ?, '{}', 1, 'admin',
+          '2026-12-28T00:00:00.000Z')`
+      ).run(JSON.stringify([{ accountCode: '1000', debitCents: 100, creditCents: 0, memo }]));
+    };
+    seedSensitiveConfig(devCtx, departmentDescriptionSentinel, recurringMemoSentinel);
+    seedSensitiveConfig(testCtx, 'TEST baseline department description', 'TEST baseline line memo');
+    seedSensitiveConfig(prodCtx, 'PROD baseline department description', 'PROD baseline line memo');
+
+    // Make configuration changes in DEV: add a new account 6120 Cloud Hosting AND rename an existing account
     devCtx.ledger.createAccount({ code: '6120', name: 'Cloud Hosting', type: 'expense' }, 1);
     devCtx.db.prepare("UPDATE accounts SET name = 'Business Operating Bank' WHERE code = '1000'").run();
 
@@ -170,7 +197,65 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
         (m) => m.item.includes('1000') && m.changes.some((c) => c.field === 'Name' && c.to === 'Business Operating Bank')
       )
     );
+    assert.ok(JSON.stringify(migDetails.changes).includes(departmentDescriptionSentinel));
+    assert.ok(JSON.stringify(migDetails.changes).includes(recurringMemoSentinel));
+
+    // Detailed diffs remain in the tenant-local migration audit and returned package diff.
+    assert.ok(JSON.stringify(prodPromo.diff.sections).includes(departmentDescriptionSentinel));
+    assert.ok(JSON.stringify(prodPromo.diff.sections).includes(recurringMemoSentinel));
+
+    // Catalog-wide promotion events contain counts and fixed field labels, never tenant values.
+    const promotionEvents = catalog.listCatalogAuditEvents({ limit: 500 }).events.filter(
+      (event) => event.action.startsWith('package.promote_')
+    );
+    assert.equal(promotionEvents.length, 2);
+    const promotionEventJson = JSON.stringify(promotionEvents);
+    assert.doesNotMatch(promotionEventJson, new RegExp(departmentDescriptionSentinel));
+    assert.doesNotMatch(promotionEventJson, new RegExp(recurringMemoSentinel));
+    for (const event of promotionEvents) {
+      assert.ok(event.details.summary.sections.departments.changedFields.includes('Description'));
+      assert.ok(event.details.summary.sections.recurringTemplates.changedFields.includes('Journal Lines'));
+      assert.equal(Object.hasOwn(event.details, 'changes'), false);
+    }
+    const rawPromotionRows = catalog.catalogDb.prepare(
+      `SELECT details_json FROM catalog_audit_events WHERE action LIKE 'package.promote_%'`
+    ).all();
+    assert.equal(rawPromotionRows.length, 2);
+    const rawPromotionJson = JSON.stringify(rawPromotionRows);
+    assert.doesNotMatch(rawPromotionJson, new RegExp(departmentDescriptionSentinel));
+    assert.doesNotMatch(rawPromotionJson, new RegExp(recurringMemoSentinel));
+
+    // Exercise the actual Catalog Administrator NDJSON export endpoint.
+    const catalogAdminPassword = 'A-strong-promotion-audit-password-736';
+    catalog.createCatalogAdmin({
+      username: 'promotion-audit-admin',
+      displayName: 'Promotion Audit Admin',
+      password: catalogAdminPassword,
+    }, 'admin');
+    const catalogSession = catalog.loginCatalogAdmin({
+      username: 'promotion-audit-admin',
+      password: catalogAdminPassword,
+    }).token;
+    app = createApp(catalog);
+    server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve, reject) => {
+      server.once('listening', resolve);
+      server.once('error', reject);
+    });
+    const exportResponse = await fetch(
+      `http://127.0.0.1:${server.address().port}/api/v1/catalog/audit-events/export`,
+      { headers: { Cookie: `entry_session=${encodeURIComponent(`catalog.${catalogSession}`)}` } }
+    );
+    assert.equal(exportResponse.status, 200);
+    assert.match(exportResponse.headers.get('content-type') || '', /application\\/x-ndjson/);
+    const exportedNdjson = await exportResponse.text();
+    assert.doesNotMatch(exportedNdjson, new RegExp(departmentDescriptionSentinel));
+    assert.doesNotMatch(exportedNdjson, new RegExp(recurringMemoSentinel));
+    assert.equal(catalog.verifyCatalogAuditChain().valid, true);
   } finally {
+    server?.closeAllConnections?.();
+    if (server?.listening) await new Promise((resolve) => server.close(resolve));
+    await app?.closeAll?.();
     await catalog?.closeAll();
     process.umask(previousUmask);
     fs.rmSync(tmpDir, { recursive: true, force: true });
