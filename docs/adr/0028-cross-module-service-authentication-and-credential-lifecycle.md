@@ -1,0 +1,53 @@
+# ADR-0028: Cross-Module Service Authentication and Credential Lifecycle
+
+- **Status:** Proposed
+- **Date:** 2026-12-29
+- **Extends:** [ADR-0005](0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0007](0007-canonical-module-registry-and-identity.md)
+- **Tracks:** [#1104](https://github.com/chrissherlock/entry/issues/1104)
+- **Companion specification:** [Cross-Module Security Architecture](../specs/cross-module-security-architecture.md)
+
+## Context
+
+Entry already has multiple authentication-related capabilities:
+
+- opaque `ent_` bearer service credentials with explicit permissions, optional ledger scope, expiry and revocation;
+- managed integration credentials and generic service-token identities;
+- signed `erp2` typed-principal context assertions with tenant identity, optional audience and accounting scope;
+- first-party module-dispatch HMAC proofs using a shared internal secret.
+
+These mechanisms solve different problems. A service credential authenticates a caller; a typed context assertion conveys a principal identity; a producer proof identifies a trusted event producer. None is automatically a delegated grant to perform a particular operation at a receiver.
+
+The current module-dispatch proof uses a shared secret and binds only canonical module key, module GUID and idempotency key. The shared identity token audience is optional in the current implementation. The service-token design does not, by itself, establish a uniform exact recipient audience and per-operation delegation contract.
+
+## Decision (proposed)
+
+1. Retain the existing `ent_` bearer-token capability as an eligible service/integration authentication mechanism; do not introduce a second general-purpose bearer-token system without evidence that the existing mechanism cannot meet the requirements.
+2. Retain `erp2` as an eligible signed identity-context mechanism, subject to receiver-specific validation and the additional claims/constraints required by the approved security specification. It is not a permission grant.
+3. Treat service authentication and initiating-principal context as distinct credentials/assertions with distinct issuers and validation rules. A service credential MUST authenticate the immediate caller; the context assertion MUST preserve the subject and delegation chain.
+4. Require exact recipient/audience binding for every protected cross-module call. Wildcard and absent audience are not valid for the target contract.
+5. Require per-service identity and credential isolation. A credential that allows one module to impersonate another is not acceptable as the default target.
+6. Require expiry, revocation, rotation and compromise response. Long-lived credentials may be used only for the service-authentication layer with a documented rotation/revocation policy; per-operation authority remains separately time- and scope-bounded.
+7. Evaluate per-module credentials, audience-restricted short-lived assertions, mTLS and token exchange against the deployment model before choosing the final combination. Do not infer that adopting mTLS or token exchange is necessary solely because they are recognised patterns.
+
+## Alternatives considered
+
+- **Reuse current shared HMAC as the complete authentication model:** rejected as a complete target because it uses a shared secret across first-party dispatchers and does not bind the full request security context.
+- **Use `ent_` tokens alone:** insufficient because authentication and API permission do not automatically express the subject, delegation chain, recipient, event type and resource-scoped grant.
+- **Use `erp2` alone:** insufficient because a typed identity assertion is not proof of the immediate service caller or delegated business permission.
+- **Introduce an entirely new OAuth2/OIDC authorization server immediately:** not selected; this would add substantial infrastructure before the existing capability and deployment constraints have been fully assessed.
+- **Require mTLS for every interaction:** remains an option for transport peer authentication, but does not replace application-level identity, delegation or receiver authorisation.
+
+## Consequences
+
+- Existing bearer-token and identity-context capabilities remain design inputs and potential building blocks.
+- Authentication, subject provenance and delegated authority remain separate concerns.
+- The security architecture must define exact issuer, audience, key/credential lifecycle and receiver validation contracts.
+- Existing shared-secret dispatch paths require a bounded migration plan; no code migration is authorised by this Proposed ADR.
+- Implementation remains blocked until this ADR and the companion ADR set are reviewed and accepted.
+
+## Open questions for acceptance
+
+- Is the current service-token store and lifecycle appropriate for first-party module identities, or should service credentials have a distinct registry/table while reusing the token verifier?
+- Should service authentication use per-module bearer credentials, mTLS, or layered controls?
+- What deployment topology and operational controls are required for key rotation and revocation?
+- Can the current `erp2` format be safely extended, or should a distinct cross-module delegation assertion be defined?
