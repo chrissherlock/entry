@@ -173,8 +173,8 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
       environment: 'prod',
       provisionModulesNow: false,
       initialAdmin: {
-        username: 'alice',
-        email: 'alice.real@example.com',
+        username: 'alice.smith',
+        email: 'alice.smith@example.com',
         givenName: 'Alice',
         familyName: 'Realname',
         password: 'RealProdPassword123',
@@ -187,11 +187,20 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
     // Seed PROD with an operational user, sensitive contact PII, a balanced journal entry, and an attachment metadata row
     const prodCtx = catalog.getSystemContext(prod.slug);
     const prodOp = prodCtx.auth.createUser({
-      username: 'bob',
+      username: 'bob.operator@example.com',
       email: 'bob.operator@example.com',
       givenName: 'Bob',
       familyName: 'Operator',
       password: 'OperatorPassword123',
+      role: 'owner',
+    });
+    // This source username deliberately collides with the first normal target pseudonym.
+    prodCtx.auth.createUser({
+      username: 'sandbox-user-000001',
+      email: 'collision@example.com',
+      givenName: 'Collision',
+      familyName: 'Sentinel',
+      password: 'CollisionSourcePassword123',
       role: 'owner',
     });
     prodCtx.db
@@ -217,12 +226,12 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
     prodCtx.db
       .prepare(
         `INSERT INTO entry_attachments (ledger_id, entry_id, filename, mime_type, size_bytes, sha256, storage_key, uploaded_by_username)
-         VALUES (1, ?, 'secret-receipt.pdf', 'application/pdf', 1024, 'deadbeef', 'secret.pdf', 'alice')`
+         VALUES (1, ?, 'secret-receipt.pdf', 'application/pdf', 1024, 'deadbeef', 'secret.pdf', 'alice.smith')`
       )
       .run(je.id);
 
     const prodAdminId = Number(prodCtx.db.prepare(
-      "SELECT id FROM users WHERE username = 'alice'"
+      "SELECT id FROM users WHERE username = 'alice.smith'"
     ).get().id);
     prodCtx.db.prepare(
       `INSERT INTO approval_requests (
@@ -230,8 +239,8 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
         created_by_user_id, created_by_username, approved_by_user_id, approved_by_username,
         approved_at, rejection_reason, created_at
       ) VALUES (1, 'journal_entry', ?, 250000, 'Source approval', '{}', 'posted',
-        ?, 'bob', ?, 'alice', '2026-02-01T00:00:00Z', '', '2026-02-01T00:00:00Z')`
-    ).run(je.id, prodOp.id, prodAdminId);
+        ?, ?, ?, 'alice.smith', '2026-02-01T00:00:00Z', '', '2026-02-01T00:00:00Z')`
+    ).run(je.id, prodOp.id, prodOp.username, prodAdminId);
     const commandLogExists = prodCtx.db.prepare(
       "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'accounting_command_log'"
     ).get();
@@ -274,8 +283,8 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
       const copiedUser = copiedUsers[index];
       const suffix = String(sourceUser.id).padStart(6, '0');
       assert.equal(copiedUser.id, sourceUser.id);
-      assert.equal(copiedUser.username, `sandbox-user-${suffix}`);
-      assert.equal(copiedUser.email, `sandbox-user-${suffix}@redacted.invalid`);
+      assert.equal(copiedUser.username, `sandbox-clone-user-1-${suffix}`);
+      assert.equal(copiedUser.email, `${copiedUser.username}@redacted.invalid`);
       assert.equal(copiedUser.role, sourceUser.role);
       assert.equal(copiedUser.admin_role, sourceUser.admin_role);
       assert.equal(copiedUser.is_disabled, 1);
@@ -303,8 +312,8 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
     const clonedApproval = devCtx.db.prepare(
       'SELECT created_by_username, approved_by_username FROM approval_requests ORDER BY id DESC LIMIT 1'
     ).get();
-    assert.equal(clonedApproval.created_by_username, `sandbox-user-${String(prodOp.id).padStart(6, '0')}`);
-    assert.equal(clonedApproval.approved_by_username, `sandbox-user-${String(prodAdminId).padStart(6, '0')}`);
+    assert.equal(clonedApproval.created_by_username, `sandbox-clone-user-1-${String(prodOp.id).padStart(6, '0')}`);
+    assert.equal(clonedApproval.approved_by_username, `sandbox-clone-user-1-${String(prodAdminId).padStart(6, '0')}`);
     if (commandLogExists) {
       const clonedCommand = devCtx.db.prepare(
         "SELECT actor_username FROM accounting_command_log WHERE command_type = 'clone-identity-test'"
