@@ -1357,17 +1357,29 @@ test('AC-06.01/06.02/06.03/06.04: every clone mode starts with fresh bootstrap c
     for (const cloneCase of cloneCases) {
       const cloned = catalog.cloneSystem(source.id, cloneCase, 'admin');
       const targetContext = catalog.getSystemContext(cloned.system.slug);
-      const copiedAdmin = targetContext.db.prepare(
-        "SELECT is_disabled, password_hash, admin_password_hash FROM users WHERE username = 'session-admin'"
-      ).get();
+      const copiedUsername = cloneCase.cloneMode === 'deidentified'
+        ? `sandbox-user-${String(sourceAdmin.id).padStart(6, '0')}`
+        : 'session-admin';
+      const copiedAdmin = cloneCase.cloneMode === 'deidentified'
+        ? targetContext.db.prepare(
+            'SELECT username, is_disabled, password_hash, admin_password_hash FROM users WHERE id = ?'
+          ).get(sourceAdmin.id)
+        : targetContext.db.prepare(
+            'SELECT username, is_disabled, password_hash, admin_password_hash FROM users WHERE username = ?'
+          ).get(copiedUsername);
       assert.ok(copiedAdmin, `${cloneCase.cloneMode} clone must retain the selected copied account`);
-      assert.deepEqual({ ...copiedAdmin }, {
+      assert.equal(copiedAdmin.username, copiedUsername);
+      assert.deepEqual({
+        is_disabled: copiedAdmin.is_disabled,
+        password_hash: copiedAdmin.password_hash,
+        admin_password_hash: copiedAdmin.admin_password_hash,
+      }, {
         is_disabled: 1,
         password_hash: '',
         admin_password_hash: '',
       }, `${cloneCase.cloneMode} clone must disable copied accounts and discard both password hashes`);
       assert.throws(
-        () => targetContext.auth.login({ username: 'session-admin', password: 'SessionBoundaryPassword123' }),
+        () => targetContext.auth.login({ username: copiedUsername, password: 'SessionBoundaryPassword123' }),
         /Invalid|disabled/i,
         `${cloneCase.cloneMode} clone must reject the copied password`,
       );
