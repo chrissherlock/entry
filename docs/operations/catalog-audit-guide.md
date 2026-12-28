@@ -33,6 +33,12 @@ All routes are under /api/v1/catalog and require a Catalog Administrator session
 
 Responses are marked Cache-Control: no-store. Page size is capped at 500. Export streams pages until exhausted rather than silently truncating at the first page. Event search and export access are themselves recorded after the response completes, so the access event appears in the next query/export.
 
+## Package-promotion event data boundary
+
+Catalog-wide `package.promote_*` events are metadata-only. They may record package ID/version, stage transition, backup filename, aggregate/per-section counts, and fixed changed-field labels. They must not include package titles or notes, raw configuration diffs, before/after values, item labels, descriptions, recurring journal-line memos, line objects, or free-form warning text. A package title is tenant-supplied text and must not be copied into the event target label.
+
+The detailed diff remains available in the target tenant's migration audit and in the result of the authorised package promotion workflow. Catalog audit search and NDJSON export must expose the same metadata-only event; sanitisation is not a substitute for constructing the event from an explicit allowlist.
+
 ## Integrity and immutability
 
 SQLite triggers reject ordinary UPDATE and DELETE operations against catalog_audit_events. Each event hash includes the previous event hash and a canonical representation of the event fields. The integrity endpoint recomputes the chain and reports the first mismatch.

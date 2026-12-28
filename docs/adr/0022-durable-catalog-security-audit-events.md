@@ -41,6 +41,12 @@ Catalog administrators need to establish who accessed or changed Catalog resourc
 - Responses containing audit data use Cache-Control: no-store.
 - Sensitive detail keys are recursively redacted. Secrets, passwords, cookies, bearer values, token hashes and connection strings must not be persisted.
 
+### Cross-system package-promotion events
+
+Catalog-wide `package.promote_*` events are a metadata-only record of a promotion, not a copy of the tenant configuration diff. Their details may contain package ID/version, stage transition, backup filename, aggregate and per-section counts, and fixed changed-field labels. They must not contain package titles or notes, raw diff sections, before/after values, account or department labels, descriptions, recurring journal-line memos, line objects, or free-form warning text. Do not rely on generic key-based redaction to enforce this boundary.
+
+Detailed configuration changes remain in the target tenant's migration audit and in the package diff returned to an appropriately authorised package workflow. This separation is intentional: tenant-local evidence retains the detail needed to review the migration, while the privileged Catalog stream exposes only cross-system operational metadata.
+
 ### Retention
 
 - The live Catalog audit stream is retained indefinitely by default; there is no API purge operation.

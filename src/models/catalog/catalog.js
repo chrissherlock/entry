@@ -6038,13 +6038,63 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         nowIso
       );
 
-    recordCatalogEvent(actorUsername, `package.promote_${target.environment}`, target.slug, pkg.title, {
+    // Catalog audit is a cross-system metadata stream. Never copy the tenant diff
+    // (which may contain descriptions, memos or other arbitrary configuration text).
+    const safePromotionFieldNames = new Set([
+      'Country', 'Timezone', 'Locale', 'Date Format', 'Time Format', 'Default Currency',
+      'Name', 'Type', 'Parent Account', 'Subtype', 'Contra Account', 'Active',
+      'Tax Registered', 'Jurisdiction', 'Tax Label', 'Reporting Basis',
+      'Reporting Frequency', 'Price Mode', 'Tax Collected Account', 'Tax Paid Account',
+      'Rate (bps)', 'Applies To', 'Recoverable', 'Description', 'Permissions',
+      'Frequency', 'Journal Lines',
+    ]);
+    const safePromotionSectionNames = [
+      'systemSettings', 'accounts', 'taxSettings', 'taxCodes', 'roles',
+      'departments', 'recurringTemplates', 'openingBalances',
+    ];
+    const promotionSections = {};
+    for (const sectionName of safePromotionSectionNames) {
+      const section = diff.sections?.[sectionName] || {};
+      const directChanges = Array.isArray(section.changes) ? section.changes : [];
+      const modifiedChanges = Array.isArray(section.modifiedDetails)
+        ? section.modifiedDetails.flatMap((item) => Array.isArray(item?.changes) ? item.changes : [])
+        : [];
+      const changedFields = [...new Set([...directChanges, ...modifiedChanges]
+        .map((change) => change?.field)
+        .filter((field) => safePromotionFieldNames.has(field)))].sort();
+      const addedCount = Array.isArray(section.added) ? section.added.length : 0;
+      const modifiedCount = Array.isArray(section.modified) ? section.modified.length : 0;
+      const archivedCount = Array.isArray(section.archived) ? section.archived.length : 0;
+      promotionSections[sectionName] = {
+        added: addedCount,
+        modified: modifiedCount,
+        archived: archivedCount,
+        changed: Boolean(section.changed) || addedCount > 0 || modifiedCount > 0 ||
+          archivedCount > 0 || directChanges.length > 0 || modifiedChanges.length > 0,
+        changedFields,
+      };
+      if (sectionName === 'openingBalances') {
+        promotionSections[sectionName].status = [
+          'not_included', 'will_apply', 'blocked_has_transactions',
+        ].includes(section.status) ? section.status : 'not_included';
+        promotionSections[sectionName].lineCount = Number.isSafeInteger(section.lineCount)
+          ? section.lineCount : 0;
+      }
+    }
+    const promotionSummary = {
+      added: Number(diff.summary?.added) || 0,
+      modified: Number(diff.summary?.modified) || 0,
+      archived: Number(diff.summary?.archived) || 0,
+      warnings: Number(diff.summary?.warnings) || 0,
+      sections: promotionSections,
+    };
+
+    recordCatalogEvent(actorUsername, `package.promote_${target.environment}`, target.slug, targetEnv.toUpperCase(), {
       packageId: pkg.id,
       version: pkg.version,
       stageTransition,
       backupFilename,
-      summary: diff.summary,
-      changes: diff.sections,
+      summary: promotionSummary,
     });
 
     return {
