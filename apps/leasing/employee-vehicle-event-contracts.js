@@ -29,9 +29,25 @@ export const EMPLOYEE_VEHICLE_EVENT_CONTRACTS = Object.freeze({
     postingOwner: 'entry.treasury',
     createsBooksJournal: false,
     required: Object.freeze([
-      'paymentId', 'booksLedgerEventId', 'journalEntryId', 'agreementId',
-      'profileId', 'amountCents', 'currency', 'effectiveDate',
-      'sourceReference', 'evidence',
+      'paymentId', 'allocationId', 'booksLedgerEventId', 'journalEntryId',
+      'agreementId', 'profileId', 'deedId', 'componentType', 'amountCents',
+      'currency', 'effectiveDate', 'providerName', 'providerReference',
+      'invoiceReference', 'sourceReference', 'bankStatementImportId',
+      'bankStatementLineId', 'treasuryTransactionId', 'bankEvidenceDigest', 'evidence',
+    ]),
+  }),
+  PROVIDER_REMITTANCE_REVERSED: Object.freeze({
+    producerModule: 'entry.treasury',
+    consumerModule: 'entry.lease',
+    postingOwner: 'entry.treasury',
+    createsBooksJournal: false,
+    required: Object.freeze([
+      'reversalId', 'originalEventId', 'originalAllocationId', 'paymentId',
+      'booksLedgerEventId', 'journalEntryId', 'agreementId', 'profileId', 'deedId',
+      'componentType', 'amountCents', 'currency', 'effectiveDate', 'providerName',
+      'providerReference', 'invoiceReference', 'sourceReference',
+      'bankStatementImportId', 'bankStatementLineId', 'treasuryTransactionId',
+      'bankEvidenceDigest', 'reason', 'evidence',
     ]),
   }),
   PACKAGING_POOL_MOVEMENT_RECORDED: Object.freeze({
@@ -74,7 +90,7 @@ function requireDate(value, field) {
 function requirePositiveInteger(value, field) {
   const amount = Number(value);
   if (!Number.isSafeInteger(amount) || amount <= 0) {
-    throw new TypeError(field + ' must be a positive integer in minor currency units.');
+    throw new TypeError(field + ' must be a positive integer (safe JS integer).');
   }
   return amount;
 }
@@ -106,6 +122,9 @@ export function validateEmployeeVehicleEvent(envelope) {
   }
   const eventId = requireText(envelope.eventId, 'eventId');
   const idempotencyKey = requireText(envelope.idempotencyKey, 'idempotencyKey');
+  const hasTreasuryScope = eventType === 'PROVIDER_REMITTANCE_ACKNOWLEDGED' || eventType === 'PROVIDER_REMITTANCE_REVERSED';
+  const entityId = hasTreasuryScope ? requireText(envelope.entityId, 'entityId') : null;
+  const ledgerId = hasTreasuryScope ? requirePositiveInteger(envelope.ledgerId, 'ledgerId') : null;
   if (!envelope.payload || typeof envelope.payload !== 'object' || Array.isArray(envelope.payload)) {
     throw new TypeError('Employee-vehicle event payload must be an object.');
   }
@@ -134,8 +153,43 @@ export function validateEmployeeVehicleEvent(envelope) {
     payload.payrollJournalEntryId = requirePositiveInteger(payload.payrollJournalEntryId, 'payrollJournalEntryId');
   }
   if (eventType === 'PROVIDER_REMITTANCE_ACKNOWLEDGED') {
-    for (const field of ['booksLedgerEventId', 'journalEntryId']) {
+    payload.paymentId = requirePositiveInteger(payload.paymentId, 'paymentId');
+    payload.deedId = requirePositiveInteger(payload.deedId, 'deedId');
+    payload.booksLedgerEventId = requirePositiveInteger(payload.booksLedgerEventId, 'booksLedgerEventId');
+    payload.journalEntryId = requirePositiveInteger(payload.journalEntryId, 'journalEntryId');
+    payload.bankStatementImportId = requirePositiveInteger(payload.bankStatementImportId, 'bankStatementImportId');
+    payload.bankStatementLineId = requirePositiveInteger(payload.bankStatementLineId, 'bankStatementLineId');
+    payload.treasuryTransactionId = requirePositiveInteger(payload.treasuryTransactionId, 'treasuryTransactionId');
+    payload.allocationId = requireText(payload.allocationId, 'allocationId');
+    payload.providerName = requireText(payload.providerName, 'providerName');
+    payload.providerReference = requireText(payload.providerReference, 'providerReference');
+    payload.invoiceReference = requireText(payload.invoiceReference, 'invoiceReference');
+    payload.componentType = requireText(payload.componentType, 'componentType').toUpperCase();
+    if (!['LEASE_PAYMENT', 'RUNNING_COST', 'ADMIN_FEE', 'RESIDUAL_PAYOUT', 'INSURANCE', 'OTHER'].includes(payload.componentType)) {
+      throw new TypeError('Unsupported provider remittance componentType.');
+    }
+    payload.bankEvidenceDigest = requireText(payload.bankEvidenceDigest, 'bankEvidenceDigest').toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(payload.bankEvidenceDigest)) {
+      throw new TypeError('bankEvidenceDigest must be a SHA-256 hex digest.');
+    }
+  }
+  if (eventType === 'PROVIDER_REMITTANCE_REVERSED') {
+    for (const field of ['reversalId', 'originalEventId', 'originalAllocationId', 'providerName',
+      'providerReference', 'invoiceReference', 'reason']) {
+      payload[field] = requireText(payload[field], field);
+    }
+    for (const field of ['paymentId', 'deedId', 'booksLedgerEventId', 'journalEntryId',
+      'bankStatementImportId', 'bankStatementLineId', 'treasuryTransactionId']) {
       payload[field] = requirePositiveInteger(payload[field], field);
+    }
+    payload.componentType = requireText(payload.componentType, 'componentType').toUpperCase();
+    if (!['LEASE_PAYMENT', 'RUNNING_COST', 'ADMIN_FEE', 'RESIDUAL_PAYOUT', 'INSURANCE', 'OTHER'].includes(payload.componentType)) {
+      throw new TypeError('Unsupported provider remittance reversal componentType.');
+    }
+    if (payload.reason.trim().length < 5) throw new TypeError('reason must contain at least five characters.');
+    payload.bankEvidenceDigest = requireText(payload.bankEvidenceDigest, 'bankEvidenceDigest').toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(payload.bankEvidenceDigest)) {
+      throw new TypeError('bankEvidenceDigest must be a SHA-256 hex digest.');
     }
   }
   if (eventType === 'PACKAGING_POOL_MOVEMENT_RECORDED') {
@@ -157,6 +211,7 @@ export function validateEmployeeVehicleEvent(envelope) {
     schemaVersion: EMPLOYEE_VEHICLE_EVENT_SCHEMA_VERSION,
     producerModule: contract.producerModule,
     consumerModule: contract.consumerModule,
+    ...(hasTreasuryScope ? { entityId, ledgerId } : {}),
     eventId,
     idempotencyKey,
     postingOwner: contract.postingOwner,

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { openTreasuryDatabase } from '../../../../apps/treasury/db.js';
 import { createTreasuryService, TreasuryError } from '../../../../apps/treasury/service.js';
 import { parseTreasuryStatementCsv, TreasuryStatementCsvError } from '../../../../apps/treasury/statement-csv.js';
+import { createTreasuryRemittancePersistenceAdapter } from '../../../../apps/treasury/remittance-outbox-dispatcher.js';
 
 function csv(rows) {
   return [
@@ -514,6 +515,384 @@ test('Treasury manual match and unmatch append decisions without rewriting state
     assert.equal(history[1].reason, 'The operational transaction was entered against the wrong receipt.');
     assert.equal(db.prepare('SELECT external_ref AS ref, description FROM treasury_statement_lines WHERE id = ?').get(line.statementLineId).ref, 'decision-001');
     assert.equal(service.listStatementLines({ importId: imported.importId })[0].status, 'UNMATCHED');
+  } finally {
+    db?.close();
+  }
+});
+
+
+test('Treasury releases a payment only after exact component allocation and emits bank-evidenced remittance outbox rows after Books posting', () => {
+  let db = null;
+  try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
+    const account = service.createAccount({ name: 'Provider Payments', currency: 'AUD' });
+    const payment = service.initiatePayment({
+      sourceAccountId: account.id,
+      beneficiaryName: 'Example Financier',
+      beneficiaryRef: 'FIN-ACCOUNT-01',
+      amountCents: 12500,
+      currency: 'AUD',
+      requestedValueDate: '2026-12-18',
+      initiatedBy: 'maker',
+      entityId: 'entity-a',
+      ledgerId: 7,
+    });
+    assert.equal(payment.status, 'PENDING_APPROVAL');
+    assert.throws(
+      () => service.releasePayment({
+        paymentId: payment.id, releasedBy: 'releaser',
+        releaseReference: 'BANK-PAY-001', entityId: 'entity-a', ledgerId: 7,
+      }),
+      (err) => err instanceof TreasuryError && err.code === 'INVALID_PAYMENT_STATE'
+    );
+    const allocation = service.allocatePayment({
+      paymentId: payment.id,
+      allocationId: 'allocation-556-001',
+      entityId: 'entity-a',
+      ledgerId: 7,
+      agreementId: 'agreement-001',
+      profileId: 11,
+      deedId: 21,
+      componentType: 'LEASE_PAYMENT',
+      amountCents: 12500,
+      currency: 'AUD',
+      providerName: 'Example Financier',
+      providerReference: 'FIN-ACCOUNT-01',
+      invoiceReference: 'INV-2026-12-001',
+      effectiveDate: '2026-12-15',
+      sourceReference: 'SUPPLIER-REF-001',
+      evidence: { invoiceHash: 'a'.repeat(64), invoiceDate: '2026-12-15' },
+      createdBy: 'maker',
+    });
+    assert.ok(allocation.id > 0);
+    assert.equal(service.approvePayment({ paymentId: payment.id, approverId: 'checker', entityId: 'entity-a', ledgerId: 7 }).status, 'APPROVED');
+    assert.throws(
+      () => service.releasePayment({
+        paymentId: payment.id, releasedBy: 'checker',
+        releaseReference: 'BANK-PAY-001', entityId: 'entity-a', ledgerId: 7,
+      }),
+      (err) => err instanceof TreasuryError && err.code === 'SOD_PAYMENT_RELEASE_FORBIDDEN'
+    );
+    assert.equal(service.releasePayment({
+      paymentId: payment.id,
+      releasedBy: 'releaser',
+      releaseReference: 'BANK-PAY-001',
+      entityId: 'entity-a',
+      ledgerId: 7,
+    }).status, 'RELEASED');
+
+    const pending = service.recordTransaction({
+      accountId: account.id,
+      txnType: 'PAYMENT',
+      amountCents: -12500,
+      postedDate: '2026-12-18',
+      valueDate: '2026-12-18',
+      clearingStatus: 'PENDING',
+      externalRef: 'BANK-PAY-001',
+      counterpartyName: 'Example Financier',
+      description: 'Provider remittance',
+    });
+    const imported = service.importStatementCsv({
+      accountId: account.id,
+      importedBy: 'bank-reconciler',
+      csvText: csv([
+        'BANK-PAY-001,2026-12-18,2026-12-18,-12500,AUD,PAYMENT,"Example Financier","Provider remittance"',
+      ]),
+    });
+    const line = service.listStatementLines({ importId: imported.importId })[0];
+    assert.equal(line.status, 'MATCHED');
+    assert.equal(line.transactionId, pending.transactionId);
+    assert.throws(
+      () => service.settleProviderRemittance({
+        paymentId: payment.id, statementLineId: line.statementLineId,
+        settledBy: 'reconciler', entityId: 'entity-a', ledgerId: 7,
+      }),
+      (err) => err instanceof TreasuryError && err.code === 'PAYMENT_BOOKS_EVIDENCE_PENDING'
+    );
+    assert.equal(db.prepare('SELECT status FROM treasury_payments WHERE id = ?').get(payment.id).status, 'RELEASED');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_remittance_outbox').get().n, 0);
+
+    db.prepare(`
+      UPDATE treasury_transactions
+      SET reconciliation_status = 'POSTED', books_ledger_event_id = 701, journal_entry_id = 801
+      WHERE id = ?
+    `).run(pending.transactionId);
+    const settled = service.settleProviderRemittance({
+      paymentId: payment.id,
+      statementLineId: line.statementLineId,
+      settledBy: 'reconciler',
+      entityId: 'entity-a',
+      ledgerId: 7,
+    });
+    assert.equal(settled.idempotentReplay, false);
+    assert.equal(settled.allocations.length, 1);
+    assert.ok(settled.bankEvidenceDigest);
+    const settlementEvidence = db.prepare('SELECT books_ledger_event_id AS booksLedgerEventId, journal_entry_id AS journalEntryId FROM treasury_payment_settlements WHERE payment_id = ?').get(payment.id);
+    assert.equal(settlementEvidence.booksLedgerEventId, 701);
+    assert.equal(settlementEvidence.journalEntryId, 801);
+    const persisted = db.prepare('SELECT status, leasing_event_id FROM treasury_payment_allocations WHERE id = ?').get(allocation.id);
+    assert.equal(persisted.status, 'SETTLED');
+    assert.equal(persisted.leasing_event_id, null);
+    const outbox = db.prepare('SELECT event_type, entity_id, ledger_id, payload_json FROM treasury_remittance_outbox WHERE id = ?').get(settled.allocations[0].outboxEventId);
+    assert.equal(outbox.event_type, 'PROVIDER_REMITTANCE_ACKNOWLEDGED');
+    assert.equal(outbox.entity_id, 'entity-a');
+    assert.equal(outbox.ledger_id, 7);
+    const envelope = JSON.parse(outbox.payload_json);
+    assert.equal(envelope.payload.booksLedgerEventId, 701);
+    assert.equal(envelope.payload.journalEntryId, 801);
+    assert.equal(envelope.payload.amountCents, 12500);
+    assert.equal(envelope.payload.bankStatementLineId, line.statementLineId);
+    assert.equal(envelope.payload.allocationId, 'allocation-556-001');
+    assert.ok(envelope.payload.evidence.parsedRecordSha256);
+    assert.equal(envelope.payload.evidence.rawRecord, undefined, 'raw bank statement rows remain in Treasury evidence storage');
+    assert.equal(db.prepare('SELECT status FROM treasury_payments WHERE id = ?').get(payment.id).status, 'SETTLED');
+    assert.equal(db.prepare('SELECT status FROM treasury_statement_lines WHERE id = ?').get(line.statementLineId).status, 'SETTLED');
+    const replay = service.settleProviderRemittance({
+      paymentId: payment.id,
+      statementLineId: line.statementLineId,
+      settledBy: 'reconciler',
+      entityId: 'entity-a',
+      ledgerId: 7,
+    });
+    assert.equal(replay.idempotentReplay, true);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_remittance_outbox').get().n, 1);
+  } finally {
+    db?.close();
+  }
+});
+
+
+test('Treasury supports multiple partial provider remittances against the same agreement component and invoice', () => {
+  let db = null;
+  try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
+    const account = service.createAccount({ name: 'Partial Provider Payments', currency: 'AUD' });
+    const partials = [6000, 6500];
+    for (let index = 0; index < partials.length; index += 1) {
+      const amountCents = partials[index];
+      const suffix = String(index + 1).padStart(3, '0');
+      const payment = service.initiatePayment({
+        sourceAccountId: account.id,
+        beneficiaryName: 'Vehicle Financier',
+        beneficiaryRef: 'FIN-REF-001',
+        amountCents,
+        currency: 'AUD',
+        requestedValueDate: '2026-12-18',
+        initiatedBy: 'maker-' + suffix,
+        entityId: 'entity-a',
+        ledgerId: 7,
+      });
+      service.allocatePayment({
+        paymentId: payment.id,
+        allocationId: 'partial-allocation-' + suffix,
+        entityId: 'entity-a',
+        ledgerId: 7,
+        agreementId: 'agreement-partial-001',
+        profileId: 11,
+        deedId: 21,
+        componentType: 'LEASE_PAYMENT',
+        amountCents,
+        currency: 'AUD',
+        providerName: 'Vehicle Financier',
+        providerReference: 'FIN-REF-001',
+        invoiceReference: 'FIN-INV-001',
+        effectiveDate: '2026-12-15',
+        sourceReference: 'FIN-INV-001-' + suffix,
+        evidence: { invoice: 'FIN-INV-001', allocation: suffix },
+        createdBy: 'maker-' + suffix,
+      });
+      service.approvePayment({ paymentId: payment.id, approverId: 'checker-' + suffix, entityId: 'entity-a', ledgerId: 7 });
+      service.releasePayment({
+        paymentId: payment.id, releasedBy: 'releaser-' + suffix,
+        releaseReference: 'PARTIAL-BANK-' + suffix, entityId: 'entity-a', ledgerId: 7,
+      });
+      const pending = service.recordTransaction({
+        accountId: account.id, txnType: 'PAYMENT', amountCents: -amountCents,
+        postedDate: '2026-12-18', valueDate: '2026-12-18',
+        clearingStatus: 'PENDING', externalRef: 'PARTIAL-BANK-' + suffix,
+        counterpartyName: 'Vehicle Financier',
+      });
+      const imported = service.importStatementCsv({
+        accountId: account.id,
+        importedBy: 'bank-reconciler',
+        csvText: csv([
+          'PARTIAL-BANK-' + suffix + ',2026-12-18,2026-12-18,-' + amountCents + ',AUD,PAYMENT,"Vehicle Financier","Partial remittance ' + suffix + '"',
+        ]),
+      });
+      const line = service.listStatementLines({ importId: imported.importId })[0];
+      db.prepare(`
+        UPDATE treasury_transactions
+        SET reconciliation_status = 'POSTED', books_ledger_event_id = ?, journal_entry_id = ?
+        WHERE id = ?
+      `).run(700 + index, 800 + index, pending.transactionId);
+      const settlement = service.settleProviderRemittance({
+        paymentId: payment.id, statementLineId: line.statementLineId,
+        settledBy: 'bank-reconciler', entityId: 'entity-a', ledgerId: 7,
+      });
+      assert.equal(settlement.allocations.length, 1);
+      assert.equal(settlement.allocations[0].allocationId, 'partial-allocation-' + suffix);
+    }
+    const allocations = db.prepare(`
+      SELECT allocation_id AS allocationId, amount_cents AS amountCents, invoice_reference AS invoiceReference, status
+      FROM treasury_payment_allocations ORDER BY id
+    `).all();
+    assert.equal(allocations.length, 2);
+    assert.deepEqual(allocations.map((row) => Number(row.amountCents)), [6000, 6500]);
+    assert.ok(allocations.every((row) => row.invoiceReference === 'FIN-INV-001' && row.status === 'SETTLED'));
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_payment_settlements').get().n, 2);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_remittance_outbox').get().n, 2);
+  } finally {
+    db?.close();
+  }
+});
+
+
+test('Treasury dead-letter replay preserves exact operational event identity and records an immutable replay audit', () => {
+  let db = null;
+  try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
+    const envelope = {
+      eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED',
+      schemaVersion: 1,
+      producerModule: 'entry.treasury',
+      entityId: 'entity-a',
+      ledgerId: 7,
+      eventId: 'treasury-remittance-replay-001',
+      idempotencyKey: 'entry.treasury:provider-remittance:allocation-replay-001',
+      payload: { allocationId: 'allocation-replay-001' },
+    };
+    const inserted = db.prepare(`
+      INSERT INTO treasury_remittance_outbox (
+        idempotency_key, source_event_id, event_type, aggregate_id, entity_id, ledger_id,
+        effective_date, external_ref, description, payload_json, status, attempts, last_error
+      ) VALUES (?, ?, 'PROVIDER_REMITTANCE_ACKNOWLEDGED', 1, 'entity-a', 7,
+        '2026-12-18', 'INV-REPLAY-001', 'Replay test', ?, 'dead_letter', 8, 'permanent rejection')
+    `).run(envelope.idempotencyKey, envelope.eventId, JSON.stringify(envelope));
+    const outboxEventId = Number(inserted.lastInsertRowid);
+    assert.throws(
+      () => service.replayTreasuryRemittanceOutboxEvent({
+        outboxEventId, replayedBy: 'operator', reason: 'Retry rejected event',
+        entityId: 'other-entity', ledgerId: 7,
+      }),
+      (err) => err instanceof TreasuryError && err.code === 'REMITTANCE_OUTBOX_EVENT_NOT_FOUND'
+    );
+    const replay = service.replayTreasuryRemittanceOutboxEvent({
+      outboxEventId,
+      replayedBy: 'operator',
+      reason: 'Provider reference has been corrected.',
+      entityId: 'entity-a',
+      ledgerId: 7,
+    });
+    assert.equal(replay.status, 'pending');
+    assert.equal(replay.replayCount, 1);
+    const row = db.prepare('SELECT status, attempts, replay_count, source_event_id, idempotency_key, payload_json FROM treasury_remittance_outbox WHERE id = ?').get(outboxEventId);
+    assert.equal(row.status, 'pending');
+    assert.equal(row.attempts, 0);
+    assert.equal(row.replay_count, 1);
+    assert.equal(row.source_event_id, envelope.eventId);
+    assert.equal(row.idempotency_key, envelope.idempotencyKey);
+    assert.equal(JSON.parse(row.payload_json).eventId, envelope.eventId);
+    const audit = db.prepare('SELECT * FROM treasury_remittance_outbox_replays WHERE outbox_event_id = ?').get(outboxEventId);
+    assert.equal(audit.source_event_id, envelope.eventId);
+    assert.equal(audit.previous_attempts, 8);
+    assert.equal(audit.reason, 'Provider reference has been corrected.');
+    assert.throws(
+      () => db.prepare('UPDATE treasury_remittance_outbox_replays SET reason = ? WHERE id = ?').run('rewrite', audit.id),
+      /immutable/
+    );
+  } finally {
+    db?.close();
+  }
+});
+
+
+test('Treasury allocation becomes REVERSED only after every partial reversal is acknowledged by Leasing', () => {
+  let db = null;
+  try {
+    db = openTreasuryDatabase(':memory:');
+    const service = createTreasuryService(db);
+    const account = service.createAccount({ bookId: 'book-reversal', name: 'Operating Bank', currency: 'AUD' });
+    const paymentId = Number(db.prepare(`
+      INSERT INTO treasury_payments (
+        book_id, source_account_id, beneficiary_name, amount_cents, currency,
+        requested_value_date, status, initiated_by, entity_id, ledger_id
+      ) VALUES ('book-reversal', ?, 'Vehicle Financier', 10000, 'AUD',
+        '2026-12-18', 'SETTLED', 'maker', 'entity-a', 7)
+    `).run(account.id).lastInsertRowid);
+    const allocationId = Number(db.prepare(`
+      INSERT INTO treasury_payment_allocations (
+        allocation_id, payment_id, entity_id, ledger_id, agreement_id, profile_id, deed_id,
+        component_type, amount_cents, currency, provider_name, provider_reference,
+        invoice_reference, effective_date, source_reference, evidence_json, status,
+        leasing_event_id, created_by
+      ) VALUES ('allocation-reversal-partial', ?, 'entity-a', 7, 'agreement-a', 1, 1,
+        'LEASE_PAYMENT', 10000, 'AUD', 'Vehicle Financier', 'FIN-001',
+        'INV-001', '2026-12-18', 'bank-payment-001', '{}', 'ACKNOWLEDGED',
+        'leasing-original-event', 'operator')
+    `).run(paymentId).lastInsertRowid);
+
+    const importId = Number(db.prepare(`
+      INSERT INTO treasury_statement_imports (
+        account_id, file_name, file_sha256, file_content, imported_by, row_count
+      ) VALUES (?, 'reversals.csv', ?, '', 'operator', 2)
+    `).run(account.id, 'a'.repeat(64)).lastInsertRowid);
+
+    const adapter = createTreasuryRemittancePersistenceAdapter(db);
+    const outboxIds = [];
+    for (let i = 0; i < 2; i++) {
+      const transactionId = Number(db.prepare(`
+        INSERT INTO treasury_transactions (
+          account_id, external_ref, txn_type, amount_cents, posted_date, value_date,
+          clearing_status, counterparty_name, reconciliation_status, journal_entry_id,
+          books_ledger_event_id
+        ) VALUES (?, ?, 'RECEIPT', 5000, '2026-12-19', '2026-12-19',
+          'CLEARED', 'Vehicle Financier', 'POSTED', ?, ?)
+      `).run(account.id, 'REV-TXN-' + i, 900 + i, 800 + i).lastInsertRowid);
+      const statementLineId = Number(db.prepare(`
+        INSERT INTO treasury_statement_lines (
+          import_id, account_id, line_number, external_ref, txn_type, amount_cents,
+          posted_date, value_date, currency, counterparty_name, parsed_record_sha256,
+          transaction_id, status
+        ) VALUES (?, ?, ?, ?, 'RECEIPT', 5000, '2026-12-19', '2026-12-19',
+          'AUD', 'Vehicle Financier', ?, ?, 'MATCHED')
+      `).run(importId, account.id, i + 1, 'REV-LINE-' + i, String(i + 1).repeat(64), transactionId).lastInsertRowid);
+      const outboxId = Number(db.prepare(`
+        INSERT INTO treasury_remittance_outbox (
+          idempotency_key, source_event_id, event_type, aggregate_id, entity_id, ledger_id,
+          effective_date, external_ref, description, payload_json, status, lease_token,
+          lease_expires_at
+        ) VALUES (?, ?, 'PROVIDER_REMITTANCE_REVERSED', ?, 'entity-a', 7,
+          '2026-12-19', ?, 'Partial reversal', '{}', 'pending', ?, '2026-12-20T00:00:00Z')
+      `).run('reversal-idem-' + i, 'reversal-event-' + i, allocationId,
+        'REV-' + i, 'lease-token-' + i).lastInsertRowid);
+      db.prepare(`
+        INSERT INTO treasury_payment_reversals (
+          reversal_id, allocation_id, payment_id, statement_line_id, transaction_id,
+          books_ledger_event_id, journal_entry_id, amount_cents, reason, reversed_by,
+          bank_evidence_digest, evidence_json, outbox_event_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 5000, 'Provider refund', 'operator', ?, '{}', ?)
+      `).run('reversal-' + i, allocationId, paymentId, statementLineId, transactionId,
+        800 + i, 900 + i, String(i + 2).repeat(64), outboxId);
+      outboxIds.push(outboxId);
+    }
+
+    const postedAssignments = ["status = 'posted'", 'lease_token = NULL', 'lease_expires_at = NULL'];
+    const first = adapter.updateClaimed({
+      id: outboxIds[0], leaseToken: 'lease-token-0', assignments: postedAssignments,
+      metadata: { kind: 'posted', acknowledgement: { eventId: 'leasing-reversal-0' } },
+    });
+    assert.equal(first, 1);
+    assert.equal(db.prepare('SELECT status FROM treasury_payment_allocations WHERE id = ?').get(allocationId).status, 'ACKNOWLEDGED');
+
+    const second = adapter.updateClaimed({
+      id: outboxIds[1], leaseToken: 'lease-token-1', assignments: postedAssignments,
+      metadata: { kind: 'posted', acknowledgement: { eventId: 'leasing-reversal-1' } },
+    });
+    assert.equal(second, 1);
+    assert.equal(db.prepare('SELECT status FROM treasury_payment_allocations WHERE id = ?').get(allocationId).status, 'REVERSED');
   } finally {
     db?.close();
   }

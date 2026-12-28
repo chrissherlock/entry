@@ -50,9 +50,9 @@ export async function dispatchTreasuryOutbox(
       if (payload?.transactionId) {
         db.prepare(`
           UPDATE treasury_transactions
-          SET reconciliation_status = 'POSTED', journal_entry_id = ?
+          SET reconciliation_status = 'POSTED', journal_entry_id = ?, books_ledger_event_id = ?
           WHERE id = ?
-        `).run(Number(body.journalEntryId || 0), Number(payload.transactionId));
+        `).run(Number(body.journalEntryId || 0), Number(body.eventId || 0), Number(payload.transactionId));
       }
 
       if (evt.event_type === 'TREASURY_AR_RECEIPT_SETTLED' && payload?.statementLineId) {

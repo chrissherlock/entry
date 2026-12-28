@@ -61,6 +61,9 @@ flowchart LR
 - **Australia (`AU`):** BSB + Account Number validation, NPP/Osko & ABA Direct Entry settlement rails, 100% offset account daily balance rules, ATO record retention for bank statements.
 - **International (`NZ`, `UK`, `US`, `EU`):** IBAN/SWIFT/Sort-Code/Routing-Number institutional metadata, ISO-4217 account currency, and MT940/CAMT.053 bank statement formats.
 
+### 3.1 Bank-evidenced provider remittance boundary (#556, #585)
+Payment approval is a segregation-of-duties decision, not proof of payment. A payment must be explicitly released with an external bank payment reference, allocated cleanly across agreement/profile/deed components, matched against an imported bank statement line and Books-posted Treasury transaction, and dispatched via `treasury_remittance_outbox` (`PROVIDER_REMITTANCE_ACKNOWLEDGED` / `PROVIDER_REMITTANCE_REVERSED`) to the Leasing operational inbox without creating a duplicate Books journal.
+
 ---
 
 ## 4. Inputs, Outputs, Business Logic & State Machines
@@ -256,3 +259,4 @@ Shared RFC-4180 CSV parser (`ADR-0017`), shared outbox dispatcher (`ADR-0018`), 
 | `0.2` | `2026-12-20` | Audited cross-module posting rules and bank reconciliation boundaries. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+| `1.2` | `2026-12-28` | Integrated bank-evidenced provider remittance tables, outbox (`treasury_remittance_outbox`), and Leasing acknowledgement/reversal routes. | `#556`, `#585` |
