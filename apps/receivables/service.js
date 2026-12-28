@@ -97,6 +97,18 @@ export function calculateInvoiceLineTotalCents(quantityMilli, unitPriceCents) {
   return Number(rounded);
 }
 
+/**
+ * Create the Entry.Receivables domain service for customers, invoices, receipts, credit exceptions, and outbox events.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db - Receivables module SQLite database handle.
+ * @param {{
+ *   getLedgerCurrency?: (ledgerId: number) => string,
+ *   getTaxCodeVersion?: Function|null,
+ *   now?: () => string,
+ * }} [options={}] - Optional currency resolver, tax-code resolver, and clock override.
+ * @returns {Record<string, Function>} Receivables service API.
+ * @throws {ReceivablesError} When customer, invoice, credit-exception, or state-transition invariants fail.
+ */
 export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', getTaxCodeVersion = null, now = utcNowIso } = {}) {
   // Only dedicated service operations can mint these unforgeable workflow contexts.
   const CREDIT_EXCEPTION_INTERNAL_TOKEN = Symbol('receivables-credit-exception-preparation');

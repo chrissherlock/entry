@@ -135,14 +135,11 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
       if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
         return res.status(403).json({ error: 'An authorized ledger context is required for Projects outbox recovery.', code: 'PROJECTS_OUTBOX_LEDGER_CONTEXT_REQUIRED' });
       }
-      const status = String(req.query.status || '').trim();
-      const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
-      const db = getContext(req).projectsDb;
-      const rows = db.prepare(`
-        SELECT * FROM project_events_outbox
-        WHERE ledger_id = ? AND (? = '' OR status = ?)
-        ORDER BY id DESC LIMIT ?
-      `).all(ledgerId, status, status, limit);
+      const rows = getContext(req).service.listOutboxEvents({
+        ledgerId,
+        status: req.query.status,
+        limit: req.query.limit,
+      });
       const events = mapOutboxRecoveryRows(rows);
       res.json({ events });
     } catch (err) {

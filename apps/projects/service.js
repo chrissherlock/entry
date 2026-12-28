@@ -12,7 +12,7 @@
 
 import crypto from 'node:crypto';
 import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
-import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 
 export class ProjectsError extends Error {
   constructor(message, status = 400, code = 'PROJECTS_ERROR', details = null) {
@@ -33,9 +33,26 @@ function roundHalfUpBigInt(num, den) {
   return neg ? -out : out;
 }
 
+/**
+ * Create the Entry.Projects domain service bound to a project SQLite database.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db - Projects module SQLite database handle.
+ * @returns {Record<string, Function>} Projects service API (CRUD, cost posting, EVM, reconciliation, and outbox dispatch).
+ * @throws {ProjectsError} When validation, WBS capitalization, or reconciliation invariants fail.
+ */
 export function createProjectsService(db) {
   function listProjects() {
     return db.prepare('SELECT * FROM projects ORDER BY id DESC').all();
+  }
+
+  function listOutboxEvents({ ledgerId, status = '', limit = 50 }) {
+    const cleanStatus = String(status || '').trim();
+    const cleanLimit = Math.min(100, Math.max(1, Number(limit) || 50));
+    return db.prepare(`
+      SELECT * FROM project_events_outbox
+      WHERE ledger_id = ? AND (? = '' OR status = ?)
+      ORDER BY id DESC LIMIT ?
+    `).all(ledgerId, cleanStatus, cleanStatus, cleanLimit);
   }
 
   function getControlBalanceReconciliation({ asOfDate, moduleGuid = null } = {}) {
@@ -380,6 +397,7 @@ export function createProjectsService(db) {
 
   return {
     listProjects,
+    listOutboxEvents,
     getControlBalanceReconciliation,
     getProject,
     createProject,

@@ -8,7 +8,7 @@ This document records the repository directory map, allowed dependency direction
 |---|---|---|---|
 | `src/` | Core Entry.Books and ERP shell (`controllers/`, `models/`, `middleware/`, `app.js`). | `src/`, `packages/*`. | `#161`–`#163`, `#159` |
 | `apps/*` | First-party satellite apps (`payroll`, `projects`, `loans`, `leasing`, `receivables`, `payables`, `stock`, `assets`, `investments`, `treasury`). | Own `apps/<module>/`, `packages/*`, and approved core facades. | `#920`, `#922`, `#923` |
-| `packages/*` | Shared runtime libraries (`shared-config`, `shared-identity`, `shared-outbox`). | `packages/*` only (reverse imports into `src/` are tracked by `#918`). | `#918`, `#808` |
+| `packages/*` | Shared runtime libraries (`shared-runtime`, `shared-config`, `shared-identity`, `shared-outbox`, `shared-csv`, `shared-ui`). | `packages/*` only (`#918` completed; mechanically enforced). | `#918`, `#808` |
 | `public/`, `apps/*/public/` | Static frontend assets mounted narrowly per app. | None (browser assets only). | `#808` |
 
 ## HTTP, Validation, Service, and Persistence Layering (`#920` AC-02.1, AC-02.2)
@@ -51,3 +51,28 @@ All existing Payroll routes (`apps/payroll/app.js`) and integration tests keep i
 | `apps/loans/facility-document-vault.js` | `ensureLoanDocumentSchema`, `attachLoanDocument`, `listLoanDocuments` | `loan_documents`. |
 
 `ensureLoanTier2Schema(db)` in `apps/loans/treasury-remediation-tools.js` invokes each owning schema initializer idempotently without changing any Loan financial, tax, or rounding behavior.
+
+## Satellite Dependency Direction and Approved Exception Register (`#920` AC-03.1)
+
+Satellite services must import generic transaction and timestamp primitives (`withTransaction`, `runInTransaction`, `utcNowIso`) from `packages/shared-runtime/index.js` instead of `src/models/ledger/db.js`.
+
+| File | Previous deep import | Current status / disposition |
+|---|---|---|
+| `apps/projects/service.js` | `withTransaction`, `utcNowIso` from `src/models/ledger/db.js` | Migrated to `packages/shared-runtime/index.js`. |
+| `apps/leasing/service.js` | `withTransaction`, `utcNowIso` from `src/models/ledger/db.js`; `LedgerError` from `src/models/ledger/ledger.js` | Transaction/time migrated to `packages/shared-runtime/index.js`; `LedgerError` retained as approved financial-authority error contract (`#159`). |
+| `apps/stock/inventory-service.js` | `runInTransaction`, `utcNowIso`, `normalizeUtcTimestamp` from `src/models/ledger/db.js`; ledger/auth helpers from `src/models/` | `runInTransaction` and `utcNowIso` migrated to `packages/shared-runtime/index.js`; `LedgerError`, `validateDate`, `accounting-helpers.js`, `normalizeUtcTimestamp`, and `actorHasPermission` retained as transitional financial-authority exceptions (`#159`). |
+| `apps/payroll/payroll-service.js` | `runInTransaction` from `src/models/ledger/db.js`; `LedgerError`, `actorHasPermission` | `runInTransaction` migrated to `packages/shared-runtime/index.js`; `LedgerError` and `actorHasPermission` retained as approved financial-authority exceptions (`#159`). |
+| `apps/payroll/app.js` | `actorHasPermission` from `src/models/auth/permissions.js` | Approved ERP RBAC authority exception until centralized auth adapter retirement (`#159`, `#808`). |
+| `apps/receivables/app.js` | Request middleware and permission-graph helpers from `src/` | Approved ERP middleware/RBAC exception until core composition retirement (`#159`, `#808`). |
+
+## Public Service Factory Contracts (`#920` AC-04.1)
+
+The five satellite service factories below publish JSDoc contracts with `@param`, `@returns`, and `@throws` without adding boilerplate to private helpers:
+
+- `createProjectsService` (`apps/projects/service.js`)
+- `createLeasingService` (`apps/leasing/service.js`)
+- `createInventory` (`apps/stock/inventory-service.js`)
+- `createReceivablesService` (`apps/receivables/service.js`)
+- `createPayroll` (`apps/payroll/payroll-service.js`)
+
+Boundary compliance is verified by `test/unit/shared/satellite-module-boundaries.test.js` and `test/integration/modules/projects-http-boundaries.test.js`.

@@ -4,7 +4,8 @@
  * physical count adjustments.
  */
 
-import { normalizeUtcTimestamp, utcNowIso, runInTransaction } from '../../src/models/ledger/db.js';
+import { utcNowIso, runInTransaction } from '../../packages/shared-runtime/index.js';
+import { normalizeUtcTimestamp } from '../../src/models/ledger/db.js';
 import { LedgerError, validateDate } from '../../src/models/ledger/ledger.js';
 import {
   findActiveAccount,
@@ -15,6 +16,15 @@ import { actorHasPermission } from '../../src/models/auth/permissions.js';
 
 export const COSTING_METHODS = ['weighted_average', 'fifo'];
 
+/**
+ * Create the perpetual inventory domain service for weighted-average and FIFO stock costing.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db - Stock module SQLite database handle.
+ * @param {{ resolveLedger: Function, postEntry?: Function }} ledger - Books ledger facade used for ledger resolution and journal posting.
+ * @param {{ entryDb?: import('node:sqlite').DatabaseSync }} [options={}] - Optional Books database handle for account metadata lookups.
+ * @returns {Record<string, Function>} Inventory service API (item catalog, stock receipts, issues/COGS, and count adjustments).
+ * @throws {LedgerError} When SKU, costing, quantity, or permission invariants fail.
+ */
 export function createInventory(db, ledger, { entryDb = db } = {}) {
   function resolveActiveLedger(ledgerId) {
     return ledger.resolveLedger(ledgerId);

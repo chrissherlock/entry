@@ -10,7 +10,7 @@
  * - `./obligation-subledger.js` — durable Payroll obligation & settlement lifecycle
  */
 
-import { runInTransaction } from '../../src/models/ledger/db.js';
+import { runInTransaction } from '../../packages/shared-runtime/index.js';
 import { LedgerError } from '../../src/models/ledger/ledger.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 import { assertPayrollSettlementCurrencyMatch, normalizePayrollCurrency } from './payroll-currency.js';
@@ -31,6 +31,18 @@ import { createPayrollRunLifecycleService } from './run-lifecycle-service.js';
 
 export { parsePayrollCsv };
 
+/**
+ * Create the Entry.Payroll service facade coordinating calculation batches, payroll runs, obligations, and Books posting.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db - Payroll module SQLite database handle.
+ * @param {{ resolveLedger: Function, postEntry?: Function }} ledger - Books ledger facade for currency verification and posting.
+ * @param {{
+ *   entryDb?: import('node:sqlite').DatabaseSync,
+ *   accountingCommands?: Record<string, Function>|null,
+ * }} [options={}] - Optional Books database handle and accounting command adapter.
+ * @returns {Record<string, Function>} Payroll service API (batches, runs, obligations, settlements, and account role mappings).
+ * @throws {LedgerError} When payroll currency, period, posting, or permission invariants fail.
+ */
 export function createPayroll(db, ledger, { entryDb = db, accountingCommands = null } = {}) {
   function resolveActiveLedger(ledgerId) {
     return ledger.resolveLedger(ledgerId);

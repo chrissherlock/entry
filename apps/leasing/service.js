@@ -7,9 +7,16 @@
  */
 
 import crypto from 'node:crypto';
-import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 import { LedgerError } from '../../src/models/ledger/ledger.js';
 
+/**
+ * Create the standalone `erp.leasing` domain service bound to a leasing SQLite database.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db - Leasing module SQLite database handle.
+ * @returns {Record<string, Function>} Leasing service API (contracts, assets, schedules, events, and outbox enqueueing).
+ * @throws {LedgerError} When contract, schedule, or accounting-event invariants fail.
+ */
 export function createLeasingService(db) {
   function mapContract(row) {
     if (!row) return null;
