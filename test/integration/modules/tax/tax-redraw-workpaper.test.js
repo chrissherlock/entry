@@ -59,6 +59,8 @@ test('Layer 3 Slice 4: Unclassified redraws raise workpaper warnings, locked per
     assert.match(pack.packSha256, /^[0-9a-f]{64}$/);
 
     // Lock period -> subsequent ingest rejected with 423 TAX_PERIOD_LOCKED
+    svc.setTaxPeriodStatus('FY27_Q2', 'REVIEW');
+    svc.setTaxPeriodStatus('FY27_Q2', 'LODGED');
     svc.setTaxPeriodStatus('FY27_Q2', 'LOCKED');
     assert.throws(
       () =>

@@ -701,6 +701,7 @@ export function calculateLessorYieldAndSlv({
     hiFixed: FIXED_POINT_SCALE / 4n,     // +25% monthly
     iterations: 72,
   });
+  const monthlyIrr = fixedPointToNumber(monthlyIrrFixed, 10);
   const preTaxIrrAnnual = fixedPointToNumber(monthlyIrrFixed * 12n, 8);
   const afterTaxIrrAnnual = preTaxIrrAnnual * (1 - Math.max(0, Math.min(0.6, Number(taxRate) || 0)));
 

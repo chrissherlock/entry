@@ -402,9 +402,9 @@ test('Leasing shared-identity receiver compares signed tenant with independently
     inMemory: true,
     resolveTenantErpGuid: () => tenantA,
     verifyContextToken: (token) => token === 'valid-token'
-      ? { tenantErpGuid: tenantA, principalType: 'human', principalId: '7' }
+      ? { tenantErpGuid: tenantA, principalType: 'human', principalId: '7', roles: ['owner'] }
       : token === 'cross-tenant-token'
-        ? { tenantErpGuid: tenantB, principalType: 'human', principalId: '7' }
+        ? { tenantErpGuid: tenantB, principalType: 'human', principalId: '7', roles: ['owner'] }
         : null,
   });
   const server = app.listen(0);
