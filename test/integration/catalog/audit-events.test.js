@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
+import express from 'express';
 import { createCatalogAuditEvents } from '../../../src/models/catalog/audit-events.js';
+import { classifyCatalogHttpOutcome, createCatalogRouter } from '../../../src/controllers/catalog.js';
 
 function fixture(t) {
   const db = new DatabaseSync(':memory:');
@@ -226,5 +229,83 @@ test('#715: catalog audit redacts API-key, access-key, and signing-key fields ac
     const verification = audit.verify();
     assert.equal(verification.valid, true);
     assert.equal(verification.eventCount, 1);
+  } finally { cleanup(); }
+});
+
+test('#716: Catalog request-audit middleware records accurate HTTP failure reason codes by status class', (t) => {
+  const { audit, cleanup } = fixture(t);
+  try {
+    const router = createCatalogRouter({
+      express,
+      isMultiDb: () => true,
+      catalog: {
+        withCatalogAuditContext: (ctx, fn) => audit.withContext(ctx, fn),
+        recordCatalogAuditEvent: (evt) => audit.record(evt),
+      },
+      auth: {},
+      tutorial: {},
+      requireCatalogAuth: (_req, _res, next) => next(),
+      requireCatalogInventoryAuth: (_req, _res, next) => next(),
+      clearSessionCookie: () => {},
+      LedgerError: Error,
+      DEFAULT_ACCOUNTS: [],
+      MAZO_ACCOUNTS: [],
+      MAZO_FISCAL_YEAR_START: '2025-07-01',
+      MAZO_FISCAL_YEAR_END: '2026-06-30',
+    });
+
+    // The first layer on the router is the request-outcome audit middleware
+    const auditMiddleware = router.stack[0].handle;
+    assert.equal(typeof auditMiddleware, 'function');
+
+    const cases = [
+      { statusCode: 200, expectedOutcome: 'success', expectedReason: '' },
+      { statusCode: 400, expectedOutcome: 'failure', expectedReason: 'HTTP_CLIENT_ERROR' },
+      { statusCode: 401, expectedOutcome: 'denied', expectedReason: 'AUTHORIZATION_DENIED' },
+      { statusCode: 403, expectedOutcome: 'denied', expectedReason: 'AUTHORIZATION_DENIED' },
+      { statusCode: 404, expectedOutcome: 'failure', expectedReason: 'HTTP_CLIENT_ERROR' },
+      { statusCode: 409, expectedOutcome: 'failure', expectedReason: 'HTTP_CLIENT_ERROR' },
+      { statusCode: 422, expectedOutcome: 'failure', expectedReason: 'HTTP_CLIENT_ERROR' },
+      { statusCode: 500, expectedOutcome: 'failure', expectedReason: 'HTTP_SERVER_ERROR' },
+      { statusCode: 503, expectedOutcome: 'failure', expectedReason: 'HTTP_SERVER_ERROR' },
+    ];
+
+    for (const c of cases) {
+      assert.deepEqual(classifyCatalogHttpOutcome(c.statusCode), {
+        outcome: c.expectedOutcome,
+        reasonCode: c.expectedReason,
+      });
+
+      const req = {
+        method: 'POST',
+        path: `/systems/test-${c.statusCode}`,
+        headers: { 'x-request-id': `req-${c.statusCode}`, 'user-agent': 'test-suite' },
+        ip: '127.0.0.1',
+        query: {},
+        catalogUser: { id: 7, username: 'alice' },
+      };
+      const res = new EventEmitter();
+      res.statusCode = c.statusCode;
+
+      auditMiddleware(req, res, () => {
+        res.emit('finish');
+      });
+    }
+
+    const listed = audit.list({ limit: 50 }).events.reverse();
+    assert.equal(listed.length, cases.length);
+    for (let i = 0; i < cases.length; i += 1) {
+      const c = cases[i];
+      const evt = listed[i];
+      assert.equal(evt.outcome, c.expectedOutcome, `status ${c.statusCode} outcome`);
+      assert.equal(evt.reasonCode, c.expectedReason, `status ${c.statusCode} reasonCode`);
+      assert.equal(evt.details.statusCode, c.statusCode);
+      assert.equal(evt.actor, 'catalog-admin:alice');
+      assert.equal(evt.targetId, `/systems/test-${c.statusCode}`);
+    }
+
+    const verified = audit.verify();
+    assert.equal(verified.valid, true);
+    assert.equal(verified.eventCount, cases.length);
   } finally { cleanup(); }
 });

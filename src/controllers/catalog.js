@@ -11,6 +11,20 @@ import {
   getTutorialSystemSpec,
 } from '../models/tutorials/tutorial-mazo.js';
 
+export function classifyCatalogHttpOutcome(statusCode) {
+  const code = Number(statusCode) || 0;
+  if (code === 401 || code === 403) {
+    return { outcome: 'denied', reasonCode: 'AUTHORIZATION_DENIED' };
+  }
+  if (code >= 500) {
+    return { outcome: 'failure', reasonCode: 'HTTP_SERVER_ERROR' };
+  }
+  if (code >= 400) {
+    return { outcome: 'failure', reasonCode: 'HTTP_CLIENT_ERROR' };
+  }
+  return { outcome: 'success', reasonCode: '' };
+}
+
 export function createCatalogRouter(deps) {
   const {
     express,
@@ -51,8 +65,7 @@ export function createCatalogRouter(deps) {
             routePath.includes('audit-events') ? 'catalog.audit_events_access' :
               routePath.includes('read-tokens') ? 'catalog.read_tokens_access' :
                 req.method === 'GET' ? 'catalog.resource_read' : 'catalog.resource_mutation';
-          const outcome = res.statusCode === 401 || res.statusCode === 403 ? 'denied' :
-            res.statusCode >= 400 ? 'failure' : 'success';
+          const { outcome, reasonCode } = classifyCatalogHttpOutcome(res.statusCode);
           catalog.recordCatalogAuditEvent({
             actorId: req.catalogUser?.id ? String(req.catalogUser.id) :
               req.catalogReadToken?.id ? String(req.catalogReadToken.id) : '',
@@ -62,8 +75,7 @@ export function createCatalogRouter(deps) {
             authMethod: context.authMethod,
             action, targetType: 'catalog-api-route', targetId: routePath,
             outcome,
-            reasonCode: outcome === 'denied' ? 'AUTHORIZATION_DENIED' :
-              outcome === 'failure' ? 'HTTP_SERVER_ERROR' : '',
+            reasonCode,
             requestId: context.requestId, sourceIp: context.sourceIp,
             userAgent: context.userAgent,
             details: {
