@@ -3,327 +3,290 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101b2b">
-  <meta name="description" content="A practical guide to Entry.ERP's DAG-first, permission-composed user interface architecture, design-time Projection DSL, identity-aware segregation of duties, and release gates.">
-  <title>Entry.ERP — DAG-First Projection DSL Guide</title>
+  <meta name="description" content="Entry.ERP DAG-first UX architecture and Projection DSL guide, including capability dependencies, identity-aware segregation of duties, compensating controls and release verification.">
+  <meta name="theme-color" content="#14243a">
+  <title>DAG-first UX and Projection DSL | Entry.ERP</title>
   <style>
     :root {
       color-scheme: light;
-      --ink: #172235; --muted: #627086; --line: #dce3ec; --paper: #fff;
-      --wash: #f3f6fa; --navy: #101b2b; --blue: #2457a7; --blue-soft: #eaf1fc;
-      --green: #18745a; --amber: #8a5b08; --amber-soft: #fff5df;
-      --radius: 14px;
-      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --ink: #172235; --muted: #596a80; --line: #d8e0ea; --paper: #fff;
+      --canvas: #f2f5f9; --navy: #14243a; --blue: #2457a7;
+      --blue-pale: #edf3fc; --amber: #fff5df; --amber-line: #c28a25;
+      --green: #176b54; --radius: 12px;
+      font: 16px/1.65 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
     * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; scroll-padding-top: 24px; }
-    body { margin: 0; color: var(--ink); background: var(--wash); line-height: 1.65; }
-    a { color: var(--blue); text-decoration-thickness: 1px; text-underline-offset: 3px; }
-    a:focus-visible { outline: 3px solid #d99b20; outline-offset: 3px; border-radius: 3px; }
-    .hero { color: #fff; background: radial-gradient(ellipse at 85% 5%, #294b78 0, transparent 42%), linear-gradient(125deg, #101b2b, #172c48); }
-    .wrap { width: min(1160px, calc(100% - 40px)); margin: 0 auto; }
-    .hero-inner { padding: 52px 0 46px; }
-    .brand { color: #dce8fa; font-size: .76rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
-    h1 { max-width: 850px; margin: 18px 0 12px; font-size: clamp(2.3rem, 6vw, 4.2rem); line-height: 1.04; letter-spacing: -.05em; }
-    .lede { max-width: 850px; margin: 0; color: #d4dfed; font-size: 1.12rem; }
-    .meta { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 22px; }
-    .meta span { padding: 5px 10px; border: 1px solid #6681a7; border-radius: 999px; color: #e7f0fc; font-size: .8rem; }
-    main { padding: 30px 0 64px; }
-    .notice { margin: 0 0 22px; padding: 17px 20px; background: var(--amber-soft); border: 1px solid #ecd39c; border-left: 4px solid #c38a22; border-radius: 10px; }
-    .notice strong { color: #63430a; }
-    .layout { display: grid; grid-template-columns: 245px minmax(0, 1fr); gap: 24px; align-items: start; }
-    .toc, .panel, .section { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); }
-    .toc { position: sticky; top: 18px; padding: 18px; }
-    .toc h2 { margin: 0 0 10px; font-size: .95rem; }
-    .toc ol { margin: 0; padding-left: 20px; }
-    .toc li { margin: 6px 0; font-size: .88rem; }
-    .toc a { text-decoration: none; }
-    .content { min-width: 0; }
-    .section { margin-bottom: 18px; padding: 25px 28px; scroll-margin-top: 18px; }
-    h2 { margin: 0 0 12px; font-size: 1.48rem; letter-spacing: -.025em; }
-    h3 { margin: 22px 0 8px; font-size: 1.08rem; }
-    p { margin: 9px 0; }
-    ul, ol { padding-left: 23px; }
-    li { margin: 5px 0; }
-    .muted { color: var(--muted); }
-    .eyebrow { margin: 0 0 7px; color: var(--green); font-size: .72rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
-    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
-    .tile { padding: 16px; background: #f8fafd; border: 1px solid var(--line); border-radius: 10px; }
-    .tile h3 { margin: 0 0 6px; }
-    .tile p { margin: 0; color: var(--muted); font-size: .92rem; }
-    .callout { margin: 15px 0; padding: 15px 18px; background: var(--blue-soft); border-left: 4px solid #7fa2d8; border-radius: 8px; }
+    html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
+    body { margin: 0; color: var(--ink); background: var(--canvas); }
+    a { color: var(--blue); text-underline-offset: .18em; }
+    a:focus-visible { outline: 3px solid #d49a26; outline-offset: 3px; border-radius: 3px; }
+    .shell { width: min(1180px, calc(100% - 2.5rem)); margin-inline: auto; }
+    header { color: #fff; background: linear-gradient(125deg, #14243a, #1d416b); }
+    .hero { padding-block: 3.4rem 2.8rem; }
+    .kicker { color: #c6d8f0; font-size: .78rem; font-weight: 800; letter-spacing: .11em; text-transform: uppercase; }
+    h1 { max-width: 900px; margin: .7rem 0; font-size: clamp(2.2rem, 5vw, 4rem); line-height: 1.06; letter-spacing: -.045em; }
+    .intro { max-width: 850px; color: #e0e9f5; font-size: 1.12rem; }
+    .metadata { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.3rem; }
+    .metadata span { padding: .25rem .7rem; border: 1px solid #718aa9; border-radius: 999px; color: #edf4ff; font-size: .8rem; }
+    main { padding-block: 2rem 4rem; }
+    .status { padding: 1rem 1.2rem; background: var(--amber); border: 1px solid #ead5a8; border-left: 4px solid var(--amber-line); border-radius: 9px; }
+    .status strong { color: #65460d; }
+    .columns { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 1.3rem; align-items: start; margin-top: 1.3rem; }
+    nav, article { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); }
+    nav { position: sticky; top: 1rem; padding: 1.1rem; }
+    nav h2 { margin: 0 0 .5rem; font-size: 1rem; }
+    nav ol { margin: 0; padding-left: 1.2rem; }
+    nav li { margin: .32rem 0; font-size: .88rem; }
+    nav a { text-decoration: none; }
+    article { min-width: 0; margin-bottom: 1rem; padding: 1.5rem clamp(1.1rem, 3vw, 2rem); scroll-margin-top: 1rem; }
+    h2 { margin: 0 0 .65rem; font-size: 1.45rem; line-height: 1.25; letter-spacing: -.02em; }
+    h3 { margin: 1.25rem 0 .35rem; font-size: 1.06rem; }
+    p { margin: .55rem 0; }
+    li { margin: .3rem 0; }
+    .section-tag { margin: 0 0 .35rem; color: var(--green); font-size: .72rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+    .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1rem 0; }
+    .tile { padding: 1rem; background: #f7f9fc; border: 1px solid var(--line); border-radius: 9px; }
+    .tile h3 { margin: 0 0 .25rem; }
+    .tile p { margin: 0; color: var(--muted); font-size: .93rem; }
+    .callout { margin: 1rem 0; padding: .9rem 1.1rem; background: var(--blue-pale); border-left: 4px solid #7fa1d4; border-radius: 8px; }
     code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
     code { overflow-wrap: anywhere; }
-    pre { overflow-x: auto; padding: 16px; color: #edf4ff; background: #14243a; border-radius: 9px; font-size: .86rem; line-height: 1.55; }
-    table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: .91rem; }
-    th, td { padding: 10px 11px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
-    th { background: #f3f6fa; }
-    .links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
-    .button { display: inline-flex; align-items: center; min-height: 42px; padding: 9px 14px; border: 1px solid #9bb2d2; border-radius: 8px; font-weight: 700; text-decoration: none; }
-    .button.primary { color: #fff; background: #2457a7; border-color: #2457a7; }
-    footer { padding: 24px 0 36px; color: var(--muted); border-top: 1px solid var(--line); font-size: .88rem; }
-    @media (max-width: 850px) { .layout { grid-template-columns: 1fr; } .toc { position: static; } .toc ol { columns: 2; } }
-    @media (max-width: 560px) { .wrap { width: min(100% - 28px, 1160px); } .hero-inner { padding: 40px 0 34px; } .section { padding: 20px; } .grid { grid-template-columns: 1fr; } .toc ol { columns: 1; } table { display: block; overflow-x: auto; } }
+    pre { overflow-x: auto; padding: 1rem; color: #edf4ff; background: #14243a; border-radius: 8px; font-size: .86rem; line-height: 1.55; }
+    table { width: 100%; margin: .9rem 0; border-collapse: collapse; font-size: .92rem; }
+    th, td { padding: .65rem .7rem; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: #f1f4f8; }
+    .refs li { overflow-wrap: anywhere; }
+    footer { padding: 1.5rem 0 2.5rem; color: var(--muted); border-top: 1px solid var(--line); font-size: .88rem; }
+    @media (max-width: 850px) { .columns { grid-template-columns: 1fr; } nav { position: static; } nav ol { columns: 2; } }
+    @media (max-width: 560px) { .shell { width: calc(100% - 1.5rem); } .hero { padding-block: 2.5rem 2rem; } .tiles { grid-template-columns: 1fr; } nav ol { columns: 1; } table { display: block; overflow-x: auto; } }
     @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
   </style>
 </head>
 <body>
-  <header class="hero">
-    <div class="wrap hero-inner">
-      <div class="brand">Entry.ERP · Architecture guide</div>
-      <h1>DAG-first UX &amp; the Projection DSL</h1>
-      <p class="lede">A practical guide to building user interfaces from verified capabilities, dependency relationships, identity-aware segregation-of-duties policy, and explicit data-scope rules — rather than designing screens first and trying to secure them afterwards.</p>
-      <div class="meta">
-        <span>DSL 2.0.0</span><span>Normative companion guide</span><span>Updated 29 December 2026</span><span>v2.0 Daintree</span>
-      </div>
-    </div>
-  </header>
-
-  <main class="wrap">
-    <div class="notice" role="note">
-      <strong>Implementation status:</strong> This guide explains the normative target architecture. Runtime Permission DAG foundations and the capability API exist, but the design-time DSL toolchain and the expanded small-organisation SoD contracts remain separately tracked implementation work. A documented target is not proof that its tooling or UI has shipped.
-    </div>
-
-    <div class="layout">
-      <nav class="toc" aria-label="On this page">
-        <h2>Contents</h2>
-        <ol>
-          <li><a href="#principle">The central idea</a></li>
-          <li><a href="#architecture">Three security planes</a></li>
-          <li><a href="#graphs">The two-graph model</a></li>
-          <li><a href="#projection">How projection works</a></li>
-          <li><a href="#sod">SoD for real organisations</a></li>
-          <li><a href="#controls">Compensating controls</a></li>
-          <li><a href="#screens">Canonical screens</a></li>
-          <li><a href="#authoring">Authoring workflow</a></li>
-          <li><a href="#verification">Verification and release gates</a></li>
-          <li><a href="#delivery">Implementation sequence</a></li>
-          <li><a href="#references">Normative references</a></li>
-        </ol>
-      </nav>
-
-      <div class="content">
-        <section class="section" id="principle">
-          <p class="eyebrow">01 · Principle</p>
-          <h2>Start with authority, then project the interface</h2>
-          <p>In a conventional screen-first workflow, teams design pages, menus and buttons, then add permission checks. This often leaves hidden routes, incomplete sparse-role states, duplicated navigation and inconsistent enforcement.</p>
-          <p>Entry reverses that order. The caller's verified capabilities, dependencies, SoD context and data confidentiality scope are the inputs. The interface is a deterministic projection of those inputs.</p>
-          <div class="grid">
-            <div class="tile"><h3>Policy first</h3><p>Define what a person may do, what prerequisites are required, and which duties conflict.</p></div>
-            <div class="tile"><h3>Projection second</h3><p>Derive navigation, screens, queues, forms, lookups and actions from the policy model.</p></div>
-            <div class="tile"><h3>Closed-world output</h3><p>Generate only the surfaces permitted by the verified role and context; do not rely on hiding controls in the browser.</p></div>
-            <div class="tile"><h3>Server remains authoritative</h3><p>Every API operation independently authorises the request. UI projection improves clarity; it is not a security boundary.</p></div>
-          </div>
-        </section>
-
-        <section class="section" id="architecture">
-          <p class="eyebrow">02 · Security boundaries</p>
-          <h2>Three isolated security planes</h2>
-          <p>The canonical UX architecture contains 16 screens distributed across three security planes. They are not interchangeable navigation areas and must not share authority or session assumptions.</p>
-          <table>
-            <thead><tr><th>Plane</th><th>Screen set</th><th>Boundary</th></tr></thead>
-            <tbody>
-              <tr><td><strong>Pre-authentication</strong></td><td>1 unauthenticated Auth Shell</td><td>Sign-in, setup and session entry. No authenticated tenant navigation.</td></tr>
-              <tr><td><strong>Tenant</strong></td><td>14 authenticated screens</td><td>Home Workbench, 12 module workbenches, and Tenant Settings / IAM / Diagnostics.</td></tr>
-              <tr><td><strong>Platform</strong></td><td>1 Catalog Administration Console</td><td>Platform-level catalog operations, isolated from tenant books and tenant sessions.</td></tr>
-            </tbody>
-          </table>
-          <p>Tenant and platform administration must remain distinct. A tenant administrator is not automatically a platform Catalog administrator, and platform access must not expose tenant financial records by implication.</p>
-        </section>
-
-        <section class="section" id="graphs">
-          <p class="eyebrow">03 · Policy model</p>
-          <h2>Two graphs, with different meanings</h2>
-          <p>Entry models prerequisite closure and segregation-of-duties conflicts separately. They answer different questions and must not be collapsed into one graph.</p>
-          <div class="grid">
-            <div class="tile">
-              <h3>Prerequisite DAG · <code>G_dep</code></h3>
-              <p>A directed acyclic graph. If an action requires a lookup or supporting capability, that prerequisite is included in the effective capability closure.</p>
-            </div>
-            <div class="tile">
-              <h3>SoD conflict graph · <code>G_sod</code></h3>
-              <p>An undirected graph of duties that must not be combined by the same natural person without an explicitly permitted disposition and controls.</p>
-            </div>
-          </div>
-          <p><code>access_tier</code> is orthogonal to both graphs. It controls which financial data may be seen (for example general, payroll, banking or executive data); it is not another feature permission and should not cause role explosion.</p>
-          <pre>effectiveCapabilities = prerequisiteClosure(grants, G_dep)
+<header>
+  <div class="shell hero">
+    <div class="kicker">Entry.ERP · Architecture and UX</div>
+    <h1>DAG-first UX and the Projection DSL</h1>
+    <p class="intro">A guide to deriving a coherent, role-aware interface from verified capabilities, prerequisite relationships, identity-aware segregation-of-duties policy and explicit data scope.</p>
+    <div class="metadata"><span>Normative specification: DSL 2.0.2</span><span>Guide revision: 29 December 2026</span><span>v2.0 Daintree</span></div>
+  </div>
+</header>
+<main class="shell">
+  <aside class="status" aria-label="Implementation status">
+    <strong>Design target, not a claim of complete delivery.</strong>
+    The runtime Permission DAG and capability API provide existing foundations. The design-time Projection DSL toolchain, expanded organisation-aware SoD contracts and complete v2 screen projections remain tracked implementation work. The specification describes intended behaviour; it does not certify that every compiler, control or screen has shipped.
+  </aside>
+  <div class="columns">
+    <nav aria-label="Contents">
+      <h2>Contents</h2>
+      <ol>
+        <li><a href="#purpose">Purpose and principles</a></li>
+        <li><a href="#planes">Security planes</a></li>
+        <li><a href="#graphs">Policy graph model</a></li>
+        <li><a href="#pipeline">Projection pipeline</a></li>
+        <li><a href="#sod">Organisation-aware SoD</a></li>
+        <li><a href="#controls">Compensating controls</a></li>
+        <li><a href="#screens">Canonical screen inventory</a></li>
+        <li><a href="#workflow">Authoring and delivery</a></li>
+        <li><a href="#verification">Verification invariants</a></li>
+        <li><a href="#sequence">Implementation sequence</a></li>
+        <li><a href="#references">Source documents</a></li>
+      </ol>
+    </nav>
+    <div>
+      <article id="purpose">
+        <p class="section-tag">01 · Purpose</p>
+        <h2>Authority first; interface second</h2>
+        <p>A screen-first approach designs pages, menus and buttons, then attempts to add permission checks. That can produce hidden routes, inconsistent enforcement, duplicated navigation and incomplete experiences for narrowly scoped roles.</p>
+        <p>Entry reverses the sequence. Start with verified authority: the caller's effective capabilities, prerequisites, conflicts, data-access tier and tenant/platform boundary. Derive the user interface from that policy model.</p>
+        <div class="tiles">
+          <div class="tile"><h3>Policy defines possibility</h3><p>Specify permitted responsibilities, prerequisite capabilities, conflicts and data scope.</p></div>
+          <div class="tile"><h3>Projection defines experience</h3><p>Compose navigation, workbenches, queues, forms, lookups and actions from policy.</p></div>
+          <div class="tile"><h3>Closed-world output</h3><p>Generate only declared and permitted surfaces; do not rely on hiding a forbidden button.</p></div>
+          <div class="tile"><h3>Server remains authoritative</h3><p>Every API request is independently authenticated and authorised. A UI projection is not a security boundary.</p></div>
+        </div>
+      </article>
+      <article id="planes">
+        <p class="section-tag">02 · Trust boundaries</p>
+        <h2>Three isolated security planes</h2>
+        <p>The canonical UX inventory defines 16 screens across three security planes. Their navigation, identity and authority contexts must remain separate.</p>
+        <table>
+          <thead><tr><th>Plane</th><th>Inventory</th><th>Boundary rule</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Pre-authentication</strong></td><td>1 Auth Shell</td><td>Sign-in and setup entry only; no authenticated tenant navigation.</td></tr>
+            <tr><td><strong>Tenant</strong></td><td>14 authenticated screens</td><td>Tenant-scoped workbenches and settings; access is bound to the authenticated tenant context.</td></tr>
+            <tr><td><strong>Platform</strong></td><td>1 Catalog Administration Console</td><td>Platform catalog authority is separate from tenant administration and tenant financial records.</td></tr>
+          </tbody>
+        </table>
+        <p>The tenant inventory comprises Home, 12 module workbenches, and the Tenant Settings / IAM / Diagnostics surface. Tenant administrator status does not imply platform Catalog administrator authority.</p>
+      </article>
+      <article id="graphs">
+        <p class="section-tag">03 · Policy model</p>
+        <h2>Keep prerequisite and conflict graphs distinct</h2>
+        <div class="tiles">
+          <div class="tile"><h3>Prerequisite DAG · <code>G_dep</code></h3><p>A directed acyclic graph describing capabilities required before another capability or action is available. Effective grants include their required prerequisite closure.</p></div>
+          <div class="tile"><h3>SoD conflict graph · <code>G_sod</code></h3><p>An identity-aware conflict graph describing duties that must not be combined by the same natural person unless a permitted disposition and valid controls apply.</p></div>
+        </div>
+        <p><code>access_tier</code> is orthogonal to both graphs. It constrains which data may be viewed (for example general, payroll, banking or executive data); it is not a feature permission and should not create a role for every data combination.</p>
+        <pre>effectiveCapabilities = prerequisiteClosure(grants, G_dep)
 conflicts             = detectConflicts(personAssignments, G_sod)
 visibleData           = applyAccessTier(data, access_tier)
 uiProjection          = project(effectiveCapabilities, conflicts, visibleData)</pre>
-          <div class="callout"><strong>Important:</strong> A capability dependency does not mean the user has independently been granted the dependent duty. Likewise, a conflict must remain detectable even when policy permits mitigation or accountable risk acceptance.</div>
-        </section>
-
-        <section class="section" id="projection">
-          <p class="eyebrow">04 · Design-time compiler</p>
-          <h2>How a role projection is produced</h2>
-          <p>The Projection DSL is a design-time authoring and verification system. It exports the policy graph, describes screen craft and role bindings, and generates deterministic role-specific UI blueprints.</p>
-          <ol>
-            <li><strong>Export policy:</strong> derive a read-only <code>entry.dag</code> view from the canonical permission and SoD models.</li>
-            <li><strong>Author screen specifications:</strong> define each canonical screen in versioned <code>.ui.dsl</code> files.</li>
-            <li><strong>Project a role:</strong> evaluate a role/persona against the graph and screen catalogue.</li>
-            <li><strong>Verify invariants:</strong> prove dependency closure, landing coverage, SoD handling, data-scope masking, plane isolation and provenance.</li>
-            <li><strong>Implement approved output:</strong> translate the reviewed projection into plain HTML, CSS and ES modules.</li>
-          </ol>
-          <pre>permission-graph.js + sod-conflict-matrix.js
-                  │
-                  ▼
-             tools/export-dag.js
-                  │
-                  ▼
-           policy/entry.dag
-                  │
-       screen .ui.dsl + role fixtures
-                  │
-                  ▼
-         tools/project-role-ui.js
-                  │
-                  ▼
-          out/&lt;role&gt;.ui projections
-                  │
-                  ▼
-       tools/check-ui-dsl.js + CI gates</pre>
-          <p>The DSL and its compiler are not shipped to the browser. The browser receives the approved, ordinary web assets and obtains current capabilities from the server, including <code>GET /api/v1/me/capabilities</code>.</p>
-        </section>
-
-        <section class="section" id="sod">
-          <p class="eyebrow">05 · Organisation-aware controls</p>
-          <h2>SoD must fit the organisation that actually operates the system</h2>
-          <p>Segregation of duties is about independent people performing incompatible responsibilities — not about counting accounts, roles or login sessions. Two accounts or service principals controlled by one person are still one person for independence purposes.</p>
-          <h3>Operating arrangements</h3>
-          <ul>
-            <li><strong>Single operator:</strong> one person performs most or all operational duties. The system must disclose the lack of independent review rather than imply full segregation.</li>
-            <li><strong>Two-person business:</strong> duties can be divided between two people, but some conflicts may remain inherent.</li>
-            <li><strong>Partnership:</strong> partner authority and conflicts are evaluated by actual natural-person responsibility.</li>
-            <li><strong>Owner-managed with restricted staff:</strong> staff receive bounded operational duties while owner-only decisions remain protected.</li>
-            <li><strong>External-review-supported:</strong> an external accountant or reviewer may provide defined independent review, but their existence alone is not evidence that review occurred.</li>
-            <li><strong>Structured team:</strong> duties can be separated across specialised people and teams.</li>
-          </ul>
-          <p>There is no universal minimum employee count that makes an organisation SoD-compliant. The system must not assume that every entity can staff separate maker, checker and releaser roles.</p>
-          <h3>Conflict dispositions</h3>
-          <table>
-            <thead><tr><th>Disposition</th><th>Meaning</th><th>UX treatment</th></tr></thead>
-            <tbody>
-              <tr><td><strong>PREVENTED</strong></td><td>The incompatible assignment or action is blocked.</td><td>Show the prevention and the required separation.</td></tr>
-              <tr><td><strong>MITIGATED</strong></td><td>A permitted compensating control reduces the risk.</td><td>Show the control and its evidence; never label it fully segregated.</td></tr>
-              <tr><td><strong>ACCEPTED</strong></td><td>An authorised person accepts bounded residual risk where policy permits.</td><td>Show the accountable owner, rationale, residual risk and expiry; do not call it independent approval.</td></tr>
-              <tr><td><strong>UNCONTROLLED</strong></td><td>No valid prevention, mitigation or acceptance is in place.</td><td>Warn clearly and block critical/non-waivable conflicts.</td></tr>
-            </tbody>
-          </table>
-          <div class="callout">A sole operator may be able to acknowledge inherent residual risk where policy permits. That acknowledgement is an accountable-owner decision, not independent approval, independent review or evidence of SoD compliance. Any legally or policy-mandated external review remains required.</div>
-        </section>
-
-        <section class="section" id="controls">
-          <p class="eyebrow">06 · Evidence contract</p>
-          <h2>Compensating controls must be operational, reviewable and time-bounded</h2>
-          <p>A control is not valid merely because a configuration flag exists or a reviewer has been named. A compensating-control record must define at least:</p>
-          <ul>
-            <li>Stable control ID and version, purpose and control type.</li>
-            <li>The conflict or risk addressed and the precise scope of covered activity.</li>
-            <li>Performer and independent reviewer, with natural-person independence established.</li>
-            <li>Trigger, cadence or frequency, source records and evidence requirements.</li>
-            <li>Execution timestamps, results, findings and reviewer outcome.</li>
-            <li>Escalation and remediation path, effective dates, expiry and current status.</li>
-          </ul>
-          <p>Detective controls do not retroactively prevent an action. They identify and respond to an event after it occurs. The UI must show this distinction and must not present an overdue, failed or expired control as effective.</p>
-        </section>
-
-        <section class="section" id="screens">
-          <p class="eyebrow">07 · Screen architecture</p>
-          <h2>One canonical screen inventory</h2>
-          <p>The specification defines 16 canonical screens: one pre-authentication shell, 14 tenant-authenticated screens and one platform Catalog Administration Console. The tenant set comprises a Home Workbench, 12 module workbenches and Tenant Settings / IAM / Diagnostics.</p>
-          <p>Every screen is specified against the same policy and craft model: capability bindings, role projections, slot bindings, allowed actions, operational states, accessibility behaviour, data masking, and provenance. The inventory is the coverage baseline; implementation can be staged, but a module cannot silently invent a parallel navigation or security plane.</p>
-          <h3>Shared workbench principles</h3>
-          <ul>
-            <li>Navigation and actions are composed from effective capabilities, not hard-coded role names.</li>
-            <li>Lookup access is narrower than management access; sensitive supplier, payroll and bank data must not leak through pickers.</li>
-            <li>Every consequential operation uses a Review-Before-Commit flow with the server-provided preview.</li>
-            <li>Operational users see clear business statuses, not raw outbox or database plumbing.</li>
-            <li>Empty, loading, failed, stale and restricted states are designed explicitly.</li>
-            <li>Keyboard operation, reduced motion, contrast and target-size requirements apply across role projections.</li>
-          </ul>
-        </section>
-
-        <section class="section" id="authoring">
-          <p class="eyebrow">08 · Authoring protocol</p>
-          <h2>Two phases: graph-first authoring, then implementation</h2>
-          <h3>Phase A — DSL authoring and review</h3>
-          <ol>
-            <li>Read the DSL specification, named rules, generated policy graph, target screen spec and role fixtures.</li>
-            <li>Update the <code>.ui.dsl</code> source first, beginning with graph bindings and role projections before slot bindings and craft details.</li>
-            <li>Increment the screen-spec version, append provenance/history and set the lifecycle state to review.</li>
-            <li>Run the DSL verifier and projector; inspect the diffs for Maker, Checker, Releaser, Observer and Solo-Owner personas as applicable.</li>
-            <li>Obtain human review of the compact DSL and generated projection before changing production UI assets.</li>
-          </ol>
-          <h3>Phase B — UI implementation and verification</h3>
-          <ol>
-            <li>Implement the approved projection as plain HTML, CSS and ES modules using shared design tokens and components.</li>
-            <li>Stamp the exact source path, version and SHA-256 digest into generated or updated assets.</li>
-            <li>Update the registry and implementation status without claiming verification prematurely.</li>
-            <li>Run implementation verification, unit/integration tests, browser tests, keyboard and zoom checks, and accessibility checks across role projections.</li>
-          </ol>
-          <p>The lifecycle is explicit: <code>draft → review → approved → implemented → verified → superseded/retired</code>. A screen is not verified merely because its code exists.</p>
-        </section>
-
-        <section class="section" id="verification">
-          <p class="eyebrow">09 · Proof and release</p>
-          <h2>Verification must test the policy, not just the happy-path UI</h2>
-          <p>The verifier must cover the following invariant families:</p>
-          <ul>
-            <li>Dependency closure and valid lookup access for every projected action.</li>
-            <li>At least one permitted landing destination for every non-empty valid role projection.</li>
-            <li>Per-person SoD disjointness, identity-aware independence and explicit conflict disposition.</li>
-            <li>Operating-arrangement fixtures, including single operator, two-person, partnership, restricted staff and external-review-supported organisations.</li>
-            <li>Compensating-control scope, reviewer independence, cadence, evidence, failure handling and expiry.</li>
-            <li>Workflow conflict coverage across Payables, Payroll, Treasury, Receivables, Books/close, Procurement/Stock, Assets, privileged administration and Tax.</li>
-            <li>Lookup boundaries, data-scope masking, pre-auth/tenant/platform plane isolation and provenance integrity.</li>
-          </ul>
-          <h3>Five mandatory release gates</h3>
-          <ol>
-            <li><strong>Krug's 7-Point Trunk Test:</strong> site identity, active context, page name, primary sections, local navigation, location awareness and global search.</li>
-            <li><strong>Nielsen usability heuristics:</strong> no unresolved major or catastrophic usability findings.</li>
-            <li><strong>Accessibility:</strong> WCAG 2.2 AA conformance, Entry's AAA contrast and target-size design goals, keyboard-only and 200% zoom review, reduced-motion support.</li>
-            <li><strong>DIY usability sessions:</strong> task-based testing with representative roles, including small-organisation arrangements and external review.</li>
-            <li><strong>DSL proof and implementation integrity:</strong> golden projections, graph invariants, provenance, CSP hygiene and combinatorial permission fuzz tests.</li>
-          </ol>
-          <p>Legacy routes are retired only after the relevant screen has passed all mandatory gates. A partially migrated v2 route is not a reason to remove the functioning legacy path prematurely.</p>
-        </section>
-
-        <section class="section" id="delivery">
-          <p class="eyebrow">10 · Delivery sequence</p>
-          <h2>Build the foundations before scaling across workbenches</h2>
-          <p>The delivery programme is governed by <a href="https://github.com/chrissherlock/entry/issues/1073">META issue #1073</a>, with <a href="https://github.com/chrissherlock/entry/issues/1046">EPIC #1046</a> governing the v2 UI delivery scope. The detailed sequence remains subject to issue-by-issue dependency and acceptance-criteria audit.</p>
-          <ol>
-            <li><strong>Governance and issue readiness:</strong> reconcile scope, dependencies, issue standards, evidence, and ownership.</li>
-            <li><strong>Foundations:</strong> DSL scaffold/export, fail-closed RBAC and SoD baseline, projection engine/verifier, and golden role/persona fixtures.</li>
-            <li><strong>SoD foundations:</strong> operating arrangements and delegated authority; natural-person independence and external-review contracts; identity-aware conflict dispositions and risk acknowledgement.</li>
-            <li><strong>SoD integration:</strong> compensating-control lifecycle, cross-module conflict baselines and disposition UX/reporting.</li>
-            <li><strong>Shared shell:</strong> global search, operational states and Review-Before-Commit primitives.</li>
-            <li><strong>Core workbenches:</strong> Books, Treasury, Payables and Receivables, followed by remaining canonical module screens.</li>
-            <li><strong>Release readiness:</strong> golden role projections, accessibility and usability gates, DSL history freeze and controlled legacy-route retirement.</li>
-          </ol>
-          <div class="callout"><strong>Scope boundary:</strong> This programme does not authorise implementation of the long-term Entry.Books multi-ledger capability. That remains separate future scope unless explicitly approved.</div>
-        </section>
-
-        <section class="section" id="references">
-          <p class="eyebrow">11 · Source of truth</p>
-          <h2>Normative references and further reading</h2>
-          <p>This HTML guide is an accessible, navigable companion to the visual PDF guide. Where a concise explanation here differs from the normative specification, the specification is authoritative.</p>
-          <div class="links">
-            <a class="button primary" href="entry-ux-dag-projection-dsl-spec.md">Read the normative specification</a>
-            <a class="button" href="entry-ux-dag-projection-dsl-guide.pdf">Download the original PDF guide</a>
-            <a class="button" href="../adr/0004-entry-erp-shell-and-app-extraction.md">ADR-0004 · ERP shell</a>
-            <a class="button" href="../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md">ADR-0012 · RBAC and SoD</a>
-            <a class="button" href="entry-ux-architecture-spec.md">UX architecture specification</a>
-            <a class="button" href="../../devdocs/plans/2026-12-16-entry-ux-consolidation-usability-plan.md">UX consolidation plan</a>
-          </div>
-          <p class="muted">Specification revision: DSL 2.0.2, with the organisation-aware SoD expansion recorded on 29 December 2026. Programme tracking: <a href="https://github.com/chrissherlock/entry/issues/1073">#1073</a> and <a href="https://github.com/chrissherlock/entry/issues/1046">#1046</a>.</p>
-        </section>
-      </div>
+        <div class="callout"><strong>Do not conflate the models.</strong> A prerequisite does not independently grant the dependent duty. A mitigated or accepted conflict remains a detected conflict and must remain visible in the policy and audit model.</div>
+      </article>
+      <article id="pipeline">
+        <p class="section-tag">04 · Design-time toolchain</p>
+        <h2>From canonical policy to reviewed role projection</h2>
+        <ol>
+          <li><strong>Export the policy graph.</strong> Produce a read-only <code>entry.dag</code> representation from canonical permission and SoD sources.</li>
+          <li><strong>Author screen definitions.</strong> Describe canonical screens, slots, actions, states and bindings in versioned <code>.ui.dsl</code> files.</li>
+          <li><strong>Project a role/persona.</strong> Resolve grants, prerequisite closure, conflicts, access tier and plane restrictions.</li>
+          <li><strong>Run verifiers.</strong> Check closure, screen coverage, conflict handling, data masking, isolation, accessibility and provenance.</li>
+          <li><strong>Implement reviewed output.</strong> Translate approved projections into ordinary HTML, CSS and ES modules; the DSL compiler is not a browser runtime.</li>
+        </ol>
+        <pre>canonical permission + SoD sources
+                 |
+                 v
+          export policy DAG
+                 |
+                 v
+             entry.dag
+                 |
+       screen .ui.dsl + fixtures
+                 |
+                 v
+          project role/persona
+                 |
+                 v
+          verify invariants
+                 |
+                 v
+       reviewed web implementation</pre>
+        <p>At runtime, the server remains authoritative and exposes the caller's current capability context through <code>GET /api/v1/me/capabilities</code>. The client must not treat a previously generated projection as a substitute for current server-side checks.</p>
+      </article>
+      <article id="sod">
+        <p class="section-tag">05 · Identity-aware governance</p>
+        <h2>SoD must reflect the organisation that actually operates Entry</h2>
+        <p>Segregation of duties concerns independent people performing incompatible responsibilities. Multiple accounts, sessions, roles or service principals controlled by one natural person do not create independent review.</p>
+        <h3>Operating arrangements</h3>
+        <ul>
+          <li><strong>SINGLE_OPERATOR:</strong> one person performs most or all duties; the system discloses the lack of independent review.</li>
+          <li><strong>TWO_PERSON:</strong> responsibilities can be divided between two people, while some inherent conflicts may remain.</li>
+          <li><strong>PARTNERSHIP:</strong> partner authority and conflicts are assessed against actual natural-person responsibility.</li>
+          <li><strong>OWNER_MANAGED_RESTRICTED_STAFF:</strong> staff receive bounded operational duties while protected owner decisions remain restricted.</li>
+          <li><strong>EXTERNAL_REVIEW_SUPPORTED:</strong> an external reviewer can provide defined independent review, but merely naming one is not evidence that review occurred.</li>
+          <li><strong>STRUCTURED_TEAM:</strong> duties can be separated across specialised people and teams.</li>
+        </ul>
+        <p>There is no universal employee-count threshold that makes an organisation SoD-compliant. The system must model real capacity and must not imply that every organisation can staff separate maker, checker and releaser roles.</p>
+        <h3>Conflict dispositions</h3>
+        <table>
+          <thead><tr><th>Disposition</th><th>Policy meaning</th><th>Required UX meaning</th></tr></thead>
+          <tbody>
+            <tr><td><strong>PREVENTED</strong></td><td>Incompatible assignment or action is blocked.</td><td>Explain the prevention and the required separation.</td></tr>
+            <tr><td><strong>MITIGATED</strong></td><td>A permitted compensating control reduces risk.</td><td>Show the control and evidence; do not label the duties fully segregated.</td></tr>
+            <tr><td><strong>ACCEPTED</strong></td><td>An authorised accountable person accepts bounded residual risk where policy permits.</td><td>Show owner, rationale, residual risk and expiry; never call this independent approval.</td></tr>
+            <tr><td><strong>UNCONTROLLED</strong></td><td>No valid prevention, mitigation or acceptance exists.</td><td>Warn clearly and block critical or non-waivable conflicts.</td></tr>
+          </tbody>
+        </table>
+        <div class="callout">A sole operator's acknowledgement, where permitted, is an accountable-owner decision. It is not independent approval, independent review or evidence of SoD compliance. Mandatory external review requirements remain in force.</div>
+        <p>Conflict detection and conflict disposition are separate. Controls or operating arrangements must not erase the underlying conflict from reporting.</p>
+      </article>
+      <article id="controls">
+        <p class="section-tag">06 · Evidence contract</p>
+        <h2>Compensating controls must be testable and time-bounded</h2>
+        <p>A configuration flag or a named reviewer is not, by itself, a control. A compensating-control record must specify:</p>
+        <ul>
+          <li>Stable control identifier, version, purpose and control type.</li>
+          <li>The conflict or risk addressed and exact activity scope.</li>
+          <li>Performer and reviewer, including natural-person independence.</li>
+          <li>Trigger, cadence or frequency, source records and required evidence.</li>
+          <li>Execution timestamps, results, findings and reviewer outcome.</li>
+          <li>Escalation and remediation path, effective dates, expiry and current status.</li>
+        </ul>
+        <p>Detective controls do not retroactively prevent an action. They detect and respond after an event. Overdue, failed, expired or unperformed controls must not be projected as effective.</p>
+      </article>
+      <article id="screens">
+        <p class="section-tag">07 · Screen architecture</p>
+        <h2>One canonical screen inventory, shared workbench rules</h2>
+        <p>The 16-screen inventory is a coverage baseline: 1 pre-authentication Auth Shell, 14 tenant screens and 1 platform Catalog Administration Console. The tenant set consists of Home, 12 module workbenches and Tenant Settings / IAM / Diagnostics.</p>
+        <p>Every screen specification defines capability bindings, role projections, slot bindings, allowed actions, operational states, accessibility behaviour, data masking and provenance.</p>
+        <ul>
+          <li>Compose navigation and actions from effective capabilities, not hard-coded role names.</li>
+          <li>Keep lookup access narrower than management access; prevent sensitive supplier, payroll and bank data leaking through pickers.</li>
+          <li>Use Review-Before-Commit for consequential operations, based on the server-provided preview.</li>
+          <li>Expose business-facing operational states rather than raw database or outbox plumbing.</li>
+          <li>Specify loading, empty, failed, stale and restricted states explicitly.</li>
+          <li>Apply keyboard, reduced-motion, contrast and target-size requirements to every projection.</li>
+        </ul>
+      </article>
+      <article id="workflow">
+        <p class="section-tag">08 · Authoring protocol</p>
+        <h2>Graph-first authoring, then staged implementation</h2>
+        <h3>Phase A — policy and projection foundations</h3>
+        <ol>
+          <li>Stabilise canonical permission, identity and SoD sources.</li>
+          <li>Export and validate the policy DAG and conflict model.</li>
+          <li>Define DSL grammar, schema, versioning and deterministic projection rules.</li>
+          <li>Create canonical screen definitions and representative role/persona fixtures.</li>
+          <li>Verify sparse roles, denied states, tenant/platform boundaries and conflict dispositions before building broad screen coverage.</li>
+        </ol>
+        <h3>Phase B — implementation</h3>
+        <ol>
+          <li>Build shared navigation, workbench shell and reusable Review-Before-Commit primitives.</li>
+          <li>Implement module workbenches against approved projections and server APIs.</li>
+          <li>Run accessibility, security, accounting and usability verification for representative personas.</li>
+          <li>Retire legacy routes only after replacement coverage and release gates are satisfied.</li>
+        </ol>
+      </article>
+      <article id="verification">
+        <p class="section-tag">09 · Verification</p>
+        <h2>Invariants that every projection must satisfy</h2>
+        <ul>
+          <li><strong>Dependency closure:</strong> every projected action has all required prerequisites; no undeclared capability is inferred.</li>
+          <li><strong>Least authority:</strong> absent, denied or stale capability data fails closed; the client cannot grant itself access.</li>
+          <li><strong>Identity-aware SoD:</strong> conflicts are evaluated across natural-person assignments, not account count.</li>
+          <li><strong>Disposition integrity:</strong> mitigation and acceptance do not hide conflicts; non-waivable conflicts remain blocked.</li>
+          <li><strong>Control evidence:</strong> only current, performed and valid controls count as effective.</li>
+          <li><strong>Data scope:</strong> access tiers constrain records and fields consistently across screens, searches, exports and lookups.</li>
+          <li><strong>Plane isolation:</strong> pre-authentication, tenant and platform authority do not bleed across boundaries.</li>
+          <li><strong>Determinism and provenance:</strong> identical versioned inputs produce reproducible output with traceable source versions.</li>
+          <li><strong>Accessibility:</strong> projected workflows remain operable with keyboard and assistive technology and respect reduced-motion settings.</li>
+        </ul>
+        <p>Release readiness also requires representative golden role projections, browser acceptance journeys, usability evidence and controlled retirement of legacy navigation. Passing a DSL verifier alone is not proof of operational usability.</p>
+      </article>
+      <article id="sequence">
+        <p class="section-tag">10 · Programme sequence</p>
+        <h2>Implementation is governed and staged</h2>
+        <p>The programme sequence is governed by <a href="https://github.com/chrissherlock/entry/issues/1073">META #1073</a> and delivered under <a href="https://github.com/chrissherlock/entry/issues/1046">EPIC #1046</a>. The working order is:</p>
+        <ol>
+          <li>Reconcile issue standards, dependencies and programme governance.</li>
+          <li>Complete policy/DSL foundations: graph export, fail-closed RBAC/SoD, projection engine and golden reference personas.</li>
+          <li>Complete organisation-aware SoD foundations: operating arrangements, natural-person independence, conflict dispositions and accountable risk acknowledgement.</li>
+          <li>Integrate compensating-control lifecycle and cross-module conflict baselines, then expose dispositions clearly in the UX.</li>
+          <li>Build the shared shell and common interaction primitives.</li>
+          <li>Deliver module workbenches in dependency order.</li>
+          <li>Complete golden projection, accessibility, usability and legacy-route retirement gates.</li>
+        </ol>
+        <p>This sequence is provisional until the governed issue/dependency audit confirms each work item. It is not authority to start untracked implementation or to treat future Entry.Books multi-ledger capability as part of this UX delivery.</p>
+      </article>
+      <article id="references">
+        <p class="section-tag">11 · Source documents</p>
+        <h2>Normative and programme references</h2>
+        <ul class="refs">
+          <li><a href="entry-ux-dag-projection-dsl-spec.md">Entry UX Architecture and Design-Time DAG-First Projection DSL Specification</a> — normative source, DSL 2.0.2.</li>
+          <li><a href="entry-ux-dag-projection-dsl-guide.pdf">Original PDF guide</a> — retained source artefact.</li>
+          <li><a href="../adr/0004-entry-erp-shell-and-app-extraction.md">ADR-0004</a> — architecture decision reference.</li>
+          <li><a href="../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md">ADR-0012</a> — architecture decision reference.</li>
+          <li><a href="../architecture/">UX and system architecture documentation</a>.</li>
+          <li><a href="../../devdocs/plans/2026-12-16-entry-ux-consolidation-usability-plan.md">UX consolidation and usability plan</a>.</li>
+          <li><a href="https://github.com/chrissherlock/entry/issues/1073">DAG-first implementation META #1073</a>.</li>
+          <li><a href="https://github.com/chrissherlock/entry/issues/1046">v2.0 Daintree UI delivery EPIC #1046</a>.</li>
+        </ul>
+        <p><a href="../index.html">Return to the Entry documentation landing page</a>.</p>
+      </article>
     </div>
-  </main>
-
-  <footer>
-    <div class="wrap">Entry.ERP · DAG-first UX and Projection DSL · <a href="../index.html">Documentation home</a> · <a href="https://github.com/chrissherlock/entry">Source repository</a></div>
-  </footer>
+  </div>
+</main>
+<footer><div class="shell">Entry.ERP · Guide aligned to normative specification revision 2.0.2 · 29 December 2026</div></footer>
 </body>
 </html>
