@@ -1,11 +1,11 @@
 # Entry.ERP Financial Check-In & Opening Balances — Whole-of-ERP Overhaul Plan
 
 <!-- lifecycle-metadata -->
-> **Status:** \`Proposed\`
-> **Owner:** \`entry.core\` (cross-module contributors and domain owners)
-> **Updated:** \`2026-12-28\`
+> **Status:** `Proposed`
+> **Owner:** `entry.core` (cross-module contributors and domain owners)
+> **Updated:** `2026-12-28`
 > **Roadmap Stage:** Wave 1 foundation, with staged module onboarding contributions across Waves 2–5 ([Unified Entry.ERP Roadmap](2026-12-10-entry_erp_unified_roadmap.md))
-> **Linked Issues:** \`#69\` (documentation lifecycle), \`#68\` (module ownership), \`#58\` (cutover controls), \`#55\` (canonical module registry), \`#66\` (canonical Leasing consolidation), \`#71\` (module access and SoD)
+> **Linked Issues:** `#69` (documentation lifecycle), `#68` (module ownership), `#58` (cutover controls), `#55` (canonical module registry), `#66` (canonical Leasing consolidation), `#71` (module access and SoD)
 
 ---
 
@@ -26,18 +26,18 @@ A central requirement is **assignability**. Each required information-gathering 
 
 At minimum this initiative produces and maintains a comprehensive normative specification. That specification becomes a living contract: whenever Entry.ERP adds a module, feature, jurisdiction, integration, permission or material setup requirement, the relevant onboarding contribution and the whole-of-ERP specification must be updated with it.
 
-**This document is the execution plan, not the new normative specification.** The specification is a first major deliverable of the plan and will live in \`docs/specs/\`, at the Level 4 documentation authority described by \`devdocs/README.md\`.
+**This document is the execution plan, not the new normative specification.** The specification is a first major deliverable of the plan and will live in `docs/specs/`, at the Level 4 documentation authority described by `devdocs/README.md`.
 
 ## 2. Why a Whole-of-ERP Overhaul Is Required
 
 The existing foundation is useful and should be evolved rather than discarded:
 
 - The completed [Discovery & Baseline Calibration Wizard V2.1 plan](completed/2026-12-10-entry_erp_discovery_baseline_calibration_wizard_plan_v2.md) established a shared Personal/Business lifecycle, confidence states, readiness concepts, starter cutover and post-cutover refinement.
-- [Discovery & Onboarding Wizard UI specification](../../docs/specs/discovery-onboarding-wizard-ui.md) establishes the \`/onboarding\` surface, module-aware filtering and the initial permission boundary.
-- The runtime is implemented in \`src/models/core/onboarding.js\`, \`src/models/core/db.js\`, \`src/controllers/core.js\`, \`public/onboarding.html\`, and \`public/onboarding.js\`.
+- [Discovery & Onboarding Wizard UI specification](../../docs/specs/discovery-onboarding-wizard-ui.md) establishes the `/onboarding` surface, module-aware filtering and the initial permission boundary.
+- The runtime is implemented in `src/models/core/onboarding.js`, `src/models/core/db.js`, `src/controllers/core.js`, `public/onboarding.html`, and `public/onboarding.js`.
 - The [module ownership matrix](../../docs/specs/erp-module-ownership-matrix.md), the 12 canonical module specifications and the canonical module registry provide the domain owners whose setup requirements must be composed into onboarding.
 - [ADR-0012](../../docs/adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), the [permission graph guide](../../docs/guides/permission-graph-and-capabilities.md), and the UX architecture define the security and permission model that assignment must follow.
-- The cutover policy in \`src/models/accounting/cutover-controls.js\` separates advisory readiness heuristics from hard accounting controls. That separation is mandatory and must remain.
+- The cutover policy in `src/models/accounting/cutover-controls.js` separates advisory readiness heuristics from hard accounting controls. That separation is mandatory and must remain.
 
 The current scope is materially narrower than the requested product:
 
@@ -58,7 +58,7 @@ The overhauled experience must:
 1. Guide a new user from an empty ERP system to a safe, usable first operating state without requiring accounting expertise.
 2. Ask for information only when it is relevant to the selected edition, jurisdiction, entity, enabled modules and chosen capabilities.
 3. Explain why each item is requested, where to find it, who should provide it, what evidence is acceptable and what happens if it is unknown.
-4. Support \`VERIFIED\`, \`ESTIMATED\` / \`PROVISIONAL\`, \`NEEDS_RESEARCH\`, \`NOT_APPLICABLE\`, \`NOT_YET_AVAILABLE\` and other explicitly governed states without treating missing information as zero.
+4. Support `VERIFIED`, `ESTIMATED` / `PROVISIONAL`, `NEEDS_RESEARCH`, `NOT_APPLICABLE`, `NOT_YET_AVAILABLE` and other explicitly governed states without treating missing information as zero.
 5. Assign work to named people and/or governed responsibility queues, with due dates, reminders, delegation, reassignment, review and escalation.
 6. Enforce least privilege, module-level access, data confidentiality, legal-entity/book boundaries and Segregation of Duties (SoD) on the server.
 7. Capture evidence provenance and verification decisions, not just a typed amount or a checkbox.
@@ -240,7 +240,7 @@ The specification must define a permission matrix for at least:
 11. Approve a permitted cutover override.
 12. Resolve post-cutover refinements and post the linked adjustment.
 
-These must be expressed through the canonical permission graph and module grants, not hard-coded role-name checks. The final capability names, prerequisites, UI slots and SoD edges must be reviewed against \`src/models/auth/permission-graph.js\`, ADR-0012 and the permission graph guide before implementation.
+These must be expressed through the canonical permission graph and module grants, not hard-coded role-name checks. The final capability names, prerequisites, UI slots and SoD edges must be reviewed against `src/models/auth/permission-graph.js`, ADR-0012 and the permission graph guide before implementation.
 
 **Assignment is not a permission grant.** Assigning a Payroll task to a user does not give them Payroll access. Assigning a bank statement task does not reveal bank data. Assigning a cutover review does not permit journal posting.
 
@@ -326,7 +326,7 @@ A readiness score is advisory. It cannot override a missing bank/cash statement,
 
 Provisional balances must be explicitly allowed by category and policy. They must carry source, responsible person, as-of date, warning, owner and a linked resolution path. A provisional balance must never be silently treated as verified. A correction must create a linked, dated adjustment rather than mutate the original opening journal.
 
-The current separation in \`src/models/accounting/cutover-controls.js\` is the governing design principle: advisory observation/coverage heuristics do not grant cutover authority; hard per-account evidence, responsible-user and date-alignment controls remain authoritative. The new spec must reconcile the current onboarding service's observation calculation with the separate 60-day heuristic and V2.1 wording rather than copying inconsistent thresholds.
+The current separation in `src/models/accounting/cutover-controls.js` is the governing design principle: advisory observation/coverage heuristics do not grant cutover authority; hard per-account evidence, responsible-user and date-alignment controls remain authoritative. The new spec must reconcile the current onboarding service's observation calculation with the separate 60-day heuristic and V2.1 wording rather than copying inconsistent thresholds.
 
 ## 9. Lifecycle and User Experience
 
@@ -346,7 +346,7 @@ The specification must define the full lifecycle and allowed actions, including:
 - Suspended or reopened task due to stale evidence, changed configuration or rejected review.
 - Closed/archived setup with a durable history.
 
-The existing \`DISCOVERY → CALIBRATING → READY_FOR_CUTOVER → LIVE\` book lifecycle may remain the high-level financial state machine, but task, evidence and module readiness need their own explicit states. Do not overload the book state with every task state.
+The existing `DISCOVERY → CALIBRATING → READY_FOR_CUTOVER → LIVE` book lifecycle may remain the high-level financial state machine, but task, evidence and module readiness need their own explicit states. Do not overload the book state with every task state.
 
 UX requirements:
 
@@ -368,7 +368,7 @@ UX requirements:
 
 Create one authoritative Level 4 specification, proposed path:
 
-\`docs/specs/financial-check-in-and-opening-balances.md\`
+`docs/specs/financial-check-in-and-opening-balances.md`
 
 Working title: **Entry.ERP Financial Check-In & Opening Balances — Product and Technical Specification**.
 
@@ -423,15 +423,15 @@ A change to a module's accounting behaviour, registration requirements, data fie
 
 The plan phase must reconcile and update the relevant authoritative documents, including:
 
-- \`docs/specs/financial-check-in-and-opening-balances.md\` — new canonical living specification.
-- \`docs/specs/discovery-onboarding-wizard-ui.md\` — UI companion reconciled to the master spec.
-- \`docs/specs/module-specification-standard.md\` — mandatory module onboarding contribution requirement.
-- \`docs/specs/modules/README.md\` and the 12 canonical module specifications — contribution references and module-specific setup requirements.
-- \`docs/specs/erp-module-ownership-matrix.md\` and \`src/models/shared/module-registry.js\` — only where ownership or contribution metadata requires it.
-- \`docs/guides/permission-graph-and-capabilities.md\`, ADR-0012 and the UX architecture — permission and assignment integration.
-- \`devdocs/plans/2026-12-10-entry_erp_unified_roadmap.md\` — link to the living specification and its staged delivery, without creating a competing master roadmap.
-- \`FEATURES.md\`, \`ARCHITECTURE.md\`, relevant manuals and help content — user-visible scope and navigation after implementation.
-- \`devdocs/testing/test-invariant-matrix.md\`, test architecture and suite inventory — new assignment, evidence, privacy, readiness and cutover invariants.
+- `docs/specs/financial-check-in-and-opening-balances.md` — new canonical living specification.
+- `docs/specs/discovery-onboarding-wizard-ui.md` — UI companion reconciled to the master spec.
+- `docs/specs/module-specification-standard.md` — mandatory module onboarding contribution requirement.
+- `docs/specs/modules/README.md` and the 12 canonical module specifications — contribution references and module-specific setup requirements.
+- `docs/specs/erp-module-ownership-matrix.md` and `src/models/shared/module-registry.js` — only where ownership or contribution metadata requires it.
+- `docs/guides/permission-graph-and-capabilities.md`, ADR-0012 and the UX architecture — permission and assignment integration.
+- `devdocs/plans/2026-12-10-entry_erp_unified_roadmap.md` — link to the living specification and its staged delivery, without creating a competing master roadmap.
+- `FEATURES.md`, `ARCHITECTURE.md`, relevant manuals and help content — user-visible scope and navigation after implementation.
+- `devdocs/testing/test-invariant-matrix.md`, test architecture and suite inventory — new assignment, evidence, privacy, readiness and cutover invariants.
 
 Do not update every document mechanically. Update each canonical source only for the information it owns and link the others to it.
 
@@ -615,16 +615,16 @@ This plan does not authorise or include:
 
 ## 15. Documentation and Source Inventory Reviewed
 
-This plan was prepared against \`main\` at commit \`e480feed01f6d8734eca5c91dbbb6f6d9b7a69cf\` (2026-12-28). The following core sources were directly reviewed; Phase 0 must revalidate them before implementation.
+This plan was prepared against `main` at commit `e480feed01f6d8734eca5c91dbbb6f6d9b7a69cf` (2026-12-28). The following core sources were directly reviewed; Phase 0 must revalidate them before implementation.
 
 ### Existing onboarding and Core sources
 
 - [Completed Discovery & Baseline Calibration Wizard V2.1 plan](completed/2026-12-10-entry_erp_discovery_baseline_calibration_wizard_plan_v2.md).
 - [Discovery & Onboarding Wizard UI specification](../../docs/specs/discovery-onboarding-wizard-ui.md).
 - [Core foundation technical specification](../2026-11-20-technical_specification_entry_core_foundation.md) and its completed/superseding Core specification.
-- \`src/models/core/onboarding.js\`, \`src/models/core/db.js\`, \`src/controllers/core.js\`.
-- \`public/onboarding.html\`, \`public/onboarding.js\`, \`packages/shared-ui/erp-shell.js\`.
-- \`src/models/accounting/cutover-controls.js\` and the existing Core discovery, sufficiency, cutover and cross-module integration tests.
+- `src/models/core/onboarding.js`, `src/models/core/db.js`, `src/controllers/core.js`.
+- `public/onboarding.html`, `public/onboarding.js`, `packages/shared-ui/erp-shell.js`.
+- `src/models/accounting/cutover-controls.js` and the existing Core discovery, sufficiency, cutover and cross-module integration tests.
 
 ### Governance, identity and architecture sources
 
@@ -634,12 +634,12 @@ This plan was prepared against \`main\` at commit \`e480feed01f6d8734eca5c91dbbb
 - [System UI Profile Switching & Entity/Governance Conversion](../../docs/specs/system-ui-and-entity-conversion.md).
 - [Entry UX Consolidation & Usability Plan](2026-12-16-entry-ux-consolidation-usability-plan.md).
 - [ERP Module Operational & Accounting Ownership Matrix](../../docs/specs/erp-module-ownership-matrix.md).
-- \`src/models/shared/module-registry.js\`.
+- `src/models/shared/module-registry.js`.
 
 ### Module and programme references
 
 - [Module Specification Standard](../../docs/specs/module-specification-standard.md).
-- All 12 canonical module specifications under \`docs/specs/modules/\`: Books, Payables, Receivables, Treasury, Loans, Leasing, Pay, Tax, Stock, Assets, Projects and Investments.
+- All 12 canonical module specifications under `docs/specs/modules/`: Books, Payables, Receivables, Treasury, Loans, Leasing, Pay, Tax, Stock, Assets, Projects and Investments.
 - [Unified Entry.ERP Roadmap](2026-12-10-entry_erp_unified_roadmap.md).
 - [FEATURES.md](../../FEATURES.md), [ARCHITECTURE.md](../../ARCHITECTURE.md), [devdocs documentation governance](../README.md).
 - [Test invariant matrix](../testing/test-invariant-matrix.md), [test suite inventory](../testing/test-suite-inventory.md), and the onboarding RBAC/cutover test suites.
