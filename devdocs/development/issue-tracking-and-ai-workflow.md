@@ -67,6 +67,103 @@ The acceptance-gate standard applies independently at every level: parent issues
 
 The issue title is the short, searchable statement of the work item. It must let a reader understand the affected subject and the intended change or problem without opening the body. Write titles consistently; do not use the title as a substitute for metadata, hierarchy or acceptance criteria.
 
+### Controlled subject prefixes
+
+Add a short uppercase category prefix at the start of the title so readers can identify the issue's primary subject quickly. Use square brackets, for example:
+
+`[CATALOG] Prevent path reuse while deletion cleanup is pending`
+
+The prefix is a controlled subject classification. It is not a replacement for the outcome-oriented title, issue metadata or GitHub labels.
+
+**Prefix construction**
+
+- Use **one primary prefix** on every newly created or materially revised issue.
+- Add **one optional secondary prefix** only when it adds useful information about a cross-cutting concern. Never use more than two prefixes.
+- The first prefix identifies the primary owning domain. If no single domain owns the work, use the primary cross-cutting concern instead.
+- The optional second prefix identifies a material concern or discipline. Do not add it merely because the issue could be associated with several topics.
+- Keep prefixes uppercase and spell them exactly as listed below. Keep the descriptive title in sentence case.
+- Do not encode issue type, priority, impact, urgency, wave, status, date, hierarchy, stage or sequence in a prefix.
+- Do not use prefixes such as `[BUG]`, `[FEATURE]`, `[P0]`, `[WAVE 1]`, `[CHILD OF #N]` or `[STAGE 1]`. Use issue-type and planning labels, metadata and parent links for those purposes.
+
+**Approved primary domain prefixes**
+
+| Prefix | Use for |
+|---|---|
+| `[ERP]` | Whole-of-ERP work that does not belong primarily to one module or shared platform component. |
+| `[CORE]` | Shared ERP platform, shell, identity boundary, common services and cross-module foundations. |
+| `[BOOKS]` | Entry.Books, bookkeeping systems, ledgers, journals, periods and posting foundations. |
+| `[CATALOG]` | Catalog, system lifecycle, storage, backup, restore, clone and tutorial-system ownership. |
+| `[PAYROLL]` | Payroll and employee remuneration workflows. |
+| `[PAYABLES]` | Supplier, purchase order, invoice, receipt and payment workflows. |
+| `[AR]` | Accounts receivable, customer billing, receipts, credit and collections. Use `AR`, not alternating `RECEIVABLES`. |
+| `[LEASING]` | Leasing and novated arrangements. |
+| `[TREASURY]` | Cash, banking, liquidity and treasury operations. |
+| `[INVESTMENTS]` | Investment holdings, transactions, valuation and investment tax lots. |
+| `[LOANS]` | Lending, borrowing and loan servicing. |
+| `[STOCK]` | Inventory, stock movements, costing and fulfilment. |
+| `[ASSETS]` | Fixed assets, depreciation and asset lifecycle. |
+| `[PROJECTS]` | Project accounting, project controls and project delivery. |
+| `[COMMERCIAL]` | Commercial contracts and business arrangements not owned by a more specific module. |
+| `[TAX]` | Tax periods, tax calculation, reporting and tax compliance where Tax is the primary owner. |
+| `[TUTORIAL]` | Interactive tutorials, tutorial content and tutorial playback. |
+
+**Approved cross-cutting concern prefixes**
+
+Use one of these as the primary prefix when no single domain owns the issue, or as the optional second prefix when it materially qualifies a domain issue.
+
+| Prefix | Use for |
+|---|---|
+| `[SECURITY]` | Security controls, threat mitigation and security hardening. |
+| `[IDENTITY]` | Identity, principals, credentials, tenant and actor identity. |
+| `[AUTHZ]` | Authorisation, permissions, capabilities and access decisions. |
+| `[ACCOUNTING]` | Accounting policy, recognition, measurement, posting semantics and financial integrity. |
+| `[AUDIT]` | Audit events, audit evidence, traceability and audit-log integrity. |
+| `[GOVERNANCE]` | Approval, control ownership, policy governance and decision authority. |
+| `[COMPLIANCE]` | Regulatory or statutory obligations where no more specific domain prefix is primary. |
+| `[PRIVACY]` | Personal information, confidentiality and privacy controls. |
+| `[ARCHITECTURE]` | System structure, boundaries, dependency direction and design contracts. |
+| `[API]` | API contracts, request/response behaviour and interface compatibility. |
+| `[DATABASE]` | Database engines, schemas, query behaviour and database operations. |
+| `[DATA]` | Data integrity, validation, modelling and lifecycle outside a more specific database or migration concern. |
+| `[MIGRATION]` | Schema, data and version migration workflows. |
+| `[INTEGRATION]` | External-system and cross-system integration contracts. |
+| `[EVENTS]` | Event delivery, outbox, messaging and asynchronous processing. |
+| `[DEPLOYMENT]` | Packaging, release, installation and deployment topology. |
+| `[RUNTIME]` | Runtime lifecycle, process behaviour and execution environment. |
+| `[CONFIG]` | Configuration validation, defaults, modes and effective settings. |
+| `[FILESYSTEM]` | Filesystem paths, permissions, storage safety and file lifecycle. |
+| `[RELIABILITY]` | Recovery, resilience, fault handling and availability. |
+| `[OPERATIONS]` | Operator workflows, administration and operational procedures. |
+| `[OBSERVABILITY]` | Logs, metrics, tracing, diagnostics and health signals. |
+| `[PERFORMANCE]` | Latency, throughput, resource use and scalability. |
+| `[TESTING]` | Test architecture, coverage, fixtures and verification strategy. |
+| `[CI]` | Continuous integration, build pipelines and automated checks. |
+| `[TOOLING]` | Developer tools and repository automation. |
+| `[CLI]` | Command-line interfaces and command behaviour. |
+| `[REFACTOR]` | Structural code changes where no user-visible domain outcome is the primary subject. |
+| `[DOCUMENTATION]` | Repository-wide documentation standards, navigation and documentation tooling. |
+| `[UX]` | User workflows, interaction design and usability. |
+| `[UI]` | Visual interface components and presentation behaviour. |
+| `[ACCESSIBILITY]` | Accessibility requirements and assistive-technology behaviour. |
+| `[PRODUCT]` | Whole-product direction, product boundaries and build/integrate/defer decisions. |
+| `[RESEARCH]` | Discovery or evidence gathering without a settled implementation outcome. |
+| `[ROADMAP]` | Sequencing and portfolio-level delivery planning. |
+
+**Selection rules and examples**
+
+- Prefer the most specific owning domain: use `[BOOKS]` rather than `[ERP]` for a Books ledger issue, and `[PAYABLES]` rather than `[COMMERCIAL]` for a supplier-invoice workflow.
+- Use `[CORE]` for shared platform foundations, not as a generic synonym for the whole application.
+- Use a concern as the only prefix for genuinely cross-cutting work, for example `[SECURITY] Define repository-wide credential handling controls`.
+- Use a second concern only when it adds a distinct useful signal, for example `[CATALOG][AUDIT] Record target-scoped Catalog lifecycle events` or `[BOOKS][ARCHITECTURE] Define ledger ownership boundaries`.
+- Examples of suitable classifications: `[CORE][CONFIG] Validate runtime mode and effective configuration`; `[TAX][ACCOUNTING] Enforce controlled Tax period transitions`; `[INVESTMENTS][ACCOUNTING] Define FIFO tax-lot treatment`; `[UX][ACCESSIBILITY] Verify accessible navigation and focus behaviour`; `[DATABASE][TOOLING] Improve SQLite diagnostics`.
+- Use the existing GitHub labels for issue type, scope, priority, impact, urgency, wave and other detailed facets. Prefixes are a quick visual index, not a second label system.
+
+**Registry governance and migration**
+
+This list is the controlled registry. Do not invent a new prefix, spelling variant or synonym. If no approved prefix fits, use the closest accurate approved prefix and propose a registry addition in the issue or PR. Add a new prefix only when a recurring, independently meaningful subject area exists and the maintainer accepts its definition and boundary.
+
+Do not bulk-rename the historical issue collection. Apply prefixes to new issues and when an existing issue is materially reviewed, with open issues taking precedence over closed historical issues. Before renaming, inspect the issue's actual scope, acceptance criteria and ownership; preserve its meaning and links. Do not rename an issue solely to retrofit a prefix during unrelated work. Leave closed historical titles unchanged unless a separate title-maintenance task is authorised.
+
 ### Required construction
 
 Use a concise, specific, outcome-oriented phrase in this form:
@@ -93,7 +190,7 @@ Examples:
 4. **Be specific and standalone:** A reader should understand the title without relying on a parent title, issue number or surrounding conversation. Use domain terms consistently with the code and canonical documentation.
 5. **Keep it concise:** Prefer one short line, generally about 8–16 words. Retain necessary technical specificity rather than truncating into ambiguity. Avoid trailing punctuation.
 6. **Do not encode metadata in the title:** Do not add priority, impact, urgency, wave, scope labels, status, dates, assignee, milestone or progress percentages.
-7. **Do not encode hierarchy in the title:** Do not prefix titles with `[Child of #N]`, `[Parent]`, `[P0]` or similar tags. Parent/child relationships belong in the metadata table, issue links and the early child-issues checklist.
+7. **Do not encode hierarchy or workflow in the title:** Do not use hierarchy or workflow prefixes such as `[Child of #N]`, `[Parent]`, `[P0]`, `[WAVE 1]` or `[STAGE 1]`. The approved subject prefixes in this section are the only permitted square-bracket title prefixes. Parent/child relationships belong in the metadata table, issue links and the early child-issues checklist.
 8. **Avoid generic or activity-only wording:** Avoid titles such as `Fix bug`, `Investigate issue`, `Code cleanup`, `Update tests` or `Improve security` unless the subject and intended outcome are made explicit.
 9. **Use consistent casing:** Use sentence case; capitalize proper nouns, product/domain names, acronyms and code identifiers as required. Do not use all caps for emphasis.
 10. **Preserve identity when revising:** Improve clarity without silently broadening or narrowing the issue's agreed scope. Update linked references only when a title is repeated as prose; GitHub issue links themselves remain stable.
