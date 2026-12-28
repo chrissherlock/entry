@@ -1,636 +1,446 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="HTML companion generated from the current normative Entry UX/UI Architecture and DAG-First Projection DSL specification, revision 2.0.2."><title>Entry.ERP — DAG-First Projection DSL &amp; SoD Engineering Guide</title><style>:root{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#172235;background:#eef2f7;line-height:1.6}*{box-sizing:border-box}body{margin:0}.wrap{max-width:1120px;margin:auto;padding:24px}header{background:#101b2b;color:white;padding:30px max(24px,calc((100% - 1072px)/2))}header h1{line-height:1.2}header p{color:#d7e2f0}.content{background:white;padding:clamp(20px,4vw,56px);margin:24px auto;max-width:1120px;border:1px solid #dce3ec;border-radius:10px}h1,h2,h3,h4{line-height:1.25;color:#18324f}h1{color:white}h2{margin-top:2em;border-bottom:1px solid #dce3ec;padding-bottom:.35em}p,li{max-width:95ch}a{color:#2457a7}table{border-collapse:collapse;width:100%;display:block;overflow-x:auto;margin:18px 0}th,td{border:1px solid #dce3ec;padding:8px 10px;text-align:left;vertical-align:top}th{background:#f1f5fa}code{background:#f1f5fa;padding:2px 4px;border-radius:3px}pre{overflow:auto;background:#101b2b;color:#f4f7fb;padding:16px;border-radius:8px}pre code{background:none;color:inherit}blockquote{border-left:4px solid #4778aa;padding:8px 16px;background:#f5f8fc}.graph{background:#f8fafc;border:1px solid #dce3ec;border-radius:10px;padding:20px;margin:24px auto}.graph svg{width:100%;height:auto;max-height:320px}.graph h2{margin-top:0}@media print{body{background:white}.content{border:0;margin:0;padding:0}header{display:none}}</style></head><body><header><div class="wrap"><h1>Entry.ERP — DAG-First Projection DSL &amp; SoD Engineering Guide</h1><p>Companion HTML generated from the current canonical specification, revision 2.0.2 · 29 December 2026.</p><p>Source: <a href="entry-ux-dag-projection-dsl-spec.md" style="color:#fff">Normative Markdown specification</a></p></div></header><main class="content"><section class="graph"><h2>Reading the permission dependency graph</h2><p>Each permission is a <em>node</em>. A directed edge points from a permission to a prerequisite it requires. A sequence of connected edges is a <em>path</em>. The complete prerequisite map is <strong><i>G</i><sub>dep</sub></strong>: <code>G</code> means graph and <code>dep</code> means dependencies.</p><svg viewBox="0 0 720 300" role="img" aria-labelledby="gtitle gdesc"><title id="gtitle">Example permission dependency graph</title><desc id="gdesc">Approve payment and Export payment both point to View payment, which points to Access treasury. Arrows point to prerequisites.</desc><defs><marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0 0L0 6L8 3z" fill="#52769c"/></marker></defs><g fill="none" stroke="#52769c" stroke-width="2.5" marker-end="url(#arr)"><path d="M220 76C270 76 290 128 335 138"/><path d="M220 224C270 224 290 172 335 162"/><path d="M445 150H535"/></g><g fill="#e5eef9" stroke="#4778aa" stroke-width="2"><rect x="20" y="48" width="200" height="56" rx="9"/><rect x="20" y="196" width="200" height="56" rx="9"/><rect x="335" y="122" width="110" height="56" rx="9"/><rect x="535" y="122" width="165" height="56" rx="9"/></g><g fill="#17324e" font-size="16" font-weight="600" text-anchor="middle"><text x="120" y="82">Approve payment</text><text x="120" y="230">Export payment</text><text x="390" y="156">View payment</text><text x="617" y="156">Access treasury</text></g></svg><p><strong>Approve payment → View payment → Access treasury.</strong> This illustrative graph is acyclic: a permission cannot ultimately depend on itself.</p><p><code>G_dep</code> is distinct from <code>G_sod</code>, the segregation-of-duties conflict graph.</p></section><h1>Cross-Cutting Specification: Entry.ERP UX/UI Architecture &amp; Design-Time DAG-First Projection DSL (<code>dsl: 2.0.0</code>)</h1>
-<table><thead><tr><th>Metadata</th><th>Details</th></tr></thead><tbody><tr><td><strong>Document Level</strong></td><td>Level 4 — Cross-Cutting UI, SoD &amp; Design-Time Projection DSL Specification (<a href="../../devdocs/README.md"><code>devdocs/README.md</code></a>)</td></tr><tr><td><strong>Spec Standard</strong></td><td><a href="module-specification-standard.md">Module Specification Standard</a></td></tr><tr><td><strong>Status</strong></td><td>Normative Architecture &amp; Authoring Specification (<code>dsl: 2.0.0</code>; SoD operating-arrangement revision <code>2026-12-29</code>)</td></tr><tr><td><strong>Canonical Scope</strong></td><td>16 Canonical Screens (3 Security Planes), Permission DAG (<code>G_dep</code> + <code>G_sod</code> + <code>access_tier</code>), Organisation-Size-Aware SoD &amp; Compensating Controls, Design-Time Projection DSL (<code>devdocs/ui-dsl/</code>, <code>tools/</code>), Five Mandatory Release Gates, and Companion Node.js Production Guardrails</td></tr><tr><td><strong>Layer / Category</strong></td><td>Cross-Cutting Presentation, Capability Composition &amp; SoD Governance Layer (<code>v2.0 Daintree</code>)</td></tr><tr><td><strong>Codebase Paths</strong></td><td>Shared UI <a href="../../packages/shared-ui/"><code>packages/shared-ui/</code></a> · v2 Shell <a href="../../apps/shell/public/v2/"><code>apps/shell/public/v2/</code></a> · Policy Graphs <a href="../../src/models/auth/permission-graph.js"><code>src/models/auth/permission-graph.js</code></a>, <a href="../../src/models/erp/sod-conflict-matrix.js"><code>src/models/erp/sod-conflict-matrix.js</code></a>, <a href="../../src/models/ledger/account-scoping.js"><code>src/models/ledger/account-scoping.js</code></a> · Design-Time DSL <code>devdocs/ui-dsl/</code> &amp; <code>tools/</code> <em>(normative target)</em></td></tr><tr><td><strong>Governing ADRs</strong></td><td><a href="../adr/0004-entry-erp-shell-and-app-extraction.md">ADR-0004</a>, <a href="../adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md">ADR-0005</a>, <a href="../adr/0009-entity-book-type-vs-ui-profile.md">ADR-0009</a>, <a href="../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md">ADR-0012</a>, <a href="../adr/0014-correlated-request-tracing-and-execution-diagnostics.md">ADR-0014</a>, <a href="../adr/0021-catalog-database-inventory-and-read-api.md">ADR-0021</a>, <a href="../adr/0022-durable-catalog-security-audit-events.md">ADR-0022</a></td></tr><tr><td><strong>Companion Specs</strong></td><td><a href="entry-ux-architecture-spec.md">entry-ux-architecture-spec.md</a>, <a href="accessibility-audit.md">accessibility-audit.md</a>, <a href="csp-policy.md">csp-policy.md</a>, <a href="capability-authorization-matrix.md">capability-authorization-matrix.md</a>, <a href="../guides/permission-graph-and-capabilities.md">permission-graph-and-capabilities.md</a>, <a href="entry-ux-dag-projection-dsl-guide.pdf">entry-ux-dag-projection-dsl-guide.pdf</a></td></tr><tr><td><strong>Provenance Sources</strong></td><td><a href="../../devdocs/plans/2026-12-16-entry-ux-consolidation-usability-plan.md">Entry UX Consolidation &amp; Usability Plan</a> · EPIC <a href="https://github.com/chrissherlock/entry/issues/1046">#1046</a> · <a href="https://github.com/chrissherlock/entry/issues/1050">#1050</a> · PR <a href="https://github.com/chrissherlock/entry/pull/1065">#1065</a></td></tr><tr><td><strong>Last Updated</strong></td><td><code>2026-12-29</code> (<code>docs/sod-small-organisation-spec</code>)</td></tr></tbody></table>
-<blockquote><strong>Normative vs. Implemented Status:</strong> This document is a <strong>normative architecture and authoring specification</strong>, not a release note. Runtime Permission DAG foundations (<code>permission-graph.js</code>, <code>sod-conflict-matrix.js</code>, <code>account-scoping.js</code>, and <code>GET /api/v1/me/capabilities</code>) exist in <code>main</code>, whereas the design-time DSL toolchain (<code>devdocs/ui-dsl/</code>, <code>tools/{export-dag,project-role-ui,check-ui-dsl}.js</code>) and the expanded organisation-size-aware SoD operating-arrangement, natural-person independence, compensating-control, and external-reviewer contracts (§§5.3.1–5.3.8, §7.3, §8.4) are normative target contracts tracked for separately authorised implementation.</blockquote>
-<p>---</p>
-<h2>1. Executive Summary &amp; Architectural Vision</h2>
-<blockquote><strong>Plain-English Primer for Developers New to ERP UX &amp; Internal Controls:</strong></blockquote>
-<blockquote>An Enterprise Resource Planning (ERP) platform is a financial system of record where mistakes or weak controls can misstate tax returns, duplicate supplier payments, or leak confidential payroll data. In Entry.ERP, the user interface is <strong>security-role-driven</strong>: every screen, tab, queue, action button, form picker, and drawer is a deterministic projection of the caller's permissions, natural-person identity, segregation-of-duties (SoD) policy, and account confidentiality tier (<code>access_tier</code>). The Projection DSL runs strictly at design time and in CI so every screen is mathematically verified before plain HTML, CSS, and ES modules ship to browsers.</blockquote>
-<p>Entry.ERP is an API-first, multi-module double-entry bookkeeping and ERP platform whose general-ledger authority is <code>Entry.Books</code>. As the platform grew across 12 operational and financial modules, hand-authored and AI-generated screens risked drifting into classic &quot;SAP clutter&quot; (duplicate doors, leaking database/outbox plumbing, broken sparse permission states, and inconsistent visual craft).</p>
-<p>This specification unifies five foundational pillars into a single, enforceable engineering standard:</p>
-<ol>
-<li><strong>Evidence-Based UX/UI &amp; Accessibility Craft:</strong> Synthesizes five curated UI/UX books, Jakob Nielsen's 10 Usability Heuristics, W3C WCAG 2.2 POUR (Level AA conformance plus Entry's Level AAA contrast and hit-target design targets), and cognitive psychology laws into concrete, auditable UI rules.</li>
-<li><strong>Canonical 16-Screen, Three-Plane Architecture:</strong> Defines every user-facing surface across three strictly isolated security planes — 1 Unauthenticated Auth Shell (<code>pre-auth</code>), 14 Tenant Authenticated Screens (Home Workbench, 12 Module Workbenches, Tenant Settings / IAM), and 1 Platform Catalog Administration Console (<code>catalog.db</code>) — resolving all cross-document gaps including global <code>Cmd+K</code> search, operational UI states, bulk/print ergonomics, and contrast/pill/sidebar rules.</li>
-<li><strong>Security-Role-Driven UX (DAG-First):</strong> Inverts traditional UI design. Entry's permission model — a Prerequisite DAG (<code>G_dep</code>) overlaid with an identity-aware Undirected Segregation of Duties Conflict Graph (<code>G_sod</code>), <code>controlRole</code> tags, entity <code>governanceMode</code>, organisation operating arrangements, compensating controls, and orthogonal <code>access_tier</code> data scoping — sits at the root. Every screen, tab, queue, action bar, form picker, and drawer is a deterministic projection of the caller's security role and control context.</li>
-<li><strong>Design-Time Projection DSL (Zero Browser Footprint):</strong> Introduces a strictly separated Policy DAG layer (exported from <code>permission-graph.js</code> and <code>sod-conflict-matrix.js</code> into a terse <code>entry.dag</code> view), a UI Craft Catalog (<code>screens/*.ui.dsl</code>), and a deterministic projector (<code>projectRoleUi(dag, role, catalog) -&gt; &lt;role&gt;.ui</code>) that materializes closed-world role blueprints containing everything a user needs and nothing they lack access to. Zero DSL runtime ships to browsers; AI coding assistants author and validate versioned DSL specs first, then convert approved specs into plain, CSP-safe HTML, CSS, and ES modules with SHA-256 provenance headers.</li>
-<li><strong>Mechanical CI &amp; Node.js Production Guardrails:</strong> Backs both the UI DSL and the underlying Node.js/SQLite server with automated graph proofs, static ban scanners, combinatorial fuzz testing, and ESLint/runtime hygiene rules so AI-assisted development cannot drift away from production standards.</li>
-</ol>
-<p>---</p>
-<h2>2. Foundational UX/UI Principles &amp; Curated Reference Stack</h2>
-<h3>2.1 Core Psychological Laws Governing Entry's Design</h3>
-<p>Good UX governs structure, mental models, and workflow friction; good UI governs visual signaling — hierarchy, spacing, typography, color, and controls. Both rest on seven cognitive laws:</p>
-<table><thead><tr><th>Principle / Law</th><th>Cognitive Mechanism</th><th>Normative Entry Application</th></tr></thead><tbody><tr><td><strong>Mental Models, Affordances &amp; Signifiers</strong> (Don Norman)</td><td>&quot;Intuitive&quot; means familiar. Signifiers show interactivity; feedback confirms receipt.</td><td>Use standard web/accounting controls, clear button styling, and immediate state feedback; avoid novel hidden gestures.</td></tr><tr><td><strong>Satisficing</strong> (Herbert Simon / Steve Krug)</td><td>Users scan rapidly and click the first plausible option rather than reading every label.</td><td>Make primary paths obvious, labels brief, and recovery cheap via Cancel, Back, and Escape Hatches.</td></tr><tr><td><strong>Hick's Law</strong></td><td>Decision time grows logarithmically with choice count and complexity.</td><td>Cap Top Action Bars to 1–3 high-frequency verbs; group navigation cleanly; tuck rare tasks into More or Settings.</td></tr><tr><td><strong>Fitts's Law</strong></td><td>Target acquisition depends on size and distance.</td><td>Size primary interactive targets to <code>&gt;= 44x44 px</code> (<code>&gt;= 24x24 px</code> floor), place frequent actions near the work queue, and separate destructive triggers from primary buttons.</td></tr><tr><td><strong>Jakob's Law</strong></td><td>Users spend most of their time in other apps and bring fixed spatial conventions.</td><td>Brand mark top-left (Home link), utility/user popover top-right, global search predictable in the top bar.</td></tr><tr><td><strong>Miller's Law (Chunking)</strong></td><td>Working memory holds roughly 5–7 chunks simultaneously.</td><td>Break long forms, tables, and onboarding flows into small titled groups or staged steps rather than flat walls.</td></tr><tr><td><strong>Spatial Memory &amp; Habituation</strong> (Jenifer Tidwell)</td><td>Daily staff locate controls by position and act reflexively on routine dialogs.</td><td>Never dynamically reorder sidebar items, action bars, or drawer footers; never spam confirmation modals on routine reversible saves.</td></tr></tbody></table>
-<h3>2.2 &quot;Even Over&quot; Tie-Breaker Principles</h3>
-<p>Whenever design or engineering trade-offs collide, resolve them in strict rank order:</p>
-<ol>
-<li><strong>Financial safety</strong> even over click count.</li>
-<li><strong>Clarity</strong> even over aesthetics or minimalism.</li>
-<li><strong>Explicitness</strong> even over cleverness or hidden gestures.</li>
-<li><strong>Daily operator speed</strong> even over one-time onboarding decoration.</li>
-</ol>
-<h3>2.3 Curated Reference Stack</h3>
-<table><thead><tr><th>Reference</th><th>Author(s) / Standards Body</th><th>Normative Role in Entry</th></tr></thead><tbody><tr><td><em>Refactoring UI</em></td><td>Adam Wathan &amp; Steve Schoger</td><td>Core visual craft: fixed-default sidebar + fluid workbench, two-column Settings, 16 px non-linear spacing scale, <code>px</code>/<code>rem</code> type scale (no <code>em</code>), weight/contrast hierarchy, grayscale-first design, upfront HSL 100–900 scales, no <code>#000000</code>, hue-rotated warning yellows, flipped status badge contrast, two-part elevation shadows, softened solid icons, left accent borders, stacked non-sortable columns, dropping <code>Label: Value</code> dumps, purposeful empty states, selectable cards, and &quot;Be a pessimist&quot; (no unwired chrome).</td></tr><tr><td><em>Practical UI Patterns for Design Systems</em></td><td>Diana MacDonald</td><td>Core system &amp; pattern governance: &quot;Even Over&quot; principles, Interface Inventory before locking tokens, Living Style Guide, anti-pattern (&quot;design smell&quot;) governance, Progressive/Staged Disclosure, Progressive Reduction, Good Defaults with financial risk guardrails, and Pagination + filters (never infinite scroll on ledgers).</td></tr><tr><td><em>Don't Make Me Think, Revisited</em></td><td>Steve Krug</td><td>Usability &amp; copy gate: 7-point Trunk Test, Clarity trumps consistency, Omit needless words (eliminate &quot;happy talk&quot; and instruction walls), Reservoir of Goodwill, no hover-only meaning or unlabeled mystery icons, and 3-user &quot;bite your tongue&quot; DIY usability tests.</td></tr><tr><td><em>Designing User Interfaces</em> (selected chapters)</td><td>Michal &amp; Diana Malewicz</td><td>Dense component spec: Tables &amp; Graphs (grayscale-first, left-align text, right-align tabular numbers, generous padding, horizontal separators only, narrow-screen row stacking) and Forms (single-column 320–500 px max width, persistent top labels, 5 field states, optional marking, radio vs. dropdown thresholds).</td></tr><tr><td><em>Designing Interfaces</em>, 2nd Ed. (2011; 3rd ed. 2020)</td><td>Jenifer Tidwell</td><td>Daily-use interaction ergonomics: Keyboard-Only operation, Streamlined Repetition, Spatial Memory &amp; Habituation guardrails, Safe Exploration / Reentrance / Prospective Memory, Keep Distances Short (80/20 rule, Two-Panel Selectors, List Inlays), Deep-Linked URL State, Forgiving Input Formats, Settings Editor vs. Wizard (Responsive Disclosure/Enabling), Multi-Level Help, and Alternative Views (print views).</td></tr><tr><td><em>10 Usability Heuristics for User Interface Design</em></td><td>Jakob Nielsen (Nielsen Norman Group)</td><td>Standard cognitive/workflow inspection checklist applied across all 16 Canonical Screens.</td></tr><tr><td><em>WCAG 2.2 — POUR Principles</em> (AA Conformance + Entry AAA Targets)</td><td>W3C Web Accessibility Initiative</td><td>Standard technical accessibility checklist covering Perceivable, Operable, Understandable, and Robust criteria.</td></tr><tr><td><em>Node.js Best Practices</em> (<code>goldbergyoni/nodebestpractices</code>)</td><td>Yoni Goldberg &amp; Community</td><td>Companion backend audit checklist governing Entry.ERP runtime, architecture, security, and SQLite discipline.</td></tr></tbody></table>
-<p>---</p>
-<h2>3. Canonical 16-Screen Architecture &amp; Three Security Planes</h2>
-<p>Entry partitions all user interfaces across three strictly separated security planes. Zero navigation links, permission edges, or session tokens may cross plane boundaries.</p>
-<h3>3.1 Canonical Screen &amp; Platform Surface Inventory</h3>
-<table><thead><tr><th>Security Plane</th><th>Count</th><th>Canonical Screens &amp; Surfaces</th><th>Storage / Route Boundary</th></tr></thead><tbody><tr><td><strong>Pre-Auth Plane</strong></td><td>1</td><td><strong>#1 Unauthenticated Auth Shell:</strong> Tenant Sign In (incl. Operational vs. Admin Duty selection), Catalog Admin Sign In / Mandatory First-Login Reset, Session Expired (preserving safe return path), First-Time Setup / Password Reset.</td><td>Pre-auth · <code>/</code>, <code>/login</code>, <code>/systems.html</code> (auth gate)</td></tr><tr><td><strong>Tenant Plane (Authenticated Core)</strong></td><td>2</td><td><strong>#2 Home Workbench</strong> (9 AM overview: 3–4 permission-filtered KPI cells, rolled-up Needs Attention queue or 3-step empty-book checklist, flat Workspace directory); <strong>#15 Tenant Settings / IAM &amp; Tenant Diagnostics</strong> (5 panels: My Preferences, Organisation incl. <code>governanceMode</code> &amp; operating arrangement, People &amp; Access with Interactive DAG Explorer, Accounting Configuration, Tenant Diagnostics <code>[Outbox Dead-Letter, Module Health, Blueprint, Request Traces, Audit Trail]</code>).</td><td>Tenant plane (<code>erp.db</code>) · <code>/v2/</code>, <code>/erp</code>, <code>/settings.html</code>, <code>/request-traces.html</code> (tenant-scoped)</td></tr><tr><td><strong>Tenant Plane (Module Workbenches)</strong></td><td>12</td><td><strong>#3 Entry.Books</strong> (Everyday Transactions vs. Accounting Operations split, split-pane CoA, Banking, Reports, Period Close) · <strong>#4 Entry.Treasury</strong> (physical vs. virtual offset allocations) · <strong>#5 Entry.Payables</strong> · <strong>#6 Entry.Receivables</strong> · <strong>#7 Entry.Stock</strong> · <strong>#8 Entry.Pay</strong> (Payroll) · <strong>#9 Entry.Assets</strong> · <strong>#10 Entry.Lease</strong> (Commercial <code>/leasing/</code> &amp; Personal Novated <code>/leases/</code>) · <strong>#11 Entry.Loan</strong> · <strong>#12 Entry.Tax</strong> · <strong>#13 Entry.Projects</strong> · <strong>#14 Entry.Investments</strong>.</td><td>Tenant plane (<code>books.db</code> + module DBs) · <code>/v2/&lt;module&gt;/</code>, <code>/&lt;module&gt;/</code></td></tr><tr><td><strong>Platform Infrastructure Plane</strong></td><td>1</td><td><strong>#16 Platform Catalog Administration Console</strong> (7 tabs: ERP Systems &amp; <code>.zip</code> Backup/Restore, Immutable Hash-Chained Catalog Security Audit <code>[ADR-0022]</code>, Cross-System Database Inventory &amp; One-Time <code>catinv_...</code> Read-Only API Credentials <code>[ADR-0021]</code>, DEV → TEST → PROD Pipelines &amp; Signed Releases, Catalog Administrators, Global Defaults, Platform Diagnostics &amp; Compatibility Matrix).</td><td>Catalog plane (<code>catalog.db</code>, ADR-0005 / 0021 / 0022) · <code>/systems.html</code>, <code>/new-system.html</code>, <code>/request-traces.html</code> (platform scope)</td></tr><tr><td><strong>Shared-Token Utility Surfaces</strong></td><td>—</td><td>Discovery &amp; Onboarding Wizard (<code>onboarding.html</code>, <code>life-check.html</code>), Interactive Tutorials (<code>tutorials.html</code>, <code>tutorial-shell.html</code>), User Manual (<code>/manual/</code>).</td><td>Mounted on identical <code>packages/shared-ui/</code> CSS tokens, Light/Dark contrast contract, and accessibility standards.</td></tr></tbody></table>
-<h3>3.2 Application Shell Specifications</h3>
-<h4>A. Unauthenticated / Auth Shell (#1)</h4>
-<ul>
-<li><strong>Centered Fixed <code>max-width</code> Card:</strong> Single-column card with <code>max-width: 400–440 px</code> centered on the shared cool HSL neutral canvas (never stretched on a 12-column fluid grid); shrinks only when the viewport is narrower than <code>440 px</code>.</li>
-<li><strong>Stripped Navigation:</strong> Omit left sidebar and authenticated top-bar chrome completely; show only Entry brand mark, focused auth form, and recovery links.</li>
-<li><strong>Pre-Auth Environment Awareness:</strong> Render the full-width Testing / Development amber warning strip across the top of the viewport outside Production so users never type production credentials into a test instance.</li>
-<li><strong>Form, Password-Manager &amp; Error Hygiene:</strong> Persistent top labels (<code>&lt;label for&gt;</code>), standard autocomplete attributes (<code>autocomplete=&quot;username&quot;</code>, <code>autocomplete=&quot;current-password&quot;</code>, <code>autocomplete=&quot;new-password&quot;</code>), accessible password visibility toggle (<code>&lt;button type=&quot;button&quot;&gt;</code> with <code>aria-label</code> and <code>aria-pressed</code>), full Enter submission, preserved username on failed login, and calm inline error banner (<code>role=&quot;alert&quot;</code>) instead of raw HTTP 401 errors.</li>
-</ul>
-<h4>B. Tenant Authenticated Shell (#2–#15)</h4>
-<ul>
-<li><strong>Slim Top Context Bar (5 bounded elements, visually calm):</strong></li>
-</ul>
-<ol>
-<li>Entry brand mark (links to Home Workbench) + collapsible sidebar toggle (<code>Cmd+\</code> / <code>Ctrl+\</code>, persisted in <code>entry.v2.sidebarCollapsed</code>).</li>
-<li>Active System Context: entity/book name, currency, and Environment badge (plus full-width amber warning strip outside Production).</li>
-<li><strong>Global Search / Command Lookup Trigger (<code>Cmd+K</code> / <code>Ctrl+K</code>):</strong> Resolves the Trunk Test Gate 1 requirement across all 14 tenant authenticated screens; indexes records, accounts, suppliers, customers, and navigation jumps strictly filtered by <code>GET /api/v1/me/capabilities</code> and <code>access_tier</code> so restricted modules or accounts never leak. Supports arrow navigation, Enter to open, Escape with focus restoration, and <code>aria-live</code> result counts.</li>
-<li>Workspace View Indicator: Personal View (<code>SIMPLIFIED_PERSONAL</code>) or Business View (<code>FULL_ACCOUNTING</code>), clarifying presentation-only scope (ADR-0009), paired with a compact <code>?</code> Help link (<code>/manual/index.html</code>).</li>
-<li>User Menu Popover: My Preferences, Theme (Light / Dark), Timezone, Interactive Tutorials, User Manual, Settings, Sign Out.</li>
-</ol>
-<ul>
-<li><strong>Persistent Left Sidebar (Fixed-Default, Bounded Resize, Collapsible):</strong> Default fixed pixel width (<code>240 px</code> — never percentage-grid fluid), user-resizable within bounded min/max limits (<code>200–320 px</code>, persisted in <code>entry.v2.sidebarWidth</code>), and collapsible via <code>Cmd+\</code> / <code>Ctrl+\</code>. Grouped by work area (<code>Money / Planning / Accounting</code> in Personal view; <code>Finance / Operations / People / Accounting</code> in Business view), with tenant Settings and tenant Diagnostics anchored at the bottom. Order is strictly fixed for spatial memory. Never mounts Platform Catalog Administration links.</li>
-</ul>
-<h4>C. Platform Catalog Administration Shell (#16)</h4>
-<ul>
-<li>Shares <code>packages/shared-ui/</code> visual tokens, Light/Dark contrast rules, and Review-Before-Commit confirmations (never raw <code>window.confirm()</code>).</li>
-<li>Displays an explicit <strong>Platform Catalog Admin</strong> badge with zero tenant entity/currency selectors or Personal/Business toggles, and zero visibility into tenant ledger records.</li>
-<li>Newly minted <code>catinv_&lt;id&gt;_&lt;secret&gt;</code> read-only inventory tokens use a one-time reveal dialog with explicit Copy and warning; list views show metadata, expiry, and last-used timestamps only.</li>
-</ul>
-<h3>3.3 The 4-Slot Module Workbench Contract &amp; 5-Category Status Taxonomy</h3>
-<p>Every Module Workbench composes dynamically from four predictable, self-collapsing slots:</p>
-<ol>
-<li><strong>Top Action Bar:</strong> 1–3 high-frequency verbs (<code>+ New Bill</code>, <code>Draft Payment Batch</code>); collapses completely when caller holds zero create/mutate grants.</li>
-<li><strong>Status &amp; Queue Strip (Segmented Metric Tabs — Never Pills):</strong> Clickable operational counters (<code>Drafts</code>, <code>Rejected</code>, <code>Awaiting Approval</code>, <code>Ready to Release</code>) filtering the active table; renders only queues backed by caller capabilities. Replaced/overlaid by a contextual Bulk-Action Bar when <code>&gt;= 1</code> rows are selected.</li>
-<li><strong>Domain Tabs (Underline Tabs — Never Pills):</strong> Core module surfaces (<code>Bills</code>, <code>Payment Batches</code>, <code>Suppliers</code>); lands dynamically on the first permitted tab; tabs requiring <code>:read</code> are omitted for lookup-only users.</li>
-<li><strong>In-Place Detail / Review-Before-Commit Drawer:</strong> Slide-over panel (<code>max-w: 640 px</code> for review, <code>440 px</code> for single-column forms) with focus trap, Escape close (honoring dirty-form guard), focus restoration, pinned control evidence (colored left accent borders), declarative read-only <code>ext.*</code> metadata cards, and a structured Review-Before-Commit Dr/Cr preview replacing <code>window.confirm()</code>.</li>
-</ol>
-<p><strong>Unified 5-Category Business Status Taxonomy:</strong> Raw outbox plumbing (<code>Sync Outbox to Entry.Books</code>) is hidden from operational workbenches and restricted to Tenant Diagnostics. Operational posting states always map to five semantic badges (flipped contrast, always paired with icon + text):</p>
-<ol>
-<li><code>Saved (Draft)</code></li>
-<li><code>Awaiting Approval</code></li>
-<li><code>Approved · Posting Delayed</code></li>
-<li><code>Approved · Posted to Books</code></li>
-<li><code>Failed</code></li>
-</ol>
-<p>---</p>
-<h2>4. Visual Craft, Operational States, Ergonomics &amp; Accessibility Standards</h2>
-<h3>4.1 Design Tokens, Layout &amp; Reconciled Rules</h3>
-<ul>
-<li><strong>Spacing Scale (Non-Linear, 16 px Base):</strong> <code>4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 640, 768 px</code> (adjacent steps <code>&gt;= ~25%</code> apart). Always place more space between distinct groups than within a group. Start with generous whitespace and tighten deliberately for dense ledgers.</li>
-<li><strong>Typography Scale:</strong> Hand-crafted rounded scale in <code>px</code> or <code>rem</code> — never <code>em</code> for <code>font-size</code>. Two core weights (<code>400/500</code> normal, <code>600/700</code> bold/semibold; avoid <code>&lt; 400</code> at UI sizes). Separate semantic HTML headings (<code>H1</code>/<code>H2</code>) from visual size so data and queues hold visual focus. Constrain prose to 45–75 characters per line; scale line-height inversely with font size; baseline-align mixed sizes on the same row; right-align tabular numerals in tables.</li>
-<li><strong>Color Scales &amp; Reconciled AAA / AA Contrast Split:</strong> Define upfront HSL 100–900 scales for both Light and Dark themes (8–10 cool blue-tinted greys, never pure <code>#000000</code> text; 5–10 shades per primary/semantic hue; rotate warning yellows <code>~20–30</code> degrees toward orange as they darken). Contrast policy:</li>
-<li><strong>Level AAA (<code>&gt;= 7:1</code>):</strong> Primary body copy, financial numerals, table data, and primary interactive controls across Light and Dark themes.</li>
-<li><strong>Level AA (<code>&gt;= 4.5:1</code> floor, <code>&gt;= 3:1</code> UI borders/icons):</strong> Tertiary muted metadata and light-tinted semantic/amber warning badges (flipped contrast: dark saturated text on light tint in Light mode; high-contrast tint pairs in Dark mode).</li>
-<li>Never rely on color alone; always pair semantic colors with icons and explicit text.</li>
-<li><strong>Minimal-Pill Discipline:</strong> Reserve rounded pills strictly for high-signal lifecycle statuses (5-category taxonomy) and compact environment markers (<code>PROD</code> / <code>TEST</code>). Ban pills on Domain Tabs (use underline tabs), Queue Strip switchers (use segmented metric tabs), and dense matrix/table cells.</li>
-<li><strong>Depth &amp; Calm Chrome:</strong> Prefer background-tint shifts, generous whitespace, and a two-part elevation shadow scale (soft direct shadow + tight ambient shadow fading at higher elevations) over heavy 1 px wireframe borders. Soften solid icons relative to adjacent text. Use colored left accent borders for inline control alerts.</li>
-</ul>
-<h3>4.2 Tables, Forms &amp; Destructive-Action Guardrails</h3>
-<ul>
-<li><strong>Financial Authority Tables:</strong> Design grayscale-first; left-align text, right-align tabular currency/numbers; generous cell padding and horizontal row separators only (no vertical gridlines); stack related non-sortable columns (e.g., bold ticker above muted security name, dollar gain above percentage); neutral secondary/tertiary row actions; explicit Pagination + filters with match counts (never infinite scroll on ledgers); stack narrow-screen rows (<code>&lt; 768 px</code>) into labeled key-value pairs (contained local scroll permitted only on dense 2D financial matrices); drop redundant <code>Label: Value</code> prefixes in drawers/KPI cards.</li>
-<li><strong>Forms &amp; Safe Accounting Defaults:</strong> Single-column <code>320–500 px</code> max width; persistent left-aligned top labels (<code>&lt;label for&gt;</code>); proportional field widths; 5 explicit field states (Default, Focus, Filled/Read-Only/Disabled, Error, Validated); mark optional fields with <code>(optional)</code> rather than red asterisks; radio buttons for <code>&lt;= 4–5</code> simple options, <strong>selectable cards</strong> for high-stakes structural choices (Entity Type, <code>SINGLE_OWNER</code> vs. <code>DUAL_DUTY_MAKER_CHECKER</code>), searchable comboboxes for long lists; forgiving format parsing (dates, phones, currency, ABN/ACN); preserve 100% of user input on error; <strong>never pre-fill financially risky defaults</strong> (e.g., fixed-asset disposal proceeds, tax overrides, payment-release bank accounts).</li>
-<li><strong>Destructive-Action Hierarchy:</strong> In-page destructive triggers (<code>Delete</code>, <code>Void</code>, <code>Reverse</code>, <code>Close Period</code>) render as secondary or tertiary controls — never big solid red buttons. Reserve bold solid red strictly for the final confirmation action inside the Review-Before-Commit drawer/dialog, with <strong>Cancel</strong> set as the safe default Enter action.</li>
-</ul>
-<h3>4.3 Core Operational UI States (Closing Transition Gaps)</h3>
-<p>Every Canonical Screen and Drawer must implement eight explicit runtime states:</p>
-<ol>
-<li><strong>Loading &amp; Latency:</strong> Show skeleton loaders or inline button spinners only when latency exceeds <code>250–300 ms</code>; reserve container heights to maintain <code>CLS = 0</code>; lock submit buttons while requests are in flight (paired with backend <code>Idempotency-Key</code> headers to prevent duplicate posts).</li>
-<li><strong>Empty State:</strong> For newly provisioned/empty modules, hide dead filter bars, tabs, and pagination controls and render one plain-English explanation plus one clear primary CTA.</li>
-<li><strong>Partial / Scoped State:</strong> Display a calm header notice (<code>&quot;Scoped view — some accounts restricted&quot;</code>) when <code>access_tier</code> filters rows.</li>
-<li><strong>Feedback Taxonomy (Toast vs. Inline Banner):</strong> Use transient non-blocking toasts (auto-dismiss <code>~4 s</code>, pause on hover/focus, <code>aria-live=&quot;polite&quot;</code>) only for routine confirmations (<code>&quot;Draft saved&quot;</code>, <code>&quot;Link copied&quot;</code>). Use persistent inline banners for validation summaries, <code>Approved · Posting Delayed</code>, <code>Failed</code> postings, and environment warnings.</li>
-<li><strong>Dirty-Form / Unsaved-Changes Guard:</strong> Pressing Escape, clicking a drawer backdrop, or switching sidebar modules while a form has unsaved edits either auto-persists a local draft or presents a calm <code>&quot;Discard unsaved changes?&quot;</code> confirmation (defaulting to Keep Editing).</li>
-<li><strong>Optimistic Concurrency / Stale Records (HTTP 409):</strong> In multi-user <code>DUAL_DUTY</code> workflows, if another user modifies or voids an open record, display a calm inline banner (<code>&quot;This record was updated by [actor] — Reload to review latest version&quot;</code>) rather than silently overwriting or surfacing raw HTTP 409 errors.</li>
-<li><strong>Inline Error Recovery:</strong> Replace raw HTTP/403/stack traces with plain-English diagnostics stating what failed and how to fix it, preserving all entered inputs.</li>
-<li><strong>Deep-Linked URL State:</strong> Encode active tab, filters, search query, sort order, page, and open drawer ID in the URL for deterministic bookmarking, reload, and audit sharing.</li>
-</ol>
-<h3>4.4 High-Volume ERP Ergonomics (Bulk Actions, Print/Export &amp; Shortcuts)</h3>
-<ul>
-<li><strong>Multi-Select &amp; Contextual Bulk-Action Bar:</strong> Tables supporting batch workflows (e.g., adding bills to payment batches, categorizing bank feeds, bulk approval) place a <code>44x44 px</code> checkbox column first and overlay/replace the Queue Strip with a contextual Bulk-Action Bar when <code>&gt;= 1</code> rows are selected. Bulk approval/release operations must respect row-level soft SoD by skipping self-authored records gracefully and displaying an explicit skipped count/reason rather than failing the whole batch with a 403.</li>
-<li><strong>Alternative Print &amp; Export Views:</strong> Financial statements (Trial Balance, P&amp;L, Balance Sheet, BAS snapshots, invoices) ship dedicated <code>@media print</code> stylesheets stripping sidebars, action bars, bulk bars, and drawers while preserving entity, period, and tabular alignment. CSV/PDF exports sit consistently in the secondary <code>More</code> menu.</li>
-<li><strong>Unified Keyboard Shortcut Map:</strong></li>
-<li><code>Cmd+K</code> / <code>Ctrl+K</code>: Open global permission-scoped Search / Command Lookup.</li>
-<li><code>Cmd+\</code> / <code>Ctrl+\</code>: Toggle collapsible left sidebar.</li>
-<li><code>j</code> / <code>k</code> or <code>ArrowDown</code> / <code>ArrowUp</code>: Step to next / previous queue item inside an open Detail Drawer (when focus is not inside an input).</li>
-<li><code>n</code>: Open primary Create drawer for the active Workbench (when permitted and focus is not in an input).</li>
-<li><code>Escape</code>: Close top overlay (invoking dirty-form guard if modified) and restore focus to trigger.</li>
-<li><code>?</code>: Open keyboard shortcut cheat sheet.</li>
-</ul>
-<h3>4.5 Standard Evaluation Checklists (Nielsen 10 &amp; WCAG 2.2 POUR)</h3>
-<h4>Checklist A: Jakob Nielsen's 10 Usability Heuristics (Entry Audit Gate)</h4>
-<table><thead><tr><th>#</th><th>Heuristic</th><th>Concrete Entry Requirement</th></tr></thead><tbody><tr><td>1</td><td>Visibility of system status</td><td>Active entity/book, non-prod amber strip, <code>&gt; 250 ms</code> loading/lock states, live queue counts, 5-category plain posting statuses.</td></tr><tr><td>2</td><td>Match between system and the real world</td><td>Business View / Personal View terminology; zero database/outbox/anchor/cutover jargon during daily entry.</td></tr><tr><td>3</td><td>User control and freedom</td><td>Cancel, Back, Escape Hatches, dirty-form guards, draft retention, immutable reversals, Request Changes handoffs.</td></tr><tr><td>4</td><td>Consistency and standards</td><td>Shared 4-slot Workbench, Top Context Bar, fixed sidebar order, unified status taxonomy, shared Auth &amp; Catalog tokens.</td></tr><tr><td>5</td><td>Error prevention</td><td>Review-Before-Commit Dr/Cr drawers (no <code>window.confirm()</code>), safe Good Defaults (no risky pre-fills), inline 3-way match/bank-change alerts, structural DAG/SoD enforcement.</td></tr><tr><td>6</td><td>Recognition rather than recall</td><td>Persistent context bar, pinned drawer evidence &amp; rejection notes, persistent top labels, searchable pickers, deep-linked filters.</td></tr><tr><td>7</td><td>Flexibility and efficiency of use</td><td>Full keyboard map, segmented Queue Strip filters, <code>j</code>/<code>k</code> drawer triage, contextual bulk-action bars, streamlined repetition.</td></tr><tr><td>8</td><td>Aesthetic and minimalist design</td><td>Anti-SAP filter: collapse empty action bars, hide dead empty-state chrome, minimal-pill discipline, stacked columns, omit needless words.</td></tr><tr><td>9</td><td>Help users recognize, diagnose, and recover from errors</td><td>Calm plain-English inline errors, soft-SoD explanations with one-click Request Review, stale-409 reload banners, zero wiped form inputs.</td></tr><tr><td>10</td><td>Help and documentation</td><td>Multi-Level Help: concise hints, collapsible accounting details, dismissible starter intros (Progressive Reduction), <code>?</code> Manual link.</td></tr></tbody></table>
-<h4>Checklist B: WCAG 2.2 POUR Principles (AA Conformance + Entry AAA Targets)</h4>
-<table><thead><tr><th>Principle</th><th>Core Criteria</th><th>Entry Implementation &amp; QA Verification</th></tr></thead><tbody><tr><td><strong>P — Perceivable</strong></td><td>1.1.1 Alt text; 1.3.1 Semantics; 1.4.1 Non-color cues; 1.4.3/1.4.6/1.4.11 Contrast; 1.4.4/1.4.10 Reflow/Zoom.</td><td><code>alt</code>/<code>aria-label</code> on icon controls; semantic <code>th[scope]</code>; icon+text on all status/variance indicators; <code>&gt;= 7:1</code> AAA primary / <code>&gt;= 4.5:1</code> AA tertiary &amp; amber tints across Light &amp; Dark; pinch-to-zoom never disabled; 200% zoom with zero page-level horizontal scroll.</td></tr><tr><td><strong>O — Operable</strong></td><td>2.1.1/2.1.2 Keyboard &amp; no traps; 2.4.1 Skip links; 2.4.3/2.4.7/2.4.11 Focus order &amp; unobscured focus; 2.5.5/2.5.8 Target size; reduced motion.</td><td>100% keyboard operation across all 16 screens; focus trap + Escape + trigger restoration on modals/drawers; high-contrast unobscured focus rings; <code>&gt;= 44x44 px</code> primary targets (<code>&gt;= 24x24 px</code> floor); <code>prefers-reduced-motion</code> honored; zero hover-only actions.</td></tr><tr><td><strong>U — Understandable</strong></td><td>3.1.1 <code>lang</code>; 3.2.1–3.2.4 Predictable nav; 3.3.1–3.3.4 Error ID, labels, suggestions, financial error prevention.</td><td>Accurate HTML <code>lang</code>; fixed sidebar/tab order; no surprise navigation on focus/select; explicit <code>&lt;label for&gt;</code>; plain-English error text + recovery steps; Review-Before-Commit on all consequential financial posts.</td></tr><tr><td><strong>R — Robust</strong></td><td>4.1.2 Name/Role/Value; 4.1.3 Status messages; strict CSP hygiene.</td><td>Native <code>button</code>/<code>a</code>/<code>nav</code>/<code>main</code>/<code>aside</code>/<code>table</code> first; ARIA roles on custom tabs/drawers/accordions/password toggles; <code>aria-live=&quot;polite&quot;</code> &amp; <code>role=&quot;alert&quot;</code> updates without stealing focus; external ES modules only, zero inline handlers, escaped DOM only.</td></tr></tbody></table>
-<p>---</p>
-<h2>5. Security-Role-Driven UX: The Permission DAG Foundation</h2>
-<p>In Entry, <strong>the design follows the security role</strong>. Rather than designing a screen for a full-access Owner and bolting ad-hoc <code>if</code>-checks onto buttons afterward, every UI surface is a mathematical projection of Entry's security model.</p>
-<h3>5.1 Formal Overlaid Graph Model (<code>G_dep</code> and <code>G_sod</code>)</h3>
-<p>Permissions are modeled as two overlaid graphs on the same vertex set <code>V</code> (canonical <code>module:resource:action</code> nodes):</p>
-<ul>
-<li><strong>Prerequisite DAG:</strong> <code>G_dep = (V, E_dep)</code>, where directed edge <code>(u -&gt; v)</code> means granting <code>u</code> requires <code>v</code>. Because a single permission can require multiple parents (e.g., module <code>:read</code> plus cross-module <code>:lookup</code>), <code>G_dep</code> is a true DAG.</li>
-<li><strong>SoD Conflict Graph:</strong> <code>G_sod = (V, E_sod)</code>, where undirected edge <code>{u, v}</code> identifies incompatible activities when their effective authority is controlled by the same responsible natural person. The conflict is detected independently of governance mode, operating arrangement and user-interface projection. It is not erased merely because duties are split between different people or a compensating control is assigned.</li>
-<li><strong>Identity-aware Role Validity Criterion:</strong> For each natural person <code>p</code>, the effective permission set <code>R_p</code> MUST be <strong>downward-closed in <code>G_dep</code></strong> and an <strong>independent set in <code>G_sod</code></strong> for strict, unexcepted role validity. An organisation-wide aggregate of grants may contain both endpoints of a conflict only when the responsible-person assignments establish genuinely distinct people for the respective activities. Where the same person holds conflicting capabilities, the role remains conflict-bearing; a valid <code>MITIGATED</code> or <code>ACCEPTED</code> disposition may govern permitted operation but MUST NOT make the role appear as an independent set or fully segregated. Same-person multiple accounts/service principals are one identity for this test. Prerequisite closure remains per effective person and plane.</li>
-</ul>
-<h3>5.2 Structural Inference, Control Roles &amp; Lookup Boundaries</h3>
-<ul>
-<li><strong>Grammar Entailment (<code>ACTION_IMPLIES</code>):</strong> Canonical <code>module:resource:action</code> keys entail same-resource prerequisites automatically (<code>lookup: []</code>, <code>read: [lookup]</code>, <code>create: [read]</code>, <code>edit: [create]</code>, <code>approve: [read]</code>, <code>release: [read]</code>, <code>void: [read]</code>).</li>
-<li><strong>Foreign-Key Lookup Inheritance:</strong> Declaring cross-resource references once on a resource definition (e.g., <code>payables:bill</code> references <code>payables:supplier</code>, <code>books:tax_code</code>, <code>projects:project</code>) causes every mutating action on that resource to inherit <code>:lookup</code> on each referenced resource automatically.</li>
-<li><strong>Control-Role Algebraic SoD:</strong> Every permission carries a mandatory <code>controlRole</code> (<code>maker</code>, <code>checker</code>, <code>releaser</code>, <code>custodian</code>, <code>observer</code>). Standard boundaries (<code>maker != checker</code>, <code>maker != releaser</code>, <code>checker != releaser</code>, plus explicit cross-module rules like <code>payables:maker != treasury:reconciler</code>) derive algebraically.</li>
-<li><strong>Strict <code>lookup</code> vs. <code>read</code> Split:</strong> <code>*:lookup</code> resolves minimal <code>{ id, name, status }</code> payloads strictly for form pickers without exposing management tabs, bank details, or record history.</li>
-<li><strong>System vs. User Dependencies:</strong> Operational modules (Payables, Stock, Payroll) have a <em>system-level</em> outbox posting dependency on <code>Entry.Books</code>, NOT a <em>user-permission</em> dependency — clerks never need <code>Entry.Books</code> access to do their daily work. True submodules (e.g., Bank Reconciliation under Books, Novated Leases under Leasing) apply tiered parent-to-child gating.</li>
-</ul>
-<h3>5.3 Governance Modes, Data Scoping &amp; Extensibility</h3>
-<ul>
-<li><strong>Governance policy is distinct from organisation operating capacity:</strong> <code>governanceMode</code> selects the applicable policy posture; it MUST NOT be used as a proxy for headcount, trust, legal form or availability of independent reviewers. Operating arrangement, responsible-person assignments, delegated authority, conflict policy and control evidence are separate inputs (normative details in §§5.3.1–5.3.8).</li>
-<li>Under <code>DUAL_DUTY_MAKER_CHECKER</code>, incompatible assignments are blocked or handed off; checker/releaser evidence is pinned inline and self-authored approval actions are replaced with a clear explanation and <code>&quot;Request Review&quot;</code>.</li>
-<li><code>SINGLE_OWNER</code> identifies a single-operator arrangement, not an exemption from detecting or reporting conflicts. Overlapping duties may be operationally permitted only through the documented disposition and compensating-control framework in §5.3.4. Conflicts remain visible; self-review is never represented as independent review. Review-Before-Commit, audit attribution and external-review evidence remain mandatory where applicable.</li>
-<li>No governance mode may silently waive a critical/non-waivable conflict. Service principals and automation identities remain subject to effective-control and attribution rules; they cannot stand in for an independent natural person.</li>
-<li><strong>Operating capacity, control assignment and external oversight:</strong> Organisations may operate with one person, two principals, a partnership, owner-managed restricted employees, external accountants/bookkeepers or larger teams. These arrangements change who can perform and review activities; they do not change the underlying conflict definition or make an incompatible combination intrinsically safe.</li>
-<li><strong>Orthogonal <code>access_tier</code> Data Scoping:</strong> Account sensitivity stays outside feature RBAC via a fixed enum (<code>general</code>, <code>payroll</code>, <code>banking</code>, <code>executive</code>). Payroll posts aggregated summary journals via a Payroll Clearing account. Cross-tier journals render balanced masked contra lines (<code>[Restricted — Payroll] · Dr $63,200</code>) so displayed <code>Dr == Cr</code> without leaking names/balances; statutory reports either require full CoA visibility or roll restricted tiers into an anonymized summary line.</li>
-<li><strong>Third-Party &amp; Custom Module Extensibility:</strong> Core entities accept <code>external_source</code>, <code>external_id</code>, <code>Idempotency-Key</code>, and namespaced metadata JSONB (<code>ext.&lt;namespace&gt;</code>). Custom modules register one-way DAG extension nodes (<code>ext.&lt;namespace&gt;:&lt;resource&gt;:&lt;action&gt;</code> may depend on core Entry nodes, never the reverse) and project into core drawers as read-only declarative cards or gated sidebar entries.</li>
-</ul>
-<h4>5.3.1 Operating Arrangement Is Not a Governance Mode or Headcount Rule</h4>
-<p>Entry MUST model operating capacity independently from the entity's SoD policy. The organisation profile is descriptive control context, not a role template or automatic permission grant. At minimum it records the operating arrangement; distinct responsible natural persons and stable identity references; principals/partners and their individual, joint, reserved and delegated authority; employee/contractor responsibilities and restricted financial or administrative authority; external service providers/reviewers, their scope and independence; activities for which internal human separation is unavailable; and assessment date, assessor and review trigger.</p>
-<p>Supported descriptive arrangements include <code>SINGLE_OPERATOR</code>, <code>TWO_PERSON</code>, <code>PARTNERSHIP</code>, <code>OWNER_MANAGED_RESTRICTED_STAFF</code>, <code>EXTERNAL_REVIEW_SUPPORTED</code> and <code>STRUCTURED_TEAM</code>. These are not rigid employee-count thresholds. A larger business may retain centralised owner authority; a two-person partnership may separate some workflows; a sole operator cannot achieve independent internal human review. Evaluate actual assignments and controls, not the profile label.</p>
-<h4>5.3.2 Canonical Responsibility and Activity Catalogue</h4>
-<p>SoD policy is expressed against activities and accountable responsibilities, not job titles or screen names. The catalogue MUST support initiation; business authorisation; supplier/payee/employee/customer master-data maintenance; verification; transaction processing; posting/commitment; payment preparation; payment release and physical custody; reconciliation; register maintenance; privileged administration; security oversight; and independent review.</p>
-<p>A responsibility assignment MUST identify the natural person or accountable external party, activities/resources, entity/module/account scope, value/quantity thresholds, effective dates, delegator and delegation basis. Maker/checker/releaser labels are projection conveniences, not substitutes for accountable identity assignments.</p>
-<h4>5.3.3 Natural-Person Independence and External Parties</h4>
-<p>Independence is evaluated against the natural person who controls or performs the activity, not the login, account, session, service principal, company or supplier name. Multiple accounts, sessions, API tokens or service principals controlled by one person count as one person for human-separation tests. Shared credentials MUST NOT be accepted as evidence of independence.</p>
-<p>An external accountant, bookkeeper, payroll provider, bank or other service provider may perform a specifically assigned control, but external status alone does not establish independence or completion. Record the actual reviewer/accountable organisation, named responsible contact where available, engagement and scope, access boundary, conflict disclosures, review frequency/trigger, evidence returned and escalation route. Outsourced processing is not automatically independent review of that same processing.</p>
-<p>External reviewers receive only minimum scoped access. They do not automatically become business approvers, directors, partners, bank signatories or holders of delegated authority. Their review cannot substitute for legally or contractually required authorisation by the entity's authorised principals.</p>
-<h4>5.3.4 Conflict Detection and Disposition</h4>
-<p>Conflict detection and conflict disposition are separate decisions. The canonical SoD conflict graph MUST identify incompatible activity/permission pairs or sets regardless of entity size, operating arrangement or intended exception. A profile MUST NOT erase, relabel or suppress a conflict.</p>
-<p>Every evaluated conflict has exactly one current disposition:</p>
-<ul>
-<li><code>PREVENTED</code>: incompatible capabilities are not simultaneously exercisable by the same responsible person; enforcement blocks the conflicting assignment or action.</li>
-<li><code>MITIGATED</code>: the combination remains possible, but approved compensating controls are active, appropriately independent, in scope and evidenced. The underlying conflict remains visible and is not reported as segregated.</li>
-<li><code>ACCEPTED</code>: an authorised decision-maker explicitly accepts specified residual risk for a bounded scope and period after considering available controls. Acceptance is not mitigation, does not prove independence and does not convert the conflict into compliant separation.</li>
-<li><code>UNCONTROLLED</code>: the conflict exists without sufficient active mitigation or valid acceptance, or a required control failed, expired or lacks evidence.</li>
-</ul>
-<p>Default enforcement is fail closed for prohibited actions and missing/invalid control evidence. Policy may permit continued low-risk operations under a documented arrangement, but must not imply a high-risk action is safe merely because the entity has few people. Critical/non-waivable conflicts remain blocked regardless of size, partnership agreement or risk acceptance. The exact non-waivable catalogue must be explicit, versioned and testable; it MUST NOT be inferred from a UI label.</p>
-<p>Risk acceptance MUST identify conflict, affected persons, activities, entity/value scope, rationale, alternatives considered, residual-risk rating, accountable risk owner, acceptance basis, approval/acknowledgement evidence, start/end dates, review date and revocation conditions. Use a documented residual-risk scale (at least <code>low</code>, <code>moderate</code>, <code>high</code> and <code>critical</code>) with defined criteria and escalation thresholds; a numeric score without defined likelihood/impact criteria is insufficient. The person whose conflict is being accepted MUST NOT be represented as an independent approver of their own exception. However, a sole operator or sole authorised principal may make an explicit <strong>accountable-owner acknowledgement</strong> of an inherent residual risk within their legal/delegated authority where policy permits. This is a recorded business risk acknowledgement, not independent approval, not independent review and not SoD compliance. Entry MUST label it distinctly, record that no independent approver was available, disclose the residual risk and require external governance/review where policy or law demands it. Where multiple principals exist, approval follows the entity's documented authority and conflicted beneficiaries cannot approve their own related-party exception. Critical/non-waivable conflicts cannot be accepted or owner-acknowledged. If all principals are conflicted or no authorised decision-maker exists, Entry exposes the unresolved governance decision rather than inventing an approver. Expired, revoked or superseded acceptance returns the conflict to <code>UNCONTROLLED</code> unless another valid disposition applies.</p>
-<h4>5.3.5 Compensating-Control Contract</h4>
-<p>A compensating control is a separately identifiable obligation, not a free-text note or checkbox that an accountant exists. Each control definition/instance MUST carry: stable ID/version/purpose; preventive, detective or corrective type; risk/conflict IDs addressed; accountable performer and reviewer with natural-person identity and independence relationship; entity/module/activity/account/payee/employee/asset/transaction/value scope; trigger or frequency; required source records and evidence reference; completion timestamp, performer, result, reviewer, review timestamp and findings; exception/escalation owner and remediation deadline; effective date, expiry/revalidation date and status.</p>
-<p>A control is effective only when its scope covers the exposure, its performer/reviewer meets independence requirements, evidence is present/current and failures or missed instances have been handled. Failure, overdue review, missing evidence or changed scope MUST trigger reassessment and normally move the disposition to <code>UNCONTROLLED</code> until resolved.</p>
-<p>Examples include independent bank-statement reconciliation, independent verification of supplier bank changes using previously established contact details, dual bank authorisation, transaction limits and alerts, external payroll-change review, periodic privileged-access review, independent asset counts, immutable audit evidence and anomaly monitoring. Detective controls do not retroactively prevent the underlying action and must be represented accordingly.</p>
-<h4>5.3.6 Small-Organisation Operating Patterns</h4>
-<p>The following are normative scenarios, not automatic guarantees of adequacy:</p>
-<table><thead><tr><th>Operating pattern</th><th>Typical assignment</th><th>Required treatment</th></tr></thead><tbody><tr><td><strong>Single operator</strong> (<code>SINGLE_OPERATOR</code>)</td><td>One person initiates, maintains master data, processes, approves/releases and records</td><td>Detect every incompatible combination; never claim human separation. Preserve usable workflows where policy permits; require proportionate evidence, transaction limits/alerts, immutable attribution and independent external review where available. Disclose residual risk and unavailable controls.</td></tr><tr><td><strong>Two-person business</strong> (<code>TWO_PERSON</code>)</td><td>Two principals divide selected duties</td><td>Evaluate actual assignments and shared control. Do not assume two accounts/titles mean independent people. Identify duties both principals combine and assign external review or explicit residual-risk treatment.</td></tr><tr><td><strong>Partnership</strong> (<code>PARTNERSHIP</code>)</td><td>Partners hold individual, joint or reserved powers</td><td>Model authority and joint-approval thresholds; support handoffs, related-party declarations, deadlock/absence escalation and independent review where all principals are conflicted.</td></tr><tr><td><strong>Owner-managed with restricted employees</strong> (<code>OWNER_MANAGED_RESTRICTED_STAFF</code>)</td><td>Employees perform bounded operational work; owners retain financial authority</td><td>Apply least privilege; allow invoice/payroll preparation or receipt processing without supplier-bank maintenance, approval, payment release or reconciliation unless expressly delegated. Enforce objective capability boundaries and audit trails.</td></tr><tr><td><strong>External-review-supported small business</strong> (<code>EXTERNAL_REVIEW_SUPPORTED</code>)</td><td>Accountant/bookkeeper/payroll provider performs defined review or processing</td><td>Model the actual outsourced task and reviewer separately; require scope, independence, cadence, evidence, exceptions and access controls. Engagement alone is not proof of review.</td></tr><tr><td><strong>Structured team</strong> (<code>STRUCTURED_TEAM</code>)</td><td>Separate maker, checker, releaser, custodian, reconciler and administrator</td><td>Enforce risk-appropriate separation, including cross-module conflicts and privileged-access oversight.</td></tr></tbody></table>
-<p>Entry MUST NOT impose a universal minimum number of employees/responsible people, nor promise that a one- or two-person arrangement is equivalent to full segregation. Where no independent person exists, record that fact, apply available controls and report residual risk honestly.</p>
-<h4>5.3.7 Workflow-Specific and Cross-Module Conflict Baselines</h4>
-<p>The policy catalogue and worked test matrix MUST cover at least:</p>
-<table><thead><tr><th>Workflow</th><th>Conflicts to evaluate</th><th>Possible compensating controls where separation is unavailable</th></tr></thead><tbody><tr><td><strong>Payables / suppliers / payments</strong></td><td>Supplier creation or bank-detail change vs invoice processing, payment approval/preparation/release and bank reconciliation</td><td>Independent callback to previously verified contact; dual bank release; payment limits/alerts; independent statement reconciliation</td></tr><tr><td><strong>Payroll</strong></td><td>Employee creation/termination and pay/bank changes vs timesheet approval, payroll calculation/approval/release and reconciliation</td><td>Independent employee/pay-change verification; principal approval; provider/accountant review; bank reconciliation and exception reports</td></tr><tr><td><strong>Treasury</strong></td><td>Transfer initiation/preparation vs approval/release, credential custody and bank reconciliation</td><td>Bank-side dual authorisation; separate read-only statement feed; independent reconciliation and transfer alerts</td></tr><tr><td><strong>Receivables / cash</strong></td><td>Customer master-data/credit changes, invoice/credit-note creation, receipt custody/application, write-offs/refunds and reconciliation</td><td>Independent refund/write-off approval; bank-originated receipt reconciliation; customer master-data review</td></tr><tr><td><strong>Books / close</strong></td><td>Journal preparation vs approval/posting, control-account adjustment, period close/reopen and reconciliation</td><td>Independent journal/close review; locked periods; immutable adjustment evidence; external period review</td></tr><tr><td><strong>Procurement / inventory</strong></td><td>Purchase approval, supplier maintenance, goods receipt, stock adjustment, invoice matching and payment</td><td>Independent receipt evidence; cycle counts; exception-based three-way-match review</td></tr><tr><td><strong>Assets</strong></td><td>Acquisition approval, receipt/custody, register maintenance, depreciation/impairment, stocktake and disposal/proceeds reconciliation</td><td>Independent physical verification; disposal approval; proceeds reconciliation and register-change review</td></tr><tr><td><strong>Privileged administration</strong></td><td>Access request, approval, provisioning, policy change, audit-log administration and operational/financial approval</td><td>Separate approval channel; time-bound just-in-time access; immutable external log export; independent access review; break-glass alert/review</td></tr><tr><td><strong>Tax / statutory reporting</strong></td><td>Return preparation, adjustment, approval, lodgement and payment</td><td>Independent return review; source-to-ledger reconciliation; documented principal authorisation</td></tr><tr><td><strong>Cross-module flows</strong></td><td>Upstream master-data/transaction control combined with downstream approval/release/reconciliation in another module</td><td>Evaluate the end-to-end chain, not module-local roles; external review, dual authorisation or explicit residual-risk disposition</td></tr></tbody></table>
-<p>This is a minimum analysis set, not an exhaustive static list. A role safe within one module may create an end-to-end conflict when combined with another module's capabilities.</p>
-<h4>5.3.8 UX, Evidence and Reporting Semantics</h4>
-<p>Every SoD-sensitive action and Settings/IAM projection MUST distinguish:</p>
-<ul>
-<li><strong>Separated:</strong> independent responsible persons perform incompatible activities; show the handoff and accountable identities where authorised.</li>
-<li><strong>Mitigated:</strong> duties are combined but active compensating controls apply; show conflict, control owner, next due date and evidence status.</li>
-<li><strong>Accepted:</strong> residual risk has current authorised acceptance; show approver, rationale, scope, expiry/review date and explicit accepted-risk language.</li>
-<li><strong>Uncontrolled:</strong> no sufficient control/acceptance exists or a control failed/expired; show reason, affected activity, risk and remediation path; block actions where policy requires.</li>
-</ul>
-<p>Do not use a green <code>&quot;SoD compliant&quot;</code> status for <code>MITIGATED</code> or <code>ACCEPTED</code>. Do not describe self-review as independent review. Do not shame or dead-end a sole operator: explain the limitation, show available controls and support permitted work while disclosing remaining risk. Provide a route to request external review or record a valid control arrangement.</p>
-<p>The Interactive DAG Explorer and audit views MUST show conflict edges independently of role grants, person assignments, control bindings and disposition. Users must inspect why a conflict exists, who performs each activity, what control applies, evidence due/received, approval authority, expiry and residual risk. Search, queues, drawers, exports and notifications preserve permission/<code>access_tier</code> boundaries; sensitive payroll/banking details must not leak through conflict explanations.</p>
-<h3>5.4 Canonical Screens vs. Visual Modes vs. Combinatorial Test States</h3>
-<p>Combinatorial role counts do NOT multiply screens to code:</p>
-<ul>
-<li><strong>16 Canonical Screens</strong> built and maintained.</li>
-<li><strong>~3–5 Visual Modes per Module</strong> (Maker, Checker, Releaser, Custodian, Observer, Solo-Owner) visually inspected.</li>
-<li><strong>Compositional Testing (Sum, Not Cartesian Product):</strong> Automated suites test every valid per-person module order ideal, organisation-wide multi-person assignment fixtures, minimal invalid witnesses per <code>G_dep</code> / <code>G_sod</code> edge, a cross-module 2-way covering array, and randomized roles/organisations asserting no dead doors, broken forms/pickers, empty chrome, zero-permission fallback defects, hidden conflicts, false independence, stale controls or invalid risk acceptances.</li>
-</ul>
-<p>---</p>
-<h2>6. Design-Time DAG-First Projection DSL Architecture</h2>
-<h3>6.1 Core Architectural Decision: Design-Time Only &amp; Separate DAG Layer</h3>
-<ol>
-<li><strong>Zero Browser Runtime Footprint:</strong> The DSL lives strictly in <code>devdocs/ui-dsl/</code> and <code>tools/</code> (never mounted by Express static middleware). It is NOT interpreted by browsers. AI coding assistants author and validate compact DSL specs first, then convert approved specs into idiomatic, plain, CSP-safe HTML, CSS (<code>tokens.css</code> / <code>components.css</code>), and ES modules.</li>
-<li><strong>Separate Policy DAG Layer From UI Layer:</strong> Mixing security graph edges inside UI files causes server/UI drift, breaks non-UI Service Principals, and duplicates cross-module edges.</li>
-</ol>
-<ul>
-<li><strong>Recommended Policy Pattern (Option A):</strong> <code>src/models/auth/permission-graph.js</code> and <code>src/models/erp/sod-conflict-matrix.js</code> remain the single canonical source of truth. A dev-only exporter (<code>tools/export-dag.js</code>) emits a terse, read-only text snapshot (<code>devdocs/ui-dsl/policy/entry.dag</code>) for low-token AI context and clean PR diffs.</li>
-<li><strong>Alternative Noted (Option B):</strong> Hand-authoring a standalone <code>.dag.dsl</code> compiled into JS/JSON adds parser/build-sync overhead without clear benefit while JS graph registries already power runtime auth and CI.</li>
-</ul>
-<h3>6.2 The Deterministic Projection Pipeline: <code>(DAG, Role, UI Catalog) -&gt; &lt;role&gt;.ui</code></h3>
-<p>Generating a role-specific <code>.ui</code> blueprint containing everything a user needs and nothing they lack access to is modeled as a pure, deterministic projection function:</p>
-<pre><code>projectRoleUi(dag, roleInput, uiCatalog) -&gt; &lt;role&gt;.ui</code></pre>
-<p>Execution steps:</p>
-<ol>
-<li><strong>Validate Plane Partition:</strong> Confirm <code>roleInput.plane</code> matches target screens; exclude all screens on other planes (e.g., <code>catalog != tenant</code>).</li>
-<li><strong>Compute Transitive Downward Closure:</strong> Expand <code>roleInput.grants</code> across <code>G_dep</code> to obtain explicit + inferred nodes (<code>↓R</code>). Auto-infer safe structural prerequisites (such as <code>:read</code> on same resource or FK <code>:lookup</code> pickers) without ever auto-escalating management rights.</li>
-<li><strong>Evaluate <code>G_sod</code> (Fail Closed):</strong> Detect every direct/transitive conflict and emit the exact witness path regardless of operating arrangement. Apply policy disposition only after resolving natural-person assignments, control bindings, independence, evidence freshness and approval validity. Non-waivable conflicts remain blocked; accepted/mitigated conflicts remain visible and MUST NOT be represented as separated.</li>
-<li><strong>Enforce Closure Completeness &amp; <code>lookup</code> Boundary:</strong> Fail closed with a build error if any UI template field or picker requires a node outside <code>↓R</code>, or if any management tab / sensitive column binds solely to <code>kind: lookup</code>.</li>
-<li><strong>Apply <code>access_tier</code> Masking Across All Four Channels:</strong> Scope navigation links, <code>Cmd+K</code> global search indexes, Home Needs Attention counts, and Review-Before-Commit Dr/Cr preview lines uniformly so zero side-channel leakage occurs.</li>
-<li><strong>Monotonic Slot Collapse &amp; Materialization:</strong> Collapse empty action bars, queues, tabs, and sidebar groups cleanly; resolve the first permitted landing tab; emit the closed-world <code>&lt;role&gt;.ui</code> blueprint plus a design-time <code>@omitted-proof</code> audit block.</li>
-</ol>
-<h3>6.3 Role of Materialized <code>&lt;role&gt;.ui</code> Files (Avoid Per-Role Static HTML)</h3>
-<p>Because Entry supports 137+ saveable per-module states and trillions of cross-module combinations, materialized <code>&lt;role&gt;.ui</code> files MUST be treated as:</p>
-<ul>
-<li><strong>Design-time blueprints &amp; PR diff artifacts</strong> for key roles and boundary stress tests (Maker, Checker, Releaser-sparse, Custodian, Observer, Solo-Owner, Micro-Role, Multi-Hat, Read-Only Auditor).</li>
-<li><strong>AI authoring contracts</strong> proving what every visual mode must render and omit.</li>
-<li><strong>Golden test oracles</strong> for Playwright and <code>test/architecture/ux/ui-capability-fuzz.test.js</code>.</li>
-</ul>
-<p>Production continues to ship the <strong>16 permission-composed Canonical Screens</strong> driven dynamically by <code>GET /api/v1/me/capabilities</code> implementing the exact same projection laws — NEVER static per-role HTML copies.</p>
-<h3>6.4 Six Formal Mathematical Laws Enforced Over Every Spec</h3>
-<ol>
-<li><strong>Downward-Closure Completeness:</strong> Every picker, preview endpoint, and supporting readout inside a form/drawer bound to <code>u</code> must bind to a node <code>v ∈ ↓u</code> in <code>G_dep</code>.</li>
-<li><strong>Monotonicity &amp; Safe Collapse:</strong> Every non-empty valid ideal resolves to <code>&gt;= 1</code> authorized landing surface; removing a node collapses its slot cleanly with zero orphan chrome; adding a node enriches monotonically without breaking spatial memory.</li>
-<li><strong>SoD Disjointness, Identity and Disposition:</strong> Strictly valid per-person grant sets contain no conflicting <code>{u, v} ∈ E_sod</code> actions. Conflicts are detected for every governance mode; distinct-person assignments, compensating controls and risk acceptance are evaluated separately. Non-waivable conflicts remain blocked; mitigated/accepted conflicts remain visible and never count as independent segregation. Handoffs and Request Review expose the responsible parties and required evidence.</li>
-<li><strong>Strict <code>lookup</code> vs. <code>read</code> Boundary:</strong> <code>kind: lookup</code> unlocks picker tuples only — never management tabs or sensitive fields.</li>
-<li><strong>Hard Plane Partition + Orthogonal <code>access_tier</code> Masking:</strong> Zero cross-plane links or keys; every ledger/report slot declares Full, Partially Scoped (balanced masked contra lines / anonymized summary), and Empty data states.</li>
-<li><strong>Governance, Operating Arrangement &amp; Extension Isolation:</strong> Every operational screen declares projections for relevant governance policies and operating arrangements (single operator, partnership, restricted employees, external review, structured team); all conflict dispositions remain explicit; <code>ext.&lt;namespace&gt;:*</code> edges are strictly one-way into core Entry nodes.</li>
-</ol>
-<p>---</p>
-<h2>7. Complete DSL Grammar Reference (<code>dsl: 2.0.0</code>) &amp; Worked Examples</h2>
-<h3>7.1 Four Artifact Formats</h3>
-<ol>
-<li><strong>Read-Only Policy View (<code>entry.dag</code>):</strong> Exported from <code>permission-graph.js</code> + <code>sod-conflict-matrix.js</code>. Declares planes, resource FK refs, nodes (<code>kind</code>, <code>role</code>, <code>implies</code>), SoD algebra + explicit conflicts, and lookup-field projections.</li>
-<li>*<em>Role / Organisation Input (<code></em>.role</code> plus organisation/control bindings):** Declares role id, plane, <code>governanceMode</code>, <code>access_tier</code> list and explicit grant set. Resolved projection context additionally binds operating arrangement, responsible natural-person identity references, delegated authority, external reviewer assignments, conflict dispositions and compensating-control instances; these are separate from role grants. The examples in §7.3 are illustrative contract notation pending a separately versioned concrete grammar/schema; they MUST NOT be parsed as existing runtime syntax.</li>
-<li>*<em>Screen / UI Catalog Spec (<code>screens/</em>.ui.dsl</code>):** One versioned spec per Canonical Screen (16 total) structured top-down from security bindings to visual/interactive craft:</li>
-</ol>
-<ul>
-<li><code>@meta</code>: <code>id</code>, <code>dsl</code> (<code>2.0.0</code>), <code>version</code> (SemVer), <code>status</code>, <code>owner</code>, <code>updated</code>, <code>supersedes</code>, <code>sources</code>, <code>output</code>, <code>history</code>.</li>
-<li><code>@graph-binding</code>: <code>plane</code>, <code>module</code>, <code>sys-dep</code>, <code>roots</code>, <code>nodes</code> + <code>closure-uses</code>, <code>sod-edges</code>, <code>lookup-boundary</code>, <code>data-scope</code>.</li>
-<li><code>@role-projections</code>: Explicit UX intent, landing filters, handoffs, pinned evidence, soft-SoD, conflict disposition/control status and bans across governance policies, operating arrangements (single operator, two-person/partnership, restricted employees, external review, structured team) and micro-role edge cases.</li>
-<li><code>@slot-bindings</code>: Monotone-collapsing shell, search, <code>landing-order</code>, <code>empty-role-fallback</code>, <code>action-bar</code>, <code>queue-strip</code> (segmented metric tabs), <code>tabs</code> (underline tabs), <code>tables</code> (columns, pagination, bulk-bar), <code>drawers</code> (review &amp; form fields with <code>binds-lookup=</code> and <code>NO-DEFAULT</code> guards), and deferred-to-settings mappings.</li>
-<li><code>@craft-per-projection</code>: Tokens, AAA/AA contrast split, typography, table/form ergonomics, unified keyboard map, motion (<code>prefers-reduced-motion</code>), all 8 runtime states, microcopy/voice/personal aliases, WCAG 2.2 AA + Entry AAA a11y, <code>@media print</code>/export, and <code>@bans</code>.</li>
-<li><code>@custom-region</code> (Escape Hatch): Non-Turing-complete contract wrapper for the ~20% bespoke interactive widgets (Interactive Permission DAG Explorer, dual-pane Bank Reconciliation Matcher, financial charts, Discovery Wizard) so bespoke ES modules still obey theme, keyboard, state, and a11y invariants without bloating the DSL.</li>
-<li><code>@verify</code>: Required graph proofs, role projection matrix, runtime fuzz/smoke tests, Nielsen/axe/DIY checks, and provenance hash check.</li>
-</ul>
-<ol>
-<li><strong>Materialized Role Projection (<code>out/&lt;role&gt;.ui</code>):</strong> Closed-world output of <code>projectRoleUi</code> containing <code>@resolved-closure</code>, <code>@nav</code>, <code>@screen</code>, <code>@craft</code>, and design-time <code>@omitted-proof</code>.</li>
-</ol>
-<h3>7.2 Worked Example: Policy View → Role Input → Screen Spec → Materialized <code>.ui</code></h3>
-<h4>A. Read-Only Policy DAG Snippet (<code>devdocs/ui-dsl/policy/entry.dag</code>)</h4>
-<pre><code>@dag entry v1
-  planes: [pre-auth, tenant, catalog]
-  resource payables:bill   refs=[payables:supplier, books:tax_code, projects:project]
-  resource payables:batch  refs=[treasury:account]
-  node payables:bill:read       { kind: read,    role: observer }
-  node payables:bill:create     { kind: write,   role: maker,     implies: [bill:read, supplier:lookup, tax_code:lookup, project:lookup] }
-  node payables:bill:approve    { kind: approve, role: checker,   implies: [bill:read, supplier:lookup] }
-  node payables:bill:void       { kind: approve, role: checker,   implies: [bill:read] }
-  node payables:batch:read      { kind: read,    role: observer }
-  node payables:batch:draft     { kind: write,   role: maker,     implies: [bill:read, batch:read, supplier:lookup] }
-  node payables:batch:release   { kind: release, role: releaser,  implies: [batch:read, treasury:account:lookup] }
-  node payables:supplier:read   { kind: read,    role: observer }
-  node payables:supplier:manage { kind: write,   role: custodian, implies: [supplier:read] }
-  node payables:config:manage   { kind: admin,   role: admin,     implies: [] }
-  sod (identity-aware):
-    within(module): maker != checker, maker != releaser, checker != releaser
-    explicit:       payables:supplier:manage != payables:batch:release
-  lookup-fields:
-    payables:supplier:lookup: { id, name, status }
-    books:tax_code:lookup:    { id, code, rate }
-    projects:project:lookup:  { id, name, status }
-    treasury:account:lookup:  { id, name, currency }</code></pre>
-<h4>B. Sparse Role Input (<code>devdocs/ui-dsl/roles/payables-releaser-sparse.role</code>)</h4>
-<pre><code>@role payables-releaser-sparse
-  plane:      tenant
-  governance: DUAL_DUTY_MAKER_CHECKER
-  tiers:      [general]
-  grants:     [payables:batch:release]</code></pre>
-<h4>C. DAG-First Screen Spec Excerpt (<code>devdocs/ui-dsl/screens/05-payables.ui.dsl</code>)</h4>
-<pre><code>@meta
-  id:         payables.workbench
-  dsl:        2.0.0
-  version:    2.0.0
-  status:     approved
-  owner:      entry.erp
-  updated:    2026-12-29
-  sources:    [src/models/auth/permission-graph.js, src/models/erp/sod-conflict-matrix.js]
-  output:     [apps/payables/public/index.html, apps/payables/public/payables.js, apps/payables/public/payables.css]
-@graph-binding
-  plane:      tenant [db: erp.db + payables.db]
-  module:     payables
-  sys-dep:    books [outbox posting only; user does NOT require books:read/write]
-  roots:      [payables:bill:read, payables:batch:read, payables:supplier:read, payables:config:manage]
-  data-scope: access_tier [general, payroll, banking, executive] -&gt; mask restricted contra lines so visible Dr == Cr
-@role-projections
-  DUAL_DUTY_MAKER_CHECKER:
-    maker:     landing=bills(DRAFT|REJECTED), handoff=&quot;Submit for Approval&quot;, ban=[Approve, Release, Void]
-    checker:   landing=bills(PENDING_APPROVAL), pin-evidence=[3-way-match, limit, bank-change(amber-left)], soft-sod=&quot;Request Review&quot;
-    releaser:  landing=batches(APPROVED_READY), supports-sparse-without-bill-read, ban=[Bills-tab-if-no-read, Suppliers-tab]
-    custodian: landing=suppliers, bank-edit-triggers-downstream-amber-alert
-    observer:  landing=first-permitted(bills -&gt; batches -&gt; suppliers), action-bar=COLLAPSED
-  SINGLE_OWNER:
-    solo-owner: detect-all-conflicts, show-disposition(MITIGATED|ACCEPTED|UNCONTROLLED), direct-post-with-Review-Before-Commit, log-accountable-owner-acknowledgement, self-review=NOT_INDEPENDENT
-@slot-bindings workbench-4slot [monotone-collapse]
-  shell:         tenant-auth [sidebar: default-fixed(240px), resizable(200..320px), collapsible(Cmd+\)]
-  search:        topbar.command-palette(Cmd+K) [scoped: capabilities + access_tier]
-  landing-order: [bills(payables:bill:read), batches(payables:batch:read), suppliers(payables:supplier:read)]
-  slot.action-bar [collapse-if: 0 write caps | fixed-order]:
-    - &quot;+ New Bill&quot;      binds=payables:bill:create  variant=primary   -&gt; drawer.bill-create
-    - &quot;Draft Pay Batch&quot; binds=payables:batch:draft  variant=secondary -&gt; drawer.batch-create
-  slot.queue-strip [kind: segmented-metric-tabs | BAN: pills]:
-    - &quot;Drafts&quot;            binds=payables:bill:read     filter=bills:DRAFT
-    - &quot;Rejected&quot;          binds=payables:bill:create   filter=bills:REJECTED
-    - &quot;Awaiting Approval&quot; binds=payables:bill:approve  filter=bills:PENDING_APPROVAL
-    - &quot;Ready to Release&quot;  binds=payables:batch:release filter=batches:APPROVED_READY
-  slot.tabs [kind: underline-tabs | BAN: pills | land: first-permitted]:
-    - Bills           binds=payables:bill:read     -&gt; table.bills [page(25), bulk-bar(soft-sod-skip-count)]
-    - Payment Batches binds=payables:batch:read    -&gt; table.batches [page(25)]
-    - Suppliers       binds=payables:supplier:read -&gt; table.suppliers [never-from-lookup]
-  slot.drawers:
-    drawer.bill-create [binds=payables:bill:create | single-col max-w=440px]:
-      fields: Supplier(binds-lookup=payables:supplier:lookup, req), TaxCode(binds-lookup=books:tax_code:lookup, opt),
-              Project(binds-lookup=projects:project:lookup, opt), Reference(short, req), DueDate(forgiving-parse, req),
-              Amount(currency, NO-DEFAULT, req), Notes(textarea, opt)
-    drawer.bill-detail [binds=payables:bill:read | slide-over max-w=640px]:
-      evidence(left-accent), ext-cards(read-only), preview(Review-Before-Commit Dr/Cr),
-      actions(fixed-order): Submit(maker), RequestChanges(checker, req-note), Approve(checker, preview, soft-sod), Void(tertiary -&gt; confirm=solid-red, default=Cancel)
-@craft-per-projection
-  tokens:     packages/shared-ui/tokens.css [light+dark, primary&gt;=7:1 AAA, meta/amber&gt;=4.5:1 AA, no #000000, px/rem-only]
-  states:     loading(&gt;250ms skeleton/CLS=0/lock-submit), empty(hide-dead-chrome+1-CTA), partial(scoped-banner), toast(4s), banner(persistent), dirty-guard, stale-409(reload-latest), url-state
-  keyboard:   Cmd+K, Cmd+\, j/k, n, Escape, ?
-  a11y:       WCAG-2.2-AA + &gt;=44x44px primary targets + prefers-reduced-motion + aria-live + icon+text
-  print:      @media print strips chrome/drawers/bulk-bar; CSV/PDF in More
-  bans:       no-pills-on-tabs-or-queues, no-window-confirm, no-inline-handlers, no-outbox-sync, no-gl-picker-on-bill-form, no-unwired-chrome
-@verify
-  checks:     [downward-closure, landing-coverage-all-ideals, sod-disjoint-all-ideals, person-independence, conflict-disposition, compensating-controls, risk-acceptance, external-reviewer, operating-arrangements, workflow-conflict-coverage, lookup-read-boundary, plane-isolation, data-scope-3-states, provenance-hash, fuzz-5-invariants, trunk-7/7, nielsen-10, axe-aa+aaa-contrast, diy-3-user]</code></pre>
-<h4>D. Materialized Closed-World Role Projection (<code>devdocs/ui-dsl/out/payables-releaser-sparse.ui</code>)</h4>
-<pre><code>@ui payables-releaser-sparse
-  source-dag:  entry.dag@sha256:&lt;dag-digest&gt;
-  source-ui:   payables.workbench@2.0.0
-  plane:       tenant
-  governance:  DUAL_DUTY_MAKER_CHECKER
-  access-tier: [general]
-  @resolved-closure
-    explicit:  [payables:batch:release]
-    inferred:  [payables:batch:read, treasury:account:lookup]
-    sod-check: PASS (0 conflicts)
-  @nav
-    search:    topbar.command-palette(Cmd+K) [scope: batches + lookup only]
-    sidebar:   [Finance -&gt; Payables]  # empty groups collapsed
-    landing:   /payables/#tab=batches&amp;status=APPROVED_READY
-  @screen payables.workbench
-    action-bar:  COLLAPSED
-    queue-strip: [segmented-metric-tabs] -&gt; [&quot;Ready to Release&quot; (batches:APPROVED_READY)]
-    tabs:        [underline-tabs] -&gt; [&quot;Payment Batches&quot; (table.batches: page(25), right-aligned tabular currency)]
-    drawer.batch-detail [slide-over, focus-trap, Esc-close, restore-focus]:
-      read:    batchCode, billCount, totalCents, sourceAccount(via treasury:account:lookup: {id,name,currency})
-      preview: Review-Before-Commit Dr/Cr (access_tier masked contra lines if non-general)
-      actions: [&quot;Release Batch&quot; (primary, preview=required, Idempotency-Key)]
-  @omitted-proof  # design-time audit only; never rendered in production UI
-    - action-bar:          0 create/draft grants
-    - tab.bills:           missing payables:bill:read
-    - tab.suppliers:       missing payables:supplier:read
-    - supplier.bankDetail: excluded (lookup grants {id,name,status} only)
-    - approve / void:      missing payables:bill:approve / :void
-    - treasury.balances:   excluded (treasury:account:lookup grants picker fields only)
-    - catalog-admin:       excluded (plane mismatch: catalog != tenant)</code></pre>
-<h4>E. Bespoke Widget Escape Hatch (<code>@custom-region</code>)</h4>
-<pre><code>@custom-region bank-recon-matcher
-  binds:       books:reconciliation:write
-  impl:        apps/books/public/recon-matcher.js
-  kind:        dual-pane-matching-canvas
-  invariants:  [keyboard-navigable, aria-live-match-total, focus-restore, light+dark-tokens, prefers-reduced-motion, csp-strict]
-  controls:    [match-selected, split-line, unmatch(reversible, no-confirm-spam)]
-  states:      [loading, empty-reconciled, unbalanced-warning, stale-409]</code></pre>
-<h3>7.3 Small-Organisation SoD Projection Examples</h3>
-<p>These normative test fixtures exercise §§5.3.1–5.3.8. They describe intended policy outcomes, not a claim that corresponding runtime capabilities already exist.</p>
-<h4>A. Single operator with independent external bank reconciliation</h4>
-<pre><code>@organisation single-operator-example
-  operating-arrangement: SINGLE_OPERATOR
-  responsible-persons: [person:owner-01]
-  external-reviewers:
-    - party: external-firm:accountant-01
-      named-reviewer: person:reviewer-01
-      scope: [treasury:bank-reconciliation, books:period-review]
-      frequency: monthly
-      independence: independent-of-owner-transaction-processing
-@assignments
-  person:owner-01: [supplier:maintain, invoice:process, payment:prepare, payment:approve, payment:release, books:record]
-  person:reviewer-01: [bank:reconcile, period:review]
-@conflicts
-  - conflict: supplier-maintenance-vs-payment-release
-    disposition: MITIGATED
-    controls: [control:verified-bank-change, control:payment-alerts, control:monthly-independent-bank-reconciliation]
-  - conflict: payment-release-vs-bank-reconciliation
-    disposition: PREVENTED
-    evidence: reviewer-is-distinct-from-owner
-@control-instance control:monthly-independent-bank-reconciliation
-  performer: person:reviewer-01
-  frequency: monthly
-  evidence-required: [bank-originated-statement, reconciliation-report, reviewer-findings]
-  expiry: monthly-revalidation
-@projection
-  self-review: NOT_INDEPENDENT
-  residual-risk: disclose-owner-controls-entire-transaction-chain
-  permitted-workflow: retain-review-before-commit-and-immutable-attribution</code></pre>
-<p>The owner remains the only person exercising the transaction chain. The external reviewer reconciles using bank-originated evidence. Entry MUST NOT claim full internal SoD or infer that the reviewer approved underlying payments. If reconciliation is missed or evidence is absent, the affected conflict becomes <code>UNCONTROLLED</code> pending resolution.</p>
-<h4>B. Two-person partnership with employees restricted to operational work</h4>
-<pre><code>@organisation partnership-restricted-staff
-  operating-arrangement: OWNER_MANAGED_RESTRICTED_STAFF
-  principals: [person:partner-a, person:partner-b]
-  employees: [person:employee-01, person:employee-02]
-@assignments
-  person:employee-01: [invoice:enter, supporting-document:attach]
-  person:employee-02: [goods-receipt:record, inventory-count:perform]
-  person:partner-a: [supplier:maintain, invoice:verify, payment:prepare]
-  person:partner-b: [purchase:approve, payment:approve, payment:release]
-  external:accountant: [bank:reconcile, month-end:review]
-@conflicts
-  - conflict: supplier-maintenance-vs-payment-release
-    disposition: PREVENTED
-    reason: assigned-to-distinct-principals
-  - conflict: payment-release-vs-bank-reconciliation
-    disposition: PREVENTED
-    reason: external-reviewer-is-distinct-and-independent
-@delegation
-  employee-financial-authority: none
-  principal-payment-thresholds: entity-policy-defined</code></pre>
-<p>Employees complete bounded tasks without supplier-bank maintenance, approval, release or reconciliation capabilities. The restrictions are enforced, not merely stated in an employment policy. The accountant's reconciliation is a specific evidenced control.</p>
-<h4>C. Partnership requiring both partners for significant payments</h4>
-<pre><code>@organisation dual-principal-partnership
-  operating-arrangement: PARTNERSHIP
-  principals: [person:partner-a, person:partner-b]
-@authority
-  payment-approval:
-    below-threshold: partner-a-or-partner-b
-    at-or-above-threshold: [partner-a AND partner-b]
-  related-party-payment:
-    approval: non-beneficiary-partner
-    if-all-principals-conflicted: external-governance-escalation
-@conflicts
-  - conflict: payment-preparer-vs-payment-approver
-    disposition: PREVENTED
-  - conflict: partner-self-approval
-    disposition: PREVENTED
-@escalation
-  deadlock: suspend-release-and-record-unresolved-authority
-  absence: no-automatic-self-approval-or-expired-delegation</code></pre>
-<p>Dual approval is an authorisation control, not proof both approvers independently verified every underlying fact. Entry records each partner's own approval and authority; it must not permit one partner to impersonate the other or satisfy both approvals through multiple accounts.</p>
-<h4>D. Owner-managed business using an external accountant for payroll and financial review</h4>
-<pre><code>@organisation external-accountant-supported
-  operating-arrangement: EXTERNAL_REVIEW_SUPPORTED
-  principals: [person:owner-01]
-  employees: [person:payroll-clerk-01]
-  external-reviewers: [person:external-accountant-01]
-@assignments
-  person:payroll-clerk-01: [payroll:prepare, employee-timesheet:enter]
-  person:owner-01: [employee-master:approve, payroll:approve, payroll-payment:release]
-  person:external-accountant-01: [payroll-change:review, payroll-clearing:reconcile, month-end:review]
-@controls
-  - control:external-payroll-change-review
-    performer: person:external-accountant-01
-    trigger: employee-bank-or-remuneration-change
-    evidence: [change-request, independent-verification, reviewer-outcome]
-  - control:monthly-payroll-clearing-reconciliation
-    performer: person:external-accountant-01
-    frequency: monthly
-    evidence: [payroll-register, bank-debit, clearing-account-reconciliation]</code></pre>
-<p>The external accountant's access is limited to review/reconciliation. They do not automatically gain authority to approve payroll or release wages. The owner remains accountable for business authorisation.</p>
-<h4>E. Larger organisation with conventional separation</h4>
-<pre><code>@organisation structured-finance-team
-  operating-arrangement: STRUCTURED_TEAM
-@assignments
-  person:buyer-01: [purchase:initiate]
-  person:ap-clerk-01: [supplier:maintain, invoice:process]
-  person:receiver-01: [goods:receive]
-  person:controller-01: [invoice:verify, payment:approve]
-  person:treasury-01: [payment:prepare, payment:release]
-  person:reconciler-01: [bank:reconcile]
-  person:iam-admin-01: [identity:provision]
-  person:security-reviewer-01: [privileged-access:review]
-@conflicts
-  required-workflow-separations: PREVENTED
-  privileged-administration-vs-operational-approval: PREVENTED</code></pre>
-<p>The structured model demonstrates distinct operational processing, approval, release, reconciliation and privileged-access review. The graph still evaluates actual identities and cross-module combinations; job titles alone do not establish independence.</p>
-<p>---</p>
-<h2>8. Storage, Recording, Versioning, Provenance &amp; AI Workflow</h2>
-<h3>8.1 Repository Layout (Zero Production Footprint)</h3>
-<pre><code>devdocs/ui-dsl/                          # Strictly excluded from Express static mounts
-├── SPEC.md                              # Complete DSL v2.0.0 grammar &amp; AI teaching guide
-├── RULES.md                             # Named invariants (R-UI-*, R-UX-*, R-DAG-*, R-A11Y-*, R-SEC-*)
-├── CHANGELOG.md                         # Grammar breaking changes &amp; migration notes
-├── policy/
-│   └── entry.dag                        # Generated read-only DAG view (from permission-graph.js + sod-conflict-matrix.js)
-├── schema/
-│   ├── ui-dsl-v2.schema.json            # Compiled IR schema validator
-│   └── registry.schema.json             # Validator for registry.json
-├── templates/
-│   ├── workbench.ui.dsl                 # Starter template for 4-slot Module Workbenches
-│   ├── auth-shell.ui.dsl                # Starter template for pre-auth card screens
-│   └── custom-region.ui.dsl             # Starter template for bespoke interactive canvases
-├── examples/
-│   └── payables-golden.ui.dsl           # Annotated reference spec
-├── screens/                             # 16 versioned Canonical Screen specs (01-auth-shell .. 16-catalog-admin)
-├── roles/                               # Key QA Persona &amp; stress-test .role inputs
-├── out/                                 # Generated golden &lt;role&gt;.ui projections (checked into Git for PR diffs &amp; tests)
-├── history/                             # Frozen snapshots of audited, verified screen specs
-└── registry.json                        # Machine-readable index: version, status, sha256, outputFiles, snapshotFile
-tools/
-├── export-dag.js                        # Exports permission-graph.js + sod-conflict-matrix.js -&gt; policy/entry.dag
-├── project-role-ui.js                   # Runs projectRoleUi(dag, role, catalog) -&gt; out/&lt;role&gt;.ui
-└── check-ui-dsl.js                      # Dev-only graph proof, provenance &amp; static ban verifier</code></pre>
-<h3>8.2 Dual Semantic Versioning, Lifecycle &amp; Provenance</h3>
-<ul>
-<li><strong>Dual Versioning:</strong> Track the language version (<code>dsl: X.Y.Z</code> on <code>SPEC.md</code> / schema) independently from each screen spec's version (<code>version: X.Y.Z</code> inside <code>@meta</code>).</li>
-<li><strong>Explicit Lifecycle:</strong> <code>draft -&gt; review -&gt; approved -&gt; implemented -&gt; verified -&gt; superseded / retired</code>. When a screen achieves <code>verified</code> status (all 5 Wave 4 release gates passed), freeze an immutable snapshot in <code>devdocs/ui-dsl/history/&lt;YYYY-MM-DD&gt;_&lt;screen&gt;_v&lt;version&gt;.ui.dsl</code> (or Git tag <code>ui-dsl/&lt;screen&gt;/v&lt;version&gt;</code>).</li>
-<li><strong>Provenance Headers:</strong> Every UI file generated or updated from a spec carries a machine-checked top header:</li>
-<li>JS/CSS: <code>/<em> @ui-dsl-source devdocs/ui-dsl/screens/05-payables.ui.dsl@2.0.0 sha256:&lt;digest&gt; </em>/</code></li>
-<li>HTML: <code>&lt;!-- @ui-dsl-source devdocs/ui-dsl/screens/05-payables.ui.dsl@2.0.0 sha256:&lt;digest&gt; --&gt;</code></li>
-<li><strong>Registry Index (<code>registry.json</code>):</strong> Records <code>specFile</code>, <code>version</code>, <code>status</code>, <code>specSha256</code>, <code>snapshotFile</code>, <code>outputFiles</code>, and <code>lastVerifiedAt</code> for all 16 Canonical Screens.</li>
-</ul>
-<h3>8.3 Two-Phase AI Authoring Protocol (Drop-In <code>AGENTS.md</code> Policy)</h3>
-<p>Every AI coding session follows a strict two-phase workflow before touching UI files in <code>apps/*/public/</code>, <code>public/</code>, or <code>packages/shared-ui/</code>:</p>
-<ol>
-<li><strong>Phase A — Graph-First DSL Authoring:</strong></li>
-</ol>
-<ul>
-<li>Read <code>devdocs/ui-dsl/SPEC.md</code>, <code>RULES.md</code>, <code>policy/entry.dag</code> (re-exporting via <code>node tools/export-dag.js</code> if permissions changed), and the target <code>screens/*.ui.dsl</code> file.</li>
-<li>Edit the <code>.ui.dsl</code> file FIRST (top-down: <code>@graph-binding</code> → <code>@role-projections</code> → <code>@slot-bindings</code> → <code>@craft-per-projection</code>), bump <code>version</code>, append <code>@meta</code> history, and set <code>status: review</code>.</li>
-<li>Run <code>node tools/check-ui-dsl.js --spec &lt;file&gt;</code> and <code>node tools/project-role-ui.js --screen &lt;id&gt;</code> to inspect the materialized <code>.ui</code> diffs across Maker, Checker, Releaser-sparse, Observer, and Solo-Owner roles.</li>
-<li>Pause for human approval of the compact DSL + <code>.ui</code> projection diff.</li>
-</ul>
-<ol>
-<li><strong>Phase B — DSL-to-UI Implementation &amp; Verification:</strong></li>
-</ol>
-<ul>
-<li>Convert the approved spec into plain, CSP-safe HTML, CSS (using <code>tokens.css</code> / <code>components.css</code>), and ES modules implementing every projection, state, shortcut, and a11y directive.</li>
-<li>Stamp the exact <code>@ui-dsl-source</code> version and SHA-256 digest in each touched output file and update <code>registry.json</code> (<code>status: implemented</code>).</li>
-<li>Run <code>node tools/check-ui-dsl.js --verify-impl</code>, <code>npm test</code> (including <code>test/architecture/ux/ui-capability-fuzz.test.js</code> and least-privilege smoke tests), and Playwright keyboard/zoom/a11y checks across all named role projections.</li>
-</ul>
-<h3>8.4 Automated Verification Engine (<code>tools/check-ui-dsl.js</code>)</h3>
-<table><thead><tr><th>Verification Function</th><th>Formal Condition Checked</th><th>Drift / Defect Prevented</th></tr></thead><tbody><tr><td><code>loadPermissionGraph</code></td><td>Reads canonical <code>permission-graph.js</code> + <code>sod-conflict-matrix.js</code></td><td>Hallucinated or misspelled permission keys</td></tr><tr><td><code>enumerateValidIdeals</code></td><td>Enumerates per-person downward-closed order ideals that are independent in <code>G_sod</code>; separately exercises organisation-wide multi-person assignments and explicit conflict dispositions (no <code>SINGLE_OWNER</code> bypass)</td><td>Untested sparse/hybrid roles and single-owner conflict suppression</td></tr><tr><td><code>verifyDownwardClosure</code></td><td>Confirms every <code>binds-lookup=</code> and preview call inside an action bound to <code>u</code> lies in <code>↓u</code></td><td>Forms triggering 403 when populating pickers</td></tr><tr><td><code>verifyLandingCoverage</code></td><td>Confirms every non-empty valid ideal has <code>&gt;= 1</code> permitted entry in <code>landing-order</code></td><td>Sparse roles (e.g., Releaser without <code>bill:read</code>) hitting a dead screen</td></tr><tr><td><code>verifySodDisjointness</code></td><td>Confirms strict per-person role sets contain no conflict pair; evaluates any permitted exception through its explicit disposition without suppressing the conflict</td><td>Conflicting Maker/Checker/Releaser actions rendered together or hidden by governance mode</td></tr><tr><td><code>verifyPersonIndependence</code></td><td>Evaluates independence by stable natural-person identity, not accounts, sessions or service principals</td><td>Same-person multi-account false separation</td></tr><tr><td><code>verifyConflictDisposition</code></td><td>Confirms each detected conflict has one valid disposition and critical conflicts cannot be waived</td><td>Silent conflict suppression or unsafe waiver</td></tr><tr><td><code>verifyCompensatingControls</code></td><td>Confirms scope, performer/reviewer independence, cadence, evidence, failure handling and expiry</td><td>Stale, missing or ineffective control</td></tr><tr><td><code>verifyRiskAcceptance</code></td><td>Confirms authorised non-self approval, bounded scope, rationale, residual risk, expiry and review</td><td>Self-approved or indefinite risk acceptance</td></tr><tr><td><code>verifyExternalReviewer</code></td><td>Confirms external-party scope, access minimisation, actual evidence and review completion</td><td>Treating an accountant's existence as completed independent review</td></tr><tr><td><code>verifyOperatingArrangements</code></td><td>Exercises single operator, two-person business, partnership, restricted employees, external-review-supported and structured-team fixtures</td><td>Large-enterprise-only assumptions and unusable small-business projections</td></tr><tr><td><code>verifyWorkflowConflictCoverage</code></td><td>Checks payables, payroll, treasury, receivables, books/close, procurement/stock, assets, privileged administration, tax and cross-module flows</td><td>Module-local checks missing end-to-end conflicts</td></tr><tr><td><code>verifyLookupBoundary</code></td><td>Confirms zero management tabs or sensitive fields bind solely to <code>kind: lookup</code></td><td>Leaking supplier bank details to picker-only clerks</td></tr><tr><td><code>verifyPlaneIsolation</code></td><td>Confirms zero cross-plane links or keys across <code>pre-auth</code>, <code>tenant</code>, and <code>catalog</code></td><td>Catalog Admin bleeding into tenant UI or vice versa</td></tr><tr><td><code>verifyDataScopeMasking</code></td><td>Confirms ledger/report slots declare Full, Scoped (masked contra / summary), and Empty states</td><td>Out-of-balance journals under restricted <code>access_tier</code></td></tr><tr><td><code>verifyProvenance</code></td><td>Recomputes SHA-256 digest and matches <code>registry.json</code> + <code>@ui-dsl-source</code> headers</td><td>Quiet UI-vs-DSL divergence</td></tr><tr><td><code>scanBannedPatterns</code></td><td>Scans output files for <code>#000000</code>, <code>em</code> font sizes, <code>window.confirm</code>/<code>alert</code>, inline <code>onclick=</code>/<code>onchange=</code>, missing <code>&lt;label for&gt;</code>, missing auth <code>autocomplete</code>, missing <code>prefers-reduced-motion</code></td><td>Visual, CSP, and WCAG regressions</td></tr></tbody></table>
-<p>---</p>
-<h2>9. Five Mandatory Release Gates (Pre-Retirement Sign-Off)</h2>
-<p>Before retiring any legacy <code>public/</code> screen under the Strangler Fig migration (<code>/v2/</code> → canonical route), each Canonical Screen must pass all five gates:</p>
-<ol>
-<li><strong>Krug's 7-Point Trunk Test:</strong> Passes Site ID, Active Context, Page Name, Primary Sections, Local Navigation, &quot;You Are Here&quot;, and Global Search across Maker, Checker, Releaser, and Read-Only modes (stripped-nav subset on Auth Shell; Platform Catalog Admin badge + 7-tab subset on Catalog Console).</li>
-<li><strong>Nielsen's 10 Usability Heuristics:</strong> Zero unresolved severity-3 (major) or severity-4 (catastrophe) findings across all 16 Canonical Screens.</li>
-<li><strong>WCAG 2.2 AA Conformance + Entry AAA Design Targets:</strong> Zero critical/serious <code>axe-core</code> violations across desktop and narrow viewports on all 16 screens and utility surfaces, verified Light &amp; Dark contrast (<code>&gt;= 7:1</code> AAA primary, <code>&gt;= 4.5:1</code> AA tertiary/amber), <code>&gt;= 44x44 px</code> primary targets, <code>prefers-reduced-motion</code>, plus manual keyboard-only and 200% zoom walkthrough.</li>
-<li><strong>3-User &quot;Bite Your Tongue&quot; DIY Usability Test:</strong> 15–30 minute unguided task sessions across core golden paths (Personal/Household, Operational Clerk, Approver/Controller) with top friction fixed immediately. Include a single-operator owner, two-person/partnership principals, restricted operational employee and external reviewer; usability testing MUST NOT assume all entities can staff separate maker/checker/releaser roles.</li>
-<li><strong>DSL Proof, Provenance, CSP &amp; Combinatorial Fuzz Gate:</strong> Clean pass of <code>tools/check-ui-dsl.js --verify-impl</code>, golden <code>&lt;role&gt;.ui</code> oracle checks, strict CSP hygiene, and <code>test/architecture/ux/ui-capability-fuzz.test.js</code> across all 5 combinatorial invariants.</li>
-</ol>
-<p>---</p>
-<h2>10. Companion Engineering Baseline: Node.js Production Best Practices (AI-Generated Code Guardrails)</h2>
-<p>Because Entry.ERP's backend and satellite modules are AI-assisted, the UI DSL must sit atop disciplined Node.js production practices (benchmarked against <code>goldbergyoni/nodebestpractices</code>) enforced mechanically in CI:</p>
-<ol>
-<li><strong>Runtime, Event Loop &amp; Lifecycle Hygiene:</strong></li>
-</ol>
-<ul>
-<li>Single centralized Express error middleware capturing all async rejections; zero swallowed <code>catch</code> blocks; never expose raw <code>err.stack</code> or internal <code>err.message</code> to clients.</li>
-<li>Graceful shutdown (<code>SIGTERM</code> / <code>SIGINT</code>): stop accepting connections (<code>server.close()</code>), clear outbox <code>setInterval</code> timers, drain in-flight requests, and explicitly close every SQLite handle so WAL checkpoints flush cleanly.</li>
-<li>Zero blocking <code>*Sync</code> I/O/crypto/zip calls inside HTTP request paths; bound all in-memory caches, rate-limit maps, and per-tenant DB registries with teardown on delete/reset.</li>
-</ul>
-<ol>
-<li><strong>Architecture &amp; Module Discipline:</strong></li>
-</ol>
-<ul>
-<li>Strict 3-layer separation: thin Routes/Controllers (HTTP only) → pure Services/Domain (accounting invariants, SoD, zero <code>req</code>/<code>res</code>) → SQL Repositories.</li>
-<li>Single fail-fast startup config loader exporting a frozen config object (no scattered <code>process.env.* || 'default'</code> fallbacks).</li>
-<li>Structured JSON logging (e.g., <code>pino</code>) with request correlation IDs and automatic redaction of authorization, cookie, password, and API tokens; zero raw <code>console.log</code> in <code>src/</code>.</li>
-<li>Pin Node.js LTS version in <code>package.json</code> (<code>engines</code>) and <code>.nvmrc</code>, with consistent ESM/CJS conventions across <code>src/</code> and <code>packages/</code>.</li>
-</ul>
-<ol>
-<li><strong>Security &amp; SQLite Integrity:</strong></li>
-</ol>
-<ul>
-<li>Schema-validate and strip unknown fields on <code>req.body</code>, <code>req.params</code>, and <code>req.query</code> at every route boundary (eliminates mass-assignment bugs like client-writable <code>enforceSod</code> or base URL overrides).</li>
-<li>HTTP baseline: <code>helmet</code> with strict CSP, explicit <code>express.json({ limit })</code>, strict CORS allowlists, auth/write rate limiting, and <code>httpOnly</code> / <code>SameSite</code> / <code>Secure</code> session cookies.</li>
-<li>Path-traversal verification on resolved paths for <code>.zip</code> backup/restore and uploads; ban <code>child_process.exec</code> in favor of <code>execFile</code> with argument arrays.</li>
-<li>Single shared SQLite opener enforcing <code>PRAGMA journal_mode = WAL</code>, <code>PRAGMA foreign_keys = ON</code>, and <code>PRAGMA busy_timeout = 5000</code>; parameterized queries (allowlisted dynamic <code>ORDER BY</code>), integer minor units (cents) for all money, and <code>withTransaction</code> around every multi-statement write + outbox insert.</li>
-</ul>
-<ol>
-<li><strong>Automated CI Enforcement:</strong></li>
-</ol>
-<ul>
-<li>ESLint flat config with <code>eslint-plugin-n</code> and <code>eslint-plugin-security</code> banning <code>no-sync</code> in route paths, <code>no-process-exit</code> outside entrypoint, <code>no-console</code> in <code>src/</code>, and floating promises.</li>
-<li>Concise Node.js + UI-DSL ruleset anchored in <code>AGENTS.md</code> and enforced by pre-commit hooks and CI (<code>npm run lint &amp;&amp; npm run lint:ui-dsl &amp;&amp; npm test</code>).</li>
-</ul>
-<p>---</p>
-<h2>11. Implementation Roadmap &amp; Tracked Action Items</h2>
-<ol>
-<li><strong>Close UX Spec &amp; Plan Gaps (Tracked GitHub Issues):</strong></li>
-</ol>
-<ul>
-<li>Implement global permission- and <code>access_tier</code>-scoped Search / Command Lookup (<code>Cmd+K</code> / <code>Ctrl+K</code>) in the v2 shell.</li>
-<li>Implement the SoD operating-arrangement, natural-person independence, compensating-control, residual-risk and external-review contracts in §§5.3.1–5.3.8; reconcile runtime policy and test gaps through separately authorised implementation work.</li>
-<li>Standardize operational UI states (loading <code>&gt; 250 ms</code>/<code>CLS = 0</code>/lock-submit, toast vs. banner taxonomy, dirty-form guards, stale-409 banners).</li>
-<li>Implement high-volume ergonomics (multi-select contextual Bulk-Action Bar with soft-SoD skip counts, <code>@media print</code> stylesheets + CSV/PDF export slot, unified keyboard shortcut map).</li>
-<li>Sync <code>docs/specs/entry-ux-architecture-spec.md</code> and <code>devdocs/plans/2026-12-16-entry-ux-consolidation-usability-plan.md</code> on AAA/AA contrast split, segmented Queue Strip terminology, bounded resizable sidebar wording, and 16-screen / 12-module counts.</li>
-<li>Run 3-user DIY usability sessions on the first 3 golden paths and complete the 16-screen Playwright keyboard/zoom/a11y matrix before retiring legacy <code>public/</code> routes.</li>
-</ul>
-<ol>
-<li><strong>Stand Up the Design-Time DAG-First Projection DSL:</strong></li>
-</ol>
-<ul>
-<li>Create <code>devdocs/ui-dsl/</code> (<code>SPEC.md</code>, <code>RULES.md</code>, <code>schema/</code>, <code>templates/</code>, <code>registry.json</code>) and <code>tools/export-dag.js</code>, <code>tools/project-role-ui.js</code>, <code>tools/check-ui-dsl.js</code>.</li>
-<li>Author the first two canonical specs (<code>01-auth-shell.ui.dsl</code> and <code>05-payables.ui.dsl</code>), generate golden <code>&lt;role&gt;.ui</code> projections across all QA Persona Deck boundary shapes, and wire <code>npm run lint:ui-dsl</code> into CI and <code>AGENTS.md</code>.</li>
-<li>Roll specs across the remaining 14 Canonical Screens and bind golden <code>&lt;role&gt;.ui</code> projections as assertions in Playwright and <code>ui-capability-fuzz.test.js</code>.</li>
-</ul>
-<ol>
-<li><strong>Harden Node.js Production Baseline:</strong></li>
-</ol>
-<ul>
-<li>Execute the Node.js best-practices audit issue across <code>src/</code>, <code>packages/</code>, and <code>apps/*</code> (centralized error handling, graceful shutdown, boundary schema validation, shared SQLite opener, <code>pino</code> structured logging, ESLint Node/security plugins).</li>
-</ul>
-<p>---</p>
-<h2>12. Change History</h2>
-<table><thead><tr><th>Date</th><th>Revision</th><th>Summary</th></tr></thead><tbody><tr><td><code>2026-12-28</code></td><td><code>2.0.0</code></td><td>Initial normative import of Entry UX/UI Architecture &amp; Design-Time DAG-First Projection DSL Specification (<code>dsl: 2.0.0</code>) and visual PDF guide.</td></tr><tr><td><code>2026-12-29</code></td><td><code>2.0.1</code></td><td><strong>SoD operating-arrangement and compensating-control expansion:</strong> Clarified that governance policy is distinct from organisation size and operating capacity; added natural-person independence, responsibility catalogue, external reviewer contract, conflict dispositions (<code>PREVENTED</code>, <code>MITIGATED</code>, <code>ACCEPTED</code>, <code>UNCONTROLLED</code>), compensating-control requirements, small-organisation operating patterns, workflow-specific conflict baselines, UX/reporting semantics, five worked examples (§7.3), and 17-function verification requirements (§8.4). Normative specification change only; runtime enforcement and database changes are not included. Related tracking: <a href="https://github.com/chrissherlock/entry/issues/1050">#1050</a> and parent programme <a href="https://github.com/chrissherlock/entry/issues/1046">#1046</a>.</td></tr><tr><td><code>2026-12-29</code></td><td><code>2.0.2</code></td><td>Reformatted specification to the canonical <code>docs/specs/</code> metadata table and Markdown standard; cleaned up Google Docs export escapes, literal <code>\n</code> artifact, and aligned §7.2 C <code>SINGLE_OWNER</code> snippet with §5.3.4 / §5.3.8.</td></tr></tbody></table></main></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Entry.ERP DAG-first UX architecture and Projection DSL guide, including capability dependencies, identity-aware segregation of duties, compensating controls and release verification.">
+  <meta name="theme-color" content="#14243a">
+  <title>DAG-first UX and Projection DSL | Entry.ERP</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172235; --muted: #596a80; --line: #d8e0ea; --paper: #fff;
+      --canvas: #f2f5f9; --navy: #14243a; --blue: #2457a7;
+      --blue-pale: #edf3fc; --amber: #fff5df; --amber-line: #c28a25;
+      --green: #176b54; --radius: 12px;
+      font: 16px/1.65 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
+    body { margin: 0; color: var(--ink); background: var(--canvas); }
+    a { color: var(--blue); text-underline-offset: .18em; }
+    a:focus-visible { outline: 3px solid #d49a26; outline-offset: 3px; border-radius: 3px; }
+    .shell { width: min(1180px, calc(100% - 2.5rem)); margin-inline: auto; }
+    header { color: #fff; background: linear-gradient(125deg, #14243a, #1d416b); }
+    .hero { padding-block: 3.4rem 2.8rem; }
+    .kicker { color: #c6d8f0; font-size: .78rem; font-weight: 800; letter-spacing: .11em; text-transform: uppercase; }
+    h1 { max-width: 900px; margin: .7rem 0; font-size: clamp(2.2rem, 5vw, 4rem); line-height: 1.06; letter-spacing: -.045em; }
+    .intro { max-width: 850px; color: #e0e9f5; font-size: 1.12rem; }
+    .metadata { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.3rem; }
+    .metadata span { padding: .25rem .7rem; border: 1px solid #718aa9; border-radius: 999px; color: #edf4ff; font-size: .8rem; }
+    main { padding-block: 2rem 4rem; }
+    .status { padding: 1rem 1.2rem; background: var(--amber); border: 1px solid #ead5a8; border-left: 4px solid var(--amber-line); border-radius: 9px; }
+    .status strong { color: #65460d; }
+    .columns { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 1.3rem; align-items: start; margin-top: 1.3rem; }
+    nav, article { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); }
+    nav { position: sticky; top: 1rem; padding: 1.1rem; }
+    nav h2 { margin: 0 0 .5rem; font-size: 1rem; }
+    nav ol { margin: 0; padding-left: 1.2rem; }
+    nav li { margin: .32rem 0; font-size: .88rem; }
+    nav a { text-decoration: none; }
+    article { min-width: 0; margin-bottom: 1rem; padding: 1.5rem clamp(1.1rem, 3vw, 2rem); scroll-margin-top: 1rem; }
+    h2 { margin: 0 0 .65rem; font-size: 1.45rem; line-height: 1.25; letter-spacing: -.02em; }
+    h3 { margin: 1.25rem 0 .35rem; font-size: 1.06rem; }
+    p { margin: .55rem 0; }
+    li { margin: .3rem 0; }
+    .section-tag { margin: 0 0 .35rem; color: var(--green); font-size: .72rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+    .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1rem 0; }
+    .tile { padding: 1rem; background: #f7f9fc; border: 1px solid var(--line); border-radius: 9px; }
+    .tile h3 { margin: 0 0 .25rem; }
+    .tile p { margin: 0; color: var(--muted); font-size: .93rem; }
+    .callout { margin: 1rem 0; padding: .9rem 1.1rem; background: var(--blue-pale); border-left: 4px solid #7fa1d4; border-radius: 8px; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    code { overflow-wrap: anywhere; }
+    pre { overflow-x: auto; padding: 1rem; color: #edf4ff; background: #14243a; border-radius: 8px; font-size: .86rem; line-height: 1.55; }
+    table { width: 100%; margin: .9rem 0; border-collapse: collapse; font-size: .92rem; }
+    th, td { padding: .65rem .7rem; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: #f1f4f8; }
+    .diagram { display:flex; flex-direction:column; align-items:center; gap:.35rem; margin:1rem auto; padding:1rem; max-width:680px; background:#f7f9fc; border:1px solid var(--line); border-radius:10px; text-align:center; }
+    .diagram-node { width:min(100%,420px); padding:.65rem .9rem; background:#fff; border:1px solid #8da4c2; border-radius:8px; font-weight:700; }
+    .diagram-node.primary { background:#edf3fc; border:2px solid #2457a7; }
+    .diagram-node.lookup { background:#eff8f3; border-color:#6ba58c; }
+    .diagram-node.risk { background:#fff0ef; border:1px solid #c66b66; }
+    .diagram-arrow { color:#2457a7; font-weight:800; }
+    .diagram.conflict { flex-direction:row; justify-content:center; flex-wrap:wrap; }
+    .diagram.conflict .diagram-node { width:min(42%,260px); }
+    .diagram-cross { color:#a52d2d; font-weight:800; }
+    .refs li { overflow-wrap: anywhere; }
+    footer { padding: 1.5rem 0 2.5rem; color: var(--muted); border-top: 1px solid var(--line); font-size: .88rem; }
+    @media (max-width: 850px) { .columns { grid-template-columns: 1fr; } nav { position: static; } nav ol { columns: 2; } }
+    @media (max-width: 560px) { .shell { width: calc(100% - 1.5rem); } .hero { padding-block: 2.5rem 2rem; } .tiles { grid-template-columns: 1fr; } nav ol { columns: 1; } table { display: block; overflow-x: auto; } }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  </style>
+</head>
+<body>
+<header>
+  <div class="shell hero">
+    <div class="kicker">Entry.ERP · Architecture and UX</div>
+    <h1>DAG-first UX and the Projection DSL</h1>
+    <p class="intro">A beginner-friendly, complete guide to how Entry maps permission prerequisites, detects conflicting responsibilities, protects financial information and derives role-aware screens.</p>
+    <div class="metadata"><span>Normative specification: DSL 2.0.2</span><span>Guide revision: 29 December 2026 · Plain-language complete edition</span><span>v2.0 Daintree</span></div>
+  </div>
+</header>
+<main class="shell">
+  <aside class="status" aria-label="Implementation status">
+    <strong>Design target, not a claim of complete delivery.</strong>
+    The runtime Permission DAG and capability API provide existing foundations. The design-time Projection DSL toolchain, expanded organisation-aware SoD contracts and complete v2 screen projections remain tracked implementation work. The specification describes intended behaviour; it does not certify that every compiler, control or screen has shipped.
+  </aside>
+  <div class="columns">
+    <nav aria-label="Contents">
+      <h2>Contents</h2>
+      <ol>
+        <li><a href="#purpose">Purpose and principles</a></li>
+        <li><a href="#planes">Security planes</a></li>
+        <li><a href="#graphs">The two maps, explained</a></li>
+        <li><a href="#pipeline">How Entry builds a screen</a></li>
+        <li><a href="#glossary">Plain-language glossary</a></li>
+        <li><a href="#arrangements">Operating arrangements and identity</a></li>
+        <li><a href="#dispositions">Conflict outcomes</a></li>
+        <li><a href="#controls">Compensating controls</a></li>
+        <li><a href="#examples">Five worked examples</a></li>
+        <li><a href="#workflow-conflicts">Cross-module conflict coverage</a></li>
+        <li><a href="#artifacts">Four DSL inputs</a></li>
+        <li><a href="#data-scope">Financial data visibility</a></li>
+        <li><a href="#laws">Six laws and 17 checks</a></li>
+        <li><a href="#guardrails">Eight prohibited implications</a></li>
+        <li><a href="#screen-inventory">Sixteen canonical screens</a></li>
+        <li><a href="#bridges">Three implementation bridges</a></li>
+        <li><a href="#delivery">Delivery waves and release gates</a></li>
+        <li><a href="#screens">Screen design rules</a></li>
+        <li><a href="#workflow">Authoring protocol</a></li>
+        <li><a href="#verification">Verification summary</a></li>
+        <li><a href="#sequence">Programme sequence</a></li>
+        <li><a href="#references">Source documents</a></li>
+      </ol>
+    </nav>
+    <div>
+      <article id="purpose">
+        <p class="section-tag">01 · Purpose and definition</p>
+        <h2>Make the right work possible, and the wrong work difficult</h2>
+        <p>An ERP system does more than store information. It gives people the ability to act on behalf of an organisation: create suppliers, process invoices, change employee records, prepare payroll, release payments, maintain financial records and approve decisions that affect the organisation's money and obligations.</p>
+        <p>Those abilities carry responsibility. The person who enters a transaction should not automatically be able to approve it, release its payment and reconcile the resulting bank activity. Someone who can look up a supplier does not necessarily need authority to create or change that supplier. A person who can perform payroll work does not necessarily need unrestricted access to every employee's remuneration details. These distinctions are fundamental to trustworthy financial and operational management.</p>
+
+        <h3>What does DAG-first design mean?</h3>
+        <p><strong>DAG-first design is an approach to designing an application in which permissions and their dependencies are defined before the screens and workflows that use them.</strong></p>
+        <p>DAG stands for <em>Directed Acyclic Graph</em>. In plain language, it is a map of one-way relationships that cannot form a circular chain. Think of a set of tasks where one task must be completed before another can begin: arrows show which task depends on which earlier task, and the rules prevent a chain of prerequisites from looping back on itself.</p>
+        <p>In Entry, the prerequisite map describes permissions. If a person needs permission B to perform a task, and permission B itself requires permission A, the map makes both requirements explicit. The person cannot legitimately receive the higher-level capability without its required supporting capabilities. Following the arrows reveals the complete set of prerequisites, not just the permission named on a screen or assigned through a role.</p>
+        <p>The word <strong>first</strong> describes the order of design. Entry establishes the permission structure and its rules first, then derives the appropriate navigation, screens, actions and workflows from that structure. It does not design screens first and attempt to retrofit authority afterwards.</p>
+        <p>The prerequisite DAG is considered alongside other, separate parts of the authority model. A conflict map identifies responsibilities that should not be controlled by the same person without an appropriate, evidenced disposition. Data-access tiers independently determine what financial or personal information a person may see. Tenant and platform boundaries keep different areas of authority separate. These concerns work together, but the conflict map is not another prerequisite DAG and data visibility is not a permission dependency.</p>
+
+        <h3>The problem this design solves</h3>
+        <p>A screen-first approach starts by deciding what pages, menus, buttons and workflows an application should have. Permissions are then added to restrict access to those features. That puts the interface first and treats authority as something to be fitted around it.</p>
+        <p>Over time, this can create inconsistent permissions, hidden but still reachable actions, duplicated rules, misleading screens and workflows that assume an organisation has more independent people than it actually does. It can also produce the opposite problem: a person may have legitimate authority to perform a task but be presented with an incomplete or confusing interface because the application was designed around broad job titles rather than the person's actual responsibilities.</p>
+        <p>For an ERP system, neither outcome is acceptable. The system must not confuse the ability to see a screen with the authority to perform an action, or confuse the existence of a control with proof that the control has actually been performed.</p>
+
+        <h3>Start with authority, not screens</h3>
+        <p>Entry takes the opposite approach. First establish who is acting, on whose behalf they are acting, what responsibilities have been assigned to them, what authority those responsibilities require, what restrictions apply and what evidence or independent oversight is necessary. Only then determine what the application should present to that person.</p>
+        <p>The interface becomes a clear, practical expression of the organisation's authorised ways of working. It should help people understand what they can do, what they cannot do, what requires another person's involvement and what information they are permitted to see.</p>
+        <p>The prerequisite DAG supplies a consistent foundation for determining the supporting permissions a capability requires. Conflict analysis identifies incompatible combinations of responsibility and records how any permitted overlap is governed. Independent data-scope rules limit information exposure. The resulting policy model is then used to construct the user experience.</p>
+
+        <h3>Why this matters for organisations of every size</h3>
+        <p>A small business and a large organisation do not have the same staffing arrangements. A sole operator may perform several tasks that a larger organisation would divide among different people. A partnership may have joint decision-making responsibilities. A growing organisation may introduce dedicated makers, checkers, releasers and independent reviewers.</p>
+        <p>Entry must be able to represent these arrangements honestly. It must not pretend that two accounts belong to two independent people, that an external accountant has reviewed work merely because they have been engaged, or that a control has removed an underlying conflict. Equally, it must not make legitimate work unnecessarily difficult simply because an organisation is small.</p>
+        <p>The objective is not to impose one organisational structure on every customer. It is to make each organisation's actual authority, responsibilities, restrictions and safeguards explicit, enforceable and visible.</p>
+
+        <h3>What this delivers</h3>
+        <ul>
+          <li><strong>People see work they are authorised to perform.</strong> Navigation, queues, forms and actions reflect actual capabilities rather than assumptions based on job titles.</li>
+          <li><strong>Authority is consistent.</strong> The same underlying policy informs what is presented in the interface and what the server will authorise.</li>
+          <li><strong>Responsibilities remain distinguishable.</strong> Looking up information, maintaining records, processing transactions, approving decisions and releasing payments are not casually treated as interchangeable abilities.</li>
+          <li><strong>Conflicts are visible and accountable.</strong> Where responsibilities overlap, the underlying conflict remains recorded and any permitted compensating arrangement has defined obligations and evidence.</li>
+          <li><strong>Sensitive information is appropriately restricted.</strong> Permission to perform a task does not automatically grant access to every financial or personal detail associated with it.</li>
+          <li><strong>Organisations can work according to their real structure.</strong> The design accommodates sole operators, partnerships, restricted-staff businesses, externally supported arrangements and structured teams without pretending they are equivalent.</li>
+          <li><strong>The system can be tested against explicit rules.</strong> Dependencies, conflicts, controls, data visibility and resulting screens can be verified rather than left to visual inspection or assumptions.</li>
+        </ul>
+
+        <h3>The governing principle</h3>
+        <blockquote><strong>Entry should not ask, “Which screens should this user be allowed to open?” It should ask, “What is this person legitimately authorised and responsible for doing, under what conditions, and what should the application show them as a result?”</strong></blockquote>
+        <p>The interface is the result of the authority model, not a substitute for it. The server remains the final enforcement point: every request must be independently authenticated and authorised. A correctly projected screen improves usability and reduces opportunities for error, but it does not replace server-side security.</p>
+        <div class="tiles">
+          <div class="tile"><h3>Policy defines possibility</h3><p>Specify permitted responsibilities, prerequisite capabilities, conflicts and data scope.</p></div>
+          <div class="tile"><h3>Projection defines experience</h3><p>Compose navigation, workbenches, queues, forms, lookups and actions from policy.</p></div>
+          <div class="tile"><h3>Closed-world output</h3><p>Generate only declared and permitted surfaces; do not rely on hiding a forbidden button.</p></div>
+          <div class="tile"><h3>Server remains authoritative</h3><p>Every API request is independently authenticated and authorised. A UI projection is not a security boundary.</p></div>
+        </div>
+      </article>
+      <article id="planes">
+        <p class="section-tag">02 · Trust boundaries</p><h2>Three isolated security planes</h2>
+        <p>A <strong>security plane</strong> is a distinct area of the application with its own purpose, identity context, authority and data boundary. Think of three separately controlled parts of one building: the public entrance, the rooms used by an organisation, and the building-management office. They may share a building and visual design, but a key to one area must not silently become a key to another.</p>
+        <p>Entry uses three planes because signing in, doing work for a tenant organisation and administering the Entry platform are different kinds of activity. They involve different risks and different authority. Treating them as one large application area would make it easier for a permission, navigation link, session or data-access rule intended for one purpose to be accidentally reused in another.</p>
+        <div class="callout"><strong>The boundary rule:</strong> a user may move between tasks only through an explicitly authorised transition. A tenant administrator is not automatically a platform administrator. Being signed in does not, by itself, establish authority in every plane. No navigation link, permission edge, session token or data scope may be treated as permission to cross a plane boundary.</div>
+        <h3>Plane 1 — Pre-authentication: the Auth Shell</h3>
+        <p><strong>One canonical screen: #1 Unauthenticated Auth Shell.</strong> This is the controlled entrance to Entry, before a tenant session has been established. It brings together the sign-in and account-recovery experiences that share the same stripped-down security context:</p>
+        <ul><li>Tenant sign-in, including operational-versus-administration duty selection where applicable.</li><li>Catalog administrator sign-in and mandatory first-login password reset.</li><li>Session-expired handling, including preservation of a safe return path without preserving authority from the expired session.</li><li>First-time setup and password-reset flows.</li></ul>
+        <p>These are different states and tasks within one canonical authentication surface, not four independently maintained authenticated workbenches. The Auth Shell deliberately omits the tenant sidebar, tenant top-bar chrome and authenticated module navigation. It shows only the Entry identity, the relevant authentication or recovery task, and the links needed to complete that task safely.</p>
+        <p><strong>Why isolate it?</strong> Before authentication, Entry must not reveal tenant records, tenant work queues, platform administration functions or capability-dependent navigation. A login form is not a low-permission version of a tenant workbench: it is a separate pre-authentication surface. The credentials and session established here determine which authorised context can be entered next.</p>
+        <h3>Plane 2 — Authenticated tenant work: fourteen canonical screens</h3>
+        <p>This is where an authorised person performs work for a particular tenant organisation. The tenant plane contains <strong>14 canonical screens</strong>: two shared tenant surfaces and twelve module workbenches. The user is operating inside an authenticated tenant context, and the available content is determined by that tenant's verified permissions, natural-person responsibilities, conflict dispositions and independent data-access limits.</p>
+        <p>The two shared tenant screens are:</p>
+        <ol><li><strong>#2 Home Workbench.</strong> The tenant user's starting point: a permission-filtered overview, a small set of relevant indicators, a consolidated work/attention queue or a useful first-book empty state, and a workspace directory. It is not a second copy of every module. It helps the user decide where to go next using only information and actions they are authorised to see.</li>
+          <li><strong>#15 Tenant Settings / IAM &amp; Tenant Diagnostics.</strong> The tenant-scoped place for personal preferences, organisation settings (including governance mode and operating arrangement), people and access, the interactive permission DAG explorer, accounting configuration and tenant diagnostics. Diagnostics can include tenant-scoped outbox, module-health, blueprint, request-trace and audit information. This screen does not grant platform Catalog authority.</li></ol>
+        <p>The other twelve canonical screens are the module workbenches:</p>
+        <table><thead><tr><th>No.</th><th>Canonical workbench</th><th>What the workbench is for</th></tr></thead><tbody>
+          <tr><td>#3</td><td><strong>Entry.Books</strong></td><td>The general-ledger and accounting home for everyday transactions and accounting operations, including the chart of accounts, banking, financial reports and period close. It is the core accounting record, not merely another operational module.</td></tr>
+          <tr><td>#4</td><td><strong>Entry.Treasury</strong></td><td>Cash and bank-management work, including bank accounts, cash positions and the distinction between physical balances and virtual offset allocations.</td></tr>
+          <tr><td>#5</td><td><strong>Entry.Payables</strong></td><td>Supplier-side obligations: supplier records and permitted lookups, bills, invoice processing, approvals, payment preparation and payment batches. The screen does not imply that one person may perform every step.</td></tr>
+          <tr><td>#6</td><td><strong>Entry.Receivables</strong></td><td>Customer-side amounts owed to the organisation: customer records, invoices, receipts, credit activity and collection work.</td></tr>
+          <tr><td>#7</td><td><strong>Entry.Stock</strong></td><td>Inventory and stock operations, including stock records, movements, counts and adjustments, with relevant links to purchasing and accounting.</td></tr>
+          <tr><td>#8</td><td><strong>Entry.Pay</strong></td><td>Payroll and employee-pay operations. Its projections must respect the distinction between permission to perform payroll tasks and permission to see sensitive employee remuneration or banking information.</td></tr>
+          <tr><td>#9</td><td><strong>Entry.Assets</strong></td><td>Fixed-asset records and lifecycle activity, including acquisition, custody, depreciation, impairment, verification and disposal.</td></tr>
+          <tr><td>#10</td><td><strong>Entry.Lease</strong></td><td>Lease-related records and obligations, covering commercial leasing and personal novated leasing as distinct use cases within the lease work area.</td></tr>
+          <tr><td>#11</td><td><strong>Entry.Loan</strong></td><td>Loan accounts, balances, facilities and related transactions, with the appropriate connection to accounting records.</td></tr>
+          <tr><td>#12</td><td><strong>Entry.Tax</strong></td><td>Tax-related calculations, obligations, adjustments, reporting and statutory workflows.</td></tr>
+          <tr><td>#13</td><td><strong>Entry.Projects</strong></td><td>Project-related financial and operational activity, allowing work and costs to be organised and reviewed by project.</td></tr>
+          <tr><td>#14</td><td><strong>Entry.Investments</strong></td><td>Investment holdings and associated transactions, records and reporting.</td></tr>
+        </tbody></table>
+        <p>Each workbench is a stable place for a business area. Its contents are not fixed for every user. A person who can prepare a bill may see a different Payables projection from a person who can approve bills, release payment batches or perform read-only review. Those differences are projections within the same canonical workbench; they do not create a new canonical screen for every role.</p>
+        <p><strong>Why isolate the tenant plane?</strong> Tenant users work with the records, settings and operational responsibilities of their own organisation. Their authority is tenant-scoped. A tenant's administrator may manage that tenant's people and settings, but that does not confer authority to inspect another tenant, alter platform-wide defaults, manage the global system catalogue or operate platform release pipelines.</p>
+        <h3>Plane 3 — Platform infrastructure: Catalog Administration Console</h3>
+        <p><strong>One canonical screen: #16 Platform Catalog Administration Console.</strong> This is the platform operator's control surface for Entry itself, not a tenant's business workbench. Its seven bounded areas cover:</p>
+        <ol><li>ERP system inventory and system backup/restore operations.</li><li>Immutable, hash-chained Catalog security audit.</li><li>Cross-system database inventory and the one-time, read-only inventory API credentials used for approved inventory access.</li><li>Development, test and production pipelines and signed releases.</li><li>Platform Catalog administrators.</li><li>Platform-wide defaults.</li><li>Platform diagnostics and compatibility information.</li></ol>
+        <p>The Catalog Console has an explicit platform-administrator identity and visual context. It does not show tenant entity or currency selectors as though the operator were doing tenant bookkeeping, and it does not become a shortcut into tenant ledger records. Platform authority is separately granted and audited. A tenant administrator cannot reach these capabilities merely because both kinds of administration happen to involve settings or diagnostics.</p>
+        <h3>How the three planes fit together</h3>
+        <table><thead><tr><th>Security plane</th><th>Canonical inventory</th><th>Identity and authority context</th><th>What it must not become</th></tr></thead><tbody>
+          <tr><td><strong>Pre-authentication</strong></td><td>1 screen: #1 Auth Shell</td><td>No authenticated tenant work context; establishes or recovers an authentication session.</td><td>A preview of tenant data, a reduced tenant workbench or a route into platform functions.</td></tr>
+          <tr><td><strong>Tenant</strong></td><td>14 screens: #2 Home, #3–#14 twelve modules, #15 Tenant Settings/IAM</td><td>Authenticated, tenant-scoped identity, capabilities, responsibilities and data scope.</td><td>A platform administration console or a way to cross into another tenant's records.</td></tr>
+          <tr><td><strong>Platform</strong></td><td>1 screen: #16 Catalog Administration Console</td><td>Separately authorised platform Catalog identity and platform-scoped authority.</td><td>A tenant workbench or a way to bypass tenant-level access controls.</td></tr></tbody></table>
+        <p>The count is therefore <strong>1 + 14 + 1 = 16 canonical screens</strong>. The 14 tenant screens are the only part of that total that are authenticated tenant work surfaces. The Auth Shell is pre-authentication; the Catalog Console is separately authenticated platform administration.</p>
+        <h3>Shared-token utility surfaces are a separate category</h3>
+        <p>The specification also identifies shared-token utility surfaces: the Discovery and Onboarding Wizard, interactive tutorials and the User Manual. Examples include <code>onboarding.html</code>, <code>life-check.html</code>, <code>tutorials.html</code>, <code>tutorial-shell.html</code> and the <code>/manual/</code> routes.</p>
+        <p>These utilities reuse the shared UI design tokens, theme and accessibility contract. They are not silently added to the 16 canonical screen count because they are supporting utility surfaces rather than another tenant module or security plane. That does <strong>not</strong> mean they are exempt from security: any utility that reads tenant data or performs an authenticated action must still use the appropriate authentication, authorisation, tenant scoping and data-masking rules. A shared visual style or shared token set is not shared authority.</p>
+      </article>
+      <article id="graphs">
+        <p class="section-tag">03 · Start with the everyday problem</p><h2>Two different maps answer two different questions</h2>
+        <p>You do not need to know graph theory to understand this design. Start with a familiar idea: a map. A road map shows which places are connected and which way you can travel. Entry uses two kinds of map to describe permissions. One map shows what a person needs in order to do a task. The other shows combinations of responsibilities that create a risk.</p>
+        <div class="callout"><strong>Keep these questions separate:</strong> the prerequisite map asks, “What else must be available for this task to work?” The conflict map asks, “Which responsibilities should not be controlled by the same person?” They are related, but they do not mean the same thing.</div>
+        <h3>First map: what else is needed to do this task?</h3>
+        <p>Imagine an employee is allowed to approve a supplier invoice. To do that properly, the employee must be able to see the invoice. The invoice form may also need to show which supplier the invoice belongs to. The employee needs a limited way to find that supplier.</p>
+        <div class="diagram"><div class="diagram-node primary">Approve an invoice</div><div class="diagram-arrow">requires ↓</div><div class="diagram-node">Read the invoice</div><div class="diagram-arrow">the form also needs ↓</div><div class="diagram-node lookup">Look up a supplier (name and status only)</div></div>
+        <p>These are <strong>prerequisites</strong>: supporting permissions that make the main task usable. Entry records those relationships so it can work out the complete set of permissions needed for a task. A prerequisite is not a bonus permission: it does not give the person unrelated management powers.</p>
+        <p>In the technical model, each permission is an item called a <em>node</em>. A relationship is shown by a line with an arrow called a <em>directed edge</em>. The arrow means “this permission requires that one”. A chain of arrows is a <em>path</em>. The complete map of these one-way dependencies is called <code>G_dep</code>, the prerequisite graph.</p>
+        <h3>Why call it a DAG?</h3><p>DAG is short for <strong>directed acyclic graph</strong>. It describes two simple rules:</p>
+        <ol><li><strong>Directed:</strong> relationships have arrows. If approving an invoice requires reading it, that does not mean reading an invoice requires approval.</li><li><strong>Acyclic:</strong> following the arrows must never send you in a circle back to where you started. A task cannot depend on itself, even indirectly.</li></ol>
+        <p>“Approve requires read” is sensible. But if “read requires approve” were also added, the rules would form a circular dependency. Entry must detect and reject that cycle rather than guess which permission comes first.</p>
+        <h3>Second map: which responsibilities create a conflict?</h3>
+        <p>Imagine one person can add a supplier, enter an invoice from that supplier, approve it and release the payment. That person could potentially create the supplier and send money to it without another person checking the transaction. This is a <strong>segregation-of-duties (SoD) conflict</strong>.</p>
+        <div class="diagram conflict"><div class="diagram-node risk">Maintain supplier details</div><div class="diagram-cross">↔ conflict ↔</div><div class="diagram-node risk">Release payment</div></div>
+        <p>Entry keeps a second map of responsibility pairs that may create this risk. Each item is again a node. A conflict is shown by a connecting line without an arrow: the concern is the combination, not a sequence. This is <code>G_sod</code>, the SoD conflict graph.</p>
+        <p>The conflict is about the <strong>real person</strong> who controls the work. Giving one person two usernames, two sessions or an API token does not turn them into two independent people. If the same natural person controls both sides of a conflict, Entry must detect it.</p>
+        <h3>How the two maps work together</h3><ol><li>Start with permissions actually granted to a person.</li><li>Follow prerequisite arrows to find supporting permissions needed to make those tasks work. This is the <em>downward prerequisite closure</em>.</li><li>Check the resulting responsibilities against the conflict map.</li><li>For each conflict, establish who performs each responsibility and whether a valid prevention, control or permitted risk decision exists.</li><li>Only then decide which screens, tabs, fields and actions can be shown.</li></ol>
+        <p><code>access_tier</code> is a third, separate rule. It determines which financial information a person may see. A person might be allowed to perform a task but still be unable to see payroll or bank details. Data visibility is not the same thing as permission to perform an action.</p>
+        <table><thead><tr><th>Model</th><th>Everyday question</th><th>What it controls</th></tr></thead><tbody><tr><td><code>G_dep</code></td><td>What else is needed to do this task?</td><td>Supporting permissions and working workflows.</td></tr><tr><td><code>G_sod</code></td><td>Which responsibilities should not be combined by one person?</td><td>Conflicts between duties, assessed against real people.</td></tr><tr><td><code>access_tier</code></td><td>Which financial information may this person see?</td><td>Visibility and masking of records and fields.</td></tr></tbody></table>
+        <div class="callout"><strong>Important:</strong> the prerequisite map does not decide whether a combination of duties is safe. The conflict map does not supply missing permissions. Data access does not grant authority. Entry checks all three separately.</div>
+      </article>
+      <article id="pipeline">
+        <p class="section-tag">04 · How Entry works it out</p><h2>From a permission request to a usable, safe screen</h2>
+        <p>The projection process is a careful sequence, not a collection of unrelated show/hide rules. First establish what the person is authorised to do, then check supporting permissions, conflicts and information limits, and finally arrange the screen.</p>
+        <ol><li><strong>Identify the security area.</strong> Sign-in/setup, authenticated tenant, or platform Catalog administration. Do not mix them.</li><li><strong>Collect granted permissions.</strong> Use current server-authorised capabilities, not a role name guessed by the browser.</li><li><strong>Add required supporting permissions.</strong> Follow the arrows in <code>G_dep</code>. A payment-release task may require reading the batch and looking up the bank account. It does not grant access to the whole Treasury workbench.</li><li><strong>Check incompatible responsibilities.</strong> Compare actual responsibilities with <code>G_sod</code>, including combinations across modules.</li><li><strong>Check each conflict's treatment.</strong> Confirm whether it is prevented, mitigated by a valid control, accepted by an authorised decision, or uncontrolled. Critical conflicts stay blocked.</li><li><strong>Apply information limits.</strong> Enforce <code>access_tier</code> in screens, search, counts, previews, reports and exports.</li><li><strong>Build the screen.</strong> Show only permitted navigation, actions and fields. Remove empty sections, choose a valid landing place and record why capabilities were omitted.</li></ol>
+        <div class="diagram"><div class="diagram-node">1. Security area and grants</div><div class="diagram-arrow">↓</div><div class="diagram-node">2. Add prerequisites using G_dep</div><div class="diagram-arrow">↓</div><div class="diagram-node">3. Check conflicts using G_sod</div><div class="diagram-arrow">↓</div><div class="diagram-node">4. Validate people, controls and decisions</div><div class="diagram-arrow">↓</div><div class="diagram-node">5. Apply data visibility limits</div><div class="diagram-arrow">↓</div><div class="diagram-node primary">6. Build and verify the screen</div></div>
+        <h3>A practical example: payment release</h3><p>A releaser may receive permission to release a payment batch. Entry adds only the supporting capabilities required to inspect the batch and select the relevant bank account. It does not automatically add supplier maintenance, invoice creation, invoice approval or access to the whole Treasury workbench. Entry then checks whether the same person controls conflicting duties, applies banking-data restrictions and builds the releaser's screen.</p>
+        <p>The design-time toolchain checks these rules before implementation. At runtime, the server still authenticates and authorises every request. A screen hiding a button is never a substitute for server-side enforcement.</p>
+      </article>
+      <article id="sod">
+        <p class="section-tag">05 · Identity-aware governance</p>
+        <h2>SoD must reflect the organisation that actually operates Entry</h2>
+        <p>Segregation of duties concerns independent people performing incompatible responsibilities. Multiple accounts, sessions, roles or service principals controlled by one natural person do not create independent review.</p>
+        <h3>Operating arrangements</h3>
+        <ul>
+          <li><strong>SINGLE_OPERATOR:</strong> one person performs most or all duties; the system discloses the lack of independent review.</li>
+          <li><strong>TWO_PERSON:</strong> responsibilities can be divided between two people, while some inherent conflicts may remain.</li>
+          <li><strong>PARTNERSHIP:</strong> partner authority and conflicts are assessed against actual natural-person responsibility.</li>
+          <li><strong>OWNER_MANAGED_RESTRICTED_STAFF:</strong> staff receive bounded operational duties while protected owner decisions remain restricted.</li>
+          <li><strong>EXTERNAL_REVIEW_SUPPORTED:</strong> an external reviewer can provide defined independent review, but merely naming one is not evidence that review occurred.</li>
+          <li><strong>STRUCTURED_TEAM:</strong> duties can be separated across specialised people and teams.</li>
+        </ul>
+        <p>There is no universal employee-count threshold that makes an organisation SoD-compliant. The system must model real capacity and must not imply that every organisation can staff separate maker, checker and releaser roles.</p>
+        <h3>Conflict dispositions</h3>
+        <table>
+          <thead><tr><th>Disposition</th><th>Policy meaning</th><th>Required UX meaning</th></tr></thead>
+          <tbody>
+            <tr><td><strong>PREVENTED</strong></td><td>Incompatible assignment or action is blocked.</td><td>Explain the prevention and the required separation.</td></tr>
+            <tr><td><strong>MITIGATED</strong></td><td>A permitted compensating control reduces risk.</td><td>Show the control and evidence; do not label the duties fully segregated.</td></tr>
+            <tr><td><strong>ACCEPTED</strong></td><td>An authorised accountable person accepts bounded residual risk where policy permits.</td><td>Show owner, rationale, residual risk and expiry; never call this independent approval.</td></tr>
+            <tr><td><strong>UNCONTROLLED</strong></td><td>No valid prevention, mitigation or acceptance exists.</td><td>Warn clearly and block critical or non-waivable conflicts.</td></tr>
+          </tbody>
+        </table>
+        <div class="callout">A sole operator's acknowledgement, where permitted, is an accountable-owner decision. It is not independent approval, independent review or evidence of SoD compliance. Mandatory external review requirements remain in force.</div>
+        <p>Conflict detection and conflict disposition are separate. Controls or operating arrangements must not erase the underlying conflict from reporting.</p>
+      </article>
+      <article id="controls"><p class="section-tag">07 · Evidence contract</p><h2>A compensating control must be a real, testable obligation</h2>
+        <p>A configuration flag, a free-text note or a checkbox saying “we have an accountant” is not enough. A control is a defined procedure that someone is responsible for performing, another appropriately independent person can review where required, and Entry can verify with evidence.</p>
+        <p>Every control definition and active instance must record all ten items:</p><ol>
+        <li><strong>Identity:</strong> stable control ID, version and purpose.</li><li><strong>Type:</strong> preventive (stops an action), detective (finds something that happened) or corrective (fixes a problem).</li>
+        <li><strong>Risk covered:</strong> the exact conflict or risk identifiers this control addresses.</li><li><strong>People:</strong> accountable performer and independent reviewer, with their natural-person identities and independence relationship.</li>
+        <li><strong>Scope:</strong> the entity, module, activity, account, payee, employee, asset, transaction and value limits covered.</li><li><strong>Timing:</strong> the trigger or required frequency.</li>
+        <li><strong>Evidence source:</strong> the records that must be checked and where the evidence comes from (for example, a bank-originated statement).</li><li><strong>Completion record:</strong> when it happened, who performed it, the result, who reviewed it, when they reviewed it and what they found.</li>
+        <li><strong>Exceptions:</strong> who owns escalation and the deadline for remediation.</li><li><strong>Validity:</strong> effective date, expiry/revalidation date and current status.</li></ol>
+        <p>A detective control does not prevent the original action; it detects and responds after the event. If a control fails, becomes overdue, expires, loses reviewer independence, changes scope or has missing evidence, Entry must reassess the conflict. Until valid evidence is restored, the disposition reverts to <strong>UNCONTROLLED</strong>.</p>
+      </article>
+      <article id="glossary"><p class="section-tag">05 · Plain-language reference</p><h2>Graph and policy terms, explained</h2><table><thead><tr><th>Term</th><th>Meaning in this guide</th></tr></thead><tbody>
+        <tr><td>Graph / map</td><td>A set of items and the relationships connecting them.</td></tr><tr><td>Node</td><td>One item, such as a permission or responsibility.</td></tr><tr><td>Edge</td><td>A connection. An arrow is a one-way dependency; a plain line is a conflict.</td></tr><tr><td>Path</td><td>A route through connected items.</td></tr><tr><td>Cycle</td><td>A route that returns to its starting item. Prerequisite rules must not contain cycles.</td></tr><tr><td>DAG</td><td>A map with one-way arrows and no circular dependency routes.</td></tr><tr><td>Closure</td><td>The full set of supporting permissions reached by following prerequisite arrows.</td></tr><tr><td>Natural person</td><td>A real human being, regardless of how many accounts or devices they use.</td></tr><tr><td>SoD</td><td>Separating responsibilities so one person cannot perform incompatible parts of a process without appropriate governance.</td></tr><tr><td>Compensating control</td><td>A defined, evidenced procedure that reduces a risk where full separation is not possible or sufficient.</td></tr><tr><td>Disposition</td><td>The recorded outcome for a detected conflict.</td></tr><tr><td>Projection</td><td>The screen and available actions produced for a particular set of permissions, responsibilities and data limits.</td></tr></tbody></table></article>
+      <article id="arrangements"><p class="section-tag">06 · Real organisations</p><h2>Different organisations need different ways to divide the work</h2><p>Governance mode, operating arrangement, headcount, natural-person identity and delegated authority are separate facts. A profile label is never proof that duties are adequately separated.</p>
+      <table><thead><tr><th>Operating arrangement</th><th>Typical situation</th><th>What Entry must do</th></tr></thead><tbody>
+      <tr><td><strong>SINGLE_OPERATOR</strong></td><td>One person maintains records, processes transactions, approves/releases and records them.</td><td>Detect conflicts honestly; preserve usable workflows where policy permits; disclose residual risk and use appropriate review, limits, alerts and attribution.</td></tr>
+      <tr><td><strong>TWO_PERSON</strong></td><td>Two principals divide selected duties.</td><td>Check actual assignments; two logins or job titles do not prove independence.</td></tr>
+      <tr><td><strong>PARTNERSHIP</strong></td><td>Partners have individual, joint or reserved powers.</td><td>Apply thresholds, related-party rules, absence/deadlock escalation and external governance where all principals are conflicted.</td></tr>
+      <tr><td><strong>OWNER_MANAGED_RESTRICTED_STAFF</strong></td><td>Employees perform bounded operational tasks while owners retain financial authority.</td><td>Enforce limits in Entry, not merely in HR policy.</td></tr>
+      <tr><td><strong>EXTERNAL_REVIEW_SUPPORTED</strong></td><td>An accountant, bookkeeper or payroll provider performs defined work or review.</td><td>Record scope, independence, cadence and evidence. Engagement alone does not prove review happened.</td></tr>
+      <tr><td><strong>STRUCTURED_TEAM</strong></td><td>Separate makers, checkers, releasers, custodians, reconcilers and administrators.</td><td>Check end-to-end and cross-module separation; job titles alone do not prove different people.</td></tr></tbody></table>
+      <h3>Thirteen accountable responsibilities</h3><p>Initiation; business authorisation; master-data maintenance; verification; transaction processing; posting/commitment; payment preparation; payment release and physical custody; reconciliation; register maintenance; privileged administration; security oversight; and independent review. Assignments record the responsible person or external party, activity/resource, entity/module/account scope, thresholds, effective dates, delegator and delegation basis. Maker/checker/releaser are screen labels, not proof of identity independence.</p>
+      <h3>Natural-person identity</h3><p>Two accounts, sessions or service principals controlled by one person still represent one person. Shared credentials never prove independence.</p>
+      <h3>External reviewers</h3><p>Record the firm, named contact, engagement scope, minimum access, conflict disclosures, frequency/trigger, evidence returned and escalation route. Outsourced processing is not independent review of that same processing. Reviewers do not automatically gain payment approval, partner/director or bank-signatory authority.</p></article>
+      <article id="dispositions"><p class="section-tag">07 · Conflict outcomes</p><h2>Four outcomes, without pretending the conflict disappeared</h2><p>Finding a conflict and deciding how policy treats it are separate steps.</p>
+      <table><thead><tr><th>Outcome</th><th>Plain-English meaning</th><th>What the interface must show</th></tr></thead><tbody>
+      <tr><td><strong>PREVENTED</strong></td><td>The system stops one person exercising both conflicting responsibilities.</td><td>Separated; explain the hand-off and accountable people where authorised.</td></tr>
+      <tr><td><strong>MITIGATED</strong></td><td>The combination remains possible, but a valid, independent, evidenced control reduces risk.</td><td>Amber/non-green; control owner, next due date and evidence. Never “SoD compliant”.</td></tr>
+      <tr><td><strong>ACCEPTED</strong></td><td>An authorised person accepts defined residual risk for a limited scope and period, where policy permits.</td><td>Non-green; decision-maker or owner acknowledgement, reason, risk rating, scope and expiry.</td></tr>
+      <tr><td><strong>UNCONTROLLED</strong></td><td>No valid prevention, control or acceptance exists, or a control failed/expired.</td><td>Red; reason, affected activity, risk and remediation. Block where required.</td></tr></tbody></table>
+      <p>Critical/non-waivable conflicts stay blocked. Missing, stale or invalid evidence fails closed. A sole operator may, where policy permits, record an <strong>accountable-owner acknowledgement</strong>—not independent approval of their own conflict. Record that no independent approver was available, a low/moderate/high/critical risk rating, bounded dates and any required external governance. If all principals are conflicted, suspend release rather than invent an approver.</p></article>
+      <article id="examples"><p class="section-tag">08 · Worked examples</p><h2>Five real-world patterns</h2>
+      <h3>A. One operator with independent bank reconciliation</h3><p>The owner maintains suppliers, processes invoices, prepares/approves/releases payments and records Books activity. An external accountant performs monthly bank reconciliation and period review using bank-originated statements. Supplier maintenance versus payment release is MITIGATED only while verified bank-change controls, alerts and independent reconciliation are current. Payment release versus reconciliation is PREVENTED because different people perform them. The owner cannot independently review their own work. Review-Before-Commit and immutable attribution are mandatory. Missed reconciliation or missing evidence makes the conflict UNCONTROLLED.</p>
+      <h3>B. Two-person partnership with restricted staff</h3><p>One employee enters invoices; another receives goods and counts inventory. Neither has financial authority. Partner A maintains suppliers, verifies invoices and prepares payments; Partner B approves and releases them; an external accountant reconciles the bank and reviews month-end. Employee boundaries are enforced by the system, not merely HR policy.</p>
+      <h3>C. Partnership with joint authority</h3><p>Below an agreed threshold either partner may authorise; at/above it both must. A related-party payment can be authorised only by the non-beneficiary partner. If all principals are conflicted, escalate externally; deadlock suspends release. One partner cannot use two accounts to supply both approvals. Dual approval is not proof both independently verified every underlying fact.</p>
+      <h3>D. Owner-managed business with external payroll accountant</h3><p>A payroll clerk prepares payroll/timesheets. The owner approves employee-master changes, payroll and wage releases. An external accountant performs triggered payroll-change review and monthly payroll-clearing reconciliation using source evidence. The accountant gets review/reconciliation access only, not payroll approval or wage-release authority.</p>
+      <h3>E. Structured team</h3><p>Buyer, AP clerk, goods receiver, controller, treasury releaser, bank reconciler, IAM administrator and security reviewer are separate people. Entry still checks real identities and cross-module combinations. Job titles alone do not prove independence.</p></article>
+      <article id="workflow-conflicts"><p class="section-tag">09 · Cross-module coverage</p><h2>Conflicts can span an entire business process</h2><p>Entry must not check each module in isolation. These ten baseline areas are required:</p><ol>
+      <li><strong>Payables/suppliers:</strong> supplier creation or bank changes versus invoice processing, payment preparation/approval/release and reconciliation; consider verified callbacks, dual release, limits/alerts and independent statements.</li>
+      <li><strong>Payroll:</strong> employee/pay-bank changes versus timesheet approval, payroll calculation/approval/release and reconciliation; use independent change verification and payroll-clearing review.</li>
+      <li><strong>Treasury:</strong> transfer initiation/preparation versus approval, release, credential custody and reconciliation; consider bank dual authorisation, read-only feeds and alerts.</li>
+      <li><strong>Receivables/cash:</strong> customer/credit changes, invoices/credit notes, receipt custody/application, write-offs/refunds and reconciliation; independently approve refunds/write-offs.</li>
+      <li><strong>Books/close:</strong> journal preparation versus approval/posting, control-account adjustment, period close/reopen and reconciliation; use independent review, locked periods and immutable evidence.</li>
+      <li><strong>Procurement/stock:</strong> purchase approval, supplier maintenance, goods receipt, stock adjustment, invoice matching and payment; use independent receipt evidence, cycle counts and exception-based matching.</li>
+      <li><strong>Assets:</strong> acquisition, custody, register, depreciation, impairment, stocktake, disposal and proceeds reconciliation; separate physical verification and disposal approval.</li>
+      <li><strong>Privileged administration:</strong> access request/approval/provisioning, policy changes and audit-log administration versus operational/financial approval; use separate approval, JIT access and immutable logs.</li>
+      <li><strong>Tax/statutory:</strong> return preparation/adjustment/approval/lodgement/payment; use independent review and source-to-ledger reconciliation.</li>
+      <li><strong>Cross-module chains:</strong> upstream master-data/transaction control combined with downstream approval/release/reconciliation elsewhere. Evaluate end-to-end, never module-local only.</li></ol></article>
+      <article id="artifacts"><p class="section-tag">10 · Design-time files</p><h2>Four inputs produce a reviewed screen blueprint</h2><p>The Projection DSL helps developers prove what a role's screen should contain before ordinary web code is written. It is not an interpreter shipped to the browser.</p><ol>
+      <li><strong>Policy snapshot (<code>entry.dag</code>):</strong> read-only export of canonical JavaScript permission and conflict rules.</li>
+      <li><strong>Role/organisation inputs (<code>*.role</code>):</strong> grants plus separate natural-person, delegated-authority and control bindings.</li>
+      <li><strong>Screen specifications (<code>screens/*.ui.dsl</code>):</strong> versioned definitions with <code>@meta</code>, <code>@graph-binding</code>, <code>@role-projections</code>, <code>@slot-bindings</code>, <code>@craft-per-projection</code>, <code>@custom-region</code> and <code>@verify</code> declarations.</li>
+      <li><strong>Generated blueprints (<code>out/*.ui</code>):</strong> closed-world output for each tested role, including an <code>@omitted-proof</code> explaining why capabilities were omitted.</li></ol>
+      <p>Identical versioned inputs should produce identical output. A single Payables screen is projected differently for four personas:</p><table><thead><tr><th>Persona</th><th>Available</th><th>Not available</th></tr></thead><tbody>
+      <tr><td>Maker/AP clerk</td><td>New bill, draft batch, bills/batches, supplier lookup, submit for approval.</td><td>Approve, release and void.</td></tr>
+      <tr><td>Checker</td><td>Awaiting approval, bills/batches, match/bank-change evidence, approve or request changes.</td><td>Payment release.</td></tr>
+      <tr><td>Releaser</td><td>Ready-to-release queue, payment batches, release, review-before-commit, bank lookup.</td><td>Supplier and invoice management.</td></tr>
+      <tr><td>Read-only/reviewer</td><td>Read/review, posted items, exceptions, audit trail and permitted export.</td><td>Payment preparation, approval and release.</td></tr></tbody></table></article>
+      <article id="data-scope"><p class="section-tag">12 · Financial information boundaries</p><h2>Permission to act is not permission to see every number</h2>
+        <p>RBAC decides which actions and screens a person may use. The account's <code>access_tier</code> independently decides which financial accounts and values they may see. A person may perform a general task while payroll or banking details remain hidden.</p>
+        <p>Masking must be consistent in navigation, Cmd+K search, Home attention counts, Review-Before-Commit debit/credit previews, conflict explanations, reports and exports. Otherwise a hidden value may be inferred through a count, preview or another screen.</p>
+        <h3>A balanced journal with restricted lines</h3>
+        <p>Suppose a journal contains these three lines:</p>
+        <table><thead><tr><th>Account</th><th>Data category</th><th>Debit</th><th>Credit</th></tr></thead><tbody>
+        <tr><td>5100 Gross Wages</td><td>Payroll</td><td>$10,000</td><td>—</td></tr><tr><td>2110 PAYG</td><td>General</td><td>—</td><td>$2,400</td></tr><tr><td>1000 Operating Bank</td><td>Banking</td><td>—</td><td>$7,600</td></tr><tr><th>Total</th><th></th><th>$10,000</th><th>$10,000</th></tr></tbody></table>
+        <p>A person with full access can see all three lines. A person with general-only access may see the PAYG line and a neutral summary for the two restricted lines:</p>
+        <table><thead><tr><th>What the general-only user sees</th><th>Debit</th><th>Credit</th></tr></thead><tbody><tr><td>Restricted contra — 2 masked</td><td>$10,000</td><td>—</td></tr><tr><td>2110 PAYG</td><td>—</td><td>$2,400</td></tr><tr><td>Restricted contra — 2 masked</td><td>—</td><td>$7,600</td></tr><tr><th>Total</th><th>$10,000</th><th>$10,000</th></tr></tbody></table>
+        <p>The restricted user must not learn the hidden account names, IDs or memos. The accounting equation must nevertheless remain exact: total debits equal total credits, including masked lines. Masking must not alter the underlying ledger totals.</p>
+      </article>
+      <article id="laws"><p class="section-tag">13 · Formal guarantees</p><h2>Six rules every generated screen must obey</h2><ol>
+      <li><strong>Downward-Closure Completeness:</strong> every action has all supporting permissions it needs.</li><li><strong>Monotonicity and Safe Collapse:</strong> removing permissions never adds capabilities; empty groups can collapse without hiding valid actions.</li><li><strong>SoD Disjointness, Identity and Disposition:</strong> conflicts are checked against real people and valid outcomes.</li><li><strong>Strict Lookup-versus-Read Boundary:</strong> lookup permission never opens management screens or sensitive fields.</li><li><strong>Hard Plane Partition and Orthogonal Masking:</strong> pre-auth, tenant and platform stay isolated; data masking applies independently.</li><li><strong>Governance, Operating Arrangement and Extension Isolation:</strong> organisation profiles and extensions cannot bypass canonical policy.</li></ol>
+      <h3>The 17 automated verifier checks</h3><ol>
+      <li><code>loadPermissionGraph</code> — load canonical policy and catch unknown keys.</li><li><code>enumerateValidIdeals</code> — generate prerequisite-complete sets and multi-person assignments without sole-owner bypass.</li><li><code>verifyDownwardClosure</code> — ensure pickers and previews have supporting permissions.</li><li><code>verifyLandingCoverage</code> — every valid non-empty permission set has a landing place.</li><li><code>verifySodDisjointness</code> — detect conflicting duties assigned to one person.</li><li><code>verifyPersonIndependence</code> — distinguish people, not accounts or tokens.</li><li><code>verifyConflictDisposition</code> — require valid outcomes; non-waivable conflicts stay blocked.</li><li><code>verifyCompensatingControls</code> — check scope, independence, cadence, evidence and expiry.</li><li><code>verifyRiskAcceptance</code> — check authorised approval/owner acknowledgement, rationale, risk, scope and expiry.</li><li><code>verifyExternalReviewer</code> — check reviewer scope, minimum access and actual review evidence.</li><li><code>verifyOperatingArrangements</code> — test all six operating arrangements.</li><li><code>verifyWorkflowConflictCoverage</code> — test ten workflow/cross-module baselines.</li><li><code>verifyLookupBoundary</code> — lookup-only permission never reveals management or sensitive fields.</li><li><code>verifyPlaneIsolation</code> — prevent crossing pre-auth, tenant and platform boundaries.</li><li><code>verifyDataScopeMasking</code> — require full, scoped/masked or empty data states.</li><li><code>verifyProvenance</code> — verify SHA-256 digests against registry and generated headers.</li><li><code>scanBannedPatterns</code> — detect pure black, nested <code>em</code> font sizes, <code>window.confirm</code>, inline handlers, missing labels/autocomplete and missing reduced-motion support.</li></ol></article>
+      <article id="guardrails"><p class="section-tag">14 · Policy guardrails</p><h2>Eight things Entry must never imply</h2><ol><li>A sole operator acknowledging a conflict has not achieved full SoD.</li><li>Two accounts or service identities controlled by one person do not create independent maker/checker roles.</li><li>An external accountant is not automatically independent for every activity; engagement does not prove review occurred.</li><li>A compensating control does not remove the underlying conflict.</li><li>A detective control cannot retroactively prevent an action already taken.</li><li>ACCEPTED is not PREVENTED.</li><li>MITIGATED and ACCEPTED are never green or described as “SoD compliant”.</li><li>A revised specification does not prove runtime enforcement or database schema is already implemented.</li></ol></article>
+      <article id="screen-inventory">
+        <p class="section-tag">15 · Canonical screen inventory</p><h2>Why Entry defines sixteen canonical screens</h2>
+        <p>The number <strong>16</strong> is an architectural inventory, not a limit on the number of pages, features, workflows or possible user experiences in Entry. It identifies the stable, top-level application surfaces that must be designed, secured, maintained and verified as coherent units.</p>
+        <p>Those sixteen surfaces are deliberately grouped by security purpose: one pre-authentication Auth Shell, fourteen authenticated tenant screens, and one separately authenticated platform Catalog Administration Console. The complete boundaries and the reason for keeping them separate are explained in <a href="#planes">Three isolated security planes</a>. The inventory below is the quick reference.</p>
+        <table><thead><tr><th>Security plane</th><th>Canonical screen numbers</th><th>Count</th><th>What is included</th></tr></thead><tbody>
+          <tr><td><strong>Pre-authentication</strong></td><td>#1</td><td>1</td><td>Unauthenticated Auth Shell: sign-in, recovery, first-time setup and session-expired states.</td></tr>
+          <tr><td><strong>Authenticated tenant</strong></td><td>#2–#15</td><td>14</td><td>Home Workbench (#2), twelve module workbenches (#3–#14), and Tenant Settings / IAM &amp; Tenant Diagnostics (#15).</td></tr>
+          <tr><td><strong>Platform infrastructure</strong></td><td>#16</td><td>1</td><td>Platform Catalog Administration Console.</td></tr>
+          <tr><th colspan="2">Total canonical screens</th><th>16</th><th>1 pre-auth + 14 tenant + 1 platform.</th></tr></tbody></table>
+        <h3>The twelve module workbenches</h3><p>The tenant module workbenches are Entry.Books, Entry.Treasury, Entry.Payables, Entry.Receivables, Entry.Stock, Entry.Pay, Entry.Assets, Entry.Lease, Entry.Loan, Entry.Tax, Entry.Projects and Entry.Investments. Each represents a stable business domain. The Home and Tenant Settings screens serve the tenant as a whole rather than representing another module.</p>
+        <h3>Why fourteen tenant screens?</h3><p>The tenant count is the sum of <strong>two shared tenant surfaces plus twelve module workbenches</strong>:</p>
+        <ul><li><strong>One Home Workbench:</strong> a common starting point and overview across the tenant's permitted work.</li><li><strong>Twelve module workbenches:</strong> one stable work area for each defined Entry business module.</li><li><strong>One Tenant Settings / IAM &amp; Diagnostics screen:</strong> shared organisation, people, access, configuration and tenant-operational administration.</li></ul>
+        <p>That is <strong>1 + 12 + 1 = 14</strong>. The Auth Shell is not included because it operates before tenant authentication. The Catalog Console is not included because it belongs to the separate platform plane, not to any tenant organisation.</p>
+        <h3>Why not create a separate canonical screen for every role or task?</h3><p>Because roles and permissions describe what a person may do, while canonical screens describe the stable places where related work is organised. Those are different dimensions. If Entry created a new top-level screen for every combination of maker, checker, releaser, reviewer, administrator, data-access tier and operating arrangement, the number of screens would multiply rapidly. The same business process would then be duplicated across many nearly identical pages, and each copy would need separate design, accessibility, security, testing and maintenance.</p>
+        <p>Instead, Entry keeps one canonical workbench for a business domain and projects its contents from verified authority. The same Payables workbench can present a maker with bill-entry and submission actions, a checker with an approval queue, a releaser with a release queue and review-before-commit controls, and an external reviewer with bounded read/review access. These are materially different experiences, but they remain projections of the same Payables workbench.</p>
+        <h3>A canonical screen can contain many useful experiences</h3><p>One canonical screen may contain multiple:</p>
+        <ul><li><strong>Tabs and subviews</strong> for distinct parts of the same business area.</li><li><strong>Queues and filtered lists</strong> for drafts, exceptions, awaiting approval, ready-to-release work and completed items.</li><li><strong>Forms and detail drawers</strong> for creating, reviewing and updating records.</li><li><strong>Reports and tables</strong> for different periods, accounts, statuses and operational questions.</li><li><strong>Actions and workflows</strong> that appear only when the person has the required authority and prerequisites.</li><li><strong>Role-dependent projections</strong> that change navigation, fields, queues and available actions without changing the canonical screen identity.</li><li><strong>Runtime states</strong> such as loading, empty, restricted, stale, failed, read-only and successfully completed.</li></ul>
+        <p>For example, Entry.Books is one canonical workbench even though everyday transactions, chart-of-accounts maintenance, banking, reporting and period close are different activities. They share the Books business context and are composed within that workbench according to the user's capabilities and data scope.</p>
+        <h3>Why a bounded inventory is valuable</h3><ol><li><strong>Less duplication:</strong> a business capability is implemented once in its canonical workbench rather than copied into separate role-specific pages.</li><li><strong>Consistent security:</strong> every projection uses the same permission prerequisites, identity-aware conflict checks, control dispositions and independent data-access rules.</li><li><strong>Predictable navigation:</strong> users learn where a business area lives even when their own responsibilities differ from another person's.</li><li><strong>More complete testing:</strong> the team can test each canonical surface across representative role/persona combinations and boundary states without pretending each combination is a new screen.</li><li><strong>Manageable accessibility and maintenance:</strong> shared components, keyboard behaviour, responsive layouts, help, error handling and visual standards can be maintained consistently.</li><li><strong>Room to grow:</strong> new tabs, workflows, reports and actions can be added within an existing domain where appropriate. A genuinely new canonical surface can still be introduced through an explicit architectural change when it represents a new, distinct application boundary.</li></ol>
+        <div class="callout"><strong>Sixteen is not a feature ceiling.</strong> It is a deliberate boundary on the number of canonical application surfaces. Entry can have many hundreds of workflows and views while retaining a small, understandable set of top-level places in which that work happens.</div>
+        <h3>What is outside the sixteen-screen count?</h3><p>The shared-token utility surfaces—Discovery and Onboarding, interactive tutorials and the User Manual—are listed separately in the normative specification. They reuse shared design tokens and accessibility rules, but they are not additional canonical tenant workbenches. They remain subject to the relevant security controls whenever they access protected information or invoke authenticated operations.</p>
+        <h3>How each canonical screen is governed</h3><p>Each canonical screen specification declares its identity and version, policy/graph binding, role projections, slot bindings, per-projection composition, custom regions and verification expectations. It also defines how the screen behaves in loading, empty, failed, stale and restricted states. The generated projection must be explainable: permitted capabilities are included, and omitted capabilities have a recorded reason. A screen is not considered secure merely because an unavailable button is hidden; the server independently authorises every request.</p>
+      </article>
+      <article id="bridges"><p class="section-tag">16 · From design to implementation</p><h2>Three mechanical bridges connect the DSL to ordinary web code</h2><ol><li><strong>Two-phase authoring:</strong> edit <code>screens/*.ui.dsl</code>, review generated <code>out/*.ui</code> diffs, then write CSP-safe HTML/CSS/ES modules stamped with an <code>@ui-dsl-source</code> SHA-256 header.</li><li><strong>Automated verification:</strong> <code>tools/check-ui-dsl.js</code> runs through <code>npm run lint:ui-dsl</code>.</li><li><strong>Golden browser oracles:</strong> generated blueprints become Playwright expectations and feed <code>test/architecture/ux/ui-capability-fuzz.test.js</code>.</li></ol><p>The browser receives ordinary web files: no browser-side DSL interpreter and no separately hand-maintained HTML page for every possible role combination.</p></article>
+      <article id="delivery"><p class="section-tag">17 · Delivery and release</p><h2>Four waves, with evidence before legacy retirement</h2><table><thead><tr><th>Wave</th><th>Scope</th><th>Issues</th></tr></thead><tbody><tr><td>1 · Foundations</td><td>Policy export, projection engine, verifier, golden specs, SoD matrix, search and drawers.</td><td>#1047–#1051</td></tr><tr><td>2 · Core workbenches</td><td>Books, Treasury, Payables and Receivables.</td><td>#1052–#1055</td></tr><tr><td>3 · Remaining screens</td><td>Tax, Assets/Projects, Stock, Pay, Lease/Loan, Invest, Home, Settings and Catalog.</td><td>#1056–#1062</td></tr><tr><td>4 · Prove and retire</td><td>Golden role oracles, browser/accessibility/usability gates, small-organisation DIY and legacy retirement.</td><td>#1063–#1064</td></tr></tbody></table><h3>Five mandatory release gates</h3><ol><li>Krug's seven-point Trunk Test.</li><li>Nielsen's ten heuristics with no unresolved severity-3 or severity-4 issue.</li><li>WCAG 2.2 AA, with Entry design targets of at least 7:1 primary text contrast, 4.5:1 tertiary/amber text and 44×44 pixel primary targets.</li><li>Three representative DIY task tests: sole operator, two-person/partnership with restricted staff, and external reviewer.</li><li>DSL proof, provenance, CSP, Playwright/golden-oracle and combinatorial fuzz gates.</li></ol><p>These are release conditions, not claims that the work has shipped.</p></article>
+      <article id="screens"><p class="section-tag">18 · Screen design rules</p><h2>Make the permitted work clear and usable</h2>
+        <p>The screen is the final presentation of the policy decisions described above. It must not invent authority, and it must not leave a person with a technically permitted task that cannot be completed.</p>
+        <h3>Workbenches and navigation</h3><ul><li>Build navigation and actions from verified capabilities, not hard-coded role names.</li><li>Keep the active entity, book, currency and environment visible so users know which records they are working with.</li><li>Use stable navigation positions and clear page/tab names; show the user where they are.</li><li>Hide empty tabs, filters, pagination and action bars when they have no useful function. Explain an empty module in plain language and give one useful next action.</li><li>Keep frequent work close at hand with lists and in-place detail drawers rather than forcing unnecessary page changes.</li></ul>
+        <h3>Lookup, read and management are different</h3><p>A picker may need to show a supplier's name and status so an invoice can be entered. That does not mean the person may open the supplier register or see bank details. Keep lookup results limited to the fields needed for the task.</p>
+        <h3>Forms and consequential actions</h3><ul><li>Give every field a persistent visible label; placeholder text is not a label.</li><li>Explain validation errors beside the field, preserve entered data after an error and tell the user how to recover.</li><li>Use safe defaults only where a wrong default cannot create financial risk. Do not silently preselect sensitive bank accounts or high-risk accounting overrides.</li><li>For consequential actions—such as posting a journal, releasing a payment, running payroll, disposing of an asset or closing a period—show a Review-Before-Commit preview with the server-calculated effects before the final action.</li><li>Use a safe Cancel path and do not rely on a browser confirmation box as the control.</li></ul>
+        <h3>Tables and financial data</h3><ul><li>Align text to the left and amounts to the right; use tabular numerals so figures compare cleanly.</li><li>Prefer whitespace and subtle row separators to heavy gridlines. Use colour sparingly and never as the only signal.</li><li>Use explicit pagination for ledgers, registers and audit trails; do not rely on endless scrolling for financial records.</li><li>On narrow screens, reflow rows into labelled values or keep horizontal scrolling inside the table rather than making the whole page overflow.</li><li>Keep row actions visually quiet and provide clear empty, loading, failed, stale and restricted states.</li></ul>
+        <h3>Bulk actions, exports and auditability</h3><p>Bulk operations must make the selection, affected record count, scope and consequences clear before commit. Exports and print views must apply the same capability and <code>access_tier</code> restrictions as the screen; exporting must not become a route around masking. Audit trails must preserve who performed and reviewed an action, when it happened, the result and the evidence reference.</p>
+        <h3>Keyboard and accessibility</h3><p>Every workbench, form, table, drawer and dialog must be operable without a mouse. Support normal keyboard movement, visible focus, Escape to close transient panels, sensible focus restoration and reduced-motion preferences. Do not hide essential meaning in hover-only tooltips or unlabeled icons. Pair status colours with text and/or icons, use semantic headings and table headers, and announce important status changes to assistive technology.</p>
+      </article>
+      <article id="workflow">
+        <p class="section-tag">08 · Authoring protocol</p>
+        <h2>Graph-first authoring, then staged implementation</h2>
+        <h3>Phase A — policy and projection foundations</h3>
+        <ol>
+          <li>Stabilise canonical permission, identity and SoD sources.</li>
+          <li>Export and validate the policy DAG and conflict model.</li>
+          <li>Define DSL grammar, schema, versioning and deterministic projection rules.</li>
+          <li>Create canonical screen definitions and representative role/persona fixtures.</li>
+          <li>Verify sparse roles, denied states, tenant/platform boundaries and conflict dispositions before building broad screen coverage.</li>
+        </ol>
+        <h3>Phase B — implementation</h3>
+        <ol>
+          <li>Build shared navigation, workbench shell and reusable Review-Before-Commit primitives.</li>
+          <li>Implement module workbenches against approved projections and server APIs.</li>
+          <li>Run accessibility, security, accounting and usability verification for representative personas.</li>
+          <li>Retire legacy routes only after replacement coverage and release gates are satisfied.</li>
+        </ol>
+      </article>
+      <article id="verification">
+        <p class="section-tag">09 · Verification</p>
+        <h2>Invariants that every projection must satisfy</h2>
+        <ul>
+          <li><strong>Dependency closure:</strong> every projected action has all required prerequisites; no undeclared capability is inferred.</li>
+          <li><strong>Least authority:</strong> absent, denied or stale capability data fails closed; the client cannot grant itself access.</li>
+          <li><strong>Identity-aware SoD:</strong> conflicts are evaluated across natural-person assignments, not account count.</li>
+          <li><strong>Disposition integrity:</strong> mitigation and acceptance do not hide conflicts; non-waivable conflicts remain blocked.</li>
+          <li><strong>Control evidence:</strong> only current, performed and valid controls count as effective.</li>
+          <li><strong>Data scope:</strong> access tiers constrain records and fields consistently across screens, searches, exports and lookups.</li>
+          <li><strong>Plane isolation:</strong> pre-authentication, tenant and platform authority do not bleed across boundaries.</li>
+          <li><strong>Determinism and provenance:</strong> identical versioned inputs produce reproducible output with traceable source versions.</li>
+          <li><strong>Accessibility:</strong> projected workflows remain operable with keyboard and assistive technology and respect reduced-motion settings.</li>
+        </ul>
+        <p>Release readiness also requires representative golden role projections, browser acceptance journeys, usability evidence and controlled retirement of legacy navigation. Passing a DSL verifier alone is not proof of operational usability.</p>
+      </article>
+      <article id="sequence">
+        <p class="section-tag">10 · Programme sequence</p>
+        <h2>Implementation is governed and staged</h2>
+        <p>The programme sequence is governed by <a href="https://github.com/chrissherlock/entry/issues/1073">META #1073</a> and delivered under <a href="https://github.com/chrissherlock/entry/issues/1046">EPIC #1046</a>. The working order is:</p>
+        <ol>
+          <li>Reconcile issue standards, dependencies and programme governance.</li>
+          <li>Complete policy/DSL foundations: graph export, fail-closed RBAC/SoD, projection engine and golden reference personas.</li>
+          <li>Complete organisation-aware SoD foundations: operating arrangements, natural-person independence, conflict dispositions and accountable risk acknowledgement.</li>
+          <li>Integrate compensating-control lifecycle and cross-module conflict baselines, then expose dispositions clearly in the UX.</li>
+          <li>Build the shared shell and common interaction primitives.</li>
+          <li>Deliver module workbenches in dependency order.</li>
+          <li>Complete golden projection, accessibility, usability and legacy-route retirement gates.</li>
+        </ol>
+        <p>This sequence is provisional until the governed issue/dependency audit confirms each work item. It is not authority to start untracked implementation or to treat future Entry.Books multi-ledger capability as part of this UX delivery.</p>
+      </article>
+      <article id="references">
+        <p class="section-tag">11 · Source documents</p>
+        <h2>Normative and programme references</h2>
+        <ul class="refs">
+          <li><a href="entry-ux-dag-projection-dsl-spec.md">Entry UX Architecture and Design-Time DAG-First Projection DSL Specification</a> — normative source, DSL 2.0.2.</li>
+          <li><a href="entry-ux-dag-projection-dsl-guide.pdf">Original PDF guide</a> — retained source artefact.</li>
+          <li><a href="../adr/0004-entry-erp-shell-and-app-extraction.md">ADR-0004</a> — architecture decision reference.</li>
+          <li><a href="../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md">ADR-0012</a> — architecture decision reference.</li>
+          <li><a href="../architecture/">UX and system architecture documentation</a>.</li>
+          <li><a href="../../devdocs/plans/2026-12-16-entry-ux-consolidation-usability-plan.md">UX consolidation and usability plan</a>.</li>
+          <li><a href="https://github.com/chrissherlock/entry/issues/1073">DAG-first implementation META #1073</a>.</li>
+          <li><a href="https://github.com/chrissherlock/entry/issues/1046">v2.0 Daintree UI delivery EPIC #1046</a>.</li>
+        </ul>
+        <p><a href="../index.html">Return to the Entry documentation landing page</a>.</p>
+      </article>
+    </div>
+  </div>
+</main>
+<footer><div class="shell">Entry.ERP · Guide aligned to normative specification revision 2.0.2 · 29 December 2026</div></footer>
+</body>
+</html>
