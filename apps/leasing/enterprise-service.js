@@ -10,7 +10,11 @@
  */
 
 import crypto from 'node:crypto';
-import { withTransaction } from '../../src/models/ledger/db.js';
+import {
+  withTransaction,
+  annualRateToMonthlyFixed,
+  discountAmountFixed,
+} from '../../packages/shared-runtime/index.js';
 import { LedgerError } from '../../src/models/ledger/ledger.js';
 import { validateEmployeeVehicleEvent } from './employee-vehicle-event-contracts.js';
 import {
@@ -224,7 +228,7 @@ export function createLeasingEnterpriseService(db) {
     const termMonths = Math.max(1, Number(input.termMonths || 36));
     const pvCents =
       conditionType === 'RESTORATION_PROVISION' && isFv && amountCents > 0 && rate > 0
-        ? Math.round(amountCents / Math.pow(1 + rate / 12, termMonths))
+        ? discountAmountFixed(amountCents, annualRateToMonthlyFixed(rate), termMonths)
         : amountCents;
     const sourceModule = String(input.sourceModule || 'MANUAL').toUpperCase();
     const info = db

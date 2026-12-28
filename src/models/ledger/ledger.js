@@ -8,6 +8,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  QUANTITY_SCALE,
+  parseQuantityScaled,
+  multiplyCentsByScaledQuantity,
+  divideCentsByScaledQuantity,
+} from '../../../packages/shared-runtime/index.js';
+import {
   ACCOUNT_SUBTYPE_LABELS,
   ACCOUNT_SUBTYPES_BY_TYPE,
   CASH_FLOW_BUCKETS,
@@ -3054,14 +3060,19 @@ export function createLedger(db, options = {}) {
           );
         }
 
-        const qtyRaw =
+        const qtyInput =
           raw.quantity === undefined || raw.quantity === null || raw.quantity === ''
             ? 1
-            : Number(raw.quantity);
+            : raw.quantity;
+        const qtyRaw = Number(qtyInput);
         if (!Number.isFinite(qtyRaw) || qtyRaw <= 0 || qtyRaw > 100000) {
           throw new LedgerError(`Item #${i + 1} ("${itemName}"): quantity must be greater than 0.`);
         }
-        const quantity = Math.round(qtyRaw * 10000) / 10000;
+        const qtyScaled = parseQuantityScaled(qtyInput);
+        if (qtyScaled <= 0n) {
+          throw new LedgerError(`Item #${i + 1} ("${itemName}"): quantity must be greater than 0.`);
+        }
+        const quantity = Number(qtyScaled) / Number(QUANTITY_SCALE);
 
         let unitPriceCents;
         let lineTotalCents;
@@ -3072,10 +3083,10 @@ export function createLedger(db, options = {}) {
           unitPriceCents = parseAmountToCents(raw.unitPrice);
         } else if (raw.lineTotalCents !== undefined && raw.lineTotalCents !== null && raw.lineTotalCents !== '') {
           lineTotalCents = Number(raw.lineTotalCents);
-          unitPriceCents = Math.round(lineTotalCents / quantity);
+          unitPriceCents = divideCentsByScaledQuantity(lineTotalCents, qtyScaled);
         } else if (raw.amount !== undefined && raw.amount !== null && String(raw.amount).trim() !== '') {
           lineTotalCents = parseAmountToCents(raw.amount);
-          unitPriceCents = Math.round(lineTotalCents / quantity);
+          unitPriceCents = divideCentsByScaledQuantity(lineTotalCents, qtyScaled);
         } else {
           throw new LedgerError(`Item #${i + 1} ("${itemName}"): enter a unit price or amount.`);
         }
@@ -3084,7 +3095,7 @@ export function createLedger(db, options = {}) {
           if (raw.lineTotalCents !== undefined && raw.lineTotalCents !== null && raw.lineTotalCents !== '') {
             lineTotalCents = Number(raw.lineTotalCents);
           } else {
-            lineTotalCents = Math.round(unitPriceCents * quantity);
+            lineTotalCents = multiplyCentsByScaledQuantity(unitPriceCents, qtyScaled);
           }
         }
 

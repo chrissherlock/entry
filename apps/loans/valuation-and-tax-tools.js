@@ -7,6 +7,14 @@
  */
 
 import { LedgerError } from '../../src/models/ledger/ledger.js';
+import {
+  FIXED_POINT_SCALE,
+  roundHalfUpBigInt,
+  roundSymmetricCents,
+  annualRateToMonthlyFixed,
+  presentValueCashFlowsFixed,
+  fixedPointToNumber,
+} from '../../packages/shared-runtime/index.js';
 
 export function remeasureForeignCurrencyTranche(
   db,
@@ -112,25 +120,22 @@ export function simulateLoanRefinance({
   newUpfrontFeeCents = 0,
 } = {}) {
   const prin = Math.round(Number(carryingPrincipalCents || 0));
-  const rem = Math.max(1, Number(remainingMonths || 12));
-  const origR = Number(originalEirAnnual || 0.06);
-  const newR = Number(newRateAnnual || 0.055);
-  const fees = Math.round(Number(breakCostCents || 0)) + Math.round(Number(newUpfrontFeeCents || 0));
+  const rem = Math.max(1, roundSymmetricCents(remainingMonths || 12));
+  const origRFixed = annualRateToMonthlyFixed(originalEirAnnual || 0.06);
+  const newRFixed = annualRateToMonthlyFixed(newRateAnnual || 0.055);
+  const fees = roundSymmetricCents(breakCostCents || 0) + roundSymmetricCents(newUpfrontFeeCents || 0);
 
-  const monthlyInt = Math.round((prin * newR) / 12);
+  const monthlyInt = Number(roundHalfUpBigInt(BigInt(prin) * newRFixed, FIXED_POINT_SCALE));
   const newCashFlowsCents = [];
   for (let m = 1; m <= rem; m += 1) {
     newCashFlowsCents.push(m === rem ? monthlyInt + prin : monthlyInt);
   }
 
-  const monthlyEir = origR / 12;
-  let pvNewCashFlowsCents = fees;
-  for (let m = 1; m <= rem; m += 1) {
-    pvNewCashFlowsCents += newCashFlowsCents[m - 1] / Math.pow(1 + monthlyEir, m);
-  }
-  const pvRoundedCents = Math.round(pvNewCashFlowsCents);
+  const pvRoundedCents = fees + presentValueCashFlowsFixed(newCashFlowsCents, origRFixed);
   const pvDeltaCents = pvRoundedCents - prin;
-  const pvDeltaPct = prin > 0 ? Number(((Math.abs(pvDeltaCents) / prin) * 100).toFixed(4)) : 0;
+  const pvDeltaPct = prin > 0
+    ? fixedPointToNumber(roundHalfUpBigInt(BigInt(Math.abs(pvDeltaCents)) * 100n * FIXED_POINT_SCALE, BigInt(prin)), 4)
+    : 0;
   const tenPct = {
     carryingAmountCents: prin,
     discountedNewCashFlowsCents: pvRoundedCents,
@@ -139,7 +144,7 @@ export function simulateLoanRefinance({
     isSubstantialExtinguishment: pvDeltaPct >= 10,
   };
 
-  const oldTotalInterestCents = Math.round((prin * origR * rem) / 12);
+  const oldTotalInterestCents = Number(roundHalfUpBigInt(BigInt(prin) * origRFixed * BigInt(rem), FIXED_POINT_SCALE));
   const newTotalInterestCents = monthlyInt * rem;
   const netInterestSavingsCents = oldTotalInterestCents - newTotalInterestCents - fees;
 

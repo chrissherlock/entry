@@ -9,7 +9,19 @@
  */
 
 import crypto from 'node:crypto';
-import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import {
+  withTransaction,
+  utcNowIso,
+  FIXED_POINT_SCALE,
+  roundHalfUpBigInt,
+  roundSymmetricCents,
+  rateBpsToMonthlyFixed,
+  annualRateToMonthlyFixed,
+  amortizingPaymentFixed,
+  presentValueCashFlowsFixed,
+  solvePeriodicRateBisectionFixed,
+  fixedPointToNumber,
+} from '../../packages/shared-runtime/index.js';
 import { enqueueLoanOutboxEvent } from './outbox-dispatcher.js';
 
 export class CorporateLoanError extends Error {
@@ -20,16 +32,6 @@ export class CorporateLoanError extends Error {
     this.code = code;
     this.details = details;
   }
-}
-
-function roundHalfUpBigInt(num, den) {
-  if (den <= 0n) return 0n;
-  const neg = num < 0n;
-  const absNum = neg ? -num : num;
-  const q = absNum / den;
-  const r = absNum % den;
-  const rounded = r * 2n >= den ? q + 1n : q;
-  return neg ? -rounded : rounded;
 }
 
 function addMonthsIso(dateIso, months) {
@@ -93,20 +95,15 @@ export function buildTrancheSchedule({
   repaymentType = 'AMORTIZING',
   startPeriodNo = 1,
 } = {}) {
-  const n = Math.max(1, Math.round(Number(termMonths || 12)));
-  const principal = Math.max(0, Math.round(Number(principalCents || 0)));
-  const fee = Math.max(0, Math.round(Number(establishmentFeeCents || 0)));
-  const r = Number(annualRateBps || 0) / 10000 / 12;
+  const n = Math.max(1, roundSymmetricCents(termMonths || 12));
+  const principal = Math.max(0, roundSymmetricCents(principalCents || 0));
+  const fee = Math.max(0, roundSymmetricCents(establishmentFeeCents || 0));
+  const rFixed = rateBpsToMonthlyFixed(annualRateBps || 0);
   const mode = String(repaymentType || 'AMORTIZING').toUpperCase();
 
   let monthlyPmt = 0;
   if (mode === 'AMORTIZING' && principal > 0) {
-    if (r === 0) {
-      monthlyPmt = Math.round(principal / n);
-    } else {
-      const factor = Math.pow(1 + r, n);
-      monthlyPmt = Math.round((principal * r * factor) / (factor - 1));
-    }
+    monthlyPmt = amortizingPaymentFixed(principal, rFixed, n);
   }
 
   const rows = [];
@@ -115,7 +112,7 @@ export function buildTrancheSchedule({
   const baseFeeAmort = Math.floor(fee / n);
 
   for (let i = 1; i <= n; i += 1) {
-    const interest = Math.round(bal * r);
+    const interest = Number(roundHalfUpBigInt(BigInt(bal) * rFixed, FIXED_POINT_SCALE));
     let prinRepay = 0;
     if (mode === 'AMORTIZING') {
       prinRepay = i === n ? bal : Math.max(0, Math.min(bal, monthlyPmt - interest));
@@ -146,21 +143,15 @@ export function buildTrancheSchedule({
  * value (principal - establishmentFee) to the present value of contractual cash flows.
  */
 export function computeEffectiveInterestRateAnnual(netCarryingCents, scheduleRows = []) {
-  const target = Number(netCarryingCents || 0);
+  const target = roundSymmetricCents(netCarryingCents || 0);
   if (target <= 0 || !scheduleRows.length) return 0;
-  const flows = scheduleRows.map((r) => Number(r.interestCents || 0) + Number(r.principalRepaymentCents || 0));
-  let lo = 0;
-  let hi = 0.5; // 50% monthly upper bound
-  for (let iter = 0; iter < 60; iter += 1) {
-    const mid = (lo + hi) / 2;
-    let pv = 0;
-    for (let t = 0; t < flows.length; t += 1) {
-      pv += flows[t] / Math.pow(1 + mid, t + 1);
-    }
-    if (pv > target) lo = mid;
-    else hi = mid;
-  }
-  return Number((((lo + hi) / 2) * 12).toFixed(6));
+  const flows = scheduleRows.map((r) => roundSymmetricCents(r.interestCents || 0) + roundSymmetricCents(r.principalRepaymentCents || 0));
+  const monthlyEirFixed = solvePeriodicRateBisectionFixed(target, flows, {
+    loFixed: 0n,
+    hiFixed: FIXED_POINT_SCALE / 2n,
+    iterations: 72,
+  });
+  return fixedPointToNumber(monthlyEirFixed * 12n, 6);
 }
 
 export function createCorporateLoanService(db) {
@@ -766,15 +757,16 @@ export function createCorporateLoanService(db) {
           startPeriodNo: nextPeriodNo,
         });
 
-        const origMonthlyEir = Number(tr.original_eir_annual || tr.annual_rate_bps / 10000) / 12;
-        let pvSum = cleanModFee;
-        for (let t = 0; t < prospective.length; t += 1) {
-          const cf = prospective[t].interestCents + prospective[t].principalRepaymentCents;
-          pvSum += cf / Math.pow(1 + origMonthlyEir, t + 1);
-        }
-        newPvAtOrigEirCents = Math.round(pvSum);
+        const origMonthlyEirFixed = tr.original_eir_annual
+          ? annualRateToMonthlyFixed(tr.original_eir_annual)
+          : rateBpsToMonthlyFixed(tr.annual_rate_bps);
+        const prospectiveFlows = prospective.map((r) => r.interestCents + r.principalRepaymentCents);
+        newPvAtOrigEirCents = cleanModFee + presentValueCashFlowsFixed(prospectiveFlows, origMonthlyEirFixed);
         pvDeltaPct = oldCarryingValueCents > 0
-          ? Number((Math.abs(newPvAtOrigEirCents - oldCarryingValueCents) / oldCarryingValueCents).toFixed(6))
+          ? fixedPointToNumber(
+              roundHalfUpBigInt(BigInt(Math.abs(newPvAtOrigEirCents - oldCarryingValueCents)) * FIXED_POINT_SCALE, BigInt(oldCarryingValueCents)),
+              6
+            )
           : 0;
         isSubstantial = pvDeltaPct >= 0.10;
 

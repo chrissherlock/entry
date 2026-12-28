@@ -4,8 +4,21 @@
  * SLV/TV tables), and US True-Lease Tax Guardrails (Rev. Proc. 75-21 & IRC §467).
  */
 
+import {
+  FIXED_POINT_SCALE,
+  roundSymmetricCents,
+  decimalToFixedPoint,
+  annualRateToMonthlyFixed,
+  discountAmountFixed,
+  presentValueAnnuityFixed,
+  presentValueCashFlowsScaled,
+  solvePeriodicRateBisectionFixed,
+  fixedPointToNumber,
+  roundHalfUpBigInt,
+} from '../../packages/shared-runtime/index.js';
+
 function roundCents(val) {
-  return Math.round(Number(val) || 0);
+  return roundSymmetricCents(val);
 }
 
 function addMonthsIso(dateIso, months) {
@@ -198,7 +211,8 @@ export function computeLeaseModification({
 
   const pvPayments = presentValueOfAnnuity(nextMonthlyPmt, r, remainingMonths, inAdvance);
   const terminal = Math.max(0, roundCents(revisedPurchaseOptionCents));
-  const pvTerminal = terminal > 0 ? roundCents(terminal / Math.pow(1 + r, remainingMonths)) : 0;
+  const rFixed = decimalToFixedPoint(r);
+  const pvTerminal = terminal > 0 ? discountAmountFixed(terminal, rFixed, remainingMonths) : 0;
   const newLiabilityCents = pvPayments + pvTerminal;
 
   let newRouAssetCents;
@@ -283,15 +297,10 @@ export function computeLeaseModification({
 
 export function presentValueOfAnnuity(paymentCents, periodicRate, periods, inAdvance = false) {
   const n = Math.max(0, Number(periods) || 0);
-  const pmt = Number(paymentCents) || 0;
+  const pmt = roundCents(paymentCents);
   if (n === 0 || pmt === 0) return 0;
-  if (periodicRate === 0) return roundCents(pmt * n);
-  let pv = 0;
-  for (let t = 1; t <= n; t++) {
-    const exp = inAdvance ? t - 1 : t;
-    pv += pmt / Math.pow(1 + periodicRate, exp);
-  }
-  return roundCents(pv);
+  const rateFixed = typeof periodicRate === 'bigint' ? periodicRate : decimalToFixedPoint(periodicRate);
+  return presentValueAnnuityFixed(pmt, rateFixed, n, inAdvance);
 }
 
 /**
@@ -328,7 +337,8 @@ export function computeInitialRouValuation({
     const condR = (Number(rateAnnual) || 0) / 12;
     let pvAmt = rawAmt;
     if (type === 'RESTORATION_PROVISION' && isFv && rawAmt > 0) {
-      pvAmt = condR > 0 ? roundCents(rawAmt / Math.pow(1 + condR, n)) : rawAmt;
+      const condRFixed = annualRateToMonthlyFixed(rateAnnual);
+      pvAmt = condRFixed > 0n ? discountAmountFixed(rawAmt, condRFixed, n) : rawAmt;
     }
     if (type === 'INITIAL_DIRECT_COST') idc += pvAmt;
     else if (type === 'PREPAID_RENT') prepaid += pvAmt;
@@ -472,7 +482,7 @@ export function classifyAndMeasureLease({
   const terminalCents =
     (purchaseOptionReasonablyCertain ? Number(purchaseOptionCents || 0) : 0) +
     Number(residualGuaranteeCents || 0);
-  const pvTerminal = terminalCents > 0 ? roundCents(terminalCents / Math.pow(1 + r, n)) : 0;
+  const pvTerminal = terminalCents > 0 ? discountAmountFixed(roundCents(terminalCents), decimalToFixedPoint(r), n) : 0;
   const initialLiabilityCents = pvPayments + pvTerminal;
   const rouValuation = computeInitialRouValuation({
     pvLeasePaymentsCents: initialLiabilityCents,
@@ -633,38 +643,36 @@ export function calculateLeaseVsBorrowToBuy({
   const ddr = Math.max(0, Math.min(1, Number(debtDisplacementRate) || 1));
   const br = Math.max(0, Number(borrowingRateAnnual) || 0);
 
-  const adrAnnual = (1 - mtr * ddr) * br;
-  const adrMonthly = adrAnnual / 12;
+  const adrAnnualFixed = decimalToFixedPoint((1 - mtr * ddr) * br);
+  const adrMonthlyFixed = roundHalfUpBigInt(adrAnnualFixed, 12n);
 
-  // Cash flows of leasing relative to buying:
-  // t=0: +equipmentCost saved; t=1..n: -afterTaxLeasePayment - lostDepreciationTaxShield; t=n: -afterTaxResidual
-  const monthlyDepr = cost / n;
-  let npvCents = cost;
-  for (let t = 1; t <= n; t++) {
-    const effTaxRate = t <= Number(taxHolidayPeriods || 0) ? 0 : mtr;
-    const afterTaxLeaseOut = pmt * (1 - effTaxRate);
-    const lostDeprShield = monthlyDepr * effTaxRate;
-    const cf = -(afterTaxLeaseOut + lostDeprShield);
-    npvCents += cf / Math.pow(1 + adrMonthly, t);
-  }
-  const afterTaxResidual = (Number(residualValueCents) || 0) * (1 - mtr);
-  npvCents -= afterTaxResidual / Math.pow(1 + adrMonthly, n);
+  const buildNalCashFlows = () => {
+    const flows = [];
+    const monthlyDepr = cost / n;
+    const afterTaxResidual = roundCents((Number(residualValueCents) || 0) * (1 - mtr));
+    for (let t = 1; t <= n; t++) {
+      const effTaxRate = t <= Number(taxHolidayPeriods || 0) ? 0 : mtr;
+      const cf = -roundCents(pmt * (1 - effTaxRate) + monthlyDepr * effTaxRate);
+      flows.push(t === n ? cf - afterTaxResidual : cf);
+    }
+    return flows;
+  };
+
+  const nalFlows = buildNalCashFlows();
+  const pvNalScaled = presentValueCashFlowsScaled(nalFlows, adrMonthlyFixed);
+  const npvCents = cost + Number(roundHalfUpBigInt(pvNalScaled, FIXED_POINT_SCALE));
 
   return {
-    adjustedDiscountRateAnnual: Number(adrAnnual.toFixed(6)),
-    netAdvantageToLeasingCents: roundCents(npvCents),
+    adjustedDiscountRateAnnual: fixedPointToNumber(adrAnnualFixed, 6),
+    netAdvantageToLeasingCents: npvCents,
     recommendation: npvCents >= 0 ? 'LEASE' : 'BORROW_TO_BUY',
     sensitivity: [-0.02, 0, 0.02].map((shift) => {
-      const shiftedAdr = Math.max(0.001, adrAnnual + shift) / 12;
-      let val = cost;
-      for (let t = 1; t <= n; t++) {
-        const effTax = t <= Number(taxHolidayPeriods || 0) ? 0 : mtr;
-        val += -(pmt * (1 - effTax) + monthlyDepr * effTax) / Math.pow(1 + shiftedAdr, t);
-      }
-      val -= afterTaxResidual / Math.pow(1 + shiftedAdr, n);
+      const shiftedAnnualFixed = decimalToFixedPoint(Math.max(0.001, ((1 - mtr * ddr) * br) + shift));
+      const shiftedMonthlyFixed = roundHalfUpBigInt(shiftedAnnualFixed, 12n);
+      const val = cost + Number(roundHalfUpBigInt(presentValueCashFlowsScaled(nalFlows, shiftedMonthlyFixed), FIXED_POINT_SCALE));
       return {
-        discountRateAnnual: Number(Math.max(0.001, adrAnnual + shift).toFixed(4)),
-        netAdvantageToLeasingCents: roundCents(val),
+        discountRateAnnual: fixedPointToNumber(shiftedAnnualFixed, 4),
+        netAdvantageToLeasingCents: val,
       };
     }),
   };
@@ -686,24 +694,14 @@ export function calculateLessorYieldAndSlv({
   const n = Math.max(1, Number(termMonths) || 36);
   const res = Number(residualValueCents) || 0;
 
-  // Bisection solver for monthly pre-tax IRR
-  let lo = -0.05;
-  let hi = 0.25;
-  const npvAt = (r) => {
-    let v = -cost;
-    for (let t = 1; t <= n; t++) {
-      v += pmt / Math.pow(1 + r, t);
-    }
-    v += res / Math.pow(1 + r, n);
-    return v;
-  };
-  for (let i = 0; i < 60; i++) {
-    const mid = (lo + hi) / 2;
-    if (npvAt(mid) > 0) lo = mid;
-    else hi = mid;
-  }
-  const monthlyIrr = (lo + hi) / 2;
-  const preTaxIrrAnnual = monthlyIrr * 12;
+  // Pure BigInt bisection solver for monthly pre-tax IRR
+  const irrFlows = Array.from({ length: n }, (_v, idx) => (idx === n - 1 ? roundCents(pmt) + roundCents(res) : roundCents(pmt)));
+  const monthlyIrrFixed = solvePeriodicRateBisectionFixed(roundCents(cost), irrFlows, {
+    loFixed: -(FIXED_POINT_SCALE / 20n), // -5% monthly
+    hiFixed: FIXED_POINT_SCALE / 4n,     // +25% monthly
+    iterations: 72,
+  });
+  const preTaxIrrAnnual = fixedPointToNumber(monthlyIrrFixed * 12n, 8);
   const afterTaxIrrAnnual = preTaxIrrAnnual * (1 - Math.max(0, Math.min(0.6, Number(taxRate) || 0)));
 
   // Build SLV % and Termination Value % schedule by period

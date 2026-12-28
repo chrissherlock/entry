@@ -61,3 +61,10 @@ This specification defines the single normative fixed-point monetary precision m
 ### Migration Compatibility
 - Existing SQLite `*_cents` columns store exact minor units for 2-decimal ledgers and remain backward-compatible without destructive rewrites.
 - Any future schema migration adding currency minor-unit columns must be deterministic, idempotent, and verified by round-trip checksum tests.
+
+## 7. Fixed-Point PV, Annuity, EIR, and Existing-Schedule Compatibility (`#155`)
+
+- **18-decimal `BigInt` financial engine:** `packages/shared-runtime/fixed-point-finance.js` (`FIXED_POINT_SCALE = 10n ** 18n`) implements exact binary exponentiation (`powFixedPoint`), single-sum discounting (`discountAmountFixed`), annuity PV (`presentValueAnnuityFixed`), cash-flow PV (`presentValueCashFlowsFixed`), amortising payments (`amortizingPaymentFixed`), and pure `BigInt` EIR bisection (`solvePeriodicRateBisectionFixed`).
+- **Negative-value rounding symmetry:** `roundHalfUpBigInt` and `roundSymmetricCents` round half-away-from-zero symmetrically (`round(2.5) === 3`, `round(-2.5) === -3`), eliminating `Math.round` negative asymmetry.
+- **Static guard:** `test/unit/shared/fixed-point-finance.test.js` runs inside `npm run test:accounting` and rejects `Math.pow` and `parseFloat` in guarded money-path files. Non-money retry backoff in `apps/loans/outbox-dispatcher.js` and `apps/leasing/outbox-dispatcher.js` is explicitly excluded.
+- **Existing lease and loan schedules:** Already-persisted historical schedule rows remain immutable in SQLite so posted entries and prior period balances never drift. New schedules, prospective modifications, and re-simulations use the exact fixed-point engine. They can differ by at most 1 cent from legacy float schedules on borderline `.5` cases.
