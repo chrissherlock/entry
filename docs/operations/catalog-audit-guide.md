@@ -54,7 +54,8 @@ The current Catalog model emits structured events for:
 - credentials and administrators: read-token creation/revocation, administrator creation/update/enable/disable, and password changes;
 - Catalog configuration and registry: global settings, default system, module enablement, archive/tutorial/environment/pipeline state, pipeline creation/deletion, and TEST verification;
 - operational API access: inventory, audit search/export/integrity, and Catalog API request outcomes;
-- lifecycle workflows: system create/clone/delete/restore, package import/promotion, backup and tutorial reset events where their workflow reaches the event append.
+- lifecycle workflows: system create/clone/delete/restore, package import/promotion, backup and tutorial reset events where their workflow reaches the event append;
+- tutorial factory-reset request outcomes: a dedicated request-level event distinguishes tutorial self-service, Catalog Administrator single-target and Catalog Administrator batch attempts; successful operations also retain target-specific lifecycle events. Denied self-service requests record only the server-resolved active tutorial target, never a caller-supplied cross-system target; denied administrator requests record no unverified target IDs.
 
 Low-risk read-only Catalog lookups that do not expose privileged cross-system inventory or audit data are not individually model-audited; route-level request instrumentation remains the coarse access record.
 
@@ -66,6 +67,7 @@ Low-risk read-only Catalog lookups that do not expose privileged cross-system in
 - Catalog-owned metadata mutations wrapped by the model's `atomicCatalogMutations` contract commit their Catalog database changes and structured event in one transaction. If the event insert fails, the mutation rolls back.
 - Catalog Admin login creates the session and success event in one transaction. Logout and observed session expiry/disablement delete the session and append the corresponding event in one transaction. Failed password attempts append a denial event before returning the authentication error.
 - Authentication and authorization denials rejected before controller execution are recorded by the authentication/authorization boundary where possible.
+- Tutorial reset denials reached by the route are recorded as `catalog.tutorial_factory_reset_attempt` with the authenticated actor, authority class, operation type, target scope, outcome, reason code and request correlation. For a denied tutorial-user cross-system attempt, the event identifies only the user's authenticated active tutorial system; it never stores the requested foreign system ID or label. Administrator target IDs are added only after the model has resolved and committed an authorised target set.
 - Audit write failures must be surfaced for covered security-sensitive mutations; the transaction must roll back the Catalog state change.
 - **Cross-resource limitation:** system provisioning, cloning, package promotion/application, backup/restore, and tutorial reset can modify filesystem or non-Catalog databases. SQLite cannot atomically commit those effects with the Catalog event. These workflows currently emit structured events, but crash consistency across all resources is not guaranteed. A durable intent/outbox plus restart reconciliation is required before claiming atomicity for them.
 - Post-response request instrumentation is best-effort and must not corrupt an already completed HTTP response.
