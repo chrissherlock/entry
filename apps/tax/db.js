@@ -27,6 +27,38 @@ export function ensureTaxSchema(db) {
       updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
+    CREATE TABLE IF NOT EXISTS tax_period_status_audit (
+      id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+      tax_period_id         TEXT NOT NULL REFERENCES tax_periods(tax_period_id) ON DELETE CASCADE,
+      from_status           TEXT NOT NULL,
+      to_status             TEXT NOT NULL,
+      actor_id              TEXT NOT NULL,
+      reason                TEXT NOT NULL DEFAULT '',
+      is_exceptional_reopen INTEGER NOT NULL DEFAULT 0 CHECK (is_exceptional_reopen IN (0, 1)),
+      created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+
+    CREATE TRIGGER IF NOT EXISTS trg_tax_periods_status_transition
+    BEFORE UPDATE OF status ON tax_periods
+    WHEN OLD.status != NEW.status AND NOT (
+      (OLD.status = 'OPEN' AND NEW.status = 'REVIEW') OR
+      (OLD.status = 'REVIEW' AND NEW.status IN ('OPEN', 'LODGED')) OR
+      (OLD.status = 'LODGED' AND NEW.status = 'LOCKED') OR
+      (
+        OLD.status IN ('LODGED', 'LOCKED') AND NEW.status = 'OPEN' AND EXISTS (
+          SELECT 1 FROM tax_period_status_audit a
+          WHERE a.tax_period_id = OLD.tax_period_id
+            AND a.from_status = OLD.status
+            AND a.to_status = 'OPEN'
+            AND a.is_exceptional_reopen = 1
+            AND a.created_at >= OLD.updated_at
+        )
+      )
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'TAX_PERIOD_INVALID_STATUS_TRANSITION');
+    END;
+
     CREATE TABLE IF NOT EXISTS loan_interest_tax_summaries (
       summary_id                  TEXT PRIMARY KEY,
       book_id                     TEXT NOT NULL DEFAULT 'default',

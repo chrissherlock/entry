@@ -152,6 +152,17 @@ export function createPayablesService(db) {
     receivedBy = 'receiver',
     inspectionStatus = 'PASSED',
   } = {}) {
+    const po = db
+      .prepare('SELECT id, book_id AS bookId, supplier_id AS supplierId FROM payables_purchase_orders WHERE id = ?')
+      .get(Number(purchaseOrderId));
+    if (!po) throw new PayablesError(`PO #${purchaseOrderId} not found.`, 404, 'PO_NOT_FOUND');
+    if (String(po.bookId) !== String(bookId) || Number(po.supplierId) !== Number(supplierId)) {
+      throw new PayablesError(
+        `Receipt supplier/book does not match PO #${purchaseOrderId} ownership.`,
+        409,
+        'SUPPLIER_PO_MISMATCH'
+      );
+    }
     const rNo = String(receiptNumber || `GRN-${crypto.randomBytes(3).toString('hex').toUpperCase()}`).trim();
     const info = db
       .prepare(`
@@ -231,35 +242,61 @@ export function createPayablesService(db) {
       throw new PayablesError('Supplier invoice gross amount exceeds the supported integer-cent range.', 400, 'INVALID_INVOICE_AMOUNTS');
     }
 
-    let matchStatus = 'UNMATCHED';
-    let matchVarianceCents = 0;
-
-    if (purchaseOrderId) {
-      const po = db
-        .prepare('SELECT id, total_cents AS totalCents FROM payables_purchase_orders WHERE id = ?')
-        .get(Number(purchaseOrderId));
-      if (!po) throw new PayablesError(`PO #${purchaseOrderId} not found.`, 404, 'PO_NOT_FOUND');
-
-      const poDiff = Math.abs(total - Number(po.totalCents));
-      matchVarianceCents = total - Number(po.totalCents);
-
-      if (requireThreeWayMatch) {
-        const recSum = Number(
-          db
-            .prepare("SELECT COALESCE(SUM(received_cents), 0) AS s FROM payables_receipts WHERE purchase_order_id = ? AND inspection_status = 'PASSED'")
-            .get(Number(purchaseOrderId)).s
-        );
-        const recDiff = Math.abs(total - recSum);
-        matchStatus =
-          poDiff <= toleranceCents && recDiff <= toleranceCents ? 'MATCHED' : 'EXCEPTION_HOLD';
-      } else {
-        matchStatus = poDiff <= toleranceCents ? 'MATCHED' : 'EXCEPTION_HOLD';
-      }
-    }
-
-    const approvalStatus = matchStatus === 'MATCHED' ? 'APPROVED' : 'PENDING_APPROVAL';
-
     return withTransaction(db, () => {
+      let matchStatus = 'UNMATCHED';
+      let matchVarianceCents = 0;
+      const plannedReceiptAllocations = [];
+
+      if (purchaseOrderId) {
+        const po = db
+          .prepare('SELECT id, book_id AS bookId, supplier_id AS supplierId, total_cents AS totalCents FROM payables_purchase_orders WHERE id = ?')
+          .get(Number(purchaseOrderId));
+        if (!po) throw new PayablesError(`PO #${purchaseOrderId} not found.`, 404, 'PO_NOT_FOUND');
+        if (String(po.bookId) !== String(bookId) || Number(po.supplierId) !== Number(supplierId)) {
+          throw new PayablesError(
+            `Invoice supplier/book does not match PO #${purchaseOrderId} ownership.`,
+            409,
+            'SUPPLIER_PO_MISMATCH'
+          );
+        }
+
+        const poDiff = Math.abs(total - Number(po.totalCents));
+        matchVarianceCents = total - Number(po.totalCents);
+
+        if (requireThreeWayMatch) {
+          const receipts = db.prepare(`
+            SELECT r.id, r.received_cents AS receivedCents,
+                   COALESCE((
+                     SELECT SUM(a.allocated_cents)
+                     FROM payables_invoice_receipt_allocations a
+                     WHERE a.receipt_id = r.id AND a.status = 'ACTIVE'
+                   ), 0) AS allocatedCents
+            FROM payables_receipts r
+            WHERE r.purchase_order_id = ? AND r.supplier_id = ? AND r.book_id = ? AND r.inspection_status = 'PASSED'
+            ORDER BY r.id ASC
+          `).all(Number(purchaseOrderId), Number(supplierId), String(bookId));
+          const availableSum = receipts.reduce((sum, r) => sum + Math.max(0, Number(r.receivedCents) - Number(r.allocatedCents)), 0);
+          const recDiff = Math.abs(total - availableSum);
+          matchStatus =
+            availableSum > 0 && poDiff <= toleranceCents && recDiff <= toleranceCents ? 'MATCHED' : 'EXCEPTION_HOLD';
+          if (matchStatus === 'MATCHED') {
+            let remainingToAllocate = Math.min(total, availableSum);
+            for (const r of receipts) {
+              if (remainingToAllocate <= 0) break;
+              const avail = Math.max(0, Number(r.receivedCents) - Number(r.allocatedCents));
+              if (avail <= 0) continue;
+              const take = Math.min(avail, remainingToAllocate);
+              plannedReceiptAllocations.push({ receiptId: Number(r.id), allocatedCents: take });
+              remainingToAllocate -= take;
+            }
+          }
+        } else {
+          matchStatus = poDiff <= toleranceCents ? 'MATCHED' : 'EXCEPTION_HOLD';
+        }
+      }
+
+      const approvalStatus = matchStatus === 'MATCHED' ? 'APPROVED' : 'PENDING_APPROVAL';
+
       const info = db
         .prepare(`
           INSERT INTO payables_invoices (
@@ -285,6 +322,13 @@ export function createPayablesService(db) {
           approvalStatus
         );
       const invId = Number(info.lastInsertRowid);
+
+      for (const alloc of plannedReceiptAllocations) {
+        db.prepare(`
+          INSERT INTO payables_invoice_receipt_allocations (invoice_id, receipt_id, purchase_order_id, allocated_cents, status)
+          VALUES (?, ?, ?, ?, 'ACTIVE')
+        `).run(invId, alloc.receiptId, Number(purchaseOrderId), alloc.allocatedCents);
+      }
 
       let outboxEvent = null;
       if (emitOutboxOnMatch && matchStatus === 'MATCHED') {

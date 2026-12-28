@@ -166,20 +166,53 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
     String(signingSecret || process.env.ENTRY_IDENTITY_SECRET || '').trim() ||
     crypto.createHash('sha256').update('entry-erp-local-identity-secret').digest('hex');
 
+  const ROLE_TOKEN_RE = /^[a-z0-9._:-]{1,64}$/i;
+
+  function validateRolesArray(roles, source = 'roles') {
+    if (!Array.isArray(roles) || roles.length === 0) {
+      throw new TypeError(`Invalid ${source}: expected a non-empty array of role identifiers.`);
+    }
+    const normalized = [];
+    for (const role of roles) {
+      if (typeof role !== 'string' || !ROLE_TOKEN_RE.test(role.trim())) {
+        throw new TypeError(`Invalid ${source}: every role entry must be a valid role identifier.`);
+      }
+      normalized.push(role.trim());
+    }
+    return normalized;
+  }
+
+  function parseRolesJson(rawJson) {
+    if (typeof rawJson !== 'string' || !rawJson.trim()) {
+      throw new TypeError('Invalid persisted roles_json: expected a non-empty JSON array of roles.');
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(rawJson);
+    } catch {
+      throw new TypeError('Invalid persisted roles_json: malformed JSON.');
+    }
+    return validateRolesArray(parsed, 'persisted roles_json');
+  }
+
   function mapUser(row) {
     if (!row) return null;
-    let roles = ['owner'];
+    const roles = parseRolesJson(row.rolesJson);
     let allowedAppKeys = [];
-    try { roles = JSON.parse(row.rolesJson || '["owner"]'); } catch { /* ignore */ }
-    try { allowedAppKeys = JSON.parse(row.allowedAppsJson || '[]'); } catch { /* ignore */ }
+    try {
+      const parsedApps = JSON.parse(row.allowedAppsJson || '[]');
+      allowedAppKeys = Array.isArray(parsedApps) ? parsedApps : [];
+    } catch {
+      throw new TypeError('Invalid persisted allowed_apps_json: malformed JSON.');
+    }
     return {
       userId: Number(row.id),
       username: row.username,
       email: row.email || '',
       displayName: row.displayName || row.username,
-      roles: Array.isArray(roles) ? roles : ['owner'],
+      roles,
       allAppsAccess: Boolean(row.allAppsAccess),
-      allowedAppKeys: Array.isArray(allowedAppKeys) ? allowedAppKeys : [],
+      allowedAppKeys,
       defaultEntityId: row.defaultEntityId || 'default',
       defaultLedgerId: Number(row.defaultLedgerId || 1),
       isDisabled: Boolean(row.isDisabled),
@@ -236,6 +269,7 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
       }
     }
     const accountingScope = normalizeAccountingScope(options.accountingScope ?? claims.accountingScope ?? null);
+    const validatedRoles = validateRolesArray(claims.roles, 'claims.roles');
     const nowSec = Math.floor(Date.now() / 1000);
     const payload = {
       tokenVersion: 2,
@@ -250,7 +284,7 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
       activeLedgerId: Number(claims.activeLedgerId || 1),
       activeSystemSlug: String(claims.activeSystemSlug || 'default'),
       duty: claims.duty === 'admin' ? 'admin' : 'operator',
-      roles: Array.isArray(claims.roles) ? claims.roles : ['owner'],
+      roles: validatedRoles,
       allAppsAccess: claims.allAppsAccess !== false,
       allowedAppKeys: Array.isArray(claims.allowedAppKeys) ? claims.allowedAppKeys : [],
       iat: nowSec,
@@ -287,6 +321,7 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
         payload.principalType !== identity.principalType ||
         payload.principalId !== identity.principalId
       ) return null;
+      validateRolesArray(payload.roles, 'token roles');
       const nowSec = Math.floor(Date.now() / 1000);
       if (
         !Number.isSafeInteger(payload.iat) ||

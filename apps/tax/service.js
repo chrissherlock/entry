@@ -142,18 +142,77 @@ export function createTaxService(db) {
     );
   }
 
-  function setTaxPeriodStatus(taxPeriodId, status) {
+  const ALLOWED_TAX_PERIOD_TRANSITIONS = Object.freeze({
+    OPEN: new Set(['REVIEW']),
+    REVIEW: new Set(['OPEN', 'LODGED']),
+    LODGED: new Set(['LOCKED']),
+    LOCKED: new Set([]),
+  });
+
+  function setTaxPeriodStatus(taxPeriodId, status, { actorId = 'system', reason = '' } = {}) {
     const period = getTaxPeriod(taxPeriodId);
     if (!period) throw new TaxError(`Tax period "${taxPeriodId}" not found.`, 404, 'TAX_PERIOD_NOT_FOUND');
     const clean = String(status).toUpperCase();
     if (!['OPEN', 'REVIEW', 'LODGED', 'LOCKED'].includes(clean)) {
       throw new TaxError(`Invalid tax period status "${status}".`, 400, 'INVALID_TAX_PERIOD_STATUS');
     }
-    db.prepare('UPDATE tax_periods SET status = ?, updated_at = ? WHERE tax_period_id = ?').run(
-      clean,
-      utcNowIso(),
-      String(taxPeriodId)
-    );
+    if (period.status === clean) return period;
+    const allowed = ALLOWED_TAX_PERIOD_TRANSITIONS[period.status] || new Set();
+    if (!allowed.has(clean)) {
+      const code = (period.status === 'LOCKED' || period.status === 'LODGED') ? 'TAX_PERIOD_LOCKED' : 'INVALID_TAX_PERIOD_TRANSITION';
+      const httpStatus = (period.status === 'LOCKED' || period.status === 'LODGED') ? 423 : 409;
+      throw new TaxError(
+        `Cannot transition tax period "${taxPeriodId}" from ${period.status} to ${clean}. Use the audited reopen workflow for lodged or locked periods.`,
+        httpStatus,
+        code
+      );
+    }
+    const now = utcNowIso();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare('UPDATE tax_periods SET status = ?, updated_at = ? WHERE tax_period_id = ?').run(
+        clean,
+        now,
+        String(taxPeriodId)
+      );
+      db.prepare(
+        `INSERT INTO tax_period_status_audit (tax_period_id, from_status, to_status, actor_id, reason, is_exceptional_reopen, created_at)
+         VALUES (?, ?, ?, ?, ?, 0, ?)`
+      ).run(String(taxPeriodId), period.status, clean, String(actorId || 'system').trim() || 'system', String(reason || '').trim(), now);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+    return getTaxPeriod(taxPeriodId);
+  }
+
+  function reopenTaxPeriod(taxPeriodId, { actorId, reason, hasReopenCapability = false } = {}) {
+    if (hasReopenCapability !== true) {
+      throw new TaxError('Reopening a lodged or locked tax period requires explicit tax-period reopen capability.', 403, 'TAX_REOPEN_FORBIDDEN');
+    }
+    const cleanActor = String(actorId || '').trim();
+    const cleanReason = String(reason || '').trim();
+    if (!cleanActor) throw new TaxError('actorId is required to reopen a tax period.', 400, 'TAX_REOPEN_ACTOR_REQUIRED');
+    if (cleanReason.length < 10) throw new TaxError('Reopening a tax period requires a reason of at least 10 characters.', 400, 'TAX_REOPEN_REASON_REQUIRED');
+    const period = getTaxPeriod(taxPeriodId);
+    if (!period) throw new TaxError(`Tax period "${taxPeriodId}" not found.`, 404, 'TAX_PERIOD_NOT_FOUND');
+    if (period.status !== 'LODGED' && period.status !== 'LOCKED') {
+      throw new TaxError(`Tax period "${taxPeriodId}" is ${period.status} and does not require exceptional reopening.`, 409, 'INVALID_TAX_PERIOD_TRANSITION');
+    }
+    const now = utcNowIso();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(
+        `INSERT INTO tax_period_status_audit (tax_period_id, from_status, to_status, actor_id, reason, is_exceptional_reopen, created_at)
+         VALUES (?, ?, 'OPEN', ?, ?, 1, ?)`
+      ).run(String(taxPeriodId), period.status, cleanActor, cleanReason, now);
+      db.prepare("UPDATE tax_periods SET status = 'OPEN', updated_at = ? WHERE tax_period_id = ?").run(now, String(taxPeriodId));
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
     return getTaxPeriod(taxPeriodId);
   }
 
@@ -168,9 +227,9 @@ export function createTaxService(db) {
   } = {}) {
     const period = getTaxPeriod(taxPeriodId);
     if (!period) throw new TaxError(`Tax period "${taxPeriodId}" not found.`, 404, 'TAX_PERIOD_NOT_FOUND');
-    if (period.status === 'LOCKED') {
+    if (period.status === 'LOCKED' || period.status === 'LODGED') {
       throw new TaxError(
-        `Tax period "${taxPeriodId}" is LOCKED and cannot be overwritten. Submit a period-adjustment record instead.`,
+        `Tax period "${taxPeriodId}" is ${period.status} and cannot be overwritten. Submit a period-adjustment record instead.`,
         423,
         'TAX_PERIOD_LOCKED'
       );
@@ -687,6 +746,7 @@ export function createTaxService(db) {
     createTaxPeriod,
     getTaxPeriod,
     setTaxPeriodStatus,
+    reopenTaxPeriod,
     ingestLoanInterestSummary,
     createEmployeeVehicleGstComponentAssessment,
     getEmployeeVehicleGstComponentAssessment,

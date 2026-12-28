@@ -174,6 +174,54 @@ export function ensurePayablesSchema(db) {
       created_at                     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
 
+    CREATE TABLE IF NOT EXISTS payables_invoice_receipt_allocations (
+      id                INTEGER PRIMARY KEY AUTOINCREMENT,
+      invoice_id        INTEGER NOT NULL REFERENCES payables_invoices(id) ON DELETE RESTRICT,
+      receipt_id        INTEGER NOT NULL REFERENCES payables_receipts(id) ON DELETE RESTRICT,
+      purchase_order_id INTEGER NOT NULL REFERENCES payables_purchase_orders(id) ON DELETE RESTRICT,
+      allocated_cents   INTEGER NOT NULL CHECK (allocated_cents > 0),
+      status            TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'RELEASED')),
+      created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (invoice_id, receipt_id)
+    );
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_receipts_po_ownership
+    BEFORE INSERT ON payables_receipts
+    WHEN NOT EXISTS (
+      SELECT 1 FROM payables_purchase_orders po
+      WHERE po.id = NEW.purchase_order_id
+        AND po.supplier_id = NEW.supplier_id
+        AND po.book_id = NEW.book_id
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_RECEIPT_PO_OWNERSHIP_MISMATCH');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_invoices_po_ownership
+    BEFORE INSERT ON payables_invoices
+    WHEN NEW.purchase_order_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM payables_purchase_orders po
+      WHERE po.id = NEW.purchase_order_id
+        AND po.supplier_id = NEW.supplier_id
+        AND po.book_id = NEW.book_id
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_INVOICE_PO_OWNERSHIP_MISMATCH');
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS trg_payables_receipt_alloc_no_overconsume
+    BEFORE INSERT ON payables_invoice_receipt_allocations
+    WHEN NEW.status = 'ACTIVE' AND (
+      COALESCE((
+        SELECT SUM(allocated_cents) FROM payables_invoice_receipt_allocations
+        WHERE receipt_id = NEW.receipt_id AND status = 'ACTIVE'
+      ), 0) + NEW.allocated_cents
+      > COALESCE((SELECT received_cents FROM payables_receipts WHERE id = NEW.receipt_id), 0)
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'PAYABLES_RECEIPT_OVER_ALLOCATED');
+    END;
+
     CREATE TABLE IF NOT EXISTS payables_events_outbox (
       id               INTEGER PRIMARY KEY AUTOINCREMENT,
       idempotency_key  TEXT NOT NULL UNIQUE,

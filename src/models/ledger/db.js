@@ -2912,6 +2912,27 @@ export function ensureBooksCoreSchema(db, options = {}) {
         BEGIN
           SELECT RAISE(ABORT, 'Posted journal lines (entry, account, debit, credit) are immutable.');
         END;
+        CREATE TRIGGER IF NOT EXISTS trg_journal_lines_same_ledger
+        BEFORE INSERT ON journal_lines
+        WHEN NOT EXISTS (
+          SELECT 1
+          FROM journal_entries je
+          JOIN accounts a ON a.id = NEW.account_id
+          WHERE je.id = NEW.entry_id AND je.ledger_id = a.ledger_id
+        )
+        BEGIN
+          SELECT RAISE(ABORT, 'JOURNAL_LINE_LEDGER_MISMATCH: journal line account must belong to the same ledger as its journal entry.');
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_journal_entries_no_delete
+        BEFORE DELETE ON journal_entries
+        BEGIN
+          SELECT RAISE(ABORT, 'POSTED_JOURNAL_DELETE_FORBIDDEN: posted journal entries cannot be deleted; use a reversing journal.');
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_journal_lines_no_delete
+        BEFORE DELETE ON journal_lines
+        BEGIN
+          SELECT RAISE(ABORT, 'POSTED_JOURNAL_DELETE_FORBIDDEN: posted journal lines cannot be deleted; use a reversing journal.');
+        END;
       `);
       createIndexes(db);
     }

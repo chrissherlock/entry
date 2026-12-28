@@ -186,25 +186,6 @@ export function createInvestmentsService(db) {
     const sellUnitsBig = parseScaledDecimal(units, PRECISION_SCALES.UNITS);
     if (sellUnitsBig <= 0n) throw new InvestmentsError('Sell units must be positive.', 400, 'INVALID_UNITS');
 
-    const openLots = db
-      .prepare(`
-        SELECT id, remaining_units_scaled AS remainingUnitsScaled,
-               remaining_cost_cents AS remainingCostCents
-        FROM investment_tax_lots
-        WHERE book_id = ? AND security_id = ? AND status = 'OPEN'
-        ORDER BY acquired_date ASC, id ASC
-      `)
-      .all(String(bookId), sec.id);
-
-    const totalOpenUnits = openLots.reduce((acc, l) => acc + BigInt(l.remainingUnitsScaled), 0n);
-    if (sellUnitsBig > totalOpenUnits) {
-      throw new InvestmentsError(
-        `Insufficient open units to sell ${units} ${sec.ticker}.`,
-        422,
-        'INSUFFICIENT_UNITS'
-      );
-    }
-
     const settle = computeTradeSettlementCents({
       side: 'SELL',
       units,
@@ -215,42 +196,61 @@ export function createInvestmentsService(db) {
     const tDate = String(tradeDate).slice(0, 10);
     const sDate = String(settlementDate || tDate).slice(0, 10);
 
-    // Build FIFO lot consumption slices
-    let remainingToSell = sellUnitsBig;
-    const lotSlices = [];
-    for (const lot of openLots) {
-      if (remainingToSell <= 0n) break;
-      const lotUnits = BigInt(lot.remainingUnitsScaled);
-      const takeUnits = remainingToSell < lotUnits ? remainingToSell : lotUnits;
-      const lotCost = BigInt(lot.remainingCostCents);
-      // Full lot consumes exact remainingCostCents; partial lot rounds half-away-from-zero
-      const allocatedCost =
-        takeUnits === lotUnits
-          ? Number(lotCost)
-          : Number(roundHalfAwayFromZero(lotCost * takeUnits, lotUnits));
-      lotSlices.push({
-        lotId: lot.id,
-        takeUnitsBig: takeUnits,
-        newRemainingUnitsBig: lotUnits - takeUnits,
-        newRemainingCostCents: Number(lotCost) - allocatedCost,
-        unitsDisposed: formatScaledDecimal(takeUnits, PRECISION_SCALES.UNITS),
-        costBasisCents: allocatedCost,
-      });
-      remainingToSell -= takeUnits;
-    }
-
-    const allocated = allocateDisposalLotsToCents({
-      totalProceedsCents: settle.netSettlementCents,
-      lots: lotSlices.map((s) => ({
-        lotId: s.lotId,
-        unitsDisposed: s.unitsDisposed,
-        costBasisCents: s.costBasisCents,
-      })),
-    });
-
-    const totalRealizedGainCents = allocated.allocations.reduce((s, a) => s + a.realizedGainLossCents, 0);
-
     return withTransaction(db, () => {
+      const openLots = db
+        .prepare(`
+          SELECT id, remaining_units_scaled AS remainingUnitsScaled,
+                 remaining_cost_cents AS remainingCostCents
+          FROM investment_tax_lots
+          WHERE book_id = ? AND security_id = ? AND status = 'OPEN'
+          ORDER BY acquired_date ASC, id ASC
+        `)
+        .all(String(bookId), sec.id);
+
+      const totalOpenUnits = openLots.reduce((acc, l) => acc + BigInt(l.remainingUnitsScaled), 0n);
+      if (sellUnitsBig > totalOpenUnits) {
+        throw new InvestmentsError(
+          `Insufficient open units to sell ${units} ${sec.ticker}.`,
+          422,
+          'INSUFFICIENT_UNITS'
+        );
+      }
+
+      // Build FIFO lot consumption slices inside the IMMEDIATE write transaction (#933)
+      let remainingToSell = sellUnitsBig;
+      const lotSlices = [];
+      for (const lot of openLots) {
+        if (remainingToSell <= 0n) break;
+        const lotUnits = BigInt(lot.remainingUnitsScaled);
+        const takeUnits = remainingToSell < lotUnits ? remainingToSell : lotUnits;
+        const lotCost = BigInt(lot.remainingCostCents);
+        const allocatedCost =
+          takeUnits === lotUnits
+            ? Number(lotCost)
+            : Number(roundHalfAwayFromZero(lotCost * takeUnits, lotUnits));
+        lotSlices.push({
+          lotId: lot.id,
+          expectedRemainingUnits: String(lot.remainingUnitsScaled),
+          takeUnitsBig: takeUnits,
+          newRemainingUnitsBig: lotUnits - takeUnits,
+          newRemainingCostCents: Number(lotCost) - allocatedCost,
+          unitsDisposed: formatScaledDecimal(takeUnits, PRECISION_SCALES.UNITS),
+          costBasisCents: allocatedCost,
+        });
+        remainingToSell -= takeUnits;
+      }
+
+      const allocated = allocateDisposalLotsToCents({
+        totalProceedsCents: settle.netSettlementCents,
+        lots: lotSlices.map((s) => ({
+          lotId: s.lotId,
+          unitsDisposed: s.unitsDisposed,
+          costBasisCents: s.costBasisCents,
+        })),
+      });
+
+      const totalRealizedGainCents = allocated.allocations.reduce((s, a) => s + a.realizedGainLossCents, 0);
+
       const tInfo = db
         .prepare(`
           INSERT INTO investment_trades (
@@ -277,17 +277,25 @@ export function createInvestmentsService(db) {
       for (let i = 0; i < lotSlices.length; i += 1) {
         const slice = lotSlices[i];
         const alloc = allocated.allocations[i];
-        db.prepare(`
+        const updated = db.prepare(`
           UPDATE investment_tax_lots
           SET remaining_units_scaled = ?, remaining_cost_cents = ?,
               status = CASE WHEN ? = '0' THEN 'CLOSED' ELSE 'OPEN' END
-          WHERE id = ?
+          WHERE id = ? AND remaining_units_scaled = ? AND status = 'OPEN'
         `).run(
           slice.newRemainingUnitsBig.toString(),
           slice.newRemainingCostCents,
           slice.newRemainingUnitsBig.toString(),
-          slice.lotId
+          slice.lotId,
+          slice.expectedRemainingUnits
         );
+        if (Number(updated.changes) !== 1) {
+          throw new InvestmentsError(
+            `Concurrent FIFO tax-lot modification detected for lot #${slice.lotId}; retry the sell trade.`,
+            409,
+            'CONCURRENT_LOT_CONFLICT'
+          );
+        }
         db.prepare(`
           INSERT INTO investment_disposals (
             sell_trade_id, tax_lot_id, disposed_units_scaled,

@@ -268,6 +268,17 @@ export function createLeasingRouter({
           'A trusted human or integration principal is required.'
         );
       }
+      const primaryRole = Array.isArray(claims.roles) && typeof claims.roles[0] === 'string' && claims.roles[0].trim()
+        ? claims.roles[0].trim()
+        : '';
+      if (!primaryRole) {
+        return rejectIdentity(
+          res,
+          req,
+          'INVALID_ROLE_CLAIM',
+          'A valid non-empty role claim is required.'
+        );
+      }
       req.user = {
         id: claims.principalId,
         principalType: claims.principalType,
@@ -276,7 +287,7 @@ export function createLeasingRouter({
           : { isDisabled: false }),
         tenantErpGuid: claims.tenantErpGuid,
         username: claims.username,
-        role: claims.roles?.[0] || 'owner',
+        role: primaryRole,
         activeDuty: claims.duty || 'operator',
         allAppsAccess: claims.allAppsAccess,
         allowedAppKeys: claims.allowedAppKeys,
