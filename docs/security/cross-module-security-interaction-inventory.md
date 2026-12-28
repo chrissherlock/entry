@@ -424,3 +424,14 @@ Further inspection of src/controllers/ledger-events.js and src/models/accounting
 This distinction matters: HMAC validity, canonical module-key/namespace validation and module-GUID ownership validation are separate checks. The source review has not demonstrated an external exploit, and some downstream accounting operations have additional ownership checks. However, a uniform producer-identity binding contract is not established by the generic controller path alone.
 
 **Disposition:** Keep module-GUID source/validation within the module adoption issues (#1106 and #1107) and the common receiver contract in #1104. Do not create a fourth overlapping issue: Stock and Treasury adoption already own their request-input boundaries, while #1104 owns the common Books receiver semantics. The other module dispatchers must be checked for whether they pass a GUID, derive one server-side or intentionally omit it for single-database mode.
+
+
+### 17.1 Module-GUID input variation across the five routes
+
+A follow-up comparison of the route-to-service arguments found another identity-source divergence:
+
+- Assets, Investments, Projects and Payables dispatch routes call their service dispatcher without a moduleGuid argument; the service method defaults it to null, so the shared Books adapter signs an empty module GUID.
+- Receivables explicitly resolves the module GUID from the trusted registered module record in req.system/req.ctx system metadata and passes that value to its dispatcher.
+- Single-database mode may legitimately have no registered module GUID. The unresolved question is whether the four null-GUID paths are intentionally single-database-only, or whether Catalog-mode dispatch is omitting an available registered module identity.
+
+This is not proof that an empty GUID is invalid. It is a mode-specific identity binding question that must be answered before accepting the five-module mapping. #1108 AC-01.1 owns the source/deployment-mode trace; #1104 defines the common identity contract.
