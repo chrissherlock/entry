@@ -82,3 +82,10 @@ The two tenant identity binders in src/app.js produce the same trusted typed-pri
 | Payroll → Leasing background worker | Service-initiated signed dispatch after an authenticated API request starts/re-attaches a timer worker; manual dispatch separately requires payroll.manage. | Model service-owned authority and explicit system provenance; do not require an interactive human permission on the worker itself. |
 
 These are not presumed duplicate implementations. Their distinct execution principals, receivers and business operations must be represented in the canonical matrix and retained only with a bounded responsibility and common policy semantics.
+
+
+## Producer module-GUID binding distinction
+
+The Books receiver currently verifies the first-party HMAC against the module GUID supplied in the request and separately validates the canonical source module key/event namespace. The controller does not visibly perform a generic lookup binding that supplied GUID to the tenant's registered module record. Event-specific ownership and lineage checks exist downstream, but are not a universal producer-registration check.
+
+Therefore the convergence matrix must track three separate responsibilities: (1) cryptographic proof over the claimed producer/GUID/idempotency tuple, (2) canonical source-key and event-namespace validation, and (3) binding the producer GUID to trusted tenant/module registration where the deployment mode requires one. A valid HMAC over a caller-supplied GUID must not be treated as proof that the GUID itself is authoritative. Module-specific remediation remains in #1106/#1107; common receiver semantics remain in #1104.
