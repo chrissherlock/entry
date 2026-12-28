@@ -18,6 +18,7 @@ import {
   simulateDebtPayoffStrategies,
 } from './interest-engine.js';
 import {
+  LoanOutboxSecurityError,
   enqueueLoanOutboxEvent,
   dispatchLoanOutbox,
   getLoanControlBalances,
@@ -231,10 +232,79 @@ export function createLoanApp({
     res.json({ comparison: simulateDebtPayoffStrategies(req.body ?? {}) });
   });
 
-  router.post('/api/v1/outbox/enqueue', requireAuth, (req, res) => {
-    const ctx = getLoanContext(req);
-    const evt = enqueueLoanOutboxEvent(ctx.loanDb, req.body ?? {});
-    res.status(201).json({ outboxEvent: evt });
+  // Privileged authorization guard for direct Loan outbox enqueue/dispatch (#248)
+  const requireLoanOutboxPrivilege = (req, res, next) => {
+    const user = req.user;
+    if (!user || typeof user !== 'object') {
+      return res.status(401).json({ error: 'Authentication required.', code: 'AUTH_REQUIRED' });
+    }
+    const loanGrant = req.moduleGrants?.loans || user.moduleGrants?.loans || null;
+    if (loanGrant) {
+      const tier = String(loanGrant.operationalRole || 'none').toLowerCase();
+      if (!['approver', 'owner'].includes(tier)) {
+        return res.status(403).json({
+          error: 'Privileged Entry.Loan approver or owner authority is required for direct outbox operations.',
+          code: 'LOAN_OUTBOX_FORBIDDEN',
+        });
+      }
+      return next();
+    }
+    const role = String(user.role || '').toLowerCase();
+    const privilegedRoles = new Set(['owner', 'admin', 'controller']);
+    if (!privilegedRoles.has(role)) {
+      return res.status(403).json({
+        error: 'Privileged Entry.Loan authority is required for direct outbox operations.',
+        code: 'LOAN_OUTBOX_FORBIDDEN',
+      });
+    }
+    return next();
+  };
+
+  router.post('/api/v1/outbox/enqueue', requireAuth, checkAppAccess, requireLoanOutboxPrivilege, (req, res) => {
+    try {
+      const ctx = getLoanContext(req);
+      const body = req.body ?? {};
+      const activeLedgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : null;
+      if (
+        Number.isSafeInteger(activeLedgerId) &&
+        activeLedgerId > 0 &&
+        body.ledgerId !== undefined &&
+        body.ledgerId !== null &&
+        Number(body.ledgerId) !== activeLedgerId
+      ) {
+        return res.status(403).json({
+          error: 'Cross-ledger outbox enqueue is forbidden.',
+          code: 'LOAN_OUTBOX_SCOPE_MISMATCH',
+        });
+      }
+      const activeEntityId = req.user?.activeEntityId ? String(req.user.activeEntityId).trim() : null;
+      if (
+        activeEntityId &&
+        body.entityId !== undefined &&
+        body.entityId !== null &&
+        String(body.entityId).trim() !== activeEntityId
+      ) {
+        return res.status(403).json({
+          error: 'Cross-entity outbox enqueue is forbidden.',
+          code: 'LOAN_OUTBOX_SCOPE_MISMATCH',
+        });
+      }
+      const headerIdem = req.headers?.['idempotency-key'];
+      const evt = enqueueLoanOutboxEvent(ctx.loanDb, {
+        ...body,
+        ledgerId: Number.isSafeInteger(activeLedgerId) && activeLedgerId > 0 ? activeLedgerId : (body.ledgerId ?? 1),
+        entityId: activeEntityId || body.entityId || 'default',
+        idempotencyKey: headerIdem || body.idempotencyKey || null,
+        requireExplicitIdempotencyKey: true,
+        enforceEventAllowlist: true,
+      });
+      res.status(evt.idempotentReplay ? 200 : 201).json({ outboxEvent: evt });
+    } catch (err) {
+      if (err instanceof LoanOutboxSecurityError) {
+        return res.status(err.status).json({ error: err.message, code: err.code });
+      }
+      throw err;
+    }
   });
 
   router.get('/api/v1/outbox', requireAuth, (req, res) => {
@@ -252,7 +322,7 @@ export function createLoanApp({
     res.json({ events: mapOutboxRecoveryRows(rows) });
   });
 
-  router.post('/api/v1/outbox/dispatch', requireAuth, async (req, res) => {
+  router.post('/api/v1/outbox/dispatch', requireAuth, checkAppAccess, requireLoanOutboxPrivilege, async (req, res) => {
     try {
       const ctx = getLoanContext(req);
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);

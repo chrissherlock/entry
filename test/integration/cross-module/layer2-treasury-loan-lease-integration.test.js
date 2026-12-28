@@ -169,6 +169,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
         eventType: 'LOAN_INTEREST_ACCRUED',
         facilityId: 1,
         effectiveDate: '2026-11-30',
+        idempotencyKey: 'ln:interest:1:2026-11-30',
         description: 'November home loan interest accrual',
         payload: { amountCents: auditRes.data.audit.totalCalculatedInterestCents },
       },

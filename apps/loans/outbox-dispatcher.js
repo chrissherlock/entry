@@ -4,9 +4,29 @@
  */
 
 import crypto from 'node:crypto';
-import { utcNowIso } from '../../src/models/ledger/db.js';
-import { getCurrentTraceContext, runWithTraceContext } from '../../src/middleware/request-tracing.js';
+import {
+  utcNowIso,
+  getCurrentTraceContext,
+  runWithTraceContext,
+} from '../../packages/shared-runtime/index.js';
 import { createBooksOutboxAdapter, dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
+
+export const ALLOWED_LOAN_EVENT_TYPES = Object.freeze([
+  'LOAN_OPENING_RECORDED',
+  'LOAN_REPAYMENT_POSTED',
+  'LOAN_INTEREST_ACCRUED',
+  'LOAN_LIABILITY_RECLASSIFIED',
+  'LOAN_MODIFIED_OR_EXTINGUISHED',
+]);
+
+export class LoanOutboxSecurityError extends Error {
+  constructor(message, status = 400, code = 'LOAN_OUTBOX_ERROR') {
+    super(message);
+    this.name = 'LoanOutboxSecurityError';
+    this.status = status;
+    this.code = code;
+  }
+}
 
 const NON_RETRYABLE_CODES = new Set([
   'CONTROL_ACCOUNT_OWNER_MISMATCH',
@@ -28,11 +48,43 @@ export function enqueueLoanOutboxEvent(
     description = '',
     payload = {},
     idempotencyKey = null,
+    requireExplicitIdempotencyKey = false,
+    enforceEventAllowlist = false,
   } = {}
 ) {
+  const cleanEventType = String(eventType || '').trim();
+  if (enforceEventAllowlist && !ALLOWED_LOAN_EVENT_TYPES.includes(cleanEventType)) {
+    throw new LoanOutboxSecurityError(
+      `Event type "${cleanEventType}" is not an allowed Entry.Loan accounting event.`,
+      400,
+      'INVALID_LOAN_EVENT_TYPE'
+    );
+  }
+  const explicitKey = typeof idempotencyKey === 'string' ? idempotencyKey.trim() : '';
+  if (requireExplicitIdempotencyKey && explicitKey.length < 6) {
+    throw new LoanOutboxSecurityError(
+      'A stable caller-supplied idempotencyKey (min 6 characters) is required.',
+      400,
+      'IDEMPOTENCY_KEY_REQUIRED'
+    );
+  }
   const idem =
-    idempotencyKey ||
-    `ln_${String(eventType || 'event').toLowerCase()}_${facilityId}_${crypto.randomBytes(4).toString('hex')}`;
+    explicitKey ||
+    `ln_${String(cleanEventType || 'event').toLowerCase()}_${facilityId}_${crypto.randomBytes(4).toString('hex')}`;
+
+  const existing = db
+    .prepare('SELECT id, idempotency_key AS idempotencyKey, event_type AS eventType, status FROM loan_events_outbox WHERE idempotency_key = ?')
+    .get(idem);
+  if (existing) {
+    return {
+      outboxEventId: Number(existing.id),
+      idempotencyKey: existing.idempotencyKey,
+      eventType: existing.eventType,
+      status: existing.status,
+      idempotentReplay: true,
+    };
+  }
+
   const info = db
     .prepare(`
       INSERT INTO loan_events_outbox (
@@ -42,7 +94,7 @@ export function enqueueLoanOutboxEvent(
     `)
     .run(
       idem,
-      String(eventType),
+      cleanEventType,
       Number(facilityId || 0),
       Number(facilityId || 0),
       String(entityId || 'default'),
@@ -55,8 +107,9 @@ export function enqueueLoanOutboxEvent(
   return {
     outboxEventId: Number(info.lastInsertRowid),
     idempotencyKey: idem,
-    eventType: String(eventType),
+    eventType: cleanEventType,
     status: 'pending',
+    idempotentReplay: false,
   };
 }
 
