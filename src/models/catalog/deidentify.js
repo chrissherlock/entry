@@ -252,6 +252,23 @@ export function deidentifySystemDatabase(
       )
       .all();
     const userPseudonyms = new Map();
+    const sourceIdentityValues = new Set(
+      users.flatMap((user) => [user.username, user.email])
+        .map((value) => String(value || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+    let pseudonymPrefix = 'sandbox-user-';
+    let pseudonymSuffix = 0;
+    const pseudonymCollidesWithSource = (prefix) => users.some((user) => {
+      const suffix = String(user.id).padStart(6, '0');
+      return sourceIdentityValues.has(`${prefix}${suffix}`.toLowerCase()) ||
+        sourceIdentityValues.has(`${prefix}${suffix}@redacted.invalid`.toLowerCase());
+    });
+    while (pseudonymCollidesWithSource(pseudonymPrefix)) {
+      pseudonymSuffix += 1;
+      pseudonymPrefix = `sandbox-clone-user-${pseudonymSuffix}-`;
+    }
+
     const originalUsernames = new Set(
       users.map((user) => String(user.username || '').trim().toLowerCase()).filter(Boolean)
     );
@@ -288,7 +305,7 @@ export function deidentifySystemDatabase(
     );
     users.forEach((u) => {
       const num = String(u.id).padStart(6, '0');
-      const pseudoUsername = `sandbox-user-${num}`;
+      const pseudoUsername = `${pseudonymPrefix}${num}`;
       const pseudoEmail = `sandbox-user-${num}@redacted.invalid`;
       const pseudoGiven = 'Sandbox';
       const pseudoFamily = `User ${pad3(u.id)}`;
