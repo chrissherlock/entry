@@ -340,7 +340,7 @@ export function deidentifySystemDatabase(
     users.forEach((u) => {
       const num = String(u.id).padStart(6, '0');
       const pseudoUsername = `${pseudonymPrefix}${num}`;
-      const pseudoEmail = `sandbox-user-${num}@redacted.invalid`;
+      const pseudoEmail = `${pseudonymPrefix}${num}@redacted.invalid`;
       const pseudoGiven = 'Sandbox';
       const pseudoFamily = `User ${pad3(u.id)}`;
       const pseudoFull = `Sandbox User ${pad3(u.id)}`;
