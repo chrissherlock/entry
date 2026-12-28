@@ -269,17 +269,30 @@ function catalogAuditQuery(includeCursor = true) {
   return params;
 }
 
+let catalogAuditGeneration = 0;
+let catalogAuditInFlightOlder = false;
+
 async function loadCatalogAuditEvents(older = false) {
   const tbody = document.getElementById('catalog-audit-tbody');
   const status = document.getElementById('catalog-audit-status');
+  const more = document.getElementById('catalog-audit-more');
   if (!tbody) return;
-  if (!older) {
+  if (older) {
+    if (catalogAuditInFlightOlder || !catalogAuditCursor) return;
+    catalogAuditInFlightOlder = true;
+    if (more) more.disabled = true;
+  } else {
+    catalogAuditGeneration += 1;
+    catalogAuditInFlightOlder = false;
     catalogAuditCursor = null;
+    if (more) more.disabled = true;
     tbody.innerHTML = '<tr><td colspan="7" class="muted">Loading audit events…</td></tr>';
   }
+  const requestGeneration = catalogAuditGeneration;
   try {
     const params = catalogAuditQuery(older);
     const data = await api(`/api/v1/catalog/audit-events?${params.toString()}`);
+    if (requestGeneration !== catalogAuditGeneration) return;
     const events = data.events || [];
     const rows = events.map((event) => `<tr>
       <td>${escapeHtml(formatDateTimeInZone(event.occurredAt, catalogSettings))}</td>
@@ -293,12 +306,16 @@ async function loadCatalogAuditEvents(older = false) {
     if (older) tbody.insertAdjacentHTML('beforeend', rows);
     else tbody.innerHTML = rows || '<tr><td colspan="7" class="empty-state">No audit events match these filters.</td></tr>';
     catalogAuditCursor = data.nextCursor;
-    const more = document.getElementById('catalog-audit-more');
-    if (more) more.disabled = !catalogAuditCursor;
     if (status) status.textContent = `${older ? 'Loaded older events. ' : ''}${events.length} events returned · newest first`;
   } catch (err) {
+    if (requestGeneration !== catalogAuditGeneration) return;
     if (status) status.textContent = 'Audit events could not be loaded.';
     if (!older) tbody.innerHTML = `<tr><td colspan="7" class="empty-state">${escapeHtml(err.message)}</td></tr>`;
+  } finally {
+    if (requestGeneration === catalogAuditGeneration) {
+      if (older) catalogAuditInFlightOlder = false;
+      if (more) more.disabled = !catalogAuditCursor;
+    }
   }
 }
 

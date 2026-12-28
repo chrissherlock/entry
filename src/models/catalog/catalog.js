@@ -1245,21 +1245,58 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   if (legacyAuditTable) {
     catalogDb.exec('BEGIN IMMEDIATE');
     try {
-      const legacyRows = catalogDb.prepare(
-        'SELECT id, actor_username, action, target_slug, target_label, details_json, created_at FROM catalog_audit_logs ORDER BY id ASC'
-      ).all();
-      for (const row of legacyRows) {
-        let details = {};
-        try { details = JSON.parse(row.details_json || '{}'); } catch { details = { legacyDetailsInvalid: true }; }
-        auditEvents.record({
-          actor: row.actor_username || 'unknown',
-          action: row.action || 'catalog.legacy_event',
-          targetType: row.target_label ? 'catalog-resource' : 'catalog',
-          targetId: row.target_slug || '',
-          outcome: /denied|reject|fail|invalid/i.test(row.action || '') ? 'denied' : 'success',
-          details: { ...details, migratedFromLegacyAuditId: Number(row.id), legacyTargetLabel: row.target_label || '' },
-          occurredAt: row.created_at || utcNowIso(),
-        });
+      const selectLegacyBatch = catalogDb.prepare(
+        'SELECT id, actor_username, action, target_slug, target_label, details_json, created_at FROM catalog_audit_logs WHERE id > ? ORDER BY id ASC LIMIT 500'
+      );
+      let lastLegacyId = 0;
+      while (true) {
+        const legacyRows = selectLegacyBatch.all(lastLegacyId);
+        if (legacyRows.length === 0) break;
+        for (const row of legacyRows) {
+          let migratedDetails;
+          const rawJson = row.details_json ?? '{}';
+          try {
+            const parsed = JSON.parse(rawJson || '{}');
+            if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              migratedDetails = {
+                ...parsed,
+                migratedFromLegacyAuditId: Number(row.id),
+                legacyTargetLabel: row.target_label || '',
+              };
+            } else {
+              migratedDetails = {
+                legacyDetailsValue: parsed,
+                legacyDetailsType: parsed === null ? 'null' : (Array.isArray(parsed) ? 'array' : typeof parsed),
+                migratedFromLegacyAuditId: Number(row.id),
+                legacyTargetLabel: row.target_label || '',
+              };
+            }
+          } catch {
+            migratedDetails = {
+              legacyDetailsInvalid: true,
+              legacyDetailsRaw: String(rawJson).slice(0, 2000),
+              migratedFromLegacyAuditId: Number(row.id),
+              legacyTargetLabel: row.target_label || '',
+            };
+          }
+          let safeOccurredAt = utcNowIso();
+          if (row.created_at) {
+            const normalized = String(row.created_at).trim().replace(' ', 'T');
+            const parsedMs = Date.parse(normalized.endsWith('Z') || /[+-]\d{2}:\d{2}$/.test(normalized) ? normalized : `${normalized}Z`);
+            if (Number.isFinite(parsedMs)) safeOccurredAt = new Date(parsedMs).toISOString();
+          }
+          auditEvents.record({
+            actor: row.actor_username || 'unknown',
+            action: row.action || 'catalog.legacy_event',
+            targetType: row.target_label ? 'catalog-resource' : 'catalog',
+            targetId: row.target_slug || '',
+            outcome: /denied|reject|fail|invalid/i.test(row.action || '') ? 'denied' : 'success',
+            details: migratedDetails,
+            occurredAt: safeOccurredAt,
+          });
+          lastLegacyId = Number(row.id);
+        }
+        if (legacyRows.length < 500) break;
       }
       catalogDb.exec('DROP TABLE catalog_audit_logs');
       catalogDb.exec('COMMIT');
@@ -1621,23 +1658,47 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             'Initial Catalog Administrator password must be at least 10 characters and cannot be "admin".'
           );
         }
-        catalogDb
-          .prepare(
-            `INSERT INTO catalog_users (username, display_name, password_hash, is_disabled, has_default_password, created_at)
-             VALUES (?, ?, ?, 0, 0, ?)`
-          )
-          .run(initialAdmin.username, initialAdmin.displayName || initialAdmin.username, hashPassword(initialAdmin.password), utcNowIso());
-        catalogDb.prepare("UPDATE catalog_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
+        withCatalogTransaction(() => {
+          const info = catalogDb
+            .prepare(
+              `INSERT INTO catalog_users (username, display_name, password_hash, is_disabled, has_default_password, created_at)
+               VALUES (?, ?, ?, 0, 0, ?)`
+            )
+            .run(initialAdmin.username, initialAdmin.displayName || initialAdmin.username, hashPassword(initialAdmin.password), utcNowIso());
+          catalogDb.prepare("UPDATE catalog_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
+          recordCatalogAuditEvent({
+            actorId: String(info.lastInsertRowid),
+            actor: `catalog-bootstrap:${initialAdmin.username}`,
+            authMethod: 'bootstrap-config',
+            action: 'catalog.admin_bootstrapped',
+            targetType: 'catalog-admin',
+            targetId: String(info.lastInsertRowid),
+            outcome: 'success',
+            details: { username: initialAdmin.username, source: 'initialAdmin' },
+          });
+        });
         return;
       }
       if (options.seedDefaultAdmin === true) {
-        catalogDb
-          .prepare(
-            `INSERT INTO catalog_users (username, display_name, password_hash, is_disabled, has_default_password, created_at)
-             VALUES (?, 'Catalog Administrator', ?, 0, 1, ?)`
-          )
-          .run(DEFAULT_ADMIN_USERNAME, hashPassword(DEFAULT_ADMIN_PASSWORD), utcNowIso());
-        catalogDb.prepare("UPDATE catalog_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
+        withCatalogTransaction(() => {
+          const info = catalogDb
+            .prepare(
+              `INSERT INTO catalog_users (username, display_name, password_hash, is_disabled, has_default_password, created_at)
+               VALUES (?, 'Catalog Administrator', ?, 0, 1, ?)`
+            )
+            .run(DEFAULT_ADMIN_USERNAME, hashPassword(DEFAULT_ADMIN_PASSWORD), utcNowIso());
+          catalogDb.prepare("UPDATE catalog_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
+          recordCatalogAuditEvent({
+            actorId: String(info.lastInsertRowid),
+            actor: `catalog-bootstrap:${DEFAULT_ADMIN_USERNAME}`,
+            authMethod: 'bootstrap-default',
+            action: 'catalog.admin_bootstrapped',
+            targetType: 'catalog-admin',
+            targetId: String(info.lastInsertRowid),
+            outcome: 'success',
+            details: { username: DEFAULT_ADMIN_USERNAME, source: 'seedDefaultAdmin', hasDefaultPassword: true },
+          });
+        });
         return;
       }
       const existingHash = catalogDb
@@ -1829,23 +1890,55 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       .prepare('SELECT id FROM catalog_users WHERE username = ? COLLATE NOCASE')
       .get(cleanUsername);
     if (existing) return;
-    catalogDb
-      .prepare(
-        `INSERT INTO catalog_users (username, display_name, password_hash, is_disabled, has_default_password, created_at)
-         VALUES (?, ?, ?, 0, ?, ?)`
-      )
-      .run(
-        cleanUsername,
-        displayName || 'Catalog Administrator',
-        cleanHash,
-        hasDefaultPassword ? 1 : 0,
-        utcNowIso()
-      );
+    withCatalogTransaction(() => {
+      const info = catalogDb
+        .prepare(
+          `INSERT INTO catalog_users (username, display_name, password_hash, is_disabled, has_default_password, created_at)
+           VALUES (?, ?, ?, 0, ?, ?)`
+        )
+        .run(
+          cleanUsername,
+          displayName || 'Catalog Administrator',
+          cleanHash,
+          hasDefaultPassword ? 1 : 0,
+          utcNowIso()
+        );
+      recordCatalogAuditEvent({
+        actorId: String(info.lastInsertRowid),
+        actor: `catalog-migration:${cleanUsername}`,
+        authMethod: 'legacy-migration',
+        action: 'catalog.admin_migrated',
+        targetType: 'catalog-admin',
+        targetId: String(info.lastInsertRowid),
+        outcome: 'success',
+        details: { username: cleanUsername, hasDefaultPassword: Boolean(hasDefaultPassword) },
+      });
+    });
   }
 
   function createCatalogSession(userId) {
     const nowIso = utcNowIso();
-    catalogDb.prepare('DELETE FROM catalog_sessions WHERE expires_at <= ?').run(nowIso);
+    const expiredSessions = catalogDb.prepare(
+      `SELECT cs.user_id AS userId, cu.username, cs.expires_at AS expiresAt
+       FROM catalog_sessions cs
+       LEFT JOIN catalog_users cu ON cu.id = cs.user_id
+       WHERE cs.expires_at <= ?`
+    ).all(nowIso);
+    if (expiredSessions.length > 0) {
+      catalogDb.prepare('DELETE FROM catalog_sessions WHERE expires_at <= ?').run(nowIso);
+      for (const expired of expiredSessions) {
+        recordCatalogAuditEvent({
+          actorId: expired.userId ? String(expired.userId) : '',
+          actor: expired.username ? `catalog-admin:${expired.username}` : 'catalog-session-sweeper',
+          authMethod: 'session-expiry',
+          action: 'catalog.session_expired',
+          targetType: 'catalog-session',
+          targetId: expired.userId ? String(expired.userId) : '',
+          outcome: 'success',
+          details: { expiredAt: expired.expiresAt, purgedAt: nowIso },
+        });
+      }
+    }
     const token = crypto.randomBytes(32).toString('base64url');
     const tokenHash = hashToken(token);
     const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
@@ -2170,16 +2263,102 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       });
       throw new LedgerError('Current password is incorrect.', 401);
     }
-    catalogDb
-      .prepare('UPDATE catalog_users SET password_hash = ?, has_default_password = 0 WHERE id = ?')
-      .run(hashPassword(newPassword), row.id);
-    if (currentRawToken) {
+    withCatalogTransaction(() => {
       catalogDb
-        .prepare('DELETE FROM catalog_sessions WHERE user_id = ? AND token_hash != ?')
-        .run(row.id, hashToken(currentRawToken));
-    }
-    recordCatalogEvent(row.username, 'catalog.password_change', row.username, row.username);
+        .prepare('UPDATE catalog_users SET password_hash = ?, has_default_password = 0 WHERE id = ?')
+        .run(hashPassword(newPassword), row.id);
+      if (currentRawToken) {
+        catalogDb
+          .prepare('DELETE FROM catalog_sessions WHERE user_id = ? AND token_hash != ?')
+          .run(row.id, hashToken(currentRawToken));
+      }
+      recordCatalogAuditEvent({
+        actorId: String(row.id),
+        actor: `catalog-admin:${row.username}`,
+        authMethod: 'catalog-session',
+        action: 'catalog.password_change',
+        targetType: 'catalog-admin',
+        targetId: String(row.id),
+        outcome: 'success',
+        details: { username: row.username },
+      });
+    });
     return listCatalogAdmins().find((u) => u.id === Number(row.id));
+  }
+
+  function recoverCatalogAdminBreakGlass({
+    username,
+    newPassword,
+    operatorReason,
+    confirmLocalOfflineAuthority = false,
+  } = {}) {
+    if (confirmLocalOfflineAuthority !== true) {
+      throw new LedgerError(
+        'Break-glass Catalog Administrator recovery requires explicit local offline authority confirmation.',
+        403,
+        'BREAK_GLASS_LOCAL_AUTHORITY_REQUIRED'
+      );
+    }
+    const cleanUsername = String(username || '').trim();
+    if (!cleanUsername) {
+      throw new LedgerError('Target Catalog Administrator username is required.', 400, 'BREAK_GLASS_USERNAME_REQUIRED');
+    }
+    const cleanReason = String(operatorReason || '').trim();
+    if (cleanReason.length < 10) {
+      throw new LedgerError('Break-glass recovery requires an operator reason of at least 10 characters.', 400, 'BREAK_GLASS_REASON_REQUIRED');
+    }
+    const minPwLen = Math.max(12, getEffectiveMinPasswordLength(12));
+    if (
+      typeof newPassword !== 'string' ||
+      newPassword.length < minPwLen ||
+      newPassword.length > 128 ||
+      newPassword.toLowerCase() === 'admin'
+    ) {
+      throw new LedgerError(
+        `Break-glass replacement password must be ${minPwLen}–128 characters and cannot be "admin".`,
+        400,
+        'BREAK_GLASS_PASSWORD_INVALID'
+      );
+    }
+    return withCatalogTransaction(() => {
+      const row = catalogDb
+        .prepare('SELECT id, username, display_name AS displayName, is_disabled AS isDisabled FROM catalog_users WHERE username = ? COLLATE NOCASE')
+        .get(cleanUsername);
+      if (!row) {
+        throw new LedgerError(
+          `Catalog Administrator "${cleanUsername}" does not exist; break-glass recovery never creates new accounts.`,
+          404,
+          'BREAK_GLASS_ADMIN_NOT_FOUND'
+        );
+      }
+      catalogDb
+        .prepare('UPDATE catalog_users SET password_hash = ?, is_disabled = 0, has_default_password = 0 WHERE id = ?')
+        .run(hashPassword(newPassword), row.id);
+      catalogDb.prepare('DELETE FROM catalog_sessions WHERE user_id = ?').run(row.id);
+      catalogDb.prepare("UPDATE catalog_settings SET first_run_setup_token_hash = '' WHERE id = 1").run();
+      recordCatalogAuditEvent({
+        actorId: String(row.id),
+        actor: `local-break-glass:${row.username}`,
+        authMethod: 'local-offline-break-glass',
+        action: 'catalog.admin_break_glass_recovery',
+        targetType: 'catalog-admin',
+        targetId: String(row.id),
+        outcome: 'success',
+        details: {
+          username: row.username,
+          wasDisabled: Boolean(row.isDisabled),
+          operatorReason: cleanReason,
+          sessionsRevoked: true,
+        },
+      });
+      return {
+        id: Number(row.id),
+        username: row.username,
+        displayName: row.displayName,
+        wasDisabled: Boolean(row.isDisabled),
+        recovered: true,
+      };
+    });
   }
 
   /* ---------------- Systems Registry & DB Lifecycle ---------------- */
@@ -5606,6 +5785,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         erpGuid: provisioningReservation.erpGuid,
         action: 'activate',
       });
+      let sourceAuditRecorded = null;
+      let sourceAuditError = null;
       if (sourceUnmaskedAuditDetails) {
         try {
           srcCtx.db.prepare(
@@ -5617,8 +5798,24 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             JSON.stringify(sourceUnmaskedAuditDetails),
             sourceUnmaskedAuditAt
           );
-        } catch {
-          // non-fatal if source audit table unavailable
+          sourceAuditRecorded = true;
+        } catch (err) {
+          sourceAuditRecorded = false;
+          sourceAuditError = String(err?.message || 'Source tenant audit append failed').slice(0, 240);
+          recordCatalogAuditEvent({
+            actor: actorUsername,
+            action: 'system.clone_unmasked_source_audit_failed',
+            targetType: 'catalog-system',
+            targetId: registered.slug,
+            outcome: 'failure',
+            reasonCode: 'SOURCE_AUDIT_APPEND_FAILED',
+            details: {
+              sourceSlug: source.slug,
+              targetSlug: registered.slug,
+              sourceAuditRecorded: false,
+              errorSummary: sourceAuditError,
+            },
+          });
         }
       }
 
@@ -5626,6 +5823,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         system: completedSystem,
         cloneMode: cleanMode,
         deidentifySummary,
+        ...(cleanMode === 'full_unmasked' ? {
+          sourceAuditRecorded: Boolean(sourceAuditRecorded),
+          ...(sourceAuditError ? { sourceAuditError } : {}),
+        } : {}),
         unmaskedAuditRecorded: cleanMode === 'full_unmasked',
       };
     } catch (err) {
@@ -7349,6 +7550,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
     const extraZipEntries = [];
     const includedAppDbs = [];
+    const failedComponents = [];
     const databasesManifest = {
       books: { schemaVersion: getSchemaVersion(ctx.db) || MODULE_MANIFESTS.books.dbSchemaVersion },
       erp: { schemaVersion: ctx.erpStore?.db ? getSchemaVersion(ctx.erpStore.db) : MODULE_MANIFESTS.erp.dbSchemaVersion },
@@ -7360,8 +7562,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         const erpBuf = snapshotSqliteToBuffer(ctx.erpStore.db);
         extraZipEntries.push({ name: 'erp/erp.db', data: erpBuf });
         erpIncluded = true;
-      } catch {
-        // Non-fatal if erp.db is in-memory or unavailable
+      } catch (err) {
+        failedComponents.push({ component: 'erp', reason: String(err?.message || 'snapshot_failed').slice(0, 160) });
       }
     }
 
@@ -7378,8 +7580,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             schemaVersion: MODULE_MANIFESTS[manifestKey].dbSchemaVersion,
           };
         }
-      } catch {
-        // Skip unreadable satellite file
+      } catch (err) {
+        failedComponents.push({ component: `app:${appDir}`, reason: String(err?.message || 'snapshot_failed').slice(0, 160) });
       }
     }
 
@@ -7463,16 +7665,21 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8') },
     ];
 
+    const backupCompleteness = failedComponents.length > 0 ? 'partial' : 'complete';
     const zipBuffer = createZipBuffer(zipEntries);
     recordCatalogEvent(actorUsername, 'system.backup', sys.slug, sys.name, {
       sizeBytes: zipBuffer.length,
       attachmentCount: attachmentEntries.length,
       erpIncluded,
       includedAppDbs,
+      completeness: backupCompleteness,
+      failedComponents,
     });
     return {
       filename: `${sys.slug}-${dateStamp}.zip`,
       buffer: zipBuffer,
+      completeness: backupCompleteness,
+      failedComponents,
     };
   }
 
@@ -9686,6 +9893,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     updateCatalogAdmin,
     setCatalogAdminDisabled,
     changeCatalogAdminPassword,
+    recoverCatalogAdminBreakGlass,
     listSystems,
     listSystemUsers,
     getSystemBySlug,
@@ -9743,7 +9951,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     'createCatalogAdmin',
     'setCatalogAdminDisabled',
     'updateCatalogAdmin',
-    'changeCatalogAdminPassword',
     'setDefaultSystem',
     'setSystemModules',
     'setSystemArchived',

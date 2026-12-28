@@ -263,6 +263,49 @@ export function createApp(dbOrCatalog, options = {}) {
     const requestId = generateRequestId(req.headers['x-request-id']);
     req.requestId = requestId;
     res.setHeader('X-Request-Id', requestId);
+    const reqPath = String(req.path || req.originalUrl || '');
+    const isCatalogOrAuthPath = reqPath.startsWith('/api/v1/catalog/') || reqPath.startsWith('/api/v1/auth/');
+    if (isCatalogOrAuthPath && dbOrCatalog?.isCatalog && dbOrCatalog.withCatalogAuditContext) {
+      const preCtx = {
+        requestId,
+        sourceIp: req.ip || req.socket?.remoteAddress || '',
+        userAgent: req.headers['user-agent'] || '',
+        authMethod: 'unknown',
+      };
+      if (reqPath.startsWith('/api/v1/catalog/')) {
+        res.once('finish', () => {
+          if (req._catalogRouteAuditRecorded || res.statusCode < 400) return;
+          try {
+            dbOrCatalog.recordCatalogAuditEvent({
+              actorId: req.catalogUser?.id ? String(req.catalogUser.id) :
+                req.catalogReadToken?.id ? String(req.catalogReadToken.id) : '',
+              actor: req.catalogUser?.username ? `catalog-admin:${req.catalogUser.username}` :
+                req.catalogReadToken?.id ? `catalog-token:${req.catalogReadToken.id}` :
+                  req.user?.username ? `erp-user:${req.user.username}` : 'anonymous',
+              authMethod: req.sessionMode === 'catalog-token' ? 'catalog-bearer' :
+                req.catalogUser ? 'catalog-session' :
+                  req.sessionMode === 'token' ? 'tenant-bearer' : 'unknown',
+              action: 'catalog.pre_router_security_rejected',
+              targetType: 'catalog-api-route',
+              targetId: reqPath.split('?')[0].slice(0, 240),
+              outcome: res.statusCode === 401 || res.statusCode === 403 || res.statusCode === 429 ? 'denied' : 'failure',
+              reasonCode: `PRE_ROUTER_HTTP_${res.statusCode}`,
+              requestId,
+              sourceIp: preCtx.sourceIp,
+              userAgent: preCtx.userAgent,
+              details: { method: req.method, statusCode: res.statusCode },
+            });
+          } catch {
+            // Best-effort pre-router audit append
+          }
+        });
+      }
+      return dbOrCatalog.withCatalogAuditContext(preCtx, () => next());
+    }
+    next();
+  });
+  app.use((req, res, next) => {
+    const requestId = req.requestId;
     const t0 = process.hrtime.bigint();
     const isCatalogRevoke = process.env.ENTRY_CATALOG_REQUEST_TIMINGS === '1' &&
       req.method === 'DELETE' &&
@@ -573,6 +616,21 @@ export function createApp(dbOrCatalog, options = {}) {
           const ctx = catalog.getSystemContext(sys.slug);
           const tokenUser = ctx.auth.authenticateServiceToken(bearer);
           if (!tokenUser) {
+            if (requestPath.startsWith('/api/v1/catalog/')) {
+              catalog.recordCatalogAuditEvent({
+                actor: `tenant-token:${tokenSlug}`,
+                authMethod: 'tenant-bearer',
+                action: 'catalog.authentication_denied',
+                targetType: 'catalog-route',
+                targetId: requestPath,
+                outcome: 'denied',
+                reasonCode: 'TENANT_TOKEN_INVALID',
+                requestId: req.requestId,
+                sourceIp: req.ip || req.socket?.remoteAddress || '',
+                userAgent: req.headers['user-agent'] || '',
+              });
+              req._catalogRouteAuditRecorded = true;
+            }
             if (requestPath === '/api/v1/catalog/database-inventory') {
               catalog.recordCatalogInventoryAccess({ allowed: false, actor: `tenant-token:${tokenSlug}` });
             }

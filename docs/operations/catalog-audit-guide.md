@@ -115,3 +115,10 @@ flowchart LR
   E -->|Valid| F[Verified head hash]
   E -->|Mismatch| G[First failing event ID]
 ```
+
+## Event versions, action wildcards, and break-glass recovery (`#712`, `#722`, `#729`, `#740`)
+
+- **Hash-chain event versions:** New events are written at `event_version = 2` (binding the sequential event `id` into the SHA-256 hash payload alongside `previous_hash`). Legacy `event_version = 1` events remain verifiable; unsupported event versions fail integrity verification with `unsupported-event-version`.
+- **Action wildcard filtering:** `GET /api/v1/catalog/audit-events?action=catalog.*` supports `*` wildcards (escaped `LIKE`), while exact strings match literally.
+- **Backup completeness & unmasked clone source audit (`#742`, `#743`):** `system.backup` records `completeness` (`complete` or `partial`) and `failedComponents`. `system.clone_unmasked` surfaces `sourceAuditRecorded` and appends `system.clone_unmasked_source_audit_failed` if the source tenant DB audit write fails.
+- **Offline break-glass Catalog Administrator lockout recovery (`#712`):** Never exposed over HTTP and never triggered during ordinary startup. Stop the Entry service, back up `<data-dir>/catalog.db`, and run `ENTRY_BREAK_GLASS_NEW_PASSWORD="..." node scripts/recover-catalog-admin.js --data-dir <dir> --username <admin> --reason "<reason>" --confirm-offline`. The command re-enables and rotates the existing administrator atomically, revokes prior sessions, records `catalog.admin_break_glass_recovery` without secret material, and requires interactive credential rotation and `/api/v1/catalog/audit-events/integrity` verification afterward.

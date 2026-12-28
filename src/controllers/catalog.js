@@ -4,6 +4,7 @@
  */
 
 import crypto from 'node:crypto';
+import { once } from 'node:events';
 import { buildSafeContentDisposition } from '../security/file-hardening.js';
 import { DIAGNOSTIC_MODULES, evaluateCompatibilityMatrix } from '../models/shared/compatibility.js';
 import {
@@ -49,6 +50,8 @@ export function createCatalogRouter(deps) {
       return;
     }
     const context = {
+      actorId: req.catalogUser?.id ? String(req.catalogUser.id) :
+        req.catalogReadToken?.id ? String(req.catalogReadToken.id) : '',
       requestId: req.requestId || req.headers['x-request-id'] || '',
       sourceIp: req.ip || req.socket?.remoteAddress || '',
       userAgent: req.headers['user-agent'] || '',
@@ -57,7 +60,11 @@ export function createCatalogRouter(deps) {
           req.sessionMode === 'token' ? 'tenant-bearer' : 'unknown',
     };
     catalog.withCatalogAuditContext(context, () => {
-      res.once('finish', () => {
+      let recorded = false;
+      const recordRequestOutcome = (terminatedBeforeFinish) => {
+        if (recorded) return;
+        recorded = true;
+        req._catalogRouteAuditRecorded = true;
         const outcomeAuditStarted = req.catalogRevokeTiming ? performance.now() : 0;
         try {
           const routePath = String(req.route?.path || req.path || '').slice(0, 240);
@@ -67,10 +74,12 @@ export function createCatalogRouter(deps) {
               routePath.includes('audit-events') ? 'catalog.audit_events_access' :
                 routePath.includes('read-tokens') ? 'catalog.read_tokens_access' :
                   req.method === 'GET' ? 'catalog.resource_read' : 'catalog.resource_mutation';
-          const { outcome, reasonCode } = classifyCatalogHttpOutcome(res.statusCode);
+          const classified = terminatedBeforeFinish
+            ? { outcome: 'failure', reasonCode: 'RESPONSE_CLOSED_BEFORE_FINISH' }
+            : classifyCatalogHttpOutcome(res.statusCode);
           catalog.recordCatalogAuditEvent({
             actorId: req.catalogUser?.id ? String(req.catalogUser.id) :
-              req.catalogReadToken?.id ? String(req.catalogReadToken.id) : '',
+              req.catalogReadToken?.id ? String(req.catalogReadToken.id) : context.actorId,
             actor: req.catalogUser?.username ? `catalog-admin:${req.catalogUser.username}` :
               req.catalogReadToken?.id ? `catalog-token:${req.catalogReadToken.id}` :
                 req.user?.username ? `erp-user:${req.user.username}` : 'anonymous',
@@ -78,13 +87,14 @@ export function createCatalogRouter(deps) {
             action,
             targetType: tutorialResetAudit ? 'catalog-tutorial-reset' : 'catalog-api-route',
             targetId: tutorialResetAudit?.targetId ? String(tutorialResetAudit.targetId) : routePath,
-            outcome,
-            reasonCode,
+            outcome: classified.outcome,
+            reasonCode: classified.reasonCode,
             requestId: context.requestId, sourceIp: context.sourceIp,
             userAgent: context.userAgent,
             details: {
               method: req.method,
               statusCode: res.statusCode,
+              ...(terminatedBeforeFinish ? { terminatedBeforeFinish: true } : {}),
               ...(tutorialResetAudit ? {
                 authority: tutorialResetAudit.authority,
                 operationType: tutorialResetAudit.operationType,
@@ -110,6 +120,10 @@ export function createCatalogRouter(deps) {
           // The response has completed; preserve it but surface audit-storage failures.
           console.error('[catalog-audit] failed to append request outcome:', error?.message || 'unknown error');
         }
+      };
+      res.once('finish', () => recordRequestOutcome(false));
+      res.once('close', () => {
+        if (!res.writableEnded) recordRequestOutcome(true);
       });
       next();
     });
@@ -185,21 +199,41 @@ export function createCatalogRouter(deps) {
     }
   });
 
-  router.get('/catalog/audit-events/export', requireCatalogAuth, (req, res) => {
+  router.get('/catalog/audit-events/export', requireCatalogAuth, async (req, res) => {
+    const baseFilters = {
+      actor: req.query.actor,
+      action: req.query.action,
+      outcome: req.query.outcome,
+      from: req.query.from,
+      to: req.query.to,
+    };
+    let page;
+    try {
+      page = catalog.listCatalogAuditEvents({ ...baseFilters, cursor: null, limit: 500 });
+    } catch (error) {
+      res.status(400).json({ error: error.message, code: 'CATALOG_AUDIT_EXPORT_INVALID' });
+      return;
+    }
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
     res.setHeader('Content-Disposition', buildSafeContentDisposition('attachment', 'catalog-audit-events.ndjson'));
-    let cursor = null;
     try {
-      do {
-        const page = catalog.listCatalogAuditEvents({
-          cursor, limit: 500, actor: req.query.actor, action: req.query.action,
-          outcome: req.query.outcome, from: req.query.from, to: req.query.to,
-        });
-        for (const event of page.events) res.write(JSON.stringify(event) + '\n');
-        cursor = page.nextCursor;
-      } while (cursor && !res.destroyed);
-      res.end();
+      while (page && !res.destroyed && !res.writableEnded) {
+        for (const event of page.events) {
+          if (res.destroyed || res.writableEnded) break;
+          const ok = res.write(JSON.stringify(event) + '\n');
+          if (!ok) {
+            await Promise.race([
+              once(res, 'drain'),
+              once(res, 'close'),
+            ]);
+          }
+        }
+        const cursor = page.nextCursor;
+        if (!cursor || res.destroyed || res.writableEnded) break;
+        page = catalog.listCatalogAuditEvents({ ...baseFilters, cursor, limit: 500 });
+      }
+      if (!res.destroyed && !res.writableEnded) res.end();
     } catch (error) {
       if (!res.headersSent) res.status(400).json({ error: error.message, code: 'CATALOG_AUDIT_EXPORT_INVALID' });
       else res.destroy(error);
