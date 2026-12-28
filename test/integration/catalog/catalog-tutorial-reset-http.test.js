@@ -699,15 +699,20 @@ test('#658: denied reset audit is actor-bound and does not disclose the requeste
     assert.ok(catalog.getSystemById(other.id));
 
     const deniedEvents = catalog.listCatalogAuditEvents({
-      action: 'catalog.resource_mutation',
+      action: 'catalog.tutorial_factory_reset_attempt',
       outcome: 'denied',
       limit: 500,
     }).events;
     const deniedEvent = deniedEvents.find((event) =>
       event.actor === 'erp-user:tutorial.audit.owner' &&
-      event.targetId === '/catalog/tutorial/reset'
+      event.targetId === String(own.id)
     );
-    assert.ok(deniedEvent, 'denied request must create an actor-bound route audit event');
+    assert.ok(deniedEvent, 'denied request must create an actor-bound tutorial-reset audit event');
+    assert.equal(deniedEvent.targetType, 'catalog-tutorial-reset');
+    assert.equal(deniedEvent.details.authority, 'tutorial-self-service');
+    assert.equal(deniedEvent.details.operationType, 'self-service');
+    assert.equal(deniedEvent.details.targetScope, 'authenticated-active-system');
+    assert.deepEqual(deniedEvent.details.targetIds, []);
     const deniedDetails = JSON.stringify(deniedEvent.details);
     assert.ok(!deniedDetails.includes(other.slug));
     assert.ok(!deniedDetails.includes(String(other.id)));
@@ -732,7 +737,94 @@ test('#658: denied reset audit is actor-bound and does not disclose the requeste
       event.actor === 'tutorial.audit.owner' && event.targetId === String(own.id)
     );
     assert.ok(successEvent, 'successful reset must retain the distinct operation audit event');
+    assert.equal(successEvent.details.authority, 'tutorial-self-service');
+    assert.equal(successEvent.details.selectorType, 'tutorial-self-service');
+    assert.equal(successEvent.details.targetScope, 'authenticated-active-system');
     assert.ok(!JSON.stringify(successEvent.details).includes(other.slug));
+    const requestSuccess = catalog.listCatalogAuditEvents({
+      action: 'catalog.tutorial_factory_reset_attempt',
+      outcome: 'success',
+      limit: 500,
+    }).events.find((event) => event.actor === 'erp-user:tutorial.audit.owner');
+    assert.ok(requestSuccess, 'successful self-service request must record its request-level operation');
+    assert.equal(requestSuccess.details.operationType, 'self-service');
+    assert.deepEqual(requestSuccess.details.targetIds, [String(own.id)]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await catalog.closeAll();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('#667: Catalog Administrator reset audit distinguishes single-target and batch attempts', async () => {
+  const dir = makeTempDir();
+  const catalog = makeCatalogWithAdmin(dir);
+  const single = catalog.createSystem({
+    name: 'Audit Admin Single Tutorial',
+    currency: 'AUD',
+    isTutorial: true,
+    provisionModulesNow: false,
+  });
+  const batchOne = catalog.createSystem({
+    name: 'Audit Admin Batch One',
+    currency: 'AUD',
+    isTutorial: true,
+    provisionModulesNow: false,
+  });
+  const batchTwo = catalog.createSystem({
+    name: 'Audit Admin Batch Two',
+    currency: 'AUD',
+    isTutorial: true,
+    provisionModulesNow: false,
+  });
+  const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
+  const { server, baseUrl } = await startServer(app);
+  try {
+    const cookie = await loginCatalogAdmin(baseUrl);
+    applyIdentityMigration(catalog);
+    const deniedAdminResponse = await postJson(
+      baseUrl, '/api/v1/catalog/tutorial/reset',
+      { systemId: 999999, signOut: false }, cookie
+    );
+    assert.equal(deniedAdminResponse.status, 400);
+    const deniedAdminEvent = catalog.listCatalogAuditEvents({
+      action: 'catalog.tutorial_factory_reset_attempt', outcome: 'failure', limit: 500,
+    }).events.find((event) => event.actor === 'catalog-admin:catalog.admin');
+    assert.ok(deniedAdminEvent, 'invalid administrator target must produce a request-level failure audit event');
+    assert.equal(deniedAdminEvent.reasonCode, 'HTTP_CLIENT_ERROR');
+    assert.equal(deniedAdminEvent.details.operationType, 'administrator-single');
+    assert.equal(deniedAdminEvent.details.targetScope, 'explicit-single-target');
+    assert.deepEqual(deniedAdminEvent.details.targetIds, []);
+    assert.equal(deniedAdminEvent.targetId, '/catalog/tutorial/reset');
+    assert.ok(deniedAdminEvent.requestId, 'denied reset audit must preserve request correlation');
+
+    const singleResponse = await postJson(
+      baseUrl, '/api/v1/catalog/tutorial/reset',
+      { systemId: single.id, signOut: false }, cookie
+    );
+    assert.equal(singleResponse.status, 200);
+    const singleEvent = catalog.listCatalogAuditEvents({
+      action: 'catalog.tutorial_factory_reset_attempt', outcome: 'success', limit: 500,
+    }).events.find((event) => event.details.operationType === 'administrator-single');
+    assert.ok(singleEvent, 'administrator single-target reset must have a request-level audit event');
+    assert.equal(singleEvent.actor, 'catalog-admin:catalog.admin');
+    assert.equal(singleEvent.details.authority, 'catalog-admin');
+    assert.equal(singleEvent.details.targetScope, 'explicit-single-target');
+    assert.deepEqual(singleEvent.details.targetIds, [String(single.id)]);
+
+    const batchResponse = await postJson(
+      baseUrl, '/api/v1/catalog/tutorial/reset',
+      { allTutorials: true, signOut: false }, cookie
+    );
+    assert.equal(batchResponse.status, 200);
+    const batchEvent = catalog.listCatalogAuditEvents({
+      action: 'catalog.tutorial_factory_reset_attempt', outcome: 'success', limit: 500,
+    }).events.find((event) => event.details.operationType === 'administrator-batch');
+    assert.ok(batchEvent, 'administrator batch reset must have a request-level audit event');
+    assert.equal(batchEvent.details.authority, 'catalog-admin');
+    assert.equal(batchEvent.details.targetScope, 'all-tutorial-systems');
+    assert.deepEqual(batchEvent.details.targetIds.sort(), [String(batchOne.id), String(batchTwo.id)].sort());
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await catalog.closeAll();

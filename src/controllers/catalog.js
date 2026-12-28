@@ -61,10 +61,12 @@ export function createCatalogRouter(deps) {
         const outcomeAuditStarted = req.catalogRevokeTiming ? performance.now() : 0;
         try {
           const routePath = String(req.route?.path || req.path || '').slice(0, 240);
-          const action = routePath.includes('database-inventory') ? 'catalog.inventory_request_completed' :
-            routePath.includes('audit-events') ? 'catalog.audit_events_access' :
-              routePath.includes('read-tokens') ? 'catalog.read_tokens_access' :
-                req.method === 'GET' ? 'catalog.resource_read' : 'catalog.resource_mutation';
+          const tutorialResetAudit = req.catalogTutorialResetAudit || null;
+          const action = routePath.includes('tutorial/reset') ? 'catalog.tutorial_factory_reset_attempt' :
+            routePath.includes('database-inventory') ? 'catalog.inventory_request_completed' :
+              routePath.includes('audit-events') ? 'catalog.audit_events_access' :
+                routePath.includes('read-tokens') ? 'catalog.read_tokens_access' :
+                  req.method === 'GET' ? 'catalog.resource_read' : 'catalog.resource_mutation';
           const { outcome, reasonCode } = classifyCatalogHttpOutcome(res.statusCode);
           catalog.recordCatalogAuditEvent({
             actorId: req.catalogUser?.id ? String(req.catalogUser.id) :
@@ -73,7 +75,9 @@ export function createCatalogRouter(deps) {
               req.catalogReadToken?.id ? `catalog-token:${req.catalogReadToken.id}` :
                 req.user?.username ? `erp-user:${req.user.username}` : 'anonymous',
             authMethod: context.authMethod,
-            action, targetType: 'catalog-api-route', targetId: routePath,
+            action,
+            targetType: tutorialResetAudit ? 'catalog-tutorial-reset' : 'catalog-api-route',
+            targetId: tutorialResetAudit?.targetId ? String(tutorialResetAudit.targetId) : routePath,
             outcome,
             reasonCode,
             requestId: context.requestId, sourceIp: context.sourceIp,
@@ -81,6 +85,12 @@ export function createCatalogRouter(deps) {
             details: {
               method: req.method,
               statusCode: res.statusCode,
+              ...(tutorialResetAudit ? {
+                authority: tutorialResetAudit.authority,
+                operationType: tutorialResetAudit.operationType,
+                targetScope: tutorialResetAudit.targetScope,
+                targetIds: tutorialResetAudit.targetIds || [],
+              } : {}),
               ...(routePath.includes('audit-events') ? { filters: {
                 actor: req.query.actor || '',
                 action: req.query.action || '',
@@ -790,11 +800,31 @@ export function createCatalogRouter(deps) {
   });
 
   router.post('/catalog/tutorial/reset', (req, res) => {
+    const isCatAdmin = req.sessionMode === 'catalog' && Boolean(req.catalogUser);
+    const activeSys = req.system || req.activeSystem || null;
+    req.catalogTutorialResetAudit = {
+      authority: isCatAdmin ? 'catalog-admin' :
+        req.sessionMode === 'system' ? 'tutorial-self-service' : 'unknown',
+      operationType: isCatAdmin
+        ? (req.body?.allTutorials === true ? 'administrator-batch' :
+            req.body?.systemId !== undefined && req.body?.systemId !== null && req.body?.systemId !== ''
+              ? 'administrator-single' : 'administrator-unconfirmed')
+        : req.sessionMode === 'system' ? 'self-service' : 'unclassified',
+      targetScope: isCatAdmin
+        ? (req.body?.allTutorials === true ? 'all-tutorial-systems' :
+            req.body?.systemId !== undefined && req.body?.systemId !== null && req.body?.systemId !== ''
+              ? 'explicit-single-target' : 'unconfirmed')
+        : req.sessionMode === 'system' ? 'authenticated-active-system' : 'unresolved',
+      // For self-service, only the server-resolved active system is safe to log.
+      // Never copy a caller-supplied cross-system ID into a denial event.
+      targetId: !isCatAdmin && req.sessionMode === 'system' &&
+        activeSys?.isArchived !== true && activeSys?.isTutorial === true
+        ? String(activeSys.id) : '',
+      targetIds: [],
+    };
     if (!isMultiDb) {
       throw new LedgerError('Tutorial database factory reset requires Database-Per-System mode.', 400);
     }
-    const isCatAdmin = req.sessionMode === 'catalog' && Boolean(req.catalogUser);
-    const activeSys = req.system || req.activeSystem || null;
     const isTutUser =
       req.sessionMode === 'system' &&
       Boolean(req.user) &&
@@ -837,6 +867,13 @@ export function createCatalogRouter(deps) {
             systemId: req.body?.systemId ?? activeSys?.id,
           }),
     });
+    // IDs are populated only after the model has resolved and committed the
+    // authorised target set. Denied requests never log caller-supplied IDs.
+    req.catalogTutorialResetAudit.targetIds = (result.deletedIds || [])
+      .map((systemId) => String(systemId));
+    if (isCatAdmin && req.catalogTutorialResetAudit.targetIds.length === 1) {
+      req.catalogTutorialResetAudit.targetId = req.catalogTutorialResetAudit.targetIds[0];
+    }
     const shouldSignOut = isTutUser || req.body?.signOut === true;
     if (shouldSignOut) {
       if (isCatAdmin && req.rawSessionToken) {

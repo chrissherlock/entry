@@ -7087,6 +7087,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
             operationId,
             cleanupJobId,
             operationKind,
+            authority: actor.kind === 'catalog_admin' ? 'catalog-admin' : 'tutorial-self-service',
+            selectorType: selector.type,
+            targetScope: selector.type === 'tutorial-all' ? 'all-tutorial-systems' :
+              selector.type === 'tutorial-single' ? 'explicit-single-target' : 'authenticated-active-system',
             erpGuid: target.erpGuid,
             pathGenerationId: target.pathGenerationId,
             archived: Boolean(current.isArchived),
