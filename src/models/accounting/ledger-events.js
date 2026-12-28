@@ -27,6 +27,7 @@ import {
 import { resolveCanonicalModuleId } from '../shared/module-registry.js';
 import { recordCurrentTraceEvent } from '../../middleware/request-tracing.js';
 import { inferControlAccountRole, verifySubledgerAccountOwnership } from '../ledger/control-accounts.js';
+import { resolveCanonicalTieOutRole } from '../ledger/control-account-role-resolver.js';
 
 export const TRUSTED_EVENT_PRODUCER_NAMESPACES = Object.freeze({
   'entry.lease': ['lease.', 'LEASE_'],
@@ -424,9 +425,10 @@ export function createLedgerEventsService(db, ledger) {
           accountId: Number(account.id), actualType: account.type, expectedTypes: [expectedType], nonRetryable: true,
         });
       }
-      if (!account.isControlAccount || inferControlAccountRole(account) !== expectedRole) {
+      const resolvedRole = resolveCanonicalTieOutRole(db, resolvedLedger.id, account.id) || inferControlAccountRole(account);
+      if (!account.isControlAccount || resolvedRole !== expectedRole) {
         throw new LedgerError(`${label} (#${account.id}) must be an Entry.Lease ${expectedRole} control account.`, 400, 'NOVATED_CONTROL_ACCOUNT_ROLE_MISMATCH', {
-          accountId: Number(account.id), expectedRole, actualRole: inferControlAccountRole(account), nonRetryable: true,
+          accountId: Number(account.id), expectedRole, actualRole: resolvedRole, nonRetryable: true,
         });
       }
       verifySubledgerAccountOwnership(account, { moduleKey: 'entry.lease', moduleGuid: sourceModuleGuid || null }, LedgerError);

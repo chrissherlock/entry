@@ -18,6 +18,7 @@ import {
   resolveCanonicalModuleId,
   getModuleDisplayName,
 } from '../shared/module-registry.js';
+import { resolveCanonicalTieOutRole } from './control-account-role-resolver.js';
 
 export const CONTROL_ACCOUNT_ERROR_CODES = Object.freeze({
   MANUAL_POSTING_FORBIDDEN: 'CONTROL_ACCOUNT_MANUAL_POSTING_FORBIDDEN',
@@ -950,7 +951,7 @@ export async function computeControlAccountTieOut(
       ? Number(row.debitCents || 0) - Number(row.creditCents || 0)
       : Number(row.creditCents || 0) - Number(row.debitCents || 0);
 
-    const role = inferControlAccountRole(row);
+    const role = resolveCanonicalTieOutRole(db, ledgerId, row.id) || inferControlAccountRole(row);
     const subData = subledgerDataByModule.get(ownerKey);
     const matchedSub =
       subData && Array.isArray(subData.balances)
