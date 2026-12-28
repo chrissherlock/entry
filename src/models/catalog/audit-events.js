@@ -4,14 +4,24 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 const contextStore = new AsyncLocalStorage();
 const REDACTED = '[REDACTED]';
-const SENSITIVE_KEY = /(secret|password|token|authorization|cookie|connection.?string|private.?key|hash|^credentials?$|credential(?:secret|value|material|data|blob))/i;
+const SENSITIVE_KEY = /(secret|password|token|authorization|cookie|connection.?string|private.?key|api[_-]?key|access[_-]?key|signing[_-]?key|hash|^credentials?$|credential(?:secret|value|material|data|blob))/i;
+const STRING_LABEL_PATTERN = 'password|secret|token|authorization|cookie|x[_-]?api[_-]?key|api[_-]?key|access[_-]?key|signing[_-]?key|private[_-]?key|connection[_-]?string';
+const JSON_LABEL_RE = new RegExp(
+  `(["'])(${STRING_LABEL_PATTERN})\\1(\\s*:\\s*)(?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|[^\\s,}\\]]+)`,
+  'gi'
+);
+const PLAIN_LABEL_RE = new RegExp(
+  `(?<![A-Za-z0-9_.-])(${STRING_LABEL_PATTERN})\\s*[:=]\\s*(?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|[^\\s,;}\\]]+)`,
+  'gi'
+);
 
 function redactString(value, maxLength = 2000) {
   return String(value ?? '').slice(0, maxLength)
     .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [REDACTED]')
     .replace(/\bcatinv_\d+_[A-Za-z0-9_-]{20,}\b/g, REDACTED)
     .replace(/\bent_[A-Za-z0-9-]+_[A-Za-z0-9_-]{20,}\b/g, REDACTED)
-    .replace(/(?<![A-Za-z0-9_.-])(password|secret|token|authorization|cookie)\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1=[REDACTED]');
+    .replace(JSON_LABEL_RE, '$1$2$1$3"[REDACTED]"')
+    .replace(PLAIN_LABEL_RE, '$1=[REDACTED]');
 }
 
 function sanitise(value, key = '', depth = 0) {

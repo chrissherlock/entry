@@ -132,3 +132,99 @@ test('audit event appends participate in an enclosing transaction', (t) => {
     });
   } finally { cleanup(); }
 });
+
+test('#715: catalog audit redacts API-key, access-key, and signing-key fields across objects, arrays, and serialized strings while preserving safe identifiers', (t) => {
+  const { db, audit, cleanup } = fixture(t);
+  try {
+    const secrets = [
+      'sk_live_camel_111',
+      'sk_live_snake_222',
+      'sk_live_kebab_333',
+      'xk_header_444',
+      'ak_nested_555',
+      'ak_array_666',
+      'sig_key_777',
+      'sk_plain_888',
+      'ak_plain_999',
+      'sk_json_000',
+      'ak_json_123',
+    ];
+
+    audit.record({
+      actorId: 'actor-42',
+      actor: 'catalog-admin:alice',
+      action: 'catalog.integration_sync',
+      targetType: 'system',
+      targetId: 'sys-99',
+      outcome: 'success',
+      details: {
+        // Safe non-sensitive identifiers that must remain intact
+        appKey: 'books',
+        systemKey: 'northwind-prod',
+        credentialId: 'cred-77',
+        diagnostic: 'sync completed',
+        // Top-level sensitive key naming variants
+        apiKey: secrets[0],
+        api_key: secrets[1],
+        'api-key': secrets[2],
+        'x-api-key': secrets[3],
+        // Nested object and array variants
+        nested: {
+          accessKey: secrets[4],
+          signing_key: secrets[6],
+          ledgerKey: 'general-ledger',
+        },
+        items: [
+          { 'access-key': secrets[5], label: 'primary' },
+          `upstream failed with api_key=${secrets[7]}, access-key: ${secrets[8]}; systemKey=northwind-prod`,
+          JSON.stringify({ apiKey: secrets[9], access_key: secrets[10], appKey: 'books', ok: true }),
+        ],
+      },
+    });
+
+    const rawRow = db.prepare('SELECT details_json FROM catalog_audit_events ORDER BY id DESC LIMIT 1').get();
+    const event = audit.list().events[0];
+    const exportedJson = JSON.stringify(event);
+
+    // No test secret may appear in persisted SQLite details_json or listed/exported events
+    for (const secret of secrets) {
+      assert.doesNotMatch(rawRow.details_json, new RegExp(secret), `Persisted details_json leaked ${secret}`);
+      assert.doesNotMatch(exportedJson, new RegExp(secret), `Listed/exported event leaked ${secret}`);
+    }
+
+    // Object and array key redaction
+    assert.equal(event.details.apiKey, '[REDACTED]');
+    assert.equal(event.details.api_key, '[REDACTED]');
+    assert.equal(event.details['api-key'], '[REDACTED]');
+    assert.equal(event.details['x-api-key'], '[REDACTED]');
+    assert.equal(event.details.nested.accessKey, '[REDACTED]');
+    assert.equal(event.details.nested.signing_key, '[REDACTED]');
+    assert.equal(event.details.items[0]['access-key'], '[REDACTED]');
+
+    // Free-form and JSON string redaction with surrounding safe text preserved
+    assert.match(event.details.items[1], /api_key=\[REDACTED\]/);
+    assert.match(event.details.items[1], /access-key=\[REDACTED\]/);
+    assert.match(event.details.items[1], /systemKey=northwind-prod/);
+
+    const parsedJsonItem = JSON.parse(event.details.items[2]);
+    assert.equal(parsedJsonItem.apiKey, '[REDACTED]');
+    assert.equal(parsedJsonItem.access_key, '[REDACTED]');
+    assert.equal(parsedJsonItem.appKey, 'books');
+    assert.equal(parsedJsonItem.ok, true);
+
+    // Safe actor and diagnostic identifiers preserved intact
+    assert.equal(event.actorId, 'actor-42');
+    assert.equal(event.actor, 'catalog-admin:alice');
+    assert.equal(event.details.appKey, 'books');
+    assert.equal(event.details.systemKey, 'northwind-prod');
+    assert.equal(event.details.credentialId, 'cred-77');
+    assert.equal(event.details.diagnostic, 'sync completed');
+    assert.equal(event.details.nested.ledgerKey, 'general-ledger');
+    assert.equal(event.details.items[0].label, 'primary');
+
+    // Hash chain verifies cleanly over the sanitised payload
+    const verification = audit.verify();
+    assert.equal(verification.valid, true);
+    assert.equal(verification.eventCount, 1);
+  } finally { cleanup(); }
+});
