@@ -1,7 +1,7 @@
 ---
 name: Structured work item
 about: Track a bug, security finding, technical debt item, investigation or feature using the repository issue standard.
-title: "Enforce <required outcome> in <affected subject>"
+title: "[CORE] Enforce <required outcome> in <affected subject>"
 labels: []
 ---
 
@@ -18,7 +18,7 @@ labels: []
 | Resolved prerequisites | [Completed prerequisites, or None] |
 | Related work | [Non-blocking related issues, or None] |
 
-> Follow the [GitHub Issue Tracking & AI Work Execution Standard](../../devdocs/development/issue-tracking-and-ai-workflow.md). This table must remain the first content in the issue body. Do not add a Metadata heading or a third table column. Remove metadata rows only when genuinely inapplicable; Parent is mandatory for child issues.
+> Follow the [GitHub Issue Tracking & AI Work Execution Standard](../../devdocs/development/issue-tracking-and-ai-workflow.md), including the controlled subject-prefix registry in §2.5. Use one approved primary prefix and at most one optional concern prefix. This table must remain the first content in the issue body. Do not add a Metadata heading or a third table column. Remove metadata rows only when genuinely inapplicable; Parent is mandatory for child issues.
 
 ## Purpose / problem
 <!-- Observable problem, expected vs actual behaviour, affected users/systems and impact. Include reproduction if known. -->
