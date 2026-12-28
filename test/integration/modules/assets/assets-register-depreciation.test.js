@@ -114,10 +114,13 @@ test('Wave 0.5 assets: independent residual-value, depreciation-rounding and dis
     const event = db.prepare('SELECT payload_json FROM asset_events_outbox WHERE id = ?').get(disposal.outboxEvent.outboxEventId);
     assert.deepEqual(JSON.parse(event.payload_json), {
       assetId: disposedAsset.id,
+      costCents: 1_000_000,
+      accumulatedDepreciationCents: 125_000,
       proceedsCents: 800_000,
+      disposalCostsCents: 0,
       netBookValueCents: 875_000,
       gainLossCents: -75_000,
-      amountCents: 875_000,
+      amountCents: 1_000_000,
     });
   } finally {
     db.close();

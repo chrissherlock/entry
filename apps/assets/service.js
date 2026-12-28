@@ -137,16 +137,31 @@ export function createAssetsService(db) {
 
     const cleanDate = String(periodDate).slice(0, 10);
     return withTransaction(db, () => {
+      // #247: Enforce idempotency per (asset_id, period_date)
+      const existingRun = db
+        .prepare('SELECT id, depreciation_cents AS depreciationCents, closing_nbv_cents AS closingNbvCents FROM asset_depreciation_runs WHERE asset_id = ? AND period_date = ?')
+        .get(asset.id, cleanDate);
+      if (existingRun) {
+        const existingOutbox = db
+          .prepare('SELECT id AS outboxEventId, idempotency_key AS idempotencyKey FROM asset_events_outbox WHERE idempotency_key = ?')
+          .get(`fa_dep_${asset.id}_${cleanDate}`);
+        return {
+          asset: getAsset(asset.id),
+          depreciationCents: existingRun.depreciationCents,
+          outboxEvent: existingOutbox || null,
+          idempotentReplay: true,
+        };
+      }
+
       const nextAccum = asset.accumulatedDepreciationCents + depCents;
       const closingNbv = asset.costCents - nextAccum;
       db.prepare('UPDATE fixed_assets SET accumulated_depreciation_cents = ? WHERE id = ?').run(nextAccum, asset.id);
-      const rInfo = db
-        .prepare('INSERT INTO asset_depreciation_runs (asset_id, period_date, depreciation_cents, closing_nbv_cents) VALUES (?, ?, ?, ?)')
+      db.prepare('INSERT INTO asset_depreciation_runs (asset_id, period_date, depreciation_cents, closing_nbv_cents) VALUES (?, ?, ?, ?)')
         .run(asset.id, cleanDate, depCents, closingNbv);
 
       let outboxEvent = null;
       if (emitOutbox) {
-        const idem = `fa_dep_${asset.id}_${cleanDate}_${Number(rInfo.lastInsertRowid)}`;
+        const idem = `fa_dep_${asset.id}_${cleanDate}`;
         const oInfo = db
           .prepare(`
             INSERT INTO asset_events_outbox (
@@ -162,20 +177,21 @@ export function createAssetsService(db) {
             cleanDate,
             `${asset.assetCode}-${cleanDate}`,
             `Monthly depreciation for ${asset.name}`,
-            JSON.stringify({ assetId: asset.id, amountCents: depCents })
+            JSON.stringify({ assetId: asset.id, periodDate: cleanDate, amountCents: depCents })
           );
         outboxEvent = { outboxEventId: Number(oInfo.lastInsertRowid), idempotencyKey: idem };
       }
-      return { asset: getAsset(asset.id), depreciationCents: depCents, outboxEvent };
+      return { asset: getAsset(asset.id), depreciationCents: depCents, outboxEvent, idempotentReplay: false };
     });
   }
 
-  function disposeAsset({ assetId, disposedDate = utcNowIso().slice(0, 10), proceedsCents = 0, emitOutbox = true, ledgerId = 1 } = {}) {
+  function disposeAsset({ assetId, disposedDate = utcNowIso().slice(0, 10), proceedsCents = 0, disposalCostsCents = 0, emitOutbox = true, ledgerId = 1 } = {}) {
     const asset = getAsset(assetId);
     if (!asset) throw new AssetsError(`Asset #${assetId} not found.`, 404, 'ASSET_NOT_FOUND');
     if (asset.status !== 'ACTIVE') throw new AssetsError('Asset is already disposed.', 409, 'ASSET_ALREADY_DISPOSED');
     const proceeds = Math.max(0, Math.round(Number(proceedsCents || 0)));
-    const gainLoss = proceeds - asset.netBookValueCents;
+    const disposalCosts = Math.max(0, Math.round(Number(disposalCostsCents || 0)));
+    const gainLoss = proceeds - disposalCosts - asset.netBookValueCents;
     const cleanDate = String(disposedDate).slice(0, 10);
     return withTransaction(db, () => {
       db.prepare(`
@@ -187,7 +203,7 @@ export function createAssetsService(db) {
       let outboxEvent = null;
       if (emitOutbox) {
         const idem = `fa_disp_${asset.id}_${cleanDate}`;
-        const amountCents = Math.max(proceeds, asset.netBookValueCents, 1);
+        const amountCents = Math.max(asset.costCents, proceeds, asset.netBookValueCents, 1);
         const oInfo = db
           .prepare(`
             INSERT INTO asset_events_outbox (
@@ -205,7 +221,10 @@ export function createAssetsService(db) {
             `Dispose fixed asset ${asset.name}`,
             JSON.stringify({
               assetId: asset.id,
+              costCents: asset.costCents,
+              accumulatedDepreciationCents: asset.accumulatedDepreciationCents,
               proceedsCents: proceeds,
+              disposalCostsCents: disposalCosts,
               netBookValueCents: asset.netBookValueCents,
               gainLossCents: gainLoss,
               amountCents,

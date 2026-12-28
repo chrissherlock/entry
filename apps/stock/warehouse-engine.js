@@ -160,22 +160,29 @@ export function createWarehouseEngine(db) {
     }
     const cleanSku = String(sku || '').trim().toUpperCase();
     const baseQty = convertToBaseUnits(qty, uomCode);
-    const src = db
-      .prepare("SELECT * FROM stock_location_balances WHERE sku = ? AND location_id = ? AND lot_number = ? AND serial_number = ''")
-      .get(cleanSku, Number(fromLocationId), String(lotNumber || ''));
-    if (!src || src.qty_base < baseQty) {
-      throw new WarehouseError(`Insufficient stock for ${cleanSku} at source location.`, 409, 'INSUFFICIENT_STOCK');
-    }
-    const transferValueCents =
-      baseQty === src.qty_base
-        ? src.total_value_cents
-        : Number((BigInt(src.total_value_cents) * BigInt(baseQty) + BigInt(src.qty_base) / 2n) / BigInt(src.qty_base));
     const now = new Date().toISOString();
 
+    // #141 / #935: Read, validate, and conditionally decrement inside the same transaction
+    // so concurrent dispatches cannot overdraw stale source balances.
     return withTransaction(db, () => {
-      db.prepare(
-        "UPDATE stock_location_balances SET qty_base = qty_base - ?, total_value_cents = total_value_cents - ?, updated_at = ? WHERE sku = ? AND location_id = ? AND lot_number = ? AND serial_number = ''"
-      ).run(baseQty, transferValueCents, now, cleanSku, Number(fromLocationId), String(lotNumber || ''));
+      const src = db
+        .prepare("SELECT * FROM stock_location_balances WHERE sku = ? AND location_id = ? AND lot_number = ? AND serial_number = ''")
+        .get(cleanSku, Number(fromLocationId), String(lotNumber || ''));
+      if (!src || src.qty_base < baseQty) {
+        throw new WarehouseError(`Insufficient stock for ${cleanSku} at source location.`, 409, 'INSUFFICIENT_STOCK');
+      }
+      const transferValueCents =
+        baseQty === src.qty_base
+          ? src.total_value_cents
+          : Number((BigInt(src.total_value_cents) * BigInt(baseQty) + BigInt(src.qty_base) / 2n) / BigInt(src.qty_base));
+
+      const upd = db.prepare(
+        "UPDATE stock_location_balances SET qty_base = qty_base - ?, total_value_cents = total_value_cents - ?, updated_at = ? WHERE sku = ? AND location_id = ? AND lot_number = ? AND serial_number = '' AND qty_base >= ?"
+      ).run(baseQty, transferValueCents, now, cleanSku, Number(fromLocationId), String(lotNumber || ''), baseQty);
+
+      if (!upd || upd.changes !== 1) {
+        throw new WarehouseError(`Insufficient stock for ${cleanSku} at source location (concurrent update).`, 409, 'INSUFFICIENT_STOCK');
+      }
 
       const res = db
         .prepare(

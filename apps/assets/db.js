@@ -41,6 +41,8 @@ export function ensureAssetsSchema(db) {
       closing_nbv_cents  INTEGER NOT NULL,
       created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_asset_depreciation_runs_asset_period
+      ON asset_depreciation_runs(asset_id, period_date);
 
     CREATE TABLE IF NOT EXISTS asset_events_outbox (
       id               INTEGER PRIMARY KEY AUTOINCREMENT,
