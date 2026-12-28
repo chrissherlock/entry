@@ -254,3 +254,41 @@ The receiver discovery narrows the known shared-identity receiver set but does n
 - a route that merely queues work for a later trusted dispatcher.
 
 No implementation or runtime verification is claimed by these source searches. AC-01 remains open.
+
+
+## 14. Direct route inspection — Stock, Loans and Leasing
+
+The following route-level observations come from opening `apps/stock/app.js`, `apps/loans/app.js`, `apps/leasing/app.js` and `apps/stock/db.js` on the current default branch. They are current-source observations, not runtime test results.
+
+### 14.1 Stock dispatch route
+
+- `apps/stock/app.js` applies `requireAuth` and the Stock `requireAppAccess` middleware to the `/api/v1` router.
+- `POST /api/v1/outbox/dispatch` is additionally declared with `requireAuth`, resolves a Books base URL through `resolveTrustedErpBooksBaseUrl(req)`, and requires a positive safe-integer ledger ID from `getLedgerId(req)`; otherwise it returns `STOCK_LEDGER_CONTEXT_REQUIRED`.
+- It forwards the authenticated request's Cookie and/or Authorization headers to the shared Books dispatcher.
+- The dispatch route supplies `moduleGuid` from `X-Module-Guid` or `req.body.moduleGuid`. This value is therefore request-influenced at the route boundary; the source review has not yet established whether the GUID is independently bound to trusted server-side Stock configuration before signing.
+- The active table is confirmed as `stock_outbox` by both `apps/stock/app.js` and `apps/stock/db.js`. The registry's `stock_events_outbox` label is stale/inconsistent documentation and must be corrected in the appropriate registry/specification change; it is not evidence of a second active table.
+- The dispatch route does not show a route-local `requirePermission` call. Its current protection is the router-level authentication/app-access chain plus the resolved ledger-context check. Whether app access is sufficiently narrow for dispatch authority is a specific authorisation decision for the architecture and route tests.
+
+### 14.2 Loan dispatch and enqueue routes
+
+- `apps/loans/app.js` applies `requireAuth` and Loan `requireAppAccess` to the `/api/v1` router.
+- `POST /api/v1/outbox/dispatch` adds `requireLoanOutboxPrivilege`; that guard accepts a Loan module grant with `operationalRole` of `approver` or `owner`, or legacy user roles `owner`, `admin` or `controller`. The route also supplies `moduleGuid` from `X-Module-Guid` or the request body.
+- `POST /api/v1/outbox/enqueue` uses the same authentication, app-access and privilege guard. It checks a supplied ledger ID against the active ledger context before enqueueing.
+- The exact enqueue payload allowlist, idempotency-key handling, and remaining checks must be reviewed in the continuation of this route; this inventory does not yet conclude that the caller cannot choose an arbitrary event or producer context.
+- This is a useful existing route-level privilege check, but it is not equivalent to the proposed receiver-side producer grant contract and does not establish exact audience binding or a multi-hop delegation chain.
+
+### 14.3 Leasing shared-identity receiver guard
+
+- `apps/leasing/app.js` has a dedicated shared-identity guard. When configured, it requires a trusted frozen `identityContext`, an authenticated `req.user`, a supported human/integration principal, matching principal ID/type, a trusted receiving-tenant resolver and exact tenant equality.
+- When no pre-attached identity context is present, it can accept `X-Entry-Identity` or Bearer transport only when `verifyContextToken` is configured; it verifies the token and compares the signed tenant to the receiver's independently resolved tenant.
+- The guard rejects invalid token, missing tenant resolver, tenant mismatch, untrusted pre-attached actor and principal mismatch. The remainder of the router must still be inspected to map which specific operational endpoints apply this guard and whether any routes intentionally use ordinary session auth only.
+- The receiver guard's tenant and typed-principal checks do not themselves establish operation-specific delegated authority. That remains a gap addressed by the proposed architecture.
+
+### 14.4 Confirmed source corrections and open questions
+
+- Stock table discrepancy is resolved for the current implementation: `stock_outbox` is the active table; `stock_events_outbox` is the stale registry label.
+- Stock dispatch privilege is currently derived from router-level app access and ledger context rather than an explicit route-local permission. This requires a documented policy decision, not an assumption that authentication equals dispatch authority.
+- Stock and Loan module GUIDs are taken from request header/body at their dispatch routes. Their trusted origin and ownership must be verified or the future design must derive them from server-side module configuration.
+- Leasing's shared identity receiver guard is present, but its endpoint-by-endpoint application and the exact operational event route still need tracing.
+
+AC-01 remains open. These findings do not verify the remaining modules, scheduled/recovery routes, all Leasing receiver endpoints, or the complete test/middleware matrix.
