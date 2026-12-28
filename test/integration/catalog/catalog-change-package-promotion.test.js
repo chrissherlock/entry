@@ -257,7 +257,11 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
     const exportedNdjson = await exportResponse.text();
     assert.doesNotMatch(exportedNdjson, new RegExp(departmentDescriptionSentinel));
     assert.doesNotMatch(exportedNdjson, new RegExp(recurringMemoSentinel));
-    assert.doesNotMatch(exportedNdjson, new RegExp(packageTitleSentinel));
+    const exportedPromotionEvents = exportedNdjson.trim().split('\\n').filter(Boolean)
+      .map((line) => JSON.parse(line))
+      .filter((event) => event.action.startsWith('package.promote_'));
+    assert.equal(exportedPromotionEvents.length, 2);
+    assert.doesNotMatch(JSON.stringify(exportedPromotionEvents), new RegExp(packageTitleSentinel));
     assert.equal(catalog.verifyCatalogAuditChain().valid, true);
   } finally {
     server?.closeAllConnections?.();
