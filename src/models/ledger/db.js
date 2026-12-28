@@ -3523,3 +3523,22 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   }
   return db;
 }
+
+
+/**
+ * Safe, read-only SQLite transaction & connection diagnostics (#1011).
+ * Never exposes file paths, SQL parameters, credentials, or tenant PII.
+ */
+export function getTransactionDiagnostics(db) {
+  const fk = db.prepare('PRAGMA foreign_keys').get();
+  const jm = db.prepare('PRAGMA journal_mode').get();
+  const bt = db.prepare('PRAGMA busy_timeout').get();
+  const uv = db.prepare('PRAGMA user_version').get();
+  return {
+    inTransaction: Boolean(db.isTransaction),
+    foreignKeys: Boolean(fk?.foreign_keys),
+    journalMode: String(jm?.journal_mode || 'unknown'),
+    busyTimeoutMs: Number(bt?.timeout ?? bt?.busy_timeout ?? 0),
+    userVersion: Number(uv?.user_version ?? 0),
+  };
+}

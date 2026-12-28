@@ -89,7 +89,6 @@ function validateRuleInput(db, ledgerId, input, { partial = false } = {}) {
   }
   if ((out.matchType === 'regex' || (!partial && out.matchType === 'regex')) && out.pattern) {
     try {
-      // eslint-disable-next-line no-new
       new RegExp(out.pattern, 'i');
     } catch {
       throw new LedgerError(`Invalid regular expression pattern "${out.pattern}".`, 400);
