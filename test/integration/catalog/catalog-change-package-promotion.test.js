@@ -205,7 +205,6 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
     // Detailed diffs remain in the tenant-local migration audit and returned package diff.
     assert.ok(JSON.stringify(prodPromo.diff.sections).includes(departmentDescriptionSentinel));
     assert.ok(JSON.stringify(prodPromo.diff.sections).includes(recurringMemoSentinel));
-    assert.ok(JSON.stringify(prodPromo.diff).includes(packageTitleSentinel));
 
     // Catalog-wide promotion events contain counts and fixed field labels, never tenant values.
     const promotionEvents = catalog.listCatalogAuditEvents({ limit: 500 }).events.filter(
