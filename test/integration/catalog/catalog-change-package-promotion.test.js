@@ -69,6 +69,7 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
     const testCtx = catalog.getSystemContext(testSys.slug);
     const departmentDescriptionSentinel = 'TENANT_DEPARTMENT_DESCRIPTION_SENTINEL_736';
     const recurringMemoSentinel = 'TENANT_RECURRING_LINE_MEMO_SENTINEL_736';
+    const packageTitleSentinel = 'TENANT_PACKAGE_TITLE_SENTINEL_736';
     const seedSensitiveConfig = (ctx, description, memo) => {
       ctx.db.prepare(
         `INSERT INTO departments (ledger_id, code, name, description, is_active, created_at)
@@ -97,7 +98,7 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
       pipelineId: pipeline.id,
       sourceSystemId: devSys.id,
       version: 'v1.1.0',
-      title: 'Add Cloud Hosting expense account',
+      title: packageTitleSentinel,
     });
     assert.equal(pkg.status, 'draft');
     assert.ok(pkg.sha256Checksum.length === 64);
@@ -199,10 +200,12 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
     );
     assert.ok(JSON.stringify(migDetails.changes).includes(departmentDescriptionSentinel));
     assert.ok(JSON.stringify(migDetails.changes).includes(recurringMemoSentinel));
+    assert.ok(JSON.stringify(migDetails.migration).includes(packageTitleSentinel));
 
     // Detailed diffs remain in the tenant-local migration audit and returned package diff.
     assert.ok(JSON.stringify(prodPromo.diff.sections).includes(departmentDescriptionSentinel));
     assert.ok(JSON.stringify(prodPromo.diff.sections).includes(recurringMemoSentinel));
+    assert.ok(JSON.stringify(prodPromo.diff).includes(packageTitleSentinel));
 
     // Catalog-wide promotion events contain counts and fixed field labels, never tenant values.
     const promotionEvents = catalog.listCatalogAuditEvents({ limit: 500 }).events.filter(
@@ -212,6 +215,7 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
     const promotionEventJson = JSON.stringify(promotionEvents);
     assert.doesNotMatch(promotionEventJson, new RegExp(departmentDescriptionSentinel));
     assert.doesNotMatch(promotionEventJson, new RegExp(recurringMemoSentinel));
+    assert.doesNotMatch(promotionEventJson, new RegExp(packageTitleSentinel));
     for (const event of promotionEvents) {
       assert.ok(event.details.summary.sections.departments.changedFields.includes('Description'));
       assert.ok(event.details.summary.sections.recurringTemplates.changedFields.includes('Journal Lines'));
@@ -224,6 +228,7 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
     const rawPromotionJson = JSON.stringify(rawPromotionRows);
     assert.doesNotMatch(rawPromotionJson, new RegExp(departmentDescriptionSentinel));
     assert.doesNotMatch(rawPromotionJson, new RegExp(recurringMemoSentinel));
+    assert.doesNotMatch(rawPromotionJson, new RegExp(packageTitleSentinel));
 
     // Exercise the actual Catalog Administrator NDJSON export endpoint.
     const catalogAdminPassword = 'A-strong-promotion-audit-password-736';
@@ -251,6 +256,7 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
     const exportedNdjson = await exportResponse.text();
     assert.doesNotMatch(exportedNdjson, new RegExp(departmentDescriptionSentinel));
     assert.doesNotMatch(exportedNdjson, new RegExp(recurringMemoSentinel));
+    assert.doesNotMatch(exportedNdjson, new RegExp(packageTitleSentinel));
     assert.equal(catalog.verifyCatalogAuditChain().valid, true);
   } finally {
     server?.closeAllConnections?.();
