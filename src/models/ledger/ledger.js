@@ -37,6 +37,7 @@ import {
   replayDeadLetterGovernanceAuditIntent,
 } from './governance-audit-outbox.js';
 import { GOVERNANCE_AUDIT_TARGET_KINDS } from '../erp/governance-audit-receiver.js';
+import { createControlAccountRoleMutationService } from './control-account-role-mutations.js';
 
 import {
   assertBalancedLines,
@@ -4700,5 +4701,6 @@ export function createLedger(db, options = {}) {
     listGovernanceAuditOutbox: (opts = {}) => listGovernanceAuditOutbox(db, opts),
     getGovernanceAuditOutboxSummary: (opts = {}) => getGovernanceAuditOutboxSummary(db, opts),
     replayDeadLetterGovernanceAuditIntent: (sourceEventId) => replayDeadLetterGovernanceAuditIntent(db, sourceEventId),
+    ...createControlAccountRoleMutationService(db),
   };
 }
