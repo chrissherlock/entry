@@ -26,6 +26,8 @@ function pseudonymizeUsernameAttribution(db, userPseudonyms) {
   const unknownValues = new Set();
 
   for (const { name: tableName } of tables) {
+    // Source audit rows are deliberately replaced by one fresh genesis event later.
+    if (tableName === 'audit_logs') continue;
     const quotedTable = quoteSqlIdentifier(tableName);
     const columns = db.prepare(`PRAGMA table_info(${quotedTable})`).all();
     for (const column of columns) {
