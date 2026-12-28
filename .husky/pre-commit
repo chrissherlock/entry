@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+set -eu
+
+# Fast local pre-commit guardrail (#808):
+# Runs ESLint and AI directive governance without executing the slow full test suite.
+npm run lint
+npm run lint:ai-directives

@@ -30,6 +30,7 @@
     "test:reset": "node --test test/integration/runtime/alpha-development-reset.test.js",
     "help": "node scripts/help.js",
     "test:help": "node --test --test-name-pattern='npm help' test/integration/runtime/dev-reset-and-runtime-mode.test.js",
+    "lint": "eslint src packages apps",
     "lint:ste": "node scripts/check-ste.js",
     "lint:ai-directives": "node scripts/check-ai-directives.js",
     "identity:bootstrap-local": "node scripts/bootstrap-local-erp-identity.mjs"
@@ -45,6 +46,7 @@
     "express": "^5.3.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.57.0"
+    "@playwright/test": "1.57.0",
+    "eslint": "^10.17.0"
   }
 }

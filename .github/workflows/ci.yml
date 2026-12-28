@@ -43,6 +43,30 @@ jobs:
         continue-on-error: true
         run: npm run lint:ste
 
+  lint-eslint:
+    name: Node.js ESLint baseline (#808)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Select pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+      - name: Install dependencies (including ESLint devDependency)
+        run: npm ci --include=dev
+      - name: Run ESLint baseline
+        run: npm run lint
+      - name: Run ESLint positive and negative fixture tests
+        run: node --test test/unit/shared/eslint-baseline.test.js
+
   test:
     name: Node.js test suite (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
