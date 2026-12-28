@@ -55,7 +55,16 @@
     table { width: 100%; margin: .9rem 0; border-collapse: collapse; font-size: .92rem; }
     th, td { padding: .65rem .7rem; border: 1px solid var(--line); text-align: left; vertical-align: top; }
     th { background: #f1f4f8; }
-    .diagram { display:flex; flex-direction:column; align-items:center; gap:.35rem; margin:1rem auto; padding:1rem; max-width:680px; background:#f7f9fc; border:1px solid var(--line); border-radius:10px; text-align:center; }\n    .diagram-node { width:min(100%,420px); padding:.65rem .9rem; background:#fff; border:1px solid #8da4c2; border-radius:8px; font-weight:700; }\n    .diagram-node.primary { background:#edf3fc; border:2px solid #2457a7; }\n    .diagram-node.lookup { background:#eff8f3; border-color:#6ba58c; }\n    .diagram-node.risk { background:#fff0ef; border:1px solid #c66b66; }\n    .diagram-arrow { color:#2457a7; font-weight:800; }\n    .diagram.conflict { flex-direction:row; justify-content:center; flex-wrap:wrap; }\n    .diagram.conflict .diagram-node { width:min(42%,260px); }\n    .diagram-cross { color:#a52d2d; font-weight:800; }\n    .refs li { overflow-wrap: anywhere; }
+    .diagram { display:flex; flex-direction:column; align-items:center; gap:.35rem; margin:1rem auto; padding:1rem; max-width:680px; background:#f7f9fc; border:1px solid var(--line); border-radius:10px; text-align:center; }
+    .diagram-node { width:min(100%,420px); padding:.65rem .9rem; background:#fff; border:1px solid #8da4c2; border-radius:8px; font-weight:700; }
+    .diagram-node.primary { background:#edf3fc; border:2px solid #2457a7; }
+    .diagram-node.lookup { background:#eff8f3; border-color:#6ba58c; }
+    .diagram-node.risk { background:#fff0ef; border:1px solid #c66b66; }
+    .diagram-arrow { color:#2457a7; font-weight:800; }
+    .diagram.conflict { flex-direction:row; justify-content:center; flex-wrap:wrap; }
+    .diagram.conflict .diagram-node { width:min(42%,260px); }
+    .diagram-cross { color:#a52d2d; font-weight:800; }
+    .refs li { overflow-wrap: anywhere; }
     footer { padding: 1.5rem 0 2.5rem; color: var(--muted); border-top: 1px solid var(--line); font-size: .88rem; }
     @media (max-width: 850px) { .columns { grid-template-columns: 1fr; } nav { position: static; } nav ol { columns: 2; } }
     @media (max-width: 560px) { .shell { width: calc(100% - 1.5rem); } .hero { padding-block: 2.5rem 2rem; } .tiles { grid-template-columns: 1fr; } nav ol { columns: 1; } table { display: block; overflow-x: auto; } }
@@ -80,18 +89,17 @@
     <nav aria-label="Contents">
       <h2>Contents</h2>
       <ol>
-        <li><a href="#purpose">Purpose and principles</a></li>
-        <li><a href="#planes">Security planes</a></li>
-        <li><a href="#graphs">The two maps, explained</a></li>
-        <li><a href="#glossary">Plain-language glossary</a></li><li><a href="#arrangements">Operating arrangements and identity</a></li><li><a href="#dispositions">Conflict outcomes</a></li><li><a href="#examples">Five worked examples</a></li><li><a href="#workflow-conflicts">Cross-module conflict coverage</a></li><li><a href="#artifacts">Four DSL inputs</a></li><li><a href="#data-scope">Financial data visibility</a></li><li><a href="#laws">Six laws and 17 checks</a></li><li><a href="#delivery">Delivery waves and release gates</a></li><li><a href="#guardrails">Eight prohibited implications</a></li><li><a href="#screen-inventory">Sixteen canonical screens</a></li><li><a href="#bridges">Three implementation bridges</a></li>
-        <li><a href="#pipeline">Projection pipeline</a></li>
-        <li><a href="#sod">Organisation-aware SoD</a></li>
-        <li><a href="#controls">Compensating controls</a></li>
-        <li><a href="#screens">Canonical screen inventory</a></li>
-        <li><a href="#workflow">Authoring and delivery</a></li>
-        <li><a href="#verification">Verification invariants</a></li>
-        <li><a href="#sequence">Implementation sequence</a></li>
-        <li><a href="#references">Source documents</a></li>
+        <li><a href="#purpose">Purpose and principles</a></li><li><a href="#planes">Security planes</a></li>
+        <li><a href="#graphs">The two maps, explained</a></li><li><a href="#pipeline">How Entry builds a screen</a></li>
+        <li><a href="#glossary">Plain-language glossary</a></li><li><a href="#arrangements">Operating arrangements and identity</a></li>
+        <li><a href="#dispositions">Conflict outcomes</a></li><li><a href="#controls">Compensating controls</a></li>
+        <li><a href="#examples">Five worked examples</a></li><li><a href="#workflow-conflicts">Cross-module conflict coverage</a></li>
+        <li><a href="#artifacts">Four DSL inputs</a></li><li><a href="#data-scope">Financial data visibility</a></li>
+        <li><a href="#laws">Six laws and 17 checks</a></li><li><a href="#guardrails">Eight prohibited implications</a></li>
+        <li><a href="#screen-inventory">Sixteen canonical screens</a></li><li><a href="#bridges">Three implementation bridges</a></li>
+        <li><a href="#delivery">Delivery waves and release gates</a></li><li><a href="#screens">Screen design rules</a></li>
+        <li><a href="#workflow">Authoring protocol</a></li><li><a href="#verification">Verification summary</a></li>
+        <li><a href="#sequence">Programme sequence</a></li><li><a href="#references">Source documents</a></li>
       </ol>
     </nav>
     <div>
@@ -258,7 +266,7 @@
       <article id="screen-inventory"><p class="section-tag">15 · Canonical screen inventory</p><h2>Sixteen screens, grouped by security area</h2><p>The canonical inventory contains one sign-in/setup screen, fourteen tenant screens and one platform administration screen. The twelve module workbenches are distinct screens; their contents are projected from the same policy principles.</p><table><thead><tr><th>Security area</th><th>Screen</th><th>Purpose</th></tr></thead><tbody>
       <tr><td>Pre-authentication</td><td>Auth Shell</td><td>Sign-in and first-run setup; no tenant navigation before authentication.</td></tr>
       <tr><td>Tenant</td><td>Home Workbench</td><td>Work queue, attention items and navigation for the active tenant.</td></tr>
-      <tr><td>Tenant</td><td>12 Module Workbenches</td><td>Books, Treasury, Payables, Receivables, Tax, Assets, Projects, Stock, Pay, Lease/Loan, Invest and the remaining canonical module surface as defined by the specification.</td></tr>
+      <tr><td>Tenant</td><td>12 Module Workbenches</td><td>The twelve module workbenches defined by the canonical screen inventory.</td></tr>
       <tr><td>Tenant</td><td>Tenant Settings / IAM</td><td>Tenant configuration, identity, access and diagnostics.</td></tr>
       <tr><td>Platform</td><td>Catalog Administration Console</td><td>Platform-level catalogue administration, separate from tenant authority.</td></tr></tbody></table>
       <p>Each compact <code>.ui.dsl</code> screen file describes its metadata, policy graph binding, role projections, slot bindings, craft per projection, custom regions and verification requirements. It must also define the allowed operational states and accessible behaviour.</p></article>
