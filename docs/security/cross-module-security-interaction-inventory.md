@@ -170,3 +170,45 @@ The following are mandatory constraints for subsequent ACs:
 ## 10. Verification status
 
 This document records source/specification inspection only. No tests were run for this inventory, no runtime token issuance/verification was exercised, and no receiver is marked compliant by inference. AC-01 remains open until the additional path-by-path reconciliation in section 7 is complete.
+
+
+## 11. Confirmed details from the canonical trusted-posting implementation contract
+
+The following details were checked against `docs/specs/trusted-module-posting-authority.md` and `docs/specs/commands-vs-trusted-events-boundary.md`. They refine the initial trust-boundary map; they do not establish end-to-end compliance.
+
+### 11.1 Books trusted-event proof and independent controls
+
+- The active first-party event ingress is `POST /api/v1/ledger-events`; ordinary business intent uses the separate `POST /api/v1/accounting/commands` pathway. External integrations must not publish privileged first-party events directly.
+- The current `X-Entry-Module-Auth` HMAC-SHA256 proof is calculated over `v1|<canonical-module-key>|<module-guid>|<idempotency-key>`.
+- The proof does **not** bind the initiating principal, payload, event type, entity, ledger or request ID. Those are separate request/domain checks today; a future security envelope must bind the complete security-critical context without removing the receiver's independent checks.
+- The current implementation uses one shared internal dispatch secret across first-party dispatchers and Books, not cryptographically isolated per-module keys. A process that can access that secret can calculate a proof for another module key. This is a trust-boundary and compromise-blast-radius concern, not proof of an exploitable external route.
+- The Books controller authenticates the initiating principal separately, verifies the HMAC, resolves canonical producer identity and event namespace ownership, and passes a narrow server-created in-process capability to journal creation. That capability bypasses only the ordinary `journal.create` check for the controlled event path; Books still enforces tenant/entity/ledger scope, posting rules, control-account ownership, period controls, idempotency, payload integrity and balancing.
+- The module GUID is transport metadata, not a secret. The canonical specification records that Stock and Loans dispatch routes accept a GUID from request header/body and pass it to their server-side dispatcher; Books binds the value into the HMAC and separately applies ownership checks where applicable. The inventory must verify the actual route authentication and GUID ownership enforcement rather than treating the value as trusted configuration merely because it is HMAC-bound.
+- The shared dispatcher rejects supplemental headers that override reserved delivery headers. Leasing remains on a standalone transitional dispatcher with an explicit header whitelist; its migration state and security parity require direct verification.
+
+### 11.2 Non-Books operational delivery is a separate receiver class
+
+The canonical producer inventory and module registry identify additional paths that do not terminate at Books:
+
+- Treasury provider-remittance events are delivered to Leasing through `treasury_remittance_outbox` and a separate signed operational adapter.
+- Payroll acknowledgement events are delivered to Leasing through `payroll_acknowledgement_outbox` and a signed operational adapter.
+- Treasury also has a distinct Books cash-event outbox; Payroll's Books posting command is a separate durable path. These must not be collapsed into the Leasing acknowledgement path.
+- Leasing therefore acts as both a Books event producer and an operational-event receiver. The receiver-side contract must be assessed for authenticated service identity, exact operation/audience, tenant/resource scope, replay/expiry/revocation, idempotency and audit linkage.
+- Stock combines a direct Books inventory command with queued consumables events. Payroll combines a durable Books posting command with its Leasing acknowledgement outbox. Both require transport-specific tracing while retaining equivalent authority semantics.
+
+### 11.3 Current architecture conclusion
+
+The current Books event boundary is layered and intentionally narrow; it is not an unrestricted producer-to-journal API. The architecture proposal must preserve that boundary and add explicit delegated authority and durable initiating-principal provenance around it. The proposal must also cover the non-Books operational receiver paths, rather than assuming that the Books HMAC model is the universal module-to-module authentication mechanism.
+
+## 12. Remaining AC-01 source-verification work
+
+The following items remain unverified and keep AC-01 open:
+
+1. Trace the concrete route, middleware and service call chain for every producer/receiver row in sections 2–3, including the separate Treasury/Payroll-to-Leasing operational adapters and Leasing's transitional dispatcher.
+2. Verify the Stock and Loans dispatch route caller identity, route permission, module GUID source/ownership checks and whether request-controlled values can influence the server-side proof inputs.
+3. Inventory every `erp2` issuer and receiver call site, not just the shared package and contract. Record whether each receiver enforces signature, tenant, exact audience, expiry, typed-principal eligibility and live resource ownership.
+4. Inventory service-to-service paths outside the declared ledger-event registry, including integrations, webhooks, scheduled jobs, recovery/replay endpoints and any direct module API calls. Classify each as in-scope protected interaction or explicitly excluded with rationale.
+5. Map tests to real authentication/authorisation execution. Distinguish tests that use production middleware from tests that inject `requireAuth`, pre-populated `req.user`, mocked identity issuers or direct service calls.
+6. Reconcile every producer's source-action actor capture and durable outbox fields with #1102, and every module audit store/field with #1103. This inventory records the security architecture dependency; it does not take ownership of those implementation workstreams.
+
+No tests or runtime security exercises have been run for this update. AC-01 remains open; no receiver is certified compliant by this document.
