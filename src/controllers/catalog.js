@@ -869,8 +869,8 @@ export function createCatalogRouter(deps) {
     });
     // IDs are populated only after the model has resolved and committed the
     // authorised target set. Denied requests never log caller-supplied IDs.
-    req.catalogTutorialResetAudit.targetIds = (result.targets || [])
-      .map((target) => String(target.systemId));
+    req.catalogTutorialResetAudit.targetIds = (result.deletedIds || [])
+      .map((systemId) => String(systemId));
     if (isCatAdmin && req.catalogTutorialResetAudit.targetIds.length === 1) {
       req.catalogTutorialResetAudit.targetId = req.catalogTutorialResetAudit.targetIds[0];
     }
