@@ -64,6 +64,13 @@
     .diagram.conflict { flex-direction:row; justify-content:center; flex-wrap:wrap; }
     .diagram.conflict .diagram-node { width:min(42%,260px); }
     .diagram-cross { color:#a52d2d; font-weight:800; }
+    .graph-figure { margin: .9rem 0 1.2rem; padding: 1rem; background: #f7f9fc; border: 1px solid var(--line); border-radius: 10px; }
+    .graph-svg { display: block; width: 100%; height: auto; max-width: 720px; margin: .5rem auto; }
+    .graph-figure figcaption { margin-top: .5rem; color: var(--muted); font-size: .9rem; text-align: center; }
+    .graph-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+    .graph-pair .graph-figure { margin: .3rem 0 1rem; }
+    .graph-pair .graph-svg { max-width: 340px; }
+    @media (max-width: 560px) { .graph-pair { grid-template-columns: 1fr; } }
     .refs li { overflow-wrap: anywhere; }
     footer { padding: 1.5rem 0 2.5rem; color: var(--muted); border-top: 1px solid var(--line); font-size: .88rem; }
     @media (max-width: 850px) { .columns { grid-template-columns: 1fr; } nav { position: static; } nav ol { columns: 2; } }
@@ -220,6 +227,71 @@
         <p>In the technical model, each permission is an item called a <em>node</em>. A relationship is shown by a line with an arrow called a <em>directed edge</em>. The arrow means “this permission requires that one”. A chain of arrows is a <em>path</em>. The complete map of these one-way dependencies is called <code>G_dep</code>, the prerequisite graph.</p>
         <h3>Why call it a DAG?</h3><p>DAG is short for <strong>directed acyclic graph</strong>. It describes two simple rules:</p>
         <ol><li><strong>Directed:</strong> relationships have arrows. If approving an invoice requires reading it, that does not mean reading an invoice requires approval.</li><li><strong>Acyclic:</strong> following the arrows must never send you in a circle back to where you started. A task cannot depend on itself, even indirectly.</li></ol>
+        <h3>Diagram 1 — nodes and directed edges</h3>
+        <p>Each box is a permission node. The arrow is a directed edge: the permission at its tail requires the permission at its arrowhead. The relationship points from the task to its prerequisite.</p>
+        <figure class="graph-figure">
+          <svg class="graph-svg" viewBox="0 0 720 170" role="img" aria-labelledby="dep-one-title dep-one-desc">
+            <title id="dep-one-title">A directed permission dependency</title>
+            <desc id="dep-one-desc">Approve invoice points to Read invoice. The arrow means approval requires reading.</desc>
+            <defs><marker id="dep-arrow-one" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2457a7"/></marker></defs>
+            <rect x="35" y="45" width="260" height="76" rx="10" fill="#edf3fc" stroke="#2457a7" stroke-width="2"/>
+            <text x="165" y="90" text-anchor="middle" font-size="20" font-weight="700" fill="#172235">Approve invoice</text>
+            <line x1="295" y1="83" x2="425" y2="83" stroke="#2457a7" stroke-width="3" marker-end="url(#dep-arrow-one)"/>
+            <text x="360" y="63" text-anchor="middle" font-size="14" fill="#2457a7">requires</text>
+            <rect x="435" y="45" width="250" height="76" rx="10" fill="#eff8f3" stroke="#6ba58c" stroke-width="2"/>
+            <text x="560" y="90" text-anchor="middle" font-size="20" font-weight="700" fill="#172235">Read invoice</text>
+          </svg>
+          <figcaption>Approval requires reading. Reading does not require approval; there is no reverse arrow.</figcaption>
+        </figure>
+        <h3>Diagram 2 — a path through the graph</h3>
+        <p>A permission can depend on another permission, which itself depends on a third. Following the arrows gives a path through <code>G_dep</code>.</p>
+        <figure class="graph-figure">
+          <svg class="graph-svg" viewBox="0 0 720 170" role="img" aria-labelledby="dep-path-title dep-path-desc">
+            <title id="dep-path-title">A three-node prerequisite path</title>
+            <desc id="dep-path-desc">Pay invoice requires Approve invoice, which requires Read invoice.</desc>
+            <defs><marker id="dep-arrow-path" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2457a7"/></marker></defs>
+            <rect x="12" y="48" width="190" height="70" rx="9" fill="#edf3fc" stroke="#2457a7" stroke-width="2"/>
+            <text x="107" y="90" text-anchor="middle" font-size="18" font-weight="700" fill="#172235">Pay invoice</text>
+            <line x1="202" y1="83" x2="260" y2="83" stroke="#2457a7" stroke-width="3" marker-end="url(#dep-arrow-path)"/>
+            <rect x="270" y="48" width="190" height="70" rx="9" fill="#edf3fc" stroke="#2457a7" stroke-width="2"/>
+            <text x="365" y="90" text-anchor="middle" font-size="18" font-weight="700" fill="#172235">Approve invoice</text>
+            <line x1="460" y1="83" x2="518" y2="83" stroke="#2457a7" stroke-width="3" marker-end="url(#dep-arrow-path)"/>
+            <rect x="528" y="48" width="180" height="70" rx="9" fill="#eff8f3" stroke="#6ba58c" stroke-width="2"/>
+            <text x="618" y="90" text-anchor="middle" font-size="18" font-weight="700" fill="#172235">Read invoice</text>
+          </svg>
+          <figcaption><code>Pay invoice → Approve invoice → Read invoice</code>. Paying requires approval, and approval requires the ability to read.</figcaption>
+        </figure>
+        <h3>Diagram 3 — acyclic versus cyclic</h3>
+        <p>A valid prerequisite graph never leads back to a node already visited. A circular dependency cannot be resolved in prerequisite order, so Entry must reject it.</p>
+        <div class="graph-pair">
+          <figure class="graph-figure">
+            <strong>Valid DAG</strong>
+            <svg class="graph-svg" viewBox="0 0 340 205" role="img" aria-labelledby="dag-valid-title dag-valid-desc">
+              <title id="dag-valid-title">Valid acyclic dependency</title>
+              <desc id="dag-valid-desc">Pay points to Approve, which points to Read. There is no return path.</desc>
+              <defs><marker id="dag-valid-arrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#176b54"/></marker></defs>
+              <rect x="88" y="8" width="164" height="48" rx="8" fill="#edf3fc" stroke="#2457a7" stroke-width="2"/><text x="170" y="38" text-anchor="middle" font-size="17" font-weight="700" fill="#172235">Pay</text>
+              <line x1="170" y1="56" x2="170" y2="82" stroke="#176b54" stroke-width="3" marker-end="url(#dag-valid-arrow)"/>
+              <rect x="88" y="88" width="164" height="48" rx="8" fill="#edf3fc" stroke="#2457a7" stroke-width="2"/><text x="170" y="118" text-anchor="middle" font-size="17" font-weight="700" fill="#172235">Approve</text>
+              <line x1="170" y1="136" x2="170" y2="162" stroke="#176b54" stroke-width="3" marker-end="url(#dag-valid-arrow)"/>
+              <rect x="88" y="168" width="164" height="34" rx="8" fill="#eff8f3" stroke="#6ba58c" stroke-width="2"/><text x="170" y="191" text-anchor="middle" font-size="16" font-weight="700" fill="#172235">Read</text>
+            </svg>
+            <figcaption>Arrows move towards prerequisites. No route returns to Pay.</figcaption>
+          </figure>
+          <figure class="graph-figure">
+            <strong>Invalid cycle</strong>
+            <svg class="graph-svg" viewBox="0 0 340 205" role="img" aria-labelledby="dag-cycle-title dag-cycle-desc">
+              <title id="dag-cycle-title">Invalid circular dependency</title>
+              <desc id="dag-cycle-desc">Approve requires Read, and Read also requires Approve, forming a cycle.</desc>
+              <defs><marker id="dag-cycle-arrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#b33b36"/></marker></defs>
+              <rect x="88" y="8" width="164" height="48" rx="8" fill="#fff0ef" stroke="#c66b66" stroke-width="2"/><text x="170" y="38" text-anchor="middle" font-size="17" font-weight="700" fill="#172235">Approve</text>
+              <rect x="88" y="148" width="164" height="48" rx="8" fill="#fff0ef" stroke="#c66b66" stroke-width="2"/><text x="170" y="178" text-anchor="middle" font-size="17" font-weight="700" fill="#172235">Read</text>
+              <path d="M170 56 L170 138" fill="none" stroke="#b33b36" stroke-width="3" marker-end="url(#dag-cycle-arrow)"/>
+              <path d="M88 172 C18 172 18 32 78 32" fill="none" stroke="#b33b36" stroke-width="3" marker-end="url(#dag-cycle-arrow)"/>
+            </svg>
+            <figcaption>Each permission requires the other. Neither can be resolved first.</figcaption>
+          </figure>
+        </div>
         <p>“Approve requires read” is sensible. But if “read requires approve” were also added, the rules would form a circular dependency. Entry must detect and reject that cycle rather than guess which permission comes first.</p>
         <h3>Second map: which responsibilities create a conflict?</h3>
         <p>Imagine one person can add a supplier, enter an invoice from that supplier, approve it and release the payment. That person could potentially create the supplier and send money to it without another person checking the transaction. This is a <strong>segregation-of-duties (SoD) conflict</strong>.</p>
