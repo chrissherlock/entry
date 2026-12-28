@@ -783,6 +783,21 @@ test('#667: Catalog Administrator reset audit distinguishes single-target and ba
   try {
     const cookie = await loginCatalogAdmin(baseUrl);
     applyIdentityMigration(catalog);
+    const deniedAdminResponse = await postJson(
+      baseUrl, '/api/v1/catalog/tutorial/reset',
+      { systemId: 999999, signOut: false }, cookie
+    );
+    assert.equal(deniedAdminResponse.status, 400);
+    const deniedAdminEvent = catalog.listCatalogAuditEvents({
+      action: 'catalog.tutorial_factory_reset_attempt', outcome: 'denied', limit: 500,
+    }).events.find((event) => event.actor === 'catalog-admin:catalog.admin');
+    assert.ok(deniedAdminEvent, 'denied administrator target must produce a request-level audit event');
+    assert.equal(deniedAdminEvent.details.operationType, 'administrator-single');
+    assert.equal(deniedAdminEvent.details.targetScope, 'explicit-single-target');
+    assert.deepEqual(deniedAdminEvent.details.targetIds, []);
+    assert.equal(deniedAdminEvent.targetId, '/catalog/tutorial/reset');
+    assert.ok(deniedAdminEvent.requestId, 'denied reset audit must preserve request correlation');
+
     const singleResponse = await postJson(
       baseUrl, '/api/v1/catalog/tutorial/reset',
       { systemId: single.id, signOut: false }, cookie
