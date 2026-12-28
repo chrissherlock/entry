@@ -34,6 +34,37 @@ function roundHalfUpBigInt(num, den) {
 }
 
 export function createProjectsService(db) {
+  function listProjects() {
+    return db.prepare('SELECT * FROM projects ORDER BY id DESC').all();
+  }
+
+  function getControlBalanceReconciliation({ asOfDate, moduleGuid = null } = {}) {
+    const cleanDate = String(asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const row = db
+      .prepare('SELECT COALESCE(SUM(amount_cents), 0) AS wip, COUNT(DISTINCT project_id) AS cnt FROM project_cost_entries WHERE effective_date <= ?')
+      .get(cleanDate);
+    const pendRow = db
+      .prepare("SELECT COUNT(*) AS cnt FROM project_events_outbox WHERE status IN ('pending', 'failed') AND effective_date <= ?")
+      .get(cleanDate);
+    const wipCents = Number(row?.wip || 0);
+    return {
+      asOfDate: cleanDate,
+      moduleKey: 'entry.projects',
+      moduleGuid,
+      balances: [
+        {
+          controlAccountRole: 'PROJECT_WIP',
+          subledgerBalanceCents: wipCents,
+          subledgerBalance: Number((wipCents / 100).toFixed(2)),
+          activeContractCount: Number(row?.cnt || 0),
+          pendingOutboxCount: Number(pendRow?.cnt || 0),
+          pendingOutboxNetCents: 0,
+          pendingOutboxNetAmount: 0,
+        },
+      ],
+    };
+  }
+
   function getProject(id) {
     return (
       db
@@ -348,6 +379,8 @@ export function createProjectsService(db) {
   }
 
   return {
+    listProjects,
+    getControlBalanceReconciliation,
     getProject,
     createProject,
     createWbsElement,

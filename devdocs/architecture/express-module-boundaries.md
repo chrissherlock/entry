@@ -1,6 +1,28 @@
 # Express Module and Service Boundaries
 
-This document records cohesion-driven module boundaries across Entry's Express services.
+This document records the repository directory map, allowed dependency direction, HTTP layering contract (`#920`), and cohesion-driven module boundaries across Entry's Express services (`#922`, `#923`).
+
+## Directory and Dependency Map (`#920` AC-01.1)
+
+| Directory | Role | Allowed dependencies | Owning issues |
+|---|---|---|---|
+| `src/` | Core Entry.Books and ERP shell (`controllers/`, `models/`, `middleware/`, `app.js`). | `src/`, `packages/*`. | `#161`–`#163`, `#159` |
+| `apps/*` | First-party satellite apps (`payroll`, `projects`, `loans`, `leasing`, `receivables`, `payables`, `stock`, `assets`, `investments`, `treasury`). | Own `apps/<module>/`, `packages/*`, and approved core facades. | `#920`, `#922`, `#923` |
+| `packages/*` | Shared runtime libraries (`shared-config`, `shared-identity`, `shared-outbox`). | `packages/*` only (reverse imports into `src/` are tracked by `#918`). | `#918`, `#808` |
+| `public/`, `apps/*/public/` | Static frontend assets mounted narrowly per app. | None (browser assets only). | `#808` |
+
+## HTTP, Validation, Service, and Persistence Layering (`#920` AC-02.1, AC-02.2)
+
+- **HTTP routes (`apps/*/app.js`):** Import Express, parse and validate `body`, `params`, and `query` via route-boundary schemas (for example `apps/projects/request-schemas.js`), invoke domain services, and translate typed domain errors to HTTP status codes. Routes must not execute raw SQL directly.
+- **Validation schemas (`apps/*/request-schemas.js`):** Reject malformed dates, invalid UUIDs, negative amounts, and mass-assignment unknown keys with `400` before domain services or SQLite persistence run.
+- **Domain services (`apps/*/service.js`):** Framework-agnostic business workflows owning SQLite transactions (`withTransaction` / `runInTransaction`), typed domain errors, and parameterized SQL queries.
+
+### Migrated Projects Endpoints (`#920`)
+
+- `GET /api/v1/projects` delegates to `service.listProjects()` (zero SQL in `apps/projects/app.js`).
+- `GET /api/v1/reconciliation/control-balances` validates `asOf` and `moduleGuid` via `parseReconciliationControlBalancesQuery()` and delegates to `service.getControlBalanceReconciliation()`.
+- `POST /api/v1/projects` validates `body` via `parseCreateProjectBody()` (rejecting mass-assignment unknown keys) and delegates to `service.createProject()`.
+- `GET /api/v1/reconciliation/control-balances` in `apps/payroll/app.js` already delegates to `payroll.reconcilePayrollObligations()` (`#613`).
 
 ## Payroll Service Boundaries (`#923`)
 
