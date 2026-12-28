@@ -1,7 +1,7 @@
 # Cross-Module Authentication, Identity and Delegated Authorisation Architecture
 
 - **Status:** Proposed — architecture specification; implementation prohibited pending ADR review and approval
-- **Version:** 0.1.0
+- **Version:** 0.2.0
 - **Date:** 2026-12-29
 - **Owner:** Entry platform security architecture
 - **Tracks:** [#1104](https://github.com/chrissherlock/entry/issues/1104)
@@ -65,6 +65,18 @@ This is an identity/context assertion, not automatically a producer permission. 
 The current module-dispatch proof in `packages/shared-config/trusted-url.js` binds a canonical module key, module GUID and idempotency key under a shared internal secret. The current proof does not cryptographically bind the initiating principal, recipient, event type, resource scope or payload. It is a producer-origin proof and is not a delegated-authority grant.
 
 The existing trusted-posting specification also describes separate Books namespace, idempotency, payload and accounting validations. Those controls remain necessary; this architecture requires their security context to become a coherent receiver-verifiable contract.
+
+### 4.3.1 Consolidation objective — one security architecture, not parallel mechanisms
+
+The target is one canonical cross-module security architecture and one set of security semantics across Entry. Existing mechanisms are implementation assets to be assessed, not competing architectures that may independently define identity, authority or trust.
+
+The architecture MUST converge the overlapping responsibilities currently spread across `ent_` credentials, `erp2` identity-context assertions, first-party dispatch HMACs, module-local permission checks and transport-specific proofs. For every responsibility, the design review MUST identify one canonical contract, one authoritative source of policy/state, and one receiver-enforced interpretation. Where multiple mechanisms currently implement the same responsibility, one MUST become canonical and the others MUST be adapted to it or retired through a controlled migration.
+
+This does not require one physical token or one cryptographic primitive for every purpose. Authentication of the immediate caller, preservation of the initiating subject, delegation of authority, message integrity, replay protection and receiver-local business authorisation are distinct security responsibilities. They may use different low-level primitives only where the ADRs demonstrate that the separation is necessary and the primitives compose under the same canonical contract. No primitive may create a parallel or weaker authorisation path.
+
+The design MUST NOT preserve duplicate mechanisms merely because they already exist or because different modules adopted them at different times. Any retained specialised mechanism must have a documented, bounded responsibility, a canonical adapter into the common contract, explicit ownership, equivalent enforcement and conformance tests. Any transitional dual-acceptance period must be observable, time-limited, have a removal owner/date and fail closed at expiry.
+
+The consolidation review MUST produce a responsibility matrix covering: current mechanism; responsibility currently performed; canonical target responsibility; selected mechanism/owner; migration adapter; dependent paths; retirement condition; and verification evidence. It must identify and resolve semantic duplication, not just standardise field names.
 
 ### 4.4 Existing ERP identity and module governance
 
