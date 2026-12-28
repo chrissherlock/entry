@@ -309,7 +309,7 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
       const clonedCommand = devCtx.db.prepare(
         "SELECT actor_username FROM accounting_command_log WHERE command_type = 'clone-identity-test'"
       ).get();
-      assert.match(clonedCommand.actor_username, /^sandbox-actor-\\d{3,}$/);
+      assert.match(clonedCommand.actor_username, /^sandbox-actor-\d{3,}$/);
     }
 
     assert.deepEqual(
