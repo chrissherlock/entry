@@ -215,7 +215,10 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
     assert.doesNotMatch(promotionEventJson, new RegExp(recurringMemoSentinel));
     assert.doesNotMatch(promotionEventJson, new RegExp(packageTitleSentinel));
     for (const event of promotionEvents) {
+      assert.equal(event.details.summary.sections.accounts.changed, true);
+      assert.ok(event.details.summary.sections.departments.changed);
       assert.ok(event.details.summary.sections.departments.changedFields.includes('Description'));
+      assert.ok(event.details.summary.sections.recurringTemplates.changed);
       assert.ok(event.details.summary.sections.recurringTemplates.changedFields.includes('Journal Lines'));
       assert.equal(Object.hasOwn(event.details, 'changes'), false);
     }
