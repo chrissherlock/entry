@@ -58,3 +58,12 @@ Both endpoints require authentication (`requireAuth`) and emit `Cache-Control: n
    node --test test/unit/auth/permission-graph.test.js test/architecture/ux/ui-capability-fuzz.test.js test/integration/api/workbench-capabilities.test.js
    ```
    `validatePermissionGraph()` runs Kahn's algorithm cycle detection and schema checks; `ui-capability-fuzz.test.js` exhaustively tests every valid per-module state across all 12 modules, all `JOB_ROLE_TEMPLATES`, and 250 seeded random bundles against the 5 UI invariants (no dead doors, no broken forms, no empty chrome, zero-permission fallback, and SoD integrity).
+
+---
+
+## 5. Legacy Flat-Permission Bridge & Platform/IAM Governance (`#145`)
+
+- **Authoritative split:** Operational access across all 12 financial modules is governed by `erp.db:user_module_grants` (`MODULE_ROLE_CATALOG`), while IT/IAM administration (`users.manage`, `roles.manage`, `settings.system`, `tokens.manage`, `systems.*`, `audit.view`, `legal_entity.*`, `identity.*`) is governed by `PLATFORM_GOVERNANCE_CATALOG` in `src/models/erp/sod-conflict-matrix.js`.
+- **Canonical bridge:** `src/models/auth/permission-bridge.js` (`PERMISSION_TO_ADR0012_MAP`, `resolvePermissionTarget()`, `resolveLegacyRoleAuthority()`) maps 100% of legacy flat permissions and `PREDEFINED_ROLES` to ADR-0012 grants and Platform/IAM domains without dual-authority drift.
+- **Key standardization:** `books.control_account_override` is the canonical dot-separated key; `canonicalizePermissionKey()` and `actorHasPermission()` accept both `books.control_account_override` and legacy `books:control_account_override`.
+- **Parity check:** Run `node --test test/unit/auth/permission-consolidation-parity.test.js` whenever adding or modifying permissions or predefined roles.

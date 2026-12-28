@@ -468,6 +468,32 @@ export const LEGACY_ROLE_ALIASES = {
   user: DEFAULT_USER_ROLE,
 };
 
+/**
+ * Legacy-to-canonical permission key aliases (#145).
+ * Standardizes all permission keys to dot-separated notation while keeping
+ * existing persisted `books:control_account_override` grants compatible.
+ */
+export const LEGACY_PERMISSION_ALIASES = Object.freeze({
+  'books:control_account_override': 'books.control_account_override',
+});
+
+export const CANONICAL_TO_LEGACY_PERMISSION_ALIASES = Object.freeze({
+  'books.control_account_override': 'books:control_account_override',
+});
+
+export function canonicalizePermissionKey(rawKey) {
+  const key = typeof rawKey === 'string' ? rawKey.trim() : '';
+  return LEGACY_PERMISSION_ALIASES[key] || key;
+}
+
+function equivalentPermissionKeys(rawKey) {
+  const key = typeof rawKey === 'string' ? rawKey.trim() : '';
+  if (!key) return [];
+  const canonical = canonicalizePermissionKey(key);
+  const legacy = CANONICAL_TO_LEGACY_PERMISSION_ALIASES[canonical];
+  return legacy && legacy !== canonical ? [canonical, legacy] : [canonical];
+}
+
 export function normalizePermissionsList(input) {
   if (!Array.isArray(input)) {
     return [];
@@ -476,9 +502,14 @@ export function normalizePermissionsList(input) {
   const clean = [];
   for (const raw of input) {
     const key = typeof raw === 'string' ? raw.trim() : '';
-    if (PERMISSION_SET.has(key) && !seen.has(key)) {
-      seen.add(key);
-      clean.push(key);
+    const storageKey = PERMISSION_SET.has(key)
+      ? key
+      : CANONICAL_TO_LEGACY_PERMISSION_ALIASES[key] && PERMISSION_SET.has(CANONICAL_TO_LEGACY_PERMISSION_ALIASES[key])
+        ? CANONICAL_TO_LEGACY_PERMISSION_ALIASES[key]
+        : '';
+    if (storageKey && !seen.has(storageKey)) {
+      seen.add(storageKey);
+      clean.push(storageKey);
     }
   }
   return clean;
@@ -486,12 +517,16 @@ export function normalizePermissionsList(input) {
 
 export function actorHasPermission(actor, permission) {
   if (!actor) return false; // fail closed when actor is missing (#105)
+  const candidates = equivalentPermissionKeys(permission);
+  if (candidates.length === 0) return false;
   if (Array.isArray(actor.permissions)) {
-    return actor.permissions.includes(permission);
+    return actor.permissions.some((p) => candidates.includes(canonicalizePermissionKey(p)) || candidates.includes(p));
   }
   if (actor.role === 'admin') {
     return true;
   }
   const predefined = PREDEFINED_ROLES.find((r) => r.key === actor.role);
-  return predefined ? predefined.permissions.includes(permission) : false;
+  return predefined
+    ? predefined.permissions.some((p) => candidates.includes(canonicalizePermissionKey(p)) || candidates.includes(p))
+    : false;
 }

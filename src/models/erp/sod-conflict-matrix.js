@@ -62,6 +62,66 @@ export const MODULE_ROLE_CATALOG = Object.freeze({
   investments: { label: 'Entry.Investments', tiers: STANDARD_MODULE_TIERS, domainRoles: [{ key: '', label: 'Standard Tier Permissions' }] },
 });
 
+/**
+ * First-class Platform & IAM Governance capability catalog (#145, ADR-0012).
+ *
+ * Kept strictly separate from the 12 operational financial modules in
+ * `MODULE_ROLE_CATALOG` so administrative IT/IAM duty (`users.manage`,
+ * `roles.manage`, `settings.system`, `tokens.manage`, `systems.*`) remains
+ * segregated from financial posting authority.
+ */
+export const PLATFORM_GOVERNANCE_CATALOG = Object.freeze({
+  iam_admin: Object.freeze({
+    key: 'iam_admin',
+    label: 'Identity & Access Administration (IAM / RBAC)',
+    requiresAdminDuty: true,
+    grantsOperationalPosting: false,
+    capabilities: Object.freeze(['users.manage', 'roles.manage', 'tokens.manage', 'audit.view']),
+  }),
+  system_admin: Object.freeze({
+    key: 'system_admin',
+    label: 'Platform & System Lifecycle Administration',
+    requiresAdminDuty: true,
+    grantsOperationalPosting: false,
+    capabilities: Object.freeze([
+      'users.manage',
+      'settings.system',
+      'tokens.manage',
+      'systems.create',
+      'systems.delete',
+      'audit.view',
+    ]),
+  }),
+  governance_oversight: Object.freeze({
+    key: 'governance_oversight',
+    label: 'Audit & Legal-Entity Governance Oversight',
+    requiresAdminDuty: false,
+    grantsOperationalPosting: false,
+    capabilities: Object.freeze([
+      'audit.view',
+      'legal_entity.view',
+      'legal_entity.manage',
+      'legal_entity.owner.propose',
+      'legal_entity.owner.approve',
+    ]),
+  }),
+  identity_governance: Object.freeze({
+    key: 'identity_governance',
+    label: 'System-Scoped Identity Claims & Verification Governance',
+    requiresAdminDuty: false,
+    grantsOperationalPosting: false,
+    capabilities: Object.freeze([
+      'identity.claim.create',
+      'identity.claim.correct',
+      'identity.evidence.register',
+      'identity.evidence.link',
+      'identity.verification.decide',
+      'identity.verification.resolve',
+      'identity.lifecycle.manage',
+    ]),
+  }),
+});
+
 export const JOB_ROLE_TEMPLATES = Object.freeze({
   business_owner: {
     key: 'business_owner',
