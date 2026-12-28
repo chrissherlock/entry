@@ -115,10 +115,47 @@
     </nav>
     <div>
       <article id="purpose">
-        <p class="section-tag">01 · Purpose</p>
-        <h2>Authority first; interface second</h2>
-        <p>A screen-first approach designs pages, menus and buttons, then attempts to add permission checks. That can produce hidden routes, inconsistent enforcement, duplicated navigation and incomplete experiences for narrowly scoped roles.</p>
-        <p>Entry reverses the sequence. Start with verified authority: the caller's effective capabilities, prerequisites, conflicts, data-access tier and tenant/platform boundary. Derive the user interface from that policy model.</p>
+        <p class="section-tag">01 · Purpose and definition</p>
+        <h2>Make the right work possible, and the wrong work difficult</h2>
+        <p>An ERP system does more than store information. It gives people the ability to act on behalf of an organisation: create suppliers, process invoices, change employee records, prepare payroll, release payments, maintain financial records and approve decisions that affect the organisation's money and obligations.</p>
+        <p>Those abilities carry responsibility. The person who enters a transaction should not automatically be able to approve it, release its payment and reconcile the resulting bank activity. Someone who can look up a supplier does not necessarily need authority to create or change that supplier. A person who can perform payroll work does not necessarily need unrestricted access to every employee's remuneration details. These distinctions are fundamental to trustworthy financial and operational management.</p>
+
+        <h3>What does DAG-first design mean?</h3>
+        <p><strong>DAG-first design is an approach to designing an application in which permissions and their dependencies are defined before the screens and workflows that use them.</strong></p>
+        <p>DAG stands for <em>Directed Acyclic Graph</em>. In plain language, it is a map of one-way relationships that cannot form a circular chain. Think of a set of tasks where one task must be completed before another can begin: arrows show which task depends on which earlier task, and the rules prevent a chain of prerequisites from looping back on itself.</p>
+        <p>In Entry, the prerequisite map describes permissions. If a person needs permission B to perform a task, and permission B itself requires permission A, the map makes both requirements explicit. The person cannot legitimately receive the higher-level capability without its required supporting capabilities. Following the arrows reveals the complete set of prerequisites, not just the permission named on a screen or assigned through a role.</p>
+        <p>The word <strong>first</strong> describes the order of design. Entry establishes the permission structure and its rules first, then derives the appropriate navigation, screens, actions and workflows from that structure. It does not design screens first and attempt to retrofit authority afterwards.</p>
+        <p>The prerequisite DAG is considered alongside other, separate parts of the authority model. A conflict map identifies responsibilities that should not be controlled by the same person without an appropriate, evidenced disposition. Data-access tiers independently determine what financial or personal information a person may see. Tenant and platform boundaries keep different areas of authority separate. These concerns work together, but the conflict map is not another prerequisite DAG and data visibility is not a permission dependency.</p>
+
+        <h3>The problem this design solves</h3>
+        <p>A screen-first approach starts by deciding what pages, menus, buttons and workflows an application should have. Permissions are then added to restrict access to those features. That puts the interface first and treats authority as something to be fitted around it.</p>
+        <p>Over time, this can create inconsistent permissions, hidden but still reachable actions, duplicated rules, misleading screens and workflows that assume an organisation has more independent people than it actually does. It can also produce the opposite problem: a person may have legitimate authority to perform a task but be presented with an incomplete or confusing interface because the application was designed around broad job titles rather than the person's actual responsibilities.</p>
+        <p>For an ERP system, neither outcome is acceptable. The system must not confuse the ability to see a screen with the authority to perform an action, or confuse the existence of a control with proof that the control has actually been performed.</p>
+
+        <h3>Start with authority, not screens</h3>
+        <p>Entry takes the opposite approach. First establish who is acting, on whose behalf they are acting, what responsibilities have been assigned to them, what authority those responsibilities require, what restrictions apply and what evidence or independent oversight is necessary. Only then determine what the application should present to that person.</p>
+        <p>The interface becomes a clear, practical expression of the organisation's authorised ways of working. It should help people understand what they can do, what they cannot do, what requires another person's involvement and what information they are permitted to see.</p>
+        <p>The prerequisite DAG supplies a consistent foundation for determining the supporting permissions a capability requires. Conflict analysis identifies incompatible combinations of responsibility and records how any permitted overlap is governed. Independent data-scope rules limit information exposure. The resulting policy model is then used to construct the user experience.</p>
+
+        <h3>Why this matters for organisations of every size</h3>
+        <p>A small business and a large organisation do not have the same staffing arrangements. A sole operator may perform several tasks that a larger organisation would divide among different people. A partnership may have joint decision-making responsibilities. A growing organisation may introduce dedicated makers, checkers, releasers and independent reviewers.</p>
+        <p>Entry must be able to represent these arrangements honestly. It must not pretend that two accounts belong to two independent people, that an external accountant has reviewed work merely because they have been engaged, or that a control has removed an underlying conflict. Equally, it must not make legitimate work unnecessarily difficult simply because an organisation is small.</p>
+        <p>The objective is not to impose one organisational structure on every customer. It is to make each organisation's actual authority, responsibilities, restrictions and safeguards explicit, enforceable and visible.</p>
+
+        <h3>What this delivers</h3>
+        <ul>
+          <li><strong>People see work they are authorised to perform.</strong> Navigation, queues, forms and actions reflect actual capabilities rather than assumptions based on job titles.</li>
+          <li><strong>Authority is consistent.</strong> The same underlying policy informs what is presented in the interface and what the server will authorise.</li>
+          <li><strong>Responsibilities remain distinguishable.</strong> Looking up information, maintaining records, processing transactions, approving decisions and releasing payments are not casually treated as interchangeable abilities.</li>
+          <li><strong>Conflicts are visible and accountable.</strong> Where responsibilities overlap, the underlying conflict remains recorded and any permitted compensating arrangement has defined obligations and evidence.</li>
+          <li><strong>Sensitive information is appropriately restricted.</strong> Permission to perform a task does not automatically grant access to every financial or personal detail associated with it.</li>
+          <li><strong>Organisations can work according to their real structure.</strong> The design accommodates sole operators, partnerships, restricted-staff businesses, externally supported arrangements and structured teams without pretending they are equivalent.</li>
+          <li><strong>The system can be tested against explicit rules.</strong> Dependencies, conflicts, controls, data visibility and resulting screens can be verified rather than left to visual inspection or assumptions.</li>
+        </ul>
+
+        <h3>The governing principle</h3>
+        <blockquote><strong>Entry should not ask, “Which screens should this user be allowed to open?” It should ask, “What is this person legitimately authorised and responsible for doing, under what conditions, and what should the application show them as a result?”</strong></blockquote>
+        <p>The interface is the result of the authority model, not a substitute for it. The server remains the final enforcement point: every request must be independently authenticated and authorised. A correctly projected screen improves usability and reduces opportunities for error, but it does not replace server-side security.</p>
         <div class="tiles">
           <div class="tile"><h3>Policy defines possibility</h3><p>Specify permitted responsibilities, prerequisite capabilities, conflicts and data scope.</p></div>
           <div class="tile"><h3>Projection defines experience</h3><p>Compose navigation, workbenches, queues, forms, lookups and actions from policy.</p></div>
