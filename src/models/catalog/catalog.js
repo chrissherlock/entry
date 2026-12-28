@@ -6085,7 +6085,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       sections: promotionSections,
     };
 
-    recordCatalogEvent(actorUsername, `package.promote_${target.environment}`, target.slug, pkg.title, {
+    recordCatalogEvent(actorUsername, `package.promote_${target.environment}`, target.slug, targetEnv.toUpperCase(), {
       packageId: pkg.id,
       version: pkg.version,
       stageTransition,
