@@ -1244,6 +1244,17 @@ test('AC-06.01/06.02/06.03/06.04: every clone mode starts with fresh bootstrap c
         0,
         `${cloneCase.cloneMode} clone must start without copied API tokens`,
       );
+      if (cloneCase.cloneMode === 'deidentified') {
+        assert.ok(
+          Number(cloned.deidentifySummary?.apiTokensWiped || 0) >= 1,
+          '#737: de-identification summary must report the count of revoked API tokens',
+        );
+        assert.doesNotMatch(
+          JSON.stringify(cloned.deidentifySummary || {}),
+          new RegExp(sourceServiceToken.token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+          '#737: de-identification summary must never expose raw token material',
+        );
+      }
       const copiedIntegration = targetContext.db.prepare(
         'SELECT is_disabled FROM integrations WHERE id = ?'
       ).get(integrationId);
