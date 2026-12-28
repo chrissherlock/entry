@@ -302,7 +302,56 @@
         <div class="diagram conflict"><div class="diagram-node risk">Maintain supplier details</div><div class="diagram-cross">↔ conflict ↔</div><div class="diagram-node risk">Release payment</div></div>
         <p>Entry keeps a second map of responsibility pairs that may create this risk. Each item is again a node. A conflict is shown by a connecting line without an arrow: the concern is the combination, not a sequence. This is <code>G_sod</code>, the SoD conflict graph.</p>
         <p>The conflict is about the <strong>real person</strong> who controls the work. Giving one person two usernames, two sessions or an API token does not turn them into two independent people. If the same natural person controls both sides of a conflict, Entry must detect it.</p>
-        <h3>How the two maps work together</h3><ol><li>Start with permissions actually granted to a person.</li><li>Follow prerequisite arrows to find supporting permissions needed to make those tasks work. This is the <em>downward prerequisite closure</em>.</li><li>Check the resulting responsibilities against the conflict map.</li><li>For each conflict, establish who performs each responsibility and whether a valid prevention, control or permitted risk decision exists.</li><li>Only then decide which screens, tabs, fields and actions can be shown.</li></ol>
+        <h3>How the two maps work together</h3>
+        <p>The maps are used in sequence, but they answer different questions. The prerequisite map makes sure a granted task has the supporting permissions it needs. The conflict map then checks the person's actual responsibilities for combinations that must not be controlled by the same person.</p>
+        <figure class="graph-figure">
+          <svg class="graph-svg" viewBox="0 0 900 470" role="img" aria-labelledby="maps-together-title maps-together-desc">
+            <title id="maps-together-title">How the prerequisite and segregation-of-duties maps work together</title>
+            <desc id="maps-together-desc">On the left, the granted task Approve invoice points through prerequisite arrows to Read invoice and Limited supplier lookup. On the right, the person's responsibilities are checked against the SoD conflict pair Maintain supplier details and Release payment. Both checks feed a final gate: prerequisites must be complete and no unresolved conflict may remain before the interface is projected.</desc>
+            <defs>
+              <marker id="maps-dep-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2457a7"/></marker>
+              <marker id="maps-flow-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#52647a"/></marker>
+            </defs>
+            <rect x="18" y="18" width="414" height="270" rx="12" fill="#f4f7fc" stroke="#9aafca" stroke-width="2"/>
+            <text x="225" y="52" text-anchor="middle" font-size="21" font-weight="700" fill="#172235">1. G_dep — complete the task</text>
+            <text x="225" y="78" text-anchor="middle" font-size="14" fill="#52647a">What supporting permissions are required?</text>
+            <rect x="105" y="98" width="240" height="54" rx="9" fill="#edf3fc" stroke="#2457a7" stroke-width="2"/>
+            <text x="225" y="131" text-anchor="middle" font-size="18" font-weight="700" fill="#172235">Approve invoice</text>
+            <path d="M225 152 L225 174 L116 174 L116 195" fill="none" stroke="#2457a7" stroke-width="2.5" marker-end="url(#maps-dep-arrow)"/>
+            <path d="M225 174 L334 174 L334 195" fill="none" stroke="#2457a7" stroke-width="2.5" marker-end="url(#maps-dep-arrow)"/>
+            <text x="225" y="190" text-anchor="middle" font-size="12" fill="#2457a7">requires</text>
+            <rect x="38" y="202" width="156" height="58" rx="8" fill="#eff8f3" stroke="#6ba58c" stroke-width="2"/>
+            <text x="116" y="236" text-anchor="middle" font-size="16" font-weight="700" fill="#172235">Read invoice</text>
+            <rect x="256" y="202" width="156" height="58" rx="8" fill="#eff8f3" stroke="#6ba58c" stroke-width="2"/>
+            <text x="334" y="225" text-anchor="middle" font-size="14" font-weight="700" fill="#172235">Limited supplier</text>
+            <text x="334" y="244" text-anchor="middle" font-size="14" font-weight="700" fill="#172235">lookup</text>
+
+            <rect x="468" y="18" width="414" height="270" rx="12" fill="#fff8f7" stroke="#d7a09c" stroke-width="2"/>
+            <text x="675" y="52" text-anchor="middle" font-size="21" font-weight="700" fill="#172235">2. G_sod — check duties</text>
+            <text x="675" y="78" text-anchor="middle" font-size="14" fill="#52647a">Does one person control a conflicting pair?</text>
+            <rect x="560" y="98" width="230" height="54" rx="9" fill="#f1f3f6" stroke="#8795a6" stroke-width="2"/>
+            <text x="675" y="121" text-anchor="middle" font-size="15" font-weight="700" fill="#172235">Same person's actual</text>
+            <text x="675" y="140" text-anchor="middle" font-size="15" font-weight="700" fill="#172235">responsibilities</text>
+            <path d="M675 152 L675 180" fill="none" stroke="#52647a" stroke-width="2.5" marker-end="url(#maps-flow-arrow)"/>
+            <rect x="488" y="190" width="174" height="66" rx="8" fill="#fff0ef" stroke="#c66b66" stroke-width="2"/>
+            <text x="575" y="218" text-anchor="middle" font-size="15" font-weight="700" fill="#172235">Maintain supplier</text>
+            <text x="575" y="238" text-anchor="middle" font-size="15" font-weight="700" fill="#172235">details</text>
+            <text x="675" y="228" text-anchor="middle" font-size="14" font-weight="700" fill="#a52d2d">↔ conflict ↔</text>
+            <rect x="688" y="190" width="174" height="66" rx="8" fill="#fff0ef" stroke="#c66b66" stroke-width="2"/>
+            <text x="775" y="218" text-anchor="middle" font-size="15" font-weight="700" fill="#172235">Release</text>
+            <text x="775" y="238" text-anchor="middle" font-size="15" font-weight="700" fill="#172235">payment</text>
+
+            <path d="M225 288 L225 318 L450 318 L450 338" fill="none" stroke="#52647a" stroke-width="2.5" marker-end="url(#maps-flow-arrow)"/>
+            <path d="M675 288 L675 318 L450 318" fill="none" stroke="#52647a" stroke-width="2.5"/>
+            <rect x="105" y="344" width="690" height="66" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+            <text x="450" y="371" text-anchor="middle" font-size="17" font-weight="700" fill="#172235">Both checks must be satisfied</text>
+            <text x="450" y="393" text-anchor="middle" font-size="15" fill="#334155">Prerequisites complete  AND  no unresolved SoD conflict</text>
+            <path d="M450 410 L450 430" fill="none" stroke="#52647a" stroke-width="2.5" marker-end="url(#maps-flow-arrow)"/>
+            <text x="450" y="458" text-anchor="middle" font-size="17" font-weight="700" fill="#176b54">Then project only the permitted screens, actions and fields</text>
+          </svg>
+          <figcaption><code>G_dep</code> fills in what the task needs; <code>G_sod</code> tests whether the person's responsibilities create a conflict. One map cannot replace the other.</figcaption>
+        </figure>
+        <ol><li>Start with permissions actually granted to a person.</li><li>Follow prerequisite arrows to find supporting permissions needed to make those tasks work. This is the <em>downward prerequisite closure</em>.</li><li>Check the person's actual responsibilities against the conflict map; do not treat the prerequisite list as a substitute for the full responsibility check.</li><li>For each conflict, establish who performs each responsibility and whether a valid prevention, control or permitted risk decision exists.</li><li>Only then decide which screens, tabs, fields and actions can be shown.</li></ol>
         <p><code>access_tier</code> is a third, separate rule. It determines which financial information a person may see. A person might be allowed to perform a task but still be unable to see payroll or bank details. Data visibility is not the same thing as permission to perform an action.</p>
         <table><thead><tr><th>Model</th><th>Everyday question</th><th>What it controls</th></tr></thead><tbody><tr><td><code>G_dep</code></td><td>What else is needed to do this task?</td><td>Supporting permissions and working workflows.</td></tr><tr><td><code>G_sod</code></td><td>Which responsibilities should not be combined by one person?</td><td>Conflicts between duties, assessed against real people.</td></tr><tr><td><code>access_tier</code></td><td>Which financial information may this person see?</td><td>Visibility and masking of records and fields.</td></tr></tbody></table>
         <h3>One business task, three independent checks</h3>
