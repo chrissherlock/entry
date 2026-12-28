@@ -789,9 +789,10 @@ test('#667: Catalog Administrator reset audit distinguishes single-target and ba
     );
     assert.equal(deniedAdminResponse.status, 400);
     const deniedAdminEvent = catalog.listCatalogAuditEvents({
-      action: 'catalog.tutorial_factory_reset_attempt', outcome: 'denied', limit: 500,
+      action: 'catalog.tutorial_factory_reset_attempt', outcome: 'failure', limit: 500,
     }).events.find((event) => event.actor === 'catalog-admin:catalog.admin');
-    assert.ok(deniedAdminEvent, 'denied administrator target must produce a request-level audit event');
+    assert.ok(deniedAdminEvent, 'invalid administrator target must produce a request-level failure audit event');
+    assert.equal(deniedAdminEvent.reasonCode, 'HTTP_CLIENT_ERROR');
     assert.equal(deniedAdminEvent.details.operationType, 'administrator-single');
     assert.equal(deniedAdminEvent.details.targetScope, 'explicit-single-target');
     assert.deepEqual(deniedAdminEvent.details.targetIds, []);
