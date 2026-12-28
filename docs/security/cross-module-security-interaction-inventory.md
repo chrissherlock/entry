@@ -372,3 +372,16 @@ Search and source inspection identified five further Books producer routes whose
 No tests were run for this source inventory. The review establishes a visible enforcement/documentation divergence; it does not claim each route is exploitable or that the module permission mapping is already accepted.
 
 **Disposition:** Create [#1108](https://github.com/chrissherlock/entry/issues/1108) as one bounded adoption workstream for the five remaining Books producer routes. Keep Stock (#1106), Treasury (#1107), Loan (#248) and Leasing's separately enforced outbox route outside its scope. All implementation remains blocked pending #1104 architecture acceptance.
+
+
+## 18. Identity-context construction — common envelope, distinct tenant authorities
+
+Source review also compared the two request identity binders in src/app.js:
+
+- bindCatalogTenantIdentity() resolves the tenant GUID from the trusted Catalog system record and verifies the ERP metadata GUID as a matching mirror. It receives the authenticated tenant-local human or integration record and validates its persisted ID/status before creating the trusted context.
+- bindLocalDatabaseTenantIdentity() resolves the GUID from the validated local ERP identity record, then derives the principal from the authenticated local session/token shape. It explicitly distinguishes human and managed-integration principals and rejects unsupported typed token principals or pre-attached identity context.
+- Both use packages/shared-identity/index.js createTrustedIdentityContext(), which normalizes/freezes the canonical envelope and marks it as trusted in-process.
+
+**Consolidation assessment:** These functions produce the same canonical envelope, but they do not currently use the same tenant or principal source of authority. Catalog mode and single-database mode have intentionally different trusted identity authorities. Replacing both with one resolver that obscures those distinct sources would be unsafe. A future shared helper may consolidate only the common post-resolution principal validation/envelope construction while keeping the two source-resolution adapters explicit. The existing createTrustedIdentityContext() already centralizes envelope normalization and trust marking.
+
+**Disposition:** Do not create a separate remediation issue from this source comparison alone. Record the distinct authority adapters as a justified separation; revisit only if later review finds materially divergent principal semantics or duplicate security decisions beyond the common envelope factory. #643 remains the implementation/verification owner for the existing tenant-bound identity propagation contract; #1104 owns its use as an existing capability in the cross-module architecture.
