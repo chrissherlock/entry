@@ -1,6 +1,50 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Full 11-page HTML edition of Entry.ERP's DAG-first Projection DSL and small-organisation segregation-of-duties engineering guide."><meta name="theme-color" content="#101b2b"><title>Entry.ERP — DAG-First Projection DSL &amp; SoD Engineering Guide</title><style>
 :root{color-scheme:light;--ink:#172235;--muted:#627086;--line:#dce3ec;--navy:#101b2b;--blue:#2457a7;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:18px}body{margin:0;background:#eef2f7;color:var(--ink);line-height:1.5}.shell{width:min(1120px,calc(100% - 32px));margin:0 auto}.site-header{background:linear-gradient(125deg,#101b2b,#203b5d);color:#fff;padding:30px 0 22px}.kicker{font-size:.75rem;font-weight:800;letter-spacing:.1em;color:#c5d7ef}.site-header h1{max-width:900px;font-size:clamp(1.8rem,4vw,3rem);line-height:1.08;margin:10px 0}.lede{max-width:900px;color:#d7e2f0;margin:0 0 14px}.actions,.page-nav{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.actions a,.page-nav a{display:inline-block;border:1px solid #8ea7c6;border-radius:6px;padding:6px 10px;color:#fff;text-decoration:none;font-size:.88rem}.actions a:hover,.page-nav a:hover{background:#ffffff1c}.page-nav{padding-top:8px;border-top:1px solid #ffffff35}.page-frame{width:min(893px,calc(100vw - 32px));aspect-ratio:893/1264;margin:24px auto;background:#fff;box-shadow:0 8px 28px #14243a20;overflow:hidden;position:relative}.page-inner{width:893px;height:1264px;transform-origin:top left;background:white}.page-inner img{display:block}.page-inner p{font-family:Arial,Helvetica,sans-serif!important}footer{padding:10px 0 36px;color:var(--muted);font-size:.9rem}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}@media print{body{background:#fff}.site-header,footer{display:none}.shell{width:100%}.page-frame{width:893px;height:1264px;aspect-ratio:auto;box-shadow:none;margin:0 auto;break-after:page;page-break-after:always}.page-inner{transform:none!important}}
 </style><script>document.addEventListener('DOMContentLoaded',()=>{const fit=()=>document.querySelectorAll('.page-frame').forEach(frame=>{const inner=frame.querySelector('.page-inner');inner.style.transform=`scale(${frame.clientWidth/893})`;});fit();window.addEventListener('resize',fit,{passive:true});});</script></head><body><header class="site-header"><div class="shell"><p class="kicker">ENTRY.ERP V2.0 “DAINTREE” · ARCHITECTURE &amp; SOD ENGINEERING GUIDE</p><h1>Security-Role-Driven UX, Small-Organisation SoD &amp; Design-Time DAG-First Projection DSL</h1><p class="lede">Faithful, selectable-text HTML edition of the 11-page guide. The original page composition, diagrams, worked examples, policy tables, verifier matrix, delivery roadmap and change history are retained.</p><div class="actions"><a href="entry-ux-dag-projection-dsl-guide.pdf">Open original PDF</a><a href="entry-ux-dag-projection-dsl-spec.md">Normative specification</a><a href="../index.html">Documentation home</a></div><nav class="page-nav" aria-label="Guide pages"><a href="#page-1">Page 1</a><a href="#page-2">Page 2</a><a href="#page-3">Page 3</a><a href="#page-4">Page 4</a><a href="#page-5">Page 5</a><a href="#page-6">Page 6</a><a href="#page-7">Page 7</a><a href="#page-8">Page 8</a><a href="#page-9">Page 9</a><a href="#page-10">Page 10</a><a href="#page-11">Page 11</a></nav></div></header><main class="shell"><p class="sr-only" id="reading-note">This HTML edition preserves the original PDF's 11 page layouts. Text remains selectable and searchable. Use the page links above to navigate.</p>
+
+<section class="concept-explainer" aria-labelledby="dependency-graph-title">
+<style>
+.concept-explainer{margin:24px auto;padding:clamp(18px,3vw,30px);max-width:980px;background:#fff;border:1px solid #dce3ec;border-radius:12px;box-shadow:0 4px 18px #14243a0d}
+.concept-explainer h2{margin:0 0 12px;color:#172235;font-size:clamp(1.35rem,2.5vw,1.8rem);line-height:1.2}
+.concept-explainer p{margin:10px 0;color:#334154}
+.concept-explainer .graph-wrap{margin:20px 0 12px;padding:12px;background:#f5f8fc;border:1px solid #dce3ec;border-radius:10px}
+.concept-explainer svg{display:block;width:100%;height:auto;max-height:340px}
+.concept-explainer .node{fill:#e5eef9;stroke:#4778aa;stroke-width:2}
+.concept-explainer .node-text{fill:#17324e;font:600 16px Inter,ui-sans-serif,system-ui,sans-serif;text-anchor:middle}
+.concept-explainer .edge{fill:none;stroke:#52769c;stroke-width:2.5;marker-end:url(#dep-arrowhead)}
+.concept-explainer .edge-label{fill:#52657b;font:13px Inter,ui-sans-serif,system-ui,sans-serif}
+.concept-explainer figcaption{margin-top:10px;color:#627086;font-size:.9rem}
+.concept-explainer .notation{padding:12px 14px;background:#f5f8fc;border-left:4px solid #4778aa;border-radius:4px}
+.concept-explainer code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+@media(prefers-reduced-motion:no-preference){.concept-explainer{scroll-margin-top:18px}}
+</style>
+<h2 id="dependency-graph-title">Reading the permission dependency graph</h2>
+<p>In the technical model, each permission is represented by an item called a <em>node</em>. A relationship between permissions is represented by a line with an arrow, called a <em>directed edge</em>. The arrow points from a permission to the permission it requires. A sequence of connected directed edges is called a <em>path</em>. The complete map of these one-way prerequisite relationships is called <strong><i>G</i><sub>dep</sub></strong>, meaning the <em>dependency graph</em>.</p>
+<figure class="graph-wrap">
+<svg viewBox="0 0 720 300" role="img" aria-labelledby="dep-svg-title dep-svg-desc">
+<title id="dep-svg-title">Example permission dependency graph</title>
+<desc id="dep-svg-desc">Approve payment points to View payment, which points to Access treasury. Export payment also points to View payment. Arrows point from each permission to a prerequisite it requires.</desc>
+<defs><marker id="dep-arrowhead" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z" fill="#52769c"/></marker></defs>
+<path class="edge" d="M220 76 C270 76 290 128 335 138"/>
+<path class="edge" d="M220 224 C270 224 290 172 335 162"/>
+<path class="edge" d="M445 150 L535 150"/>
+<text class="edge-label" x="248" y="91">requires</text>
+<text class="edge-label" x="248" y="211">requires</text>
+<text class="edge-label" x="462" y="137">requires</text>
+<rect class="node" x="20" y="48" width="200" height="56" rx="9"/>
+<rect class="node" x="20" y="196" width="200" height="56" rx="9"/>
+<rect class="node" x="335" y="122" width="110" height="56" rx="9"/>
+<rect class="node" x="535" y="122" width="165" height="56" rx="9"/>
+<text class="node-text" x="120" y="82">Approve payment</text>
+<text class="node-text" x="120" y="230">Export payment</text>
+<text class="node-text" x="390" y="156">View payment</text>
+<text class="node-text" x="617" y="156">Access treasury</text>
+</svg>
+<figcaption>Each box is a permission node; each arrow is a directed dependency edge. Both approval and export require the ability to view payments. Viewing payments, in turn, requires access to Treasury.</figcaption>
+</figure>
+<p>A path follows the arrows through successive prerequisites. For example: <strong>Approve payment → View payment → Access treasury</strong>. This is a directed acyclic graph (DAG): dependencies have a direction, and a permission must not ultimately depend on itself through a circular chain.</p>
+<p class="notation"><strong>Notation:</strong> <code>G</code> stands for <em>graph</em>; the subscript <code>dep</code> abbreviates <em>dependencies</em>. The subscript distinguishes this prerequisite graph from other relationship graphs in the model, such as <code>G_sod</code>, the segregation-of-duties conflict graph. In plain text, the subscript is written with an underscore as <code>G_dep</code>.</p>
+</section>
 <section class="page-frame" id="page-1" aria-label="Guide page 1 of 11"><!-- Page 1 -->
 <a name="1"></a>
 <style type="text/css">
