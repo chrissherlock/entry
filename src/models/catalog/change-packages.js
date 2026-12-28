@@ -212,11 +212,13 @@ export function extractConfigSnapshot(db, { includeOpeningBalances = false } = {
       let lines = [];
       try {
         const parsed = JSON.parse(rt.linesJson || '[]');
-        lines = parsed.map((l) => ({
-          ...l,
-          accountCode: l.accountId ? idToCode.get(Number(l.accountId)) || null : l.accountCode || null,
-          accountId: undefined,
-        }));
+        lines = parsed.map((l) => {
+          const { accountId, ...line } = l;
+          return {
+            ...line,
+            accountCode: accountId ? idToCode.get(Number(accountId)) || null : line.accountCode || null,
+          };
+        });
       } catch {
         lines = [];
       }
