@@ -166,17 +166,17 @@ Do not bulk-rename the historical issue collection. Apply prefixes to new issues
 
 ### Required construction
 
-Use a concise, specific, outcome-oriented phrase in this form:
+Use a concise, specific, outcome-oriented title in this form:
 
-`<strong action or problem> <affected subject> [<important boundary/context>]`
+`[PREFIX] <strong action or problem> <affected subject> [<important boundary/context>]`
 
 Prefer an active verb that states what must change or what invariant must be enforced. For defects where the desired change is not yet known, state the observable failure precisely rather than inventing a solution.
 
 Examples:
-- **Good:** `Enforce authenticated-system ownership in Catalog tutorial reset API`
-- **Good:** `Prevent path reuse while Catalog deletion cleanup is pending`
-- **Good:** `Reject unmapped legacy roles when deriving module grants`
-- **Good:** `Preserve single-rounding semantics in Logic-to-device width conversion`
+- **Good:** `[CATALOG][SECURITY] Enforce authenticated-system ownership in tutorial reset API`
+- **Good:** `[CATALOG][FILESYSTEM] Prevent path reuse while deletion cleanup is pending`
+- **Good:** `[CORE][AUTHZ] Reject unmapped legacy roles when deriving module grants`
+- **Good:** `[CORE] Preserve single-rounding semantics in Logic-to-device width conversion`
 - **Weak:** `Fix tutorial reset` — does not identify the failure or boundary.
 - **Weak:** `Catalog security issue` — names a topic, not the work.
 - **Weak:** `Update model and tests` — describes implementation activity, not the required outcome.
