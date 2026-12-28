@@ -800,9 +800,6 @@ export function createCatalogRouter(deps) {
   });
 
   router.post('/catalog/tutorial/reset', (req, res) => {
-    if (!isMultiDb) {
-      throw new LedgerError('Tutorial database factory reset requires Database-Per-System mode.', 400);
-    }
     const isCatAdmin = req.sessionMode === 'catalog' && Boolean(req.catalogUser);
     const activeSys = req.system || req.activeSystem || null;
     req.catalogTutorialResetAudit = {
@@ -812,12 +809,12 @@ export function createCatalogRouter(deps) {
         ? (req.body?.allTutorials === true ? 'administrator-batch' :
             req.body?.systemId !== undefined && req.body?.systemId !== null && req.body?.systemId !== ''
               ? 'administrator-single' : 'administrator-unconfirmed')
-        : 'self-service',
+        : req.sessionMode === 'system' ? 'self-service' : 'unclassified',
       targetScope: isCatAdmin
         ? (req.body?.allTutorials === true ? 'all-tutorial-systems' :
             req.body?.systemId !== undefined && req.body?.systemId !== null && req.body?.systemId !== ''
               ? 'explicit-single-target' : 'unconfirmed')
-        : 'authenticated-active-system',
+        : req.sessionMode === 'system' ? 'authenticated-active-system' : 'unresolved',
       // For self-service, only the server-resolved active system is safe to log.
       // Never copy a caller-supplied cross-system ID into a denial event.
       targetId: !isCatAdmin && req.sessionMode === 'system' &&
@@ -825,6 +822,9 @@ export function createCatalogRouter(deps) {
         ? String(activeSys.id) : '',
       targetIds: [],
     };
+    if (!isMultiDb) {
+      throw new LedgerError('Tutorial database factory reset requires Database-Per-System mode.', 400);
+    }
     const isTutUser =
       req.sessionMode === 'system' &&
       Boolean(req.user) &&
