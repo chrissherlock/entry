@@ -15,6 +15,12 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createSystemLogger, generateRequestId, stripFilePathsFromText } from './middleware/logger.js';
 import { createRequestTracing } from './middleware/request-tracing.js';
+import {
+  EXTERNAL_SUPPORT_REDACTION_PROFILE,
+  EXTERNAL_SUPPORT_POLICY_VERSION,
+  MAX_EXTERNAL_RELATED_TRACES,
+  buildExternalSupportTraceBundle,
+} from './models/diagnostics/external-support-redactor.js';
 
 import { createApiV1Router } from './controllers/index.js';
 import {
@@ -2145,21 +2151,43 @@ export function createApp(dbOrCatalog, options = {}) {
     if (!trace || (activeSlug && trace.context.tenantSlug !== activeSlug)) {
       return res.status(404).json({ error: 'Trace not found or expired.', code: 'TRACE_NOT_FOUND' });
     }
-    const relatedRows = requestTracing.findRelatedTraces(traceId, { tenantSlug: activeSlug, limit: 20 });
+    const requestedProfile = String(req.query.profile || 'internal').trim().toLowerCase();
+    if (requestedProfile !== 'internal' && requestedProfile !== EXTERNAL_SUPPORT_REDACTION_PROFILE) {
+      return res.status(400).json({
+        error: `Unsupported trace export redaction profile "${requestedProfile}". Supported profiles: internal, ${EXTERNAL_SUPPORT_REDACTION_PROFILE}.`,
+        code: 'INVALID_REDACTION_PROFILE',
+      });
+    }
+    const relatedLimit = requestedProfile === EXTERNAL_SUPPORT_REDACTION_PROFILE ? MAX_EXTERNAL_RELATED_TRACES : 20;
+    const relatedRows = requestTracing.findRelatedTraces(traceId, { tenantSlug: activeSlug, limit: relatedLimit });
     const relatedTraces = relatedRows
       .map((row) => requestTracing.getTrace(row.traceId))
       .filter((item) => item && (!activeSlug || item.context.tenantSlug === activeSlug));
-    const bundle = {
-      format: 'entry.request-trace-bundle',
-      formatVersion: 1,
-      exportedAt: new Date().toISOString(),
-      trace,
-      relatedTraces,
-      limitations: ['Trace storage is best-effort; events dropped under queue pressure or lost during forced shutdown cannot be exported.'],
-    };
+    const baseLimitations = ['Trace storage is best-effort; events dropped under queue pressure or lost during forced shutdown cannot be exported.'];
+    const bundle = requestedProfile === EXTERNAL_SUPPORT_REDACTION_PROFILE
+      ? buildExternalSupportTraceBundle({
+        trace,
+        relatedTraces,
+        exportedAt: new Date().toISOString(),
+        limitations: baseLimitations,
+      })
+      : {
+        format: 'entry.request-trace-bundle',
+        formatVersion: 1,
+        exportedAt: new Date().toISOString(),
+        trace,
+        relatedTraces,
+        limitations: baseLimitations,
+      };
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="entry-trace-${traceId}.json"`);
+    if (requestedProfile === EXTERNAL_SUPPORT_REDACTION_PROFILE) {
+      res.setHeader('X-Entry-Trace-Redaction-Profile', EXTERNAL_SUPPORT_REDACTION_PROFILE);
+      res.setHeader('X-Entry-Trace-Redaction-Policy-Version', EXTERNAL_SUPPORT_POLICY_VERSION);
+      res.setHeader('Content-Disposition', `attachment; filename="entry-trace-${traceId}-${EXTERNAL_SUPPORT_REDACTION_PROFILE}.json"`);
+    } else {
+      res.setHeader('Content-Disposition', `attachment; filename="entry-trace-${traceId}.json"`);
+    }
     return res.status(200).send(JSON.stringify(bundle, null, 2));
   });
 

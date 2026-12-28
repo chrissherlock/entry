@@ -363,3 +363,13 @@ Each response-backed record includes `clientTraceId`, `serverTraceId` (also name
 Use `serverTraceId` to retrieve the authoritative Entry trace at `/diagnostics/traces` or through `GET /api/v1/erp/diagnostics/traces/{traceId}`. The browser ID is stored by Entry as `upstreamTraceId`, not as the local trace key. Client-supplied values cannot select a tenant, actor, ledger or grant permission; diagnostic endpoints continue to enforce server-side authorisation and tenant isolation.
 
 If the browser records `outcome: "network_error"`, it has a browser correlation ID but no response-backed server trace ID or request ID. This means no HTTP response was received; investigate browser/network diagnostics first. A client-side form validation failure that prevents the request from being sent does not appear in this API request ring and has no server trace.
+
+## Exporting a bundle for external support (`#178`)
+
+When sharing a diagnostic trace with a third-party support provider, request the explicit fail-closed profile:
+
+```text
+GET /api/v1/erp/diagnostics/traces/:traceId/export?profile=external-support
+```
+
+The response sets `Cache-Control: no-store`, `X-Entry-Trace-Redaction-Profile: external-support`, and `X-Entry-Trace-Redaction-Policy-Version: 1.0.0`, and embeds `redaction.externalSharingIntended: true` with omission/truncation counters. Existing internal exports (`?profile=internal` or omitted) remain unchanged. Operators must still review every external-support bundle before sharing it outside the organization.

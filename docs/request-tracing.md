@@ -150,3 +150,12 @@ The request-tracing middleware validates the incoming value, stores it as `upstr
 The browser client keeps a bounded in-memory ring of the latest 100 API request diagnostics, available through `window.entryGetRequestDiagnostics()`. Each record includes method, path, status, client correlation ID, server trace ID and request ID. A network failure with no HTTP response is recorded with the browser ID only; no server trace or request ID is fabricated. A form validation failure that prevents `fetch` from running is outside this request log and remains a client-side diagnostic.
 
 For investigation, use the **server** `traceId` returned in the response to open `/diagnostics/traces` or retrieve `GET /api/v1/erp/diagnostics/traces/:traceId`. The corresponding server trace retains the browser ID as `upstreamTraceId`, allowing the relationship to be verified in the trace record. Browser-provided values are correlation hints only; trace search/detail permissions and tenant isolation remain entirely server-enforced.
+
+## External-support redaction profile (`#178`)
+
+`GET /api/v1/erp/diagnostics/traces/:traceId/export` supports an explicit `?profile=external-support` mode (`external-support`, policy version `1.0.0`, implemented in `src/models/diagnostics/external-support-redactor.js`) alongside the default `internal` export. Unknown `profile` values fail closed with `400 INVALID_REDACTION_PROFILE`.
+
+- **Fail-closed allowlist:** Only explicit diagnostic fields (`traceId`, `requestId`, `upstreamTraceId`, `service`, `method`, sanitized `path`, `statusCode`, `outcome`, timestamps/durations, span/event ordering, safe error/status codes, and allowlisted scalar detail keys) are copied into the exported bundle. Unknown or newly introduced fields, headers, stack traces, free-text error messages, URLs, financial amounts, and internal paths/hosts are omitted.
+- **Per-bundle pseudonymization:** `tenantSlug`, `databaseId`, `ledgerId`, and `actorId` are replaced with HMAC-SHA256 pseudonyms keyed by a fresh ephemeral per-bundle salt so relationships remain linkable within one bundle without allowing reversal or cross-bundle correlation.
+- **Immutability & access control:** Redaction operates strictly on an exported copy and never mutates stored traces. Existing `audit.view` / Admin Duty authorization, tenant isolation, and `Cache-Control: no-store` headers apply unchanged.
+- **Operator obligation:** Redaction reduces disclosure risk but does not guarantee anonymity; operators must review the exported bundle before sharing it with external support.

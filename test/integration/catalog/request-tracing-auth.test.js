@@ -778,3 +778,60 @@ test('ERP identity failures remain explicit through human and integration authen
     }
   }
 });
+
+test('#178: external-support trace export enforces auth, tenant isolation, fail-closed profile validation, and preserves internal export', async () => {
+  const f = sharedFixture;
+
+  // 1. Unauthorized viewer without audit.view is rejected with 403
+  const forbiddenRes = await fetch(
+    `${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export?profile=external-support`,
+    { headers: { Cookie: f.viewerCookie } }
+  );
+  assert.equal(forbiddenRes.status, 403);
+
+  // 2. Cross-tenant admin (tenant B) cannot export tenant A's trace (404)
+  const crossTenantRes = await fetch(
+    `${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export?profile=external-support`,
+    { headers: { Cookie: f.tenantBAdminCookie } }
+  );
+  assert.equal(crossTenantRes.status, 404);
+
+  // 3. Unknown profile fails closed with 400 INVALID_REDACTION_PROFILE
+  const badProfileRes = await fetch(
+    `${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export?profile=unredacted`,
+    { headers: { Cookie: f.catalogCookie } }
+  );
+  assert.equal(badProfileRes.status, 400);
+  const badBody = await badProfileRes.json();
+  assert.equal(badBody.code, 'INVALID_REDACTION_PROFILE');
+
+  // 4. Authorized Catalog Admin external-support export succeeds with headers, pseudonyms, and no raw tenant slug
+  const extRes = await fetch(
+    `${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export?profile=external-support`,
+    { headers: { Cookie: f.catalogCookie } }
+  );
+  assert.equal(extRes.status, 200);
+  assert.equal(extRes.headers.get('cache-control'), 'no-store');
+  assert.equal(extRes.headers.get('x-entry-trace-redaction-profile'), 'external-support');
+  assert.equal(extRes.headers.get('x-entry-trace-redaction-policy-version'), '1.0.0');
+  assert.match(extRes.headers.get('content-disposition') || '', /external-support\.json/);
+  const extText = await extRes.text();
+  assert.equal(extText.includes(f.tenantASlug), false, 'raw tenantSlug must never appear in external-support export');
+  const extBundle = JSON.parse(extText);
+  assert.equal(extBundle.redaction?.profile, 'external-support');
+  assert.equal(extBundle.redaction?.policyVersion, '1.0.0');
+  assert.equal(extBundle.redaction?.externalSharingIntended, true);
+  assert.equal(extBundle.trace?.traceId, f.traceId);
+  assert.match(extBundle.trace?.context?.tenantSlug || '', /^tenant_[a-f0-9]{12}$/);
+
+  // 5. Existing default internal export remains unchanged and unmutated
+  const internalRes = await fetch(
+    `${f.baseUrl}/api/v1/erp/diagnostics/traces/${f.traceId}/export`,
+    { headers: { Cookie: f.catalogCookie } }
+  );
+  assert.equal(internalRes.status, 200);
+  assert.equal(internalRes.headers.get('x-entry-trace-redaction-profile'), null);
+  const internalBundle = await internalRes.json();
+  assert.equal(internalBundle.redaction, undefined);
+  assert.equal(internalBundle.trace?.context?.tenantSlug, f.tenantASlug);
+});
