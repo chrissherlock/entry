@@ -53,7 +53,7 @@ Entry therefore needs one coherent security architecture and one canonical contr
 
 ## Initial convergence register
 
-The detailed source-backed matrix is maintained in [the cross-module interaction inventory, sections 15–16](../security/cross-module-security-interaction-inventory.md). The first independently actionable module adoption findings are:
+The detailed source-backed matrix is maintained in [the cross-module interaction inventory, sections 15–19](../security/cross-module-security-interaction-inventory.md). The first independently actionable module adoption findings are:
 
 | Workstream | Observed divergence | Issue / disposition |
 |---|---|---|
@@ -73,3 +73,12 @@ This is an initial register, not the complete consolidation matrix required for 
 ## Example of justified separation: tenant identity authorities
 
 The two tenant identity binders in src/app.js produce the same trusted typed-principal envelope through packages/shared-identity, but their source authorities are intentionally different: Catalog mode resolves the tenant from the Catalog system record and checks the ERP metadata mirror; single-database mode resolves the tenant from its validated local ERP identity record. ADR-0032 does not require collapsing those authority sources. The common envelope factory remains canonical; source-resolution adapters may remain separate where the trust roots differ. No additional remediation issue is justified by the current evidence.
+
+
+| Other dispatch modes | Current disposition | Convergence requirement |
+|---|---|---|
+| External integration webhook outbox | Explicit tokens.manage for dispatch/replay; audit.view for reads. | Keep external subscription/credential lifecycle distinct while mapping service identity, audience, grant and audit semantics into the common architecture. |
+| Leasing → Books | Explicit Leasing RBAC actions for dispatch, replay and correction. | Preserve domain-specific roles as capability mappings; verify adapter and receiver enforcement parity. |
+| Payroll → Leasing background worker | Service-initiated signed dispatch after an authenticated API request starts/re-attaches a timer worker; manual dispatch separately requires payroll.manage. | Model service-owned authority and explicit system provenance; do not require an interactive human permission on the worker itself. |
+
+These are not presumed duplicate implementations. Their distinct execution principals, receivers and business operations must be represented in the canonical matrix and retained only with a bounded responsibility and common policy semantics.
