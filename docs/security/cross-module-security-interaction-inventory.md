@@ -212,3 +212,45 @@ The following items remain unverified and keep AC-01 open:
 6. Reconcile every producer's source-action actor capture and durable outbox fields with #1102, and every module audit store/field with #1103. This inventory records the security architecture dependency; it does not take ownership of those implementation workstreams.
 
 No tests or runtime security exercises have been run for this update. AC-01 remains open; no receiver is certified compliant by this document.
+
+
+## 13. Additional source and test evidence from receiver/route searches
+
+This section records further source-index findings. These are not substitutes for opening and tracing every route implementation.
+
+### 13.1 Current `erp2` receiver coverage
+
+The tenant-bound principal-context contract identifies one active shared-identity receiver in the mounted application: `createLeasingRouter()` in `apps/leasing/app.js`. It is mounted under both `/leasing` and the legacy `/leases` prefix; those are aliases to one receiver, not two independent implementations.
+
+The same contract states that the default standalone `apps/leasing/server.js` entrypoint does not configure `verifyContextToken`. A separately configured standalone instance that injects `verifyContextToken` and a trusted `resolveTenantErpGuid` implementation is also a receiver and is covered by the cited cross-module integration configuration. The mounted and configured standalone modes use the same receiver guard.
+
+Existing integration evidence includes:
+- `test/integration/cross-module/master-plan-unification.test.js`: real `erp2` token validation through Leasing receiver transports, invalid/expired/tampered token rejection, and cross-tenant replay rejection.
+- `test/integration/catalog/request-tracing-auth.test.js` and `test/integration/books/local-erp-identity.test.js`: human and managed-integration identity-context issuance in Catalog and single-database modes.
+
+These tests establish meaningful shared-identity issuer/verifier coverage, but they do not prove every module-to-module route uses `erp2`, nor do they establish a complete audience/delegation grant model. The receiver call-site inventory remains open.
+
+### 13.2 Route and registry discrepancies requiring direct verification
+
+- The trusted-posting specification names Stock's outbox table as `stock_outbox`, while `src/models/shared/cross-module-contracts.js` search results identify `stock_events_outbox`. The current canonical table/schema and any compatibility alias must be confirmed from the source before the inventory is final.
+- The Loan financial-integrity inventory records `enqueueLoanOutboxEvent` accepting caller fields and generating a random idempotency key when omitted, and identifies public enqueue/dispatch routes as a separate trust-boundary concern tracked by #248. This is a concrete route review item; the architecture must not assume that shared dispatcher use alone makes the enqueue/dispatch entrypoint safe.
+- The trusted-posting specification records Stock and Loans dispatch routes accepting module GUID values from request header/body. The route-level authentication and ownership checks must be traced before treating the HMAC proof as proof of trusted module configuration.
+
+### 13.3 Existing test coverage is path-specific, not universal certification
+
+The source search identified focused operational-delivery tests:
+- `test/integration/payroll/payroll-acknowledgement-dispatch.test.js`
+- `test/integration/modules/leasing/employee-vehicle-payroll-events.test.js`
+
+These exercise Payroll acknowledgement and Treasury remittance dispatch helpers and Leasing event handling. Their presence does not by itself establish that all HTTP receiver middleware, production credentials, revocation states, replay cases and audit linkage are exercised. The tests must be read alongside the actual route wiring and any test-injected authentication dependencies.
+
+### 13.4 AC-01 status
+
+The receiver discovery narrows the known shared-identity receiver set but does not close the overall inventory. The remaining route-by-route review must cover the complete application surface and distinguish:
+- a production receiver configured with the verifier;
+- a standalone/test receiver configured with injected verifier and trusted tenant resolver;
+- a module dispatcher that signs outbound requests;
+- a direct service call that does not cross an HTTP trust boundary;
+- a route that merely queues work for a later trusted dispatcher.
+
+No implementation or runtime verification is claimed by these source searches. AC-01 remains open.
