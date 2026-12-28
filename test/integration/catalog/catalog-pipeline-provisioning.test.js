@@ -47,16 +47,25 @@ test('Catalog provisionPipeline sets up DEV -> TEST -> PROD in one click from ex
     assert.equal(res1.pipeline.stages.prod.id, prod.id);
     assert.equal(res1.pipeline.stages.dev.environment, 'dev');
     assert.equal(res1.pipeline.stages.test.environment, 'test');
+    const sourceAdminId = Number(catalog.getSystemContext(prod.slug).db.prepare(
+      "SELECT id FROM users WHERE username = 'source-admin'"
+    ).get().id);
     for (const stage of [res1.pipeline.stages.dev, res1.pipeline.stages.test]) {
       const stageContext = catalog.getSystemContext(stage.slug);
       const copiedAdmin = stageContext.db.prepare(
-        "SELECT is_disabled, password_hash, admin_password_hash FROM users WHERE username = 'source-admin'"
-      ).get();
-      assert.deepEqual({ ...copiedAdmin }, {
+        'SELECT username, is_disabled, password_hash, admin_password_hash FROM users WHERE id = ?'
+      ).get(sourceAdminId);
+      assert.deepEqual(copiedAdmin && {
+        username: copiedAdmin.username,
+        is_disabled: copiedAdmin.is_disabled,
+        password_hash: copiedAdmin.password_hash,
+        admin_password_hash: copiedAdmin.admin_password_hash,
+      }, {
+        username: `sandbox-user-${String(sourceAdminId).padStart(6, '0')}`,
         is_disabled: 1,
         password_hash: '',
         admin_password_hash: '',
-      }, 'pipeline clones must disable copied accounts and discard both password hashes');
+      }, 'pipeline de-identified clones must pseudonymise, disable copied accounts and discard both password hashes');
       const bootstrapUsername = stage.environment === 'dev' ? 'dev-pipeline-operator' : 'test-pipeline-operator';
       const bootstrapPassword = stage.environment === 'dev' ? 'DevPipelinePassword123!' : 'TestPipelinePassword123!';
       const bootstrapLogin = stageContext.auth.login({

@@ -14,6 +14,97 @@ function pad3(n) {
   return String(n).padStart(3, '0');
 }
 
+function quoteSqlIdentifier(identifier) {
+  return `"${String(identifier).replaceAll('"', '""')}"`;
+}
+
+function collectUsernameAttributionValues(db) {
+  const tables = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+  ).all();
+  const values = [];
+  for (const { name: tableName } of tables) {
+    if (tableName === 'audit_logs') continue;
+    const quotedTable = quoteSqlIdentifier(tableName);
+    const columns = db.prepare(`PRAGMA table_info(${quotedTable})`).all();
+    for (const column of columns) {
+      if (!String(column.name || '').toLowerCase().endsWith('_username')) continue;
+      const quotedColumn = quoteSqlIdentifier(column.name);
+      values.push(...db.prepare(
+        `SELECT DISTINCT TRIM(CAST(${quotedColumn} AS TEXT)) AS value
+         FROM ${quotedTable}
+         WHERE ${quotedColumn} IS NOT NULL AND TRIM(CAST(${quotedColumn} AS TEXT)) <> ''`
+      ).all().map((row) => String(row.value || '').trim()));
+    }
+  }
+  return values;
+}
+
+function pseudonymizeUsernameAttribution(db, userPseudonyms) {
+  const tables = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+  ).all();
+  const attributionColumns = [];
+  const unknownValues = new Set();
+  const preservedSystemActors = new Set(['system', 'anonymous', 'unknown', 'service']);
+
+  for (const { name: tableName } of tables) {
+    // Source audit rows are deliberately replaced by one fresh genesis event later.
+    if (tableName === 'audit_logs') continue;
+    const quotedTable = quoteSqlIdentifier(tableName);
+    const columns = db.prepare(`PRAGMA table_info(${quotedTable})`).all();
+    for (const column of columns) {
+      if (!String(column.name || '').toLowerCase().endsWith('_username')) continue;
+      const quotedColumn = quoteSqlIdentifier(column.name);
+      const values = db.prepare(
+        `SELECT DISTINCT TRIM(CAST(${quotedColumn} AS TEXT)) AS value
+         FROM ${quotedTable}
+         WHERE ${quotedColumn} IS NOT NULL AND TRIM(CAST(${quotedColumn} AS TEXT)) <> ''`
+      ).all();
+      attributionColumns.push({ quotedTable, quotedColumn, values });
+      for (const row of values) {
+        const key = String(row.value || '').trim().toLowerCase();
+        if (key && !userPseudonyms.has(key) && !preservedSystemActors.has(key)) unknownValues.add(key);
+      }
+    }
+  }
+
+  const sourceIdentifiers = new Set([...unknownValues, ...userPseudonyms.keys()]);
+  let actorPrefix = 'sandbox-actor-';
+  let actorSuffix = 0;
+  const actorPseudonymCollides = (prefix) => [...unknownValues].some((_, index) =>
+    sourceIdentifiers.has(`${prefix}${String(index + 1).padStart(3, '0')}`)
+  );
+  while (actorPseudonymCollides(actorPrefix)) {
+    actorSuffix += 1;
+    actorPrefix = `sandbox-clone-actor-${actorSuffix}-`;
+  }
+  const unknownPseudonyms = new Map(
+    [...unknownValues].sort().map((value, index) => [
+      value,
+      `${actorPrefix}${String(index + 1).padStart(3, '0')}`,
+    ])
+  );
+  let pseudonymisedRows = 0;
+
+  for (const { quotedTable, quotedColumn, values } of attributionColumns) {
+    const update = db.prepare(
+      `UPDATE ${quotedTable}
+       SET ${quotedColumn} = ?
+       WHERE LOWER(TRIM(CAST(${quotedColumn} AS TEXT))) = ?`
+    );
+    for (const row of values) {
+      const key = String(row.value || '').trim().toLowerCase();
+      const pseudonym = userPseudonyms.get(key) || unknownPseudonyms.get(key);
+      if (!pseudonym) continue;
+      const result = update.run(pseudonym, key);
+      pseudonymisedRows += Number(result.changes || 0);
+    }
+  }
+
+  return pseudonymisedRows;
+}
+
 /**
  * Scrubs emails, phone numbers, tax IDs / ABNs, and known PII names from free-text fields.
  */
@@ -101,6 +192,7 @@ export function deidentifySystemDatabase(
     contactsScrubbed: 0,
     employeesScrubbed: 0,
     usersScrubbed: 0,
+    usernameAttributionsPseudonymised: 0,
     attachmentsStripped: 0,
     sessionsWiped: 0,
     apiTokensWiped: 0,
@@ -186,15 +278,51 @@ export function deidentifySystemDatabase(
     // 5. Pseudonymise users and discard copied credentials before the target can activate.
     const users = db
       .prepare(
-        `SELECT id, username, given_name AS givenName, family_name AS familyName,
+        `SELECT id, username, email, given_name AS givenName, family_name AS familyName,
                 full_name AS fullName, display_name AS displayName,
                 admin_role AS adminRole
          FROM users ORDER BY id ASC`
       )
       .all();
+    const userPseudonyms = new Map();
+    const sourceIdentityValues = new Set(
+      [
+        ...users.flatMap((user) => [user.username, user.email]),
+        ...collectUsernameAttributionValues(db),
+      ].map((value) => String(value || '').trim().toLowerCase()).filter(Boolean)
+    );
+    let pseudonymPrefix = 'sandbox-user-';
+    let pseudonymSuffix = 0;
+    const pseudonymCollidesWithSource = (prefix) => users.some((user) => {
+      const suffix = String(user.id).padStart(6, '0');
+      return sourceIdentityValues.has(`${prefix}${suffix}`.toLowerCase()) ||
+        sourceIdentityValues.has(`${prefix}${suffix}@redacted.invalid`.toLowerCase());
+    });
+    while (pseudonymCollidesWithSource(pseudonymPrefix)) {
+      pseudonymSuffix += 1;
+      pseudonymPrefix = `sandbox-clone-user-${pseudonymSuffix}-`;
+    }
+
+    const originalUsernames = new Set(
+      users.map((user) => String(user.username || '').trim().toLowerCase()).filter(Boolean)
+    );
+    let temporaryPrefix = 'entry-deidentify-pending-';
+    let temporarySuffix = 0;
+    while (users.some((user) => originalUsernames.has(
+      `${temporaryPrefix}${user.id}`.toLowerCase()
+    ))) {
+      temporarySuffix += 1;
+      temporaryPrefix = `entry-deidentify-pending-${temporarySuffix}-`;
+    }
+    const setTemporaryUsername = db.prepare('UPDATE users SET username = ? WHERE id = ?');
+    for (const user of users) {
+      setTemporaryUsername.run(`${temporaryPrefix}${user.id}`, user.id);
+    }
     const updateUser = db.prepare(
       `UPDATE users
-       SET title = '',
+       SET username = ?,
+           email = ?,
+           title = '',
            given_name = ?,
            middle_names = '',
            family_name = ?,
@@ -209,14 +337,24 @@ export function deidentifySystemDatabase(
            pending_admin_confirmation = 0
        WHERE id = ?`
     );
-    users.forEach((u, idx) => {
-      const num = pad3(idx + 1);
+    users.forEach((u) => {
+      const num = String(u.id).padStart(6, '0');
+      const pseudoUsername = `${pseudonymPrefix}${num}`;
+      const pseudoEmail = `${pseudonymPrefix}${num}@redacted.invalid`;
       const pseudoGiven = 'Sandbox';
-      const pseudoFamily = `User ${num}`;
-      const pseudoFull = `Sandbox User ${num}`;
+      const pseudoFamily = `User ${pad3(u.id)}`;
+      const pseudoFull = `Sandbox User ${pad3(u.id)}`;
+      const usernameKey = String(u.username || '').trim().toLowerCase();
+      if (usernameKey) userPseudonyms.set(usernameKey, pseudoUsername);
+      const emailKey = String(u.email || '').trim().toLowerCase();
+      if (emailKey && !userPseudonyms.has(emailKey)) userPseudonyms.set(emailKey, pseudoUsername);
+      addReplacement(u.username, pseudoUsername);
+      addReplacement(u.email, pseudoEmail);
       addReplacement(u.fullName, pseudoFull);
       addReplacement(u.displayName, pseudoFull);
       updateUser.run(
+        pseudoUsername,
+        pseudoEmail,
         pseudoGiven,
         pseudoFamily,
         pseudoFull,
@@ -225,6 +363,7 @@ export function deidentifySystemDatabase(
       );
       summary.usersScrubbed += 1;
     });
+    summary.usernameAttributionsPseudonymised = pseudonymizeUsernameAttribution(db, userPseudonyms);
 
     // 6. Redact Tax ID / ABN in tax_settings
     db.prepare(
