@@ -6,7 +6,7 @@
 
 # Entry UX/UI Architecture & DAG-First Projection DSL Specification
 
-**Status:** Normative Architecture & Authoring Specification (v2.0.0)**Date:** December 25, 2026**Repository:** chrissherlock/entry**Scope:** End-to-End UX/UI Foundations, Canonical 16-Screen Architecture, DAG-First Security-Driven Projection DSL (Design-Time Only), Role-to-.ui Compiler Contract, Governance/CI Verification, and Companion Node.js Production Guardrails
+**Status:** Normative Architecture & Authoring Specification (v2.0.0)**Date:** December 29, 2026**Repository:** chrissherlock/entry**Scope:** End-to-End UX/UI Foundations, Canonical 16-Screen Architecture, DAG-First Security-Driven Projection DSL (Design-Time Only), Role-to-.ui Compiler Contract, organisation-size-aware SoD operating arrangements and compensating controls, Governance/CI Verification, and Companion Node.js Production Guardrails
 
 ## 1. Executive Summary & Architectural Vision
 
@@ -208,11 +208,104 @@ Permissions are modeled as two overlaid graphs on the same vertex set V (canonic
 
 ### 5.3 Governance Modes, Data Scoping & Extensibility
 
-- **DUAL\_DUTY\_MAKER\_CHECKER vs. SINGLE\_OWNER:**
-    - Multi-user entities enforce G\_sod hard blocks, convert SoD walls into positive Maker handoffs ("Submit for Approval"), pin Checker/Releaser evidence inline, and replace self-authored Approve buttons with soft-SoD explanations + one-click "Request Review".
-    - Sole traders / Personal Finances (SINGLE\_OWNER) allow overlapping roles without blocking self-review loops, render SoD notices as calm informational badges in Settings/IAM, preserve Review-Before-Commit previews, and durably log self-approvals for external accountants. Service Principals in multi-user entities remain strictly bound by G\_sod.
+- **Governance policy is distinct from organisation operating capacity:** `governanceMode` selects the applicable policy posture; it MUST NOT be used as a proxy for headcount, trust, legal form or availability of independent reviewers. Operating arrangement, responsible-person assignments, delegated authority, conflict policy and control evidence are separate inputs (normative details in §§5.3.1–5.3.8).
+    - Under `DUAL_DUTY_MAKER_CHECKER`, incompatible assignments are blocked or handed off; checker/releaser evidence is pinned inline and self-authored approval actions are replaced with a clear explanation and "Request Review".
+    - `SINGLE_OWNER` identifies a single-operator arrangement, not an exemption from detecting or reporting conflicts. Overlapping duties may be operationally permitted only through the documented disposition and compensating-control framework in §5.3.4. Conflicts remain visible; self-review is never represented as independent review. Review-Before-Commit, audit attribution and external-review evidence remain mandatory where applicable.
+    - No governance mode may silently waive a critical/non-waivable conflict. Service principals and automation identities remain subject to effective-control and attribution rules; they cannot stand in for an independent natural person.
+- **Operating capacity, control assignment and external oversight:** Organisations may operate with one person, two principals, a partnership, owner-managed restricted employees, external accountants/bookkeepers or larger teams. These arrangements change who can perform and review activities; they do not change the underlying conflict definition or make an incompatible combination intrinsically safe.
 - **Orthogonal access\_tier Data Scoping:** Account sensitivity stays outside feature RBAC via a fixed enum (general, payroll, banking, executive). Payroll posts aggregated summary journals via a Payroll Clearing account. Cross-tier journals render balanced masked contra lines (\[Restricted — Payroll\] · Dr $63,200) so displayed Dr == Cr without leaking names/balances; statutory reports either require full CoA visibility or roll restricted tiers into an anonymized summary line.
 - **Third-Party & Custom Module Extensibility:** Core entities accept external\_source, external\_id, Idempotency-Key, and namespaced metadata JSONB (ext.<namespace>). Custom modules register one-way DAG extension nodes (ext.<namespace>:<resource>:<action> may depend on core Entry nodes, never the reverse) and project into core drawers as read-only declarative cards or gated sidebar entries.
+### 5.3.1 Operating Arrangement Is Not a Governance Mode or Headcount Rule
+
+Entry MUST model operating capacity independently from the entity's SoD policy. The organisation profile is descriptive control context, not a role template or automatic permission grant. At minimum it records the operating arrangement; distinct responsible natural persons and stable identity references; principals/partners and their individual, joint, reserved and delegated authority; employee/contractor responsibilities and restricted financial or administrative authority; external service providers/reviewers, their scope and independence; activities for which internal human separation is unavailable; and assessment date, assessor and review trigger.
+
+Supported descriptive arrangements include `SINGLE_OPERATOR`, `TWO_PERSON`, `PARTNERSHIP`, `OWNER_MANAGED_RESTRICTED_STAFF`, `EXTERNAL_REVIEW_SUPPORTED` and `STRUCTURED_TEAM`. These are not rigid employee-count thresholds. A larger business may retain centralised owner authority; a two-person partnership may separate some workflows; a sole operator cannot achieve independent internal human review. Evaluate actual assignments and controls, not the profile label.
+
+### 5.3.2 Canonical Responsibility and Activity Catalogue
+
+SoD policy is expressed against activities and accountable responsibilities, not job titles or screen names. The catalogue MUST support initiation; business authorisation; supplier/payee/employee/customer master-data maintenance; verification; transaction processing; posting/commitment; payment preparation; payment release and physical custody; reconciliation; register maintenance; privileged administration; security oversight; and independent review.
+
+A responsibility assignment MUST identify the natural person or accountable external party, activities/resources, entity/module/account scope, value/quantity thresholds, effective dates, delegator and delegation basis. Maker/checker/releaser labels are projection conveniences, not substitutes for accountable identity assignments.
+
+### 5.3.3 Natural-Person Independence and External Parties
+
+Independence is evaluated against the natural person who controls or performs the activity, not the login, account, session, service principal, company or supplier name. Multiple accounts, sessions, API tokens or service principals controlled by one person count as one person for human-separation tests. Shared credentials MUST NOT be accepted as evidence of independence.
+
+An external accountant, bookkeeper, payroll provider, bank or other service provider may perform a specifically assigned control, but external status alone does not establish independence or completion. Record the actual reviewer/accountable organisation, named responsible contact where available, engagement and scope, access boundary, conflict disclosures, review frequency/trigger, evidence returned and escalation route. Outsourced processing is not automatically independent review of that same processing.
+
+External reviewers receive only minimum scoped access. They do not automatically become business approvers, directors, partners, bank signatories or holders of delegated authority. Their review cannot substitute for legally or contractually required authorisation by the entity's authorised principals.
+
+### 5.3.4 Conflict Detection and Disposition
+
+Conflict detection and conflict disposition are separate decisions. The canonical SoD conflict graph MUST identify incompatible activity/permission pairs or sets regardless of entity size, operating arrangement or intended exception. A profile MUST NOT erase, relabel or suppress a conflict.
+
+Every evaluated conflict has exactly one current disposition:
+
+- `PREVENTED`: incompatible capabilities are not simultaneously exercisable by the same responsible person; enforcement blocks the conflicting assignment or action.
+- `MITIGATED`: the combination remains possible, but approved compensating controls are active, appropriately independent, in scope and evidenced. The underlying conflict remains visible and is not reported as segregated.
+- `ACCEPTED`: an authorised decision-maker explicitly accepts specified residual risk for a bounded scope and period after considering available controls. Acceptance is not mitigation, does not prove independence and does not convert the conflict into compliant separation.
+- `UNCONTROLLED`: the conflict exists without sufficient active mitigation or valid acceptance, or a required control failed, expired or lacks evidence.
+
+Default enforcement is fail closed for prohibited actions and missing/invalid control evidence. Policy may permit continued low-risk operations under a documented arrangement, but must not imply a high-risk action is safe merely because the entity has few people. Critical/non-waivable conflicts remain blocked regardless of size, partnership agreement or risk acceptance. The exact non-waivable catalogue must be explicit, versioned and testable; it MUST NOT be inferred from a UI label.
+
+Risk acceptance MUST identify conflict, affected persons, activities, entity/value scope, rationale, alternatives considered, residual-risk rating, approving authority, approval evidence, start/end dates, review date and revocation conditions. The person whose conflict is being accepted MUST NOT approve their own acceptance. A partner/director may approve only within documented authority. If all principals are conflicted or independent approval is unavailable, Entry exposes the unresolved governance decision rather than inventing an approver. Expired, revoked or superseded acceptance returns the conflict to `UNCONTROLLED` unless another valid disposition applies.
+
+### 5.3.5 Compensating-Control Contract
+
+A compensating control is a separately identifiable obligation, not a free-text note or checkbox that an accountant exists. Each control definition/instance MUST carry: stable ID/version/purpose; preventive, detective or corrective type; risk/conflict IDs addressed; accountable performer and reviewer with natural-person identity and independence relationship; entity/module/activity/account/payee/employee/asset/transaction/value scope; trigger or frequency; required source records and evidence reference; completion timestamp, performer, result, reviewer, review timestamp and findings; exception/escalation owner and remediation deadline; effective date, expiry/revalidation date and status.
+
+A control is effective only when its scope covers the exposure, its performer/reviewer meets independence requirements, evidence is present/current and failures or missed instances have been handled. Failure, overdue review, missing evidence or changed scope MUST trigger reassessment and normally move the disposition to `UNCONTROLLED` until resolved.
+
+Examples include independent bank-statement reconciliation, independent verification of supplier bank changes using previously established contact details, dual bank authorisation, transaction limits and alerts, external payroll-change review, periodic privileged-access review, independent asset counts, immutable audit evidence and anomaly monitoring. Detective controls do not retroactively prevent the underlying action and must be represented accordingly.
+
+### 5.3.6 Small-Organisation Operating Patterns
+
+The following are normative scenarios, not automatic guarantees of adequacy:
+
+| Operating pattern | Typical assignment | Required treatment |
+|---|---|---|
+| Single operator | One person initiates, maintains master data, processes, approves/releases and records | Detect every incompatible combination; never claim human separation. Preserve usable workflows where policy permits; require proportionate evidence, transaction limits/alerts, immutable attribution and independent external review where available. Disclose residual risk and unavailable controls. |
+| Two-person business | Two principals divide selected duties | Evaluate actual assignments and shared control. Do not assume two accounts/titles mean independent people. Identify duties both principals combine and assign external review or explicit residual-risk treatment. |
+| Partnership | Partners hold individual, joint or reserved powers | Model authority and joint-approval thresholds; support handoffs, related-party declarations, deadlock/absence escalation and independent review where all principals are conflicted. |
+| Owner-managed with restricted employees | Employees perform bounded operational work; owners retain financial authority | Apply least privilege; allow invoice/payroll preparation or receipt processing without supplier-bank maintenance, approval, payment release or reconciliation unless expressly delegated. Enforce objective capability boundaries and audit trails. |
+| External-review-supported small business | Accountant/bookkeeper/payroll provider performs defined review or processing | Model the actual outsourced task and reviewer separately; require scope, independence, cadence, evidence, exceptions and access controls. Engagement alone is not proof of review. |
+| Structured team | Separate maker, checker, releaser, custodian, reconciler and administrator | Enforce risk-appropriate separation, including cross-module conflicts and privileged-access oversight. |
+
+Entry MUST NOT impose a universal minimum number of employees/responsible people, nor promise that a one- or two-person arrangement is equivalent to full segregation. Where no independent person exists, record that fact, apply available controls and report residual risk honestly.
+
+### 5.3.7 Workflow-Specific and Cross-Module Conflict Baselines
+
+The policy catalogue and worked test matrix MUST cover at least:
+
+| Workflow | Conflicts to evaluate | Possible compensating controls where separation is unavailable |
+|---|---|---|
+| Payables / suppliers / payments | Supplier creation or bank-detail change vs invoice processing, payment approval/preparation/release and bank reconciliation | Independent callback to previously verified contact; dual bank release; payment limits/alerts; independent statement reconciliation |
+| Payroll | Employee creation/termination and pay/bank changes vs timesheet approval, payroll calculation/approval/release and reconciliation | Independent employee/pay-change verification; principal approval; provider/accountant review; bank reconciliation and exception reports |
+| Treasury | Transfer initiation/preparation vs approval/release, credential custody and bank reconciliation | Bank-side dual authorisation; separate read-only statement feed; independent reconciliation and transfer alerts |
+| Receivables / cash | Customer master-data/credit changes, invoice/credit-note creation, receipt custody/application, write-offs/refunds and reconciliation | Independent refund/write-off approval; bank-originated receipt reconciliation; customer master-data review |
+| Books / close | Journal preparation vs approval/posting, control-account adjustment, period close/reopen and reconciliation | Independent journal/close review; locked periods; immutable adjustment evidence; external period review |
+| Procurement / inventory | Purchase approval, supplier maintenance, goods receipt, stock adjustment, invoice matching and payment | Independent receipt evidence; cycle counts; exception-based three-way-match review |
+| Assets | Acquisition approval, receipt/custody, register maintenance, depreciation/impairment, stocktake and disposal/proceeds reconciliation | Independent physical verification; disposal approval; proceeds reconciliation and register-change review |
+| Privileged administration | Access request, approval, provisioning, policy change, audit-log administration and operational/financial approval | Separate approval channel; time-bound just-in-time access; immutable external log export; independent access review; break-glass alert/review |
+| Tax / statutory reporting | Return preparation, adjustment, approval, lodgement and payment | Independent return review; source-to-ledger reconciliation; documented principal authorisation |
+| Cross-module flows | Upstream master-data/transaction control combined with downstream approval/release/reconciliation in another module | Evaluate the end-to-end chain, not module-local roles; external review, dual authorisation or explicit residual-risk disposition |
+
+This is a minimum analysis set, not an exhaustive static list. A role safe within one module may create an end-to-end conflict when combined with another module's capabilities.
+
+### 5.3.8 UX, Evidence and Reporting Semantics
+
+Every SoD-sensitive action and Settings/IAM projection MUST distinguish:
+
+- **Separated:** independent responsible persons perform incompatible activities; show the handoff and accountable identities where authorised.
+- **Mitigated:** duties are combined but active compensating controls apply; show conflict, control owner, next due date and evidence status.
+- **Accepted:** residual risk has current authorised acceptance; show approver, rationale, scope, expiry/review date and explicit accepted-risk language.
+- **Uncontrolled:** no sufficient control/acceptance exists or a control failed/expired; show reason, affected activity, risk and remediation path; block actions where policy requires.
+
+Do not use a green "SoD compliant" status for `MITIGATED` or `ACCEPTED`. Do not describe self-review as independent review. Do not shame or dead-end a sole operator: explain the limitation, show available controls and support permitted work while disclosing remaining risk. Provide a route to request external review or record a valid control arrangement.
+
+The Interactive DAG Explorer and audit views MUST show conflict edges independently of role grants, person assignments, control bindings and disposition. Users must inspect why a conflict exists, who performs each activity, what control applies, evidence due/received, approval authority, expiry and residual risk. Search, queues, drawers, exports and notifications preserve permission/access-tier boundaries; sensitive payroll/banking details must not leak through conflict explanations.
+
+
 
 ### 5.4 Canonical Screens vs. Visual Modes vs. Combinatorial Test States
 
@@ -242,7 +335,7 @@ Execution steps:
 
 1. **Validate Plane Partition:** Confirm roleInput.plane matches target screens; exclude all screens on other planes (e.g., catalog != tenant).
 1. **Compute Transitive Downward Closure:** Expand roleInput.grants across G\_dep to obtain explicit + inferred nodes (↓R). Auto-infer safe structural prerequisites (such as :read on same resource or FK :lookup pickers) without ever auto-escalating management rights.
-1. **Evaluate G\_sod (Fail Closed):** Under DUAL\_DUTY\_MAKER\_CHECKER, reject any toxic combination (direct or transitive) and emit zero .ui file—returning the exact conflict witness path. Under SINGLE\_OWNER, mark overlapping control roles informational-only.
+1. **Evaluate G\_sod (Fail Closed):** Detect every direct/transitive conflict and emit the exact witness path regardless of operating arrangement. Apply policy disposition only after resolving natural-person assignments, control bindings, independence, evidence freshness and approval validity. Non-waivable conflicts remain blocked; accepted/mitigated conflicts remain visible and MUST NOT be represented as separated.
 1. **Enforce Closure Completeness & lookup Boundary:** Fail closed with a build error if any UI template field or picker requires a node outside ↓R, or if any management tab / sensitive column binds solely to kind: lookup.
 1. **Apply access\_tier Masking Across All Four Channels:** Scope navigation links, Cmd+K global search indexes, Home Needs Attention counts, and Review-Before-Commit Dr/Cr preview lines uniformly so zero side-channel leakage occurs.
 1. **Monotonic Slot Collapse & Materialization:** Collapse empty action bars, queues, tabs, and sidebar groups cleanly; resolve the first permitted landing tab; emit the closed-world <role>.ui blueprint plus a design-time @omitted-proof audit block.
@@ -264,18 +357,18 @@ Production continues to ship the **16 permission-composed Canonical Screens** dr
 1. **SoD Disjointness & Positive Control-Role Transforms:** Under DUAL\_DUTY\_MAKER\_CHECKER, zero conflicting {u, v} ∈ E\_sod actions coexist; hard boundaries render handoffs; soft SoD renders inline explanations + Request Review.
 1. **Strict lookup vs. read Boundary:** kind: lookup unlocks picker tuples only—never management tabs or sensitive fields.
 1. **Hard Plane Partition + Orthogonal access\_tier Masking:** Zero cross-plane links or keys; every ledger/report slot declares Full, Partially Scoped (balanced masked contra lines / anonymized summary), and Empty data states.
-1. **Governance Mode & Extension Isolation:** Every operational screen declares both DUAL\_DUTY\_MAKER\_CHECKER and SINGLE\_OWNER projections; ext.<namespace>:\* edges are strictly one-way into core Entry nodes.
+1. **Governance, Operating Arrangement & Extension Isolation:** Every operational screen declares projections for relevant governance policies and operating arrangements (single operator, partnership, restricted employees, external review, structured team); all conflict dispositions remain explicit; ext.<namespace>:\* edges are strictly one-way into core Entry nodes.
 
 ## 7. Complete DSL Grammar Reference (dsl: 2.0.0) & Worked Examples
 
 ### 7.1 Four Artifact Formats
 
 1. **Read-Only Policy View (entry.dag):** Exported from permission-graph.js + sod-conflict-matrix.js. Declares planes, resource FK refs, nodes (kind, role, implies), SoD algebra + explicit conflicts, and lookup-field projections.
-1. **Role Input (\*.role):** Declares role id, plane, governanceMode, access\_tier list, and explicit grant set.
+1. **Role / Organisation Input (\*.role plus organisation/control bindings):** Declares role id, plane, governanceMode, access\_tier list and explicit grant set. Resolved projection context additionally binds operating arrangement, responsible natural-person identity references, delegated authority, external reviewer assignments, conflict dispositions and compensating-control instances; these are separate from role grants.
 1. **Screen / UI Catalog Spec (screens/\*.ui.dsl):** One versioned spec per Canonical Screen (16 total) structured top-down from security bindings to visual/interactive craft:
     - @meta: id, dsl (2.0.0), version (SemVer), status, owner, updated, supersedes, sources, output, history.
     - @graph-binding: plane, module, sys-dep, roots, nodes + closure-uses, sod-edges, lookup-boundary, data-scope.
-    - @role-projections: Explicit UX intent, landing filters, handoffs, pinned evidence, soft-SoD, and bans for DUAL\_DUTY\_MAKER\_CHECKER, SINGLE\_OWNER, and micro-role edge cases.
+    - @role-projections: Explicit UX intent, landing filters, handoffs, pinned evidence, soft-SoD, conflict disposition/control status and bans across governance policies, operating arrangements (single operator, two-person/partnership, restricted employees, external review, structured team) and micro-role edge cases.
     - @slot-bindings: Monotone-collapsing shell, search, landing-order, empty-role-fallback, action-bar, queue-strip (segmented metric tabs), tabs (underline tabs), tables (columns, pagination, bulk-bar), drawers (review & form fields with binds-lookup= and NO-DEFAULT guards), and deferred-to-settings mappings.
     - @craft-per-projection: Tokens, AAA/AA contrast split, typography, table/form ergonomics, unified keyboard map, motion (prefers-reduced-motion), all 8 runtime states, microcopy/voice/personal aliases, WCAG 2.2 AA + Entry AAA a11y, @media print/export, and @bans.
     - @custom-region (Escape Hatch): Non-Turing-complete contract wrapper for the \~20% bespoke interactive widgets (Interactive Permission DAG Explorer, dual-pane Bank Reconciliation Matcher, financial charts, Discovery Wizard) so bespoke ES modules still obey theme, keyboard, state, and a11y invariants without bloating the DSL.
@@ -425,6 +518,144 @@ Production continues to ship the **16 permission-composed Canonical Screens** dr
   controls:    [match-selected, split-line, unmatch(reversible, no-confirm-spam)]
   states:      [loading, empty-reconciled, unbalanced-warning, stale-409]
 ```
+
+### 7.3 Small-Organisation SoD Projection Examples
+
+These normative test fixtures exercise §§5.3.1–5.3.8. They describe intended policy outcomes, not a claim that corresponding runtime capabilities already exist.
+
+#### A. Single operator with independent external bank reconciliation
+
+```yaml
+@organisation single-operator-example
+  operating-arrangement: SINGLE_OPERATOR
+  responsible-persons: [person:owner-01]
+  external-reviewers:
+    - party: external-firm:accountant-01
+      named-reviewer: person:reviewer-01
+      scope: [treasury:bank-reconciliation, books:period-review]
+      frequency: monthly
+      independence: independent-of-owner-transaction-processing
+@assignments
+  person:owner-01: [supplier:maintain, invoice:process, payment:prepare, payment:approve, payment:release, books:record]
+  person:reviewer-01: [bank:reconcile, period:review]
+@conflicts
+  - conflict: supplier-maintenance-vs-payment-release
+    disposition: MITIGATED
+    controls: [control:verified-bank-change, control:payment-alerts, control:monthly-independent-bank-reconciliation]
+  - conflict: payment-release-vs-bank-reconciliation
+    disposition: PREVENTED
+    evidence: reviewer-is-distinct-from-owner
+@control-instance control:monthly-independent-bank-reconciliation
+  performer: person:reviewer-01
+  frequency: monthly
+  evidence-required: [bank-originated-statement, reconciliation-report, reviewer-findings]
+  expiry: monthly-revalidation
+@projection
+  self-review: NOT_INDEPENDENT
+  residual-risk: disclose-owner-controls-entire-transaction-chain
+  permitted-workflow: retain-review-before-commit-and-immutable-attribution
+```
+
+The owner remains the only person exercising the transaction chain. The external reviewer reconciles using bank-originated evidence. Entry MUST NOT claim full internal SoD or infer that the reviewer approved underlying payments. If reconciliation is missed or evidence is absent, the affected conflict becomes `UNCONTROLLED` pending resolution.
+
+#### B. Two-person partnership with employees restricted to operational work
+
+```yaml
+@organisation partnership-restricted-staff
+  operating-arrangement: OWNER_MANAGED_RESTRICTED_STAFF
+  principals: [person:partner-a, person:partner-b]
+  employees: [person:employee-01, person:employee-02]
+@assignments
+  person:employee-01: [invoice:enter, supporting-document:attach]
+  person:employee-02: [goods-receipt:record, inventory-count:perform]
+  person:partner-a: [supplier:maintain, invoice:verify, payment:prepare]
+  person:partner-b: [purchase:approve, payment:approve, payment:release]
+  external:accountant: [bank:reconcile, month-end:review]
+@conflicts
+  - conflict: supplier-maintenance-vs-payment-release
+    disposition: PREVENTED
+    reason: assigned-to-distinct-principals
+  - conflict: payment-release-vs-bank-reconciliation
+    disposition: PREVENTED
+    reason: external-reviewer-is-distinct-and-independent
+@delegation
+  employee-financial-authority: none
+  principal-payment-thresholds: entity-policy-defined
+```
+
+Employees complete bounded tasks without supplier-bank maintenance, approval, release or reconciliation capabilities. The restrictions are enforced, not merely stated in an employment policy. The accountant's reconciliation is a specific evidenced control.
+
+#### C. Partnership requiring both partners for significant payments
+
+```yaml
+@organisation dual-principal-partnership
+  operating-arrangement: PARTNERSHIP
+  principals: [person:partner-a, person:partner-b]
+@authority
+  payment-approval:
+    below-threshold: partner-a-or-partner-b
+    at-or-above-threshold: [partner-a AND partner-b]
+  related-party-payment:
+    approval: non-beneficiary-partner
+    if-all-principals-conflicted: external-governance-escalation
+@conflicts
+  - conflict: payment-preparer-vs-payment-approver
+    disposition: PREVENTED
+  - conflict: partner-self-approval
+    disposition: PREVENTED
+@escalation
+  deadlock: suspend-release-and-record-unresolved-authority
+  absence: no-automatic-self-approval-or-expired-delegation
+```
+
+Dual approval is an authorisation control, not proof both approvers independently verified every underlying fact. Entry records each partner's own approval and authority; it must not permit one partner to impersonate the other or satisfy both approvals through multiple accounts.
+
+#### D. Owner-managed business using an external accountant for payroll and financial review
+
+```yaml
+@organisation external-accountant-supported
+  operating-arrangement: EXTERNAL_REVIEW_SUPPORTED
+  principals: [person:owner-01]
+  employees: [person:payroll-clerk-01]
+  external-reviewers: [person:external-accountant-01]
+@assignments
+  person:payroll-clerk-01: [payroll:prepare, employee-timesheet:enter]
+  person:owner-01: [employee-master:approve, payroll:approve, payroll-payment:release]
+  person:external-accountant-01: [payroll-change:review, payroll-clearing:reconcile, month-end:review]
+@controls
+  - control:external-payroll-change-review
+    performer: person:external-accountant-01
+    trigger: employee-bank-or-remuneration-change
+    evidence: [change-request, independent-verification, reviewer-outcome]
+  - control:monthly-payroll-clearing-reconciliation
+    performer: person:external-accountant-01
+    frequency: monthly
+    evidence: [payroll-register, bank-debit, clearing-account-reconciliation]
+```
+
+The external accountant's access is limited to review/reconciliation. They do not automatically gain authority to approve payroll or release wages. The owner remains accountable for business authorisation.
+
+#### E. Larger organisation with conventional separation
+
+```yaml
+@organisation structured-finance-team
+  operating-arrangement: STRUCTURED_TEAM
+@assignments
+  person:buyer-01: [purchase:initiate]
+  person:ap-clerk-01: [supplier:maintain, invoice:process]
+  person:receiver-01: [goods:receive]
+  person:controller-01: [invoice:verify, payment:approve]
+  person:treasury-01: [payment:prepare, payment:release]
+  person:reconciler-01: [bank:reconcile]
+  person:iam-admin-01: [identity:provision]
+  person:security-reviewer-01: [privileged-access:review]
+@conflicts
+  required-workflow-separations: PREVENTED
+  privileged-administration-vs-operational-approval: PREVENTED
+```
+
+The structured model demonstrates distinct operational processing, approval, release, reconciliation and privileged-access review. The graph still evaluates actual identities and cross-module combinations; job titles alone do not establish independence.
+
 ## 8. Storage, Recording, Versioning, Provenance & AI Workflow
 
 ### 8.1 Repository Layout (Zero Production Footprint)
@@ -489,6 +720,13 @@ Every AI coding session follows a strict two-phase workflow before touching UI f
 | `verifyDownwardClosure` | Confirms every binds-lookup= and preview call inside an action bound to u lies in ↓u | Forms triggering 403 when populating pickers |
 | `verifyLandingCoverage` | Confirms every non-empty valid ideal has ≥ 1 permitted entry in landing-order | Sparse roles (e.g., Releaser without bill:read) hitting a dead screen |
 | `verifySodDisjointness` | Confirms zero {u, v} ∈ E\_sod actions coexist under DUAL\_DUTY\_MAKER\_CHECKER | Conflicting Maker/Checker/Releaser buttons rendered together |
+| `verifyPersonIndependence` | Evaluates independence by stable natural-person identity, not accounts, sessions or service principals | Same-person multi-account false separation |
+| `verifyConflictDisposition` | Confirms each detected conflict has one valid disposition and critical conflicts cannot be waived | Silent conflict suppression or unsafe waiver |
+| `verifyCompensatingControls` | Confirms scope, performer/reviewer independence, cadence, evidence, failure handling and expiry | Stale, missing or ineffective control |
+| `verifyRiskAcceptance` | Confirms authorised non-self approval, bounded scope, rationale, residual risk, expiry and review | Self-approved or indefinite risk acceptance |
+| `verifyExternalReviewer` | Confirms external-party scope, access minimisation, actual evidence and review completion | Treating an accountant's existence as completed independent review |
+| `verifyOperatingArrangements` | Exercises single operator, two-person business, partnership, restricted employees, external-review-supported and structured-team fixtures | Large-enterprise-only assumptions and unusable small-business projections |
+| `verifyWorkflowConflictCoverage` | Checks payables, payroll, treasury, receivables, books/close, procurement/stock, assets, privileged administration, tax and cross-module flows | Module-local checks missing end-to-end conflicts |
 | `verifyLookupBoundary` | Confirms zero management tabs or sensitive fields bind solely to kind: lookup | Leaking supplier bank details to picker-only clerks |
 | `verifyPlaneIsolation` | Confirms zero cross-plane links or keys across pre-auth, tenant, and catalog | Catalog Admin bleeding into tenant UI or vice versa |
 | `verifyDataScopeMasking` | Confirms ledger/report slots declare Full, Scoped (masked contra / summary), and Empty states | Out-of-balance journals under restricted access\_tier |
@@ -502,7 +740,7 @@ Before retiring any legacy public/ screen under the Strangler Fig migration (/v2
 1. **Krug's 7-Point Trunk Test:** Passes Site ID, Active Context, Page Name, Primary Sections, Local Navigation, "You Are Here", and Global Search across Maker, Checker, Releaser, and Read-Only modes (stripped-nav subset on Auth Shell; Platform Catalog Admin badge + 7-tab subset on Catalog Console).
 1. **Nielsen's 10 Usability Heuristics:** Zero unresolved severity-3 (major) or severity-4 (catastrophe) findings across all 16 Canonical Screens.
 1. **WCAG 2.2 AA Conformance + Entry AAA Design Targets:** Zero critical/serious axe-core violations across desktop and narrow viewports on all 16 screens and utility surfaces, verified Light & Dark contrast (≥ 7:1 AAA primary, ≥ 4.5:1 AA tertiary/amber), ≥ 44×44 px primary targets, prefers-reduced-motion, plus manual keyboard-only and 200% zoom walkthrough.
-1. **3-User "Bite Your Tongue" DIY Usability Test:** 15–30 minute unguided task sessions across core golden paths (Personal/Household, Operational Clerk, Approver/Controller) with top friction fixed immediately.
+1. **3-User "Bite Your Tongue" DIY Usability Test:** 15–30 minute unguided task sessions across core golden paths (Personal/Household, Operational Clerk, Approver/Controller) with top friction fixed immediately. Include a single-operator owner, two-person/partnership principals, restricted operational employee and external reviewer; usability testing MUST NOT assume all entities can staff separate maker/checker/releaser roles.
 1. **DSL Proof, Provenance, CSP & Combinatorial Fuzz Gate:** Clean pass of `tools/check-ui-dsl.js --verify-impl`, golden <role>.ui oracle checks, strict CSP hygiene, and `test/architecture/ux/ui-capability-fuzz.test.js` across all 5 combinatorial invariants.
 
 ## 10. Companion Engineering Baseline: Node.js Production Best Practices (AI-Generated Code Guardrails)
@@ -530,7 +768,7 @@ Because Entry.ERP's backend and satellite modules are AI-assisted, the UI DSL mu
 ## 11. Implementation Roadmap & Tracked Action Items
 
 1. **Close UX Spec & Plan Gaps (Tracked GitHub Issues):**
-    - Implement global permission- and access\_tier-scoped Search / Command Lookup (Cmd+K / Ctrl+K) in the v2 shell.
+    - Implement global permission- and access\_tier-scoped Search / Command Lookup (Cmd+K / Ctrl+K) in the v2 shell.\n     - Implement the SoD operating-arrangement, natural-person independence, compensating-control, residual-risk and external-review contracts in §§5.3.1–5.3.8; reconcile runtime policy and test gaps through separately authorised implementation work.
     - Standardize operational UI states (loading >250 ms/CLS=0/lock-submit, toast vs. banner taxonomy, dirty-form guards, stale-409 banners).
     - Implement high-volume ergonomics (multi-select contextual Bulk-Action Bar with soft-SoD skip counts, @media print stylesheets + CSV/PDF export slot, unified keyboard shortcut map).
     - Sync docs/specs/entry-ux-architecture-spec.md and devdocs/plans/2026-12-16-entry-ux-consolidation-usability-plan.md on AAA/AA contrast split, segmented Queue Strip terminology, bounded resizable sidebar wording, and 16-screen / 12-module counts.
@@ -543,3 +781,8 @@ Because Entry.ERP's backend and satellite modules are AI-assisted, the UI DSL mu
     - Execute the Node.js best-practices audit issue across src/, packages/, and apps/\* (centralized error handling, graceful shutdown, boundary schema validation, shared SQLite opener, pino structured logging, ESLint Node/security plugins).
 
 
+
+
+## Change History
+
+- **2026-12-29 — SoD operating-arrangement and compensating-control expansion:** Clarified that governance policy is distinct from organisation size and operating capacity; added natural-person independence, responsibility catalogue, external reviewer contract, conflict dispositions, compensating-control requirements, small-organisation operating patterns, workflow-specific conflict baselines, UX/reporting semantics, five worked examples and verification requirements. Normative specification change only; runtime enforcement and database changes are not included. Related tracking: [#1050](https://github.com/chrissherlock/entry/issues/1050) and parent programme [#1046](https://github.com/chrissherlock/entry/issues/1046).
