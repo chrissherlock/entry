@@ -820,7 +820,8 @@ export function createCatalogRouter(deps) {
         : 'authenticated-active-system',
       // For self-service, only the server-resolved active system is safe to log.
       // Never copy a caller-supplied cross-system ID into a denial event.
-      targetId: !isCatAdmin && req.sessionMode === 'system' && activeSys?.isTutorial === true
+      targetId: !isCatAdmin && req.sessionMode === 'system' &&
+        activeSys?.isArchived !== true && activeSys?.isTutorial === true
         ? String(activeSys.id) : '',
       targetIds: [],
     };
