@@ -153,6 +153,8 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'TREASURY_OPENING_RECORDED',
   'TREASURY_TRANSFER_SETTLED',
   'TREASURY_AR_RECEIPT_SETTLED',
+  'TREASURY_AP_PAYMENT_SETTLED',
+  'TREASURY_AP_PAYMENT_RETURNED',
   'TREASURY_BANK_FEE_POSTED',
   'TREASURY_INTEREST_EARNED',
   'TREASURY_DEPOSIT_PLACED',
@@ -285,6 +287,102 @@ export function ensureLedgerEventsSchema(db) {
       UNIQUE (entity_id, ledger_id, source_ar_receipt_event_id),
       UNIQUE (entity_id, ledger_id, treasury_module_guid, treasury_transaction_id),
       UNIQUE (entity_id, ledger_id, treasury_module_guid, statement_line_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS payables_invoice_provenance (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      source_module_guid TEXT NOT NULL DEFAULT '',
+      invoice_id INTEGER NOT NULL CHECK (invoice_id > 0),
+      supplier_id INTEGER NOT NULL CHECK (supplier_id > 0),
+      source_event_id INTEGER NOT NULL UNIQUE REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      journal_entry_id INTEGER NOT NULL UNIQUE REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      ap_control_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (entity_id, ledger_id, source_module_guid, invoice_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS treasury_ap_payment_settlements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      payables_payment_batch_id INTEGER NOT NULL CHECK (payables_payment_batch_id > 0),
+      payables_payment_item_id INTEGER NOT NULL CHECK (payables_payment_item_id > 0),
+      invoice_id INTEGER NOT NULL CHECK (invoice_id > 0),
+      supplier_id INTEGER NOT NULL CHECK (supplier_id > 0),
+      payment_item_idempotency_key TEXT NOT NULL,
+      handoff_event_id TEXT NOT NULL,
+      handoff_payload_sha256 TEXT NOT NULL,
+      source_invoice_event_id INTEGER NOT NULL REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      source_invoice_journal_entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      payables_module_guid TEXT NOT NULL,
+      ap_control_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      treasury_module_guid TEXT NOT NULL,
+      treasury_payment_id INTEGER NOT NULL CHECK (treasury_payment_id > 0),
+      treasury_account_id INTEGER NOT NULL CHECK (treasury_account_id > 0),
+      execution_reference TEXT NOT NULL,
+      execution_recorded_at TEXT NOT NULL,
+      treasury_transaction_id INTEGER NOT NULL CHECK (treasury_transaction_id > 0),
+      statement_import_id INTEGER NOT NULL CHECK (statement_import_id > 0),
+      statement_file_sha256 TEXT NOT NULL,
+      source_format TEXT NOT NULL,
+      parser_version TEXT NOT NULL,
+      statement_line_id INTEGER NOT NULL CHECK (statement_line_id > 0),
+      line_number INTEGER NOT NULL CHECK (line_number > 0),
+      parsed_record_sha256 TEXT NOT NULL,
+      bank_gl_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL,
+      value_date TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      books_ledger_event_id INTEGER NOT NULL UNIQUE REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      journal_entry_id INTEGER NOT NULL UNIQUE REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (entity_id, ledger_id, payables_payment_item_id),
+      UNIQUE (entity_id, ledger_id, treasury_module_guid, treasury_payment_id),
+      UNIQUE (entity_id, ledger_id, treasury_module_guid, treasury_transaction_id),
+      UNIQUE (entity_id, ledger_id, treasury_module_guid, statement_import_id, statement_line_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS treasury_ap_payment_returns (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      original_settlement_id INTEGER NOT NULL UNIQUE REFERENCES treasury_ap_payment_settlements(id) ON DELETE RESTRICT,
+      original_treasury_event_id TEXT NOT NULL,
+      original_books_ledger_event_id INTEGER NOT NULL REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      original_books_journal_entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      payables_payment_batch_id INTEGER NOT NULL CHECK (payables_payment_batch_id > 0),
+      payables_payment_item_id INTEGER NOT NULL CHECK (payables_payment_item_id > 0),
+      invoice_id INTEGER NOT NULL CHECK (invoice_id > 0),
+      supplier_id INTEGER NOT NULL CHECK (supplier_id > 0),
+      treasury_module_guid TEXT NOT NULL,
+      treasury_return_transaction_id INTEGER NOT NULL CHECK (treasury_return_transaction_id > 0),
+      statement_import_id INTEGER NOT NULL CHECK (statement_import_id > 0),
+      statement_file_sha256 TEXT NOT NULL,
+      source_format TEXT NOT NULL,
+      parser_version TEXT NOT NULL,
+      statement_line_id INTEGER NOT NULL CHECK (statement_line_id > 0),
+      line_number INTEGER NOT NULL CHECK (line_number > 0),
+      parsed_record_sha256 TEXT NOT NULL,
+      bank_gl_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      ap_control_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL,
+      bank_value_date TEXT NOT NULL,
+      posting_date TEXT NOT NULL,
+      match_decision_id TEXT NOT NULL,
+      match_approved_by TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      books_ledger_event_id INTEGER NOT NULL UNIQUE REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      journal_entry_id INTEGER NOT NULL UNIQUE REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (entity_id, ledger_id, original_settlement_id),
+      UNIQUE (entity_id, ledger_id, treasury_module_guid, treasury_return_transaction_id),
+      UNIQUE (entity_id, ledger_id, treasury_module_guid, statement_import_id, statement_line_id)
     );
 
     CREATE TABLE IF NOT EXISTS novated_opening_balance_postings (
@@ -630,6 +728,477 @@ export function createLedgerEventsService(db, ledger) {
         bankAccountId: bankGlAccountId,
         arCashClearingAccountId: Number(clearingLine.accountId),
         arModuleGuid: sourceJournal.sourceModuleGuid || null,
+      },
+    };
+  }
+
+  function isPositiveInt(val) {
+    return Number.isSafeInteger(Number(val)) && Number(val) > 0;
+  }
+
+  function isSha256Hex(val) {
+    return /^[a-f0-9]{64}$/.test(String(val || '').trim().toLowerCase());
+  }
+
+  function isIsoDateOnly(val) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(String(val || '').trim());
+  }
+
+  function resolveReturnPostingDate(ledgerId, bankValueDate) {
+    const cleanDate = String(bankValueDate || '').trim();
+    const lockedPeriod = db.prepare(
+      "SELECT id, start_date AS startDate, end_date AS endDate, status FROM fiscal_periods WHERE ledger_id = ? AND start_date <= ? AND end_date >= ? AND status != 'open' LIMIT 1"
+    ).get(Number(ledgerId), cleanDate, cleanDate);
+    if (!lockedPeriod) {
+      return cleanDate;
+    }
+    const today = utcNowIso().slice(0, 10);
+    const todayOpen = db.prepare(
+      "SELECT id FROM fiscal_periods WHERE ledger_id = ? AND start_date <= ? AND end_date >= ? AND status = 'open' LIMIT 1"
+    ).get(Number(ledgerId), today, today);
+    if (todayOpen) {
+      return today;
+    }
+    const nextOpen = db.prepare(
+      "SELECT start_date AS startDate FROM fiscal_periods WHERE ledger_id = ? AND status = 'open' AND end_date >= ? ORDER BY start_date ASC LIMIT 1"
+    ).get(Number(ledgerId), lockedPeriod.endDate);
+    if (nextOpen?.startDate) {
+      return String(nextOpen.startDate);
+    }
+    const anyOpen = db.prepare(
+      "SELECT start_date AS startDate FROM fiscal_periods WHERE ledger_id = ? AND status = 'open' ORDER BY start_date ASC LIMIT 1"
+    ).get(Number(ledgerId));
+    if (anyOpen?.startDate) {
+      return String(anyOpen.startDate);
+    }
+    throw new LedgerError(
+      `Bank return value date ${cleanDate} falls in a closed accounting period and no eligible open period exists in ledger ${ledgerId}.`,
+      409,
+      'TREASURY_AP_RETURN_NO_OPEN_PERIOD',
+      { ledgerId: Number(ledgerId), bankValueDate: cleanDate, nonRetryable: false }
+    );
+  }
+
+  function buildTreasuryApPaymentSettlement({ resolvedLedger, sourceModuleGuid, entityId, payload = {} } = {}) {
+    if (Number(payload.contractVersion) !== 1) {
+      throw new LedgerError('TREASURY_AP_PAYMENT_SETTLED requires contractVersion = 1.', 400, 'TREASURY_AP_SETTLEMENT_CONTRACT_VERSION_INVALID', { nonRetryable: true });
+    }
+    const payables = payload.payables || {};
+    const booksInvoice = payload.booksInvoice || {};
+    const treasuryPayment = payload.treasuryPayment || {};
+    const treasuryTx = payload.treasuryTransaction || {};
+    const evidence = payload.statementEvidence || {};
+
+    const paymentBatchId = Number(payables.paymentBatchId);
+    const paymentItemId = Number(payables.paymentItemId);
+    const invoiceId = Number(payables.invoiceId);
+    const supplierId = Number(payables.supplierId);
+    const paymentItemIdempotencyKey = String(payables.paymentItemIdempotencyKey || '').trim();
+    const handoffEventId = String(payables.handoffEventId || '').trim();
+    const handoffPayloadSha256 = String(payables.handoffPayloadSha256 || '').trim().toLowerCase();
+
+    const sourceInvoiceEventId = Number(booksInvoice.ledgerEventId);
+    const sourceInvoiceJournalEntryId = Number(booksInvoice.journalEntryId);
+    const invoiceAmountCents = Number(booksInvoice.amountCents);
+    const invoiceCurrency = String(booksInvoice.currency || '').trim().toUpperCase();
+
+    const treasuryPaymentId = Number(treasuryPayment.paymentId);
+    const treasuryAccountId = Number(treasuryPayment.treasuryAccountId);
+    const executionReference = String(treasuryPayment.executionReference || '').trim();
+    const executionRecordedAt = String(treasuryPayment.executionRecordedAt || '').trim();
+
+    const treasuryTransactionId = Number(treasuryTx.transactionId);
+    const txAmountCents = Number(treasuryTx.amountCents);
+    const txCurrency = String(treasuryTx.currency || '').trim().toUpperCase();
+    const txValueDate = String(treasuryTx.valueDate || '').trim();
+
+    const statementImportId = Number(evidence.statementImportId);
+    const statementFileSha256 = String(evidence.statementFileSha256 || '').trim().toLowerCase();
+    const sourceFormat = String(evidence.sourceFormat || 'CSV').trim().toUpperCase();
+    const parserVersion = String(evidence.parserVersion || '').trim();
+    const statementLineId = Number(evidence.statementLineId);
+    const lineNumber = Number(evidence.lineNumber);
+    const parsedRecordSha256 = String(evidence.parsedRecordSha256 || '').trim().toLowerCase();
+    const signedAmountCents = Number(evidence.signedAmountCents);
+    const evidenceCurrency = String(evidence.currency || '').trim().toUpperCase();
+    const evidenceValueDate = String(evidence.valueDate || '').trim();
+
+    const bankGlAccountId = Number(payload.bankGlAccountId);
+
+    const requiredPositiveIds = [
+      paymentBatchId, paymentItemId, invoiceId, supplierId,
+      sourceInvoiceEventId, sourceInvoiceJournalEntryId, invoiceAmountCents,
+      treasuryPaymentId, treasuryAccountId,
+      treasuryTransactionId, txAmountCents,
+      statementImportId, statementLineId, lineNumber,
+      bankGlAccountId,
+    ];
+    if (
+      !sourceModuleGuid ||
+      requiredPositiveIds.some((v) => !isPositiveInt(v)) ||
+      !paymentItemIdempotencyKey || !handoffEventId || !executionReference || !executionRecordedAt || !parserVersion ||
+      !isSha256Hex(handoffPayloadSha256) || !isSha256Hex(statementFileSha256) || !isSha256Hex(parsedRecordSha256) ||
+      !Number.isSafeInteger(signedAmountCents) || signedAmountCents >= 0 ||
+      !isIsoDateOnly(txValueDate) || !isIsoDateOnly(evidenceValueDate)
+    ) {
+      throw new LedgerError(
+        'TREASURY_AP_PAYMENT_SETTLED requires complete Payables, Books invoice, Treasury payment, outgoing transaction and negative statement-line evidence.',
+        400,
+        'TREASURY_AP_SETTLEMENT_PAYLOAD_INVALID',
+        { nonRetryable: true }
+      );
+    }
+
+    if (sourceInvoiceEventId === sourceInvoiceJournalEntryId && !db.prepare('SELECT id FROM payables_invoice_provenance WHERE entity_id = ? AND ledger_id = ? AND source_event_id = ? AND journal_entry_id = ?').get(String(entityId), Number(resolvedLedger.id), sourceInvoiceEventId, sourceInvoiceJournalEntryId)) {
+      throw new LedgerError('Books invoice ledgerEventId and journalEntryId do not match a posted invoice provenance record.', 409, 'AP_INVOICE_PROVENANCE_INVALID', { nonRetryable: true });
+    }
+
+    const ledgerCurrency = String(resolvedLedger.currency || '').toUpperCase();
+    if (invoiceCurrency !== ledgerCurrency || txCurrency !== ledgerCurrency || evidenceCurrency !== ledgerCurrency) {
+      throw new LedgerError(
+        'TREASURY_AP_PAYMENT_SETTLED currency must equal the Books ledger functional currency across invoice, transaction and statement evidence.',
+        422,
+        'TREASURY_AP_SETTLEMENT_CURRENCY_MISMATCH',
+        { expectedCurrency: ledgerCurrency, invoiceCurrency, txCurrency, evidenceCurrency, nonRetryable: true }
+      );
+    }
+
+    if (invoiceAmountCents !== txAmountCents || Math.abs(signedAmountCents) !== invoiceAmountCents) {
+      throw new LedgerError(
+        'TREASURY_AP_PAYMENT_SETTLED requires exact full-gross integer-cent equality across invoice, Treasury payment transaction and outgoing bank statement line.',
+        422,
+        'TREASURY_AP_SETTLEMENT_AMOUNT_MISMATCH',
+        { invoiceAmountCents, txAmountCents, signedAmountCents, nonRetryable: true }
+      );
+    }
+
+    if (txValueDate !== evidenceValueDate) {
+      throw new LedgerError(
+        'TREASURY_AP_PAYMENT_SETTLED valueDate must match between Treasury transaction and bank statement line.',
+        422,
+        'TREASURY_AP_SETTLEMENT_VALUE_DATE_MISMATCH',
+        { txValueDate, evidenceValueDate, nonRetryable: true }
+      );
+    }
+
+    const provenance = db.prepare(
+      `SELECT id, entity_id AS entityId, ledger_id AS ledgerId, source_module_guid AS sourceModuleGuid,
+              invoice_id AS invoiceId, supplier_id AS supplierId, source_event_id AS sourceEventId,
+              journal_entry_id AS journalEntryId, ap_control_account_id AS apControlAccountId,
+              amount_cents AS amountCents, currency
+       FROM payables_invoice_provenance
+       WHERE entity_id = ? AND ledger_id = ? AND source_event_id = ?`
+    ).get(String(entityId), Number(resolvedLedger.id), sourceInvoiceEventId);
+
+    if (
+      !provenance ||
+      Number(provenance.journalEntryId) !== sourceInvoiceJournalEntryId ||
+      Number(provenance.invoiceId) !== invoiceId ||
+      Number(provenance.supplierId) !== supplierId ||
+      Number(provenance.amountCents) !== invoiceAmountCents ||
+      String(provenance.currency || '').toUpperCase() !== ledgerCurrency ||
+      !String(provenance.sourceModuleGuid || '').trim()
+    ) {
+      throw new LedgerError(
+        'Referenced Payables invoice provenance does not match an authoritative posted PAYABLES_INVOICE_POSTED record in this entity and ledger.',
+        409,
+        'AP_INVOICE_PROVENANCE_INVALID',
+        { sourceInvoiceEventId, sourceInvoiceJournalEntryId, invoiceId, supplierId, nonRetryable: true }
+      );
+    }
+
+    const sourceJournal = db.prepare(
+      'SELECT id, source_module_key AS sourceModuleKey, source_module_guid AS sourceModuleGuid, voided_by_entry_id AS voidedByEntryId FROM journal_entries WHERE id = ? AND ledger_id = ?'
+    ).get(sourceInvoiceJournalEntryId, Number(resolvedLedger.id));
+    if (
+      !sourceJournal ||
+      sourceJournal.sourceModuleKey !== 'entry.books.ap' ||
+      String(sourceJournal.sourceModuleGuid || '') !== String(provenance.sourceModuleGuid) ||
+      sourceJournal.voidedByEntryId
+    ) {
+      throw new LedgerError(
+        'Source Payables invoice journal is missing provenance or has been voided.',
+        409,
+        'AP_INVOICE_SOURCE_JOURNAL_INVALID',
+        { sourceInvoiceJournalEntryId, nonRetryable: true }
+      );
+    }
+
+    const apCreditLine = db.prepare(
+      'SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents FROM journal_lines WHERE entry_id = ? AND account_id = ?'
+    ).get(sourceInvoiceJournalEntryId, Number(provenance.apControlAccountId));
+    if (!apCreditLine || Number(apCreditLine.creditCents) !== invoiceAmountCents || Number(apCreditLine.debitCents) !== 0) {
+      throw new LedgerError(
+        'Source Payables invoice journal does not contain the exact AP control-account credit matching the settlement amount.',
+        409,
+        'AP_INVOICE_SOURCE_JOURNAL_INVALID',
+        { sourceInvoiceJournalEntryId, apControlAccountId: Number(provenance.apControlAccountId), nonRetryable: true }
+      );
+    }
+
+    const accounts = ledger.listAccounts(resolvedLedger.id);
+    const apAccount = accounts.find((a) => Number(a.id) === Number(provenance.apControlAccountId));
+    const apRole = apAccount ? resolveCanonicalTieOutRole(db, resolvedLedger.id, apAccount.id) : null;
+    if (
+      !apAccount || !apAccount.isActive || !apAccount.isControlAccount ||
+      apAccount.type !== 'liability' || apAccount.isContra ||
+      apAccount.ownerModuleKey !== 'entry.books.ap' ||
+      !apAccount.ownerModuleGuid || String(apAccount.ownerModuleGuid) !== String(provenance.sourceModuleGuid) ||
+      apRole !== 'ACCOUNTS_PAYABLE'
+    ) {
+      throw new LedgerError(
+        'Accounts Payable control account must be an active Payables-owned liability control account with canonical role books.ap.accounts_payable_control and matching module GUID.',
+        403,
+        'AP_CONTROL_ACCOUNT_INVALID',
+        { apControlAccountId: Number(provenance.apControlAccountId), nonRetryable: true }
+      );
+    }
+
+    const bankAccount = accounts.find((a) => Number(a.id) === bankGlAccountId);
+    const bankRole = bankAccount ? resolveCanonicalTieOutRole(db, resolvedLedger.id, bankAccount.id) : null;
+    if (
+      !bankAccount || !bankAccount.isActive || !bankAccount.isControlAccount ||
+      bankAccount.type !== 'asset' || bankAccount.isContra ||
+      bankAccount.ownerModuleKey !== 'entry.treasury' ||
+      !bankAccount.ownerModuleGuid || String(bankAccount.ownerModuleGuid) !== String(sourceModuleGuid) ||
+      bankRole !== 'TREASURY_CASH'
+    ) {
+      throw new LedgerError(
+        'Treasury bank GL account must be an active Treasury-owned asset control account with canonical role treasury.cash_at_bank_control and matching module GUID.',
+        403,
+        'TREASURY_BANK_CONTROL_ACCOUNT_INVALID',
+        { bankGlAccountId, nonRetryable: true }
+      );
+    }
+
+    const prior = db.prepare(
+      `SELECT id FROM treasury_ap_payment_settlements
+       WHERE entity_id = ? AND ledger_id = ? AND (
+         payables_payment_item_id = ?
+         OR (treasury_module_guid = ? AND treasury_payment_id = ?)
+         OR (treasury_module_guid = ? AND treasury_transaction_id = ?)
+         OR (treasury_module_guid = ? AND statement_import_id = ? AND statement_line_id = ?)
+       )`
+    ).get(
+      String(entityId), Number(resolvedLedger.id),
+      paymentItemId,
+      String(sourceModuleGuid), treasuryPaymentId,
+      String(sourceModuleGuid), treasuryTransactionId,
+      String(sourceModuleGuid), statementImportId, statementLineId
+    );
+    if (prior) {
+      throw new LedgerError(
+        'Payables payment item, Treasury payment, outgoing transaction or statement line has already been settled.',
+        409,
+        'TREASURY_AP_SETTLEMENT_ALREADY_EXISTS',
+        { settlementRegisterId: Number(prior.id), nonRetryable: true }
+      );
+    }
+
+    return {
+      paymentBatchId,
+      paymentItemId,
+      invoiceId,
+      supplierId,
+      paymentItemIdempotencyKey,
+      handoffEventId,
+      handoffPayloadSha256,
+      sourceInvoiceEventId,
+      sourceInvoiceJournalEntryId,
+      payablesModuleGuid: String(provenance.sourceModuleGuid),
+      apControlAccountId: Number(provenance.apControlAccountId),
+      treasuryPaymentId,
+      treasuryAccountId,
+      executionReference,
+      executionRecordedAt,
+      treasuryTransactionId,
+      statementImportId,
+      statementFileSha256,
+      sourceFormat,
+      parserVersion,
+      statementLineId,
+      lineNumber,
+      parsedRecordSha256,
+      bankGlAccountId,
+      amountCents: invoiceAmountCents,
+      currency: ledgerCurrency,
+      valueDate: evidenceValueDate,
+      lines: [
+        { accountId: Number(provenance.apControlAccountId), debit: formatCentsToDecimal(invoiceAmountCents), credit: '0' },
+        { accountId: bankGlAccountId, debit: '0', credit: formatCentsToDecimal(invoiceAmountCents) },
+      ],
+      settlementContract: {
+        kind: 'TREASURY_AP_PAYMENT_SETTLEMENT',
+        ledgerId: Number(resolvedLedger.id),
+        apControlAccountId: Number(provenance.apControlAccountId),
+        apModuleGuid: String(provenance.sourceModuleGuid),
+        bankAccountId: bankGlAccountId,
+        amountCents: invoiceAmountCents,
+      },
+    };
+  }
+
+  function buildTreasuryApPaymentReturn({ resolvedLedger, sourceModuleGuid, entityId, payload = {} } = {}) {
+    if (Number(payload.contractVersion) !== 1) {
+      throw new LedgerError('TREASURY_AP_PAYMENT_RETURNED requires contractVersion = 1.', 400, 'TREASURY_AP_RETURN_CONTRACT_VERSION_INVALID', { nonRetryable: true });
+    }
+    const orig = payload.originalSettlement || {};
+    const ret = payload.returnEvidence || {};
+
+    const originalTreasuryEventId = String(orig.treasuryEventId || '').trim();
+    const booksSettlementRegisterId = Number(orig.booksSettlementRegisterId);
+    const booksLedgerEventId = Number(orig.booksLedgerEventId);
+    const booksJournalEntryId = Number(orig.booksJournalEntryId);
+    const payablesPaymentBatchId = Number(orig.payablesPaymentBatchId);
+    const payablesPaymentItemId = Number(orig.payablesPaymentItemId);
+    const invoiceId = Number(orig.invoiceId);
+    const supplierId = Number(orig.supplierId);
+    const treasuryPaymentId = Number(orig.treasuryPaymentId);
+    const outgoingTreasuryTransactionId = Number(orig.outgoingTreasuryTransactionId);
+    const outgoingStatementImportId = Number(orig.outgoingStatementImportId);
+    const outgoingStatementLineId = Number(orig.outgoingStatementLineId);
+
+    const treasuryReturnTransactionId = Number(ret.treasuryReturnTransactionId);
+    const statementImportId = Number(ret.statementImportId);
+    const statementFileSha256 = String(ret.statementFileSha256 || '').trim().toLowerCase();
+    const sourceFormat = String(ret.sourceFormat || 'CSV').trim().toUpperCase();
+    const parserVersion = String(ret.parserVersion || '').trim();
+    const statementLineId = Number(ret.statementLineId);
+    const lineNumber = Number(ret.lineNumber);
+    const parsedRecordSha256 = String(ret.parsedRecordSha256 || '').trim().toLowerCase();
+    const signedAmountCents = Number(ret.signedAmountCents);
+    const currency = String(ret.currency || '').trim().toUpperCase();
+    const bankValueDate = String(ret.valueDate || '').trim();
+    const matchDecisionId = String(ret.matchDecisionId || '').trim();
+    const matchApprovedBy = String(ret.matchApprovedBy || '').trim();
+
+    const requiredPositiveIds = [
+      booksSettlementRegisterId, booksLedgerEventId, booksJournalEntryId,
+      payablesPaymentBatchId, payablesPaymentItemId, invoiceId, supplierId,
+      treasuryPaymentId, outgoingTreasuryTransactionId, outgoingStatementImportId, outgoingStatementLineId,
+      treasuryReturnTransactionId, statementImportId, statementLineId, lineNumber, signedAmountCents,
+    ];
+    if (
+      !sourceModuleGuid ||
+      !originalTreasuryEventId || !parserVersion || !matchDecisionId || !matchApprovedBy ||
+      requiredPositiveIds.some((v) => !isPositiveInt(v)) ||
+      !isSha256Hex(statementFileSha256) || !isSha256Hex(parsedRecordSha256) ||
+      !isIsoDateOnly(bankValueDate)
+    ) {
+      throw new LedgerError(
+        'TREASURY_AP_PAYMENT_RETURNED requires complete original settlement references, positive return bank credit evidence and independent match approval.',
+        400,
+        'TREASURY_AP_RETURN_PAYLOAD_INVALID',
+        { nonRetryable: true }
+      );
+    }
+
+    const originalRow = db.prepare(
+      `SELECT * FROM treasury_ap_payment_settlements WHERE id = ? AND entity_id = ? AND ledger_id = ?`
+    ).get(booksSettlementRegisterId, String(entityId), Number(resolvedLedger.id));
+
+    if (
+      !originalRow ||
+      String(originalRow.treasury_module_guid) !== String(sourceModuleGuid) ||
+      Number(originalRow.books_ledger_event_id) !== booksLedgerEventId ||
+      Number(originalRow.journal_entry_id) !== booksJournalEntryId ||
+      Number(originalRow.payables_payment_batch_id) !== payablesPaymentBatchId ||
+      Number(originalRow.payables_payment_item_id) !== payablesPaymentItemId ||
+      Number(originalRow.invoice_id) !== invoiceId ||
+      Number(originalRow.supplier_id) !== supplierId ||
+      Number(originalRow.treasury_payment_id) !== treasuryPaymentId ||
+      Number(originalRow.treasury_transaction_id) !== outgoingTreasuryTransactionId ||
+      Number(originalRow.statement_import_id) !== outgoingStatementImportId ||
+      Number(originalRow.statement_line_id) !== outgoingStatementLineId
+    ) {
+      throw new LedgerError(
+        'Original supplier-payment settlement record does not match all referenced identities in this entity and ledger.',
+        409,
+        'TREASURY_AP_RETURN_ORIGINAL_MISMATCH',
+        { booksSettlementRegisterId, nonRetryable: true }
+      );
+    }
+
+    const ledgerCurrency = String(resolvedLedger.currency || '').toUpperCase();
+    if (currency !== ledgerCurrency || currency !== String(originalRow.currency || '').toUpperCase()) {
+      throw new LedgerError(
+        'TREASURY_AP_PAYMENT_RETURNED currency must match the original settlement and ledger functional currency.',
+        422,
+        'TREASURY_AP_RETURN_CURRENCY_MISMATCH',
+        { expectedCurrency: originalRow.currency, actualCurrency: currency, nonRetryable: true }
+      );
+    }
+
+    if (signedAmountCents !== Number(originalRow.amount_cents)) {
+      throw new LedgerError(
+        'TREASURY_AP_PAYMENT_RETURNED v1 requires an exact full return equal to the original settled amount; partial or net-of-fee returns are held.',
+        422,
+        'TREASURY_AP_RETURN_AMOUNT_MISMATCH',
+        { expectedAmountCents: Number(originalRow.amount_cents), actualAmountCents: signedAmountCents, nonRetryable: true }
+      );
+    }
+
+    const priorReturn = db.prepare(
+      `SELECT id FROM treasury_ap_payment_returns
+       WHERE entity_id = ? AND ledger_id = ? AND (
+         original_settlement_id = ?
+         OR (treasury_module_guid = ? AND treasury_return_transaction_id = ?)
+         OR (treasury_module_guid = ? AND statement_import_id = ? AND statement_line_id = ?)
+       )`
+    ).get(
+      String(entityId), Number(resolvedLedger.id),
+      booksSettlementRegisterId,
+      String(sourceModuleGuid), treasuryReturnTransactionId,
+      String(sourceModuleGuid), statementImportId, statementLineId
+    );
+    if (priorReturn) {
+      throw new LedgerError(
+        'Original supplier-payment settlement, return transaction or return statement line has already been returned.',
+        409,
+        'TREASURY_AP_RETURN_ALREADY_EXISTS',
+        { returnRegisterId: Number(priorReturn.id), nonRetryable: true }
+      );
+    }
+
+    const postingDate = resolveReturnPostingDate(resolvedLedger.id, bankValueDate);
+
+    return {
+      originalSettlementId: booksSettlementRegisterId,
+      originalTreasuryEventId,
+      originalBooksLedgerEventId: booksLedgerEventId,
+      originalBooksJournalEntryId: booksJournalEntryId,
+      payablesPaymentBatchId,
+      payablesPaymentItemId,
+      invoiceId,
+      supplierId,
+      treasuryReturnTransactionId,
+      statementImportId,
+      statementFileSha256,
+      sourceFormat,
+      parserVersion,
+      statementLineId,
+      lineNumber,
+      parsedRecordSha256,
+      bankGlAccountId: Number(originalRow.bank_gl_account_id),
+      apControlAccountId: Number(originalRow.ap_control_account_id),
+      payablesModuleGuid: String(originalRow.payables_module_guid),
+      amountCents: signedAmountCents,
+      currency,
+      bankValueDate,
+      postingDate,
+      matchDecisionId,
+      matchApprovedBy,
+      lines: [
+        { accountId: Number(originalRow.bank_gl_account_id), debit: formatCentsToDecimal(signedAmountCents), credit: '0' },
+        { accountId: Number(originalRow.ap_control_account_id), debit: '0', credit: formatCentsToDecimal(signedAmountCents) },
+      ],
+      settlementContract: {
+        kind: 'TREASURY_AP_PAYMENT_RETURN',
+        ledgerId: Number(resolvedLedger.id),
+        apControlAccountId: Number(originalRow.ap_control_account_id),
+        apModuleGuid: String(originalRow.payables_module_guid),
+        bankAccountId: Number(originalRow.bank_gl_account_id),
+        amountCents: signedAmountCents,
       },
     };
   }
@@ -1163,6 +1732,12 @@ export function createLedgerEventsService(db, ledger) {
             createdAt: existing.createdAt,
             lineTaxAllocations: parsedResult.lineTaxAllocations || [],
             settlementId: parsedResult.settlementId || null,
+            ...(parsedResult.settlementRegisterId ? { settlementRegisterId: parsedResult.settlementRegisterId } : {}),
+            ...(parsedResult.returnRegisterId ? {
+              returnRegisterId: parsedResult.returnRegisterId,
+              postingDate: parsedResult.postingDate || null,
+              bankValueDate: parsedResult.bankValueDate || null,
+            } : {}),
           };
         }
 
@@ -1424,6 +1999,9 @@ export function createLedgerEventsService(db, ledger) {
 
         let lines;
         let settlementData = null;
+        let apSettlementData = null;
+        let apReturnData = null;
+        let payablesInvoiceProvenanceData = null;
         let novatedOpeningData = null;
         let novatedOpeningReversalData = null;
         let ruleDesc = '';
@@ -1471,6 +2049,34 @@ export function createLedgerEventsService(db, ledger) {
             payload,
           });
           lines = settlementData.lines;
+        } else if (cleanType === 'TREASURY_AP_PAYMENT_SETTLED') {
+          if (cleanSource !== 'entry.treasury' || !verifiedModuleProducer || !sourceModuleGuid) {
+            throw new LedgerError('TREASURY_AP_PAYMENT_SETTLED requires the signed Entry.Treasury module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (matchedRule) {
+            throw new LedgerError('TREASURY_AP_PAYMENT_SETTLED has a fixed Books-owned posting contract and cannot be overridden by a configurable posting rule.', 422, 'TREASURY_AP_SETTLEMENT_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
+          }
+          apSettlementData = buildTreasuryApPaymentSettlement({
+            resolvedLedger,
+            sourceModuleGuid,
+            entityId: cleanEntity,
+            payload,
+          });
+          lines = apSettlementData.lines;
+        } else if (cleanType === 'TREASURY_AP_PAYMENT_RETURNED') {
+          if (cleanSource !== 'entry.treasury' || !verifiedModuleProducer || !sourceModuleGuid) {
+            throw new LedgerError('TREASURY_AP_PAYMENT_RETURNED requires the signed Entry.Treasury module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (matchedRule) {
+            throw new LedgerError('TREASURY_AP_PAYMENT_RETURNED has a fixed Books-owned posting contract and cannot be overridden by a configurable posting rule.', 422, 'TREASURY_AP_RETURN_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
+          }
+          apReturnData = buildTreasuryApPaymentReturn({
+            resolvedLedger,
+            sourceModuleGuid,
+            entityId: cleanEntity,
+            payload,
+          });
+          lines = apReturnData.lines;
         } else if (cleanType === 'PAYABLES_INVOICE_POSTED') {
           const subtotalCents = Number(payload.subtotalCents);
           const taxAccount = Number(payload.taxCents) > 0
@@ -1481,6 +2087,15 @@ export function createLedgerEventsService(db, ledger) {
             taxAccountIsContra: taxAccount?.isContra ?? null,
             taxAccountNormalBalance: taxAccount?.normalSide || null,
           });
+          if (isPositiveInt(payload.invoiceId) && isPositiveInt(payload.supplierId)) {
+            payablesInvoiceProvenanceData = {
+              invoiceId: Number(payload.invoiceId),
+              supplierId: Number(payload.supplierId),
+              apControlAccountId: Number(matchedRule.creditAccountId),
+              amountCents: Number(payload.totalCents ?? payload.amountCents ?? (subtotalCents + Number(payload.taxCents || 0))),
+              currency: String(payload.currency || resolvedLedger.currency || '').trim().toUpperCase(),
+            };
+          }
         } else if (matchedRule) {
           const amountCents = parsePositiveCents(
             payload.amountCents !== undefined ? payload.amountCents : payload.amount,
@@ -1867,9 +2482,15 @@ export function createLedgerEventsService(db, ledger) {
           `[${cleanSource}] ${cleanType}${cleanRef ? ` (${cleanRef})` : ''}`;
 
         recordCurrentTraceEvent('ledger.journal.creation.started', { eventType: cleanType, ledgerId: Number(resolvedLedger.id), postingRuleId: matchedRule ? Number(matchedRule.id) : null, lineCount: lines.length });
+        const activeSettlementContract =
+          settlementData?.settlementContract ||
+          apSettlementData?.settlementContract ||
+          apReturnData?.settlementContract ||
+          null;
+        const effectiveEntryDate = apReturnData ? apReturnData.postingDate : validDate;
         const journalEntry = ledger.createJournalEntry(
           {
-            entryDate: validDate,
+            entryDate: effectiveEntryDate,
             description: cleanDesc,
             entryType: 'standard',
             lines,
@@ -1882,10 +2503,10 @@ export function createLedgerEventsService(db, ledger) {
               resolveEventNamespaceOwner(cleanType) &&
               resolveCanonicalModuleId(cleanSource, { allowExternal: false }) === resolveEventNamespaceOwner(cleanType)
             ),
-            channel: settlementData ? 'CROSS_MODULE_SETTLEMENT' : (verifiedModuleProducer ? 'SUBLEDGER_API' : 'MANUAL_UI'),
+            channel: activeSettlementContract ? 'CROSS_MODULE_SETTLEMENT' : (verifiedModuleProducer ? 'SUBLEDGER_API' : 'MANUAL_UI'),
             moduleKey: cleanSource,
             moduleGuid: sourceModuleGuid || null,
-            settlementContract: settlementData?.settlementContract || null,
+            settlementContract: activeSettlementContract,
             requestId: String(requestId || ''),
           }
         );
@@ -1972,6 +2593,99 @@ export function createLedgerEventsService(db, ledger) {
             })
           );
 
+        const booksEventId = Number(info.lastInsertRowid);
+        let settlementRegisterId = null;
+        let returnRegisterId = null;
+
+        if (payablesInvoiceProvenanceData) {
+          db.prepare(
+            `INSERT INTO payables_invoice_provenance (
+               entity_id, ledger_id, source_module_guid, invoice_id, supplier_id,
+               source_event_id, journal_entry_id, ap_control_account_id, amount_cents, currency, created_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            cleanEntity, Number(resolvedLedger.id), String(sourceModuleGuid || ''),
+            payablesInvoiceProvenanceData.invoiceId, payablesInvoiceProvenanceData.supplierId,
+            booksEventId, Number(journalEntry.id), payablesInvoiceProvenanceData.apControlAccountId,
+            payablesInvoiceProvenanceData.amountCents, payablesInvoiceProvenanceData.currency, now
+          );
+        }
+
+        if (apSettlementData) {
+          const apSetInfo = db.prepare(
+            `INSERT INTO treasury_ap_payment_settlements (
+               entity_id, ledger_id, payables_payment_batch_id, payables_payment_item_id,
+               invoice_id, supplier_id, payment_item_idempotency_key, handoff_event_id, handoff_payload_sha256,
+               source_invoice_event_id, source_invoice_journal_entry_id, payables_module_guid, ap_control_account_id,
+               treasury_module_guid, treasury_payment_id, treasury_account_id, execution_reference, execution_recorded_at,
+               treasury_transaction_id, statement_import_id, statement_file_sha256, source_format, parser_version,
+               statement_line_id, line_number, parsed_record_sha256, bank_gl_account_id,
+               amount_cents, currency, value_date, idempotency_key, books_ledger_event_id, journal_entry_id, created_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            cleanEntity, Number(resolvedLedger.id),
+            apSettlementData.paymentBatchId, apSettlementData.paymentItemId,
+            apSettlementData.invoiceId, apSettlementData.supplierId,
+            apSettlementData.paymentItemIdempotencyKey, apSettlementData.handoffEventId, apSettlementData.handoffPayloadSha256,
+            apSettlementData.sourceInvoiceEventId, apSettlementData.sourceInvoiceJournalEntryId,
+            apSettlementData.payablesModuleGuid, apSettlementData.apControlAccountId,
+            String(sourceModuleGuid), apSettlementData.treasuryPaymentId, apSettlementData.treasuryAccountId,
+            apSettlementData.executionReference, apSettlementData.executionRecordedAt,
+            apSettlementData.treasuryTransactionId, apSettlementData.statementImportId, apSettlementData.statementFileSha256,
+            apSettlementData.sourceFormat, apSettlementData.parserVersion,
+            apSettlementData.statementLineId, apSettlementData.lineNumber, apSettlementData.parsedRecordSha256,
+            apSettlementData.bankGlAccountId, apSettlementData.amountCents, apSettlementData.currency,
+            apSettlementData.valueDate, cleanKey, booksEventId, Number(journalEntry.id), now
+          );
+          settlementRegisterId = Number(apSetInfo.lastInsertRowid);
+          db.prepare('UPDATE ledger_events_inbox SET result_json = ? WHERE id = ?').run(
+            JSON.stringify({ postingRuleId: null, lineTaxAllocations, settlementRegisterId }),
+            booksEventId
+          );
+        }
+
+        if (apReturnData) {
+          const apRetInfo = db.prepare(
+            `INSERT INTO treasury_ap_payment_returns (
+               entity_id, ledger_id, original_settlement_id, original_treasury_event_id,
+               original_books_ledger_event_id, original_books_journal_entry_id,
+               payables_payment_batch_id, payables_payment_item_id, invoice_id, supplier_id,
+               treasury_module_guid, treasury_return_transaction_id,
+               statement_import_id, statement_file_sha256, source_format, parser_version,
+               statement_line_id, line_number, parsed_record_sha256,
+               bank_gl_account_id, ap_control_account_id, amount_cents, currency,
+               bank_value_date, posting_date, match_decision_id, match_approved_by,
+               idempotency_key, books_ledger_event_id, journal_entry_id, created_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            cleanEntity, Number(resolvedLedger.id),
+            apReturnData.originalSettlementId, apReturnData.originalTreasuryEventId,
+            apReturnData.originalBooksLedgerEventId, apReturnData.originalBooksJournalEntryId,
+            apReturnData.payablesPaymentBatchId, apReturnData.payablesPaymentItemId,
+            apReturnData.invoiceId, apReturnData.supplierId,
+            String(sourceModuleGuid), apReturnData.treasuryReturnTransactionId,
+            apReturnData.statementImportId, apReturnData.statementFileSha256,
+            apReturnData.sourceFormat, apReturnData.parserVersion,
+            apReturnData.statementLineId, apReturnData.lineNumber, apReturnData.parsedRecordSha256,
+            apReturnData.bankGlAccountId, apReturnData.apControlAccountId,
+            apReturnData.amountCents, apReturnData.currency,
+            apReturnData.bankValueDate, apReturnData.postingDate,
+            apReturnData.matchDecisionId, apReturnData.matchApprovedBy,
+            cleanKey, booksEventId, Number(journalEntry.id), now
+          );
+          returnRegisterId = Number(apRetInfo.lastInsertRowid);
+          db.prepare('UPDATE ledger_events_inbox SET result_json = ? WHERE id = ?').run(
+            JSON.stringify({
+              postingRuleId: null,
+              lineTaxAllocations,
+              returnRegisterId,
+              postingDate: apReturnData.postingDate,
+              bankValueDate: apReturnData.bankValueDate,
+            }),
+            booksEventId
+          );
+        }
+
         if (novatedOpeningData) {
           db.prepare(
             'INSERT INTO novated_opening_balance_postings ' +
@@ -1997,7 +2711,7 @@ export function createLedgerEventsService(db, ledger) {
         }
 
         return {
-          eventId: Number(info.lastInsertRowid),
+          eventId: booksEventId,
           eventType: cleanType,
           journalEntryId: Number(journalEntry.id),
           postingRuleId: matchedRule ? matchedRule.id : null,
@@ -2007,6 +2721,12 @@ export function createLedgerEventsService(db, ledger) {
           createdAt: now,
           lineTaxAllocations,
           ...(settlementId ? { settlementId } : {}),
+          ...(settlementRegisterId ? { settlementRegisterId } : {}),
+          ...(returnRegisterId ? {
+            returnRegisterId,
+            postingDate: apReturnData.postingDate,
+            bankValueDate: apReturnData.bankValueDate,
+          } : {}),
         };
       });
     } catch (err) {

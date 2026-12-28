@@ -667,7 +667,7 @@ export function validateControlAccountLines(
   const placeholders = accountIds.map(() => '?').join(', ');
   const rows = db
     .prepare(
-      `SELECT id, code, name, type, is_active AS isActive, is_contra AS isContra,
+      `SELECT id, ledger_id AS ledgerId, code, name, type, is_active AS isActive, is_contra AS isContra,
               is_control_account AS isControlAccount,
               owner_module_key AS ownerModuleKey, owner_module_guid AS ownerModuleGuid,
               allow_manual_override AS allowManualOverride
@@ -692,6 +692,84 @@ export function validateControlAccountLines(
   if (channel === 'CROSS_MODULE_SETTLEMENT') {
     const contract = callerContext.settlementContract || null;
     const lines = Array.isArray(journalDraft.lines) ? journalDraft.lines : [];
+
+    if (contract?.kind === 'TREASURY_AP_PAYMENT_SETTLEMENT' || contract?.kind === 'TREASURY_AP_PAYMENT_RETURN') {
+      const isReturn = contract.kind === 'TREASURY_AP_PAYMENT_RETURN';
+      const apAccountId = Number(contract.apControlAccountId);
+      const bankAccountId = Number(contract.bankAccountId);
+      const expectedAmountCents = Number(contract.amountCents);
+      const expectedLedgerId = Number(contract.ledgerId);
+      const expectedApModuleGuid = String(contract.apModuleGuid || '').trim();
+      const apAcc = controlAccounts.find((a) => Number(a.id) === apAccountId);
+      const bankAcc = controlAccounts.find((a) => Number(a.id) === bankAccountId);
+      const apLine = lines.find((line) => Number(line.accountId) === apAccountId);
+      const bankLine = lines.find((line) => Number(line.accountId) === bankAccountId);
+      const apRole = apAcc ? resolveCanonicalTieOutRole(db, apAcc.ledgerId, apAcc.id) : null;
+      const bankRole = bankAcc ? resolveCanonicalTieOutRole(db, bankAcc.ledgerId, bankAcc.id) : null;
+      const directionValid = isReturn
+        ? (
+          Number(bankLine?.debitCents || 0) > 0 &&
+          Number(bankLine?.creditCents || 0) === 0 &&
+          Number(apLine?.debitCents || 0) === 0 &&
+          Number(apLine?.creditCents || 0) > 0 &&
+          Number(bankLine?.debitCents) === Number(apLine?.creditCents) &&
+          Number(bankLine?.debitCents) === expectedAmountCents
+        )
+        : (
+          Number(apLine?.debitCents || 0) > 0 &&
+          Number(apLine?.creditCents || 0) === 0 &&
+          Number(bankLine?.debitCents || 0) === 0 &&
+          Number(bankLine?.creditCents || 0) > 0 &&
+          Number(apLine?.debitCents) === Number(bankLine?.creditCents) &&
+          Number(apLine?.debitCents) === expectedAmountCents
+        );
+      const apValid = Boolean(
+        moduleKey === 'entry.treasury' &&
+        Boolean(moduleGuid) &&
+        Boolean(expectedApModuleGuid) &&
+        Number.isSafeInteger(expectedLedgerId) && expectedLedgerId > 0 &&
+        Number.isSafeInteger(expectedAmountCents) && expectedAmountCents > 0 &&
+        apAccountId !== bankAccountId &&
+        accountIds.length === 2 &&
+        rows.length === 2 &&
+        controlAccounts.length === 2 &&
+        lines.length === 2 &&
+        apAcc && bankAcc && apLine && bankLine &&
+        Number(apAcc.ledgerId) === expectedLedgerId &&
+        Number(bankAcc.ledgerId) === expectedLedgerId &&
+        apAcc.type === 'liability' && Boolean(apAcc.isActive) && !Boolean(apAcc.isContra) &&
+        apAcc.ownerModuleKey === 'entry.books.ap' &&
+        Boolean(apAcc.ownerModuleGuid) && String(apAcc.ownerModuleGuid) === expectedApModuleGuid &&
+        apRole === 'ACCOUNTS_PAYABLE' &&
+        bankAcc.type === 'asset' && Boolean(bankAcc.isActive) && !Boolean(bankAcc.isContra) &&
+        bankAcc.ownerModuleKey === 'entry.treasury' &&
+        Boolean(bankAcc.ownerModuleGuid) && String(bankAcc.ownerModuleGuid) === String(moduleGuid) &&
+        bankRole === 'TREASURY_CASH' &&
+        directionValid
+      );
+      if (!apValid) {
+        throw makeControlError(
+          ErrorClass,
+          isReturn
+            ? 'Cross-module supplier payment return is restricted to a validated Treasury bank debit and its original AP control credit with canonical roles and module GUIDs.'
+            : 'Cross-module supplier payment settlement is restricted to a validated AP control debit and Treasury bank credit with canonical roles and module GUIDs.',
+          403,
+          'CROSS_MODULE_SETTLEMENT_FORBIDDEN',
+          {
+            nonRetryable: true,
+            channel,
+            moduleKey,
+            contractKind: contract.kind,
+            apControlAccountId: apAccountId || null,
+            bankAccountId: bankAccountId || null,
+          }
+        );
+      }
+      provenance.sourceModuleKey = moduleKey;
+      provenance.sourceModuleGuid = moduleGuid;
+      return provenance;
+    }
+
     const bank = controlAccounts.find((a) => Number(a.id) === Number(contract?.bankAccountId));
     const clearing = controlAccounts.find((a) => Number(a.id) === Number(contract?.arCashClearingAccountId));
     const bankLine = lines.find((line) => Number(line.accountId) === Number(contract?.bankAccountId));
