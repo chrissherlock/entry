@@ -25,6 +25,7 @@ Entry therefore needs one coherent security architecture and one canonical contr
 7. **Controlled convergence:** Transitional adapters or dual acceptance are permitted only when explicitly inventoried, bounded, observable, time-limited, assigned a removal owner and deadline, and tested to fail closed at expiry.
 8. **Mandatory consolidation register:** Before the architecture-first exit gate, #1104 MUST contain a responsibility/convergence matrix recording each current mechanism and path, its actual responsibility, the canonical target, selected owner/mechanism, adapter, dependencies, retirement condition and evidence.
 9. **Retirement is part of completion:** A migration is not complete merely because the new path works. Superseded proofs, duplicate policy checks, stale registry declarations, unused secrets and obsolete code/tests/documentation MUST be removed or explicitly retained with a reviewed reason.
+10. **Respect dependent issue boundaries:** #1102 currently excludes replacing the existing module HMAC/producer-authentication mechanism. ADR-0032 does not authorise its removal; the inventory must determine its role in the canonical contract, and any replacement requires explicit coordinated scope/decision in #1102. #1103 requires shared generic audit/provenance while preserving domain-specific operational records; adapters/linkage are required, not indiscriminate deletion.
 
 ## Alternatives considered
 
