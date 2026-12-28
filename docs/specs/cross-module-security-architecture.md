@@ -1,0 +1,375 @@
+# Cross-Module Authentication, Identity and Delegated Authorisation Architecture
+
+- **Status:** Proposed — architecture specification; implementation prohibited pending ADR review and approval
+- **Version:** 0.1.0
+- **Date:** 2026-12-29
+- **Owner:** Entry platform security architecture
+- **Tracks:** [#1104](https://github.com/chrissherlock/entry/issues/1104)
+- **Related:** #1102 (initiating-principal provenance), #1103 (shared audit/provenance), #1041 (cross-module posting assurance)
+- **Builds on:** ADR-0005, ADR-0007, ADR-0010, ADR-0012, ADR-0014, ADR-0018; `docs/specs/trusted-module-posting-authority.md`; `docs/specs/cross-module-contract-conformance.md`; `devdocs/security/tenant-bound-principal-context.md`; `devdocs/architecture/signed-module-identity-context-contract.md`
+
+> This is the proposed normative target contract for all supported Entry module-to-module and service-to-service interactions. It is not an implementation description. The supporting ADRs are Proposed; no implementation may begin until the architecture-first exit gate in #1104 is met.
+
+## 1. Purpose
+
+Entry is a multi-module ERP in which one module may request another module to perform an operation, publish an event for another module to consume, or deliver a durable business action after the original request has ended. The security model must ensure that the receiving module can independently establish:
+
+1. which service is making the current request;
+2. which human, integration or system principal initiated the business action;
+3. what authority permits that service to act in the stated context;
+4. which exact operation and resources the authority covers;
+5. whether the receiving module itself permits the requested effect; and
+6. what happened, with enough immutable evidence to reconstruct the decision.
+
+The architecture prevents a registered or authenticated module from becoming a confused deputy, and prevents a user identity, module name, HMAC, network location or event namespace from being mistaken for complete authorisation.
+
+## 2. Status, conformance and language
+
+The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHOULD**, **SHOULD NOT** and **MAY** are normative.
+
+A cross-module interaction is conformant only when its caller and receiver satisfy this specification and the applicable versioned contract. A module is not conformant merely because it uses a shared helper, has a registry entry, or passes tests that inject a pre-authenticated request context.
+
+This specification defines security properties and logical contracts. It deliberately does not yet mandate a specific wire token format, cryptographic algorithm, policy database, grant storage schema or central policy service. Those choices are recorded in the proposed ADRs and must be accepted before implementation.
+
+## 3. Architectural principles
+
+1. **Authenticate the current caller.** A receiver MUST establish the identity of the service or principal that actually connected to it.
+2. **Preserve the initiator.** The initiating principal MUST remain distinct from every service that subsequently acts or transports the request.
+3. **Explicit delegation.** A service acting for another principal MUST present an explicit, verifiable grant covering the requested operation and scope.
+4. **Receiver decides.** The receiving module MUST independently authorise the operation against its own resource ownership, business policy and current security state.
+5. **Least authority.** Credentials and grants MUST be narrow, audience-bound, time-bounded where practical, revocable and non-escalating.
+6. **One security contract across transports.** Synchronous calls, direct commands, outbox/inbox delivery, retries, replay, scheduled jobs and recovery MUST have equivalent identity and authority semantics.
+7. **Fail closed.** Missing, malformed, ambiguous, expired, revoked, unverifiable or out-of-scope security context MUST deny the protected operation.
+8. **Books remains authoritative.** A producer grant never gives a module general journal-creation or accounting-control authority.
+9. **Auditable decisions.** Authentication, delegation and receiver decisions MUST link to the shared audit mechanism owned by #1103.
+10. **No implicit trust.** Network reachability, module registration, a shared secret, a valid signature, a caller-supplied actor ID or a prior successful request MUST NOT imply permission.
+
+## 4. Existing Entry capabilities and design constraints
+
+Entry already has bearer-token infrastructure. This architecture must assess and reuse or extend existing capabilities where appropriate; it does not assume bearer tokens must be introduced.
+
+### 4.1 Scoped API service credentials (`ent_...`)
+
+The current implementation in `src/models/auth/auth.js` provides opaque bearer secrets, hashed persistence, explicit permission lists, optional ledger restrictions, expiry, revocation and issuer permission non-escalation. Managed integration credentials resolve to a tenant-local integration record; generic service tokens are a distinct principal type and do not automatically become typed human/integration principals.
+
+These credentials are an existing authentication and coarse API-permission capability. The existence of a valid token does not, by itself, prove that a producer may invoke a particular receiving module, event type, business operation or resource scope. Current optional expiry and the lack of a demonstrated mandatory per-receiver audience/delegation chain require explicit assessment.
+
+### 4.2 Signed shared identity context (`erp2.*`)
+
+The current shared-identity implementation in `packages/shared-identity/index.js` issues HMAC-signed typed identity context containing tenant ERP identity, principal type and ID, token ID and time claims; it supports an optional exact audience and accounting-scope data. The receiver contract is documented in `devdocs/security/tenant-bound-principal-context.md` and `devdocs/architecture/signed-module-identity-context-contract.md`.
+
+This is an identity/context assertion, not automatically a producer permission. Generic service tokens are not silently converted into typed human or integration principals. Audience, accounting scope, expiry and receiver verification must be checked on the actual path; the existence of helper functions does not prove universal adoption.
+
+### 4.3 First-party dispatch HMAC
+
+The current module-dispatch proof in `packages/shared-config/trusted-url.js` binds a canonical module key, module GUID and idempotency key under a shared internal secret. The current proof does not cryptographically bind the initiating principal, recipient, event type, resource scope or payload. It is a producer-origin proof and is not a delegated-authority grant.
+
+The existing trusted-posting specification also describes separate Books namespace, idempotency, payload and accounting validations. Those controls remain necessary; this architecture requires their security context to become a coherent receiver-verifiable contract.
+
+### 4.4 Existing ERP identity and module governance
+
+- ADR-0005 establishes immutable `erp_guid` and `module_guid`, per-ERP governance and separation of Catalog Admin, ERP Admin, Module Admin and Module Operator duties.
+- ADR-0007 establishes canonical module identities and a single authoritative module registry. Security policy MUST use canonical module IDs, not display labels or aliases.
+- ADR-0012 establishes per-module grants and SoD controls for human users. Cross-module service delegation is a distinct machine-to-machine authority domain and MUST NOT be inferred from a human's module role.
+- ADR-0010 and ADR-0018 establish durable outbox/inbox delivery, idempotency, recovery and event lifecycle constraints. This specification adds security semantics to those transports; it does not replace their delivery guarantees.
+- ADR-0014 establishes correlated request tracing. Correlation IDs are not authentication credentials or authority grants.
+
+## 5. Canonical security vocabulary
+
+The following identities MUST remain separate in data structures, APIs, policy decisions and audit records.
+
+| Concept | Meaning | Example |
+|---|---|---|
+| Subject / initiating principal | The human, managed integration or system principal responsible for initiating the business intent. | Human user 42; integration 7; named system principal `system:treasury-settlement`. |
+| Actor / current caller | The authenticated principal or service making this specific hop. | `entry.receivables` dispatcher instance. |
+| Producer | The canonical module that owns and emits a business event or command. | `entry.receivables`. |
+| Recipient | The exact module/service expected to receive and enforce the request. | `entry.books`. |
+| Delegation grant | A governed authority record that permits a specified actor/producer to perform a constrained action for a subject or under a service-owned mandate. | Grant `grant-...` permitting AR receipt-post events to Books for an entity/ledger set. |
+| Resource scope | The tenant, entity, ledger, business object or other resource on which the action is permitted. | ERP GUID + entity reference + ledger reference + invoice ID. |
+| Receiver decision | The recipient's independent allow/deny result for the operation and resource. | Books permits this AR receipt event after all controls. |
+| Execution authority | The internal capability that performs the receiver-owned operation. | Books' controlled ledger-event posting capability. |
+
+### 5.1 Principal classes
+
+The system MUST support, at minimum:
+
+- **Human principal:** tenant-local human identity authenticated by Entry.
+- **Integration principal:** tenant-local managed integration identity, with its own credential and configured capabilities.
+- **Service principal:** a first-party module or platform service identity, registered against canonical module/service identity and deployment instance where applicable.
+- **System principal:** a named, governed non-human initiator for scheduled or autonomous work. A generic null actor, arbitrary string or dispatcher identity MUST NOT stand in for a system principal.
+
+A service principal is not a human principal. A dispatcher retrying a user's event does not become the initiator. Where a workflow is genuinely autonomous, the originating system principal MUST be recorded explicitly, along with the policy or schedule that authorised the action.
+
+### 5.2 Multi-hop delegation
+
+Each hop MUST authenticate its immediate caller. Where authority is delegated across multiple services, the context MUST preserve the original subject and the ordered or otherwise verifiable delegation chain. Each delegation MUST be no broader than the authority it receives. A downstream service MUST NOT treat the upstream service's identity as proof that the original subject authorised the action.
+
+The design MAY use a token-exchange or attenuated-capability mechanism, but it MUST preserve verifiable linkage to the original subject and grant chain. The specific mechanism is an ADR decision.
+
+## 6. Cross-module security request contract
+
+Every protected cross-module operation MUST carry or resolve a versioned security context. The logical contract below is mandatory even if a selected wire representation groups or encodes fields differently.
+
+| Field | Required | Semantics |
+|---|---:|---|
+| `contractVersion` | Yes | Version of the security envelope and its validation rules. Unknown mandatory versions fail closed. |
+| `tenantErpGuid` | Yes | Canonical tenant ERP identity, independently checked by the receiver. |
+| `subject` | Yes | Typed initiating principal: `principalType`, stable tenant-local `principalId`; system principal must use a registered stable identifier. |
+| `actor` | Yes | Authenticated current caller: canonical service/module identity or typed principal for a direct user/integration call. |
+| `producer` | Conditional | Canonical module owning the event/command; required for module-owned business events. |
+| `recipient` / `audience` | Yes | Exact canonical recipient identity. Wildcards and ambiguous aliases are prohibited. |
+| `action` | Yes | Canonical operation or event type, not a free-form display label. |
+| `resourceScope` | Yes | Explicit tenant plus relevant entity, ledger, object and ownership references. Unneeded dimensions are explicitly marked not applicable by schema, not omitted ambiguously. |
+| `grantRef` | Conditional | Immutable identifier/version of the authority grant supporting delegated or service-owned action. Required whenever a service acts under delegated authority. |
+| `delegationChain` | Conditional | Verifiable chain of subject-to-actor delegations, with no authority amplification. |
+| `issuedAt`, `expiresAt` | Yes | Time bounds for the protected assertion. Long-lived durable events require a distinct policy for event retention versus credential validity. |
+| `jti` / proof ID | Yes | Unique identifier for replay detection and security-event correlation. |
+| `requestId`, `correlationId`, `causationId` | Yes where applicable | Trace and causal lineage; must not be treated as authority. |
+| `idempotencyKey` | Required for durable/retryable commands/events | Stable business-delivery identity, immutable across retries. |
+| `payloadDigest` | Required for payload-bearing messages | Digest over canonical, versioned payload bytes or canonical semantic representation. |
+| `policyVersion` / decision reference | Where evaluated | Identifies the policy/grant version or decision evidence used; exact semantics are settled by ADR. |
+
+The selected cryptographic protection MUST bind all security-critical fields, including subject, actor, producer, recipient, action, resource scope, grant/delegation references, validity, unique proof ID, idempotency identity and payload digest. The receiver MUST reject mismatches between protected claims and independently resolved transport, route, registry, tenant or message values.
+
+No security-critical field may be trusted solely because it appears in an unsigned payload, caller-controlled header, query parameter, database row that the caller can mutate, or trace attribute.
+
+## 7. Authentication contract
+
+### 7.1 Service authentication
+
+Every receiver MUST authenticate the immediate calling service using a credential or mutually authenticated channel selected by the approved ADR. The mechanism MUST:
+
+- identify one canonical service identity and, where needed, a registered deployment instance;
+- be bound to the intended recipient/audience;
+- have a controlled issuer and credential lifecycle;
+- support expiry, rotation and revocation/compromise response;
+- prevent one module from asserting another module's identity;
+- avoid shared credentials whose compromise silently grants impersonation of every producer, unless a formally accepted risk and compensating control is documented;
+- protect credentials in transit and at rest and exclude secrets from logs/traces/errors;
+- fail closed for unknown, disabled, expired, revoked or incorrectly addressed identities.
+
+The current shared dispatch HMAC is not sufficient as the sole long-term service-authentication design without an explicit ADR accepting its trust boundary and specifying stronger isolation or compensating controls.
+
+### 7.2 User and integration authentication
+
+When the initiating action is user- or integration-originated, the originating module MUST derive the subject from a verified Entry authentication context. It MUST NOT accept an arbitrary user ID, username, role list or actor header as proof.
+
+The existing `ent_` bearer credentials and session mechanisms remain eligible authentication inputs. Their authenticated principal, permissions and tenant binding must be resolved at the trust boundary. The credential itself must not be copied into durable outbox records or downstream audit events.
+
+### 7.3 Identity-context assertions
+
+A signed `erp2` context MAY be reused or extended if the ADR review confirms that its issuer, secret/key management, audience, expiry, revocation, subject, actor and scope semantics satisfy this specification. A valid identity assertion MUST NOT be treated as a grant to perform a business operation.
+
+## 8. Delegated authority and producer grants
+
+### 8.1 Grant model
+
+A producer-to-capability grant MUST be explicit, governed and independently verifiable. At minimum it identifies:
+
+- grant ID and immutable version;
+- grant issuer/owner and approval authority;
+- grantee service/module identity;
+- recipient module/service;
+- permitted canonical action/event types;
+- tenant ERP scope;
+- permitted entity, ledger and resource scope;
+- whether the grant is service-owned or may act for specified subject classes;
+- conditions and required subject permissions, if any;
+- not-before, expiry and revocation state;
+- whether further delegation is prohibited or permitted with attenuation;
+- policy version and audit references.
+
+A grant MUST be specific enough that a receiver can answer: “May this authenticated actor, for this subject, invoke this action on this resource at this time?”
+
+### 8.2 Grant issuance and governance
+
+Grant creation, modification, approval and revocation MUST be restricted to an explicitly governed administrative capability. A producer MUST NOT create or broaden its own grant. An issuer MUST NOT delegate authority it does not possess. Self-approval and incompatible duties MUST be prevented or governed by the applicable SoD policy.
+
+The authoritative registry/store and administrative workflow are intentionally left to the ADR decision. The grant lifecycle MUST be durable, versioned, auditable and queryable by receivers.
+
+### 8.3 Attenuation and non-escalation
+
+Delegation MUST be attenuating: a child grant cannot widen tenant, recipient, action, resource, condition, validity or subject scope beyond its parent. Unless an approved policy explicitly permits otherwise, first-party producer grants are non-delegable. A service cannot use its own broad permissions to manufacture user authority, and a user cannot confer system privileges that the user does not hold.
+
+### 8.4 User-delegated versus service-owned work
+
+The contract distinguishes:
+
+- **User-delegated:** a human/integration initiates an action and an authorised module performs a constrained downstream operation on that subject's behalf. The original subject remains attributable.
+- **Service-owned:** a registered system/service principal initiates an autonomous operation under its own narrowly scoped mandate, such as a scheduled depreciation calculation. No human actor is invented.
+- **Mixed workflow:** a human authorises a standing arrangement and a system later executes within it. The system principal is the execution initiator; the original authorisation/mandate is linked as causation/authority evidence, not falsely represented as a contemporaneous human action.
+
+## 9. Receiving-module authorisation
+
+Every receiving module MUST act as an independent Policy Enforcement Point (PEP), even if policy evaluation is shared.
+
+Before any protected effect, the receiver MUST validate, in order:
+
+1. request/envelope schema and supported contract version;
+2. immediate caller authentication and exact recipient/audience;
+3. tenant identity and canonical producer/actor registration/status;
+4. integrity protection, time validity and replay/idempotency conditions;
+5. subject identity and principal eligibility;
+6. delegation grant existence, version, status, scope and non-escalation;
+7. permitted action/event type and resource/entity/ledger ownership;
+8. receiver-local permissions, domain rules, SoD and workflow state;
+9. receiver-specific invariants and any final execution capability constraints.
+
+The receiver MUST make the final allow/deny decision before side effects. A shared gateway, dispatcher, upstream module or policy decision service cannot bypass receiver enforcement. A receiver may delegate policy calculation to an approved shared Policy Decision Point (PDP), but it remains responsible for enforcing the result and binding it to the exact request.
+
+### 9.1 Books-specific boundary
+
+Books independently validates its own posting rules, producer namespace, ledger/entity ownership, control-account ownership, tax treatment, fiscal period, idempotency, journal balance and posting lifecycle. A valid producer grant authorises only the controlled event/command entry point. It MUST NOT confer general `journal.create`, journal amendment, reversal, approval, control override or arbitrary journal-line submission.
+
+The initiating principal need not receive general journal-creation permission merely because an authorised module event results in a journal. Books records the initiating principal, producer and its own execution identity distinctly.
+
+### 9.2 Denials
+
+Security denials MUST fail closed and return a stable, non-sensitive error category. Error details MUST NOT disclose secrets, policy internals or unrelated tenant/resource existence. Denial reason codes SHOULD distinguish unauthenticated caller, invalid context, wrong recipient, invalid subject, missing/insufficient grant, scope mismatch, revoked/expired authority, replay, and receiver business-rule denial. Denials MUST be auditable.
+
+## 10. Policy governance and enforcement topology
+
+The architecture requires a single coherent policy model and canonical vocabulary, not necessarily one central runtime process.
+
+- Policy definitions, grant lifecycle, canonical action identifiers and governance rules MUST have authoritative ownership and versioning.
+- Every receiving module MUST enforce the policy relevant to its own operations.
+- The ADRs must decide whether policy evaluation is centralised, distributed, or hybrid; how local caches are invalidated; and how policy-service outage/staleness behaves.
+- A receiver MUST NOT allow based on stale or unavailable policy evidence unless a narrowly bounded, explicitly approved policy defines a safe offline mode.
+- Security-sensitive changes to grants/policies MUST be audited and subject to SoD/approval controls.
+- Module-local business rules remain owned by the receiving module; central policy does not replace resource ownership or domain validation.
+
+## 11. Direct, asynchronous and scheduled execution
+
+All transports use the same logical security contract.
+
+### 11.1 Synchronous direct call
+
+The caller authenticates to the receiver and presents a context bound to that receiver, operation and resource. The receiver performs the complete decision before side effects.
+
+### 11.2 Transactional outbox/inbox
+
+The originating business transaction MUST atomically persist the domain change and immutable security/provenance context with the outbox event. The durable event MUST NOT persist a reusable bearer secret or private signing key.
+
+The dispatcher authenticates as itself. It does not replace the original subject or gain broader authority by retrying. The receiving module verifies the original protected context, the producer's current grant/authority and the event integrity before processing.
+
+### 11.3 Retry, replay and correction
+
+- Retries preserve original subject, producer, action, scope, grant reference, payload digest and idempotency key.
+- A retry MUST NOT mint a new initiating identity or silently widen authority.
+- A replay MUST re-check current receiver security policy and grant/revocation rules before applying the effect.
+- A changed business payload requires a new linked correction event, not mutation of the original immutable event.
+- A revocation policy MUST define the treatment of queued but unprocessed events. Proposed baseline: revocation prevents new authorisations immediately; queued events are re-evaluated at processing and are denied unless the grant's explicit, auditable transition policy permits completion of previously authorised work.
+- A committed business effect is not undone merely because the grant is later revoked; reversal/correction follows the receiver's separately authorised business workflow.
+
+### 11.4 Scheduled/system work
+
+Scheduled and autonomous actions use registered system principals and service-owned grants. The schedule/job identity, triggering policy, target scope and execution service are recorded. The current dispatcher or machine account is not misrepresented as a human initiator.
+
+## 12. Integrity, replay and cryptographic protection
+
+The approved mechanism MUST provide authenticity and integrity for the complete security-critical context and payload. The design MUST explicitly address canonical serialization, algorithm agility, key identifiers, key rotation overlap, revocation, audience binding, clock skew, expiry, nonce/JTI storage or replay window, idempotency, payload digest, secret isolation and compromise recovery.
+
+The current dispatch HMAC input is insufficient as a complete protected envelope because it omits subject, recipient, action, resource scope and payload digest. Existing Books payload-hash/idempotency checks remain valuable independent controls but do not replace cryptographic binding of the complete context.
+
+No algorithm or token format is mandated here. ADRs must select the mechanism based on Entry's deployment topology, operational constraints and threat model. Cryptographic validity proves only the claims bound by the key and construction; it never substitutes for a grant or receiver authorisation decision.
+
+## 13. Shared audit and provenance
+
+Every security-sensitive interaction MUST produce or link audit evidence through the shared audit/provenance facility owned by #1103.
+
+The audit event must distinguish at least:
+
+- subject/initiating principal and principal type;
+- immediate actor/caller and canonical service identity;
+- producer and recipient;
+- action/event type and resource scope;
+- grant ID/version and relevant policy/decision reference;
+- authentication result and receiver authorisation result;
+- request/correlation/causation/idempotency/proof identifiers;
+- decision timestamp and contract version;
+- outcome, stable denial reason or resulting business event/journal reference.
+
+Audit records MUST NOT contain bearer secrets, private keys, raw authentication headers or sensitive token contents. A trace ID alone is not audit evidence. Successful and denied decisions, grant lifecycle changes, replay/recovery attempts and security-relevant corrections must be attributable and queryable.
+
+## 14. Failure modes and operational controls
+
+| Condition | Required behaviour |
+|---|---|
+| Unknown/disabled caller or recipient | Deny; do not fall back to generic trusted module. |
+| Missing/invalid/expired/revoked credential | Deny protected operation. |
+| Wrong audience or canonical module identity mismatch | Deny. |
+| Missing/forged subject or unsupported principal type | Deny. |
+| Missing, expired, revoked or out-of-scope grant | Deny. |
+| Tenant/entity/ledger/resource mismatch | Deny. |
+| Payload or protected-context digest mismatch | Deny and record security event. |
+| Duplicate identical idempotent event | Return the original safe result without repeating the business effect. |
+| Same idempotency key with different content/context | Reject as conflict/tampering; do not mutate original event. |
+| Policy authority unavailable or stale beyond approved bound | Deny unless an explicit safe offline rule is approved. |
+| Audit facility unavailable | Apply an explicit security policy; security-sensitive grant changes and high-risk operations must not silently proceed without required audit evidence. |
+| Credential/key compromise | Revoke/rotate, contain affected service identity, review outstanding grants/events and preserve forensic evidence. |
+
+## 15. Migration and adoption
+
+Implementation must be incremental but must not create permanent parallel security semantics.
+
+1. Complete AC-01 inventory for all module and service interactions.
+2. Map every existing credential, context, HMAC, route middleware, grant and receiver check to this contract.
+3. Identify and classify all current exceptions, including Stock/Payroll hybrid delivery, direct Books commands, Leasing operational acknowledgements, scheduled jobs and recovery paths.
+4. Introduce versioned contract and conformance tests before enabling enforcement on a producer/receiver pair.
+5. Migrate each path to the common contract; dual acceptance, if required for a bounded migration, must be explicitly time-limited, observable and fail closed after its deadline.
+6. Remove obsolete proof paths and shared secrets only after all dependent producers/receivers are migrated and verified.
+7. No module is marked conformant until its own positive and negative end-to-end tests pass.
+
+No permanent hybrid path is an accepted target state. Transport-specific adapters may exist, but they must translate into and enforce the same security contract.
+
+## 16. Conformance test requirements
+
+The shared contract suite and module-specific integration suites MUST cover:
+
+- valid human-, integration- and system-initiated calls;
+- authenticated service with no grant;
+- valid service with wrong recipient/audience;
+- wrong tenant, entity, ledger or resource;
+- unsupported/forged principal and actor substitution;
+- missing, expired, revoked, overbroad or non-attenuated grants;
+- producer/event namespace mismatch;
+- changed action, scope, payload or idempotency context;
+- replay and duplicate delivery;
+- retry by a different dispatcher without identity drift;
+- queued event processed after grant revocation;
+- disabled module/service, key rotation and compromised credential response;
+- policy-service outage, stale cache and fail-closed behaviour;
+- audit trace completeness for allow, deny, retry, replay, correction and recovery;
+- direct versus outbox path equivalence;
+- Books accounting controls remain independently enforced.
+
+Tests must exercise real authentication and receiver enforcement. Tests that inject `requireAuth`, a trusted identity context or a producer proof may be useful unit tests but cannot alone establish end-to-end conformance.
+
+## 17. Decision register and unresolved ADR choices
+
+The following decisions are intentionally not final in this Proposed specification:
+
+| Decision | Required ADR | Questions to resolve |
+|---|---|---|
+| Service authentication and credential lifecycle | ADR-0028 | Reuse/extend `ent_` service credentials, `erp2`, mTLS or a combination? Per-service keys? Audience and rotation model? |
+| Delegation and producer grants | ADR-0029 | Grant authority, schema, issuer/approver, subject constraints, attenuation, revocation and storage. |
+| Policy governance and receiver enforcement | ADR-0030 | PDP/PEP topology, policy ownership, cache/offline semantics, module-local rule composition and denial model. |
+| Protected envelope and transport convergence | ADR-0031 | Canonical encoding, signature/token mechanism, payload binding, JTI/replay, direct/outbox parity, queued-event revocation semantics. |
+
+These ADRs are Proposed architecture decisions. The project owner/security review must accept, amend or supersede them before implementation.
+
+## 18. Related source and specification references
+
+- `src/models/auth/auth.js` and `src/app.js` — existing API bearer-token and request authentication.
+- `packages/shared-identity/index.js` — existing signed typed identity-context mechanism.
+- `packages/shared-config/trusted-url.js` — current first-party module-dispatch HMAC.
+- `src/models/shared/module-registry.js` and `src/models/shared/cross-module-contracts.js` — canonical module and interaction registries.
+- `packages/shared-outbox/index.js` — shared durable delivery adapter.
+- `docs/specs/trusted-module-posting-authority.md` — current Books trusted producer boundary.
+- `docs/specs/cross-module-contract-conformance.md` — current cross-module event conformance.
+- `docs/security/cross-module-security-interaction-inventory.md` — first-pass source inventory and threat scenarios.
+- ADR-0005, ADR-0007, ADR-0010, ADR-0012, ADR-0014, ADR-0018 — established identity, module, RBAC/SoD, tracing and outbox architecture.
+
+## 19. Change control
+
+Any change to canonical principal types, delegation semantics, grant scope, receiver decision responsibilities, cryptographic binding, revocation semantics or transport equivalence requires an ADR review and a versioned specification update. Implementation must not silently diverge from this contract. Security exceptions require a named owner, explicit risk acceptance, compensating controls, expiry and audit evidence.
