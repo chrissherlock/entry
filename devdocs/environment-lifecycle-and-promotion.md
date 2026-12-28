@@ -61,7 +61,8 @@ Any bookkeeping system (typically `PROD`) can be cloned into a `DEV` or `TEST` e
 1. **De-Identified Data Clone** (preserves 100% of double-entry balance invariants):
    - `contacts`: deterministic pseudonyms (`Vendor 001`, `Customer 001`), redacted emails (`contact001@redacted.invalid`), scrubbed phones, addresses, tax IDs, and notes.
    - `payroll_lines`: employee names pseudonymised (`Employee 001`), memos scrubbed.
-   - `users`: display/given/family names pseudonymised (`Dev User 001`), all `sessions` wiped, copied accounts disabled, and both password-hash fields discarded. A separate bootstrap administrator is created from operator-entered fresh credentials.
+   - `users`: usernames and email addresses are deterministically pseudonymised to unique non-identifying clone identifiers (`sandbox-user-000001` / `.invalid` email addresses), display/given/family names are pseudonymised (`Sandbox User 001`), all `sessions` wiped, copied accounts disabled, and both password-hash fields discarded. A separate bootstrap administrator is created from operator-entered fresh credentials.
+   - Structured creator/actor attribution: copied `*_username` fields are pseudonymised consistently with known source users; orphaned non-system actor identifiers receive deterministic generic pseudonyms. Tenant-local user IDs, roles and historical foreign-key relationships are retained.
    - `journal_entries`, `journal_lines`, `bills`, `invoices`, `purchase_orders`, `credit_memos`, `receipt_items`: known contact names replaced with pseudonyms; emails, phone numbers, and tax numbers redacted.
    - `entry_attachments`: binary receipt/PDF files **stripped** completely.
    - `audit_logs`: replaced with a single genesis entry recording the de-identified clone source & timestamp.
