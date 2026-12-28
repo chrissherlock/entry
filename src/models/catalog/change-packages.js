@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import { LedgerError } from '../ledger/ledger.js';
 import { utcNowIso } from '../ledger/db.js';
+import { postValidatedJournalEntry } from '../ledger/journal-posting.js';
 
 export const CHANGE_PACKAGE_SCHEMA_VERSION = 1;
 
@@ -829,30 +830,32 @@ export function applyConfigPackage(
         targetDb.prepare('DELETE FROM journal_lines WHERE entry_id = ?').run(row.id);
         targetDb.prepare('DELETE FROM journal_entries WHERE id = ?').run(row.id);
       }
-      const entryInfo = targetDb
-        .prepare(
-          `INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_by_username, created_at)
-           VALUES (?, ?, ?, 'opening', ?, ?)`
-        )
-        .run(
-          ledgerId,
-          payload.openingBalances.entryDate || nowIso.slice(0, 10),
-          payload.openingBalances.description || 'Opening Balances (Promoted)',
-          actorUsername,
-          nowIso
-        );
-      const entryId = Number(entryInfo.lastInsertRowid);
-      const insertLine = targetDb.prepare(
-        `INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo)
-         VALUES (?, ?, ?, ?, ?)`
-      );
-      for (const l of payload.openingBalances.lines) {
+      const resolvedOpeningLines = payload.openingBalances.lines.map((l) => {
         const accId = codeToId.get(l.accountCode);
         if (!accId) {
           throw new LedgerError(`Opening balance references unknown account code "${l.accountCode}".`, 400);
         }
-        insertLine.run(entryId, accId, Number(l.debitCents || 0), Number(l.creditCents || 0), l.memo || '');
-      }
+        return {
+          accountId: accId,
+          debitCents: Number(l.debitCents || 0),
+          creditCents: Number(l.creditCents || 0),
+          memo: l.memo || '',
+        };
+      });
+      postValidatedJournalEntry(targetDb, {
+        header: {
+          ledgerId,
+          entryDate: payload.openingBalances.entryDate || nowIso.slice(0, 10),
+          description: payload.openingBalances.description || 'Opening Balances (Promoted)',
+          entryType: 'opening',
+          createdByUsername: actorUsername,
+          createdAt: nowIso,
+        },
+        lines: resolvedOpeningLines,
+        allowClosedPeriod: true,
+        systemOriginReason: 'change-packages release promotion opening balances',
+        ErrorClass: LedgerError,
+      });
     }
 
     // 8. Consolidated, auditor-grade migration audit record inside target system DB

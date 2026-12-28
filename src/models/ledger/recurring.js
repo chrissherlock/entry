@@ -11,6 +11,7 @@ import {
   utcNowIso,
 } from './db.js';
 import { LedgerError, parseAmountToCents, validateDate } from './ledger.js';
+import { postValidatedJournalEntry } from './journal-posting.js';
 import { actorHasPermission } from '../auth/permissions.js';
 
 const FREQUENCIES = ['weekly', 'fortnightly', 'monthly', 'quarterly', 'annual'];
@@ -179,40 +180,29 @@ export function createRecurring(db, ledger) {
         if (origLines.length < 2) continue;
 
         const revDesc = `Auto-Reverse: ${item.description}`.slice(0, 200);
-        const info = db
-          .prepare(`
-            INSERT INTO journal_entries (
-              ledger_id, entry_date, description, entry_type, reverses_entry_id,
-              created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at
-            ) VALUES (?, ?, ?, 'reversal', ?, ?, ?, ?, ?, ?, ?)
-          `)
-          .run(
-            activeLedger.id,
-            item.reverseDate,
-            revDesc,
-            item.entryId,
-            actor?.id ?? null,
-            actor?.username || 'system',
-            localStamp.timezone,
-            localStamp.tzName,
-            localStamp.localIso,
-            nowIso
-          );
-        const revId = Number(info.lastInsertRowid);
-
-        const insertLine = db.prepare(
-          'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id) VALUES (?, ?, ?, ?, ?, ?)'
-        );
-        for (const l of origLines) {
-          insertLine.run(
-            revId,
-            Number(l.accountId),
-            Number(l.creditCents),
-            Number(l.debitCents),
-            l.memo ? `Auto-reversal: ${l.memo}`.slice(0, 200) : `Auto-reversal of accrual #${item.entryId}`,
-            l.departmentId !== null && l.departmentId !== undefined ? Number(l.departmentId) : null
-          );
-        }
+        const { entryId: revId } = postValidatedJournalEntry(db, {
+          header: {
+            ledgerId: activeLedger.id,
+            entryDate: item.reverseDate,
+            description: revDesc,
+            entryType: 'reversal',
+            reversesEntryId: item.entryId,
+            createdByUserId: actor?.id ?? null,
+            createdByUsername: actor?.username || 'system',
+            createdByTimezone: localStamp.timezone,
+            createdByTzName: localStamp.tzName,
+            createdAtLocal: localStamp.localIso,
+            createdAt: nowIso,
+          },
+          lines: origLines.map((l) => ({
+            accountId: Number(l.accountId),
+            debitCents: Number(l.creditCents),
+            creditCents: Number(l.debitCents),
+            memo: l.memo ? `Auto-reversal: ${l.memo}`.slice(0, 200) : `Auto-reversal of accrual #${item.entryId}`,
+            departmentId: l.departmentId !== null && l.departmentId !== undefined ? Number(l.departmentId) : null,
+          })),
+          ErrorClass: LedgerError,
+        });
 
         db.prepare('UPDATE journal_entries SET auto_reversed_by_entry_id = ? WHERE id = ?').run(
           revId,

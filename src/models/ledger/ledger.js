@@ -33,6 +33,7 @@ import {
   runInTransaction,
   resolveBooksSystemCurrency,
 } from './db.js';
+import { postValidatedJournalEntry } from './journal-posting.js';
 import { actorHasPermission } from '../auth/permissions.js';
 import {
   buildGovernanceAuditEnvelope,
@@ -965,29 +966,24 @@ export function createLedger(db, options = {}) {
             }
 
             const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
-            const entryInfo = db
-              .prepare(
-                "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at) VALUES (?, ?, ?, 'opening', ?, ?, ?, ?, ?, ?)"
-              )
-              .run(
+            postValidatedJournalEntry(db, {
+              header: {
                 ledgerId,
-                validOpeningDate,
-                cleanOpeningDesc,
-                resolvedActor.id,
-                resolvedActor.username,
-                localStamp.timezone,
-                localStamp.tzName,
-                localStamp.localIso,
-                nowIso
-              );
-            const entryId = Number(entryInfo.lastInsertRowid);
-            const insertLine = db.prepare(
-              'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
-            );
-            for (const line of lines) {
-              insertLine.run(entryId, line.accountId, line.debitCents, line.creditCents, line.memo);
-            }
-            verifyEntryBalancedInDb(entryId);
+                entryDate: validOpeningDate,
+                description: cleanOpeningDesc,
+                entryType: 'opening',
+                createdByUserId: resolvedActor.id,
+                createdByUsername: resolvedActor.username,
+                createdByTimezone: localStamp.timezone,
+                createdByTzName: localStamp.tzName,
+                createdAtLocal: localStamp.localIso,
+                createdAt: nowIso,
+              },
+              lines,
+              allowClosedPeriod: true,
+              systemOriginReason: 'createLedgerSystem initial opening balances',
+              ErrorClass: LedgerError,
+            });
           }
         }
 
@@ -2098,27 +2094,30 @@ export function createLedger(db, options = {}) {
         const priorLines = db
           .prepare('SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents, memo FROM journal_lines WHERE entry_id = ? ORDER BY id ASC')
           .all(prior.id);
-        const revInfo = db
-          .prepare(
-            "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, reverses_entry_id, created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at) VALUES (?, ?, ?, 'reversal', ?, ?, ?, ?, ?, ?, ?)"
-          )
-          .run(
-            ledger.id,
-            validDate,
-            `Reversal of Opening Balances #${prior.id} (superseded)`,
-            prior.id,
-            resolvedActor.id,
-            resolvedActor.username,
-            localStamp.timezone,
-            localStamp.tzName,
-            localStamp.localIso,
-            nowIso
-          );
-        const revId = Number(revInfo.lastInsertRowid);
-        for (const pl of priorLines) {
-          insertLine.run(revId, pl.accountId, Number(pl.creditCents), Number(pl.debitCents), `Reversal: ${pl.memo || ''}`.slice(0, 200));
-        }
-        verifyEntryBalancedInDb(revId);
+        const { entryId: revId } = postValidatedJournalEntry(db, {
+          header: {
+            ledgerId: ledger.id,
+            entryDate: validDate,
+            description: `Reversal of Opening Balances #${prior.id} (superseded)`,
+            entryType: 'reversal',
+            reversesEntryId: prior.id,
+            createdByUserId: resolvedActor.id,
+            createdByUsername: resolvedActor.username,
+            createdByTimezone: localStamp.timezone,
+            createdByTzName: localStamp.tzName,
+            createdAtLocal: localStamp.localIso,
+            createdAt: nowIso,
+          },
+          lines: priorLines.map((pl) => ({
+            accountId: pl.accountId,
+            debitCents: Number(pl.creditCents),
+            creditCents: Number(pl.debitCents),
+            memo: `Reversal: ${pl.memo || ''}`.slice(0, 200),
+          })),
+          allowClosedPeriod: true,
+          systemOriginReason: 'saveOpeningBalances supersede prior opening entry',
+          ErrorClass: LedgerError,
+        });
         db.prepare('UPDATE journal_entries SET voided_by_entry_id = ? WHERE id = ?').run(revId, prior.id);
       }
 
@@ -2126,30 +2125,24 @@ export function createLedger(db, options = {}) {
         return ledger.id;
       }
 
-      const entryInfo = db
-        .prepare(
-          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at) VALUES (?, ?, ?, 'opening', ?, ?, ?, ?, ?, ?)"
-        )
-        .run(
-          ledger.id,
-          validDate,
-          cleanDescription,
-          resolvedActor.id,
-          resolvedActor.username,
-          localStamp.timezone,
-          localStamp.tzName,
-          localStamp.localIso,
-          nowIso
-        );
-
-      const entryId = Number(entryInfo.lastInsertRowid);
-
-      for (const line of lines) {
-        insertLine.run(entryId, line.accountId, line.debitCents, line.creditCents, line.memo);
-      }
-
-      // Verify double-entry balance inside the same database transaction before commit
-      verifyEntryBalancedInDb(entryId);
+      postValidatedJournalEntry(db, {
+        header: {
+          ledgerId: ledger.id,
+          entryDate: validDate,
+          description: cleanDescription,
+          entryType: 'opening',
+          createdByUserId: resolvedActor.id,
+          createdByUsername: resolvedActor.username,
+          createdByTimezone: localStamp.timezone,
+          createdByTzName: localStamp.tzName,
+          createdAtLocal: localStamp.localIso,
+          createdAt: nowIso,
+        },
+        lines,
+        allowClosedPeriod: true,
+        systemOriginReason: 'saveOpeningBalances opening entry',
+        ErrorClass: LedgerError,
+      });
       return ledger.id;
     });
 
@@ -2862,43 +2855,6 @@ export function createLedger(db, options = {}) {
 
       const nowIso = utcNowIso();
       const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
-      const entryInfo = db
-        .prepare(`
-          INSERT INTO journal_entries (
-            ledger_id, entry_date, description, entry_type,
-            adjusting_category, auto_reverse, reverse_date,
-            merchant, receipt_number,
-            source_channel, source_module_key, source_module_guid,
-            override_category, override_reason, override_authorized_by, override_authorized_at,
-            created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `)
-        .run(
-          ledger.id,
-          validDate,
-          cleanDescription,
-          cleanEntryType,
-          cleanAdjCategory,
-          wantAutoReverse ? 1 : 0,
-          validReverseDate,
-          cleanMerchant,
-          cleanReceiptNumber,
-          provenance.sourceChannel,
-          provenance.sourceModuleKey,
-          provenance.sourceModuleGuid,
-          provenance.overrideCategory,
-          provenance.overrideReason,
-          provenance.overrideAuthorizedBy,
-          provenance.overrideAuthorizedAt,
-          resolvedActor.id,
-          resolvedActor.username,
-          localStamp.timezone,
-          localStamp.tzName,
-          localStamp.localIso,
-          nowIso
-        );
-
-      const newEntryId = Number(entryInfo.lastInsertRowid);
       const jlCols = new Set(db.prepare('PRAGMA table_info(journal_lines)').all().map((c) => c.name));
       const hasDimCols = jlCols.has('project_id') && jlCols.has('location_id');
       const hasMerchantCols = jlCols.has('merchant_name') && jlCols.has('merchant_category') && jlCols.has('receipt_ref');
@@ -2919,31 +2875,61 @@ export function createLedger(db, options = {}) {
       );
 
       assertBalancedLines(normalizedLines);
-      for (const line of normalizedLines) {
-        const vals = [
-          newEntryId,
-          line.accountId,
-          line.debitCents,
-          line.creditCents,
-          line.memo,
-          line.departmentId,
-        ];
-        if (hasDimCols) vals.push(line.projectId, line.locationId);
-        if (hasMerchantCols) vals.push(line.merchantName, line.merchantCategory, line.receiptRef);
-        if (hasGivingCols) vals.push(line.isTaxDeductible, line.giftReceiptRef, line.giftNotes);
-        if (hasTxCurrencyCols) {
-          vals.push(
-            line.txCurrency,
-            line.txAmountCents,
-            line.fxRate,
-            line.fxRateDate,
-            line.fxRateSource,
-            line.fxRoundingCents
-          );
-        }
-        if (hasCorrelationCol) vals.push(line.sourceCorrelationRef ?? null);
-        insertLine.run(...vals);
-      }
+      const { entryId: newEntryId } = postValidatedJournalEntry(db, {
+        header: {
+          ledgerId: ledger.id,
+          entryDate: validDate,
+          description: cleanDescription,
+          entryType: cleanEntryType,
+          adjustingCategory: cleanAdjCategory,
+          autoReverse: wantAutoReverse,
+          reverseDate: validReverseDate,
+          merchant: cleanMerchant,
+          receiptNumber: cleanReceiptNumber,
+          sourceChannel: provenance.sourceChannel,
+          sourceModuleKey: provenance.sourceModuleKey,
+          sourceModuleGuid: provenance.sourceModuleGuid,
+          overrideCategory: provenance.overrideCategory,
+          overrideReason: provenance.overrideReason,
+          overrideAuthorizedBy: provenance.overrideAuthorizedBy,
+          overrideAuthorizedAt: provenance.overrideAuthorizedAt,
+          createdByUserId: resolvedActor.id,
+          createdByUsername: resolvedActor.username,
+          createdByTimezone: localStamp.timezone,
+          createdByTzName: localStamp.tzName,
+          createdAtLocal: localStamp.localIso,
+          createdAt: nowIso,
+        },
+        lines: normalizedLines,
+        insertLines: (entryId) => {
+          for (const line of normalizedLines) {
+            const vals = [
+              entryId,
+              line.accountId,
+              line.debitCents,
+              line.creditCents,
+              line.memo,
+              line.departmentId,
+            ];
+            if (hasDimCols) vals.push(line.projectId, line.locationId);
+            if (hasMerchantCols) vals.push(line.merchantName, line.merchantCategory, line.receiptRef);
+            if (hasGivingCols) vals.push(line.isTaxDeductible, line.giftReceiptRef, line.giftNotes);
+            if (hasTxCurrencyCols) {
+              vals.push(
+                line.txCurrency,
+                line.txAmountCents,
+                line.fxRate,
+                line.fxRateDate,
+                line.fxRateSource,
+                line.fxRoundingCents
+              );
+            }
+            if (hasCorrelationCol) vals.push(line.sourceCorrelationRef ?? null);
+            insertLine.run(...vals);
+          }
+        },
+        ErrorClass: LedgerError,
+      });
 
       // Verify double-entry balance inside the same database transaction before commit
       verifyEntryBalancedInDb(newEntryId);
@@ -3167,39 +3153,27 @@ export function createLedger(db, options = {}) {
 
       const nowIso = utcNowIso();
       const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
-      const entryInfo = db
-        .prepare(
-          "INSERT INTO journal_entries (ledger_id, entry_date, description, entry_type, merchant, receipt_number, created_by_user_id, created_by_username, created_by_timezone, created_by_tz_name, created_at_local, created_at) VALUES (?, ?, ?, 'standard', ?, ?, ?, ?, ?, ?, ?, ?)"
-        )
-        .run(
-          ledger.id,
-          validDate,
-          cleanDescription,
-          cleanMerchant,
-          cleanReceiptNumber,
-          resolvedActor.id,
-          resolvedActor.username,
-          localStamp.timezone,
-          localStamp.tzName,
-          localStamp.localIso,
-          nowIso
-        );
-
-      const newEntryId = Number(entryInfo.lastInsertRowid);
-      const insertLine = db.prepare(
-        'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id) VALUES (?, ?, ?, ?, ?, ?)'
-      );
-      for (const line of journalLines) {
-        const lineDeptId = line.accountId === paidFromId ? null : validDepartmentId;
-        insertLine.run(
-          newEntryId,
-          line.accountId,
-          line.debitCents,
-          line.creditCents,
-          line.memo,
-          lineDeptId
-        );
-      }
+      const { entryId: newEntryId } = postValidatedJournalEntry(db, {
+        header: {
+          ledgerId: ledger.id,
+          entryDate: validDate,
+          description: cleanDescription,
+          entryType: 'standard',
+          merchant: cleanMerchant,
+          receiptNumber: cleanReceiptNumber,
+          createdByUserId: resolvedActor.id,
+          createdByUsername: resolvedActor.username,
+          createdByTimezone: localStamp.timezone,
+          createdByTzName: localStamp.tzName,
+          createdAtLocal: localStamp.localIso,
+          createdAt: nowIso,
+        },
+        lines: journalLines.map((line) => ({
+          ...line,
+          departmentId: line.accountId === paidFromId ? null : validDepartmentId,
+        })),
+        ErrorClass: LedgerError,
+      });
 
       const insertReceiptItem = db.prepare(`
         INSERT INTO receipt_items (entry_id, account_id, item_name, quantity, unit_price_cents, line_total_cents, notes)
@@ -3340,72 +3314,39 @@ export function createLedger(db, options = {}) {
       const nowIso = utcNowIso();
       const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
 
-      const reversalInfo = db
-        .prepare(`
-          INSERT INTO journal_entries (
-            ledger_id,
-            entry_date,
-            description,
-            entry_type,
-            reverses_entry_id,
-            void_reason,
-            source_channel,
-            source_module_key,
-            source_module_guid,
-            override_category,
-            override_reason,
-            override_authorized_by,
-            override_authorized_at,
-            created_by_user_id,
-            created_by_username,
-            created_by_timezone,
-            created_by_tz_name,
-            created_at_local,
-            created_at
-          ) VALUES (?, ?, ?, 'reversal', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `)
-        .run(
-          ledger.id,
-          validReversalDate,
-          reversalDesc,
-          id,
-          cleanReason,
-          callerOptions.channel || 'MANUAL_UI',
-          callerOptions.moduleKey || null,
-          callerOptions.moduleGuid || null,
-          reversalOverrideMeta?.overrideCategory || null,
-          reversalOverrideMeta?.overrideReason || null,
-          reversalOverrideMeta?.overrideAuthorizedBy || null,
-          reversalOverrideMeta?.overrideAuthorizedAt || null,
-          resolvedActor.id,
-          resolvedActor.username,
-          localStamp.timezone,
-          localStamp.tzName,
-          localStamp.localIso,
-          nowIso
-        );
-
-      const newReversalId = Number(reversalInfo.lastInsertRowid);
-      const insertLine = db.prepare(
-        'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo, department_id) VALUES (?, ?, ?, ?, ?, ?)'
-      );
-
-      for (const line of originalLines) {
-        const reversalMemo = line.memo
-          ? `Reversal: ${line.memo}`.slice(0, 200)
-          : `Reversal of entry #${id}`;
-        // Swap debit and credit on every line so net account effect returns to zero
-        insertLine.run(
-          newReversalId,
-          Number(line.accountId),
-          Number(line.creditCents),
-          Number(line.debitCents),
-          reversalMemo,
-          line.departmentId !== null && line.departmentId !== undefined ? Number(line.departmentId) : null
-        );
-      }
-
-      verifyEntryBalancedInDb(newReversalId);
+      const { entryId: newReversalId } = postValidatedJournalEntry(db, {
+        header: {
+          ledgerId: ledger.id,
+          entryDate: validReversalDate,
+          description: reversalDesc,
+          entryType: 'reversal',
+          reversesEntryId: id,
+          voidReason: cleanReason,
+          sourceChannel: callerOptions.channel || 'MANUAL_UI',
+          sourceModuleKey: callerOptions.moduleKey || null,
+          sourceModuleGuid: callerOptions.moduleGuid || null,
+          overrideCategory: reversalOverrideMeta?.overrideCategory || null,
+          overrideReason: reversalOverrideMeta?.overrideReason || null,
+          overrideAuthorizedBy: reversalOverrideMeta?.overrideAuthorizedBy || null,
+          overrideAuthorizedAt: reversalOverrideMeta?.overrideAuthorizedAt || null,
+          createdByUserId: resolvedActor.id,
+          createdByUsername: resolvedActor.username,
+          createdByTimezone: localStamp.timezone,
+          createdByTzName: localStamp.tzName,
+          createdAtLocal: localStamp.localIso,
+          createdAt: nowIso,
+        },
+        lines: originalLines.map((line) => ({
+          accountId: Number(line.accountId),
+          debitCents: Number(line.creditCents),
+          creditCents: Number(line.debitCents),
+          memo: line.memo
+            ? `Reversal: ${line.memo}`.slice(0, 200)
+            : `Reversal of entry #${id}`,
+          departmentId: line.departmentId !== null && line.departmentId !== undefined ? Number(line.departmentId) : null,
+        })),
+        ErrorClass: LedgerError,
+      });
 
       db.prepare(
         'UPDATE journal_entries SET voided_by_entry_id = ?, void_reason = ? WHERE id = ? AND ledger_id = ?'
@@ -4211,42 +4152,26 @@ export function createLedger(db, options = {}) {
             : `Year-End Closing Entry (${targetEnd.slice(0, 10)})`;
 
         const localStamp = formatLocalTimestampWithOffset(nowIso, resolvedActor.timezone);
-        const entryInfo = db
-          .prepare(`
-            INSERT INTO journal_entries (
-              ledger_id,
-              entry_date,
-              description,
-              entry_type,
-              source_channel,
-              created_by_user_id,
-              created_by_username,
-              created_by_timezone,
-              created_by_tz_name,
-              created_at_local,
-              created_at
-            ) VALUES (?, ?, ?, 'closing', 'SYSTEM_CLOSE', ?, ?, ?, ?, ?, ?)
-          `)
-          .run(
-            ledger.id,
-            targetEnd,
-            cleanDesc,
-            resolvedActor.id,
-            resolvedActor.username,
-            localStamp.timezone,
-            localStamp.tzName,
-            localStamp.localIso,
-            nowIso
-          );
-
-        closingEntryId = Number(entryInfo.lastInsertRowid);
-        const insertLine = db.prepare(
-          'INSERT INTO journal_lines (entry_id, account_id, debit_cents, credit_cents, memo) VALUES (?, ?, ?, ?, ?)'
-        );
-        for (const line of finalLines) {
-          insertLine.run(closingEntryId, line.accountId, line.debitCents, line.creditCents, line.memo);
-        }
-        verifyEntryBalancedInDb(closingEntryId);
+        const { entryId } = postValidatedJournalEntry(db, {
+          header: {
+            ledgerId: ledger.id,
+            entryDate: targetEnd,
+            description: cleanDesc,
+            entryType: 'closing',
+            sourceChannel: 'SYSTEM_CLOSE',
+            createdByUserId: resolvedActor.id,
+            createdByUsername: resolvedActor.username,
+            createdByTimezone: localStamp.timezone,
+            createdByTzName: localStamp.tzName,
+            createdAtLocal: localStamp.localIso,
+            createdAt: nowIso,
+          },
+          lines: finalLines,
+          allowClosedPeriod: true,
+          systemOriginReason: 'closeFiscalYear year-end closing entry',
+          ErrorClass: LedgerError,
+        });
+        closingEntryId = entryId;
       }
 
       const closeInfo = db
