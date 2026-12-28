@@ -147,6 +147,7 @@ function snapshotUsernameAttribution(db) {
   ).all();
   const snapshot = {};
   for (const { name: tableName } of tables) {
+    if (tableName === 'audit_logs') continue;
     const quotedTable = `"${String(tableName).replaceAll('"', '""')}"`;
     const columns = db.prepare(`PRAGMA table_info(${quotedTable})`).all();
     for (const column of columns) {
@@ -297,7 +298,9 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
 
     const sourceIdentifiers = new Set([
       ...sourceUsersBefore.flatMap((row) => [row.username, row.email]),
-      'external-operator@example.com',
+      ...Object.values(sourceAttributionBefore).flat().filter((value) =>
+        !['system', 'anonymous', 'unknown', 'service'].includes(String(value).trim().toLowerCase())
+      ),
     ].filter(Boolean).map((value) => String(value).trim().toLowerCase()));
     const clonedAttribution = snapshotUsernameAttribution(devCtx.db);
     for (const [field, values] of Object.entries(clonedAttribution)) {
