@@ -292,3 +292,27 @@ The following route-level observations come from opening `apps/stock/app.js`, `a
 - Leasing's shared identity receiver guard is present, but its endpoint-by-endpoint application and the exact operational event route still need tracing.
 
 AC-01 remains open. These findings do not verify the remaining modules, scheduled/recovery routes, all Leasing receiver endpoints, or the complete test/middleware matrix.
+
+
+## 15. Consolidation finding — Stock versus Loan outbox dispatch authority
+
+Source review compared the current Stock and Loan HTTP dispatch routes and the completed Loan hardening work in #248.
+
+| Responsibility | Stock current implementation | Loan current implementation | Canonical target / disposition | Tracking |
+|---|---|---|---|---|
+| Authentication and module access | Router-level requireAuth plus requireAppAccess('stock', 'Entry.Stock') | Router-level requireAuth plus requireAppAccess('loans', 'Entry.Loan') | Retain common authentication and module-access baseline; these do not, by themselves, establish producer-to-operation authority. | #1104 / #1106 |
+| Outbox dispatch authority | Route requires authentication and a positive active ledger context; no route-local operation permission/operational-role guard was found in apps/stock/app.js. | Route additionally applies requireLoanOutboxPrivilege; #248 records the privileged approver/owner rule. | One canonical producer-dispatch authority contract, with module-specific capability mapping only where justified. Do not copy Loan role names mechanically. | #1104; Stock adoption #1106; Loan precedent #248 |
+| Producer module GUID | Stock route passes X-Module-Guid or req.body.moduleGuid to dispatchSharedOutbox. | Loan route also passes X-Module-Guid or req.body.moduleGuid to dispatchLoanOutbox. | Producer identity must be derived from trusted server-side module/tenant configuration or independently validated; request claims must not establish producer identity. HMAC binding of a supplied GUID does not make that GUID trusted. | #1104 / #1106; Loan follow-up assessment remains in #1104 inventory |
+| Receiver enforcement | Books verifies HMAC, canonical source and namespace; GUID ownership is separately enforced where applicable. Full Stock route-to-receiver scope trace remains open. | Same Books receiver boundary; #248 does not claim to solve every GUID-origin question. | Preserve receiver-side HMAC, namespace, tenant/ledger, posting-rule and accounting checks; add canonical producer-grant semantics after ADR approval. | #1104 |
+
+### Evidence and limitations
+
+- Stock source: apps/stock/app.js, createStockApp(), router.use('/api/v1', requireAuth, checkAppAccess), POST /api/v1/outbox/dispatch.
+- Loan source: apps/loans/app.js, requireLoanOutboxPrivilege and POST /api/v1/outbox/dispatch.
+- Existing Loan implementation: #248, accepted/closed; its scope covers privileged authorization, event allowlist, entity/ledger scoping and idempotency for Loan outbox enqueue/dispatch.
+- Shared dispatcher test: test/integration/shared/shared-outbox-and-stock-dispatch.test.js exercises shared dispatch helper behaviour, not Stock HTTP route-level authorisation.
+- Canonical producer-proof explanation: docs/specs/trusted-module-posting-authority.md explicitly warns that Stock and Loans request-supplied GUID values are not trusted configuration and must not be treated as producer authority.
+
+This is a confirmed implementation divergence, not a conclusion that Stock's current policy is exploitable or that it must use the same role names as Loan. No tests were executed for this inventory update.
+
+**Disposition:** Create #1106 for the bounded Stock route authority and identity-source assessment/adoption. Keep the common authority model and any cross-module mechanism decision in #1104. Loan remains the completed precedent; do not duplicate #248.
