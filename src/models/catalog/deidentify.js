@@ -252,6 +252,21 @@ export function deidentifySystemDatabase(
       )
       .all();
     const userPseudonyms = new Map();
+    const originalUsernames = new Set(
+      users.map((user) => String(user.username || '').trim().toLowerCase()).filter(Boolean)
+    );
+    let temporaryPrefix = 'entry-deidentify-pending-';
+    let temporarySuffix = 0;
+    while (users.some((user) => originalUsernames.has(
+      `${temporaryPrefix}${user.id}`.toLowerCase()
+    ))) {
+      temporarySuffix += 1;
+      temporaryPrefix = `entry-deidentify-pending-${temporarySuffix}-`;
+    }
+    const setTemporaryUsername = db.prepare('UPDATE users SET username = ? WHERE id = ?');
+    for (const user of users) {
+      setTemporaryUsername.run(`${temporaryPrefix}${user.id}`, user.id);
+    }
     const updateUser = db.prepare(
       `UPDATE users
        SET username = ?,
