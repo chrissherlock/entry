@@ -1,0 +1,50 @@
+# ADR-0032: Consolidate Cross-Module Security Mechanisms
+
+- **Status:** Proposed
+- **Date:** 2026-12-29
+- **Extends:** [ADR-0005](0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0007](0007-canonical-module-registry-and-identity.md), [ADR-0012](0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0018](0018-shared-outbox-delivery-infrastructure.md)
+- **Tracks:** [#1104](https://github.com/chrissherlock/entry/issues/1104)
+- **Companion specification:** [Cross-Module Security Architecture](../specs/cross-module-security-architecture.md)
+
+## Context
+
+The source inventory identifies several mechanisms that overlap or are used inconsistently across module boundaries: opaque `ent_` bearer credentials, signed `erp2` identity-context assertions, first-party dispatch HMAC proofs, module-local permission checks, and transport-specific checks in direct, outbox and operational workflows.
+
+Some of these mechanisms perform different security functions and should not be collapsed indiscriminately. For example, authenticating the immediate caller is not the same responsibility as asserting the initiating subject; neither is equivalent to granting a producer permission to invoke a recipient operation. Other differences appear to be historical or module-specific implementations of the same responsibility. Retaining those as independent authorities creates drift, inconsistent revocation and scope semantics, duplicated policy, and bypass opportunities.
+
+Entry therefore needs one coherent security architecture and one canonical contract, while preserving only those distinct low-level mechanisms that have a justified and bounded role.
+
+## Decision (proposed)
+
+1. **One canonical architecture:** All supported module-to-module and service-to-service interactions MUST use the single logical security contract defined by the Cross-Module Security Architecture specification.
+2. **One canonical meaning per responsibility:** Authentication, subject provenance, delegation, message integrity/replay, receiver authorisation and audit evidence each have one normative definition, owner and validation contract. No module or transport may redefine these semantics locally.
+3. **Consolidate duplicate implementations:** Where two or more current mechanisms perform the same responsibility, the architecture review MUST select one canonical mechanism. Other implementations MUST be adapted to it or retired. Existing use is not, by itself, a reason to retain a parallel mechanism.
+4. **Preserve justified separation:** Different cryptographic or transport primitives MAY remain for genuinely distinct responsibilities (for example, immediate service authentication versus integrity protection of a durable event), but their composition MUST be explicit, interoperable and receiver-enforced under the canonical contract. This ADR does not mandate one physical token for all purposes.
+5. **No independent authorisation paths:** A local permission check, event namespace, registry membership, signed identity assertion or HMAC proof MUST NOT independently authorise a protected cross-module effect. Every path resolves to the canonical grant and receiver decision semantics.
+6. **One policy authority model:** Grant definitions, canonical actions, scope semantics, revocation and policy versioning MUST have authoritative ownership. Modules retain final enforcement of their own resources and business invariants, but may not maintain divergent copies of cross-module policy.
+7. **Controlled convergence:** Transitional adapters or dual acceptance are permitted only when explicitly inventoried, bounded, observable, time-limited, assigned a removal owner and deadline, and tested to fail closed at expiry.
+8. **Mandatory consolidation register:** Before the architecture-first exit gate, #1104 MUST contain a responsibility/convergence matrix recording each current mechanism and path, its actual responsibility, the canonical target, selected owner/mechanism, adapter, dependencies, retirement condition and evidence.
+9. **Retirement is part of completion:** A migration is not complete merely because the new path works. Superseded proofs, duplicate policy checks, stale registry declarations, unused secrets and obsolete code/tests/documentation MUST be removed or explicitly retained with a reviewed reason.
+
+## Alternatives considered
+
+- **Keep every existing mechanism and standardise only the envelope:** rejected because a common envelope can conceal multiple independent policy and authority implementations.
+- **Force every responsibility into one universal bearer token:** rejected because caller authentication, subject provenance, delegation and durable message integrity have different lifecycles and threat models; a single reusable credential could increase blast radius.
+- **Allow each module to select its own equivalent mechanism:** rejected because it preserves semantic drift and inconsistent enforcement.
+- **Consolidate the logical contract while retaining justified specialised primitives:** proposed; it gives one architecture without confusing distinct security responsibilities.
+
+## Consequences
+
+- The architecture review must distinguish true functional duplication from necessary separation of concerns.
+- ADR-0028 through ADR-0031 must be reviewed together against this consolidation decision; they must not be accepted as four unrelated mechanisms.
+- The inventory must map current paths to canonical responsibilities and explicitly identify what is reused, extended, adapted or retired.
+- The implementation plan must include removal of obsolete paths and tests for parity, revocation, denial and transition expiry.
+- The number of mechanisms is not itself the success metric. The success metric is one authoritative security model, no bypass path, and no unexplained duplicate implementation.
+
+## Open questions for acceptance
+
+- Which existing capability should be canonical for immediate service authentication after deployment/key-lifecycle evidence is complete?
+- Can `erp2` be extended to carry or reference the canonical protected security context, or should it remain a narrower identity assertion behind a shared adapter?
+- Which parts of the current dispatch HMAC are retained as a low-level proof, subsumed by a stronger envelope, or retired?
+- Which module-local permission checks are domain-specific controls that must remain, and which duplicate cross-module policy that must move to the canonical policy model?
+- What is the migration order and removal deadline for each legacy path?
