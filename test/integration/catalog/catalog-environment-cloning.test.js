@@ -141,6 +141,27 @@ function assertActivePathGeneration(catalog, system) {
   return generation;
 }
 
+function snapshotUsernameAttribution(db) {
+  const tables = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+  ).all();
+  const snapshot = {};
+  for (const { name: tableName } of tables) {
+    const quotedTable = `"${String(tableName).replaceAll('"', '""')}"`;
+    const columns = db.prepare(`PRAGMA table_info(${quotedTable})`).all();
+    for (const column of columns) {
+      if (!String(column.name || '').toLowerCase().endsWith('_username')) continue;
+      const quotedColumn = `"${String(column.name).replaceAll('"', '""')}"`;
+      snapshot[`${tableName}.${column.name}`] = db.prepare(
+        `SELECT ${quotedColumn} AS value FROM ${quotedTable}
+         WHERE ${quotedColumn} IS NOT NULL AND TRIM(CAST(${quotedColumn} AS TEXT)) <> ''
+         ORDER BY ${quotedColumn}`
+      ).all().map((row) => String(row.value));
+    }
+  }
+  return snapshot;
+}
+
 test('DEV/TEST/PROD environments, default system selection, and De-Identified vs Structure-Only cloning', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-env-clone-'));
   let catalog = null;
@@ -153,6 +174,7 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
       provisionModulesNow: false,
       initialAdmin: {
         username: 'alice',
+        email: 'alice.real@example.com',
         givenName: 'Alice',
         familyName: 'Realname',
         password: 'RealProdPassword123',
@@ -166,6 +188,7 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
     const prodCtx = catalog.getSystemContext(prod.slug);
     const prodOp = prodCtx.auth.createUser({
       username: 'bob',
+      email: 'bob.operator@example.com',
       givenName: 'Bob',
       familyName: 'Operator',
       password: 'OperatorPassword123',
@@ -198,6 +221,30 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
       )
       .run(je.id);
 
+    const prodAdminId = Number(prodCtx.db.prepare(
+      "SELECT id FROM users WHERE username = 'alice'"
+    ).get().id);
+    prodCtx.db.prepare(
+      `INSERT INTO approval_requests (
+        ledger_id, entity_type, entity_id, amount_cents, summary, payload_json, status,
+        created_by_user_id, created_by_username, approved_by_user_id, approved_by_username,
+        approved_at, rejection_reason, created_at
+      ) VALUES (1, 'journal_entry', ?, 250000, 'Source approval', '{}', 'posted',
+        ?, 'bob', ?, 'alice', '2026-02-01T00:00:00Z', '', '2026-02-01T00:00:00Z')`
+    ).run(je.id, prodOp.id, prodAdminId);
+    const commandLogExists = prodCtx.db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'accounting_command_log'"
+    ).get();
+    if (commandLogExists) {
+      prodCtx.db.prepare(
+        "INSERT INTO accounting_command_log (ledger_id, command_type, actor_username) VALUES (1, 'clone-identity-test', 'external-operator@example.com')"
+      ).run();
+    }
+    const sourceUsersBefore = prodCtx.db.prepare(
+      'SELECT id, username, email, role, admin_role, password_hash, admin_password_hash FROM users ORDER BY id'
+    ).all().map((row) => ({ ...row }));
+    const sourceAttributionBefore = snapshotUsernameAttribution(prodCtx.db);
+
     // 1. De-Identified Data Clone into DEV
     const devClone = catalog.cloneSystem(prod.id, {
       name: 'Acme Pty Ltd (DEV)',
@@ -213,9 +260,76 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
     assert.ok(devGeneration.claims.some((claim) => claim.relativePath === `apps/leasing/${devClone.system.slug}.db`));
     assert.equal(devClone.deidentifySummary.contactsScrubbed, 1);
     assert.equal(devClone.deidentifySummary.attachmentsStripped, 1);
+    assert.ok(devClone.deidentifySummary.usernameAttributionsPseudonymised >= 2);
 
     const devCtx = catalog.getSystemContext(devClone.system.slug);
     assertPersistedErpIdentity(devCtx, devClone.system);
+
+    const copiedUsers = devCtx.db.prepare(
+      'SELECT id, username, email, role, admin_role, is_disabled, password_hash, admin_password_hash FROM users WHERE id <= ? ORDER BY id'
+    ).all(sourceUsersBefore.at(-1).id);
+    assert.equal(copiedUsers.length, sourceUsersBefore.length);
+    for (let index = 0; index < sourceUsersBefore.length; index += 1) {
+      const sourceUser = sourceUsersBefore[index];
+      const copiedUser = copiedUsers[index];
+      const suffix = String(sourceUser.id).padStart(6, '0');
+      assert.equal(copiedUser.id, sourceUser.id);
+      assert.equal(copiedUser.username, `sandbox-user-${suffix}`);
+      assert.equal(copiedUser.email, `sandbox-user-${suffix}@redacted.invalid`);
+      assert.equal(copiedUser.role, sourceUser.role);
+      assert.equal(copiedUser.admin_role, sourceUser.admin_role);
+      assert.equal(copiedUser.is_disabled, 1);
+      assert.equal(copiedUser.password_hash, '');
+      assert.equal(copiedUser.admin_password_hash, '');
+    }
+    assert.equal(new Set(copiedUsers.map((row) => row.username.toLowerCase())).size, copiedUsers.length);
+    assert.equal(new Set(copiedUsers.map((row) => row.email.toLowerCase())).size, copiedUsers.length);
+    assert.deepEqual(devCtx.db.prepare('PRAGMA foreign_key_check').all(), []);
+
+    const sourceIdentifiers = new Set([
+      ...sourceUsersBefore.flatMap((row) => [row.username, row.email]),
+      'external-operator@example.com',
+    ].filter(Boolean).map((value) => String(value).trim().toLowerCase()));
+    const clonedAttribution = snapshotUsernameAttribution(devCtx.db);
+    for (const [field, values] of Object.entries(clonedAttribution)) {
+      for (const value of values) {
+        assert.equal(
+          sourceIdentifiers.has(value.trim().toLowerCase()),
+          false,
+          `source user identifier survived in cloned attribution field ${field}: ${value}`,
+        );
+      }
+    }
+    const clonedApproval = devCtx.db.prepare(
+      'SELECT created_by_username, approved_by_username FROM approval_requests ORDER BY id DESC LIMIT 1'
+    ).get();
+    assert.equal(clonedApproval.created_by_username, `sandbox-user-${String(prodOp.id).padStart(6, '0')}`);
+    assert.equal(clonedApproval.approved_by_username, `sandbox-user-${String(prodAdminId).padStart(6, '0')}`);
+    if (commandLogExists) {
+      const clonedCommand = devCtx.db.prepare(
+        "SELECT actor_username FROM accounting_command_log WHERE command_type = 'clone-identity-test'"
+      ).get();
+      assert.match(clonedCommand.actor_username, /^sandbox-actor-\\d{3,}$/);
+    }
+
+    assert.deepEqual(
+      prodCtx.db.prepare(
+        'SELECT id, username, email, role, admin_role, password_hash, admin_password_hash FROM users ORDER BY id'
+      ).all().map((row) => ({ ...row })),
+      sourceUsersBefore,
+      'de-identification must not mutate source user identity or credentials',
+    );
+    assert.deepEqual(snapshotUsernameAttribution(prodCtx.db), sourceAttributionBefore);
+    assert.equal(
+      devCtx.auth.login({ username: 'test-bootstrap-operator', password: 'SandboxDevPassword1', duty: 'admin' }).user.username,
+      'test-bootstrap-operator',
+      'the fresh bootstrap administrator must remain usable',
+    );
+    assert.throws(
+      () => devCtx.auth.login({ username: copiedUsers[0].username, password: 'RealProdPassword123', duty: 'admin' }),
+      (error) => error?.status === 401 || error?.statusCode === 401,
+      'copied source credentials must not authenticate in the clone',
+    );
     const devContacts = devCtx.db.prepare('SELECT name, email, phone, tax_id FROM contacts').all();
     assert.equal(devContacts[0].name, 'Vendor 001');
     assert.match(devContacts[0].email, /@redacted\.invalid$/);
