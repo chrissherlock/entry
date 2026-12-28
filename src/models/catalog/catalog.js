@@ -6062,11 +6062,15 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       const changedFields = [...new Set([...directChanges, ...modifiedChanges]
         .map((change) => change?.field)
         .filter((field) => safePromotionFieldNames.has(field)))].sort();
+      const addedCount = Array.isArray(section.added) ? section.added.length : 0;
+      const modifiedCount = Array.isArray(section.modified) ? section.modified.length : 0;
+      const archivedCount = Array.isArray(section.archived) ? section.archived.length : 0;
       promotionSections[sectionName] = {
-        added: Array.isArray(section.added) ? section.added.length : 0,
-        modified: Array.isArray(section.modified) ? section.modified.length : 0,
-        archived: Array.isArray(section.archived) ? section.archived.length : 0,
-        changed: Boolean(section.changed) || directChanges.length > 0 || modifiedChanges.length > 0,
+        added: addedCount,
+        modified: modifiedCount,
+        archived: archivedCount,
+        changed: Boolean(section.changed) || addedCount > 0 || modifiedCount > 0 ||
+          archivedCount > 0 || directChanges.length > 0 || modifiedChanges.length > 0,
         changedFields,
       };
       if (sectionName === 'openingBalances') {
