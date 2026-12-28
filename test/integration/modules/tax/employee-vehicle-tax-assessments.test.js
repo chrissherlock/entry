@@ -103,6 +103,8 @@ test('GST component assessment requires recipient, taxable-supply, invoice and c
       }),
       (error) => error instanceof TaxError && error.code === 'GST_TAX_INVOICE_WAIVER_SCOPE'
     );
+    service.setTaxPeriodStatus('BAS-2026-Q2', 'REVIEW');
+    service.setTaxPeriodStatus('BAS-2026-Q2', 'LODGED');
     service.setTaxPeriodStatus('BAS-2026-Q2', 'LOCKED');
     assert.throws(
       () => service.createEmployeeVehicleGstComponentAssessment({ ...input, idempotencyKey: 'gst-locked-period' }),
