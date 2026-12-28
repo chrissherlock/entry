@@ -344,3 +344,31 @@ Route review compared Treasury's two outbound receiver paths with Payroll acknow
 This review confirms differing route-level controls and distinct receiver proof classes. It does not establish exploitability, nor does it establish that Payroll's interactive permission alone fully governs its background worker. No tests were run for this inventory update.
 
 **Disposition:** Create #1107 for the independently actionable Treasury adoption workstream. Keep Payroll as a comparison and open inventory question until its background worker's service-owned authority and receiver parity are fully traced; do not create a separate issue based solely on a route difference where the existing explicit permission may already satisfy the intended control.
+
+
+## 17. Consolidation finding — remaining Books producer dispatch routes
+
+Search and source inspection identified five further Books producer routes whose visible route/service enforcement differs from the module-specific dispatch permissions or roles stated in their specifications.
+
+| Module | Route-level baseline | Declared module policy | Service boundary | Initial disposition |
+|---|---|---|---|---|
+| Assets | Router-level authentication and Assets app access; dispatch route adds authentication and requires a valid ledger context. No operation-specific dispatch permission is visible on the route. | assets:asset:approve for outbox dispatch in docs/specs/modules/entry-assets.md. | dispatchAssetsOutbox delegates to dispatchSharedOutbox; no actor/permission argument is accepted by the dispatcher method. | Align actual route enforcement to canonical producer capability. |
+| Investments | Router-level authentication and Investments app access; dispatch route adds authentication and requires a valid ledger context. No operation-specific dispatch permission is visible on the route. | investments:trade:approve for outbox dispatch in docs/specs/modules/entry-investments.md. | dispatchInvestmentsOutbox delegates to dispatchSharedOutbox; no actor/permission argument is accepted by the dispatcher method. | Align actual route enforcement to canonical producer capability. |
+| Projects | Router-level authentication and Projects app access; dispatch route adds authentication and requires a valid ledger context. No operation-specific dispatch permission is visible on the route. | projects:entry:approve for outbox dispatch in docs/specs/modules/entry-projects.md. | dispatchProjectsOutbox delegates to dispatchSharedOutbox; no actor/permission argument is accepted by the dispatcher method. | Align actual route enforcement to canonical producer capability. |
+| Payables | Router-level authentication and Payables app access; dispatch route adds authentication and requires a valid ledger context. No operation-specific dispatch permission is visible on the route. | Operator/Admin in docs/specs/modules/entry-payables.md; precise capability is not stated. | dispatchPayablesOutbox delegates to dispatchSharedOutbox; no actor/permission argument is accepted by the dispatcher method. | Define explicit capability; resolve ambiguous Operator/Admin policy. |
+| Receivables | Router-level authentication and Receivables app access; dispatch route has no additional operation-specific capability middleware visible. | Outbox dispatch is listed in docs/specs/modules/entry-receivables.md without a precise dispatch capability in the inspected API summary. | dispatchReceivablesOutbox delegates to dispatchSharedOutbox; route derives module GUID from trusted registered system module metadata rather than caller input. | Define explicit capability while preserving trusted module-GUID derivation. |
+
+### Evidence and limitations
+
+- Assets: apps/assets/app.js and apps/assets/service.js.
+- Investments: apps/investments/app.js and apps/investments/service.js.
+- Projects: apps/projects/app.js and apps/projects/service.js.
+- Payables: apps/payables/app.js and apps/payables/service.js.
+- Receivables: apps/receivables/app.js and apps/receivables/service.js.
+- Module policy declarations: docs/specs/modules/entry-assets.md, entry-investments.md, entry-projects.md, entry-payables.md and entry-receivables.md.
+- Existing module-level cross-module tests include test/integration/cross-module/layer3-commercial-payroll-stock-tax-integration.test.js and test/integration/cross-module/layer4-projects-investments-assets-integration.test.js. These do not, by themselves, establish negative HTTP authorization for each dispatch route.
+- Shared outbox recovery API standardisation is #496; this finding is about route-level producer authority, not recovery response shape or lifecycle semantics.
+
+No tests were run for this source inventory. The review establishes a visible enforcement/documentation divergence; it does not claim each route is exploitable or that the module permission mapping is already accepted.
+
+**Disposition:** Create [#1108](https://github.com/chrissherlock/entry/issues/1108) as one bounded adoption workstream for the five remaining Books producer routes. Keep Stock (#1106), Treasury (#1107), Loan (#248) and Leasing's separately enforced outbox route outside its scope. All implementation remains blocked pending #1104 architecture acceptance.
