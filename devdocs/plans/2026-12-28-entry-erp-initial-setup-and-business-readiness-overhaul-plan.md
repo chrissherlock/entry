@@ -17,6 +17,8 @@ The outcome is not a longer questionnaire or an opening-balances-only wizard. It
 
 The scope includes business and household discovery; legal and organisational setup; Chart of Accounts design and governance; master/reference data; module policies, defaults and workflows; cross-module mappings and integrations; users, permissions and responsibilities; operational controls and administration; migration and evidence; and finally opening balances and cutover. Opening balances are one workstream in that sequence, not its centre of gravity.
 
+The repository's existing **Financial Check-In & Opening Balances** name describes the current feature surface, not the full target scope. Phase 0 must decide the user-facing name, navigation and information architecture for the expanded experience. Do not casually rename or repurpose a canonical module identifier, permission namespace or API contract as part of a UX naming change; those identities remain governed by the module registry and architecture decision process.
+
 The experience will have two first-class editions:
 
 - **Personal Edition** — a plain-English household and personal-finance setup, with optional participation by a partner, household member or external professional under tightly scoped access.
@@ -676,6 +678,7 @@ The following are explicit design decisions for the specification phases; do not
 | Decision area | Required resolution |
 |---|---|
 | Assignment granularity | Whether assignments attach to an individual discovery item, a grouped task, an opening-balance line or a module work package; support traceable parent/child tasks without duplicating source data. |
+| Product identity and naming | Decide the user-facing name and navigation for the expanded whole-of-ERP setup experience while preserving canonical module IDs, permission namespaces and API identities unless a separately reviewed architecture change is approved. |
 | Responsibility queues | Whether assignment to a role/queue is a first-class persistent assignment or a routing hint that must resolve to a named responsible person. |
 | Personal collaboration | How household members and external professionals are represented without treating a Personal book as a multi-user business or granting broad account visibility. |
 | External professional access | Invitation, expiry, scope, evidence access, revocation, audit and any read-only/prepare/review boundaries. |
