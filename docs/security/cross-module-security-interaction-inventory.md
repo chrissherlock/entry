@@ -385,3 +385,27 @@ Source review also compared the two request identity binders in src/app.js:
 **Consolidation assessment:** These functions produce the same canonical envelope, but they do not currently use the same tenant or principal source of authority. Catalog mode and single-database mode have intentionally different trusted identity authorities. Replacing both with one resolver that obscures those distinct sources would be unsafe. A future shared helper may consolidate only the common post-resolution principal validation/envelope construction while keeping the two source-resolution adapters explicit. The existing createTrustedIdentityContext() already centralizes envelope normalization and trust marking.
 
 **Disposition:** Do not create a separate remediation issue from this source comparison alone. Record the distinct authority adapters as a justified separation; revisit only if later review finds materially divergent principal semantics or duplicate security decisions beyond the common envelope factory. #643 remains the implementation/verification owner for the existing tenant-bound identity propagation contract; #1104 owns its use as an existing capability in the cross-module architecture.
+
+
+## 19. Other dispatch and execution modes — external webhooks, Leasing and background workers
+
+The wider route search identified additional dispatch modes that must be represented in the AC-01 inventory but are not automatically duplicate module implementations.
+
+| Path / mode | Current enforcement observed | Assessment / next check |
+|---|---|---|
+| External integration webhook outbox | src/controllers/integrations.js requires requireAuth plus requirePermission('tokens.manage') for dispatch and replay; audit.view protects delivery/event reads. | Separate external webhook delivery authority. Include in the cross-module interaction/threat inventory, but do not conflate its subscription/token lifecycle with first-party module producer grants. |
+| Leasing → Books outbox | apps/leasing/app.js resolves authenticated actor/book and applies Leasing enterprise RBAC requiring LEASE_ACCOUNTANT or LEASING_ADMIN for OUTBOX_DISPATCH; replay/correction use distinct OUTBOX_REPLAY / OUTBOX_CORRECT actions. | Explicit module-owned operation authority exists. Verify the shared canonical contract adapter and exact authentication middleware in mounted/standalone modes; no separate remediation issue is justified from this route alone. |
+| Payroll → Leasing manual acknowledgement dispatch | apps/payroll/app.js requires payroll.manage. | Explicit operation permission exists for manual dispatch. |
+| Payroll → Leasing background acknowledgement worker | getPayrollContext() starts/re-attaches a timer worker; the worker calls dispatchPayrollAcknowledgementOutbox() without a current human request. It signs a purpose-specific Entry.Pay event and Leasing validates the signed envelope, idempotency and scope. | This is a distinct system-initiated execution mode, not a missing manual-route guard. #1104 must define service-owned authority, system-principal attribution, revocation and retry semantics; #1102/#1103 own durable initiating/system provenance and audit linkage. |
+| Treasury → Leasing manual remittance dispatch | Treasury route is user-triggered under auth/app access; it calls the separate Treasury remittance dispatcher. | Tracked in #1107; architecture must distinguish initiating human authority from the signed Treasury service proof. |
+
+### Evidence and limitations
+
+- External webhook routes: src/controllers/integrations.js — dispatch/replay require tokens.manage; audit reads require audit.view.
+- Leasing Books dispatch and recovery: apps/leasing/app.js — resolveActorAndBook(), enterprise RBAC OUTBOX_DISPATCH/OUTBOX_REPLAY/OUTBOX_CORRECT.
+- Payroll worker: apps/payroll/app.js — ensureAcknowledgementWorker() and getPayrollContext(); apps/payroll/acknowledgement-dispatcher.js — signed Entry.Pay delivery through the shared lifecycle; apps/leasing/app.js — Payroll acknowledgement receiver.
+- Treasury remittance: apps/treasury/app.js, apps/treasury/remittance-outbox-dispatcher.js and apps/leasing/app.js.
+
+This section records source review only. It does not prove the worker's production scheduling, shutdown or revocation behaviour under every deployment mode, nor does it mark any receiver compliant. No tests were run for this update.
+
+**Disposition:** Add these modes to the canonical path matrix. Do not create a separate issue solely because a background worker has no interactive user permission: its service-owned authority must be designed and tested as a separate principal/execution mode under #1104.
