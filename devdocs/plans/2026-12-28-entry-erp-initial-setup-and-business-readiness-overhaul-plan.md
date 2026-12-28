@@ -451,7 +451,7 @@ UX requirements:
 
 ## 11. Living Specification and Change Governance
 
-### 10.1 Canonical specification deliverable
+### 11.1 Canonical specification deliverable
 
 Create one authoritative Level 4 specification, proposed path:
 
@@ -463,7 +463,7 @@ It must be a normative target specification, not a status report. It should desc
 
 The existing [Discovery & Onboarding Wizard UI specification](../../docs/specs/discovery-onboarding-wizard-ui.md) must be reviewed and reconciled. It should become a concise UI companion or point to the new canonical specification; it must not remain a competing source of truth. The completed V2.1 plan remains a historical implementation/design record and must be linked as provenance, not silently rewritten as the new specification.
 
-### 10.2 Required specification contents
+### 11.2 Required specification contents
 
 At minimum, the living specification must contain:
 
@@ -486,7 +486,7 @@ At minimum, the living specification must contain:
 17. Test strategy, invariant matrix and release gates.
 18. Implementation status references, unresolved decisions and version history.
 
-### 10.3 How the specification grows
+### 11.3 How the specification grows
 
 Every new Entry.ERP module, feature, jurisdiction or integration that changes setup must add or update a versioned **Onboarding Contribution**. Each contribution must declare:
 
@@ -506,7 +506,7 @@ The module specification standard should be amended so each canonical module spe
 
 A change to a module's accounting behaviour, registration requirements, data fields, permission graph or lifecycle must trigger a review of its onboarding contribution. CI should detect missing or invalid contribution references and ensure all canonical modules have an explicit onboarding disposition.
 
-### 10.4 Documentation consistency
+### 11.4 Documentation consistency
 
 The plan phase must reconcile and update the relevant authoritative documents, including:
 
@@ -612,10 +612,10 @@ Implementation is to be split into separately reviewable increments, not a big-b
 2. Assignment inbox, task lifecycle, audit and notifications.
 3. Versioned Personal/Business catalogue and module contribution loading.
 4. Evidence references, source verification and secure staging.
-5. Expanded module-specific discovery and initial-data workflows.
-6. Opening-balance pack, review and Books cutover integration.
-7. Post-cutover module calibration and refinement.
-8. Future jurisdiction packs and module feature contributions.
+5. Guided CoA design, approval, migration mapping and Books validation.
+6. Module-specific master data, policies, defaults, workflow, integration, reporting and administration setup.
+7. Opening-balance pack, review and Books cutover integration.
+8. Post-cutover module activation/calibration and refinement, followed by future jurisdiction packs and module feature contributions.
 
 Preserve the current safe cutover boundary during migration. Do not grant permissions by importing task assignments. Do not silently discard in-progress discovery work. Any schema migration must be additive or explicitly justified, tested and recoverable. Because Entry is alpha, compatibility scope should be proportionate to actual supported setup data; do not invent a broad legacy compatibility programme.
 
@@ -641,7 +641,8 @@ The detailed acceptance criteria will be written in the implementation issues an
 
 1. One authoritative living specification covers the complete setup lifecycle and both editions, including CoA design and operational setup for every satellite module.
 2. Every canonical module has a reviewed setup contribution covering configuration, master data, workflows, integrations, administration and opening state, or an explicit, justified not-applicable disposition.
-3. Every enabled module's mandatory configuration, master data, policies, workflows, integrations, ongoing administration and opening-state requirements are discoverable and traceable to its domain owner.
+3. The CoA design, account governance, dimensions, reporting structure, control accounts and module mappings are reviewable and validated by Books and relevant module owners.
+4. Every enabled module's mandatory configuration, master data, policies, workflows, integrations, ongoing administration and opening-state requirements are discoverable and traceable to its domain owner.
 5. Personal Edition does not expose irrelevant Business-only setup requirements; Business Edition does not omit legal, people, tax, governance or operational prerequisites applicable to the selected context.
 6. A task can be assigned, accepted, completed, reviewed, rejected, reassigned and audited with clear responsibility.
 7. An assignment never creates or widens a module grant, entity/ledger access, data tier or accounting authority.
@@ -656,7 +657,7 @@ The detailed acceptance criteria will be written in the implementation issues an
 16. Later module enablement triggers scoped calibration without re-running initial cutover.
 17. All documentation, source, APIs and tests agree on current behaviour and target contract.
 
-### 12.1 Required test classes
+### 13.1 Required test classes
 
 - Unit tests for catalogue composition, conditional requirements, task states, assignment eligibility, evidence policy and readiness calculations.
 - Permission-graph tests for assignment capabilities, prerequisite closure, SoD conflicts and UI-slot registration.
