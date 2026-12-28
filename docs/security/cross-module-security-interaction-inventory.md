@@ -316,3 +316,31 @@ Source review compared the current Stock and Loan HTTP dispatch routes and the c
 This is a confirmed implementation divergence, not a conclusion that Stock's current policy is exploitable or that it must use the same role names as Loan. No tests were executed for this inventory update.
 
 **Disposition:** Create #1106 for the bounded Stock route authority and identity-source assessment/adoption. Keep the common authority model and any cross-module mechanism decision in #1104. Loan remains the completed precedent; do not duplicate #248.
+
+
+## 16. Consolidation finding — Treasury and Payroll outbound dispatch
+
+Route review compared Treasury's two outbound receiver paths with Payroll acknowledgement dispatch and the Stock/Loan Books dispatch paths.
+
+| Path | Route-level enforcement observed | Receiver/proof class | Consolidation assessment | Tracking |
+|---|---|---|---|---|
+| Treasury → Books ledger events | Router-level authMw and Treasury appAccessMw; dispatch route adds authMw and requires a positive active ledger context. No operation-specific dispatch permission was visible on the route. | Shared Books outbox adapter and first-party module HMAC; route accepts moduleGuid from request header/body. | Establish explicit producer-to-operation capability and trusted module identity source under #1104. | #1107 |
+| Treasury → Leasing provider remittance | Router-level authMw and Treasury appAccessMw; dispatch route adds authMw and resolves Treasury event context. No operation-specific dispatch permission was visible on the route. | Separate signed operational envelope; Leasing receiver validates event signature, idempotency key and entity/ledger scope. | Retain a separate proof only if justified by its distinct operational-event integrity responsibility; unify authority, audience, scope, revocation and audit semantics. | #1107 |
+| Payroll → Leasing acknowledgement | Router-level authentication and Payroll app access; explicit requirePermission('payroll.manage') on manual acknowledgement-outbox dispatch. A background worker also dispatches after payroll actions and on its retry interval. | Purpose-specific signed operational envelope; Leasing validates Entry.Pay proof, event scope and idempotency. | Existing operation-specific permission is positive evidence, but the background worker's service-owned authority and parity with manual dispatch must be reviewed. No separate remediation issue is created yet; record as a conformance comparison. | #1104 inventory; #1102 provenance; #1103 audit |
+| Stock → Books | Router-level authentication and Stock app access; active ledger context required; no route-local operation permission found. | Shared Books outbox adapter and first-party module HMAC; request-influenced module GUID. | Bounded Stock adoption tracked separately. | #1106 |
+| Loan → Books | Authentication, Loan app access and dedicated requireLoanOutboxPrivilege; #248 also hardens enqueue allowlist, scope and idempotency. | Shared Books outbox adapter and first-party module HMAC; request-influenced module GUID remains an explicit review item. | Completed Loan route-hardening precedent; do not duplicate #248. | #248; #1104 |
+
+### Evidence and limitations
+
+- Treasury route: apps/treasury/app.js — authMw/appAccessMw, POST /api/v1/outbox/dispatch and POST /api/v1/remittance-outbox/dispatch.
+- Treasury Books dispatcher: apps/treasury/outbox-dispatcher.js.
+- Treasury remittance dispatcher: apps/treasury/remittance-outbox-dispatcher.js — distinct Treasury-to-Leasing signed delivery adapter.
+- Payroll route: apps/payroll/app.js — POST /api/v1/acknowledgement-outbox/dispatch requires requirePermission('payroll.manage'); getPayrollContext starts/re-attaches a background retry worker.
+- Payroll dispatcher: apps/payroll/acknowledgement-dispatcher.js.
+- Leasing receivers: apps/leasing/app.js — Payroll and Treasury operational inbox routes validate purpose-specific signatures, idempotency and scope.
+- Existing Loan hardening: #248.
+- Stock route: #1106 evidence and section 15 above.
+
+This review confirms differing route-level controls and distinct receiver proof classes. It does not establish exploitability, nor does it establish that Payroll's interactive permission alone fully governs its background worker. No tests were run for this inventory update.
+
+**Disposition:** Create #1107 for the independently actionable Treasury adoption workstream. Keep Payroll as a comparison and open inventory question until its background worker's service-owned authority and receiver parity are fully traced; do not create a separate issue based solely on a route difference where the existing explicit permission may already satisfy the intended control.
