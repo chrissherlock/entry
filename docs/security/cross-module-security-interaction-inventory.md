@@ -409,3 +409,18 @@ The wider route search identified additional dispatch modes that must be represe
 This section records source review only. It does not prove the worker's production scheduling, shutdown or revocation behaviour under every deployment mode, nor does it mark any receiver compliant. No tests were run for this update.
 
 **Disposition:** Add these modes to the canonical path matrix. Do not create a separate issue solely because a background worker has no interactive user permission: its service-owned authority must be designed and tested as a separate principal/execution mode under #1104.
+
+
+## 20. Books module-GUID verification boundary
+
+Further inspection of src/controllers/ledger-events.js and src/models/accounting/ledger-events.js clarified the Books receiver's current checks:
+
+1. The controller obtains sourceModuleGuid from X-Module-Guid or body.sourceModuleGuid.
+2. It verifies X-Entry-Module-Auth using the request's sourceSystem, supplied sourceModuleGuid and idempotency key.
+3. It separately resolves the canonical source module key and the event namespace owner, and treats the request as a trusted module event only when HMAC verification succeeds and the canonical source matches the event namespace.
+4. The controller does not visibly perform a generic lookup that binds the supplied module GUID to the registered module record for that tenant. The ledger-event model uses sourceModuleGuid in selected event-specific ownership, lineage and settlement checks; these are not a universal producer-registration check.
+5. The shared Books adapter signs the supplied moduleGuid. Therefore a caller-controlled module GUID is cryptographically bound after it is supplied, but the HMAC alone does not prove that the GUID was selected from trusted server-side configuration.
+
+This distinction matters: HMAC validity, canonical module-key/namespace validation and module-GUID ownership validation are separate checks. The source review has not demonstrated an external exploit, and some downstream accounting operations have additional ownership checks. However, a uniform producer-identity binding contract is not established by the generic controller path alone.
+
+**Disposition:** Keep module-GUID source/validation within the module adoption issues (#1106 and #1107) and the common receiver contract in #1104. Do not create a fourth overlapping issue: Stock and Treasury adoption already own their request-input boundaries, while #1104 owns the common Books receiver semantics. The other module dispatchers must be checked for whether they pass a GUID, derive one server-side or intentionally omit it for single-database mode.
