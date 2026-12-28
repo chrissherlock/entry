@@ -195,7 +195,7 @@ export function deidentifySystemDatabase(
     usernameAttributionsPseudonymised: 0,
     attachmentsStripped: 0,
     sessionsWiped: 0,
-    apiTokensWiped: 0,
+    revokedApiTokens: 0,
     integrationsDisabled: 0,
     webhookSubscriptionsDisabled: 0,
     webhookSecretsCleared: 0,
@@ -215,11 +215,12 @@ export function deidentifySystemDatabase(
     // 1. Wipe all active sessions
     const sessInfo = db.prepare('DELETE FROM sessions').run();
     summary.sessionsWiped = Number(sessInfo.changes || 0);
-    try {
+    const apiTokenTable = db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'api_tokens'"
+    ).get();
+    if (apiTokenTable) {
       const tokenInfo = db.prepare('DELETE FROM api_tokens').run();
-      summary.apiTokensWiped = Number(tokenInfo.changes || 0);
-    } catch {
-      // Older Books schemas may not yet contain service-token storage.
+      summary.revokedApiTokens = Number(tokenInfo.changes || 0);
     }
 
     Object.assign(summary, invalidateExternalIntegrationState(db));

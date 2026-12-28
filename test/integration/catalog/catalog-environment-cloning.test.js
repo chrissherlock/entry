@@ -1404,8 +1404,8 @@ test('AC-06.01/06.02/06.03/06.04: every clone mode starts with fresh bootstrap c
         `${cloneCase.cloneMode} clone must start without copied API tokens`,
       );
       if (cloneCase.cloneMode === 'deidentified') {
-        assert.ok(
-          Number(cloned.deidentifySummary?.apiTokensWiped || 0) >= 1,
+        assert.equal(
+          cloned.deidentifySummary?.revokedApiTokens, 1,
           '#737: de-identification summary must report the count of revoked API tokens',
         );
         assert.doesNotMatch(
