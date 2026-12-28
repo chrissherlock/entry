@@ -61,6 +61,7 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0029](0029-cross-module-delegation-and-producer-grants.md) | Cross-Module Delegation & Producer-to-Capability Grants | Proposed |
 | [ADR-0030](0030-cross-module-policy-governance-and-receiver-enforcement.md) | Cross-Module Policy Governance & Receiver Enforcement | Proposed |
 | [ADR-0031](0031-cross-module-security-envelope-and-transport-convergence.md) | Cross-Module Security Envelope & Transport Convergence | Proposed |
+| [ADR-0032](0032-consolidate-cross-module-security-mechanisms.md) | Consolidate Cross-Module Security Mechanisms | Proposed |
 
 ---
 
