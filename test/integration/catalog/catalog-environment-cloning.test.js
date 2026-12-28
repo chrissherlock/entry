@@ -367,6 +367,7 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
       name: 'Acme Pty Ltd (TEST)',
       environment: 'test',
       cloneMode: 'structure_only',
+      selectedUserIds: [prodOp.id],
       devAdminUsername: 'test-bootstrap-operator',
       devPassword: 'SandboxTestPassword1',
     });
@@ -379,6 +380,26 @@ test('DEV/TEST/PROD environments, default system selection, and De-Identified vs
     assert.equal(testCtx.db.prepare('SELECT COUNT(*) AS c FROM journal_entries').get().c, 0);
     assert.equal(testCtx.db.prepare('SELECT COUNT(*) AS c FROM contacts').get().c, 0);
     assert.ok(testCtx.ledger.listAccounts(1).length >= prodCtx.ledger.listAccounts(1).length);
+    assert.equal(testClone.userMigrationSummary.migratedCount, 1);
+    const selectedStructureUser = testCtx.db.prepare(
+      'SELECT username, email, role, is_disabled, password_hash, admin_password_hash FROM users WHERE username = ?'
+    ).get(prodOp.username);
+    assert.ok(selectedStructureUser, 'explicitly selected structure-clone users must be retained');
+    assert.equal(selectedStructureUser.email, 'bob.operator@example.com');
+    assert.equal(selectedStructureUser.role, 'owner');
+    assert.equal(selectedStructureUser.is_disabled, 1);
+    assert.equal(selectedStructureUser.password_hash, '');
+    assert.equal(selectedStructureUser.admin_password_hash, '');
+    assert.equal(
+      testCtx.auth.login({ username: 'test-bootstrap-operator', password: 'SandboxTestPassword1', duty: 'admin' }).user.username,
+      'test-bootstrap-operator',
+      'the structure-clone bootstrap administrator must remain usable',
+    );
+    assert.throws(
+      () => testCtx.auth.login({ username: prodOp.username, password: 'OperatorPassword123', duty: 'operator' }),
+      (error) => error?.status === 401 || error?.status === 403,
+      'selected copied users must require fresh credentials under the existing policy',
+    );
 
     // 3. A failed clone copy must roll back only its newly reserved generation.
     const outsideSentinel = path.join(tmpDir, 'outside-clone-sentinel.txt');
