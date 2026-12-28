@@ -8,8 +8,13 @@
  * central diagnostics view.
  */
 
-import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
-import { actorHasPermission } from '../../src/models/auth/permissions.js';
+import { withTransaction, utcNowIso } from '../shared-runtime/index.js';
+
+function defaultHasPermission(actor, permission) {
+  if (!actor || typeof actor !== 'object') return false;
+  if (actor.role === 'owner' || actor.role === 'admin') return true;
+  return Array.isArray(actor.permissions) && actor.permissions.includes(permission);
+}
 export {
   UntrustedServiceUrlError,
   assertTrustedServiceUrl,
@@ -18,6 +23,12 @@ export {
   verifyModuleDispatchHeader,
 } from './trusted-url.js';
 
+/**
+ * Ensure the local `app_config` key-value table exists in a module SQLite database.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db - Module SQLite database handle.
+ * @returns {void}
+ */
 export function ensureLocalConfigTable(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS app_config (
@@ -28,6 +39,13 @@ export function ensureLocalConfigTable(db) {
   `);
 }
 
+/**
+ * Read all stored local module configuration keys merged over caller-supplied defaults.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db - Module SQLite database handle.
+ * @param {Record<string, unknown>} [defaults={}] - Fallback values for unset keys.
+ * @returns {Record<string, unknown>} Merged configuration object.
+ */
 export function getLocalConfig(db, defaults = {}) {
   ensureLocalConfigTable(db);
   const rows = db.prepare('SELECT key, value_json AS valueJson FROM app_config').all();
@@ -42,6 +60,14 @@ export function getLocalConfig(db, defaults = {}) {
   return merged;
 }
 
+/**
+ * Persist a partial local configuration update inside a single transaction.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db - Module SQLite database handle.
+ * @param {Record<string, unknown>} [patch={}] - Key-value updates to persist; `undefined` values are skipped.
+ * @param {{ defaults?: Record<string, unknown>, allowedKeys?: Iterable<string>|null }} [options={}] - Optional default values and allow-list of writable keys.
+ * @returns {Record<string, unknown>} Updated configuration merged with `defaults`.
+ */
 export function saveLocalConfig(db, patch = {}, { defaults = {}, allowedKeys = null } = {}) {
   ensureLocalConfigTable(db);
   const allowed = allowedKeys ? new Set(allowedKeys) : null;
@@ -61,6 +87,24 @@ export function saveLocalConfig(db, patch = {}, { defaults = {}, allowedKeys = n
   return getLocalConfig(db, defaults);
 }
 
+/**
+ * Mount standardized `/health` and `/api/v1/config` (`GET`/`PUT`) endpoints on a module router.
+ *
+ * @param {import('express').Router} router - Express router receiving the module endpoints.
+ * @param {{
+ *   appKey: string,
+ *   appName: string,
+ *   getContext: (req: import('express').Request) => { slug?: string },
+ *   getDb: (ctx: { slug?: string }) => import('node:sqlite').DatabaseSync,
+ *   defaults?: Record<string, unknown>,
+ *   allowedKeys?: Iterable<string>|null,
+ *   requireAuth: import('express').RequestHandler,
+ *   requireAppAccess?: import('express').RequestHandler|null,
+ *   requirePermission?: import('express').RequestHandler,
+ *   hasPermission?: ((actor: Record<string, unknown>, permission: string) => boolean)|null,
+ * }} options - Module endpoint configuration and injected authorization adapters.
+ * @returns {void}
+ */
 export function mountStandardModuleEndpoints(
   router,
   {
@@ -73,6 +117,7 @@ export function mountStandardModuleEndpoints(
     requireAuth,
     requireAppAccess = null,
     requirePermission,
+    hasPermission = null,
   }
 ) {
   router.get('/health', (_req, res) => {
@@ -101,11 +146,12 @@ export function mountStandardModuleEndpoints(
   const requireConfigWrite = (req, res, next) => {
     const u = req.user;
     if (!u) return res.status(401).json({ error: 'Authentication required.' });
+    const checkPerm = typeof hasPermission === 'function' ? hasPermission : defaultHasPermission;
     const isAllowed =
       u.activeDuty === 'admin' ||
       u.role === 'admin' ||
       u.role === 'owner' ||
-      actorHasPermission(u, 'settings.system');
+      checkPerm(u, 'settings.system');
     if (!isAllowed) {
       return res.status(403).json({
         error: 'Administrator or Owner privileges are required to modify module configuration.',

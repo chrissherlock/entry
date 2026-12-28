@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
+import { registerTracingBridge } from '../../packages/shared-runtime/tracing-bridge.js';
 
 const activeTraceStorage = new AsyncLocalStorage();
 
@@ -368,3 +369,10 @@ export function getCurrentTraceContext() {
   const context = activeTraceStorage.getStore();
   return context?.tracer?.currentContext?.() || null;
 }
+
+registerTracingBridge({
+  getCurrentTraceContext,
+  recordCurrentTraceEvent,
+  runWithCurrentTraceSpan,
+  runWithTraceContext,
+});

@@ -4,7 +4,15 @@
  * Owns CSV grammar, input safety and record diagnostics only. Callers retain
  * ownership of headers, field normalization and domain semantics.
  */
+/**
+ * Typed error raised when strict CSV tokenization rejects malformed or unsafe input.
+ */
 export class CsvParseError extends Error {
+  /**
+   * @param {string} message - Human-readable parse failure description.
+   * @param {string} [code='CSV_INVALID'] - Stable machine-readable error code.
+   * @param {Record<string, unknown>} [details={}] - Optional diagnostic metadata (line, offset, recordNumber, limits).
+   */
   constructor(message, code = 'CSV_INVALID', details = {}) {
     super(message);
     this.name = 'CsvParseError';
@@ -13,6 +21,20 @@ export class CsvParseError extends Error {
   }
 }
 
+/**
+ * Tokenize a UTF-8 CSV string into validated records with physical line ranges.
+ *
+ * @param {string} input - Raw CSV text to tokenize.
+ * @param {{
+ *   maxBytes?: number,
+ *   delimiter?: string,
+ *   requireConsistentColumns?: boolean,
+ *   skipBlankRecords?: boolean,
+ * }} [options={}] - Parser safety limits and grammar options.
+ * @returns {Array<{ fields: string[], recordNumber: number, startLine: number, endLine: number }>} Parsed CSV records.
+ * @throws {CsvParseError} When input is empty, oversized, contains a NUL byte, has invalid quoting, or has inconsistent columns.
+ * @throws {TypeError} When `delimiter` is not a single non-quote, non-newline character.
+ */
 export function parseCsvRecords(input, {
   maxBytes = 5 * 1024 * 1024,
   delimiter = ',',

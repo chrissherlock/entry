@@ -13,8 +13,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { hashPassword, verifyPassword } from '../../src/models/auth/password.js';
-import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { hashPassword, verifyPassword, withTransaction, utcNowIso } from '../shared-runtime/index.js';
 
 export const SHARED_SESSION_COOKIE = 'erp_shared_session';
 export const DEFAULT_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -37,6 +36,12 @@ function base64UrlDecode(str) {
   return Buffer.from(padded + '='.repeat(padLen), 'base64').toString('utf8');
 }
 
+/**
+ * Ensure the shared `shared_users` and `shared_sessions` tables and indexes exist.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db - Shared identity SQLite database handle.
+ * @returns {void}
+ */
 export function ensureIdentitySchema(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS shared_users (
@@ -70,6 +75,12 @@ export function ensureIdentitySchema(db) {
   `);
 }
 
+/**
+ * Open (or create) the shared identity SQLite database and apply its schema and pragmas.
+ *
+ * @param {string} dbPath - Filesystem path to the SQLite database, or `':memory:'`.
+ * @returns {import('node:sqlite').DatabaseSync} Configured SQLite database handle.
+ */
 export function openIdentityDatabase(dbPath) {
   if (dbPath !== ':memory:') {
     fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
@@ -143,6 +154,13 @@ function normalizeTypedIdentityEnvelope(identityContext) {
   return Object.freeze({ tenantErpGuid, principalType, principalId });
 }
 
+/**
+ * Create the shared identity service for user management, sessions, and signed `erp2` context tokens.
+ *
+ * @param {import('node:sqlite').DatabaseSync} db - Shared identity SQLite database handle.
+ * @param {{ signingSecret?: string }} [options={}] - Optional HMAC signing secret override.
+ * @returns {Record<string, Function>} Shared identity operations API.
+ */
 export function createSharedIdentity(db, { signingSecret = '' } = {}) {
   const secret =
     String(signingSecret || process.env.ENTRY_IDENTITY_SECRET || '').trim() ||

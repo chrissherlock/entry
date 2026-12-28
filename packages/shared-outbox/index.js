@@ -6,9 +6,15 @@
  */
 
 import crypto from 'node:crypto';
-import { utcNowIso, withTransaction } from '../../src/models/ledger/db.js';
+import {
+  utcNowIso,
+  withTransaction,
+  getCurrentTraceContext,
+  recordCurrentTraceEvent,
+  runWithCurrentTraceSpan,
+  runWithTraceContext,
+} from '../shared-runtime/index.js';
 import { signModuleDispatchHeader } from '../shared-config/index.js';
-import { getCurrentTraceContext, recordCurrentTraceEvent, runWithCurrentTraceSpan, runWithTraceContext } from '../../src/middleware/request-tracing.js';
 
 const PERMANENT_REJECTION_CODES = new Set([
   'CONTROL_ACCOUNT_OWNER_MISMATCH',
