@@ -1146,3 +1146,28 @@ The membership lifecycle and authority contract is recorded in [core-book-member
 **Source-audit findings:** the current membership table has free-form actor IDs and mutable capability/active flags without effective dates or approval/revocation history; `upsertMembership()` updates rows in place without appending audit; there is no dedicated membership administration route; the governance-context endpoint currently accepts maker_actor_id from request data; and PERSONAL_BOOK governance currently returns authorised without checking membership. These findings require separately scoped implementation. #640 owns legacy actor reconciliation, #638/#639 own principal identity, and #635 owns route-level exact-book enforcement. No schema or production membership change is authorised by #641.
 
 **AC-02 design detail:** the membership subject is (exact Core book ID, canonical tenant GUID, supported principal type, stable tenant-local principal ID). The book tenant and principal tenant are independently resolved; mismatch, unsupported type, unknown/disabled/ambiguous principal and unresolved legacy actor all deny. Membership lifecycle is versioned and auditable: pending requests never authorise, activation requires exact-target acceptance plus all required approvals, suspension/revocation deny on the next authorization decision, and revoked/expired grants are terminal. Invitation acceptance is single-use and bound to the target tuple, exact book, role/policy version and request version; service-account invitations are handled by the accountable human owner/issuer, never by the service-account actor. The #956 alpha schema migration and #957 bounded internal pending-grant writer implement only the storage/provisioning primitives. Invitation acceptance, independent approval, activation, revocation, governed lifecycle transitions and route enforcement remain separate implementation work.
+
+
+## Wave 2 Security & Financial Integrity Remediation Summary — 2026-12-28
+
+The following Wave 2 security, auditability, and cross-module financial-integrity controls were implemented, verified on `main` (macOS local test runs + `npm run lint` + `npm run lint:ai-directives`), and closed:
+
+| Issue | Control / Domain | Key Files | Verified Commit | Test Evidence |
+|---|---|---|---|---|
+| #919 | Fail-closed shared-identity role parsing & Leasing receiver authorization | `packages/shared-identity/index.js`, `apps/leasing/app.js` | `c315b06d` | `test/unit/security/wave2-security-hardening.test.js` (5/5 passed) |
+| #924 | SQLite same-ledger account ownership & no-delete posted journal triggers | `src/models/ledger/db.js` | `c315b06d` | `test/unit/security/wave2-security-hardening.test.js` (5/5 passed) |
+| #933 | Transactional FIFO tax-lot selection & conditional consumption in Investments | `apps/investments/service.js` | `c315b06d` | `test/unit/security/wave2-security-hardening.test.js` (5/5 passed) |
+| #934 | Composite supplier/book/PO/receipt ownership enforcement in Payables | `apps/payables/db.js`, `apps/payables/service.js` | `c315b06d` | `test/unit/security/wave2-security-hardening.test.js` (5/5 passed) |
+| #936 | Forward-only Tax period transitions (`OPEN -> REVIEW -> LODGED -> LOCKED`), lock triggers & audited `reopenTaxPeriod()` | `apps/tax/db.js`, `apps/tax/service.js` | `c315b06d`, `6936c265` | `wave2-security-hardening.test.js` (5/5) + `employee-vehicle-tax-assessments.test.js` (2/2) |
+| #937 | Durable `payables_invoice_receipt_allocations` preventing receipt-evidence reuse | `apps/payables/db.js`, `apps/payables/service.js` | `c315b06d` | `test/unit/security/wave2-security-hardening.test.js` (5/5 passed) |
+| #744 (+ 25 children) | Catalog audit-chain hardening, v2 event-ID hashing, pre-router audit context, offline break-glass recovery | `src/models/catalog/audit-events.js`, `src/models/catalog/catalog.js`, `src/controllers/catalog.js`, `src/app.js`, `scripts/recover-catalog-admin.js` | `8eab9b43` | 7/7 + 13/13 Catalog audit & clone security suites passed |
+| #667 | Tutorial-reset request-level audit coverage | `src/app.js`, `src/controllers/catalog.js` | `6d6e9558` | 10/10 tutorial-reset HTTP audit tests passed |
+| #178 | Fail-closed external-support trace redactor (`?profile=external-support`) | `src/models/diagnostics/external-support-redactor.js`, `src/app.js` | `3d0de62e` | 22/22 external-support trace redaction tests passed |
+| #928 | Reusable server-side maker-checker segregation-of-duties primitive | `packages/shared-runtime/maker-checker.js` | `6a6c798a` | Unit/integration verification on `main` |
+| #158 | RFC 6238 TOTP MFA with backup codes & encrypted secret handling | `src/models/auth/totp-mfa.js` | `303e94fb` | 2/2 TOTP MFA tests passed |
+| #714 | Catalog audit-log archiver & retention verifier | `src/models/catalog/audit-archiver.js` | `303e94fb` | 1/1 audit-archiver test passed |
+
+### Residual Risks & Ongoing Programme Governance
+- All 7 direct children of #796 (`#919`, `#924`, `#933`, `#934`, `#935`, `#936`, `#937`) are closed and accepted.
+- Broader deployment/production-readiness release verification (`#130`) and Wave 3/4 single-module hardening remain explicitly tracked in their own issues rather than absorbed into #796.
+- Future security findings continue to follow the `AGENTS.md` rule requiring concurrent updates to this document and the relevant subsystem security specification.
