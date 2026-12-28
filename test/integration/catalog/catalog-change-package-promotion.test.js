@@ -251,7 +251,7 @@ test('Signed Change Packages enforce DEV -> TEST -> PROD verification gate, tamp
       { headers: { Cookie: `entry_session=${encodeURIComponent(`catalog.${catalogSession}`)}` } }
     );
     assert.equal(exportResponse.status, 200);
-    assert.match(exportResponse.headers.get('content-type') || '', /application\\/x-ndjson/);
+    assert.match(exportResponse.headers.get('content-type') || '', /application\/x-ndjson/);
     const exportedNdjson = await exportResponse.text();
     assert.doesNotMatch(exportedNdjson, new RegExp(departmentDescriptionSentinel));
     assert.doesNotMatch(exportedNdjson, new RegExp(recurringMemoSentinel));
