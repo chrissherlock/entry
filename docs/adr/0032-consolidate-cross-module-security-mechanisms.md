@@ -49,3 +49,17 @@ Entry therefore needs one coherent security architecture and one canonical contr
 - Which parts of the current dispatch HMAC are retained as a low-level proof, subsumed by a stronger envelope, or retired?
 - Which module-local permission checks are domain-specific controls that must remain, and which duplicate cross-module policy that must move to the canonical policy model?
 - What is the migration order and removal deadline for each legacy path?
+
+
+## Initial convergence register
+
+The detailed source-backed matrix is maintained in [the cross-module interaction inventory, sections 15–16](../security/cross-module-security-interaction-inventory.md). The first independently actionable module adoption findings are:
+
+| Workstream | Observed divergence | Issue / disposition |
+|---|---|---|
+| Stock → Books | Authentication/app access and ledger context without an explicit route operation guard; request-influenced module GUID. | [#1106](https://github.com/chrissherlock/entry/issues/1106) — Stock adoption issue; implementation blocked pending #1104 architecture decision. |
+| Treasury → Books and Leasing | Both outbound dispatch routes rely on authentication/app access and resource context without an explicit operation-specific dispatch guard; two distinct receiver proof classes. | [#1107](https://github.com/chrissherlock/entry/issues/1107) — Treasury adoption issue; implementation blocked pending #1104 architecture decision. |
+| Payroll → Leasing | Manual acknowledgement dispatch requires payroll.manage; background worker also dispatches. | Retain as an inventory comparison; trace service-owned background authority before deciding whether remediation is needed. |
+| Loan → Books | Dedicated privileged route guard and event/scope/idempotency controls already delivered. | [#248](https://github.com/chrissherlock/entry/issues/248) — completed precedent; request-supplied module GUID remains in the architecture inventory for review, not presumed resolved. |
+
+This is an initial register, not the complete consolidation matrix required for #1104 Phase 1. Every row must be revisited as the remaining receiver and producer inventory is completed.
