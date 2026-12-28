@@ -1,0 +1,172 @@
+# Cross-Module Security Interaction Inventory and Threat Model
+
+**Issue:** [#1104 — Define unified cross-module authentication, identity and delegated authorisation](https://github.com/chrissherlock/entry/issues/1104)  
+**Status:** AC-01 source inventory, first pass  
+**Reviewed:** 2026-12-29  
+**Base:** `main` at issue review; implementation branch `security/1104-cross-module-trust-inventory`
+
+## 1. Purpose and evidence boundary
+
+This document records the current source/specification inventory needed for AC-01. It is a source-level review, not a claim that every deployment configuration or runtime interaction has been exercised. The inventory distinguishes the repository's declared contract from verified implementation paths and records unresolved coverage explicitly.
+
+The existing bearer-token capability is part of the starting architecture. This review does not propose introducing bearer tokens from scratch.
+
+## 2. Current module interaction registry
+
+The canonical registry is `src/models/shared/cross-module-contracts.js`, documented by `docs/specs/cross-module-contract-conformance.md`.
+
+| Module | Declared role | Declared interaction |
+|---|---|---|
+| Books | Consumer | Receives ledger events at `POST /api/v1/ledger-events` and accounting commands through `src/models/accounting/commands.js`. |
+| Receivables | Trusted event producer | `ar_events_outbox` → shared outbox dispatcher → Books. |
+| Payables | Trusted event producer | `payables_events_outbox` → shared outbox dispatcher → Books. |
+| Leasing | Trusted event producer | `outbox_events` → shared lifecycle/Books adapter → Books; also receives signed Payroll acknowledgement events and Treasury provider-remittance events. |
+| Loans | Trusted event producer | `loan_events_outbox` → shared lifecycle/Books adapter → Books. |
+| Treasury | Trusted event producer | Books cash events through `treasury_events_outbox`; operational remittance events through a separate signed Leasing adapter. |
+| Assets | Trusted event producer | `asset_events_outbox` → shared outbox dispatcher → Books. |
+| Projects | Trusted event producer | `project_events_outbox` → shared outbox dispatcher → Books. |
+| Investments | Trusted event producer | `investment_events_outbox` → shared outbox dispatcher → Books. |
+| Stock | Hybrid | Direct Books inventory command plus queued consumables events through `stock_outbox`. |
+| Payroll | Hybrid | Durable Books posting command plus a separate Leasing acknowledgement outbox. |
+| Tax | No trusted producer role | Read-only statutory workpaper analytics in the cross-module ledger-event registry. |
+
+The registry is specifically a cross-module ledger-event contract. It is not, by itself, a complete inventory of every API call, shared-identity handoff, integration/webhook, operational acknowledgement, scheduled action or other service-to-service interaction in Entry. Those additional paths must be reconciled before AC-01 can be marked complete.
+
+## 3. Declared trusted-event producer and receiver paths
+
+The canonical producer namespace inventory in `docs/specs/trusted-module-posting-authority.md` identifies these dispatchers:
+
+| Producer | Event namespace | Outbox / dispatcher |
+|---|---|---|
+| Receivables | `entry.books.ar` | `apps/receivables/service.js`, `ar_events_outbox`, `dispatchReceivablesOutbox` |
+| Payables | `entry.books.ap` | `apps/payables/service.js`, `payables_events_outbox`, `dispatchPayablesOutbox` |
+| Leasing | `entry.lease` | `apps/leasing/outbox-dispatcher.js`, `outbox_events`, `dispatchLeasingOutbox` |
+| Loans | `entry.loan` | `apps/loans/outbox-dispatcher.js`, `loan_events_outbox`, `dispatchLoanOutbox` |
+| Treasury | `entry.treasury` | `apps/treasury/outbox-dispatcher.js` / `treasury_events_outbox`; separate `remittance-outbox-dispatcher.js` / `treasury_remittance_outbox` |
+| Stock | `entry.stock` | `apps/stock/app.js`, `stock_outbox`, `POST /api/v1/outbox/dispatch` |
+| Payroll | `entry.pay` | `apps/payroll/acknowledgement-dispatcher.js`, `payroll_acknowledgement_outbox`; the Books posting command is a separate durable path |
+| Projects | `entry.projects` | `apps/projects/service.js`, `project_events_outbox`, `dispatchProjectsOutbox` |
+| Investments | `entry.investments` | `apps/investments/service.js`, `investment_events_outbox`, `dispatchInvestmentsOutbox` |
+| Assets | `entry.assets` | `apps/assets/service.js`, `asset_events_outbox`, `dispatchAssetsOutbox` |
+
+The namespace inventory is broader than the registry's eight `trusted_events` entries because it also records Stock and Payroll hybrid paths and separate operational event delivery.
+
+## 4. Existing bearer-token and signed-context capabilities
+
+### 4.1 Opaque scoped API service tokens (`ent_...`)
+
+Implementation: `src/models/auth/auth.js`; HTTP authentication: `src/app.js`; API contract: `docs/api/books-v1.md`; security summary: `SECURITY.md`.
+
+Observed properties:
+
+- High-entropy random bearer secrets; only SHA-256 token hashes and a display prefix are persisted.
+- Token creation requires explicit permissions. Unknown permissions are rejected; an issuer cannot grant permissions they do not hold (except the documented super-admin path).
+- Tokens may be restricted to allowed ledger IDs; a ledger-restricted issuer cannot mint a broader all-ledger token.
+- Expiry is optional at creation; revocation is persisted; authentication checks both and updates last-used time.
+- Hash comparison uses `crypto.timingSafeEqual`.
+- A token linked to a managed integration resolves the exact tenant-local integration record; missing or disabled integration records fail authentication rather than degrading to a generic service token.
+- Generic service tokens authenticate as `principalType: service_token`, but do not receive a durable typed `principalId`. The existing Core boundary denies generic service tokens as Core principals. Managed integration credentials are distinct and resolve as `principalType: integration`.
+- Token permission checks are enforced by route/domain middleware; the bearer credential itself does not establish that a particular producer may call a particular receiving module for a particular event type.
+
+Assessment: this is an existing machine-credential and permission-scoping capability. It provides useful authentication, credential lifecycle and operation permission primitives. It is not yet evidenced as a complete cross-module delegation contract: the inspected token record/claims do not establish an exact recipient audience, producer-to-capability grant, delegation chain, or immutable initiating-principal provenance for each queued business event.
+
+### 4.2 Signed shared identity context (`erp2.*`)
+
+Implementation: `packages/shared-identity/index.js`; receiver contract: `devdocs/security/tenant-bound-principal-context.md`; accounting-scope contract: `devdocs/architecture/signed-module-identity-context-contract.md`.
+
+Observed properties:
+
+- HMAC-SHA256 signed version-2 context tokens carry a canonical typed identity envelope: `tenantErpGuid`, `principalType`, and `principalId`.
+- The payload includes a unique `jti`, issue and expiry timestamps, and descriptive session/context claims. The default issuance TTL is one hour.
+- An optional exact, non-wildcard `audience` can identify a receiving module.
+- Accounting-scoped tokens can include canonical entity/ledger ownership references and version data.
+- Verification checks token format/version, HMAC signature, canonical typed identity, role-claim shape and time validity. The accounting-scope verifier additionally checks expected tenant, expected audience/ledger and live authoritative ownership.
+- The documented identity receiver model supports authenticated human and managed-integration principals. Generic service tokens are explicitly denied typed-principal issuance with `TYPED_PRINCIPAL_REQUIRED`; they are not silently promoted based on token ID/name/owner metadata.
+- Tenant and accounting scope are separate: a valid tenant identity token does not by itself prove authority over a particular legal entity or Books ledger.
+
+Assessment: this is a signed identity/context assertion with useful recipient and accounting-scope capabilities where the accounting-scope issuance/verification path is used. It must not be assumed that every module-to-module call uses that path, that a signed identity is itself a producer permission, or that optional audience claims are mandatory on all current tokens. The complete caller/receiver adoption matrix remains to be established.
+
+### 4.3 First-party module-dispatch HMAC
+
+Implementation: `packages/shared-config/trusted-url.js`; specification: `docs/specs/trusted-module-posting-authority.md`.
+
+Observed proof input is:
+
+`v1|<canonical-module-key>|<module-guid>|<idempotency-key>`
+
+The HMAC authenticates possession of the configured internal dispatch secret for the asserted producer identity and idempotency key. It does not bind the payload, initiating actor, entity, ledger, event type or request ID. The event namespace and Books request/domain checks provide separate validation; idempotency/payload-hash checks protect replay consistency.
+
+The specification records that independently running dispatchers and Books must share a configured high-entropy secret. The current implementation uses a shared internal secret rather than a distinct key per module; any first-party process with access to that shared secret is therefore inside the same cryptographic trust boundary and can calculate proofs for other module keys.
+
+Assessment: this is a producer-origin proof, not a delegated authorisation grant. It must remain separate from bearer-token authentication, typed principal identity, source-action provenance and Books posting authority.
+
+## 5. Initial trust-boundary map
+
+1. **External client / human / integration → Entry API:** session or bearer credential is authenticated by the Entry API; route and domain permissions, tenant identity and ledger/entity checks apply.
+2. **Originating module business action → durable event/command:** source module authorises and records the business operation; the exact preservation of the authenticated initiator into every durable event is the subject of #1102 and is not yet proven across all producers.
+3. **Module dispatcher → receiving module / Books:** service/transport authentication and/or first-party HMAC proof identifies the caller/producer. The receiving boundary must independently validate the target, tenant, event type, scope and operation.
+4. **Books event processor → journal creation:** Books applies its own event namespace, idempotency, ledger, period, account/control-account, balancing and posting rules. The internal posting capability is not a general producer permission.
+5. **Module → module operational acknowledgement:** Payroll and Treasury have signed operational delivery paths to Leasing that do not create a Books journal. These still require receiver authentication, operation-specific authority, scope validation and attribution.
+6. **Shared identity issuer → satellite receiver:** the issuer creates typed tenant/principal context; the receiver must independently verify signature, tenant, expected recipient where required, principal eligibility and resource scope. The receiver must not trust caller-supplied identity fields or an already-populated `req.user` without applying its configured authentication boundary.
+
+## 6. Threat scenarios identified from the current architecture
+
+| Threat | Trust-boundary failure to prevent | Evidence / current observation |
+|---|---|---|
+| Confused deputy | A privileged module uses its service credentials to perform an operation the initiating principal or producer was not authorised to request. | Existing generic service-token permissions and integration capability tiers exist; a uniform producer-to-operation grant contract is not yet evidenced. |
+| Actor substitution | A dispatcher or caller replaces the original initiating principal with its own request identity or an arbitrary actor field. | #1102 source review found initiating-principal persistence is inconsistent across outboxes; module HMAC does not bind actor. |
+| Cross-recipient token use | A valid identity/context token is replayed at a different module. | `erp2` supports exact audience for accounting-scoped tokens; mandatory audience enforcement across every receiver/path remains to be inventoried. |
+| Cross-tenant/entity/ledger access | An otherwise valid credential is used against another tenant, entity or ledger. | Tenant-bound identity and live accounting ownership verification exist on documented paths; all module receivers and non-accounting operational acknowledgements need path-level proof. |
+| Producer impersonation | A process possessing shared HMAC secret asserts another module key. | Current dispatch HMAC uses a shared secret across first-party processes; module key/GUID are message inputs, not per-module cryptographic keys. |
+| Payload/event substitution | A valid producer proof is paired with changed event data, event type or scope. | Dispatch HMAC excludes payload, actor, entity, ledger and event type; separate event namespace, schema, request and idempotency controls must be tested as a single contract. |
+| Privilege escalation | A token issuer grants permissions it does not hold, or a service delegates authority more broadly than its own grant. | Service-token minting enforces issuer permission non-escalation and ledger restrictions; an end-to-end delegation-chain/non-escalation model is not yet evidenced. |
+| Stale/revoked authority | A credential, identity, grant or resource ownership is revoked but a delayed/retried event is still accepted. | Service tokens check expiry/revocation; accounting-scope receivers re-check live ownership; grant-level revocation and asynchronous in-flight semantics need a unified rule. |
+| Retry identity drift | A retry is attributed to the dispatcher rather than the original business-action initiator, or gains authority from the retrying service. | #1102 records source actor gaps and retry attribution risk. |
+| Inconsistent transport enforcement | Direct commands and outbox events apply different identity or authority rules. | Registry explicitly declares Stock and Payroll hybrid paths; the desired architecture is one security contract across transports, not different authority semantics. |
+| Policy-service failure / stale cache | An unavailable or stale policy source causes a fail-open decision. | Current fail-closed behaviour is present in selected identity receivers; common policy availability/cache semantics are not yet established. |
+| Audit omission/tampering | Denied or allowed decisions cannot be reconstructed, or audit records lose initiator/producer/grant/receiver distinctions. | #1103 owns the shared audit facility; current module audit stores are fragmented. |
+
+## 7. AC-01 evidence gaps before completion
+
+The following work remains necessary before this first-pass inventory can be called complete:
+
+- Trace every module-to-module and service-to-service API route, not only ledger-event producers.
+- Reconcile the live module registry, event namespaces, direct accounting command routes, shared identity receivers, Payroll/Treasury-to-Leasing acknowledgements, webhooks/integrations, scheduled tasks and recovery/replay entry points.
+- For each path, record caller credential type, issuer, verifier, authenticated principal/service identity, audience, permission/grant check, tenant/entity/ledger/resource scope, event/payload integrity, expiry/revocation behaviour, retry semantics and audit linkage.
+- Inspect each receiver's actual enforcement middleware and route-level authorisation; do not infer receiver coverage from a shared helper or injected test middleware.
+- Map the tests to each path and distinguish tests that exercise real authentication from tests that inject `requireAuth` or a pre-authenticated request context.
+- Reconcile source findings with #1102's full initiating-principal/outbox inventory and #1103's audit-store inventory. Do not duplicate those issues' implementation ownership.
+
+## 8. Threat-model baseline and design constraints
+
+The following are mandatory constraints for subsequent ACs:
+
+- Authentication of a service is not permission to invoke every operation.
+- Authentication of an initiating principal is not proof that a producer has delegated authority for a specific action.
+- A signed identity token is not automatically a producer-to-capability grant.
+- A producer HMAC is not a user identity, payload signature or authorisation decision.
+- A receiver must independently validate the authenticated caller, principal/delegation context, target, operation and resource scope before executing.
+- A producer cannot grant more authority than its governing grant permits; delegation must be attenuating or explicitly non-delegable.
+- All paths fail closed when identity, recipient, authority, scope, revocation state or policy evidence cannot be established.
+- Direct, asynchronous, retry, replay, scheduled, correction and recovery paths must have the same authority semantics.
+- Books retains independent accounting and journal-posting controls.
+- Security decisions and resulting actions must link to the shared audit contract owned by #1103.
+
+## 9. Source references
+
+- `src/models/auth/auth.js` — service-token creation, authentication, expiry, revocation, issuer permission checks and integration binding.
+- `src/app.js` — bearer extraction and tenant/catalog authentication pipeline.
+- `packages/shared-identity/index.js` — `erp2` issue/verify and accounting-scope verification.
+- `devdocs/security/tenant-bound-principal-context.md` — typed principal issuer/receiver rules and generic service-token denial.
+- `devdocs/architecture/signed-module-identity-context-contract.md` — audience, `jti`, accounting-scope and receiver verification contract.
+- `packages/shared-config/trusted-url.js` — first-party module-dispatch HMAC.
+- `src/models/shared/cross-module-contracts.js` — declared producer/consumer/hybrid registry and event-envelope validator.
+- `src/models/accounting/ledger-events.js` — Books producer namespace ownership and event processing.
+- `packages/shared-outbox/index.js` — common outbox-to-Books adapter.
+- `docs/specs/cross-module-contract-conformance.md` — registry and delivery conformance contract.
+- `docs/specs/trusted-module-posting-authority.md` — HMAC proof inputs, secret distribution and producer inventory.
+- `SECURITY.md` and `docs/api/books-v1.md` — published authentication, service-token and shared identity behaviour.
+
+## 10. Verification status
+
+This document records source/specification inspection only. No tests were run for this inventory, no runtime token issuance/verification was exercised, and no receiver is marked compliant by inference. AC-01 remains open until the additional path-by-path reconciliation in section 7 is complete.
