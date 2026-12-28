@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "",
   "main": "src/index.js",
+  "bin": {
+    "entry-cli": "./bin/entry-cli.mjs"
+  },
   "scripts": {
     "start": "bash scripts/run-entry.sh",
     "dev": "bash scripts/dev-entry.sh",
