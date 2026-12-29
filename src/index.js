@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { performance, monitorEventLoopDelay } from 'node:perf_hooks';
 import { spawnSync } from 'node:child_process';
 import { DEFAULT_DATA_DIR } from './models/catalog/catalog.js';
 import { openOrMigrateCatalog } from './models/catalog/migrate-to-catalog.js';
@@ -17,7 +18,26 @@ import { createGracefulShutdown, validateRuntimeConfig } from './runtime.js';
 import { assertSupportedNodeRuntime } from './utils/node-runtime-contract.js';
 import { createCatalogStorageTrustAuditor, ensureCatalogDataDirectory } from '../scripts/catalog-storage-trust.mjs';
 
+const startupProfile = process.env.ENTRY_E2E_PROFILE === '1';
+const startupStartedAt = performance.now();
+const startupPhases = [];
+let startupPhaseStartedAt = startupStartedAt;
+const eventLoopDelay = startupProfile ? monitorEventLoopDelay({ resolution: 10 }) : null;
+eventLoopDelay?.enable();
+
+function recordStartupPhase(name) {
+  if (!startupProfile) return;
+  const now = performance.now();
+  startupPhases.push({
+    phase: name,
+    elapsedMs: Math.round(now - startupPhaseStartedAt),
+    sinceStartMs: Math.round(now - startupStartedAt),
+  });
+  startupPhaseStartedAt = now;
+}
+
 assertSupportedNodeRuntime({ version: process.versions.node });
+recordStartupPhase('runtime-contract');
 
 // Enforce owner-only creation for Catalog data, SQLite files and attachments,
 // even when the server is launched directly rather than through start-entry.sh.
@@ -31,6 +51,7 @@ if (!runtimeCheck.ok) {
   console.error('[config error] Invalid startup configuration:', runtimeCheck.errors.join('; '));
   process.exit(1);
 }
+recordStartupPhase('runtime-configuration');
 
 const PORT = runtimeCheck.config.port;
 const HOST = runtimeCheck.config.host;
@@ -76,11 +97,13 @@ const storageTrustAuditor = createCatalogStorageTrustAuditor({
   uid: typeof process.geteuid === 'function' ? process.geteuid() : serviceIdentity.uid,
   username: serviceIdentity.username,
 });
+recordStartupPhase('catalog-storage-trust');
 const catalog = await openOrMigrateCatalog(DATA_DIR, {
   traceConfig: runtimeCheck.config.tracing,
   storageTrustAuditor,
   requireStorageTrust: true,
 });
+recordStartupPhase('catalog-open-and-migrations');
 const app = createApp(catalog, {
   nodeEnv: runtimeCheck.config.nodeEnv,
   disableRateLimit: runtimeCheck.config.disableRateLimit,
@@ -89,7 +112,16 @@ const app = createApp(catalog, {
   traceConfig: runtimeCheck.config.tracing,
 });
 
+recordStartupPhase('application-composition');
+
 const onListen = () => {
+  recordStartupPhase('http-listen');
+  if (startupProfile) {
+    console.log('[e2e-profile] server startup', JSON.stringify({
+      totalMs: Math.round(performance.now() - startupStartedAt),
+      phases: startupPhases,
+    }));
+  }
   const displayHost = HOST && HOST !== '0.0.0.0' && HOST !== '::' ? HOST : 'localhost';
   const sysCount = catalog.listSystems({ includeArchived: true }).length;
   const effectivePort = server.address()?.port ?? PORT;
@@ -125,3 +157,15 @@ process.on('SIGINT', () => {
 process.on('SIGTERM', () => {
   void shutdown('SIGTERM');
 });
+
+if (startupProfile) {
+  process.on('exit', () => {
+    eventLoopDelay?.disable();
+    console.log('[e2e-profile] server event loop', JSON.stringify({
+      meanMs: Number((eventLoopDelay.mean / 1e6).toFixed(2)),
+      p95Ms: Number((eventLoopDelay.percentile(95) / 1e6).toFixed(2)),
+      p99Ms: Number((eventLoopDelay.percentile(99) / 1e6).toFixed(2)),
+      maxMs: Number((eventLoopDelay.max / 1e6).toFixed(2)),
+    }));
+  });
+}
