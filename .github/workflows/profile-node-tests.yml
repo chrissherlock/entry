@@ -52,6 +52,22 @@ jobs:
             echo "Linked SQLite libraries:"
             ldd "$node_bin" 2>/dev/null | grep -i sqlite || echo 'No dynamically linked SQLite library detected.'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Measure first full npm test run after dependency installation
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+          import time
+
+          print("Measurement: first npm test run after npm ci", flush=True)
+          print("Node:", subprocess.check_output(["node", "--version"], text=True).strip(), flush=True)
+          print("Logical CPUs:", os.cpu_count(), flush=True)
+          start = time.perf_counter()
+          result = subprocess.run(["npm", "test"], check=False)
+          elapsed = time.perf_counter() - start
+          print(f"END_TO_END_NPM_TEST_SECONDS={elapsed:.3f}", flush=True)
+          raise SystemExit(result.returncode)
+          PY
       - name: Run full-suite timing without V8 CPU profiler and trace SQLite WAL locks
         env:
           LD_PRELOAD: ${{ github.workspace }}/.artifacts/libsqlite-fcntl-lock-trace.so
@@ -70,6 +86,22 @@ jobs:
           else
             echo "No SQLite WAL shared-memory lock trace was produced." >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Measure warm repeat of full npm test
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+          import time
+
+          print("Measurement: immediate repeat npm test after profiling run", flush=True)
+          print("Node:", subprocess.check_output(["node", "--version"], text=True).strip(), flush=True)
+          print("Logical CPUs:", os.cpu_count(), flush=True)
+          start = time.perf_counter()
+          result = subprocess.run(["npm", "test"], check=False)
+          elapsed = time.perf_counter() - start
+          print(f"END_TO_END_NPM_TEST_SECONDS={elapsed:.3f}", flush=True)
+          raise SystemExit(result.returncode)
+          PY
       - name: Upload test profile and SQLite WAL lock trace
         if: always()
         uses: actions/upload-artifact@v6
