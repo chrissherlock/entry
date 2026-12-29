@@ -63,3 +63,10 @@ This is not automatically a defect: an erp2 token can be an identity assertion r
 
 
 Further source evidence: the current erp2 typed envelope permits only human and integration principals; it is not a generic service-principal token. The verifier does not require jti presence (although issuance creates one) and does not query current user/session status or a revocation list. The generic Leasing middleware reconstructs role/application-access claims from the signed token. This leaves role freshness and principal disablement semantics tied to the token's validity window unless another receiver control intervenes. The completed #939 erp1 retirement is separate and is not reopened by this current erp2 review. See inventory section 22.
+
+
+## Key-source finding: current HMAC domains may share a secret
+
+Source review found that shared identity uses options.identitySecret, then ENTRY_IDENTITY_SECRET, then a deterministic application-derived fallback. First-party dispatch uses an explicit override, then ENTRY_INTERNAL_DISPATCH_SECRET, then ENTRY_IDENTITY_SECRET, then a process-local random fallback. Thus, when only ENTRY_IDENTITY_SECRET is configured, the erp2 and module-dispatch HMAC mechanisms share the same secret; when neither is configured, their fallback behaviours differ and dispatch proof may be process-local. This is not evidence of the deployed environment values.
+
+The target design must require explicit production secret provisioning, separate cryptographic key domains, service/module key isolation where justified, key identifiers, rotation overlap and compromise response. No fallback secret may silently become a production trust root. See inventory section 23.
