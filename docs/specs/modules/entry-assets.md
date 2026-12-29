@@ -52,6 +52,7 @@ flowchart LR
 ### Current implementation status — Treasury and Tax boundaries
 
 - **Assets→Books:** Implemented through the durable `asset_events_outbox` and Books-owned journal derivation.
+- **Payables↔Assets:** The diagram's capital-purchase reference is a declared/manual-or-planned relationship. Payables invoice records do not currently carry an asset ID, asset class or capitalisation request; Assets exposes no Payables receiver or adapter. Reconcile under #1030/#1045 before describing this as a live integration.
 - **Assets↔Treasury:** No Assets/Treasury client, service injection, event, query or settlement callback is implemented. Asset disposal/acquisition accounting may use the Books account role `treasury.cash_at_bank`; this is a ledger-account reference, not a Treasury transaction or bank-evidence link. Treasury bank-statement reconciliation remains separate.
 - **Assets→Tax:** Tax depreciation/balancing-adjustment schedules are a declared target relationship. No Assets producer or Tax receiver/feed was located in current source; reconcile under #1037.
 - **External cash evidence:** A sale proceeds amount on an Assets disposal is an operational fact used to derive the Books journal. It is not, by itself, proof that the bank received funds or that Treasury matched a bank statement line.
