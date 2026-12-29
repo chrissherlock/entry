@@ -299,10 +299,14 @@ test('concurrent same-key ledger events with different payloads produce one post
   assert.equal(outcomes.length, 2);
   const successful = outcomes.filter((outcome) => outcome.kind === 'result');
   const rejected = outcomes.filter((outcome) => outcome.kind === 'error');
-  assert.equal(successful.length, 1);
-  assert.equal(rejected.length, 1);
+  assert.equal(successful.length, 1, `Exactly one different-payload request must post; worker outcomes: ${JSON.stringify(outcomes)}`);
+  assert.equal(rejected.length, 1, `Exactly one different-payload request must be rejected; worker outcomes: ${JSON.stringify(outcomes)}`);
   assert.equal(successful[0].result.status, 'posted');
-  assert.equal(rejected[0].error.status, 409);
+  assert.equal(
+    rejected[0].error.status,
+    409,
+    `The losing different-payload request must receive HTTP 409, not a storage/transaction error; worker outcomes: ${JSON.stringify(outcomes)}`
+  );
   assert.match(rejected[0].error.message, /Idempotency-Key/);
   assert.doesNotMatch(rejected[0].error.message, /SQLITE_CONSTRAINT|UNIQUE constraint failed/i);
 
