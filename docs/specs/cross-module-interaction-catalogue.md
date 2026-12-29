@@ -1417,6 +1417,40 @@ Books defines `LedgerError` in `src/models/ledger/ledger.js`. A repository-wide 
 **Status:** SOURCE DEPENDENCIES CONFIRMED; no code changed and no tests executed.
 
 
+
+### 11.24.20 Books→subledger control-balance queries bypass module APIs
+
+**Required architecture:** Books is not exempt from the module boundary. A Books reconciliation query that needs a module-owned balance must call that module's published reconciliation API endpoint. Calling an accessor on another module's router/service object is still an in-process cross-module interaction and is prohibited.
+
+**Observed source path**
+
+`src/app.js::fetchSubledgerBalances` currently has five module branches:
+
+| Receiving module | Current caller behaviour | Published endpoint |
+|---|---|---|
+| Leasing | If `ENTRY_LEASING_BASE_URL` is configured, sends HTTP to the remote API. If it is absent, calls `leasingApp.getLeasingContextForSlug(slug).enterprise.getControlBalances()` in-process. | `GET /api/v1/reconciliation/control-balances` |
+| Receivables | Calls `receivablesApp.getControlBalancesForSlug()` in-process. | `GET /api/v1/reconciliation/control-balances` |
+| Loans | Calls `loanApp.getControlBalancesForSlug()` in-process. | `GET /api/v1/reconciliation/control-balances` |
+| Treasury | Calls `treasuryApp.getControlBalancesForSlug()` in-process. | `GET /api/v1/reconciliation/control-balances` |
+| Investments | Calls `investmentsApp.getControlBalancesForSlug()` in-process. | `GET /api/v1/reconciliation/control-balances` |
+
+The five module routers are constructed in `src/app.js` and retained under `app.erpApps`; the Books-side bridge invokes the exported helper methods rather than making requests to the published endpoints. Only Leasing has an HTTP branch, and it is conditional on a separately configured base URL; the in-process fallback remains active when that variable is absent. The existence of a route on the receiving module does not make a direct service call compliant.
+
+**Consequences**
+
+- The receiver's API authentication, service identity/audience checks, delegated capability, request validation, scope enforcement and response contract are bypassed by the direct calls.
+- Behaviour changes depending on whether `ENTRY_LEASING_BASE_URL` happens to be configured; a deployment setting must not determine whether the module boundary is honoured.
+- Books' tie-out orchestration depends on private router methods (`getControlBalancesForSlug`, `getLeasingContextForSlug`) rather than stable published contracts.
+- The current query contract and scope defects are already tracked in #1119; this is an additional transport violation within that same workstream, not a reason to create a duplicate issue.
+
+**Required correction and ownership**
+
+- [#1119](https://github.com/chrissherlock/entry/issues/1119) owns the Books-side bridge: remove all direct `app.erpApps.<module>App` calls from `fetchSubledgerBalances`; call the published endpoint for every supported module in every deployment mode; no in-process fallback; define the common endpoint/response, authentication, scope, timeout and failure contract before implementation.
+- [#1104](https://github.com/chrissherlock/entry/issues/1104) AC-08 owns the cross-cutting API-only rule and security contract for the calling Books service and receiving module.
+- The owning module issues retain responsibility for their own balance calculation and receiver-side scope correction; #1119 owns only the Books query orchestration and common contract.
+
+**Classification:** CONFIRMED IMPLEMENTATION VIOLATION. This is not an acceptable local optimisation. All five branches must cross their receiver's API boundary, including on a single-process MacBook deployment. Source review only; no code changes or tests executed.
+
 ## 11.25 External systems and third-party boundary — first source-backed inventory
 
 **Status: PARTIAL.** The inspected backend source and canonical operational guides show that named external-system interactions are predominantly operator-mediated or file-based. No provider-specific bank, ATO, payroll-provider, payment-provider, external identity or cloud document-storage API connector was located. A generic configurable outbound webhook capability does exist, but no named provider deployment is established; its destination/egress security is separately tracked by #1122. A future specification, tax rule reference or external source field is not evidence of a deployed named connection.
