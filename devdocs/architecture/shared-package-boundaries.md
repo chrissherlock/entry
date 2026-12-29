@@ -29,7 +29,7 @@ Reverse dependencies previously imported from `src/` are now owned by `packages/
 
 ## 4. Residual satellite imports — #1121 implementation update
 
-The repository-wide AC-01 inventory classified 18 runtime/service consumers for migration to `packages/shared-runtime`. The five migration/legacy scripts below are explicitly dispositioned and are not automatically migrated because old alpha-data compatibility is outside the default scope.
+The repository-wide AC-01 inventory classified 18 residual runtime/service consumers for migration to `packages/shared-runtime`. The table also includes representative already-compliant consumers for context. The five migration/legacy scripts below are explicitly dispositioned and are not automatically migrated because old alpha-data compatibility is outside the default scope.
 
 | Runtime/service file | Generic primitive(s) | Current implementation disposition |
 |---|---|---|
@@ -42,7 +42,9 @@ The repository-wide AC-01 inventory classified 18 runtime/service consumers for 
 | `apps/leasing/app.js` | `withTransaction` | Migrated to shared-runtime. |
 | `apps/leasing/outbox-dispatcher.js` | Transaction/time and trace-context/event helpers | Consolidated imports onto shared-runtime. |
 | `apps/leasing/novated-opening.js` | `withTransaction` | Migrated to shared-runtime. |
+| `apps/leasing/service.js` | Transaction/time helpers | Already uses shared-runtime. |
 | `apps/loans/loan-audit-service.js` | `runInTransaction`, `utcNowIso` | Migrated to shared-runtime. |
+| `apps/loans/outbox-dispatcher.js` | Trace/delivery helpers | Already uses shared-runtime. |
 | `apps/stock/consumables.js` | `withTransaction`, `utcNowIso` | Migrated to shared-runtime. |
 | `apps/stock/warehouse-engine.js` | `withTransaction` | Migrated to shared-runtime. |
 | `apps/stock/inventory-service.js` | `withTransaction`, `utcNowIso` | Already uses shared-runtime; retains domain-specific `normalizeUtcTimestamp` import. |
