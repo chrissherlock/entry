@@ -353,6 +353,7 @@ The shared contract suite and module-specific integration suites MUST cover:
 - retry by a different dispatcher without identity drift;
 - queued event processed after grant revocation;
 - disabled module/service, key rotation and compromised credential response;
+- cryptographic key-domain separation between identity assertions, producer-origin proofs and protected security envelopes; reject production startup when required secrets are absent or unsafe fallback keys would be used;
 - principal disablement, session revocation and token revocation after issuance, including the defined maximum stale-authority window;
 - missing or wrong recipient audience for every receiver path that requires recipient binding, distinguishing identity-only assertions from operation-authority grants;
 - policy-service outage, stale cache and fail-closed behaviour;
