@@ -82,6 +82,8 @@ The current shared-identity implementation in `packages/shared-identity/index.js
 
 This is an identity/context assertion, not automatically a producer permission. Generic service tokens are not silently converted into typed human or integration principals. Audience, accounting scope, expiry and receiver verification must be checked on the actual path; the existence of helper functions does not prove universal adoption.
 
+**Current source caveat — unsafe signing-key fallback:** the normal `src/index.js` process bootstrap calls `createApp(catalog, ...)` without an `identitySecret` option. `src/app.js` passes `options.identitySecret` to `createSharedIdentity()`, and `packages/shared-identity/index.js` resolves an explicit override, then `ENTRY_IDENTITY_SECRET`, then `SHA-256('entry-erp-local-identity-secret')`. If `ENTRY_IDENTITY_SECRET` is absent, the current code uses a deterministic source-known key. The actual deployed environment value has not been inspected. Production conformance therefore requires explicit secret provisioning and startup failure rather than this fallback; the test/development secret path must be explicit and isolated. #1104 AC-03 owns the security requirement and ADR-0028; #1132 owns the broader configuration/secret-delivery architecture.
+
 ### 4.2.1 Interactive login and session authority — convergence requirement
 
 The current main application has a concrete overlap between the active login/session path and an unused second session implementation in the shared identity package. This is an architectural defect to resolve, not a target state to preserve.
