@@ -1308,6 +1308,39 @@ Core-specific `CoreError`, schema ownership, governance, membership, audit polic
 
 **Status:** CONFIRMED SOURCE-LEVEL DEPENDENCY DEFECT; runtime impact and regression behaviour remain to be verified. Source inspection only; no tests executed in this catalogue pass.
 
+
+### 11.24.17 Catalog Admin change-package promotion into Books
+
+Catalog Admin has a privileged platform-to-Books operation for promoting signed configuration change packages. This is not a routine business-module integration and is not an ordinary tenant user posting path.
+
+**Observed execution path**
+
+1. `POST /api/v1/catalog/packages/:id/promote` is guarded by `requireCatalogAuth`; the initiating human is `req.catalogUser`, a Catalog Admin principal, not a tenant `req.user`.
+2. The controller passes `req.catalogUser.username` to `catalog.applyChangePackageToStage()`. The Catalog router's audit-context middleware separately captures `actorId`, `requestId`, `authMethod`, source IP and user agent for Catalog audit events.
+3. Catalog verifies the package HMAC/integrity, source/target stage rules, the DEV→TEST→PROD sign-off gate and creates a protected pre-promotion backup before applying the package to the target system.
+4. `applyChangePackageToStage()` resolves the target tenant context and calls `applyConfigPackage()` against the target Books DB. The Books-side function uses a single `BEGIN IMMEDIATE` transaction to apply the allowed configuration sections and append a consolidated Books migration audit row. This is a controlled platform migration operation, not an ordinary module runtime identity writing into Books.
+5. When opening balances are explicitly included and the target diff permits them, the package path removes the prior opening entry and creates the replacement through Books `postValidatedJournalEntry()`, with `allowClosedPeriod: true` and an explicit `systemOriginReason`. It does not insert journal rows through an unvalidated generic path.
+6. Catalog separately records `promotion_history` and a hash-chained Catalog audit event containing the package ID, target, stage transition, backup and summary.
+
+**Authority and provenance distinction**
+
+- The Catalog Admin session is the human initiating principal. It is not converted into a tenant Books user or ERP principal.
+- Catalog is the trusted platform component executing the privileged promotion. The Books posting function is the internal accounting mechanism; it is not the initiating principal.
+- The Books migration audit row records `actor_user_id = NULL`, `actor_username`, `actor_duty = 'admin'` and `actor_role = 'catalog_admin'`, plus package/version/target/stage metadata. The Catalog audit context separately records the stable Catalog `actorId`, `requestId` and `authMethod`.
+- The current Books-side migration audit details include `packageId`, target system/environment and stage transition, but do not persist the Catalog audit-event ID or Catalog request ID. The Catalog audit record has the stable Catalog actor ID and request ID. A join by package ID, target and stage may be possible, but the source does not prove that this is a unique, immutable, retry-safe cross-store join for repeated promotions.
+- Package HMAC integrity and the DEV→TEST→PROD gate prove package integrity and workflow state; they do not replace Catalog Admin authentication, actor provenance or Books-side accounting validation.
+
+**Disposition and ownership**
+
+This is an authorised exceptional platform migration path, with Catalog Admin authentication, signed-package verification, stage governance, pre-promotion backup, transactional Books mutation and separate Catalog/Books audit records. It should remain explicitly documented as a privileged platform operation, not be treated as a general-purpose bypass for other modules.
+
+- [#1104](https://github.com/chrissherlock/entry/issues/1104) owns the trust/authority distinction between Catalog Admin principal, Catalog execution identity and Books posting authority.
+- [#1102](https://github.com/chrissherlock/entry/issues/1102) owns preservation of the initiating Catalog Admin principal through the Books migration/journal evidence, including a durable unique cross-store correlation reference.
+- [#1103](https://github.com/chrissherlock/entry/issues/1103) owns the queryable audit lineage between Catalog audit, promotion history, Books migration audit and any opening-balance journal.
+- #1109 records the source path and current evidence; it does not absorb those remediation responsibilities.
+
+**Status:** IMPLEMENTED PRIVILEGED WORKFLOW; stage/signature/backup/transaction/audit behaviour has existing integration coverage, but this source review did not execute tests. Stable Catalog-principal provenance and a guaranteed unique Catalog↔Books audit join remain unverified.
+
 ## 11.25 External systems and third-party boundary — first source-backed inventory
 
 **Status: PARTIAL.** The inspected backend source and canonical operational guides show that named external-system interactions are predominantly operator-mediated or file-based. No provider-specific bank, ATO, payroll-provider, payment-provider, external identity or cloud document-storage API connector was located. A generic configurable outbound webhook capability does exist, but no named provider deployment is established; its destination/egress security is separately tracked by #1122. A future specification, tax rule reference or external source field is not evidence of a deployed named connection.
