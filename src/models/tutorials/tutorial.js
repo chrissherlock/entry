@@ -737,7 +737,9 @@ export function createTutorial(db, ledger, auth) {
       // Clear any year-end fiscal close & period lock if replaying anything up to Month 12
       db.prepare('DELETE FROM fiscal_year_closes WHERE ledger_id = ?').run(ledgerId);
       db.prepare("UPDATE fiscal_periods SET status = 'open' WHERE ledger_id = ?").run(ledgerId);
-      db.prepare("UPDATE ledgers SET lock_through_date = '' WHERE id = ?").run(ledgerId);
+      db.prepare(
+        "UPDATE ledgers SET lock_through_date = '', fiscal_year_start = ?, fiscal_year_end = ? WHERE id = ?"
+      ).run(cur.fiscalYearStart, cur.fiscalYearEnd, ledgerId);
 
       // Tutorial replay never deletes posted journal history. Reverse only the
       // entries owned by the steps being replayed, retaining originals and
