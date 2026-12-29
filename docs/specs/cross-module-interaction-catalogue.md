@@ -868,11 +868,29 @@ The final anchor audit adds no new module pairs and finds no missed Investments-
 | Scheduling and background execution | No common scheduler/job-runner package was identified in the source search. Payroll's app owns a 30-second timer for its Leasing acknowledgement outbox; other recovery/dispatch paths are module-specific. | Payroll acknowledgement dispatch is the only explicit recurring module timer found in this pass. Other outbox dispatchers and period-end/depreciation workflows are route/manual/worker-specific and need full invocation tracing. | PARTIAL — no central scheduling service established. Trace worker start/stop, system principal, tenant isolation, locking and shutdown semantics before proposing consolidation. |
 | Notifications | Books external webhook subscriptions and delivery in `src/models/integrations/outbox.js` / `src/controllers/integrations.js`; no general human-notification package or sender. | Ledger event subscriptions deliver to external URLs with HMAC signatures, secret rotation, bounded retries, dead-lettering and audited replay. This is not an in-app/email/SMS/push reminder service. | PARTIAL — external webhook delivery exists; human notification service remains NOT FOUND. Destination SSRF/egress controls are open under #1122 and create/rotate audit attribution under #1103. |
 
-### 11.24.1 Shared configuration contract correction
+### 11.24.1 Platform-service dependency edges
+
+The platform services also depend on one another. The following direct package/core dependencies were confirmed from imports and composition; this is distinct from module-to-platform consumption.
+
+| Platform service / core component | Direct dependency | Evidence and boundary |
+|---|---|---|
+| `packages/shared-runtime` | Node.js built-ins only | Foundational leaf package. Its public index re-exports SQLite transaction/time, password, tracing-bridge, money and fixed-point primitives; it does not import from `src/**` or `apps/**`. |
+| `packages/shared-identity` | `packages/shared-runtime` | Uses shared password hashing/verification, transaction and UTC timestamp primitives; owns its identity SQLite schema, sessions and typed-context token functions. |
+| `packages/shared-config` | `packages/shared-runtime`; local `trusted-url.js` | Uses shared transaction/time primitives and re-exports trusted URL validation plus module HMAC signing/verification. It does not depend on shared identity. |
+| `packages/shared-outbox` | `packages/shared-runtime` and `packages/shared-config` | Uses shared transaction/time/tracing primitives and `signModuleDispatchHeader`; common delivery engine is composed with module-owned persistence and destination adapters. |
+| `src/middleware/request-tracing.js` | `packages/shared-runtime/tracing-bridge.js` | Registers the AsyncLocalStorage tracing implementation with the neutral bridge consumed by shared packages and migrated modules. |
+| `src/models/shared/cross-module-contracts.js` | `src/models/erp/sod-conflict-matrix.js` | Technical cross-module role registry imports the canonical `MODULE_ROLE_CATALOG`; this is a core source dependency, not an independently packaged service. |
+| Books ledger-event receiver | Books DB/ledger core, module registry and request-tracing | `src/models/accounting/ledger-events.js` uses the Books DB compatibility facade, Books ledger validation, canonical module registry and request-tracing. It remains a Books-owned receiver, not a neutral shared service. |
+| Core audit and module audit stores | Books/core DB helpers and module-owned persistence | `src/models/auth/audit.js` uses the Books DB facade; other module audit tables/services remain separate. No common audit package is established; #1103 owns convergence. |
+| Books reconciliation bridge | Books app plus module-owned control-balance endpoints | `fetchSubledgerBalances` is a Books-owned orchestration layer querying selected module APIs; it is not a universal shared reconciliation service. #1119 owns missing branches. |
+
+The dependency direction is intentionally layered: `shared-runtime` is a leaf; shared identity/config/outbox consume it; outbox additionally consumes shared-config signing; module apps consume shared packages; core Books/auth/tracing composition remains in `src/**`. Do not reverse this direction by moving module/domain logic into the shared packages.
+
+### 11.24.2 Shared configuration contract correction
 
 The header comment in `packages/shared-config/index.js` previously stated that every satellite module owns an `app_config` table and exposes standard `/health` and `/api/v1/config` routes. Source shows that `mountStandardModuleEndpoints()` is an opt-in helper currently used by Leasing, Loans, Stock and Payroll. Other modules expose their own health routes and do not necessarily require a mutable module-config API. The comment is corrected to say modules that need local settings may opt into the helper; no new module config endpoint is required by this inventory alone.
 
-### 11.24.2 Shared platform remediation ownership
+### 11.24.3 Shared platform remediation ownership
 
 - Shared identity, credential/delegation and receiver enforcement convergence: #1104.
 - Initiating-principal propagation: #1102.
