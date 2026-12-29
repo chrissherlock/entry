@@ -117,7 +117,7 @@ Projects has a `linked_asset_id` field, and Assets can persist a `sourceProjectI
 ### 4.1 Core Inputs & Outputs
 
 - **Inputs:** Project headers (client/internal type, contract value, estimated total cost, start/target dates), WBS tree nodes, CapEx Gate evidence & approvals, time/material/subcontractor cost entries, and PoC/EVM period evaluation triggers.
-- **Outputs:** Budget-vs-actual WBS rollups, EVM metrics (CPI, SPI, EAC, PoC %), CIP commissioning packets for `Entry.Assets`, and idempotent `project.*` outbox events.
+- **Outputs:** Budget-vs-actual WBS rollups, EVM metrics (CPI, SPI, EAC, PoC %), Books-facing idempotent `project.*` outbox events, and source-cost/CIP data that can support a future Assets commissioning packet. An automated CIP commissioning packet/hand-off to `Entry.Assets` is not currently emitted; see [#1114](https://github.com/chrissherlock/entry/issues/1114).
 
 ### 4.2 Precision, Rounding & Period Lock
 
@@ -142,7 +142,7 @@ flowchart TD
     OUT1 --> EVAL{Client Contract<br/>EVM / PoC Run?}
     EVAL -->|Yes| POC[Calculate Cumulative PoC &<br/>Incremental Earned Revenue]
     POC --> OUT2[Enqueue project.revenue_recognized]
-    EVAL -->|CIP Complete| COMM[Commission CIP Total<br/>into Entry.Assets]
+    EVAL -.->|CIP Complete (target only;<br/>production hand-off not wired)| COMM[Future Assets Commissioning<br/>via #1114]
 ```
 
 ### 4.4 Project Lifecycle State Machine (UML State Machine)
