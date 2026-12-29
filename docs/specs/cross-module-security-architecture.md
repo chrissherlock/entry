@@ -166,14 +166,16 @@ The following identities MUST remain separate in data structures, APIs, policy d
 
 ### 5.1 Principal classes
 
-The system MUST support, at minimum:
+The system MUST distinguish these principal and execution identities:
 
 - **Human principal:** tenant-local human identity authenticated by Entry.
 - **Integration principal:** tenant-local managed integration identity, with its own credential and configured capabilities.
-- **Service principal:** a first-party module or platform service identity, registered against canonical module/service identity and deployment instance where applicable.
-- **System principal:** a named, governed non-human initiator for scheduled or autonomous work. A generic null actor, arbitrary string or dispatcher identity MUST NOT stand in for a system principal.
+- **Service-account principal:** durable tenant-scoped non-human initiating principal with `principalType: service_account` and an immutable tenant-local `principalId`, as defined by #639 and accepted under #637. Its credentials are separate from the principal. This principal type is not yet enabled by the current `erp2` receivers; it MUST remain unsupported/denied until the separately gated implementation and receiver support are complete.
+- **Service principal:** the immediate caller identity for a first-party module or platform service, registered against canonical module/service identity and deployment instance where applicable. This identifies the current actor, not the tenant-owned initiating subject.
 
-A service principal is not a human principal. A dispatcher retrying a user's event does not become the initiator. Where a workflow is genuinely autonomous, the originating system principal MUST be recorded explicitly, along with the policy or schedule that authorised the action.
+**System-owned work is an execution origin, not an excuse for an anonymous actor.** Tenant-owned autonomous business actions MUST use an explicitly registered durable non-human subject (the service-account contract when enabled); platform-owned operations MUST use a canonical platform service identity and record the governing schedule/policy. A separate typed `system` principal MUST NOT be introduced or assumed without an ADR defining how it differs from `service_account` and service identity. Generic null actors, arbitrary strings, dispatcher identities and token IDs MUST NOT stand in for an initiating principal.
+
+A service principal is not a human or service-account principal. A dispatcher retrying a user's event does not become the initiator. Every operation records both the authenticated immediate actor and the original subject, even when the action is service-owned.
 
 ### 5.2 Multi-hop delegation
 
