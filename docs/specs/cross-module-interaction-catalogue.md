@@ -780,7 +780,7 @@ Continue with Pass 11 — Projects against Investments. Preserve #1114 as the si
 
 ### Pairwise first-pass completion
 
-The prescribed pairwise order has now covered all 66 unique unordered module pairs at least once in source review (132 directed relationship questions considered). This is **first-pass coverage**, not completion of verification: every pair remains subject to the deeper source/route/configuration/test evidence requirements in the catalogue. Current classifications deliberately retain NOT INVESTIGATED, DECLARED ONLY, PARTIAL and REFERENCE ONLY where evidence is incomplete; no pair is marked VERIFIED or CONFIRMED NO INTERACTION solely because a search returned no match.
+The prescribed pairwise order has now covered all 66 unique unordered module pairs in source review (132 directed relationship questions considered). All 66 pairs have a first-pass source/specification classification: 29 CONFIRMED NO INTERACTION, 21 PARTIAL/TEST-ONLY/mixed, and 16 DECLARED/REFERENCE/FUTURE/INDIRECT. No pair remains NOT INVESTIGATED and none is fully VERIFIED. This is classification coverage, not completion of contract, deployment, lifecycle, failure/recovery or test verification. The 29 no-interaction outcomes are supported by app/service, composition and specification checks, not by an absent search result alone.
 
 ### Platform-service inventory — discovery register
 
@@ -993,7 +993,7 @@ This review closes the remaining uninvestigated pair classifications. It does **
 
 ### Pairwise classification result
 
-All 66 unique business-module pairs (132 directed relationship questions) now have a first-pass source/specification classification. The six previously uninvestigated direct-pair checks are classified CONFIRMED NO INTERACTION in current supported source; Books↔Tax remains DECLARED ONLY / PARTIAL. Current pairwise totals: **66/66 classified; 0/66 NOT INVESTIGATED; 28/66 CONFIRMED NO INTERACTION; 0/66 fully VERIFIED.** These are classification counts only. Shared platform-service and external-system inventories remain first-pass/incomplete, and the deeper evidence standard remains outstanding. No tests were executed for this source/documentation review.
+All 66 unique business-module pairs (132 directed relationship questions) now have a first-pass source/specification classification. The six previously uninvestigated direct-pair checks are classified CONFIRMED NO INTERACTION in current supported source; Books↔Tax remains DECLARED ONLY / PARTIAL. Current pairwise totals: **66/66 classified; 0/66 NOT INVESTIGATED; 29/66 CONFIRMED NO INTERACTION; 21/66 PARTIAL/TEST-ONLY/mixed; 16/66 DECLARED/REFERENCE/FUTURE/INDIRECT; 0/66 fully VERIFIED.** These are classification counts only. Shared platform-service and external-system inventories remain first-pass/incomplete, and the deeper evidence standard remains outstanding. No tests were executed for this source/documentation review.
 
 
 ## Shared identity, authorisation and tenant-context reconciliation — 2026-12-29
