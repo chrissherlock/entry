@@ -263,7 +263,10 @@ test('concurrent same-key ledger events on independent SQLite connections commit
   });
 
   assert.equal(outcomes.length, 2);
-  assert.ok(outcomes.every((outcome) => outcome.kind === 'result'));
+  assert.ok(
+    outcomes.every((outcome) => outcome.kind === 'result'),
+    `Concurrent same-key attempts must both succeed; worker outcomes: ${JSON.stringify(outcomes)}`
+  );
   const results = outcomes.map((outcome) => outcome.result);
   assert.ok(results.every((result) => result.status === 'posted'));
   assert.deepEqual(results.map((result) => result.idempotentReplay).sort(), [false, true]);
