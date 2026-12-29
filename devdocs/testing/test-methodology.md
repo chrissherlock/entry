@@ -147,6 +147,19 @@ When a test fails:
 6. Run the focused test, relevant neighbouring tests and the complete required suites.
 7. Verify the latest commit SHA in CI before merge.
 
+### Mandatory response to flaky or suspected-flaky tests
+
+A flaky test is a defect in the engineering feedback system, not harmless CI noise. Stop the current workstream as soon as a test exhibits unexplained pass/fail variation, a race, order dependence, intermittent timeout, shared-resource collision or other nondeterministic result. Treat it as suspected flakiness while investigating; do not require repeated reproduction before taking it seriously.
+
+1. Preserve the first failure and its exact commit, command, environment, shard, logs and artifacts. Do not rerun first and allow the original evidence to disappear.
+2. Reproduce at the narrowest useful scope, then compare isolated and full-suite execution, concurrency, order, cold/warm state and platform where relevant.
+3. Identify and repair the root cause in production code, test logic, fixture lifecycle, synchronization, resource isolation or environment provisioning. Do not weaken the invariant or accept transient database/resource errors as valid outcomes.
+4. A passing rerun is diagnostic evidence only; it does not prove the test is reliable. Verify the repaired test repeatedly under the conditions that exposed the failure and in the relevant full suite/CI path.
+5. If repair cannot be completed promptly and the test blocks other work, temporarily disable/quarantine the smallest affected test scope to restore momentum. Record the exact test, reason, first-failure evidence, risk, owner, restoration condition and a linked repair issue with explicit acceptance gates. Keep all unaffected tests and required checks enabled. The quarantine must be visible in the test and CI reports.
+6. Return to the repair as tracked work, restore the test to the normal required suite, and verify repeatable success before closing the repair issue. A temporary skip is never a completed disposition.
+
+Never use blind retries, arbitrary sleeps, unexplained timeout increases, suppressed errors or weakened assertions to manufacture a green result. If an intermittent failure is later shown to be an external infrastructure incident rather than test flakiness, retain the evidence and explain that conclusion before resuming the original workstream.
+
 When moving or consolidating tests:
 
 - preserve original test titles and every meaningful assertion unless a separately reviewed change proves equivalent or stronger failure sensitivity;
