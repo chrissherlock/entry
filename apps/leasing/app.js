@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import expressPkg from 'express';
 import { LedgerError } from '../../src/models/ledger/ledger.js';
 import { createTrustedIdentityContext, isTrustedIdentityContext } from '../../packages/shared-identity/index.js';
-import { withTransaction } from '../../src/models/ledger/db.js';
+import { withTransaction } from '../../packages/shared-runtime/index.js';
 import {
   getLocalConfig,
   mountStandardModuleEndpoints,

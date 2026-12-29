@@ -57,3 +57,89 @@ test('#920 AC-04.1: documented satellite service factories expose JSDoc contract
     assert.match(jsdoc, /@throws\b/, `${file}:${fn} JSDoc must declare @throws`);
   }
 });
+
+
+test('#1121 AC-04.1: satellite runtime consumers use shared-runtime for generic transaction/time/tracing primitives', () => {
+  const runtimeConsumers = [
+    'apps/receivables/service.js',
+    'apps/receivables/app.js',
+    'apps/payables/service.js',
+    'apps/assets/service.js',
+    'apps/investments/service.js',
+    'apps/treasury/service.js',
+    'apps/leasing/app.js',
+    'apps/leasing/outbox-dispatcher.js',
+    'apps/leasing/novated-opening.js',
+    'apps/loans/loan-audit-service.js',
+    'apps/loans/outbox-dispatcher.js',
+    'apps/stock/consumables.js',
+    'apps/stock/warehouse-engine.js',
+    'apps/stock/inventory-service.js',
+    'apps/projects/job-costing.js',
+    'apps/projects/service.js',
+    'apps/payroll/accounting-configuration.js',
+    'apps/payroll/run-lifecycle-service.js',
+    'apps/payroll/acknowledgement-dispatcher.js',
+    'apps/payroll/calculation-batch-service.js',
+    'apps/payroll/payroll-service.js',
+    'apps/tax/service.js',
+  ];
+
+  const allowedLedgerDomainImports = new Map([
+    ['apps/stock/inventory-service.js', ['normalizeUtcTimestamp']],
+    ['apps/payroll/run-lifecycle-service.js', ['normalizeUtcTimestamp']],
+  ]);
+
+  for (const relPath of runtimeConsumers) {
+    const src = readRepoFile(relPath);
+    const ledgerImports = [...src.matchAll(
+      /import\s*\{([^}]+)\}\s*from\s*['"][^'"]*src\/models\/ledger\/db\.js['"]/g
+    )]
+      .flatMap((match) =>
+        match[1].split(',').map((name) => name.trim().replace(/\s+as\s+\w+$/, ''))
+      )
+      .filter(Boolean)
+      .sort();
+    const allowed = [...(allowedLedgerDomainImports.get(relPath) || [])].sort();
+
+    assert.deepEqual(
+      ledgerImports,
+      allowed,
+      `${relPath} may retain only its explicitly approved domain-specific ledger helper import`
+    );
+    assert.doesNotMatch(
+      src,
+      /from\s*['"][^'"]*src\/middleware\/request-tracing\.js['"]/,
+      `${relPath} must use the shared-runtime tracing bridge, not the Books request-tracing module directly`
+    );
+    assert.match(
+      src,
+      /from\s*['"]\.\.\/\.\.\/packages\/shared-runtime\/index\.js['"]/,
+      `${relPath} must consume its generic runtime/tracing contract from packages/shared-runtime`
+    );
+  }
+});
+
+test('#1121 AC-03.1: Books ledger DB compatibility facade delegates generic primitives to shared-runtime', () => {
+  const src = readRepoFile('src/models/ledger/db.js');
+  assert.match(
+    src,
+    /from\s*['"]\.\.\/\.\.\/\.\.\/packages\/shared-runtime\/index\.js['"]/,
+    'Books DB module must import generic transaction/time primitives from shared-runtime'
+  );
+  assert.match(
+    src,
+    /export\s*\{\s*runInTransaction\s*,\s*withTransaction\s*,\s*utcNowIso\s*\}/,
+    'Books DB module must preserve its public compatibility exports'
+  );
+  assert.doesNotMatch(
+    src,
+    /export function (runInTransaction|utcNowIso)\s*\(/,
+    'Books DB module must not maintain duplicate generic primitive implementations'
+  );
+  assert.match(
+    src,
+    /import\s*\{\s*recordCurrentTraceEvent\s*\}\s*from\s*['"][^'"]*middleware\/request-tracing\.js['"]/,
+    'Books DB module must preserve request-tracing bridge registration and core audit trace hooks'
+  );
+});

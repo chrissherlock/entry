@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { runInTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { runInTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 import { assertTrustedServiceUrl, signModuleDispatchHeader } from '../../packages/shared-config/index.js';
 import { employeeVehicleEventSignatureKey } from '../../packages/shared-config/employee-vehicle-event-signature.js';
 import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';

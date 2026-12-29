@@ -1,4 +1,4 @@
-import { withTransaction } from '../../src/models/ledger/db.js';
+import { withTransaction } from '../../packages/shared-runtime/index.js';
 import { LedgerError } from '../../src/models/ledger/ledger.js';
 import { normalizeIsoDate } from './novated-lease-engine.js';
 

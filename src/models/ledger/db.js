@@ -4,6 +4,12 @@
  */
 
 import crypto from 'node:crypto';
+// Generic transaction/time primitives are owned by shared-runtime.
+import {
+  runInTransaction,
+  withTransaction,
+  utcNowIso,
+} from '../../../packages/shared-runtime/index.js';
 import { recordCurrentTraceEvent } from '../../middleware/request-tracing.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,6 +33,10 @@ import { applyControlAccountMigrationV2 } from './control-accounts.js';
 import { applyPostingRulesMigrationV3 } from '../accounting/posting-rules.js';
 import { ensureAccountAccessTierColumn } from './account-scoping.js';
 
+// Preserve the public Books DB facade while keeping one shared implementation.
+// The request-tracing import above registers the shared-runtime tracing bridge.
+export { runInTransaction, withTransaction, utcNowIso };
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', '..', 'data', 'ledger.db');
 export const DEFAULT_ATTACHMENTS_DIR = path.resolve(__dirname, '..', '..', 'data', 'attachments');
@@ -41,55 +51,7 @@ export const DEFAULT_ADMIN_USERNAME = 'admin';
 export const DEFAULT_ADMIN_PASSWORD = 'admin';
 export const DEFAULT_TIMEZONE = 'UTC';
 
-export function runInTransaction(db, fn) {
-  if (!db || typeof db.exec !== 'function') {
-    throw new Error('A valid database connection is required for runInTransaction.');
-  }
-  const depth = Number(db._txDepth || 0);
-  const alreadyInTx = depth > 0 || Boolean(db.isTransaction);
-  const spName = `sp_tx_${depth}_${Math.floor(Math.random() * 1e6)}`;
-  recordCurrentTraceEvent('database.transaction.started', { nested: alreadyInTx, depth });
-  try {
-    if (!alreadyInTx) {
-      db.exec('BEGIN IMMEDIATE;');
-    } else {
-      db.exec(`SAVEPOINT ${spName};`);
-    }
-  } catch (error) {
-    recordCurrentTraceEvent('database.transaction.begin_failed', { code: error?.code || 'DB_TRANSACTION_BEGIN_FAILED' }, 'error');
-    throw error;
-  }
-  db._txDepth = depth + 1;
-  try {
-    const result = fn();
-    db._txDepth = depth;
-    if (!alreadyInTx) {
-      db.exec('COMMIT;');
-    } else {
-      db.exec(`RELEASE SAVEPOINT ${spName};`);
-    }
-    recordCurrentTraceEvent('database.transaction.committed', { nested: alreadyInTx, depth });
-    return result;
-  } catch (err) {
-    db._txDepth = depth;
-    try {
-      if (!alreadyInTx) {
-        db.exec('ROLLBACK;');
-      } else {
-        db.exec(`ROLLBACK TO SAVEPOINT ${spName};`);
-        db.exec(`RELEASE SAVEPOINT ${spName};`);
-      }
-    } catch {
-      // Preserve the original error if rollback/release fails.
-    }
-    recordCurrentTraceEvent('database.transaction.rolled_back', {
-      nested: alreadyInTx, depth, code: err?.code || 'DB_TRANSACTION_FAILED',
-    }, 'error');
-    throw err;
-  }
-}
 
-export const withTransaction = runInTransaction;
 
 export function hashSetupToken(token) {
   return crypto.createHash('sha256').update(String(token || '')).digest('hex');
@@ -397,10 +359,6 @@ function validateInitialAdmin(input) {
     email,
     mustChangePassword: Boolean(input.mustChangePassword),
   };
-}
-
-export function utcNowIso() {
-  return new Date().toISOString();
 }
 
 export function normalizeUtcTimestamp(value) {

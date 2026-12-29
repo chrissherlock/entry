@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { openReceivablesDatabase } from './db.js';
 import { createReceivablesService, ReceivablesError } from './service.js';
 import { createIdempotencyMiddleware } from '../../src/middleware/idempotency.js';
-import { getCurrentTraceContext } from '../../src/middleware/request-tracing.js';
+import { getCurrentTraceContext } from '../../packages/shared-runtime/index.js';
 import { mapModuleGrantToCapabilities } from '../../src/models/auth/permission-graph.js';
 import {
   resolveTrustedErpBooksBaseUrl,
