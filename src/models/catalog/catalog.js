@@ -561,22 +561,6 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   let traceStore = null;
   const traceConfig = resolveTraceConfig(options.traceConfig);
-  // Keep durable diagnostics optional for focused fixtures that do not test persistence.
-  if (options.disableTraceStore !== true) {
-    try {
-      traceStore = createTraceStore({
-        dbPath: catalogDatabasePath('traces.db', 'Diagnostics database path'),
-        maxTraces: traceConfig.storeMaxTraces,
-        retentionDays: traceConfig.retentionDays,
-        maxEventsPerTrace: traceConfig.maxEventsPerTrace,
-        maxQueuedEvents: traceConfig.maxQueuedEvents,
-      });
-    } catch {
-      // Diagnostics storage is optional: failure must never prevent accounting startup.
-      console.warn('[diagnostics] Durable trace storage unavailable; using in-memory tracing.');
-    }
-  }
-
   const catalogDb = new DatabaseSync(catalogDbPath);
   catalogDb.exec('PRAGMA foreign_keys = ON;');
   catalogDb.exec('PRAGMA busy_timeout = 5000;');
@@ -9846,12 +9830,27 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       } catch {
         // Preserve the original first-run startup error.
       }
-      try {
-        Promise.resolve(traceStore?.close?.()).catch(() => {});
-      } catch {
-        // Diagnostics cleanup must not replace the original startup error.
-      }
       throw error;
+    }
+  }
+
+  // Start the optional asynchronous diagnostics worker only after all synchronous
+  // Catalog startup and first-run token validation has succeeded. If factory
+  // startup throws, no Catalog instance is returned to expose closeAll(), so
+  // creating the worker earlier could leave its trace database files in flight
+  // while the caller cleans up the failed fixture or retries startup.
+  if (options.disableTraceStore !== true) {
+    try {
+      traceStore = createTraceStore({
+        dbPath: catalogDatabasePath('traces.db', 'Diagnostics database path'),
+        maxTraces: traceConfig.storeMaxTraces,
+        retentionDays: traceConfig.retentionDays,
+        maxEventsPerTrace: traceConfig.maxEventsPerTrace,
+        maxQueuedEvents: traceConfig.maxQueuedEvents,
+      });
+    } catch {
+      // Diagnostics storage is optional: failure must never prevent accounting startup.
+      console.warn('[diagnostics] Durable trace storage unavailable; using in-memory tracing.');
     }
   }
 
