@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import os from 'node:os';
 import path from 'node:path';
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
@@ -8,6 +9,21 @@ import { applyCatalogErpIdentityMigrationV1 } from '../../../src/models/catalog/
 
 function createCatalogForDeletionFixture(tmpDir, options = {}) {
   return createCatalog(tmpDir, { skipAutoSeed: true, ...options });
+}
+
+function measureFixturePhase(phase, operation) {
+  const target = process.env.ENTRY_TEST_FIXTURE_TIMING_FILE;
+  if (!target) return operation();
+  const startedAt = performance.now();
+  try {
+    return operation();
+  } finally {
+    fs.appendFileSync(target, `${JSON.stringify({
+      test: 'tutorial-reset-16-system-boundary',
+      phase,
+      totalMs: Number((performance.now() - startedAt).toFixed(3)),
+    })}\n`);
+  }
 }
 
 function applyIdentityMigration(catalog) {
@@ -322,7 +338,7 @@ test('#857: all-tutorials reset enforces the 16-system cap on both sides of the 
   let listenerCalls = 0;
   let wakeCalls = 0;
   try {
-    catalog = createCatalogForDeletionFixture(tmpDir, {
+    catalog = measureFixturePhase('createCatalog', () => createCatalogForDeletionFixture(tmpDir, {
       storageTrustAuditor: {
         dataDir: tmpDir,
         auditTargets() {
@@ -331,24 +347,24 @@ test('#857: all-tutorials reset enforces the 16-system cap on both sides of the 
         },
       },
       onCleanupJobsAvailable() { wakeCalls += 1; },
-    });
-    const business = catalog.createSystem({
+    }));
+    const business = measureFixturePhase('createOrdinarySystem', () => catalog.createSystem({
       name: 'Batch Limit Ordinary Business',
       provisionModulesNow: false,
-    }, 'admin');
-    const tutorials = Array.from({ length: 17 }, (_, index) => catalog.createSystem({
+    }, 'admin'));
+    const tutorials = measureFixturePhase('create17TutorialSystems', () => Array.from({ length: 17 }, (_, index) => catalog.createSystem({
       name: 'Batch Limit Tutorial ' + String(index + 1).padStart(2, '0'),
       isTutorial: true,
       provisionModulesNow: false,
-    }, 'admin'));
+    }, 'admin')));
     catalog.catalogDb.prepare(
       'UPDATE catalog_settings SET default_system_id = ? WHERE id = 1'
     ).run(business.id);
-    applyIdentityMigration(catalog);
+    measureFixturePhase('applyIdentityMigration', () => applyIdentityMigration(catalog));
     catalog.onSystemDeleted(() => { listenerCalls += 1; });
     auditCalls = 0;
 
-    assert.throws(
+    measureFixturePhase('reject17SystemReset', () => assert.throws(
       () => catalog.resetTutorialSystems('admin', {
         authority: 'catalog-admin',
         allTutorials: true,
@@ -358,7 +374,7 @@ test('#857: all-tutorials reset enforces the 16-system cap on both sides of the 
       (error) => error.code === 'TUTORIAL_RESET_BATCH_TOO_LARGE' &&
         /17 systems/.test(error.message) &&
         /maximum is 16/.test(error.message)
-    );
+    ));
 
     assert.equal(auditCalls, 0, 'oversized selection must be rejected before cleanup trust preflight');
     assert.equal(listenerCalls, 0, 'no deletion listener may run');
@@ -395,12 +411,12 @@ test('#857: all-tutorials reset enforces the 16-system cap on both sides of the 
     // Reclassify one target as an ordinary system; the remaining 16 form an
     // exact-boundary all-tutorials request using the same isolated Catalog.
     catalog.setSystemTutorial(tutorials[16].id, false, 'admin');
-    const result = catalog.resetTutorialSystems('admin', {
+    const result = measureFixturePhase('accept16SystemReset', () => catalog.resetTutorialSystems('admin', {
       authority: 'catalog-admin',
       allTutorials: true,
       actor: catalogAdminActor(),
       idempotencyKey: 'tutorial-reset-batch-limit-exact',
-    });
+    }));
 
     assert.equal(result.deletedCount, 16);
     assert.equal(result.cleanupJobIds.length, 16);
