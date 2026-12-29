@@ -71,7 +71,7 @@ test('Catalog adopts a private token file left behind before its database hash w
     assert.equal(hash, hashSetupToken(token));
     assert.equal(fs.readFileSync(tokenPath, 'utf8'), `${token}\n`);
   } finally {
-    catalog?.closeAll();
+    await catalog?.closeAll();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -101,7 +101,7 @@ test('Catalog republishes only ENTRY_SETUP_TOKEN matching an existing hash after
     assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
   } finally {
     await recovered?.closeAll();
-    first?.closeAll();
+    await first?.closeAll();
     if (originalSetupToken === undefined) delete process.env.ENTRY_SETUP_TOKEN;
     else process.env.ENTRY_SETUP_TOKEN = originalSetupToken;
     fs.rmSync(dir, { recursive: true, force: true });
@@ -136,7 +136,7 @@ test('Catalog refuses to replace a committed setup-token hash when the configure
       probe.close();
     }
   } finally {
-    first?.closeAll();
+    await first?.closeAll();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -166,7 +166,7 @@ test('Catalog token publication failure leaves no committed hash and restart can
       .get().hash, hashSetupToken(token));
     assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
   } finally {
-    recovered?.closeAll();
+    await recovered?.closeAll();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -201,7 +201,7 @@ test('Catalog refuses to recover a committed hash when ENTRY_SETUP_TOKEN is abse
       probe.close();
     }
   } finally {
-    first?.closeAll();
+    await first?.closeAll();
     if (originalSetupToken === undefined) delete process.env.ENTRY_SETUP_TOKEN;
     else process.env.ENTRY_SETUP_TOKEN = originalSetupToken;
     fs.rmSync(dir, { recursive: true, force: true });
@@ -229,8 +229,8 @@ test('Catalog preserves an existing valid setup token file and matching hash acr
       .get().hash, originalHash);
     assert.equal(fs.readFileSync(tokenPath, 'utf8'), originalToken);
   } finally {
-    restarted?.closeAll();
-    first?.closeAll();
+    await restarted?.closeAll();
+    await first?.closeAll();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -273,7 +273,7 @@ test('Catalog injected token-file write failure leaves the hash uncommitted and 
       .get().hash, hashSetupToken(token));
     assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
   } finally {
-    recovered?.closeAll();
+    await recovered?.closeAll();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
