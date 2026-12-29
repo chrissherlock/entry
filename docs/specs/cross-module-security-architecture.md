@@ -253,7 +253,7 @@ A producer-to-capability grant MUST be explicit, governed and independently veri
 - grant issuer/owner and approval authority;
 - grantee service/module identity;
 - recipient module/service;
-- permitted canonical action/operation types (including read/query operations) and event types;
+- permitted canonical permission-node identifiers in `module:resource:action` form (including read/query operations) and event types; free-form or parallel permission names are not accepted as the canonical action vocabulary;
 - tenant ERP scope;
 - permitted entity, ledger and resource scope;
 - whether the grant is service-owned or may act for specified subject classes;
@@ -307,6 +307,16 @@ The receiver MUST make the final allow/deny decision before side effects. A shar
 Books independently validates its own posting rules, producer namespace, ledger/entity ownership, control-account ownership, tax treatment, fiscal period, idempotency, journal balance and posting lifecycle. A valid producer grant authorises only the controlled event/command entry point. It MUST NOT confer general `journal.create`, journal amendment, reversal, approval, control override or arbitrary journal-line submission.
 
 The initiating principal need not receive general journal-creation permission merely because an authorised module event results in a journal. Books records the initiating principal, producer and its own execution identity distinctly.
+
+### 9.3 Canonical permission DAG integration
+
+The canonical action-permission vocabulary MUST reuse Entry's Permission DAG. A permission's identity is its three-part `module:resource:action` key. Node metadata such as `kind`, `controlRole`, `uiSlots`, `backendOnly` and prerequisite declarations describes the node; it does not add parts to the key. API-only operations may use a backend-only node and do not need a UI slot.
+
+- `G_dep` and `G_sod` operate over the same canonical permission-node set. For a human subject, the receiver MUST evaluate prerequisite closure in `G_dep` and the identity-aware conflict rules in `G_sod`; passing one does not imply passing the other.
+- `access_tier` remains a separate data-visibility constraint. It is not a permission, grant, prerequisite or substitute for tenant/entity/ledger/resource scope.
+- A machine producer grant references the same canonical action/operation node but remains a separate authority input. It MUST NOT manufacture a human permission, bypass the human subject's required permission/SoD checks, or become a role assignment.
+- A user-delegated operation requires the approved producer grant and the initiating subject's applicable human permission/SoD authority. A service-owned operation requires a registered non-human subject and its own narrowly scoped grant; it does not borrow a human permission.
+- Existing dot-style or otherwise non-canonical permission strings may remain in source only as migration inputs until explicitly mapped. They MUST NOT be treated as the target cross-module permission identifier. New route permissions and grant references MUST use the canonical three-part node model; do not create a parallel permission vocabulary.
 
 ### 9.2 Denials
 
