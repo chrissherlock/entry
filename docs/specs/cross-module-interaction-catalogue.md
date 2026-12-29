@@ -429,12 +429,12 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 | 5.10 | Payroll ↔ Assets | NOT INVESTIGATED — no direct Payroll/Assets service, route, event or query located in inspected app/service source |
 | 5.11 | Payroll ↔ Projects | NOT INVESTIGATED — Projects records its own time/cost entries; no Payroll actual-labour feed or project allocation receiver was located |
 | 5.12 | Payroll ↔ Investments | NOT INVESTIGATED — super/benefit liabilities are Payroll-owned and do not by themselves establish an Investments service integration |
-| 6.7 | Treasury ↔ Receivables | NOT INVESTIGATED |
-| 6.8 | Treasury ↔ Payables | NOT INVESTIGATED |
-| 6.9 | Treasury ↔ Tax | NOT INVESTIGATED |
-| 6.10 | Treasury ↔ Assets | NOT INVESTIGATED |
-| 6.11 | Treasury ↔ Projects | NOT INVESTIGATED |
-| 6.12 | Treasury ↔ Investments | NOT INVESTIGATED |
+| 6.7 | Treasury ↔ Receivables | PARTIAL — Treasury accepts a sourceArReceiptEventId from an operator and emits bank-evidenced settlement to Books; no direct AR adapter/acknowledgement path located |
+| 6.8 | Treasury ↔ Payables | PARTIAL — Payables service-level hand-off producer and Treasury acceptance service exist but no production adapter/receiver route (#1111); settlement status callback to Payables is also not wired and belongs to #1042 assurance |
+| 6.9 | Treasury ↔ Tax | NOT INVESTIGATED — Treasury tax sinking-fund buckets are manual cash allocations; no Tax-module service/event integration located |
+| 6.10 | Treasury ↔ Assets | NOT INVESTIGATED — no direct Treasury/Assets service, route, event or query located in inspected module source |
+| 6.11 | Treasury ↔ Projects | NOT INVESTIGATED — no direct Treasury/Projects payment, query or event contract located in inspected module source |
+| 6.12 | Treasury ↔ Investments | NOT INVESTIGATED — Investments calculates trade settlement locally and posts to Books; no Treasury payment/settlement adapter located |
 | 7.8 | Receivables ↔ Payables | NOT INVESTIGATED |
 | 7.9 | Receivables ↔ Tax | NOT INVESTIGATED |
 | 7.10 | Receivables ↔ Assets | NOT INVESTIGATED |
@@ -604,6 +604,32 @@ Continue the remaining module pairwise passes in the prescribed order. Separatel
 ### Pass 5 follow-up
 
 Continue the remaining module pairwise passes in the prescribed order. Keep the future Payroll-to-Treasury payment interface as NOT IMPLEMENTED unless a current approved requirement is confirmed; do not create an issue from a roadmap statement alone.
+
+## 11.17 Pass 6 — Treasury against the remaining six business modules
+
+**Pass status: 0 / 6 pairs VERIFIED.** Two multi-module settlement relationships are evidenced but incomplete at the direct module boundary: Treasury's AR settlement workflow is operator-mediated using an AR event reference and posts to Books; Payables has a service-level hand-off contract to Treasury but lacks production wiring. Treasury's settlement result is not currently delivered back into Payables' payment item state through a mounted callback. Other pairings remain NOT INVESTIGATED. No tests were executed.
+
+| Pair | Direction and current evidence | Classification / outstanding verification |
+|---|---|---|
+| Treasury ↔ Receivables | Treasury's POST /api/v1/statements/lines/:id/settle-ar-receipt accepts sourceArReceiptEventId as an operator-supplied reference. Treasury validates a positive cleared receipt transaction against immutable imported statement evidence, links the source AR event ID to the statement line, and emits TREASURY_AR_RECEIPT_SETTLED to Books with bank/statement/source-event identity. It does not call a Receivables service/API or deliver a settlement acknowledgement back to Receivables. Books validates the source AR event/journal and posts the fixed Bank / AR Cash Clearing contract. | PARTIAL — a mediated business relationship exists, but no direct AR↔Treasury adapter or acknowledgement is established. Confirm whether source AR event discovery/selection is manual, and whether Receivables needs a settlement status projection or remains intentionally independent. Preserve ADR-0016 semantics: receipt capture, invoice allocation and bank settlement are separate facts. |
+| Treasury ↔ Payables | Payables has durable payment hand-off creation and dispatch methods; Treasury has acceptPayablesHandoff() with Payables producer GUID, payload digest, entity/ledger scope, supplier/invoice/Books provenance and idempotency checks. However Payables dispatch requires injected deliverFn; no concrete production adapter/caller or mounted Treasury hand-off receiver route was located. #1111 owns production reachability. After bank evidence, Treasury settlePayablesPaymentWithBankEvidence() posts TREASURY_AP_PAYMENT_SETTLED to Books; Payables exposes recordPaymentSettled() and recordSupplierPaymentReturn() service methods, but no Treasury→Payables production callback or mounted route was located. #1042 owns end-to-end settlement state assurance. | PARTIAL — service-level Payables→Treasury hand-off exists but is not production-wired; Treasury→Payables settlement/return state acknowledgement is also not wired in the inspected app composition. Do not treat approval, hand-off, execution or Books posting as interchangeable settlement states. |
+| Treasury ↔ Tax | Treasury supports virtual sinking-fund buckets that can be labelled for tax cash allocation, but this is a Treasury-owned manual allocation and not a Tax-module API/event. No Tax client, Tax receiver or Tax outbox was located in the inspected Treasury/Tax apps. | NOT INVESTIGATED. Trace whether Tax estimates, BAS/IAS liabilities or approved settlement schedules are imported or manually entered; keep any ATO payment path as a separate external-system relationship. |
+| Treasury ↔ Assets | No direct Treasury/Assets service injection, route, event, query or adapter was located in inspected module source. | NOT INVESTIGATED. Check whether fixed-asset acquisition/disposal proceeds or asset purchase payment links exist in supported source; do not infer from bank transactions alone. |
+| Treasury ↔ Projects | No direct Treasury/Projects payment, query, event or service adapter was located. Project supplier payments currently pass through Payables where that workflow exists; this does not establish a Projects↔Treasury direct interface. | NOT INVESTIGATED. Trace any project cash forecasting/payment allocation only if actual module-owned source demonstrates a contract. |
+| Treasury ↔ Investments | Investments records trade date, settlement date, net settlement amount and posts investment trade facts to Books. No Investments→Treasury payment instruction, Treasury→Investments settlement acknowledgement, or direct app/service injection was located. | NOT INVESTIGATED. Determine whether the current supported model is manual bank transaction matching or whether automated brokerage settlement is an approved capability; don't infer an interface from trade settlement fields. |
+
+### Pass 6 source and contract observations
+
+- Treasury's Receivables settlement is bank-evidence-driven. The source AR receipt event is referenced by ID, but Treasury does not directly consume an AR API or mutate AR allocation state. Books is the receiving accounting authority for the settlement event.
+- Payables→Treasury has a durable service-level payload and Treasury acceptance method, but production route/adapter reachability is absent; #1111 owns that specific seam.
+- Treasury→Payables settlement/return acknowledgement is a separate lifecycle direction. Payables service methods exist to record the callback, but the inspected Treasury app/service composition does not invoke them. #1042 owns end-to-end bank settlement lifecycle verification and should determine the required status propagation contract before any new issue is considered.
+- Treasury's TREASURY_AP_PAYMENT_SETTLED and TREASURY_AP_PAYMENT_RETURNED are Books-facing events. Their presence does not by itself update Payables' operational payment batch/item state.
+- Treasury tax sinking-fund buckets are not a Tax-module interaction. Likewise, an Investment trade's settlement date/amount is not a Treasury service contract.
+- Existing tests identified include test/integration/cross-module/payables-treasury-books-settlement-return.test.js, test/integration/modules/treasury/statement-import-reconciliation.test.js, and Treasury remittance/recovery suites. Their existence is not execution evidence; no tests were run in this documentation pass.
+
+### Pass 6 follow-up
+
+Continue remaining module passes in order. For #1111, preserve its production hand-off scope. For #1042, ensure AC-02 covers the Treasury-to-Payables settlement/return state propagation question and does not treat Books posting as a substitute for Payables acknowledgement. Do not create a duplicate issue until #1042's ownership and scope are reconciled.
 
 ### Platform-service inventory — discovery register
 
