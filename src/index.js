@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { performance, monitorEventLoopDelay } from 'node:perf_hooks';
 import { spawnSync } from 'node:child_process';
+import inspector from 'node:inspector';
 import { DEFAULT_DATA_DIR } from './models/catalog/catalog.js';
 import { openOrMigrateCatalog } from './models/catalog/migrate-to-catalog.js';
 import { createApp } from './app.js';
@@ -139,6 +140,20 @@ const onListen = () => {
   }
 };
 
+let cpuProfileSession = null;
+if (startupProfile) {
+  // Use the Inspector API so the profile is explicitly stopped and written
+  // before graceful shutdown, rather than relying on process-exit hooks.
+  cpuProfileSession = new inspector.Session();
+  cpuProfileSession.connect();
+  await new Promise((resolve, reject) => {
+    cpuProfileSession.post('Profiler.enable', (error) => (error ? reject(error) : resolve()));
+  });
+  await new Promise((resolve, reject) => {
+    cpuProfileSession.post('Profiler.start', (error) => (error ? reject(error) : resolve()));
+  });
+}
+
 const server = HOST ? app.listen(PORT, HOST, onListen) : app.listen(PORT, onListen);
 
 const shutdown = createGracefulShutdown({
@@ -151,24 +166,28 @@ const shutdown = createGracefulShutdown({
   },
 });
 
-process.on('SIGINT', () => {
-  void shutdown('SIGINT');
-});
-process.on('SIGTERM', () => {
-  void shutdown('SIGTERM');
-});
+let shutdownStarted = false;
+async function stopProfileAndShutdown(signal) {
+  if (shutdownStarted) return;
+  shutdownStarted = true;
 
-if (startupProfile) {
-  // Playwright has finished all browser work before it stops the webServer.
-  // Close any remaining keep-alive sockets so the normal shutdown path can
-  // flush API/loop metrics and Node's V8 CPU profile before the runner timeout.
-  const closeProfileConnections = () => {
-    server.closeAllConnections?.();
-  };
-  process.on('SIGINT', closeProfileConnections);
-  process.on('SIGTERM', closeProfileConnections);
+  if (startupProfile) {
+    console.log('[e2e-profile] shutdown signal', signal);
+    try {
+      const { profile } = await new Promise((resolve, reject) => {
+        cpuProfileSession.post('Profiler.stop', (error, result) => (
+          error ? reject(error) : resolve(result)
+        ));
+      });
+      const profileDir = path.join(process.env.ENTRY_E2E_ARTIFACT_DIR, 'cpu-profile');
+      fs.mkdirSync(profileDir, { recursive: true });
+      const profilePath = path.join(profileDir, `entry-server-${process.pid}.cpuprofile`);
+      fs.writeFileSync(profilePath, JSON.stringify(profile));
+      console.log('[e2e-profile] CPU profile saved', profilePath);
+    } catch (error) {
+      console.error('[e2e-profile] CPU profile flush failed', error?.stack || error);
+    }
 
-  process.on('exit', () => {
     eventLoopDelay?.disable();
     console.log('[e2e-profile] server event loop', JSON.stringify({
       meanMs: Number((eventLoopDelay.mean / 1e6).toFixed(2)),
@@ -176,5 +195,17 @@ if (startupProfile) {
       p99Ms: Number((eventLoopDelay.percentile(99) / 1e6).toFixed(2)),
       maxMs: Number((eventLoopDelay.max / 1e6).toFixed(2)),
     }));
-  });
+    cpuProfileSession.disconnect();
+  }
+
+  const shutdownPromise = shutdown(signal);
+  if (startupProfile) server.closeAllConnections?.();
+  await shutdownPromise;
 }
+
+process.on('SIGINT', () => {
+  void stopProfileAndShutdown('SIGINT');
+});
+process.on('SIGTERM', () => {
+  void stopProfileAndShutdown('SIGTERM');
+});
