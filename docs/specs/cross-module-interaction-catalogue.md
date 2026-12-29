@@ -1228,3 +1228,37 @@ Two current endpoint defects mean that endpoint presence is not sufficient evide
 - **Investments:** `apps/investments/service.js::getControlBalances` aggregates tax lots, disposals and pending outbox rows across the database. The route does not pass a book/ledger scope even though the underlying investment records carry `book_id`. It cannot safely be compared with a book-scoped Books control account. Remediation: [#1126](https://github.com/chrissherlock/entry/issues/1126).
 
 These findings were previously visible in the closed #935 financial-integrity audit and the Payables finding was also noted in #229. The follow-up issues do not reopen completed lifecycle work; they isolate the still-present reconciliation endpoint defects. #1119 must coordinate its Investments and Payables bridge branches with #1126 and #1125. No tests were executed in this source-review pass.
+
+
+### 11.26.7 Representative workflow trace — Receivables to Books
+
+A source-level walk-through of the Receivables operational-audit and Books ledger-event path establishes a useful partial chain, but not yet a fully proven end-to-end audit traversal.
+
+**Producer-side evidence**
+
+- `apps/receivables/service.js::appendOperationalAudit` writes a durable `ar_operational_audit` row in the Receivables database. The row records actor type/ID/label/role/duty, action, subject, ledger/entity, optional `outbox_id`, `request_id`, `trace_id`, reason and before/after state.
+- The Receivables event producer writes `ar_events_outbox` rows with a stable idempotency key and `request_id`; the inspected table definition does not provide a dedicated `trace_id` column. Some operational audit calls link directly to the source outbox row ID.
+- This gives an auditor a local path from a Receivables decision record to its outbox row, and a request identifier for downstream correlation. It does not establish that every AR business mutation writes an audit row or that every audit row references its emitted outbox event.
+
+**Delivery and Books-side evidence**
+
+- The shared outbox dispatcher validates the Books acknowledgement and persists the Books `eventId` as `ledger_event_id` and `journalEntryId` as `journal_entry_id` in the producer's outbox acknowledgement. The source outbox ID, Books inbox event ID and Books journal ID are distinct identifiers and must remain distinct.
+- Books `ledger_events_inbox` persists the idempotency key, event type, source system, entity, ledger, external reference, `request_id`, payload hash and resulting `journal_entry_id`. This provides a durable Books-side link from its accepted event to the journal.
+- Books `ledger_events_rejections` persists rejected-event identity, source, scope, request ID, error classification/message and status. A rejection has no journal and must remain distinguishable from a committed posting.
+- The Books ledger-event path records a `ledger.journal.created` diagnostic event. The explicit Books outbox adapter propagates `X-Trace-Id`; Books creates a new local trace and retains the received trace as `upstreamTraceId`. This joins diagnostic traces across the HTTP boundary, not durable audit records by itself.
+
+**What can be followed today**
+
+For a successfully acknowledged event, the source outbox acknowledgement can connect the source outbox row to both the Books inbox event and the journal. The Receivables operational audit can connect to the source outbox row when its `outbox_id` is populated. Request/trace identifiers provide additional diagnostic navigation. The durable Books inbox record and journal remain authoritative for the Books posting.
+
+**Gaps that remain to be verified or remediated**
+
+1. Confirm, per Receivables mutation, that the business audit record and outbox row are committed atomically and that the audit record consistently captures the correct outbox ID. The helper's optional `outboxId` parameter alone does not prove all call sites populate it.
+2. Verify that request IDs are unique enough within the tenant/ledger scope to serve as a lookup aid, or use the stable Books `ledger_event_id` returned by the acknowledgement as the authoritative cross-store link. Do not rely on request ID alone where one request can emit multiple events or be retried.
+3. Confirm failure/rejection/replay history is retained in the source outbox and Books rejection/inbox records, including timeout-after-commit where Books has committed but the producer has not yet persisted the acknowledgement.
+4. Verify the actor/initiating-principal provenance is preserved from the original Receivables action into the Books event and Books audit evidence; the source event's authenticated producer identity is not a substitute for the human initiator.
+5. Establish a supported, tenant-scoped traversal workflow/API that follows these durable identifiers across stores and clearly reports missing, pruned or unavailable evidence. Diagnostic trace export is supplemental and may be incomplete.
+
+**Classification:** partial source-backed lineage for Receivables → Books. The source outbox/Books inbox/journal identity chain is implemented in the shared acknowledgement contract; the complete audit-record linkage, initiating-principal continuity and operational traversal are not yet verified. No tests were executed in this source-review step.
+
+Source reviewed: `apps/receivables/service.js`, `apps/receivables/db.js`, `src/models/accounting/ledger-events.js`, `packages/shared-outbox/index.js`, `docs/adr/0018-shared-outbox-delivery-infrastructure.md`, `docs/request-tracing.md` and `docs/specs/accounting-posting-rules-register.md`.
