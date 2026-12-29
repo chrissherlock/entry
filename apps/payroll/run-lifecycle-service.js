@@ -7,6 +7,7 @@
  */
 
 import crypto from 'node:crypto';
+import { parsePayrollCsv } from './csv-parser.js';
 import { normalizeUtcTimestamp } from '../../src/models/ledger/db.js';
 import { utcNowIso, runInTransaction } from '../../packages/shared-runtime/index.js';
 import { LedgerError, validateDate } from '../../src/models/ledger/ledger.js';
