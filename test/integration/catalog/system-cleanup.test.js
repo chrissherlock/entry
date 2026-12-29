@@ -1224,17 +1224,37 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
     const goPath = path.join(barrierDir, 'go');
     const workerSource = `
       import fs from 'node:fs';
+      import diagnosticsChannel from 'node:diagnostics_channel';
       const input = JSON.parse(process.env.ENTRY_DELETION_WORKER_DATA);
       const { createCatalog } = await import(input.catalogUrl);
       let catalog = null;
       let outcome;
       let phase = 'createCatalog';
       const diagnostics = { pid: process.pid, startedAt: Date.now() };
+      const sqlTrace = [];
+      let tracingDeletion = false;
+      let traceStartedAt = 0n;
+      const redactSql = (sql) => sql
+        .replace(/'(?:''|[^'])*'/g, "'<redacted>'")
+        .replace(/\b\d+(?:\.\d+)?\b/g, '?');
+      diagnosticsChannel.subscribe('sqlite.db.query', ({ sql, database, duration }) => {
+        if (!tracingDeletion || database !== catalog?.catalogDb) return;
+        sqlTrace.push({
+          elapsedMs: Number(process.hrtime.bigint() - traceStartedAt) / 1e6,
+          durationMs: Number(duration) / 1e6,
+          sql: redactSql(sql),
+        });
+      });
       try {
         catalog = createCatalog(input.dataDir, { skipAutoSeed: true });
         diagnostics.busyTimeout = catalog.catalogDb.prepare('PRAGMA busy_timeout').get();
         diagnostics.journalMode = catalog.catalogDb.prepare('PRAGMA journal_mode').get();
         diagnostics.lockingMode = catalog.catalogDb.prepare('PRAGMA locking_mode').get();
+        diagnostics.sqliteVersion = catalog.catalogDb.prepare('SELECT sqlite_version() AS version').get();
+        diagnostics.sqliteCompileOptions = catalog.catalogDb.prepare("PRAGMA compile_options").all()
+          .map((row) => row.compile_options)
+          .filter((option) => /THREADSAFE|SETLK|WAL|LOCK|DEBUG/i.test(option));
+        diagnostics.databaseLocation = catalog.catalogDb.location();
         phase = 'awaiting-release';
         fs.writeFileSync(input.readyPath, 'ready');
         while (!fs.existsSync(input.goPath)) {
@@ -1242,11 +1262,21 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
         }
         phase = 'deleteSystem';
         diagnostics.deleteStartedAt = Date.now();
-        const value = catalog.deleteSystem(input.systemId, 'admin', {
-          actor: input.actor,
-          idempotencyKey: input.idempotencyKey,
-        });
+        diagnostics.transactionBeforeDelete = catalog.catalogDb.isTransaction;
+        traceStartedAt = process.hrtime.bigint();
+        tracingDeletion = true;
+        let value;
+        try {
+          value = catalog.deleteSystem(input.systemId, 'admin', {
+            actor: input.actor,
+            idempotencyKey: input.idempotencyKey,
+          });
+        } finally {
+          tracingDeletion = false;
+        }
         diagnostics.deleteElapsedMs = Date.now() - diagnostics.deleteStartedAt;
+        diagnostics.transactionAfterDelete = catalog.catalogDb.isTransaction;
+        diagnostics.sqlTrace = sqlTrace;
         outcome = { ok: true, value, diagnostics };
       } catch (error) {
         diagnostics.failedAt = Date.now();
@@ -1258,6 +1288,8 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
         diagnostics.busyTimeoutAfterFailure = catalog?.catalogDb?.prepare('PRAGMA busy_timeout').get() ?? null;
         diagnostics.journalModeAfterFailure = catalog?.catalogDb?.prepare('PRAGMA journal_mode').get() ?? null;
         diagnostics.lockingModeAfterFailure = catalog?.catalogDb?.prepare('PRAGMA locking_mode').get() ?? null;
+        diagnostics.sqliteVersionAfterFailure = catalog?.catalogDb?.prepare('SELECT sqlite_version() AS version').get() ?? null;
+        diagnostics.sqlTrace = sqlTrace;
         outcome = {
           ok: false,
           phase,
