@@ -871,6 +871,8 @@ This establishes an implemented generic integration platform. It does **not** es
 
 **Security finding:** webhook subscription target validation currently checks only an HTTP(S) prefix; the dispatcher calls fetch on the persisted URL without an explicit destination allowlist/DNS/redirect policy in the inspected path. The signed payload includes ledger and business-event data. [#1122](https://github.com/chrissherlock/entry/issues/1122) owns the bounded outbound destination/egress hardening, blocked on #1104 architecture approval. Subscription create/rotate audit attribution is tracked under #1103.
 
+**Existing test boundary:** `test/integration/books/outbox-webhooks.test.js` verifies transactional outbox coupling, HMAC signing, transient retry/dead-letter, secret rotation and operator replay using an injected fake fetch. It does not exercise prohibited IPv4/IPv6 ranges, DNS rebinding, redirect-to-private-address, protocol downgrade or actual network-egress policy. The current production dispatcher calls `fetchImpl(row.targetUrl, ...)` without setting a restrictive redirect mode or revalidating the destination at dispatch time. Do not treat the existing webhook test as egress-security verification.
+
 
 ### 11.24.4 Repository deployment/configuration sweep
 
