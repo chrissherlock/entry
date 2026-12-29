@@ -337,3 +337,151 @@ The bridge returns null for module keys without one of those branches. The follo
 The difference between a module exposing a reconciliation endpoint and Books actually invoking it must remain explicit. #1041 AC-05 owns the contract, coverage and reconciliation decision; #1045 owns registry and posting-rule status reconciliation. The focused implementation follow-up is [#1119](https://github.com/chrissherlock/entry/issues/1119); #1041 AC-05 retains the parent-level reconciliation gate.
 
 **AC-01.1 status:** IN PROGRESS — source-backed inventory distinguishes current runtime paths, service/test-only paths, declared-but-unimplemented interactions, legacy compatibility surfaces and Books reconciliation queries. Ten focused follow-ups (#1110–#1119) track independently actionable gaps. The complete all-module emitter/route/worker/recovery inventory remains open; no tests were executed in this review.
+
+
+## Expanded inventory boundary — three connected architecture layers
+
+This catalogue is not limited to business-module-to-business-module traffic. The complete Entry interaction and dependency architecture must distinguish and connect:
+
+1. **Operational business modules:** the 12 canonical modules in `MODULE_ROLE_CATALOG`: Books, Leases, Loans, Stock, Payroll, Treasury, Receivables, Payables, Tax, Assets, Projects and Investments.
+2. **Shared platform services:** reusable infrastructure consumed by modules, including (subject to source verification) identity/authentication, authorisation/policy, outbox and delivery, audit/provenance, configuration/secrets, tenant and ledger context, shared contracts/schema validation, reconciliation infrastructure, notifications, scheduling and background execution.
+3. **External systems and parties:** systems outside Entry, including (subject to source verification) banks/financial institutions, the ATO, payroll providers, payment providers, accounting/financial platforms, external identity providers, document/storage services and other third parties discovered in source.
+
+These are separate architectural categories. Platform services are not counted as business modules; external parties are not counted as Entry services. The examples above are investigation targets, not assertions that every integration or shared service currently exists.
+
+### Required relationship coverage
+
+- All 66 unordered pairs among the 12 business modules, examining both directions (132 directed relationships).
+- Every module-to-platform-service dependency and interaction, including the service's response/enforcement role.
+- Every module-to-external-system interaction, inbound and outbound.
+- Platform-service-to-platform-service dependencies and trust relationships.
+- Platform-service-to-external-system interactions, including managed integration boundaries.
+- Where a relationship is mediated (for example, a module → shared outbox → external bank), record each hop and distinguish the business interaction from its transport/infrastructure path.
+
+For every relationship, record: existence and direction; business/operational purpose; producer and receiver; commands, events, queries and results; sync/async and delivery lifecycle; contract/schema/version; data and resource scope; authentication and delegated authority; initiating principal and audit lineage; idempotency, ordering, retries, replay, failure and reconciliation; implementation state; source/test evidence; and confidence. Use **NOT INVESTIGATED** until source tracing is complete; distinguish that from **CONFIRMED NO INTERACTION**, **DECLARED ONLY**, **TEST-ONLY**, **IMPLEMENTED**, **PARTIAL**, **DUPLICATED/FRAGMENTED**, **DEFERRED** and **RETIRED**.
+
+### Canonical module-pair review order
+
+The 12-module matrix contains 66 unique pairs. Review in this prescribed order, checking both directions for each pair:
+
+| Pass | Anchor module | New pairs |
+|---:|---|---:|
+| 1 | Books | 11 |
+| 2 | Leases | 10 |
+| 3 | Loans | 9 |
+| 4 | Stock | 8 |
+| 5 | Payroll | 7 |
+| 6 | Treasury | 6 |
+| 7 | Receivables | 5 |
+| 8 | Payables | 4 |
+| 9 | Tax | 3 |
+| 10 | Assets | 2 |
+| 11 | Projects | 1 |
+| 12 | Investments | 0 |
+| **Total** | | **66** |
+
+### Pairwise progress register
+
+| Pair | Relationship | Evidence status |
+|---:|---|---|
+| 1.2 | Books ↔ Leases | NOT INVESTIGATED |
+| 1.3 | Books ↔ Loans | NOT INVESTIGATED |
+| 1.4 | Books ↔ Stock | NOT INVESTIGATED |
+| 1.5 | Books ↔ Payroll | NOT INVESTIGATED |
+| 1.6 | Books ↔ Treasury | NOT INVESTIGATED |
+| 1.7 | Books ↔ Receivables | NOT INVESTIGATED |
+| 1.8 | Books ↔ Payables | NOT INVESTIGATED |
+| 1.9 | Books ↔ Tax | NOT INVESTIGATED |
+| 1.10 | Books ↔ Assets | NOT INVESTIGATED |
+| 1.11 | Books ↔ Projects | NOT INVESTIGATED |
+| 1.12 | Books ↔ Investments | NOT INVESTIGATED |
+| 2.3 | Leases ↔ Loans | NOT INVESTIGATED |
+| 2.4 | Leases ↔ Stock | NOT INVESTIGATED |
+| 2.5 | Leases ↔ Payroll | NOT INVESTIGATED |
+| 2.6 | Leases ↔ Treasury | NOT INVESTIGATED |
+| 2.7 | Leases ↔ Receivables | NOT INVESTIGATED |
+| 2.8 | Leases ↔ Payables | NOT INVESTIGATED |
+| 2.9 | Leases ↔ Tax | NOT INVESTIGATED |
+| 2.10 | Leases ↔ Assets | NOT INVESTIGATED |
+| 2.11 | Leases ↔ Projects | NOT INVESTIGATED |
+| 2.12 | Leases ↔ Investments | NOT INVESTIGATED |
+| 3.4 | Loans ↔ Stock | NOT INVESTIGATED |
+| 3.5 | Loans ↔ Payroll | NOT INVESTIGATED |
+| 3.6 | Loans ↔ Treasury | NOT INVESTIGATED |
+| 3.7 | Loans ↔ Receivables | NOT INVESTIGATED |
+| 3.8 | Loans ↔ Payables | NOT INVESTIGATED |
+| 3.9 | Loans ↔ Tax | NOT INVESTIGATED |
+| 3.10 | Loans ↔ Assets | NOT INVESTIGATED |
+| 3.11 | Loans ↔ Projects | NOT INVESTIGATED |
+| 3.12 | Loans ↔ Investments | NOT INVESTIGATED |
+| 4.5 | Stock ↔ Payroll | NOT INVESTIGATED |
+| 4.6 | Stock ↔ Treasury | NOT INVESTIGATED |
+| 4.7 | Stock ↔ Receivables | NOT INVESTIGATED |
+| 4.8 | Stock ↔ Payables | NOT INVESTIGATED |
+| 4.9 | Stock ↔ Tax | NOT INVESTIGATED |
+| 4.10 | Stock ↔ Assets | NOT INVESTIGATED |
+| 4.11 | Stock ↔ Projects | NOT INVESTIGATED |
+| 4.12 | Stock ↔ Investments | NOT INVESTIGATED |
+| 5.6 | Payroll ↔ Treasury | NOT INVESTIGATED |
+| 5.7 | Payroll ↔ Receivables | NOT INVESTIGATED |
+| 5.8 | Payroll ↔ Payables | NOT INVESTIGATED |
+| 5.9 | Payroll ↔ Tax | NOT INVESTIGATED |
+| 5.10 | Payroll ↔ Assets | NOT INVESTIGATED |
+| 5.11 | Payroll ↔ Projects | NOT INVESTIGATED |
+| 5.12 | Payroll ↔ Investments | NOT INVESTIGATED |
+| 6.7 | Treasury ↔ Receivables | NOT INVESTIGATED |
+| 6.8 | Treasury ↔ Payables | NOT INVESTIGATED |
+| 6.9 | Treasury ↔ Tax | NOT INVESTIGATED |
+| 6.10 | Treasury ↔ Assets | NOT INVESTIGATED |
+| 6.11 | Treasury ↔ Projects | NOT INVESTIGATED |
+| 6.12 | Treasury ↔ Investments | NOT INVESTIGATED |
+| 7.8 | Receivables ↔ Payables | NOT INVESTIGATED |
+| 7.9 | Receivables ↔ Tax | NOT INVESTIGATED |
+| 7.10 | Receivables ↔ Assets | NOT INVESTIGATED |
+| 7.11 | Receivables ↔ Projects | NOT INVESTIGATED |
+| 7.12 | Receivables ↔ Investments | NOT INVESTIGATED |
+| 8.9 | Payables ↔ Tax | NOT INVESTIGATED |
+| 8.10 | Payables ↔ Assets | NOT INVESTIGATED |
+| 8.11 | Payables ↔ Projects | NOT INVESTIGATED |
+| 8.12 | Payables ↔ Investments | NOT INVESTIGATED |
+| 9.10 | Tax ↔ Assets | NOT INVESTIGATED |
+| 9.11 | Tax ↔ Projects | NOT INVESTIGATED |
+| 9.12 | Tax ↔ Investments | NOT INVESTIGATED |
+| 10.11 | Assets ↔ Projects | NOT INVESTIGATED |
+| 10.12 | Assets ↔ Investments | NOT INVESTIGATED |
+| 11.12 | Projects ↔ Investments | NOT INVESTIGATED |
+
+The register is intentionally unverified at this stage. Existing Books-centred source inventory is useful evidence but does not by itself complete a pair review or establish the absence of a reverse interaction.
+
+### Platform-service inventory — discovery register
+
+| Candidate shared service | Required source review | Status |
+|---|---|---|
+| Identity and authentication | Issuers, verifiers, middleware, principal types, sessions, service credentials and consumers | NOT INVESTIGATED |
+| Authorisation and policy | Permission registries, role/capability checks, delegation, policy evaluation and receiver enforcement | NOT INVESTIGATED |
+| Outbox/inbox and delivery | Shared packages, module adapters, persistence, dispatch, retries, replay, dead letters and recovery | PARTIAL — known mechanisms; full dependency map outstanding |
+| Audit and provenance | Shared audit APIs/stores, module-local audit tables, actor propagation and lineage | PARTIAL — #1102/#1103 source findings; full map outstanding |
+| Configuration and secrets | Shared config, environment resolution, secret storage, key domains, rotation and consumers | PARTIAL — limited HMAC key-source findings; deployment map outstanding |
+| Tenant/entity/ledger context | Context resolution, scope propagation, ownership checks and isolation enforcement | NOT INVESTIGATED |
+| Shared contracts/schema validation | Contract registries, schema validators, event envelopes, versioning and consumers | PARTIAL — existing registry reviewed; full consumers outstanding |
+| Reconciliation infrastructure | Shared query/bridge logic, control-balance endpoints, tie-out and exception workflows | PARTIAL — Books control-balance bridge inventory exists; broader map outstanding |
+| Notifications | Shared notification services, delivery adapters and subscribers | NOT INVESTIGATED |
+| Scheduling/background execution | Job runners, workers, system principals, locking, retries and recovery | NOT INVESTIGATED |
+
+### External-system inventory — discovery register
+
+| Candidate external system/party | Required source review | Status |
+|---|---|---|
+| Banks and financial institutions | Statement import, payment initiation, settlement confirmation, bank feeds and reconciliation | PARTIAL — Treasury/AR settlement paths identified; complete external boundary unverified |
+| Australian Taxation Office (ATO) | BAS/IAS, lodgement, payment, response/status and credential flows | NOT INVESTIGATED |
+| Payroll providers | Payroll processing, employee/super data, payment files and acknowledgements | NOT INVESTIGATED |
+| Payment providers | Payment initiation, processing, settlement, webhooks and failure handling | NOT INVESTIGATED |
+| Accounting/financial platforms | Imports, exports, synchronisation and reconciliation | NOT INVESTIGATED |
+| External identity providers | Federation, authentication, provisioning and revocation | NOT INVESTIGATED |
+| Document/storage services | Upload, retrieval, retention, archival and access control | NOT INVESTIGATED |
+| Other third parties | Search all integrations, connectors, webhooks, clients and configuration for additional parties | NOT INVESTIGATED |
+
+### Relationship status rules
+
+A missing registry entry or absent search result is not evidence of no interaction. A relationship may be marked **CONFIRMED NO INTERACTION** only after relevant producers, consumers, routes, workers, adapters, configuration, specifications and tests have been checked. A specification-only statement must be marked **DECLARED ONLY** until a runtime path is found. A test-injected callback is **TEST-ONLY**, not production integration. Where a route or service exists but is not reachable from application composition, record the path as partial/unwired rather than fully implemented.
+
