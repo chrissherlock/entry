@@ -588,10 +588,10 @@ jobs:
           eval "$(node -p 'require("./package.json").scripts["test:e2e"]')"
         env:
           CI: true
-          ENTRY_E2E_PROFILE: ${{ ((github.event_name == 'workflow_dispatch' && inputs.cpu_profile) || (github.event_name == 'pull_request' && github.head_ref == 'perf/1145-playwright-ci-under-20s')) && '1' || '0' }}
+          ENTRY_E2E_PROFILE: ${{ (github.event_name == 'workflow_dispatch' && inputs.cpu_profile) && '1' || '0' }}
 
       - name: Upload Playwright CPU profile
-        if: ${{ always() && ((github.event_name == 'workflow_dispatch' && inputs.cpu_profile) || (github.event_name == 'pull_request' && github.head_ref == 'perf/1145-playwright-ci-under-20s')) }}
+        if: ${{ always() && (github.event_name == 'workflow_dispatch' && inputs.cpu_profile) }}
         uses: actions/upload-artifact@v6
         with:
           name: playwright-cpu-profile
