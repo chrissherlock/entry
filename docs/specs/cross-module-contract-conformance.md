@@ -31,3 +31,12 @@ This specification defines Entry's cross-module contract registry, versioned eve
 Module-specific gaps remain owned by their dedicated issues and are tracked in `openFollowUps` inside `CROSS_MODULE_CONTRACT_REGISTRY`:
 
 - `#131` (Payroll full accounting lifecycle), `#141` (Stock), `#183` (Receivables negative posting roles), `#232`/`#233` (Projects/Investments deterministic keys), and `#248` (Loan HTTP endpoint permission).
+
+
+## 5. Business interaction catalogue
+
+The technical module-role registry and event-envelope validator do not, by themselves, define the business meaning or ownership of every cross-module interaction. The canonical business-facing source of truth is now proposed in [`docs/specs/cross-module-interaction-catalogue.md`](cross-module-interaction-catalogue.md), tracked by [#1109](https://github.com/chrissherlock/entry/issues/1109).
+
+The catalogue distinguishes business events, commands, queries, acknowledgements/results and transport/security envelopes. Each interaction must identify its business meaning, producer, consumer, contract owner, required facts, preconditions, producer and receiver responsibilities, authority requirements, idempotency/delivery semantics, outcome and lifecycle.
+
+This technical specification remains authoritative for the technical envelope and conformance behaviour. The catalogue is authoritative for business meaning and interaction ownership. The two must map to one another; neither substitutes for the other. The current catalogue is explicitly incomplete pending the source-backed inventory and reconciliation in #1109.
