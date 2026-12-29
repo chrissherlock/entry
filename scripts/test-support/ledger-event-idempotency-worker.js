@@ -6,7 +6,7 @@ import { createLedgerEventsService } from '../../src/models/accounting/ledger-ev
 const db = createDatabase(workerData.dbPath);
 const originalExec = db.exec.bind(db);
 db.exec = (sql) => {
-  if (/^\\s*BEGIN\\s+IMMEDIATE\\s*;?\\s*$/i.test(String(sql))) {
+  if (/^\s*BEGIN\s+IMMEDIATE\s*;?\s*$/i.test(String(sql))) {
     const startedAt = process.hrtime.bigint();
     try {
       return originalExec(sql);
