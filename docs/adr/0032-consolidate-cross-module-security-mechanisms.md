@@ -26,6 +26,7 @@ Entry therefore needs one coherent security architecture and one canonical contr
 8. **Mandatory consolidation register:** Before the architecture-first exit gate, #1104 MUST contain a responsibility/convergence matrix recording each current mechanism and path, its actual responsibility, the canonical target, selected owner/mechanism, adapter, dependencies, retirement condition and evidence.
 9. **Retirement is part of completion:** A migration is not complete merely because the new path works. Superseded proofs, duplicate policy checks, stale registry declarations, unused secrets and obsolete code/tests/documentation MUST be removed or explicitly retained with a reviewed reason.
 10. **Respect dependent issue boundaries:** #1102 currently excludes replacing the existing module HMAC/producer-authentication mechanism. ADR-0032 does not authorise its removal; the inventory must determine its role in the canonical contract, and any replacement requires explicit coordinated scope/decision in #1102. #1103 requires shared generic audit/provenance while preserving domain-specific operational records; adapters/linkage are required, not indiscriminate deletion.
+11. **Module ownership and no routine direct cross-module writes:** Every module owns its business state and MUST expose changes through explicit, versioned business capabilities. An authenticated module does not receive blanket trust or access to another module's database/private persistence. The receiver independently verifies caller, initiating principal, delegated operation grant, tenant/resource scope and business invariants before changing state. Low-level direct data access is prohibited for normal module integration; narrowly controlled migration, provisioning, backup/restore and disaster-recovery exceptions require separate operational authority, audit, documentation and tests. Queries/read access are also subject to receiver-owned disclosure and tenant/access-tier controls. Shared platform services and external systems are subject to the same explicit trust-boundary model.
 
 ## Alternatives considered
 
@@ -41,6 +42,7 @@ Entry therefore needs one coherent security architecture and one canonical contr
 - The inventory must map current paths to canonical responsibilities and explicitly identify what is reused, extended, adapted or retired.
 - The implementation plan must include removal of obsolete paths and tests for parity, revocation, denial and transition expiry.
 - The number of mechanisms is not itself the success metric. The success metric is one authoritative security model, no bypass path, and no unexplained duplicate implementation.
+- Cross-module cooperation is capability-based, not blanket mutual trust: modules own their records, normal integrations use receiver-enforced business operations, and routine direct cross-module database/storage writes are prohibited. Controlled operational exceptions are explicit and auditable.
 
 ## Open questions for acceptance
 
