@@ -3238,7 +3238,29 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA busy_timeout = 5000;');
   if (dbPath !== ':memory:') {
-    db.exec('PRAGMA journal_mode = WAL;');
+    // Multiple Books workers may open the same already-initialized database at
+    // once. Reissuing journal_mode=WAL is itself a schema-level write and can
+    // return SQLITE_BUSY even when the database is already in WAL mode.
+    let journalMode = '';
+    try {
+      journalMode = String(db.prepare('PRAGMA journal_mode').get()?.journal_mode || '').toLowerCase();
+    } catch {
+      // A concurrent first-time journal-mode transition may briefly hold the
+      // schema lock; the guarded transition below rechecks the final mode.
+    }
+    if (journalMode !== 'wal') {
+      try {
+        db.exec('PRAGMA journal_mode = WAL;');
+      } catch (error) {
+        let retryMode = '';
+        try {
+          retryMode = String(db.prepare('PRAGMA journal_mode').get()?.journal_mode || '').toLowerCase();
+        } catch {
+          // Preserve the original SQLite failure when the mode cannot be read.
+        }
+        if (retryMode !== 'wal') throw error;
+      }
+    }
   }
 
   const existingAccountsTable = db
