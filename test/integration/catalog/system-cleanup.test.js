@@ -1380,8 +1380,14 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
     }
     fs.writeFileSync(goPath, 'start');
     const results = await Promise.all(outcomes);
-    t.diagnostic('Concurrent deletion SQLite diagnostics: ' + JSON.stringify(results.map(({ diagnostics }) => ({
+    t.diagnostic('Concurrent deletion SQLite diagnostics: ' + JSON.stringify(results.map(({ ok, diagnostics, error }) => ({
+      ok,
       pid: diagnostics.pid,
+      startedAt: diagnostics.startedAt,
+      deleteStartedAt: diagnostics.deleteStartedAt,
+      failedAt: diagnostics.failedAt,
+      elapsedMs: diagnostics.elapsedMs,
+      deleteElapsedMs: diagnostics.deleteElapsedMs,
       sqliteVersion: diagnostics.sqliteVersion,
       sqliteCompileOptions: diagnostics.sqliteCompileOptions,
       journalMode: diagnostics.journalMode,
@@ -1389,7 +1395,13 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       busyTimeout: diagnostics.busyTimeout,
       transactionBeforeDelete: diagnostics.transactionBeforeDelete,
       transactionAfterDelete: diagnostics.transactionAfterDelete,
-      deleteElapsedMs: diagnostics.deleteElapsedMs,
+      isTransactionAfterFailure: diagnostics.isTransactionAfterFailure,
+      error: error ? {
+        message: error.message,
+        code: error.code,
+        errcode: error.errcode,
+        errstr: error.errstr,
+      } : null,
       sqlTrace: diagnostics.sqlTrace,
     }))));
     assert.ok(results.every((result) => result.ok), JSON.stringify(results));
