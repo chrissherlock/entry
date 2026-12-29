@@ -1,4 +1,4 @@
-import { runInTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { runInTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 import { LedgerError, validateDate } from '../../src/models/ledger/ledger.js';
 import { findActiveAccount } from '../../src/models/ledger/accounting-helpers.js';
 
