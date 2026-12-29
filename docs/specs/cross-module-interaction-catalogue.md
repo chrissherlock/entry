@@ -1451,6 +1451,45 @@ The five module routers are constructed in `src/app.js` and retained under `app.
 
 **Classification:** CONFIRMED IMPLEMENTATION VIOLATION. This is not an acceptable local optimisation. All five branches must cross their receiver's API boundary, including on a single-process MacBook deployment. Source review only; no code changes or tests executed.
 
+
+### 11.24.21 Satellite modules receive Books service and database objects in-process
+
+**Required architecture:** Books is a business module and financial system of record. A satellite module must obtain Books-owned information and request Books-owned operations through published Books API endpoints. It must not receive the Books ledger facade, Books accounting-command service, Books tax model or Books database handle through application composition. Same-process deployment does not create an exception.
+
+**Composition evidence**
+
+In `src/app.js`, the shared `erpAppOpts` object supplies the following Books-owned references to satellite factories:
+
+- `resolveEntryLedger: () => ledger` — Books ledger facade.
+- `resolveSourceEntryDb: (req) => req.ctx?.db || ...` — Books database connection.
+- `resolveAccountingCommands: () => accountingCommands` — Books accounting-command service.
+- `resolveEntryTax: () => tax` — Books tax-code model/service proxy.
+
+The same options also include `resolveAudit`, which resolves shared audit infrastructure. That is a platform-service dependency and is not classified here as a Books business-module call; its authority and traceability remain governed by the shared audit contract. The Books business services/database references below are different: they expose Books-owned business operations or records directly to satellites.
+
+**Confirmed consumers**
+
+| Satellite / compatibility path | Direct in-process Books dependency | Business use | Existing owner |
+|---|---|---|---|
+| Loans | `resolveEntryLedger` and `resolveSourceEntryDb` | Calls Books `resolveLedger()`; queries Books `accounts`, `journal_entries` and `journal_lines` for account metadata/validation and ledger-entry history | [#1033 AC-08.3](https://github.com/chrissherlock/entry/issues/1033) |
+| Stock | Books ledger facade and Books DB handle | Calls `ledger.createJournalEntry()` for purchase/sale/count workflows; reads Books account metadata and validates accounts through `entryDb` | [#1110](https://github.com/chrissherlock/entry/issues/1110) |
+| Payroll | Books ledger facade, Books DB handle and `accountingCommands` | Resolves Books ledgers; reads account metadata and journal totals; invokes `accountingCommands.executeCommand()` directly; retains a direct `ledger.createJournalEntry()` fallback | [#1035 AC-07.1](https://github.com/chrissherlock/entry/issues/1035) |
+| Receivables | `resolveEntryLedger` and `resolveEntryTax` | Calls Books `resolveLedger()` for functional currency and Books tax model `getTaxCodeVersion()` for effective-dated tax-code metadata | [#1031 AC-08.1](https://github.com/chrissherlock/entry/issues/1031) |
+| Legacy `apps/leases` compatibility app | Books ledger facade and Books DB handle | Resolves Books ledgers/accounts and directly queries Books journal lines for live account balances | [#159](https://github.com/chrissherlock/entry/issues/159) owns removal of this duplicate legacy app and its adapters |
+
+**Migration distinction**
+
+`resolveSourceEntryDb` is also used by some satellite startup migration functions to import legacy Books-owned rows into isolated module databases. That is not permission for a general Books DB handle to remain available to normal module runtime services. Any required one-time migration must be a separately authorised, bounded migration operation with explicit source/target scope, backup, idempotency, audit and exit condition. Runtime account lookups, currency/tax metadata, journal history, balances and posting must use published Books APIs.
+
+**Required correction and ownership**
+
+- Each module owner listed above must remove the injected Books business service/database references from normal runtime and call the published Books API endpoints for its required queries or commands.
+- Where a required Books endpoint does not yet exist, define and implement the published endpoint contract; do not preserve direct service invocation as a shortcut.
+- Books endpoints must authenticate the calling module/service, validate audience and delegated operation capability, enforce tenant/book/ledger/entity scope, return a versioned response and record the decision.
+- [#1104](https://github.com/chrissherlock/entry/issues/1104) AC-08 owns the cross-cutting API-only trust and transport rule. [#1109](https://github.com/chrissherlock/entry/issues/1109) owns the catalogue and full interaction inventory.
+
+**Classification:** CONFIRMED MULTIPLE IN-PROCESS BOOKS→SATELLITE DEPENDENCIES. The individual call sites are assigned to existing module/retirement issues; this section does not create duplicate implementation issues. Source review only; no code changes or tests executed.
+
 ## 11.25 External systems and third-party boundary — first source-backed inventory
 
 **Status: PARTIAL.** The inspected backend source and canonical operational guides show that named external-system interactions are predominantly operator-mediated or file-based. No provider-specific bank, ATO, payroll-provider, payment-provider, external identity or cloud document-storage API connector was located. A generic configurable outbound webhook capability does exist, but no named provider deployment is established; its destination/egress security is separately tracked by #1122. A future specification, tax rule reference or external source field is not evidence of a deployed named connection.
