@@ -11,6 +11,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createSystemLogger, generateRequestId, stripFilePathsFromText } from './middleware/logger.js';
@@ -246,6 +247,39 @@ function recordErpIdentityOpenFailure(requestTracing, system, error) {
 
 export function createApp(dbOrCatalog, options = {}) {
   const app = express();
+  if (process.env.ENTRY_E2E_PROFILE === '1') {
+    const routeMetrics = new Map();
+    app.use((req, res, next) => {
+      if (!req.path.startsWith('/api/')) return next();
+      const startedAt = performance.now();
+      res.once('finish', () => {
+        const routePath = typeof req.route?.path === 'string'
+          ? `${req.baseUrl || ''}${req.route.path}`
+          : req.path.replace(/\\b\\d+\\b/g, ':id');
+        const key = `${req.method} ${routePath}`;
+        const metric = routeMetrics.get(key) || { count: 0, totalMs: 0, maxMs: 0, statuses: {} };
+        const elapsedMs = performance.now() - startedAt;
+        metric.count += 1;
+        metric.totalMs += elapsedMs;
+        metric.maxMs = Math.max(metric.maxMs, elapsedMs);
+        metric.statuses[res.statusCode] = (metric.statuses[res.statusCode] || 0) + 1;
+        routeMetrics.set(key, metric);
+      });
+      next();
+    });
+    process.once('exit', () => {
+      const routes = [...routeMetrics.entries()]
+        .map(([route, metric]) => ({
+          route,
+          count: metric.count,
+          totalMs: Math.round(metric.totalMs),
+          maxMs: Math.round(metric.maxMs),
+          statuses: metric.statuses,
+        }))
+        .sort((a, b) => b.totalMs - a.totalMs);
+      console.log('[e2e-profile] API route timings', JSON.stringify(routes));
+    });
+  }
   const systemLogger = createSystemLogger({ service: 'entry' });
   const traceStore = options.traceStore || (dbOrCatalog?.isCatalog ? dbOrCatalog.traceStore : null);
   const traceConfig = resolveTraceConfig(options.traceConfig);
