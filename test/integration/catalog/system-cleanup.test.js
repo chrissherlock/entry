@@ -1301,10 +1301,23 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       // initialisation. Both independent Catalog connections are ready before
       // the shared release barrier opens.
       while (!fs.existsSync(readyPaths[index])) {
+        const earlyOutcome = await Promise.race([
+          outcomes[index].then(
+            (result) => ({ completed: true, result }),
+            (error) => ({ completed: true, error })
+          ),
+          new Promise((resolve) => setTimeout(() => resolve(null), 10)),
+        ]);
+        if (earlyOutcome?.error) throw earlyOutcome.error;
+        if (earlyOutcome?.result) {
+          throw new Error(
+            'Concurrent deletion child ' + index +
+            ' exited before readiness: ' + JSON.stringify(earlyOutcome.result)
+          );
+        }
         if (Date.now() > readyDeadline) {
           throw new Error('Concurrent deletion child ' + index + ' did not reach the start barrier.');
         }
-        await new Promise((resolve) => setTimeout(resolve, 10));
       }
     }
     fs.writeFileSync(goPath, 'start');
