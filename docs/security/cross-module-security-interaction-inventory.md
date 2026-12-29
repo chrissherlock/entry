@@ -696,4 +696,20 @@ This is a valid read-only cross-module service dependency, but an in-process fun
 - [#1102](https://github.com/chrissherlock/entry/issues/1102), [#1103](https://github.com/chrissherlock/entry/issues/1103) and [#1128](https://github.com/chrissherlock/entry/issues/1128) own initiating-principal continuity, the common audit/lineage contract and complete module audit adoption.
 
 **Status:** Source review only. The call path exists; authority, scope and actor provenance remain unverified. No tests were executed.
+## 29. Module-level access is not action-level authorisation
+
+### 29.1 Current middleware semantics
+
+- `src/app.js::requireAppAccess(appKey, appLabel)` checks authenticated user, module enabled state, the user's module grant and operational role. It prevents viewer mutations, requires approver/owner for approval routes and applies selected hard-coded domain-role restrictions (for example, Treasury Bank Reconciler cannot initiate payments and AP Clerk cannot approve batches).
+- It does not call `actorHasPermission()` for an arbitrary action permission. The separate `requirePermission(permission)` middleware checks a named permission and must be applied at the route boundary where that permission is required.
+- A module operator therefore has general module mutation access unless the route adds an action-specific permission or explicit domain-role/business-authority check. Module entitlement is not evidence of least-privilege authorisation for every operation.
+
+### 29.2 Source example and ownership
+
+- Loans `POST /api/v1/audits/interest-cycle` is mounted behind `requireAuth` and the app-wide `requireAppAccess('loans', 'Entry.Loan')` gate, but it does not declare `requirePermission('loan_audit.manage')`. The adjacent facility-statement route does use that permission.
+- The in-process Loans→Treasury feed call is a separate receiver-side resource/capability issue recorded in §28; this section addresses the Loan user's action permission.
+- [#1033](https://github.com/chrissherlock/entry/issues/1033) AC-08.2 owns the Loan route permission and validation correction.
+- [#1104](https://github.com/chrissherlock/entry/issues/1104) owns the architecture rule that each module action must have an explicit permission or documented domain-role/business-authority decision. `requireAppAccess` remains a module entitlement gate, not a substitute for action-level checks.
+
+**Status:** Source-level middleware semantics confirmed. The full mutating-route permission matrix remains to be audited; no tests were executed.
 
