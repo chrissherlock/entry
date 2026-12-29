@@ -965,8 +965,10 @@ for (const failureMode of ['partial related-trace results with throwing detail r
       assert.deepEqual(bundle.relatedTraces.map((trace) => trace.traceId), [tenantBTraceId]);
       assert.ok(bundle.relatedTraces.every((trace) => trace.context.tenantSlug === f.tenantBSlug));
       assert.ok(
-        bundle.limitations.some((item) => item.includes('best-effort')),
-        'the export must disclose that missing diagnostic traces do not establish missing business/audit history',
+        bundle.limitations.some((item) => item.includes('best-effort')
+          && item.includes('not evidence that a business action did not occur')
+          && item.includes('durable audit history is absent')),
+        'the export must explicitly distinguish missing diagnostic traces from business and durable audit history',
       );
     } finally {
       if (server) await closeServer(server);
