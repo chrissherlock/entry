@@ -532,7 +532,7 @@ test('createDatabase creates a fresh on-disk DB and supports idempotent repeated
     const db1 = createDatabase(dbPath, { skipEnvInitialAdmin: true });
     try {
       assert.equal(db1.isTransaction, false);
-      assert.equal(db1.prepare('PRAGMA user_version').get().user_version, 7);
+      assert.equal(db1.prepare('PRAGMA user_version').get().user_version, 9);
       assert.equal(fs.existsSync(path.join(tmpDir, '.first-run-setup-token')), true);
       const ledger = db1.prepare('SELECT id, name FROM ledgers').get();
       assert.equal(ledger.name, 'Default');
@@ -549,7 +549,7 @@ test('createDatabase creates a fresh on-disk DB and supports idempotent repeated
     const db2 = createDatabase(dbPath, { skipEnvInitialAdmin: true });
     try {
       assert.equal(db2.isTransaction, false);
-      assert.equal(db2.prepare('PRAGMA user_version').get().user_version, 7);
+      assert.equal(db2.prepare('PRAGMA user_version').get().user_version, 9);
       const ledgers = db2.prepare('SELECT name, currency FROM ledgers ORDER BY id ASC').all();
       assert.deepEqual(
         ledgers.map((l) => ({ name: l.name, currency: l.currency })),
@@ -640,7 +640,7 @@ test('createDatabase upgrades a legacy pre-column Books database losslessly', ()
     const upgraded = createDatabase(dbPath, { skipEnvInitialAdmin: true });
     try {
       assert.equal(upgraded.isTransaction, false);
-      assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version, 7);
+      assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version, 9);
       assert.equal(upgraded.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
 
       const ledgerCols = new Set(upgraded.prepare('PRAGMA table_info(ledgers)').all().map((c) => c.name));
