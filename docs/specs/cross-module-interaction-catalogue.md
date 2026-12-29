@@ -447,8 +447,8 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 | 9.10 | Tax ↔ Assets | DECLARED ONLY / PARTIAL — Assets spec declares depreciation/disposal schedules to Tax; Tax has a CGT parcel table permitting FIXED_ASSET refs but no ingestion service/route or Assets producer located |
 | 9.11 | Tax ↔ Projects | NOT INVESTIGATED — no direct Tax/Projects producer, receiver or declared interaction located in inspected module specifications/source |
 | 9.12 | Tax ↔ Investments | DECLARED ONLY / PARTIAL — Tax spec declares CGT parcels/holding periods/franking data; Investments has no Tax producer/adapter and Tax CGT table has no ingestion/query service path |
-| 10.11 | Assets ↔ Projects | NOT INVESTIGATED |
-| 10.12 | Assets ↔ Investments | NOT INVESTIGATED |
+| 10.11 | Assets ↔ Projects | PARTIAL — Assets accepts sourceProjectId and Projects has linked_asset_id fields, but no production adapter/commissioning hand-off or reverse acknowledgement is wired; #1114 owns the gap |
+| 10.12 | Assets ↔ Investments | NOT INVESTIGATED — module specifications explicitly separate fixed assets from marketable shares/ETFs; no direct interface located |
 | 11.12 | Projects ↔ Investments | NOT INVESTIGATED |
 
 The register is intentionally unverified at this stage. Existing Books-centred source inventory is useful evidence but does not by itself complete a pair review or establish the absence of a reverse interaction.
@@ -710,6 +710,26 @@ Continue remaining module passes in order. Reconcile the Payables↔Assets speci
 ### Pass 9 follow-up
 
 Reconcile #1037 AC-03/AC-05/AC-06/AC-07 against these findings, correct any module specification statements that imply runtime integration without evidence, and preserve the distinction between direct module feeds, manual evidence submission, Books-sourced balances and external ATO lodgement. Continue the remaining module passes in order.
+
+## 11.21 Pass 10 — Assets against Projects and Investments
+
+**Pass status: 0 / 2 pairs VERIFIED.** Projects↔Assets is a declared commissioning workflow with partial source scaffolding but no production adapter/acknowledgement path; #1114 owns it. Assets↔Investments is an explicit domain ownership separation, with no direct interaction located. No tests were executed.
+
+| Pair | Direction and current evidence | Classification / outstanding verification |
+|---|---|---|
+| Assets ↔ Projects | Assets specification declares that it receives completed capital projects from Projects and records sourceProjectId on asset creation. Assets service stores source_project_id on fixed_assets, but no production caller/adapter from Projects was located. Projects has linked_asset_id on its project record but the inspected Projects service does not update it or call Assets. The previous Layer 4 test manually POSTs an Asset with sourceProjectId; this demonstrates API-level record creation under test, not an automatic producer/receiver workflow. | PARTIAL — source reference fields exist, production commissioning hand-off and reverse asset identity acknowledgement are absent; #1114 owns the integration and recovery contract. Trace approved CIP balance, source project/WBS lineage, asset identity, idempotency and Books transfer before closure. |
+| Assets ↔ Investments | Assets specification explicitly places marketable shares, ETFs and 8-decimal CGT tax lots outside Assets ownership and assigns them to Investments. Investments owns securities, trades and tax lots; Assets owns fixed assets/PPE and depreciation. No direct service, route, event, query or shared asset identity was located. | NOT INVESTIGATED — strong domain boundary suggests no direct relationship in current scope. Complete final source/config reference search before recording CONFIRMED NO INTERACTION. |
+
+### Pass 10 source and ownership observations
+
+- The Projects→Assets commissioning relationship is more than a prose-only declaration: Assets accepts and persists a source project reference, and Projects has a linked-asset field. However, the source does not provide the production workflow to create the asset from approved CIP, atomically/consistently transfer the project CIP balance, or persist the resulting asset identity back to Projects.
+- A test that directly POSTs an Asset with sourceProjectId is not evidence of a mounted cross-module producer or durable recovery. #1114 remains the single owner; do not create a duplicate.
+- Assets and Investments are intentionally distinct subledger domains: fixed tangible/intangible assets versus marketable securities and investment tax lots. Their accounting events both reach Books but that common receiver is not an Assets↔Investments integration.
+- No tests were executed in this source/documentation pass.
+
+### Pass 10 follow-up
+
+Continue the final Projects anchor pass against Investments. Keep the Projects→Assets commissioning gap with #1114 and the Investments/Assets ownership boundary as separate module responsibilities.
 
 ### Platform-service inventory — discovery register
 
