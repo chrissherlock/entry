@@ -47,7 +47,7 @@ const SQLITE_IMPORT_RE = /(?:from\s+['"]node:sqlite['"]|require\(\s*['"]node:sql
 function stripJSDocComments(source) {
   // JSDoc import('node:sqlite').DatabaseSync annotations are type references,
   // not runtime imports or database-connection ownership.
-  return source.replace(/\\/\\*\\*[\\s\\S]*?\\*\\//g, '');
+  return source.replace(/\/\*\*[\s\S]*?\*\//g, '');
 }
 
 function hasDirectSqliteImport(source) {
@@ -100,7 +100,7 @@ test('#926 (ADR-0026): no new source file outside the approved baseline imports 
 
 test('#926 (ADR-0026): JSDoc SQLite types are not runtime imports', () => {
   assert.equal(
-    hasDirectSqliteImport("/** @param {import('node:sqlite').DatabaseSync} db */\\nfunction useDb(db) {}"),
+    hasDirectSqliteImport("/** @param {import('node:sqlite').DatabaseSync} db */\nfunction useDb(db) {}"),
     false
   );
   assert.equal(
