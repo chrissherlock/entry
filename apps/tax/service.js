@@ -7,7 +7,7 @@
  */
 
 import crypto from 'node:crypto';
-import { utcNowIso } from '../../src/models/ledger/db.js';
+import { utcNowIso } from '../../packages/shared-runtime/index.js';
 
 export class TaxError extends Error {
   constructor(message, status = 400, code = 'TAX_ERROR', details = null) {
