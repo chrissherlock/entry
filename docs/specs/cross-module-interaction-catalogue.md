@@ -395,16 +395,16 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 | 1.10 | Books ↔ Assets | PARTIAL — Assets→Books capitalisation/depreciation/disposal events identified; no Books→Assets bridge query; Books acknowledgements are delivery outcomes |
 | 1.11 | Books ↔ Projects | PARTIAL — Projects→Books cost allocation event identified; no Books→Projects bridge query; WIP/revenue and CIP paths have separately tracked gaps |
 | 1.12 | Books ↔ Investments | PARTIAL — Investments→Books trade events and Books→Investments control-balance query identified; dividend/corporate-action emitters not assumed |
-| 2.3 | Leases ↔ Loans | NOT INVESTIGATED |
-| 2.4 | Leases ↔ Stock | NOT INVESTIGATED |
-| 2.5 | Leases ↔ Payroll | NOT INVESTIGATED |
-| 2.6 | Leases ↔ Treasury | NOT INVESTIGATED |
-| 2.7 | Leases ↔ Receivables | NOT INVESTIGATED |
-| 2.8 | Leases ↔ Payables | NOT INVESTIGATED |
-| 2.9 | Leases ↔ Tax | NOT INVESTIGATED |
-| 2.10 | Leases ↔ Assets | NOT INVESTIGATED |
-| 2.11 | Leases ↔ Projects | NOT INVESTIGATED |
-| 2.12 | Leases ↔ Investments | NOT INVESTIGATED |
+| 2.3 | Leases ↔ Loans | NOT INVESTIGATED — no direct runtime producer/consumer path established; keep financial disclosure aggregation distinct from a direct module interface |
+| 2.4 | Leases ↔ Stock | NOT INVESTIGATED — no direct runtime path established in inspected Leasing service/app and Stock app; confirm by full call-site/config search |
+| 2.5 | Leases ↔ Payroll | PARTIAL — Payroll→Leasing signed PAYROLL_DEDUCTION_ACKNOWLEDGED inbox/outbox path is implemented; Leasing→Payroll deduction-instruction delivery not located |
+| 2.6 | Leases ↔ Treasury | PARTIAL — Treasury→Leasing signed provider-remittance acknowledgement/reversal inbox and Treasury outbox dispatcher identified; reverse operational request path not established |
+| 2.7 | Leases ↔ Receivables | NOT INVESTIGATED — no direct runtime path established; inspect customer/provider invoicing and receipt references before confirming absence |
+| 2.8 | Leases ↔ Payables | NOT INVESTIGATED — Leasing records initial-condition source labels PAYABLES/TREASURY, but this alone does not prove a Payables API or event integration |
+| 2.9 | Leases ↔ Tax | DECLARED ONLY / PARTIAL — Lease spec declares FBT/RFBA/ECM workpaper inputs to Tax; Tax has user-facing assessment endpoints, but no Leasing→Tax producer/receiver adapter was located |
+| 2.10 | Leases ↔ Assets | PARTIAL — Leasing persists lease_asset_sync_events and exposes service-level ROU sync, but no production caller/wiring; #1113 owns adapter/recovery gap |
+| 2.11 | Leases ↔ Projects | NOT INVESTIGATED — no direct runtime producer/consumer path established in inspected app composition |
+| 2.12 | Leases ↔ Investments | NOT INVESTIGATED — no direct runtime producer/consumer path established in inspected app composition |
 | 3.4 | Loans ↔ Stock | NOT INVESTIGATED |
 | 3.5 | Loans ↔ Payroll | NOT INVESTIGATED |
 | 3.6 | Loans ↔ Treasury | NOT INVESTIGATED |
@@ -490,6 +490,36 @@ The register is intentionally unverified at this stage. Existing Books-centred s
 - apps/receivables/service.js, apps/payables/service.js, apps/assets/service.js, apps/investments/service.js, apps/projects/service.js, apps/loans/outbox-dispatcher.js, apps/leasing/service.js, apps/leasing/outbox-dispatcher.js, apps/treasury/service.js, apps/treasury/outbox-dispatcher.js, apps/stock/inventory-service.js, apps/stock/consumables.js, apps/payroll/run-lifecycle-service.js — module producer/command paths.
 - docs/specs/modules/entry-books.md and the 11 corresponding module specifications; docs/specs/cross-module-contract-conformance.md; docs/specs/accounting-posting-rules-register.md; docs/specs/receivables-books-posting-rules.md; docs/adr/0016-receivables-cash-settlement-across-treasury-and-books.md.
 - Existing tests identified include test/contracts/events/cross-module-conformance.test.js, test/integration/cross-module/receivables-books-reconciliation-tenant.test.js, test/integration/cross-module/payables-treasury-books-settlement-return.test.js, test/integration/cross-module/investments-posting.test.js, test/integration/cross-module/wave3-assets-stock-lifecycle.test.js, and test/integration/shared/shared-outbox-and-stock-dispatch.test.js. These tests were not run.
+
+## 11.13 Pass 2 — Leases against the remaining 10 business modules
+
+**Pass status: 0 / 10 pairs VERIFIED.** The source review identified two implemented inbound operational integrations (Payroll and Treasury), one Leasing→Assets service-level path without production wiring, and a Tax relationship declared in the Leasing specification but not found as a runtime producer/receiver. The other pairings remain NOT INVESTIGATED rather than being marked as confirmed absence. Existing tests were identified but not executed.
+
+| Pair | Direction and current evidence | Classification / outstanding verification |
+|---|---|---|
+| Leases ↔ Loans | No direct Loans↔Leasing runtime API, event, query or service adapter established in the inspected module compositions. Loan disclosures may aggregate lease liabilities as financial reporting inputs, but that does not establish a direct module interface. | NOT INVESTIGATED. Inspect report aggregation, cross-module read APIs, scheduled jobs and configuration before confirming no direct interaction. |
+| Leases ↔ Stock | No direct Leasing↔Stock route, dispatcher or service injection established in the inspected Leasing and Stock applications. | NOT INVESTIGATED. Complete source-wide call-site/config search and check whether vehicle/equipment asset or maintenance references create any actual contract. |
+| Leases ↔ Payroll | Payroll emits signed, idempotent PAYROLL_DEDUCTION_ACKNOWLEDGED events from its durable acknowledgement outbox to Leasing's /api/v1/employee-vehicle/payroll-deduction-events inbox. The receiver validates the Entry.Pay HMAC, entity/ledger scope, idempotency, agreement/deed/profile/employee attribution and effective date. The acknowledgement records an actual withheld deduction; it does not move the packaging pool or create another Books journal. No Leasing-originated instruction delivery client/Payroll receiver was located; Payroll reads its own deduction rows in its run lifecycle. | PARTIAL — implemented Payroll→Leasing acknowledgement only. Do not infer the reverse deduction-instruction direction. Review tests and confirm all payroll calculation sources and route reachability. |
+| Leases ↔ Treasury | Treasury has a durable treasury_remittance_outbox dispatcher to Leasing's /api/v1/employee-vehicle/provider-remittance-events. Leasing accepts signed PROVIDER_REMITTANCE_ACKNOWLEDGED and PROVIDER_REMITTANCE_REVERSED events. Receiver checks HMAC, entity/ledger scope, allocation, deed/profile/provider/beneficiary, statement evidence and reversal linkage/limits. This records an operational provider-remittance fact, not a second Books journal or packaging-pool movement. | PARTIAL — Treasury→Leasing acknowledgement/reversal path evidenced. Trace the initiating Treasury workflow, external bank evidence, Books acknowledgement prerequisite and any Leasing→Treasury command/query direction. |
+| Leases ↔ Receivables | No direct Leasing/Receivables service client, route or outbox/receiver path established in this pass. Provider payments/remittances should not be conflated with AR customer receipts. | NOT INVESTIGATED. Inspect invoicing, customer receivables and any lease-provider billing/settlement lifecycle. |
+| Leases ↔ Payables | Leasing enterprise-service initial-condition records permit source labels PAYABLES and TREASURY; this is source attribution on a Leasing record, not proof of a Payables-to-Leasing API/event. No direct Payables client or receiver was established. | NOT INVESTIGATED. Determine whether lessor invoices, payment obligations or supplier data are manually entered, imported, or connected through a real adapter. |
+| Leases ↔ Tax | The Leasing module specification declares FBT/RFBA/ECM operational facts as Tax workpaper inputs. The Tax app exposes employee-vehicle GST-component and FBT assessment endpoints, but the inspected Leasing app did not reveal a Tax client, outbox producer or delivery adapter. Leasing has its own tax savings/workpaper functions, which are not themselves a Tax-module integration. | DECLARED ONLY / PARTIAL. Establish whether current supported workflow is manual officer submission, file/export, or a planned direct interface. Do not label a runtime module integration until a producer/receiver is found. |
+| Leases ↔ Assets | Leasing persists lease_asset_sync_events when a qualifying ROU asset is activated and has a service-level syncPendingRouAssetsToAssetsService(assetsService) path. The previous source review found no mounted app/main-composition caller or production adapter; the Layer 4 test invokes the service-level path. | PARTIAL — persisted intent and service adapter exist, production wiring/recovery is missing; #1113 owns the gap. Trace event lifecycle, retries, Assets idempotency and Books posting ownership before closure. |
+| Leases ↔ Projects | No direct route, event, service injection or consumer was established in the inspected Leasing application composition. | NOT INVESTIGATED. Check project-funded lease acquisition, project asset attribution and WBS cost reporting for actual runtime contracts. |
+| Leases ↔ Investments | No direct route, event, service injection or consumer was established in the inspected Leasing application composition. | NOT INVESTIGATED. Check investment-held/managed lease assets or fund-level reporting only where source demonstrates an interface. |
+
+### Pass 2 source and contract observations
+
+- docs/specs/modules/entry-lease.md §1.2 declares the conceptual peer set: Payroll, Treasury, Assets, Books and Tax. The source review confirms current Payroll/Treasury paths, a partial Assets path and a Books outbox path; Tax remains specification-declared only.
+- Leasing's inbound machine-to-machine routes are mounted before the ordinary authenticated module routes and enforce first-party module HMAC signatures, idempotency keys and entity/ledger scope.
+- Payroll and Treasury acknowledgements are operational evidence, not financial posting instructions. Books remains the sole journal authority.
+- Leasing's lease_asset_sync_events queue is a distinct cross-module hand-off from its Books outbox. It must not be described as an already-wired Assets integration merely because a service-level adapter and test exist.
+- A sourceModule label on a Leasing record, a shared GL account, a reporting aggregation or a manual user workflow is not sufficient evidence of direct module-to-module communication.
+- Existing relevant test files identified include test/integration/modules/leasing/employee-vehicle-payroll-events.test.js, test/integration/modules/leasing/outbox-recovery.test.js, test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js and test/integration/cross-module/layer3-commercial-payroll-stock-tax-integration.test.js. Their existence is not execution evidence; none was run during this documentation pass.
+
+### Pass 2 follow-up
+
+Continue source-wide trace for the six uninvestigated pairs, determine the current manual-versus-integrated Tax workflow, and trace Treasury remittance prerequisites and Payroll acknowledgement production reachability. Only after route composition, scheduled/background callers, config and receiver evidence are reviewed may a pair be marked VERIFIED or CONFIRMED NO INTERACTION.
 
 ### Platform-service inventory — discovery register
 
