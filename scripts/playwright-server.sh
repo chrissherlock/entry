@@ -16,15 +16,27 @@ mkdir -p "$ENTRY_E2E_ARTIFACT_DIR"
 # the migration through its backup-verified CLI. Never target a developer or
 # operator Catalog from this Playwright bootstrap.
 identity_backup="$data_parent/$(basename "$DATA_DIR").catalog-identity-backup.db"
+profile_started_ns="$(date +%s%N)"
 # Create the disposable Catalog and apply its verified identity migration in
 # one Node process. Both operations import the Catalog model; sharing that
 # process avoids loading the full model graph twice without skipping either
 # lifecycle boundary or the migration's verified backup.
 node scripts/prepare-playwright-catalog.mjs "$DATA_DIR" "$identity_backup"
+profile_after_catalog_ns="$(date +%s%N)"
 rm -f "$identity_backup" "$identity_backup-wal" "$identity_backup-shm" "$identity_backup-journal"
+profile_after_cleanup_ns="$(date +%s%N)"
+if [[ "${ENTRY_E2E_PROFILE:-0}" == "1" ]]; then
+  printf '[e2e-profile] server harness %s\n' "$(node -e 'console.log(JSON.stringify({catalogPreparationMs:Math.round((Number(process.argv[1])-Number(process.argv[2]))/1e6),backupCleanupMs:Math.round((Number(process.argv[1])-Number(process.argv[3]))/1e6)}))' "$profile_after_cleanup_ns" "$profile_started_ns" "$profile_after_catalog_ns")"
+fi
 
 log_file="$ENTRY_E2E_ARTIFACT_DIR/entry-server.log"
-node src/index.js >>"$log_file" 2>&1 &
+if [[ "${ENTRY_E2E_PROFILE:-0}" == "1" ]]; then
+  profile_dir="$ENTRY_E2E_ARTIFACT_DIR/cpu-profile"
+  mkdir -p "$profile_dir"
+  node --cpu-prof --cpu-prof-dir="$profile_dir" --cpu-prof-name=entry-server.cpuprofile src/index.js >>"$log_file" 2>&1 &
+else
+  node src/index.js >>"$log_file" 2>&1 &
+fi
 server_pid=$!
 
 stop_server() {
