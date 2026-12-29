@@ -10,6 +10,8 @@
 
 A single policy vocabulary and governance model is needed across Entry modules, but each receiver owns its domain data and business invariants. Centralising all enforcement in a gateway would create a bypass and could allow a policy service to authorise operations without current receiver-owned resource state. Conversely, duplicating policy logic in every module risks drift.
 
+**Current implementation evidence:** `src/app.js` exposes a shared `requireAppAccess()` module-entitlement gate and a separate `requirePermission()` action-level guard backed by `actorHasPermission()`. Their adoption is inconsistent across module routes; generic module access is not proof of operation-specific authority. No central Policy Decision Point or complete versioned producer-grant registry was established by the current source review. [#1137](https://github.com/chrissherlock/entry/issues/1137) owns the full route inventory and adoption/conformance assurance; module issues retain their route implementation. The shared middleware functions are enforcement primitives, not evidence that every route uses them.
+
 ## Decision (proposed)
 
 1. Adopt a logical **Policy Decision Point (PDP) / Policy Enforcement Point (PEP)** separation.
