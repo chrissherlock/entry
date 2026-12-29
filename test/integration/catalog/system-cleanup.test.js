@@ -1234,6 +1234,7 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
         catalog = createCatalog(input.dataDir, { skipAutoSeed: true });
         diagnostics.busyTimeout = catalog.catalogDb.prepare('PRAGMA busy_timeout').get();
         diagnostics.journalMode = catalog.catalogDb.prepare('PRAGMA journal_mode').get();
+        diagnostics.lockingMode = catalog.catalogDb.prepare('PRAGMA locking_mode').get();
         phase = 'awaiting-release';
         fs.writeFileSync(input.readyPath, 'ready');
         while (!fs.existsSync(input.goPath)) {
@@ -1250,6 +1251,13 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       } catch (error) {
         diagnostics.failedAt = Date.now();
         diagnostics.elapsedMs = diagnostics.failedAt - diagnostics.startedAt;
+        if (diagnostics.deleteStartedAt) {
+          diagnostics.deleteElapsedMs = diagnostics.failedAt - diagnostics.deleteStartedAt;
+        }
+        diagnostics.isTransactionAfterFailure = catalog?.catalogDb?.isTransaction ?? null;
+        diagnostics.busyTimeoutAfterFailure = catalog?.catalogDb?.prepare('PRAGMA busy_timeout').get() ?? null;
+        diagnostics.journalModeAfterFailure = catalog?.catalogDb?.prepare('PRAGMA journal_mode').get() ?? null;
+        diagnostics.lockingModeAfterFailure = catalog?.catalogDb?.prepare('PRAGMA locking_mode').get() ?? null;
         outcome = {
           ok: false,
           phase,
