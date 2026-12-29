@@ -2137,3 +2137,18 @@ A focused source review of the Stock control-balance route found a response defe
 
 **Status:** SOURCE DEFECT CONFIRMED; no code changed and no tests executed. The correct authoritative valuation model and scope semantics remain to be established by #1036/#1119.
 
+### 11.26.19 Additional module control-balance scope defects
+
+The source review of the remaining control-balance endpoints confirms four additional scope defects. These are module-owned response corrections, not new Books bridge branches. They matter because a response can be numerically plausible while combining records from a different book or ledger than the Books control account being reconciled.
+
+| Module / owner | Source evidence | Scope defect | Existing owner |
+|---|---|---|---|
+| Loans | `apps/loans/outbox-dispatcher.js::getLoanControlBalances()` selects every `loan_facilities.id` and sums each facility's latest schedule as of the requested date. `loan_facilities` has a `ledger_id` column. Pending rows are also selected from `loan_events_outbox` by status/date only, despite that table carrying entity/ledger scope. | Neither principal nor pending-outbox totals are filtered to the requested ledger/entity. The function and route accept only as-of date/module GUID. | [#1033](https://github.com/chrissherlock/entry/issues/1033), AC-08.1. |
+| Treasury | `apps/treasury/service.js::getControlBalances()` calls `listAccounts()` with no `bookId`; `listAccounts` supports book filtering and `treasury_accounts.book_id` is persisted. The pending `treasury_events_outbox` query is also status/date-only despite entity/ledger columns. The mounted route passes only as-of date/module GUID. | Balances and active-account counts can aggregate accounts from multiple books, and pending amounts/counts can aggregate other entity/ledger scopes. | [#1032](https://github.com/chrissherlock/entry/issues/1032), AC-05.1. |
+| Assets | `apps/assets/app.js` sums active `fixed_assets` by acquisition date only. `fixed_assets.book_id` is persisted and unique with asset code, but the endpoint does not accept or apply book scope. | Net book value and active count can aggregate assets from multiple books. | [#1038](https://github.com/chrissherlock/entry/issues/1038), AC-07.1. |
+| Projects | `apps/projects/service.js::getControlBalanceReconciliation()` sums all `project_cost_entries` by effective date. Cost entries link to `projects`, and `projects.book_id` is persisted; the query does not join/filter through the owning project book. The route parser supplies as-of date/module GUID only. | WIP and project count can aggregate cost entries from multiple books. | [#1039](https://github.com/chrissherlock/entry/issues/1039), AC-08.1. |
+
+**Shared contract consequence:** #1119 owns the Books query contract and bridge. Its AC-02.1/AC-03.1 must require the caller's actual target scope (book and/or ledger, entity where the module model supports it), verify returned module identity and exact scope, and reject ambiguous or unscoped responses. A module must not silently report a cross-book/ledger aggregate as if it belonged to the requested Books control account. The canonical contract must not invent scope columns that the owning module does not yet model; such a module must report the limitation as unavailable until its model and ownership rules are resolved.
+
+**Status:** Four source-level scope defects confirmed. Module-specific corrections are assigned to existing lifecycle issues; #1119 retains shared query/bridge responsibility. No code changed and no tests executed.
+
