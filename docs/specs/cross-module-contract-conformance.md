@@ -8,10 +8,14 @@ This specification defines Entry's cross-module contract registry, versioned eve
 
 - **`consumer`:** `books` (`POST /api/v1/ledger-events` and `src/models/accounting/commands.js`).
 - **`trusted_events`:** `receivables`, `payables`, `leases`, `loans`, `treasury`, `assets`, `projects`, `investments` — each writes business state and its event-queue row atomically inside one SQLite transaction and dispatches through `packages/shared-outbox/index.js`.
-- **`hybrid`:** `stock` (direct Books inventory command + consumables queue) and `payroll` (durable Books posting command + Leasing acknowledgement queue).
+- **`hybrid`:** `stock` (core inventory posting currently calls the injected Books ledger facade in-process while consumables use the outbox queue) and `payroll` (durable posting intent currently invokes the injected Books accounting-command service in-process while Leasing acknowledgements use an API-backed outbox). These are mixed business workflows, not an accepted transport pattern; the in-process Books calls violate the API-only module boundary and are tracked by #1110 and #1035. The target is published Books API endpoints for all cross-module commands and queries.
 - **`none`:** `tax` (read-only statutory workpaper analytics).
 
 `validateCrossModuleContractRegistry()` enforces 100% parity with `MODULE_ROLE_CATALOG` in CI so no module can be added without declaring its contract.
+
+### 1.1 Module API boundary
+
+The contract registry classifies business interaction types and delivery state; it does not permit direct in-process module calls. Every module-to-module query, command or event ingestion MUST cross the receiver's published API endpoint regardless of whether the caller and receiver share a process. Direct service/router injection, private business implementation imports and routine cross-module database access are prohibited. See ADR-0001, ADR-0003, ADR-0008 and the normative API-only rule in #1104 AC-08 / catalogue §2.2.
 
 ## 2. Versioned Event Envelope and Producer Trust
 
