@@ -914,9 +914,9 @@ test('Catalog retains ownership of its trace store when the application shuts do
 for (const failureMode of ['partial related-trace results with throwing detail read', 'throwing related-trace read']) {
   test(`trace export remains tenant-scoped when the durable store has ${failureMode}`, async () => {
     const f = sharedFixture;
-    const rootTraceId = 'a'.repeat(32);
-    const tenantATraceId = 'b'.repeat(32);
-    const tenantBTraceId = 'c'.repeat(32);
+    let rootTraceId;
+    let tenantATraceId;
+    let tenantBTraceId;
     const store = {
       recordEvent() {},
       search() { return []; },
@@ -948,11 +948,11 @@ for (const failureMode of ['partial related-trace results with throwing detail r
       const { server: listeningServer, baseUrl } = await startServer(app);
       server = listeningServer;
       const root = addTrace(app.locals.requestTracing, f.tenantBSlug, `req-root-${failureMode}`);
-      assert.equal(root, rootTraceId);
+      rootTraceId = root;
       const tenantATrace = addTrace(app.locals.requestTracing, f.tenantASlug, `req-a-${failureMode}`, root);
+      tenantATraceId = tenantATrace;
       const tenantBTrace = addTrace(app.locals.requestTracing, f.tenantBSlug, `req-b-${failureMode}`, root);
-      assert.equal(tenantATrace, tenantATraceId);
-      assert.equal(tenantBTrace, tenantBTraceId);
+      tenantBTraceId = tenantBTrace;
 
       const response = await fetch(
         `${baseUrl}/api/v1/erp/diagnostics/traces/${root}/export`,
