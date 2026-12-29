@@ -435,3 +435,25 @@ A follow-up comparison of the route-to-service arguments found another identity-
 - Single-database mode may legitimately have no registered module GUID. The unresolved question is whether the four null-GUID paths are intentionally single-database-only, or whether Catalog-mode dispatch is omitting an available registered module identity.
 
 This is not proof that an empty GUID is invalid. It is a mode-specific identity binding question that must be answered before accepting the five-module mapping. #1108 AC-01.1 owns the source/deployment-mode trace; #1104 defines the common identity contract.
+
+
+## 21. Books receiver and HMAC test-coverage assessment
+
+The current tests provide useful coverage, but do not establish the complete producer-identity contract.
+
+| Test | Positive/negative coverage observed | What it does not establish |
+|---|---|---|
+| test/integration/books/ledger-events-http-authority.test.js | HTTP positive signed Treasury event using an empty module GUID; idempotent replay; changed-payload conflict; unsigned producer rejection; signed Loan namespace attempting Treasury event rejection; persisted rejection evidence and balanced ledger. | No Catalog-mode registered-module GUID binding; no mismatched-GUID signature case; no request-supplied GUID substitution test; no explicit test for wrong tenant/module registration. |
+| test/integration/books/ledger-event-idempotency-tracing.test.js | HTTP signed Leasing event with empty GUID; replay and idempotency conflict behaviour; tracing. | Does not test non-empty GUID authority or Catalog-mode producer registration. |
+| test/integration/shared/shared-outbox-and-stock-dispatch.test.js | Shared adapter constructs signed request; non-empty module GUID is included in header/body; Stock outbox dispatch, trace and acknowledgement behaviour. | Adapter tests capture the outgoing request but do not prove the Books receiver validates that GUID against trusted tenant/module registration. |
+| test/contracts/events/cross-module-conformance.test.js | HMAC positive verification and rejection when module key or idempotency key changes. | No explicit assertion that changing only moduleGuid invalidates the signature; no receiver registration/tenant binding test. |
+
+### HMAC construction and security boundary
+
+packages/shared-config/trusted-url.js signs the string v1|moduleKey|moduleGuid|idempotencyKey using HMAC-SHA256. The signature therefore binds the supplied module GUID against tampering after signing. It does not bind event type, payload digest, tenant, entity, ledger, recipient, grant, initiating principal or actor. Those must be authenticated/authorised by other controls or included in a future protected envelope.
+
+The default signing secret is resolved from ENTRY_INTERNAL_DISPATCH_SECRET, then ENTRY_IDENTITY_SECRET, then a process-local random secret. The current helper has no per-module key selection or key identifier. This is an existing first-party dispatcher proof, not a full delegated authorisation token.
+
+**Test gap disposition:** Add explicit module-GUID tampering and tenant/module-registration binding tests to the #1104 conformance requirements. Do not claim that the current HTTP test's empty GUID demonstrates Catalog-mode producer identity assurance. Keep the module-specific producer input questions under #1106/#1107/#1108; the common Books receiver binding and test contract belongs to #1104.
+
+No tests were executed as part of this source review.
