@@ -1,5 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { createDatabase } from '../../src/models/ledger/db.js';
+import { createDatabase, getTransactionDiagnostics } from '../../src/models/ledger/db.js';
 import { createLedger } from '../../src/models/ledger/ledger.js';
 import { createLedgerEventsService } from '../../src/models/accounting/ledger-events.js';
 
@@ -31,7 +31,19 @@ try {
           message: String(error?.message || error),
           status: Number(error?.status || 0),
           code: String(error?.code || ''),
+          sqliteErrorCode: error?.errcode == null ? null : Number(error.errcode),
+          sqliteErrorMessage: error?.errstr == null ? null : String(error.errstr),
           stack: error?.stack || null,
+          diagnostics: (() => {
+            try {
+              return {
+                ...getTransactionDiagnostics(db),
+                transactionDepth: Number(db._txDepth || 0),
+              };
+            } catch (diagnosticError) {
+              return { diagnosticError: String(diagnosticError?.message || diagnosticError) };
+            }
+          })(),
         },
       },
     });
