@@ -440,10 +440,10 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 | 7.10 | Receivables ↔ Assets | NOT INVESTIGATED — no direct AR/Assets route, service, event or query located; invoice SKU text does not establish asset disposal billing integration |
 | 7.11 | Receivables ↔ Projects | PARTIAL — Projects billUnbilledWip marks local WIP as billed with invoiceRef but does not create/acknowledge an AR invoice; #1117 owns the hand-off |
 | 7.12 | Receivables ↔ Investments | NOT INVESTIGATED — no direct AR/Investments service, route, event or query located in inspected source |
-| 8.9 | Payables ↔ Tax | NOT INVESTIGATED |
-| 8.10 | Payables ↔ Assets | NOT INVESTIGATED |
-| 8.11 | Payables ↔ Projects | NOT INVESTIGATED |
-| 8.12 | Payables ↔ Investments | NOT INVESTIGATED |
+| 8.9 | Payables ↔ Tax | NOT INVESTIGATED — AP tax treatment and input tax codes resolve through Books posting rules; no separate Entry.Tax service/event path located |
+| 8.10 | Payables ↔ Assets | DECLARED ONLY — Assets spec describes capital-purchase reference from Payables, but no AP→Assets adapter/receiver found; source/spec reconciliation sits with #1030/#1045 |
+| 8.11 | Payables ↔ Projects | PARTIAL — AP invoice lines have no project/WBS allocation or Projects delivery; #1115 owns supplier invoice cost attribution |
+| 8.12 | Payables ↔ Investments | NOT INVESTIGATED — no direct AP/Investments service, route, event or query located in inspected source |
 | 9.10 | Tax ↔ Assets | NOT INVESTIGATED |
 | 9.11 | Tax ↔ Projects | NOT INVESTIGATED |
 | 9.12 | Tax ↔ Investments | NOT INVESTIGATED |
@@ -655,6 +655,30 @@ Continue remaining module passes in order. For #1111, preserve its production ha
 ### Pass 7 follow-up
 
 Continue remaining module passes in order. Preserve #1117 as the single owner for Projects→Receivables billing integration. Record Books tax-code lookup in the shared platform/Books dependency inventory, not as a Tax module pair.
+
+## 11.19 Pass 8 — Payables against the remaining four business modules
+
+**Pass status: 0 / 4 pairs VERIFIED.** Projects has a confirmed source-attribution gap tracked by #1115. Assets specifications declare a capital-purchase reference relationship, but no runtime adapter was located. AP tax classification is resolved through Books posting rules rather than the Entry.Tax module. No other direct pairings were established. No tests were executed.
+
+| Pair | Direction and current evidence | Classification / outstanding verification |
+|---|---|---|
+| Payables ↔ Tax | Payables supplier/invoice data includes supplier tax identifiers and tax treatment, and matched supplier invoice events carry subtotal/tax/total/treatment to Books. Expense/asset debit accounts and GST Paid input-tax accounts are resolved via Books posting rules. The inspected Tax app exposes tax periods, Loan interest ingestion and employee-vehicle assessments, but no AP supplier/invoice ingestion or AP-originated Tax client/event was located. | NOT INVESTIGATED as a module pair. The tax calculation/classification used by AP is Books-owned; supplier tax identifiers and TPAR/withholding flags do not prove a direct Entry.Tax integration. Trace ATO/TPAR reporting as an external-system relationship separately. |
+| Payables ↔ Assets | Assets specification §1.2 declares that Payables coordinates capital purchases with Assets and its context diagram shows a Payables capital-purchase reference to Assets. Payables invoice capture stores supplier, PO, invoice totals, tax treatment and match/Books provenance, but no fixed-asset ID, asset class, capitalisation request or Assets receiver identity. Assets capitalise assets in its own service and emits ASSET_CAPITALIZED to Books; no Payables client, route, event or adapter was located. | DECLARED ONLY. Current source/spec discrepancy is part of Payables/Assets completeness reconciliation under #1030 and #1045. Confirm whether the supported process is manual capitalisation with source-document reference or an intended direct integration before creating a new issue. |
+| Payables ↔ Projects | Payables supplier invoice capture persists invoice header totals and receipt allocations; no invoice-line project/WBS attribution or Projects adapter was located. Projects recordCostEntry accepts local WBS, amount and description but no AP invoice/line source identity. | PARTIAL — supplier-cost attribution is not linked; #1115 owns the AP invoice-line→Projects WBS contract and production hand-off. Distinguish this from Stock goods receipt (#1120) and Projects material issue (#1116). |
+| Payables ↔ Investments | No direct Payables/Investments route, service injection, event producer/receiver or query was located. Investment trades and tax lots are owned by Investments and emit trade events to Books; supplier invoice and payment batch workflows are owned by Payables/Treasury. | NOT INVESTIGATED. Check broker invoices, custody fees or investment asset acquisition only if current source demonstrates a concrete AP/Investments contract. |
+
+### Pass 8 source and contract observations
+
+- Payables' canonical specification describes its direct peers as Books (invoice posting), Treasury (payment execution) and Stock (optional goods receipt alignment). It does not establish an active Tax or Projects adapter.
+- AP tax treatment is part of the Payables→Books invoice posting contract; Books validates account ownership, tax treatment and AP control semantics. Do not create an AP→Tax edge from GST fields or supplier ABN data.
+- Assets specification declares a capital-purchase reference relationship, but Payables and Assets app/service composition remains independent. The declaration must be reconciled as manual/reference-only, planned or an actual missing integration; it is not current runtime evidence.
+- Payables→Projects is independently tracked by #1115; the new #1120 Payables↔Stock issue must not absorb invoice-line/WBS attribution.
+- Payables→Treasury hand-off is a separate payment workflow (#1111); Treasury bank settlement and Books journal acknowledgement are separate states (#1042).
+- No tests were executed in this source/documentation pass. Existing Payables and Assets tests should be mapped to the source/spec reconciliation owners before any implementation is proposed.
+
+### Pass 8 follow-up
+
+Continue remaining module passes in order. Reconcile the Payables↔Assets specification declaration under #1030/#1045 and preserve #1115 as the single owner of supplier invoice cost attribution to Projects. Do not create another issue until those owners have assessed the existing declaration and intended workflow.
 
 ### Platform-service inventory — discovery register
 
