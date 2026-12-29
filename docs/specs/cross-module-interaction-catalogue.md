@@ -1293,6 +1293,7 @@ The platform-owned Core, Catalog and ERP identity domains currently import gener
 | `src/models/core/parties.js` | `utcNowIso`, `withTransaction` |
 | `src/models/core/reference-data.js` | `utcNowIso` |
 | `src/models/core/system-currency.js` | `utcNowIso`, `withTransaction` |
+| `src/controllers/core.js` | `withTransaction` |
 | `src/models/catalog/deidentify.js` | `utcNowIso` |
 | `src/models/erp/identity-verification-schema.js` | `withTransaction` |
 | `src/models/erp/erp-db.js` | `utcNowIso` (also imports Books `LedgerError`; separate error-type dependency is outside #1135) |
@@ -1304,7 +1305,7 @@ Core-specific `CoreError`, schema ownership, governance, membership, audit polic
 
 **Residual error-type dependency:** `src/models/erp/erp-db.js` also imports `LedgerError` from `src/models/ledger/ledger.js` and uses it as a status/code error type for ERP failures. This is not a transaction/time helper and is explicitly outside #1135. The current source does not establish whether `LedgerError` is intended as a legacy application-wide HTTP error contract or whether ERP should own/use a neutral error type. Keep this as an unresolved architecture disposition pending review of error-handler and test compatibility; no separate remediation issue is created until that decision is made.
 
-**Ownership and remediation:** [#1135](https://github.com/chrissherlock/entry/issues/1135) owns the twelve-file generic import correction, semantic-preservation tests and architecture regression invariant. #1109 records the dependency and its consumers; it does not absorb the code change. The separate shared migration-runner cycle is owned by [#1134](https://github.com/chrissherlock/entry/issues/1134).
+**Ownership and remediation:** [#1135](https://github.com/chrissherlock/entry/issues/1135) owns the thirteen-file generic import correction, semantic-preservation tests and architecture regression invariant. #1109 records the dependency and its consumers; it does not absorb the code change. The separate shared migration-runner cycle is owned by [#1134](https://github.com/chrissherlock/entry/issues/1134).
 
 **Status:** CONFIRMED SOURCE-LEVEL DEPENDENCY DEFECT; runtime impact and regression behaviour remain to be verified. Source inspection only; no tests executed in this catalogue pass.
 
