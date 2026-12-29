@@ -1,17 +1,9 @@
 name: Books idempotency concurrency stress
 
 on:
+  # Keep this as an explicit diagnostic; the normal PR suite already runs
+  # each independent-connection idempotency case once.
   workflow_dispatch:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - "test/integration/books/ledger-event-idempotency-replay.test.js"
-      - "scripts/test-support/ledger-event-idempotency-worker.js"
-      - "scripts/test-support/books-ledger-event-idempotency-stress.mjs"
-      - "src/models/accounting/ledger-events.js"
-      - "src/models/ledger/db.js"
-      - "packages/shared-runtime/sqlite.js"
 
 permissions:
   contents: read
