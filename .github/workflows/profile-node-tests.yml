@@ -79,6 +79,46 @@ jobs:
           else
             echo "No SQLite WAL shared-memory lock trace was produced." >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Run Catalog integration tests with V8 CPU profiling
+        run: |
+          set -uo pipefail
+          mkdir -p .artifacts/catalog-cpu
+          /usr/bin/time -f 'CATALOG_INTEGRATION_END_TO_END_SECONDS=%e' -o .artifacts/catalog-cpu/elapsed.txt \
+            node --cpu-prof --cpu-prof-dir=.artifacts/catalog-cpu --test --test-concurrency=8 test/integration/catalog
+          status=$?
+          echo "$status" > .artifacts/catalog-cpu/exit-status.txt
+          exit "$status"
+      - name: Summarize Catalog V8 CPU profiles
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import collections, glob, json
+          paths = glob.glob('.artifacts/catalog-cpu/*.cpuprofile')
+          totals = collections.Counter()
+          functions = collections.Counter()
+          for path in paths:
+              try:
+                  profile = json.load(open(path))
+              except Exception:
+                  continue
+              nodes = {n['id']: n.get('callFrame', {}) for n in profile.get('nodes', [])}
+              for node_id, delta in zip(profile.get('samples', []), profile.get('timeDeltas', [])):
+                  frame = nodes.get(node_id, {})
+                  url = frame.get('url') or '[native]'
+                  name = frame.get('functionName') or '(anonymous)'
+                  totals[url] += delta
+                  functions[(url, name)] += delta
+          lines = ['# Catalog integration V8 CPU profile', '', f'- Profile files: {len(paths)}',
+                   f'- Sampled CPU time: {sum(totals.values()) / 1_000_000:.2f}s', '',
+                   '## Source files by sampled CPU time', '', '| Source | CPU seconds |', '|---|---:|']
+          for url, micros in totals.most_common(40):
+              lines.append(f'| `{url}` | {micros / 1_000_000:.3f} |')
+          lines += ['', '## Hot functions', '', '| Source | Function | CPU seconds |', '|---|---|---:|']
+          for (url, name), micros in functions.most_common(60):
+              lines.append(f'| `{url}` | `{name}` | {micros / 1_000_000:.3f} |')
+          open('.artifacts/catalog-cpu/summary.md', 'w').write('\\n'.join(lines) + '\\n')
+          print('\\n'.join(lines[:55]))
+          PY
       - name: Upload test profile and SQLite WAL lock trace
         if: always()
         uses: actions/upload-artifact@v6
@@ -87,5 +127,6 @@ jobs:
           path: |
             .artifacts/unit-test-profile/
             .artifacts/sqlite-fcntl-trace/
+            .artifacts/catalog-cpu/
           if-no-files-found: error
           retention-days: 14
