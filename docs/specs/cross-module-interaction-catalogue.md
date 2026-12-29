@@ -795,7 +795,7 @@ The prescribed pairwise order has now covered all 66 unique unordered module pai
 | Shared contracts/schema validation | Contract registries, schema validators, event envelopes, versioning and consumers | PARTIAL — 12-module role registry and Books event receiver validator exist; producer-side validation and registry/source mismatches remain (#1045, #1118) |
 | Reconciliation infrastructure | Shared query/bridge logic, control-balance endpoints, tie-out and exception workflows | PARTIAL — Books fetchSubledgerBalances currently queries five modules; five other module endpoints lack Books bridge branches (#1119); Tax has no control-balance endpoint located |
 | Tracing and observability | Core request-tracing middleware and shared-runtime tracing bridge, trace context propagation and outbox instrumentation | PARTIAL — shared bridge exists; Leasing dispatcher and Receivables app retain direct src/middleware imports tracked by #1121 |
-| Notifications | Shared notification services, delivery adapters and subscribers | NOT FOUND IN CURRENT SOURCE SEARCH — no common notification service/provider identified; confirm external integrations separately |
+| Notifications | Shared notification services, delivery adapters and subscribers | PARTIAL — Books owns an external webhook subscription/delivery service for ledger events; no shared in-app, email, SMS or push notification service/provider was found. Keep external event webhooks distinct from human notifications. #1122 owns destination/egress security; #1103 owns subscription audit attribution. |
 | Scheduling/background execution | Job runners, workers, system principals, locking, retries and recovery | PARTIAL — Payroll lazily starts a per-tenant, unref'd 30-second acknowledgement retry timer on the first authenticated API request; other dispatchers are route/immediate-trigger driven. No common scheduler or packaged launchd/systemd timer found. Payroll timer cleanup on tenant deletion is incomplete; #1034 AC-06 owns the module lifecycle fix. External operator scheduling remains outside repository evidence. |
 
 ### External-system inventory — discovery register
@@ -866,7 +866,7 @@ The final anchor audit adds no new module pairs and finds no missed Investments-
 | Tracing and observability | `src/middleware/request-tracing.js`, `packages/shared-runtime/tracing-bridge.js`, core structured logger and shared outbox trace hooks. | Main request tracing is central; shared packages and migrated Leasing/Receivables paths consume the neutral tracing bridge. The former direct generic trace imports in `apps/leasing/outbox-dispatcher.js` and `apps/receivables/app.js` were migrated under #1121. | PARTIAL — the generic import boundary is migrated; map end-to-end trace correlation across outbox, receiver, Books journal and audit under #1102/#1103/#1104. |
 | Reconciliation and control-balance bridge | Books `src/app.js::fetchSubledgerBalances`, shared control-account enforcement and module-owned `GET /api/v1/reconciliation/control-balances` endpoints. | Books currently queries Leasing, Receivables, Loans, Treasury and Investments. Assets, Payables, Payroll, Projects and Stock have module endpoints but no Books bridge branch. Tax has no equivalent endpoint located. | PARTIAL — five missing Books query branches are tracked by #1119; do not assume all module endpoints have equivalent ownership or response schemas. |
 | Scheduling and background execution | No common scheduler/job-runner package was identified in the source search. Payroll's app owns a 30-second timer for its Leasing acknowledgement outbox; other recovery/dispatch paths are module-specific. | Payroll acknowledgement dispatch is the only explicit recurring module timer found in this pass. Other outbox dispatchers and period-end/depreciation workflows are route/manual/worker-specific and need full invocation tracing. | PARTIAL — no central scheduling service established. Trace worker start/stop, system principal, tenant isolation, locking and shutdown semantics before proposing consolidation. |
-| Notifications | No common notification service/provider was identified in the current source search (no common email sender/provider or notification package located). | Module-specific UI/status and operational events are not treated as a notification service. | NOT FOUND IN CURRENT SOURCE SEARCH — do not create a shared service requirement unless a real notification use case and owner are established. |
+| Notifications | Books external webhook subscriptions and delivery in `src/models/integrations/outbox.js` / `src/controllers/integrations.js`; no general human-notification package or sender. | Ledger event subscriptions deliver to external URLs with HMAC signatures, secret rotation, bounded retries, dead-lettering and audited replay. This is not an in-app/email/SMS/push reminder service. | PARTIAL — external webhook delivery exists; human notification service remains NOT FOUND. Destination SSRF/egress controls are open under #1122 and create/rotate audit attribution under #1103. |
 
 ### 11.24.1 Shared configuration contract correction
 
@@ -1085,3 +1085,28 @@ Existing tests include `test/integration/shared/shared-outbox-and-stock-dispatch
 ### Source evidence and status
 
 Reviewed `apps/payroll/app.js`, `apps/payroll/acknowledgement-dispatcher.js`, `src/app.js`, `src/runtime.js`, `scripts/install-service.sh`, `scripts/start-entry.sh`, `deploy/launchd/com.entry.bookkeeping.plist`, `deploy/systemd/entry.service`, `deploy/systemd/entry-system.service` and `package.json`. No tests were executed for this source/documentation review. Scheduling/background execution remains PARTIAL; the Payroll worker lifecycle gap is tracked in #1034 AC-06.
+
+
+## External webhook delivery versus human notifications — 2026-12-29
+
+### Implemented Books external-event webhook service
+
+- `src/models/integrations/outbox.js` implements a Books-owned transactional event outbox and external webhook delivery service. The event catalogue covers `invoice.posted`, `payment.received`, `bill.posted`, `bill.paid`, `journal.posted`, `journal.reversed` and `period.closed`.
+- Ledger-scoped webhook subscriptions persist a target URL, selected event types, current signing secret and previous signing secret. The service creates delivery rows for matching committed events, signs each request with timestamped HMAC-SHA256, supports secret rotation, retries transient failures with bounded exponential backoff, dead-letters exhausted deliveries and supports audited operator replay.
+- Delivery is at-least-once, not exactly-once. External consumers must deduplicate by the stable event ID. The API is exposed through `src/controllers/integrations.js` for subscription management, delivery inspection, replay and dispatch.
+- This is an external system/event-notification capability owned by Books. It is not a general cross-module event bus, not a module-wide subscriber registry, and not a human notification service.
+
+### Human notification service remains absent
+
+- The repository source search found no shared in-app/email/SMS/push notification service, delivery provider, notification-preference store or general subscriber/recipient model. The root production dependencies contain only Express; no email/SMS/push provider SDK was located.
+- The 28 December financial check-in plan describes future in-app/email reminders, frequency, escalation, quiet periods and privacy-safe content. That is planned product behaviour, not implemented infrastructure.
+- Payroll's `NOTIFICATION` obligation-source value is an explicitly non-authoritative workflow/notification category rejected as settlement evidence. It is not evidence of a notification delivery subsystem. Likewise, ordinary API/UI status messages are not durable notifications.
+
+### Security and audit dependencies
+
+- The webhook subscription implementation performs only basic HTTP(S) URL validation before persisting the destination and dispatches to that URL using the runtime fetch implementation. The repository does not establish a normative host/IP allowlist, DNS rebinding protection, redirect-hop validation, TLS policy or network-level egress boundary. Treat this as an open SSRF/egress security gap owned by #1122; do not describe the prefix check as a security control.
+- Subscription creation and secret rotation need authoritative actor attribution in the shared audit trail; #1103 owns that audit/provenance adoption. Webhook delivery replay is already recorded as an operator audit action.
+
+### Source evidence
+
+Reviewed `src/models/integrations/outbox.js`, `src/controllers/integrations.js`, `docs/specs/event-outbox-webhooks.md`, `test/integration/books/outbox-webhooks.test.js`, `apps/payroll/obligation-subledger.js` and `devdocs/plans/2026-12-28-entry-financial-check-in-opening-balances-overhaul-plan.md`. The webhook integration test covers atomic event creation, HMAC signing, secret rotation, retry/dead-letter and replay, but was inspected and not executed in this documentation pass. Human notification infrastructure remains NOT FOUND; external webhook delivery is PARTIAL.
