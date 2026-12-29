@@ -1219,6 +1219,36 @@ The intended dependency direction is that the migration runner consumes neutral 
 
 **Status:** CONFIRMED SOURCE-LEVEL DEPENDENCY DEFECT; runtime impact and regression behaviour remain to be verified. Source inspection only; no tests executed in this catalogue pass.
 
+### 11.24.15 Background workers, timers and shutdown lifecycle
+
+The repository contains background execution primitives, but no common scheduler or job-runner service. The observed mechanisms have different purposes and lifecycle owners.
+
+**Payroll acknowledgement retry timer**
+
+- `apps/payroll/app.js::ensureAcknowledgementWorker` attaches a 30-second interval per tenant slug when an authenticated Payroll request resolves a Leasing delivery base URL. The timer invokes `dispatchPayrollAcknowledgementOutbox()` against the tenant's Payroll database and is `unref()`'d so it does not keep the process alive.
+- The worker is lazily reattached on the first authenticated Payroll request after process restart. It is not a central scheduler and only retries the Payroll→Leasing acknowledgement outbox.
+- `router.closeAll()` closes cached Payroll databases and clears the database cache, but the inspected implementation does not clear the interval or remove the corresponding timer-map entry. This creates a tenant deletion/recreation and shutdown lifecycle defect; [#1034 AC-06](https://github.com/chrissherlock/entry/issues/1034) explicitly owns stop, cleanup, same-slug recreation and no-dispatch-after-close verification.
+- No tests were executed in this catalogue review. Do not claim the worker lifecycle is verified.
+
+**HTTP middleware maintenance timers**
+
+- `src/middleware/rate-limit.js::createSlidingWindowRateLimiter` starts an unref'd interval to prune expired in-memory rate-limit buckets.
+- `src/middleware/auth-lockout.js::createAuthLockoutMiddleware` starts an unref'd interval to prune expired in-memory authentication-failure records.
+- These are process-local cache maintenance timers, not scheduled business jobs. Their state is in memory and does not survive process restart. The returned middleware functions do not expose an explicit timer-close method; the intervals are unref'd and end with process termination.
+
+**Diagnostic trace-store worker**
+
+- `src/models/diagnostics/trace-store.js` optionally starts a Node worker thread to batch-write trace events to the SQLite trace store. It uses a bounded queue, worker lifecycle/error handling and explicit close/terminate behaviour; the worker is unref'd while idle and ref'd while work/close is in flight.
+- This is diagnostic persistence, not a business scheduler or durable audit writer. Queue/worker failure may drop diagnostic events; the authoritative audit/business records remain separately owned. Worker failure/restart and Catalog/single-DB deployment coverage are documented in §11.26.13 and remain to be tested.
+
+**Other timers and delivery timeouts**
+
+- `packages/shared-outbox/index.js` uses per-delivery abort timeouts to bound HTTP requests; these are request lifecycle controls, not periodic dispatch scheduling.
+- `src/runtime.js` uses a one-shot timeout as a graceful-shutdown deadline; browser UI timers and test-only timers are not server background services.
+- The systemd migration helper performs a bounded local readiness probe; it does not schedule recurring work.
+
+**Disposition:** No common scheduler is present or required by this source inventory alone. Keep module-owned business workers and their lifecycle contracts explicit; track the confirmed Payroll timer teardown defect in #1034 AC-06. The rate-limit/auth-lockout cleanup intervals and trace-store worker remain separate infrastructure maintenance/diagnostic mechanisms.
+
 ### 11.24.14 Shared CSV and UI package consumer boundaries
 
 The package inventory includes two additional shared packages that have different responsibilities and should not be mistaken for backend security services.
