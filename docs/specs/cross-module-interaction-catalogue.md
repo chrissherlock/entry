@@ -114,7 +114,7 @@ The inventory is deliberately marked incomplete until AC-01 in #1109 has traced 
 | Assets | Books | Asset acquisition, depreciation and disposal posting paths | Registry/source reconciliation pending |
 | Investments | Books | Investment accounting event paths | Registry/source reconciliation pending |
 | Projects | Books | Project costing/WIP event paths | Registry/source reconciliation pending |
-| Loans | Books | Loan servicing and accounting event paths | Registry/source reconciliation pending |
+| Loans | Books | Current producer events: `LOAN_OPENING_RECORDED`, `LOAN_REPAYMENT_POSTED`, `LOAN_INTEREST_ACCRUED`, `LOAN_LIABILITY_RECLASSIFIED`, `LOAN_MODIFIED_OR_EXTINGUISHED`; `LOAN_INTEREST_ADJUSTED` is handler-only. | First three events have current Books paths; the two reclassification/modification events are emitted and allowlisted but lack a Books event-specific line builder/default posting mapping in inspected source. | #1112 owns the two producer/consumer gaps; current tests cover interest/repayment dispatch, not reclassification/modification dispatch. |
 | Leasing | Books | Lease commencement/remeasurement/periodic posting paths | Registry/source reconciliation pending |
 | Treasury | Books | Bank, cash, transfer and settlement event paths | Registry/source reconciliation pending |
 | Stock | Books | Direct inventory command and consumables outbox paths | Hybrid path known; detailed interaction mapping pending |
