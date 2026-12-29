@@ -151,7 +151,9 @@ test('Interactive Tutorial: Mazo Resells (Year 1) full 12-month curriculum, Try-
   assert.deepEqual(reset.passedQuizzes, []);
   const zeroSummary = ledger.getSummary(started.ledgerId);
   assert.equal(zeroSummary.totals.assetsCents, 0);
-  assert.equal(zeroSummary.totals.totalDebitCents, 0);
+  assert.ok(zeroSummary.totals.totalDebitCents > 0, 'posted journal history remains present after reversal-based reset');
+  assert.equal(zeroSummary.totals.totalDebitCents, zeroSummary.totals.totalCreditCents);
+  assert.equal(zeroSummary.totals.isTrialBalanceBalanced, true);
 });
 
 test('Tutorial provisioning rejects a curriculum that differs from the owning Books functional currency', (t) => {
