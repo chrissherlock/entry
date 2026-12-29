@@ -688,7 +688,7 @@ AC-01 remains IN PROGRESS. The source search above is a first architectural clas
 
 ### 28.3 Security interpretation and ownership
 
-This is a valid read-only cross-module service dependency, but an in-process function reference is not blanket authority. The Treasury service must expose a narrow read capability with receiver-side book/resource checks. The Loan caller must prove the facility/account pairing, enforce the intended action permission, reject unverified client-supplied balances and persist attributable audit evidence.
+This is a confirmed non-conforming cross-module dependency. Read-only access is still cross-module business communication and MUST use Treasury's published API endpoint; an in-process function reference is not an acceptable transport. The Treasury endpoint must expose a narrow read capability with receiver-side book/resource checks. The Loan caller must prove the facility/account pairing, enforce the intended action permission, reject unverified client-supplied balances and persist attributable audit evidence.
 
 - [#1033](https://github.com/chrissherlock/entry/issues/1033) AC-08.2 owns the Loan route permission, facility/account pairing, trusted-feed requirement and audit record scope/provenance.
 - [#1032](https://github.com/chrissherlock/entry/issues/1032) AC-05.2 owns Treasury's scoped daily-balance service contract.
@@ -712,4 +712,51 @@ This is a valid read-only cross-module service dependency, but an in-process fun
 - [#1104](https://github.com/chrissherlock/entry/issues/1104) owns the architecture rule that each module action must have an explicit permission or documented domain-role/business-authority decision. `requireAppAccess` remains a module entitlement gate, not a substitute for action-level checks.
 
 **Status:** Source-level middleware semantics confirmed. The full mutating-route permission matrix remains to be audited; no tests were executed.
+
+
+
+## 30. Follow-up source review — remaining direct Books paths and dispatch identity inputs (2026-12-29)
+
+This pass follows the earlier AC-01 convergence review and traces the remaining Leasing, Stock and Payroll paths to their actual route, service and composition boundaries. It is source review only; no runtime tests were executed.
+
+### 30.1 Leasing → Books outbox
+
+- `apps/leasing/app.js` exposes `POST /api/v1/outbox/dispatch`. The route resolves the authenticated actor/book and calls Leasing enterprise RBAC with `LEASE_ACCOUNTANT` or `LEASING_ADMIN` and action `OUTBOX_DISPATCH`. This is an explicit Leasing-specific human dispatch decision; it must be mapped to the common capability contract, not replaced with generic module access.
+- The route calls `dispatchLeasingOutbox()` with `erpBooksBaseUrl` and `authHeaders`, but does not pass a `moduleGuid`.
+- `apps/leasing/outbox-dispatcher.js::dispatchLeasingOutbox()` passes `options.moduleGuid || null` to `dispatchSharedOutbox()`. Therefore the current mounted route supplies null and the shared Books adapter signs an empty module GUID unless another caller supplies one. No trusted server-side registered-module GUID resolution is visible in this route.
+- This is a producer-identity input/mode question, not proof that an empty GUID is always invalid: single-database mode may legitimately lack a registered module GUID. Catalog-mode behaviour must be explicitly traced and tested. The receiver's HMAC binds the supplied value; it does not establish that the value was derived from trusted registration.
+- The manual route's Leasing RBAC is distinct from the Payroll background acknowledgement worker and the Treasury remittance receiver. Do not collapse those operations into one permission.
+
+**Disposition:** Preserve the existing Leasing business-role decision while establishing the canonical producer grant and trusted identity source. Confirm Catalog versus single-database module identity and Books receiver binding before accepting this path. Keep route-level action coverage in #1137 and module-specific Leasing behaviour with the existing Leasing owner; #1104 owns the common contract. No duplicate issue is created from this source-only finding pending duplicate/owner reconciliation.
+
+### 30.2 Stock → Books core inventory and consumables dispatch
+
+Two separate Stock paths must not be conflated:
+
+1. **Core perpetual inventory purchase/sale/count posting:** `apps/stock/app.js` injects the Books ledger facade and Books database context into `createInventory()`. `apps/stock/inventory-service.js` calls `ledger.resolveLedger()`, reads Books-owned account records through `entryDb` / `findActiveAccount()`, and calls `ledger.createJournalEntry()` for purchase, sale and physical-count adjustments. These are direct in-process Books reads and journal commands. The dedicated durable/failure-atomic migration is already owned by [#1110](https://github.com/chrissherlock/entry/issues/1110); do not create a duplicate.
+2. **Stock consumables outbox dispatch:** `POST /api/v1/outbox/dispatch` in `apps/stock/app.js` is behind authentication and generic Stock app access, checks an active ledger, and passes `moduleGuid` from `X-Module-Guid` or the request body to `dispatchSharedOutbox()`. No route-local operation capability is visible. The HMAC binds this caller-influenced GUID but does not establish trusted module identity or the caller's dispatch authority.
+
+**Disposition:** #1110 owns the core inventory API boundary, Books command and failure-atomicity work. #1106 owns the separate consumables dispatch authority and trusted module-GUID source. #1104 owns the common API-only and producer-grant contract. The two Stock paths require separate conformance evidence.
+
+### 30.3 Payroll → Books posting and Payroll → Leasing acknowledgement
+
+- `src/app.js` composition injects `resolveEntryLedger: () => ledger`, `resolveSourceEntryDb` and `resolveAccountingCommands: () => accountingCommands` into Payroll.
+- `apps/payroll/app.js::getPayrollContext()` passes the Books ledger facade, Books database handle (`entryDb`) and `accountingCommands` into `createPayroll()`.
+- `apps/payroll/run-lifecycle-service.js` uses `accountingCommands.executeCommand()` directly in-process for `journal.post_external` after persisting a Payroll posting intent. A fallback path calls `ledger.createJournalEntry()` when the command adapter is absent. Payroll also reads Books account metadata through `entryDb` and uses the injected ledger facade for ledger resolution. These are all non-conforming cross-module interactions, despite the durable Payroll-side posting-operation record.
+- [#1035 AC-07.1](https://github.com/chrissherlock/entry/issues/1035) already owns replacing Payroll's injected Books ledger/database/command dependencies with published authenticated Books API endpoints. No duplicate issue is needed.
+- Separately, `apps/payroll/app.js::ensureAcknowledgementWorker()` starts a 30-second per-tenant timer after the first authenticated Payroll request and invokes `dispatchPayrollAcknowledgementOutbox()` without a current human request. This is a system-initiated execution mode, not an interactive user action.
+- `apps/payroll/acknowledgement-dispatcher.js` signs the Payroll→Leasing acknowledgement using module key `entry.pay`, empty module GUID and a purpose-specific signature key derived from the persisted envelope/entity/ledger. The Leasing receiver in `apps/leasing/app.js` verifies the matching purpose-specific signature, idempotency and entity/ledger values before recording the operational acknowledgement. This proof is distinct from the Books producer HMAC and does not, by itself, establish a durable system-principal/delegation or revocation contract.
+- `router.closeAll()` in Payroll closes database handles and clears the DB cache; the inspected implementation does not clear the acknowledgement worker timer map. #1034 already records the worker lifecycle teardown/recreation issue. Keep this distinct from the cross-module system-principal and authority contract owned by #1104 and provenance/audit continuity owned by #1102/#1103.
+
+**Disposition:** #1035 AC-07.1 owns Payroll→Books API migration; #1034 owns Payroll worker lifecycle and Leasing acknowledgement lifecycle; #1104 owns the system-owned authority, identity, receiver and revocation semantics across that background path. No duplicate module issue is created.
+
+### 30.4 erp2 issuer/receiver call-site completeness
+
+- Repository code search found the production issuer calls in `src/app.js` GET/POST `/api/v1/identity/context` and the `packages/shared-identity/index.js` context-switch path. The general issuer calls `issueContextToken(context, req.identityContext)` without an audience or accounting scope.
+- The production generic receiver call site is the Leasing identity middleware in `apps/leasing/app.js`, which accepts `X-Entry-Identity` or Bearer and invokes the injected `verifyContextToken()`. It independently resolves the receiving tenant and checks the signed tenant GUID, but the generic verifier does not require an audience, consult a `jti` revocation store or re-check current principal/session status.
+- `verifyAccountingScopeToken()` provides stronger exact-audience, required-`jti`, accounting-scope and live-ledger-owner checks, but repository call-site search found no production receiver using it; current hits were the verifier definition, tests and documentation. It must not be described as the active Leasing receiver path.
+- Existing tests exercise generic token integrity, expiry, typed-principal shape and cross-tenant rejection. They do not prove exact recipient binding or post-issuance principal/session revocation for the generic Leasing receiver.
+- The signed `erp2` identity assertion is not a producer-operation grant and must not become authorization by itself. The receiver must independently enforce the module-owned action decision and producer/delegation grant.
+
+**Disposition:** Keep issuer/receiver and token lifecycle decisions in #1104 / ADR-0028–0031; do not create a separate issue solely for these common contract gaps. Extend the architecture conformance matrix with exact audience where required, current-principal/session revocation, and proof that identity authentication cannot substitute for producer or module authorization.
 
