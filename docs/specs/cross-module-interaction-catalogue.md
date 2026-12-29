@@ -815,7 +815,37 @@ A missing registry entry or absent search result is not evidence of no interacti
 
 
 
-## 11.23 Shared platform services — first source-backed dependency inventory
+## 11.23 Pass 12 — Investments final anchor audit (0 new pairs)
+
+**Pass status: 0 new pairs.** All eleven Investments pairings were already registered and reviewed in Passes 1–11. This final anchor pass rechecked the Investments app/service/database/outbox and main application composition from the Investments side to ensure no reverse-direction adapter or module-owned API was missed.
+
+| Investments pairing | Final source-backed classification | Evidence / owner |
+|---|---|---|
+| Books ↔ Investments | PARTIAL / IMPLEMENTED for current Stage 1 trade scope | Investments→Books emits `investment.trade_buy` and `investment.trade_sell` via `investment_events_outbox`; Books independently validates journals. Books→Investments control-balance query is present for reconciliation. Books supports `investment.dividend_received`, but Investments has no dividend/distribution producer yet; #1040 AC-03 owns Stage 2 dividends/corporate actions. |
+| Leases ↔ Investments | CONFIRMED NO INTERACTION | No direct client, route, event, query, shared identity or service injection in either module; separate lease and securities domains. |
+| Loans ↔ Investments | DECLARED / REFERENCE ONLY | Loan stores local `hedge_instrument_ref` without validating Investments instrument identity or lifecycle; #1124 owns the bounded contract after #1109/#1104 approval. |
+| Stock ↔ Investments | CONFIRMED NO INTERACTION | No direct interface; Stock inventory/consumables and Investments securities/tax lots are separate. |
+| Payroll ↔ Investments | CONFIRMED NO INTERACTION | No direct interface; super fund/clearing-house relationships are external, not Entry.Investments. |
+| Treasury ↔ Investments | DECLARED ONLY / REFERENCE ONLY | Trade settlement dates/amounts post to Books using `treasury.cash_at_bank`; no Treasury transaction, bank statement match, account ID or acknowledgement. #1040 AC-07 owns the target settlement reconciliation. |
+| Receivables ↔ Investments | CONFIRMED NO INTERACTION | No direct interface; trade/dividend events are Books-facing, not AR customer billing/receipt contracts. |
+| Payables ↔ Investments | CONFIRMED NO INTERACTION | No direct interface; brokerage/custody invoices remain supplier bills unless separately contracted. |
+| Tax ↔ Investments | DECLARED ONLY / PARTIAL | Tax `cgt_parcels` has INVESTMENT_HOLDING schema scaffolding but no ingestion/read method or workpaper query; #1037 AC-05 owns CGT feed reconciliation. |
+| Assets ↔ Investments | CONFIRMED NO INTERACTION | Fixed PPE/depreciation and marketable securities/tax lots are separate domains; no direct interface. |
+| Projects ↔ Investments | CONFIRMED NO INTERACTION | WBS/CIP/billable-WIP and securities/trades are separate; no direct interface. |
+
+### Pass 12 source observations
+
+- `apps/investments/app.js` exposes the Books outbox dispatch route and no client/receiver for another Entry module.
+- `apps/investments/service.js` implements trade-buy/trade-sell outbox production and FIFO tax-lot handling. No dividend, distribution or corporate-action producer was found; the Books-side event handler/preset alone does not establish a producer.
+- `apps/investments/db.js` owns investment trades, tax lots and its Books-facing outbox. It has no Treasury transaction ID or bank statement reference.
+- `src/app.js` mounts Investments independently. Its Investments app factory consumes shared app options but does not receive another module's service; the module's own outbox dispatch is Books-facing.
+- External brokerage/custodian, market-data and bank/payment relationships remain separate external-system/manual workflows; no direct broker/custodian connector was located in the Investments app.
+
+### Pass 12 conclusion
+
+The final anchor audit adds no new module pairs and finds no missed Investments-side module adapter. The three non-Books relationships that are declared or reference-only remain owned by #1124 (Loans), #1040 AC-07 (Treasury settlement) and #1037 AC-05 (Tax CGT). Dividend/distribution production remains #1040 AC-03. The remaining seven pairs are confirmed no direct current module interaction. No tests were executed in this source/documentation pass.
+
+## 11.24 Shared platform services — first source-backed dependency inventory
 
 **Status: PARTIAL.** The initial source inventory confirms the principal shared services and several adoption/convergence gaps. It is not yet a complete dependency graph: each module's full call sites, failure semantics, deployment wiring and test coverage still require review. Platform services are not counted as business modules.
 
@@ -851,7 +881,7 @@ The header comment in `packages/shared-config/index.js` previously stated that e
 
 
 
-## 11.24 External systems and third-party boundary — first source-backed inventory
+## 11.25 External systems and third-party boundary — first source-backed inventory
 
 **Status: PARTIAL.** The inspected backend source and canonical operational guides show that current external interactions are predominantly operator-mediated or file-based. No live bank, ATO, payroll-provider, payment-provider, external identity or cloud document-storage API connector was located in this pass. A future specification, tax rule reference or external source field is not evidence of a deployed connection.
 
