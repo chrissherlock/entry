@@ -276,7 +276,7 @@ test('concurrent attempts to register the same ERP name cannot publish duplicate
   const bootstrapCatalog = createTestCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
   await bootstrapCatalog.closeAll();
 
-  const workers = [spawnRegistrationWorker(dataDir), spawnRegistrationWorker(dataDir)];
+  const workers = [];
   let catalog = null;
   t.after(async () => {
     await catalog?.closeAll();
@@ -291,7 +291,18 @@ test('concurrent attempts to register the same ERP name cannot publish duplicate
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
-  await Promise.all(workers.map((entry) => entry.ready));
+  // Initialize each process's Catalog connection before introducing write
+  // contention. The registration operations themselves are still released
+  // together below, so this retains the cross-process uniqueness race while
+  // avoiding an unrelated race in Catalog startup / PRAGMA initialization.
+  const firstWorker = spawnRegistrationWorker(dataDir);
+  workers.push(firstWorker);
+  await firstWorker.ready;
+
+  const secondWorker = spawnRegistrationWorker(dataDir);
+  workers.push(secondWorker);
+  await secondWorker.ready;
+
   workers.forEach((entry) => entry.start());
   const results = await Promise.all(workers.map((entry) => entry.result));
   const successes = results.filter((entry) => entry.ok);
