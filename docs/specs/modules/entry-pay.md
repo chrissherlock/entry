@@ -48,11 +48,13 @@ flowchart LR
     TREAS["Entry.Treasury<br/>(Generic Bank Payment &<br/>Statement Evidence)"]
     LEASE_OUT["Entry.Lease<br/>(Signed Deduction<br/>Acknowledgement Inbox)"]
 
-    LEASE_IN -.->|"Pre-tax / Post-tax ECM<br/>deduction instructions"| PAY
+    LEASE_IN -.->|"Declared Leasing→Payroll instructions<br/>(not wired in current app composition)"| PAY
     PAY -->|"Balanced Payroll Journals<br/>(effective-dated account roles)"| BOOKS
     PAY -->|"Signed PAYROLL_DEDUCTION_ACKNOWLEDGED<br/>(durable retry outbox)"| LEASE_OUT
     PAY -.->|"Future Payroll payment interface<br/>(not implemented; no batch link)"| TREAS
 ```
+
+The dashed Leasing→Payroll instruction edge above is a declared target contract, not a current runtime integration. The mounted Payroll application uses its own agreement-linked deduction records; no Leasing schedule-read client or Payroll instruction receiver was located. The implemented direction is Payroll→Leasing: signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` after actual withholding.
 
 ### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
 
