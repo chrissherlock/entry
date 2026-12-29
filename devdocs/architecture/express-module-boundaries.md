@@ -23,7 +23,7 @@ The `src/` tree contains more than one authority. Platform-owned Core services (
 
 This is a source-layer boundary within `src/`; the package and satellite rules in #918/#920 remain separate and unchanged.
 
-**Residual error-type dependency for review:** `src/models/erp/erp-db.js` currently imports `LedgerError` from `src/models/ledger/ledger.js` to provide status/code-bearing errors for ERP store failures. This is not part of the generic transaction/time helper migration in #1135. Its intended status as a legacy application-wide error contract versus an ERP-owned/neutral error type remains unverified; do not infer that this one import authorises broader Books domain dependencies.
+**Separate error-class dependency:** ERP `erp-db.js` is one of 18 non-Books consumers of Books `LedgerError` across Leasing, Loans, Payroll, Stock and ERP. The neutral error contract, handler compatibility and migration are owned by [#1136](https://github.com/chrissherlock/entry/issues/1136); this is distinct from #1135's generic transaction/time/money helper migration.
 
 ## HTTP, Validation, Service, and Persistence Layering (`#920` AC-02.1, AC-02.2)
 
