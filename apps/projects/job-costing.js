@@ -2,7 +2,7 @@
  * Project Job Costing, Time & Billable Expense Capture, WIP & Profitability (#29).
  */
 
-import { withTransaction } from '../../src/models/ledger/db.js';
+import { withTransaction } from '../../packages/shared-runtime/index.js';
 
 export function ensureJobCostingSchema(db) {
   db.exec(`
