@@ -1097,6 +1097,54 @@ The direct-import search hits for Assets, Payables, Receivables, Treasury and Ta
 
 **Disposition:** Shared runtime is an implemented foundational platform dependency with a bounded, one-way package graph and direct module adoption in five satellite modules. The direct consumer map does not establish that every exported primitive is used consistently or that all callers have adequate transaction/failure tests. #1121/#1123's import-boundary work remains complete; this catalogue records the remaining semantic review rather than reopening that completed consolidation. No application code or tests were changed/executed in this source/documentation pass.
 
+### 11.24.11 Contract registries, payload schemas and actual validation boundaries
+
+The source review found a useful contract foundation, but several different concerns are represented by separate structures. They must be linked, not treated as interchangeable.
+
+**What each existing registry owns**
+
+| Component | Actual responsibility | What it does not establish |
+|---|---|---|
+| `src/models/shared/module-registry.js` — `CANONICAL_MODULE_REGISTRY` | Canonical first-party module identity, aliases, API/event namespaces, ownership keys and capability metadata. | Exact business payload schemas or proof that a module implements every declared capability. |
+| `src/models/shared/compatibility.js` — `MODULE_MANIFESTS` | Provider/consumer compatibility metadata for module/API/database versions, plus the supported Books ledger-event version list. | Per-command or per-event field validation. |
+| `src/models/shared/cross-module-contracts.js` — `CROSS_MODULE_CONTRACT_REGISTRY` | Broad module contract role, entry point, outbox/dispatcher, idempotency scope, reconciliation description and open follow-ups. `validateCrossModuleContractRegistry()` checks registry parity/required metadata against `MODULE_ROLE_CATALOG`. | Full interaction-by-interaction payload definitions or runtime enforcement of each producer/receiver contract. |
+| `ACCOUNTING_COMMAND_CONTRACTS` in `src/models/accounting/commands.js` | Books command names, descriptions, required permission, arbitrary-line policy and descriptive `requiredFields`. | A complete machine-readable JSON schema for each command; `executeCommand()` does not iterate/enforce the `requiredFields` array itself. Command-specific domain services still validate their own inputs. |
+| `SUPPORTED_LEDGER_EVENT_TYPES` and Books event handlers | Event-type discovery list and event-specific accounting/business validation inside Books. | A single per-event payload-schema registry. The list is not used as a strict allowlist in `processLedgerEvent()`; processing normalizes the name and resolves posting rules, with legacy fallback paths unless strict posting rules are requested. |
+| Books posting rules | Ledger-scoped accounting mapping from module/event/role/tax tuple to journal derivation. | Producer identity, payload schema or permission to publish an event. Posting rules are accounting policy, not an event schema registry. |
+| `docs/openapi/v1.json` | Published HTTP API surface and request/response documentation. | Full command-specific payload validation: `AccountingCommandRequest.payload` is currently a generic object with `additionalProperties: true`; the ledger-event payload is also a generic object with some Receivables-specific rules described in prose. |
+
+**The existing envelope validator is not a production enforcement point**
+
+`validateEventEnvelope()` in `src/models/shared/cross-module-contracts.js` checks a generic envelope's `schemaVersion`, uppercase event type, `entry.*` source, idempotency key, positive ledger ID, effective date, object payload and forbidden caller-supplied trust fields. The current repository call-site search found the function only at its definition and in `test/contracts/events/cross-module-conformance.test.js`. No production controller, producer, dispatcher or receiver invokes it.
+
+This is material because [`docs/specs/cross-module-contract-conformance.md`](cross-module-contract-conformance.md) says every cross-module event envelope must pass the validator. The specification currently describes a stronger runtime state than the source demonstrates. The conformance test proves the helper's isolated behaviour and the registry metadata check; it does not prove that production requests pass through this helper.
+
+**The helper's current format is not the live Books event wire format**
+
+- The helper accepts `schemaVersion` values `1`, `1.0` and `2`, and requires an uppercase event type.
+- The Books controller accepts `eventVersion`, with the currently supported set `[1]`.
+- The actual event set contains both uppercase names (for example `LEASE_NOVATED_OPENING_RECORDED`) and lower-case names (for example `lease.commenced`).
+- Therefore the generic helper cannot be inserted into the Books endpoint unchanged. Its schema version, event-name grammar, source identity rules and relationship to module-specific payload schemas need an explicit contract decision.
+
+**Validation is present, but distributed**
+
+Books does perform meaningful domain validation: the event pipeline enforces authentication and ledger scope, trusted producer namespace/HMAC checks, idempotency, arbitrary-journal-line rejection, posting-rule/account ownership and period controls. Specific event branches additionally validate their required identifiers, integer-cent amounts, tax snapshots, settlement evidence and source-journal facts. These checks are authoritative and must remain receiver-side even when producer validation is added.
+
+However, validation is not uniformly expressed as a reusable schema per command/event. The command contract's `requiredFields` is descriptive metadata rather than an enforced schema; the event-type list is a discovery list rather than a complete strict allowlist; and the generic OpenAPI payload definitions do not describe every command/event payload in machine-readable form. The current `package.json` declares Express as its only production dependency; no dedicated JSON-schema validator is declared as a direct dependency. This does not preclude hand-written validation, but it reinforces that no common schema engine is currently established by the package manifest.
+
+**Conformance test boundary**
+
+`test/contracts/events/cross-module-conformance.test.js` is wired into `npm run check:compatibility`. It checks 12-module role-registry parity, isolated generic-envelope acceptance/rejection, HMAC signing, atomic outbox persistence and a substantial Payables dispatcher lifecycle including malformed acknowledgements. That is useful evidence for those bounded properties. It does not establish that every module's actual event payload schema is registered, that the generic envelope validator runs in production, or that every production producer and receiver shares a schema.
+
+**Ownership and remediation**
+
+- [#129](https://github.com/chrissherlock/entry/issues/129) remains the completed foundation for broad module-role metadata and CI conformance tests; this finding does not invalidate those verified deliverables.
+- [#1118](https://github.com/chrissherlock/entry/issues/1118) owns Leasing's specific event inventory, payload definitions and producer-side validation before outbox persistence.
+- [#1131](https://github.com/chrissherlock/entry/issues/1131) owns the cross-cutting schema architecture, live Books wire-format reconciliation and runtime producer/receiver enforcement.
+- #1109 owns the business interaction inventory and source-backed contract mapping. It does not absorb the implementation work in #1118 or #1131.
+
+**Status:** PARTIAL — broad module-role metadata and selected domain validation/conformance tests exist; complete per-command/per-event machine-readable schemas and production use of the shared envelope validator are not established. This is a source/documentation finding, not a claim that Books currently accepts arbitrary unvalidated journals. No application code or tests were changed/executed in this catalogue pass.
+
 ## 11.25 External systems and third-party boundary — first source-backed inventory
 
 **Status: PARTIAL.** The inspected backend source and canonical operational guides show that named external-system interactions are predominantly operator-mediated or file-based. No provider-specific bank, ATO, payroll-provider, payment-provider, external identity or cloud document-storage API connector was located. A generic configurable outbound webhook capability does exist, but no named provider deployment is established; its destination/egress security is separately tracked by #1122. A future specification, tax rule reference or external source field is not evidence of a deployed named connection.
