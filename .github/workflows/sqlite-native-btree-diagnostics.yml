@@ -51,7 +51,7 @@ jobs:
         working-directory: node-src
         run: |
           set -euo pipefail
-          ./configure --without-npm
+          ./configure --without-npm --without-intl --without-inspector
           make -j"$(nproc)"
           out/Release/node --version
           out/Release/node -p "JSON.stringify({node: process.version, sqlite: process.versions.sqlite})"
