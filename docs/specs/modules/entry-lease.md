@@ -514,3 +514,18 @@ Follows Entry v2 Daintree standards: 3 concise headline KPIs (no clutter cards),
 | `0.3` | `2026-12-22` | Consolidated leasing domain/tax companion specs and assigned employee-vehicle event contracts to #512. | `303a4f5e`, `7bba3f07`, `#512` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+
+
+## Current cross-module boundary reconciliation — 2026-12-29
+
+The canonical Leasing module has no direct current module interface with **Loans, Stock, Receivables, Projects or Investments**. Main application composition constructs these module apps independently; the Loan app receives Treasury as its offset-balance dependency, while the canonical Leasing router receives the common application options but no peer-module service. The Leasing app/service contain no peer-module client, route, query, event or dispatcher for these five modules.
+
+| Module | Current boundary | Important distinction |
+|---|---|---|
+| Loans | No direct Leasing↔Loans contract. | Both modules post their own financial facts to Books. Loan offset-balance reads are Treasury-facing. |
+| Stock | No direct Leasing↔Stock contract. | Lease-owned vehicles/equipment are not Stock inventory/warehouse movements. |
+| Receivables | No direct Leasing↔Receivables contract. | Treasury provider-remittance acknowledgements are not customer AR receipts or invoice settlement. |
+| Projects | No direct Leasing↔Projects contract. | Projects CIP commissioning to Assets (#1114) is a separate boundary; no WBS/lease acquisition adapter is wired. |
+| Investments | No direct Leasing↔Investments contract. | Lease contracts/ROU schedules and securities/trades/tax lots remain separate domains; Books is their shared accounting receiver. |
+
+These are source-backed **CONFIRMED NO INTERACTION** classifications for the current supported module interfaces, not assertions that no manual, external or future business process could connect the domains. The complete source paths, counter-evidence checks, and classification rationale are maintained in [the cross-module interaction catalogue](../cross-module-interaction-catalogue.md). No tests were executed for this documentation review. The legacy `/leases` compatibility surface remains separately governed by ADR-0011 and must not be confused with the canonical `/leasing` module.
