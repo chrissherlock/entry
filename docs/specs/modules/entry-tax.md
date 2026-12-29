@@ -22,7 +22,7 @@ Every business and individual taxpayer must periodically report their income, in
 In Australia (Entry's baseline jurisdiction), `Entry.Tax` covers four core compliance areas:
 1. **GST & BAS (Business Activity Statement):** Businesses registered for Goods and Services Tax (10%) collect GST on sales (**1A — GST on sales**) and claim **Input Tax Credits (ITCs)** on business purchases (**1B — GST on purchases**). The net difference is paid to or refunded by the ATO monthly or quarterly.
 2. **PAYG Withholding & Instalments (BAS / IAS):** Income tax withheld from employee wages (`W1`/`W2`) and quarterly business income-tax prepayments.
-3. **Capital Gains Tax (CGT) Parcels & Loan Interest Deductibility:** Tracking realised capital gains/losses from `Entry.Investments` (including the 50% CGT discount for assets held > 12 months) and deductible vs. private-redraw interest splits from `Entry.Loan`.
+3. **Capital Gains Tax (CGT) Parcels & Loan Interest Deductibility:** The target model tracks realised gains/losses and holding periods from `Entry.Investments` and fixed-asset tax adjustments from `Entry.Assets`, alongside deductible vs. private-redraw interest splits from `Entry.Loan`. Current Loan-interest ingestion is implemented; CGT parcel ingestion/workpaper consumption is not. The `cgt_parcels` / `cgt_disposals` schema alone is not a live integration (#1037 AC-05/06).
 4. **Fringe Benefits Tax (FBT) & Employee-Vehicle Evidence (`#535`):** Recording immutable, independently approved evidence snapshots for **per-invoice GST input tax credit entitlement** and **per-agreement FBT / RFBA assessments** on novated vehicles — ensuring an electric vehicle (EV) can have \$0 FBT payable while still accurately tracking its **Reportable Fringe Benefits Amount (RFBA)** contribution.
 
 **Key Terms Glossary**
@@ -130,7 +130,7 @@ The Tax app currently assembles workpaper data from Tax-local `loan_interest_tax
 
 ### 4.1 Core Inputs & Outputs
 
-- **Inputs:** Tax period definitions (type, start/end dates, accounting basis), authoritative `Entry.Books` trial balance & tax-code summaries, ingested `Entry.Loan` deductible interest splits, CGT disposal parcels, and assessor-submitted employee-vehicle GST/FBT evidence packets with authoritative source references.
+- **Inputs:** Current service inputs include Tax period definitions, ingested `Entry.Loan` deductible-interest summaries, and assessor-submitted employee-vehicle GST/FBT evidence packets with authoritative source references. Books trial-balance/tax-code summaries and CGT disposal parcels are target inputs only; the current Tax app does not yet query Books or ingest/read CGT parcels.
 - **Outputs:** Period BAS/IAS/FY workpapers, immutable approval decisions on GST/FBT evidence assessments, frozen accountant Review Packs, and BAS settlement obligations.
 
 ### 4.2 Precision, Rounding & Period Lock
@@ -144,7 +144,7 @@ The Tax app currently assembles workpaper data from Tax-local `loan_interest_tax
 ```mermaid
 flowchart TD
     START([Create Tax Period<br/>BAS / IAS / FBT / FY]) --> COLLECT[Read Authoritative GL Balances<br/>from Entry.Books]
-    COLLECT --> INGEST[Ingest Loan Interest Splits,<br/>CGT Parcels & Vehicle Evidence]
+    COLLECT --> INGEST[Ingest Loan Interest Splits (current),<br/>Vehicle Evidence (current); CGT Parcels (target only)]
     INGEST --> ASSESS[Assessor Submits GST / FBT<br/>Evidence Snapshots]
     ASSESS --> DECIDE{Independent Approver<br/>Approves Evidence?}
     DECIDE -->|Rejected| REVISE[Record Immutable Rejection &<br/>Submit Revised Assessment]
@@ -172,7 +172,7 @@ stateDiagram-v2
 
 ## 5. Accounting Processes & Posting Rules
 
-> **Source-Verified Live Audit:** See [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md). `Entry.Books` owns all GST/FBT ledger postings; `Entry.Tax` prepares workpapers and settlement instructions.
+> **Source-Verified Live Audit:** See [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md). `Entry.Books` owns all GST/FBT ledger postings; `Entry.Tax` prepares workpapers and settlement-obligation records. Tax-to-Treasury settlement dispatch is target-only and is not currently implemented.
 
 | Event / Obligation | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
 | :--- | :--- | :--- | :--- | :--- |
@@ -295,7 +295,7 @@ flowchart LR
 
     subgraph TaxBoundary["Entry.Tax System Boundary"]
         UC1(("Create Tax Period &<br/>Prepare BAS Workpaper"))
-        UC2(("Ingest Loan Interest Splits<br/>& CGT Parcels"))
+        UC2(("Ingest Loan Interest Splits<br/>(current); CGT Parcels (target only)"))
         UC3(("Submit Employee-Vehicle<br/>GST / FBT Evidence"))
         UC4(("Approve Evidence Decisions<br/>& Lock Tax Period"))
         UC5(("Generate & Verify Frozen<br/>Accountant Review Pack"))
