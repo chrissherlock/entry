@@ -1509,6 +1509,63 @@ The same options also include `resolveAudit`, which resolves shared audit infras
 | FX/rate data providers | Books FX rates support manual CRUD and CSV import with a source label; Treasury supports FX settlement transaction types. | FILE-BASED / MANUAL. No RBA or commercial rate-provider API client was located. | Confirm rate source authority, effective date, verification and update cadence; keep source labels distinct from authenticated provider integration. |
 | Other third parties / regulators | Entry provides a generic admin-managed external integration identity and signed outbound webhook subscription/delivery facility. No named third-party deployment/provider was identified. | GENERIC WEBHOOK CAPABILITY IMPLEMENTED; NO NAMED PROVIDER DEPLOYMENT ESTABLISHED. The generic dispatcher calls configured HTTP(S) target URLs; #1122 owns destination allowlisting, DNS/redirect and egress hardening. | Inventory configured production subscriptions and deployment targets; distinguish generic webhook transport from provider-specific integrations. Check all other scripts/configuration before closing discovery. |
 
+### 11.24.22 Module entitlement versus action-level authorisation — source adoption map
+
+The source review distinguishes three separate controls:
+
+1. **Authentication:** establish the authenticated human/service principal.
+2. **Module entitlement:** determine whether the module is enabled and the principal has a grant to access it.
+3. **Action authority:** determine whether that principal may perform this specific operation, with the required role, permission, delegation and scope.
+
+These controls are complementary. A successful module-entitlement check is not, by itself, proof of permission to perform every operation in that module.
+
+**Shared middleware behaviour**
+
+- `src/app.js::requireAppAccess()` is applied to the canonical satellite API routers through app composition.
+- It checks authenticated principal presence, module enablement and the user's module grant.
+- On mutations, it blocks viewer/auditor write access; it requires approver/owner operational roles for paths matching the generic approval-route pattern; it blocks the Payables `ap_clerk` domain role from payment-batch approval; and it blocks the Treasury `bank_reconciler` domain role from initiating a Treasury payment.
+- `src/app.js::requirePermission(permission)` is a separate action-level middleware backed by `actorHasPermission()`. The generic `requireAppAccess()` checks do not evaluate arbitrary named action permissions.
+
+**Observed route-level adoption**
+
+| Module | Source-backed route controls | Inventory disposition |
+|---|---|---|
+| Books | Core controller routes use `requirePermission()` for named Books permissions. | Explicit action guard exists; complete route-by-route coverage still needs reconciliation. |
+| Leasing | `apps/leasing/app.js` mounts the API behind authentication and `requireAppAccess()`; no per-route `requirePermission()`, `requireDomainRole()` or `requireCapability()` call was found in that app file. | Generic module/mutation guard only at the inspected route boundary; action-specific adoption remains to be reconciled. |
+| Loans | `apps/loans/app.js` uses `requirePermission()` for facility and statement operations and a dedicated outbox privilege check. The interest-cycle route remains a known exception. | PARTIAL; #1033 AC-08.2 owns the specific interest-cycle correction. |
+| Stock | `apps/stock/app.js` uses `requirePermission()` for item and movement operations, in addition to the shared module guard. | Explicit action guards exist for selected routes; complete route coverage remains to be reconciled. |
+| Payroll | `apps/payroll/app.js` uses `requirePermission('payroll.manage')` for run, calculation and dispatch operations, with a separate accounting-configuration guard. | Explicit action guards exist for selected routes; complete route coverage remains to be reconciled. |
+| Payables | `apps/payables/app.js` applies authentication and `requireAppAccess()` to the API; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; payment and approval authority needs explicit module review. |
+| Receivables | `apps/receivables/app.js` combines `requireAppAccess()` with `requireDomainRole()` and `requireCapability()` on selected credit, approval, collections and cash operations. Some read and outbox routes do not carry a route-specific domain guard. | PARTIAL; reconcile every route and distinguish role-appropriate reads from sensitive operations. |
+| Tax | `apps/tax/app.js` applies authentication and `requireAppAccess()`; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; assessment and period-decision authority needs explicit module review. |
+| Treasury | `apps/treasury/app.js` applies authentication and `requireAppAccess()`; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; payment approval, release, reconciliation and recovery authority need explicit module review. |
+| Assets | `apps/assets/app.js` applies authentication and `requireAppAccess()`; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; acquisition, depreciation and disposal authority needs explicit module review. |
+| Projects | `apps/projects/app.js` applies authentication and `requireAppAccess()`; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; CapEx approval and WIP/billing authority need explicit module review. |
+| Investments | `apps/investments/app.js` applies authentication and `requireAppAccess()`; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; trade and future corporate-action authority needs explicit module review. |
+
+The absence of a route-level middleware call is not by itself proof that every operation is unauthorised: the generic module guard still applies, and services may enforce business-state or segregation-of-duties rules. Those controls must not be confused with a role/permission grant for the action.
+
+**Service-level control distinctions observed**
+
+- Payables service enforces ledger scope, valid batch state and maker/checker separation for payment-batch approval. It receives an approver identity string; the inspected approval service does not itself resolve that identity to an authorised Payables role.
+- Treasury service enforces payment state, bank-evidence requirements and maker/checker separation for approval/release. The inspected service methods receive actor identity values; they do not themselves resolve those actors to Treasury permissions/roles.
+- Tax service enforces assessor/approver separation for employee-vehicle assessments. The inspected service path does not establish that the approver holds an authorised Tax role.
+- Projects service requires an attestation identity for the CapEx gate, but the inspected service method does not validate that identity's Projects role.
+- The inspected Assets and Investments service files contain no actor-role authorisation checks. This is a source finding to be verified against their complete route and service contracts, not a claim that their accounting/business validations are absent.
+
+**Existing test evidence — inspected, not executed**
+
+- `test/integration/cross-module/satellite-roles-and-core-rbac.test.js` exercises the shared middleware's viewer write denial, AP Clerk payment-batch approval denial and Bank Reconciler payment-initiation denial.
+- `test/integration/catalog/wave1-auth-hardening.test.js` exercises a viewer's denied Stock/Leasing configuration write.
+- These tests prove the specific generic module-role rules above. They do not prove that every sensitive module action has a named permission or documented domain-role decision.
+
+**Ownership**
+
+- #1104 AC-05 owns the common receiver-authorisation rule and the distinction between module entitlement and action permission.
+- Existing module lifecycle issues own module-specific route adoption and negative tests: #1030 Payables, #1031 Receivables, #1032 Treasury, #1033 Loans, #1034 Leasing, #1035 Payroll, #1036 Stock, #1037 Tax, #1038 Assets, #1039 Projects and #1040 Investments.
+- #1109 records the route/service adoption map and dependency ownership. It does not implement module permission changes.
+
+**Disposition:** PARTIAL. The common module gate and selected action/domain-role controls are source-backed, but action-authorisation adoption is not complete or uniformly evidenced across the 12 modules. Each owning module issue must reconcile its complete route set, document explicit business-authority decisions where a named permission is not appropriate, and add positive/negative tests for sensitive actions. No tests were executed in this source/documentation pass.
 ### 11.25.1 External transport distinction and outbound HTTP consumer map
 
 The targeted source scan distinguishes same-origin browser traffic, first-party Entry service calls, generic third-party webhook egress and sample/test clients. They are not interchangeable.
