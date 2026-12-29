@@ -770,6 +770,7 @@ The prescribed pairwise order has now covered all 66 unique unordered module pai
 
 | Candidate external system/party | Required source review | Status |
 |---|---|---|
+| Generic external applications | Entry's public API, managed integration identities, canonical accounting commands, signed webhook subscriptions, external-reference reconciliation and observability | IMPLEMENTED GENERIC PLATFORM — sample POS external module passes a real HTTP command workflow; this is a capability, not proof of any named provider is connected. Outbound webhook destination/egress hardening is open in #1122. |
 | Banks and financial institutions | Statement import, payment initiation, settlement confirmation, bank feeds and reconciliation | FILE-BASED / OPERATOR-MEDIATED — Treasury accepts operator-supplied CSV statements; no bank API, credential retrieval or automated feed. Guide explicitly says CSV provenance does not prove direct bank download. |
 | Australian Taxation Office (ATO) | BAS/IAS, lodgement, payment, response/status and credential flows | MANUAL / SPECIFICATION-ONLY — Tax produces workpapers/review packs; no ATO API/lodgement client. Leasing ATO residual estimator is a local static statutory calculation, not an ATO connection. |
 | Payroll providers | Payroll processing, employee/super data, payment files and acknowledgements | FILE-BASED / OPERATOR-MEDIATED — manual CSV input is documented for Xero, MYOB, Employment Hero or spreadsheets; no provider API/connector. STP Phase 2 export is described in spec but no current source implementation was located. |
@@ -851,3 +852,17 @@ The backend does use HTTP fetch for Entry-owned module delivery and cross-module
 - **DEFERRED / NO CONNECTOR** means the product explicitly keeps settlement/action unavailable until an approved connector is built.
 - **NOT FOUND IN CURRENT SOURCE SEARCH** is not a proof of global absence; deployment configuration and all scripts/connectors still need final scan.
 
+
+
+### 11.24.3 Generic external integration platform — implemented capability, no named provider deployment established
+
+Entry exposes a generic external integration boundary:
+- Admin-managed integration identities at GET/POST /api/v1/integrations with distinct int:<slug> principals, capability tiers, explicit permissions, ledger restrictions, credential rotation/revocation/reactivation and audit reason requirements.
+- External applications can call the public API, including canonical accounting commands, with bearer credentials, idempotency keys, request correlation and X-External-Actor attribution metadata.
+- The sample external POS module and test/integration/cross-module/module-architecture.test.js exercise a real HTTP integration workflow, scoped identity creation, journal posting and external-reference trace.
+- The transactional outbox can create HMAC-signed webhook subscriptions, rotate subscription secrets, retry failed deliveries, dead-letter exhausted deliveries and support operator replay.
+- Integration observability provides trace, external-reference reconciliation and queue metrics.
+
+This establishes an implemented generic integration platform. It does **not** establish that a bank, ATO, payroll provider, payment gateway or accounting SaaS is configured or connected in the current deployment. No provider-specific client/SDK or configured named provider was located.
+
+**Security finding:** webhook subscription target validation currently checks only an HTTP(S) prefix; the dispatcher calls fetch on the persisted URL without an explicit destination allowlist/DNS/redirect policy in the inspected path. The signed payload includes ledger and business-event data. [#1122](https://github.com/chrissherlock/entry/issues/1122) owns the bounded outbound destination/egress hardening, blocked on #1104 architecture approval. Subscription create/rotate audit attribution is tracked under #1103.
