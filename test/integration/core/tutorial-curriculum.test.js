@@ -131,6 +131,17 @@ test('Interactive Tutorial: Mazo Resells (Year 1) full 12-month curriculum, Try-
   assert.equal(replayed.steps.find((s) => s.id === '9.4').completed, true);
   assert.equal(replayed.steps.find((s) => s.id === '10.1').completed, false);
 
+  // Replay preserves immutable journal history and records a reversal for the year-end close.
+  const closingHistory = db.prepare(
+    "SELECT id, voided_by_entry_id AS voidedByEntryId FROM journal_entries WHERE ledger_id = ? AND entry_type = 'closing'"
+  ).get(started.ledgerId);
+  assert.ok(closingHistory, 'the original year-end closing entry remains in the journal');
+  assert.ok(closingHistory.voidedByEntryId, 'the original closing entry is linked to its reversal');
+  const closingReversal = db.prepare(
+    'SELECT reverses_entry_id AS reversesEntryId FROM journal_entries WHERE id = ?'
+  ).get(closingHistory.voidedByEntryId);
+  assert.equal(closingReversal.reversesEntryId, closingHistory.id);
+
   // Full Reset brings tutorial back to 0/48 and $0.00 ledger
   const reset = tutorial.resetTutorial(admin);
   assert.equal(reset.completedCount, 0);
