@@ -1145,6 +1145,39 @@ However, validation is not uniformly expressed as a reusable schema per command/
 
 **Status:** PARTIAL — broad module-role metadata and selected domain validation/conformance tests exist; complete per-command/per-event machine-readable schemas and production use of the shared envelope validator are not established. This is a source/documentation finding, not a claim that Books currently accepts arbitrary unvalidated journals. No application code or tests were changed/executed in this catalogue pass.
 
+### 11.24.12 Configuration, service destinations and secret-material boundaries
+
+The configuration review distinguishes tenant/module preferences, deployment configuration, service destination policy and authentication secrets. They are not one shared configuration service.
+
+**Per-module local configuration**
+
+- `packages/shared-config/index.js` provides optional per-module `app_config` SQLite key/value storage, defaults, allowed-key filtering, transaction-backed updates and standard `/health` plus `/api/v1/config` routes.
+- Current mounted callers found are Leasing, Loans, Stock and Payroll. Each supplies its own database/context, defaults and allowed-key set. This is a reusable local-settings helper, not a central configuration database or secrets vault.
+- The other satellite modules retain their own configuration patterns; no uniform module-wide adoption is established.
+- Leasing's `DEFAULT_LEASING_CONFIG` contains an empty `apiToken` compatibility/default field, but `apiToken` is not in its `ALLOWED_CONFIG_KEYS`; the standard config write route therefore does not persist that field. A Leasing dispatch route can accept a request-body token for that request, which is a separate transient path and must not be confused with durable credential management.
+
+**Deployment-owned environment configuration**
+
+- `scripts/start-entry.sh` and `scripts/load-entry-environment.sh` load the runtime environment. Inherited/service-manager values take precedence over the local environment file; non-system-wide `.env` files must be regular non-symlink files owned by the service user with private permissions, and their parent directory must not be group/other writable.
+- System-wide mode requires an explicitly configured environment file and deployment-generated `ENTRY_CONFIG_*` values. The launcher reapplies deployment-owned DATA_DIR/HOST/PORT/NODE_ENV after loading the file and forces `ENTRY_ALLOW_DESTRUCTIVE_RESET=0`.
+- `src/index.js` validates runtime configuration before starting the app. Trace resource limits are separately parsed and bounded by `src/models/diagnostics/trace-config.js`.
+- This is host/service-manager configuration, not an ERP-tenant-editable global settings API. The project-owner-confirmed current deployment is local to one MacBook Air; no external SSO or reverse-proxy configuration is currently present.
+
+**Trusted service destinations**
+
+- `packages/shared-config/trusted-url.js` centralises trusted HTTP(S) destination validation for internal service calls. It rejects malformed/non-HTTP(S) URLs and embedded credentials, and requires configured origins or explicitly allowed loopback origins.
+- The Books base URL comes from an injected server-side setting or `ENTRY_BOOKS_BASE_URL`. A request-body `erpBooksBaseUrl` can only be accepted if it matches an already trusted origin; the client cannot introduce an arbitrary destination.
+- Treasury's Leasing destination is derived from `ENTRY_LEASING_BASE_URL` or the local request socket and is passed through trusted URL validation. These are internal Entry service destinations, not configured bank/payroll/ATO provider endpoints.
+- Books outbound webhook destinations are a distinct user-configured egress boundary and remain subject to #1122 SSRF/egress controls. Do not treat internal service URL validation as a substitute for webhook destination policy.
+
+**Secret and credential ownership**
+
+- First-party module dispatch HMAC uses `ENTRY_INTERNAL_DISPATCH_SECRET`, falling back to `ENTRY_IDENTITY_SECRET`, then to a process-generated random secret if neither is configured. The current implementation uses one shared internal secret, not per-module cryptographic keys; the trusted-module-posting spec records this as part of the trusted computing base. A multi-process or separately deployed profile therefore needs an explicit stable secret-provisioning and rotation contract; a process-local fallback is not a cross-process secret-distribution mechanism. #1104 owns the cross-module service identity/key separation and authority decision.
+- Catalog's signed change-package HMAC secret is persisted in Catalog's own settings database. Tenant service tokens and managed integration credentials have their own tenant identity/token lifecycle and hashed token storage. These are separate credential domains.
+- No central secrets-vault service or provider-credential broker was identified in the reviewed source. The per-module `app_config` helper is not a safe substitute for one, and no provider-specific bank, payroll, ATO, payment, brokerage or storage credentials are currently configured in this alpha deployment.
+
+**Status and deployment qualification:** PARTIAL — local module settings, deployment environment loading, trusted internal URL validation and several distinct credential lifecycles exist. A single shared configuration/secrets authority and per-module key isolation are not established. This is a future deployment/integration architecture concern rather than a claim that the current single-Mac alpha has live external connectivity. No application code or tests were changed/executed in this source/documentation pass.
+
 ## 11.25 External systems and third-party boundary — first source-backed inventory
 
 **Status: PARTIAL.** The inspected backend source and canonical operational guides show that named external-system interactions are predominantly operator-mediated or file-based. No provider-specific bank, ATO, payroll-provider, payment-provider, external identity or cloud document-storage API connector was located. A generic configurable outbound webhook capability does exist, but no named provider deployment is established; its destination/egress security is separately tracked by #1122. A future specification, tax rule reference or external source field is not evidence of a deployed named connection.
