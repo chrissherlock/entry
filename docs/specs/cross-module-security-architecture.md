@@ -347,7 +347,8 @@ The shared contract suite and module-specific integration suites MUST cover:
 - unsupported/forged principal and actor substitution;
 - missing, expired, revoked, overbroad or non-attenuated grants;
 - producer/event namespace mismatch;
-- changed action, scope, payload or idempotency context;
+- producer module-GUID tampering and independent binding of the claimed producer GUID to trusted tenant/module registration in deployment modes that require registered module identities;
+- changed action, scope, payload or idempotency context, including explicit tests proving which fields are and are not protected by each retained cryptographic proof;
 - replay and duplicate delivery;
 - retry by a different dispatcher without identity drift;
 - queued event processed after grant revocation;
