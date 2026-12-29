@@ -381,8 +381,14 @@ for (const failureMode of ['error', 'unexpected exit']) {
     let flushSettled = false;
     const pendingFlush = store.flush().then(() => { flushSettled = true; });
 
-    if (failureMode === 'error') worker.emit('error', new Error('controlled worker failure'));
-    else worker.emit('exit', 17);
+    if (failureMode === 'error') {
+      worker.emit('error', new Error('controlled worker failure'));
+      // A real Worker may emit exit after error; it must not account the same
+      // in-flight and queued events a second time.
+      worker.emit('exit', 1);
+    } else {
+      worker.emit('exit', 17);
+    }
 
     await pendingFlush;
     assert.equal(flushSettled, true);
