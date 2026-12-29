@@ -1680,6 +1680,27 @@ The source inventory now records a specific duplicate implementation rather than
 Reviewed `packages/shared-identity/index.js`, `src/app.js`, `src/controllers/auth.js` and `src/models/auth/auth.js`. Repository code search for `sharedIdentity.authenticate` and `sharedIdentity.resolveSession` found no main-app runtime call sites; the former appeared in tests only. No tests were executed. This is a source-backed architectural finding, not an implementation change.
 
 
+
+### 11.25.5 Outbound webhook egress and redirect boundary
+
+Entry has a generic Books outbound webhook capability. It is not a provider-specific connector and no live third-party webhook destination is evidenced in the current alpha deployment.
+
+**Observed implementation**
+
+- `src/models/integrations/outbox.js::createSubscription()` accepts a target after checking only the regular expression `^https?://.+`. It does not parse/canonicalise the URL with `URL`, apply a host/IP policy, resolve DNS or reject private/reserved destinations at subscription creation.
+- `dispatchPendingDeliveries()` reads the stored `target_url` and invokes `fetchImpl(row.targetUrl, ...)`. Production default is `globalThis.fetch`; no explicit `redirect` option or per-hop destination validation is passed. With the default Fetch implementation, redirects are followed unless explicitly disabled or handled by a stricter wrapper.
+- The POST contains an HMAC-signed event envelope with event ID/type/schema version, ledger ID, correlation ID, occurrence time and business payload. A destination or redirect mistake can therefore disclose signed financial/business event data outside the intended recipient boundary.
+- The outbox retains transactional publication, HMAC signing/secret rotation, retries, dead-letter and replay behaviour. Destination/egress safety is a separate control and must not be inferred from HMAC integrity.
+- Subscription creation/secret rotation/revocation actor attribution and durable audit lineage remain separate #1103 work; this section does not claim they are covered by the webhook delivery outbox.
+
+**Ownership and deployment boundary**
+
+- [#1122](https://github.com/chrissherlock/entry/issues/1122) owns URL parsing/canonicalisation, DNS/address and redirect policy, HTTPS/TLS, proxy/network egress constraints, delivery-time revalidation and failure semantics. Its AC-01 threat model is IN PROGRESS; policy approval remains gated by #1104 and user review.
+- [#1103](https://github.com/chrissherlock/entry/issues/1103) owns subscription lifecycle audit attribution and cross-store lineage.
+- #1109 records the implemented generic capability and its unresolved external egress boundary. The user has confirmed that no live third-party provider connections or webhook destinations are configured in the current alpha deployment; this is a future deployment gate, not evidence that the source path is safe.
+
+**Status:** SOURCE PATH CONFIRMED; destination enforcement is not implemented or runtime-tested in this review.
+
 ## 11.26 Shared audit, provenance, tracing and reconciliation — ownership and traceability review
 
 **Owner clarification (2026-12-29):** Entry does not require one physical audit database, table or central write path. The requirement is one coherent, queryable audit trail across the system. Domain/module-owned audit records may remain authoritative for their own decisions and state changes, provided they implement a common event/provenance contract and can be traversed as one business-action history. Do not centralise storage merely to create superficial uniformity.
