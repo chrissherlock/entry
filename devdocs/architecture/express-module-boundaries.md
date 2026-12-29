@@ -76,3 +76,10 @@ The five satellite service factories below publish JSDoc contracts with `@param`
 - `createPayroll` (`apps/payroll/payroll-service.js`)
 
 Boundary compliance is verified by `test/unit/shared/satellite-module-boundaries.test.js` and `test/integration/modules/projects-http-boundaries.test.js`.
+
+
+## Residual generic runtime/tracing imports — 2026-12-29 (#1121)
+
+The accepted #920 exception table records the initial migration tranche, not the complete current import graph. A subsequent source review found generic transaction/time imports in Receivables, Payables, Assets, Investments and Treasury services, plus generic transaction/time/tracing imports in the Leasing outbox dispatcher and trace-context access in Receivables app. These are not domain-specific financial-authority helpers. [#1121](https://github.com/chrissherlock/entry/issues/1121) owns the remaining migration and architecture-test enforcement.
+
+Do not conflate these imports with the documented domain-specific exceptions: Books `LedgerError`, account validation, accounting helpers, permission policy and Stock's `normalizeUtcTimestamp` require separate ownership/semantic review.
