@@ -1222,13 +1222,13 @@ The shared SQLite migration runner is consumed by both Books database setup and 
 
 - `src/models/shared/migrations.js` imports `utcNowIso` from `src/models/ledger/db.js`.
 - `src/models/ledger/db.js` imports `runMigrations` from `src/models/shared/migrations.js` and itself imports the neutral `utcNowIso` primitive from `packages/shared-runtime/index.js`.
-- `src/models/diagnostics/trace-store.js` also imports `runMigrations` directly, so constructing the diagnostic trace store loads the Books database module merely to obtain a generic timestamp helper.
+- `src/models/core/db.js` and `src/models/diagnostics/trace-store.js` also import `runMigrations` directly. Core database migration and diagnostic trace-store construction therefore load the Books database module merely to obtain a generic timestamp helper.
 
 This establishes a source-level circular dependency:
 
 `src/models/ledger/db.js → src/models/shared/migrations.js → src/models/ledger/db.js`
 
-The intended dependency direction is that the migration runner consumes neutral platform/runtime primitives and is then consumed by database-owning components such as Books and diagnostics. It must not depend on one of those consumers. The existing `packages/shared-runtime` `utcNowIso` export is the appropriate neutral dependency; no new timestamp utility or migration framework is required.
+The intended dependency direction is that the migration runner consumes neutral platform/runtime primitives and is then consumed by database-owning components such as Books, Core and diagnostics. It must not depend on one of those consumers. The existing `packages/shared-runtime` `utcNowIso` export is the appropriate neutral dependency; no new timestamp utility or migration framework is required.
 
 **Ownership and remediation:** [#1134](https://github.com/chrissherlock/entry/issues/1134) owns replacing the Books import with the existing shared-runtime primitive, preserving migration behaviour, and adding focused dependency/regression verification. #1109 records the dependency and its consumers; it does not absorb the code change.
 
