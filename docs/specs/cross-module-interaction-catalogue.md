@@ -692,6 +692,8 @@ Continue with Pass 8 — Payables against the remaining four modules. Preserve #
 - AP tax treatment is part of the Payables→Books invoice posting contract; Books validates account ownership, tax treatment and AP control semantics. Do not create an AP→Tax edge from GST fields or supplier ABN data.
 - Assets specification declares a capital-purchase reference relationship, but Payables and Assets app/service composition remains independent. The declaration must be reconciled as manual/reference-only, planned or an actual missing integration; it is not current runtime evidence.
 - Payables→Projects is independently tracked by #1115; the new #1120 Payables↔Stock issue must not absorb invoice-line/WBS attribution.
+- `src/models/auth/permission-graph.js` references `projects:project` as a resource dependency for `payables:bill`, but this is an authorisation/resource dependency only: Payables invoice schema has no project/WBS columns and the Payables service does not emit a project cost event. It is not evidence of an operational producer/receiver contract.
+- Corrected `docs/specs/modules/entry-payables.md`: the Treasury payment-batch hand-off is now shown as a target-only dashed relationship; an approved Payables batch is not represented as a Treasury payment instruction or bank settlement. #1111 remains the production reachability owner.
 - Payables→Treasury hand-off is a separate payment workflow (#1111); Treasury bank settlement and Books journal acknowledgement are separate states (#1042).
 - No tests were executed in this source/documentation pass. Existing Payables and Assets tests should be mapped to the source/spec reconciliation owners before any implementation is proposed.
 
