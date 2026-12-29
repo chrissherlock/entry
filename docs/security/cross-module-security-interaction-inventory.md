@@ -484,3 +484,13 @@ test/integration/cross-module/master-plan-unification.test.js exercises this gen
 4. The one-hour default token lifetime is a concrete current default, not a guarantee of revocation or immediate policy freshness.
 
 **Disposition:** Keep this as a common #1104 architecture and lifecycle decision (ADR-0028/0029/0030), not a separate module remediation issue. The conformance plan must test wrong/missing audience where required, principal disable/session revocation after issuance, token expiry, and the distinction between identity authentication and producer-operation authorisation. No runtime tests were run for this inventory update.
+
+
+### Additional typed-principal and lifecycle observations
+
+- normalizeTypedIdentityEnvelope() currently permits only human and integration principal types for erp2 issuance; a generic service principal is not supported by this token contract. Generic service tokens are a separate principal class and must not be silently promoted into typed human/integration identity.
+- verifyContextToken() does not require jti presence even though issuance always creates one; verifyAccountingScopeToken() separately requires jti.
+- The generic Leasing middleware reconstructs role and application-access claims from the signed token. Because verifyContextToken() does not re-check current principal/session state, role or disablement changes after issuance are not necessarily reflected until token expiry unless another control intervenes.
+- #939 retired the legacy erp1 token contract; this review concerns the current erp2 semantics and does not reopen the completed erp1 retirement.
+
+These facts reinforce the need to decide whether identity assertion, service authentication, operation grant and live principal status are separate checks or a single receiver contract. No conclusion is drawn that all generic Leasing routes require accountingScope; route-level business authorisation remains a distinct control.
