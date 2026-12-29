@@ -67,6 +67,14 @@ When asked to triage issues or generate/refresh waves:
 
 ---
 
+## Whole-issue readability and structure review (mandatory)
+
+Before **every** GitHub issue-body update, fetch and review the complete live issue—not just the targeted paragraph or section. Check canonical metadata placement and section order, heading hierarchy, paragraph length, list grouping/indentation, table width and purpose, descriptive links, consistent terminology, and consistency between acceptance criteria, checkboxes, progress, status, dependencies, child issues, PRs and evidence.
+
+If any part is difficult to scan, overly dense, repetitive, malformed or structurally inconsistent, fix it in the same update. Break multi-topic paragraphs into short paragraphs or grouped bullets; replace wide prose-heavy tables with topic headings and lists; separate current status/evidence from historical notes; and remove duplication without losing requirements. Keep compact tables where they genuinely improve comparison. Preserve scope, ownership, acceptance IDs, dependencies, links, decisions and evidence. Do not silently weaken criteria, alter status or perform cosmetic churn on already-readable content.
+
+After saving, re-fetch and inspect the entire issue from top to bottom. Confirm the requested edit and the structural/readability repair are present, Markdown renders coherently, all information is preserved, and no sections contradict each other. This applies to every progress, evidence, dependency, checklist, PR-register and closure update—not only initial issue cleanup.
+
 ## Workflow B: Executing a Wave
 
 When asked to fix/execute a wave (e.g., *"Execute Wave 1"*):
