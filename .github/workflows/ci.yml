@@ -8,6 +8,15 @@ on:
   pull_request:
     branches:
       - main
+  # Manual diagnostic run: dispatch against a PR branch with cpu_profile=true.
+  # Only browser-e2e runs; the normal PR benchmark path remains unprofiled.
+  workflow_dispatch:
+    inputs:
+      cpu_profile:
+        description: Capture a Node.js CPU profile of the Entry server
+        required: true
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -18,6 +27,7 @@ concurrency:
 
 jobs:
   lint-governance:
+    if: github.event_name != 'workflow_dispatch'
     name: STE and AI directive governance
     runs-on: ubuntu-24.04
     steps:
@@ -44,6 +54,7 @@ jobs:
         run: npm run lint:ste
 
   lint-eslint:
+    if: github.event_name != 'workflow_dispatch'
     name: Node.js ESLint baseline (#808)
     runs-on: ubuntu-24.04
     steps:
@@ -68,6 +79,7 @@ jobs:
         run: node --test test/unit/shared/eslint-baseline.test.js
 
   test:
+    if: github.event_name != 'workflow_dispatch'
     name: Node.js test suite (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
     strategy:
@@ -167,6 +179,7 @@ jobs:
           retention-days: 14
 
   pdf-text:
+    if: github.event_name != 'workflow_dispatch'
     name: PDF receipt text extraction integration
     runs-on: ubuntu-24.04
     steps:
@@ -267,6 +280,7 @@ jobs:
         run: node --test --test-name-pattern='PDF text-layer extraction' test/integration/books/receipt-ocr.test.js
 
   receipt-ocr-tesseract:
+    if: github.event_name != 'workflow_dispatch'
     name: Tesseract receipt OCR integration
     runs-on: ubuntu-24.04
     steps:
@@ -365,6 +379,7 @@ jobs:
         run: node --test --test-name-pattern='Tesseract OCR' test/integration/books/receipt-ocr.test.js
 
   dependency-audit:
+    if: github.event_name != 'workflow_dispatch'
     name: Dependency security audit
     runs-on: ubuntu-24.04
     steps:
@@ -389,6 +404,7 @@ jobs:
           npm audit --package-lock-only
 
   browser-e2e:
+    if: github.event_name != 'workflow_dispatch' || inputs.cpu_profile == true
     name: Playwright browser acceptance smoke tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -572,6 +588,18 @@ jobs:
           eval "$(node -p 'require("./package.json").scripts["test:e2e"]')"
         env:
           CI: true
+          ENTRY_E2E_PROFILE: ${{ (github.event_name == 'workflow_dispatch' && inputs.cpu_profile) && '1' || '0' }}
+
+      - name: Upload Playwright CPU profile
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.cpu_profile }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-cpu-profile
+          path: |
+            .artifacts/playwright/cpu-profile/
+            .artifacts/playwright/entry-server.log
+          if-no-files-found: error
+          retention-days: 3
 
       - name: Upload Playwright diagnostics
         if: ${{ failure() || cancelled() }}
