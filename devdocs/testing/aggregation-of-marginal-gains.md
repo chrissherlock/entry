@@ -110,6 +110,8 @@ A fast flaky suite is not a fast feedback system. Track:
 - setup and teardown failures;
 - diagnostic completeness.
 
+Known or suspected flakiness is a stop-work priority, not an optimisation item to defer. Preserve the first failure and investigate its root cause before continuing the current workstream. If it blocks momentum and cannot be fixed immediately, temporarily quarantine only the smallest affected scope, document the evidence and restoration condition, and track the repair in an owned issue. Restore the test to required CI after repeatable verification. A rerun that happens to pass does not count as a reliability improvement.
+
 Do not use automatic retries to turn unstable tests green without recording the original failure. Retries may be used as a diagnostic or containment mechanism only when their behaviour is visible and they do not conceal a required failure.
 
 A test should be removed or merged with another only when its evidence is genuinely redundant. Preserve distinct boundaries: unit tests prove local policy and calculations; integration tests prove persistence and cross-component workflows; contract tests prove compatibility; browser tests prove rendered user behaviour.
