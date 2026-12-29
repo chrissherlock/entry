@@ -64,9 +64,9 @@ static void write_trace(int fd, int cmd, const struct flock *requested,
   ssize_t path_len = readlink(proc_path, db_path, sizeof(db_path) - 1);
   if (path_len < 0) return;
   db_path[path_len] = '\0';
-  /* SQLite 3.54.1 unix VFS maps WAL_WRITE_LOCK to byte 120. Keep this
-   * probe focused on the Catalog writer lock that gates BEGIN IMMEDIATE. */
-  if (!strstr(db_path, "catalog.db-shm")) return;
+  /* SQLite 3.54.1 unix VFS maps WAL_WRITE_LOCK to byte 120. Trace this
+   * lock for every SQLite database so cross-module contention can be compared. */
+  if (!strstr(db_path, "-shm")) return;
   if (requested->l_whence != SEEK_SET ||
       requested->l_start != SQLITE_UNIX_SHM_WAL_WRITE_LOCK ||
       requested->l_len != 1) return;
