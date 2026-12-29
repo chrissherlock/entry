@@ -13,6 +13,19 @@ Earlier roadmap plans assigned overlapping responsibilities across **Entry.Books
 
 Entry uses capability ownership, not application or database boundaries, to decide where a responsibility belongs. A domain may span an operational module and Books, but each record family and state transition has one authoritative writer.
 
+### Mandatory module-to-module communication boundary
+
+A business module must communicate with another business module only through the receiving module's published, versioned API endpoint or an explicitly governed API-backed event/command endpoint. This requirement applies even when both modules are mounted in the same Node.js process or share one application composition.
+
+- No module may receive another module's service/router object through application composition and invoke its methods directly.
+- No module may import another module's private service, model, repository, database helper or internal implementation to perform a business operation or read its owned business data.
+- No module may open, query or mutate another module's database as a substitute for its API.
+- The caller must cross the receiver's actual API boundary. The receiver authenticates the calling principal/service, validates the delegated operation and resource scope, applies its own business rules and records the decision.
+- In-process calls are permitted only within one module's own implementation or to neutral shared platform primitives that do not expose or exercise another module's business authority. Shared transport clients may wrap API calls; they must not bypass the receiving endpoint.
+- This is a logical module boundary, not a deployment requirement: modules may remain in one process or host. Same-process deployment does not permit same-process service invocation across module ownership boundaries.
+
+The catalogue must identify the published endpoint, caller identity/capability, tenant/book/ledger/entity scope, request/response contract, timeout/idempotency behaviour and failure semantics for every synchronous module interaction. API-backed asynchronous delivery must enter through the receiver's published ingestion endpoint and preserve the same authority contract.
+
 ### Capability placement criteria
 
 Apply these tests to each capability, not merely to an entire product or module:
