@@ -1027,3 +1027,43 @@ test('single-database app defaults to in-memory tracing without an injected dura
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('Catalog passes the resolved trace-store limits and exact Catalog database path to its factory', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-catalog-limits-'));
+  let received;
+  const traceStore = {
+    recordEvent() {},
+    search() { return []; },
+    getTrace() { return null; },
+    findRelatedTraces() { return []; },
+    close() {},
+  };
+  const catalog = createCatalog(dataDir, {
+    skipAutoSeed: true,
+    traceConfig: {
+      maxTraces: 101,
+      maxEventsPerTrace: 202,
+      storeMaxTraces: 303,
+      retentionDays: 404,
+      maxQueuedEvents: 505,
+    },
+    traceStoreFactory: (options) => {
+      received = options;
+      return traceStore;
+    },
+  });
+  try {
+    assert.deepEqual(received, {
+      dbPath: path.join(dataDir, 'traces.db'),
+      maxTraces: 303,
+      retentionDays: 404,
+      maxEventsPerTrace: 202,
+      maxQueuedEvents: 505,
+    });
+    assert.equal(catalog.traceStore, traceStore);
+  } finally {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
