@@ -82,6 +82,33 @@ jobs:
           echo "Node: $(node --version)"
           echo "Available CPUs: $(node -p 'require("node:os").availableParallelism()')"
           /usr/bin/time -f 'END_TO_END_NPM_TEST_SECONDS=%e' npm test
+      - name: Benchmark single-runner npm test at concurrency 8
+        env:
+          ENTRY_TEST_SHARDS: 1
+          ENTRY_TEST_CONCURRENCY: 8
+        run: |
+          set -euo pipefail
+          echo "Node: $(node --version)"
+          echo "Available CPUs: $(node -p 'require("node:os").availableParallelism()')"
+          /usr/bin/time -f 'END_TO_END_NPM_TEST_SECONDS=%e' npm test
+      - name: Benchmark single-runner npm test at concurrency 16
+        env:
+          ENTRY_TEST_SHARDS: 1
+          ENTRY_TEST_CONCURRENCY: 16
+        run: |
+          set -euo pipefail
+          echo "Node: $(node --version)"
+          echo "Available CPUs: $(node -p 'require("node:os").availableParallelism()')"
+          /usr/bin/time -f 'END_TO_END_NPM_TEST_SECONDS=%e' npm test
+      - name: Benchmark single-runner npm test at concurrency 32
+        env:
+          ENTRY_TEST_SHARDS: 1
+          ENTRY_TEST_CONCURRENCY: 32
+        run: |
+          set -euo pipefail
+          echo "Node: $(node --version)"
+          echo "Available CPUs: $(node -p 'require("node:os").availableParallelism()')"
+          /usr/bin/time -f 'END_TO_END_NPM_TEST_SECONDS=%e' npm test
       - name: Upload test profile and SQLite WAL lock trace
         if: always()
         uses: actions/upload-artifact@v6
