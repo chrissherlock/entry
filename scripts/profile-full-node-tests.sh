@@ -10,7 +10,15 @@ process_map="$output_dir/process-map.jsonl"
 : > "$process_map"
 events_file="$output_dir/events.jsonl"
 start_ns="$(date +%s%N)"
-profile_options="--require=$repo_root/scripts/profile-process-map.cjs --cpu-prof --cpu-prof-dir=$output_dir/cpu"
+profile_options="--require=$repo_root/scripts/profile-process-map.cjs"
+cpu_profile="${ENTRY_TEST_PROFILE_CPU_PROF:-1}"
+if [[ "$cpu_profile" != "0" && "$cpu_profile" != "1" ]]; then
+  printf "ENTRY_TEST_PROFILE_CPU_PROF must be 0 or 1.\\n" >&2
+  exit 2
+fi
+if [[ "$cpu_profile" == "1" ]]; then
+  profile_options="$profile_options --cpu-prof --cpu-prof-dir=$output_dir/cpu"
+fi
 ENTRY_SCHEMA_MIGRATION_TIMINGS=1 \
 ENTRY_SCHEMA_MIGRATION_TIMING_FILE="$output_dir/schema-migration-timings.jsonl" \
 ENTRY_TEST_PROFILE_PROCESS_MAP="$process_map" NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$profile_options" \
@@ -23,8 +31,13 @@ node scripts/summarize-test-profile.js "$events_file" "$output_dir" "$elapsed_ms
 summary_status=$?
 node scripts/render-test-profile-graphs.js "$output_dir"
 graph_status=$?
-node scripts/summarize-cpu-profile-hotspots.js "$output_dir"
-cpu_summary_status=$?
+if [[ "$cpu_profile" == "1" ]]; then
+  node scripts/summarize-cpu-profile-hotspots.js "$output_dir"
+  cpu_summary_status=$?
+else
+  printf "CPU profiling disabled for concurrency-safe timing run.\\n" > "$output_dir/cpu-profile-summary.md"
+  cpu_summary_status=0
+fi
 node scripts/summarize-schema-migration-timings.js "$output_dir/schema-migration-timings.jsonl" "$output_dir/schema-migration-summary.md"
 schema_summary_status=$?
 profile_count="$(find "$output_dir/cpu" -type f -name "*.cpuprofile" | wc -l | tr -d " ")"

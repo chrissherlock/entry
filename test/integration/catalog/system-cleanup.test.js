@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { auditCatalogStorageTargets } from '../../../scripts/catalog-storage-trust.mjs';
@@ -20,6 +21,50 @@ function createCatalogForDeletionFixture(dataDir, options = {}) {
 
 function applyIdentityMigration(catalog) {
   return applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
+}
+
+function installSqliteIteratorTracker(activeIterators, redactSql) {
+  const probeDb = new DatabaseSync(':memory:');
+  const statementPrototype = Object.getPrototypeOf(probeDb.prepare('SELECT 1'));
+  const originalIterate = statementPrototype.iterate;
+  let nextIteratorId = 0;
+  statementPrototype.iterate = function (...args) {
+    const iterator = originalIterate.apply(this, args);
+    const id = ++nextIteratorId;
+    const record = {
+      id,
+      sql: redactSql(this.sourceSQL || this.expandedSQL || '<unknown SQL>'),
+      startedAt: Date.now(),
+      steps: 0,
+    };
+    activeIterators.set(id, record);
+    return {
+      next(...nextArgs) {
+        let result;
+        try {
+          result = iterator.next(...nextArgs);
+        } catch (error) {
+          activeIterators.delete(id);
+          throw error;
+        }
+        record.steps += 1;
+        if (result.done) activeIterators.delete(id);
+        return result;
+      },
+      return(...returnArgs) {
+        try {
+          return iterator.return?.(...returnArgs) ?? { done: true };
+        } finally {
+          activeIterators.delete(id);
+        }
+      },
+      [Symbol.iterator]() { return this; },
+    };
+  };
+  probeDb.close();
+  return () => {
+    statementPrototype.iterate = originalIterate;
+  };
 }
 
 function catalogAdminActor(username = 'admin', id = 1) {
@@ -1206,11 +1251,16 @@ test('#661: a failure on the second tutorial target rolls back the entire deleti
   }
 });
 
-test('#661: concurrent duplicate deletion requests commit one operation and one cleanup job', async () => {
+test('#661: concurrent duplicate deletion requests commit one operation and one cleanup job', async (t) => {
   const dataDir = makeTempDir('entry-delete-concurrent-replay-');
   const barrierDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-delete-concurrent-barrier-'));
   let catalog = null;
   const children = [];
+  const parentActiveIterators = new Map();
+  const redactParentSql = (sql) => String(sql)
+    .replace(/'(?:''|[^'])*'/g, "'<redacted>'")
+    .replace(/\b\d+(?:\.\d+)?\b/g, '?');
+  const restoreParentIteratorTracker = installSqliteIteratorTracker(parentActiveIterators, redactParentSql);
   try {
     catalog = createCatalogForDeletionFixture(dataDir, { skipAutoSeed: true });
     const system = catalog.createSystem({
@@ -1224,25 +1274,180 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
     const goPath = path.join(barrierDir, 'go');
     const workerSource = `
       import fs from 'node:fs';
+      import path from 'node:path';
+      import { DatabaseSync } from 'node:sqlite';
+      import diagnosticsChannel from 'node:diagnostics_channel';
       const input = JSON.parse(process.env.ENTRY_DELETION_WORKER_DATA);
       const { createCatalog } = await import(input.catalogUrl);
       let catalog = null;
       let outcome;
+      let phase = 'createCatalog';
+      const diagnostics = { pid: process.pid, startedAt: Date.now() };
+      const sqlTrace = [];
+      const transactionEvents = [];
+      let tracingDeletion = false;
+      let traceStartedAt = 0n;
+      let catalogExec = null;
+      const walBytes = () => {
+        try {
+          return fs.statSync(diagnostics.databaseLocation + '-wal').size;
+        } catch {
+          return null;
+        }
+      };
+      const redactSql = (sql) => sql
+        .replace(/'(?:''|[^'])*'/g, "'<redacted>'")
+        .replace(/\b\d+(?:\.\d+)?\b/g, '?');
+      const activeCatalogIterators = new Map();
+      const iteratorProbeDb = new DatabaseSync(':memory:');
+      const statementPrototype = Object.getPrototypeOf(iteratorProbeDb.prepare('SELECT 1'));
+      const originalStatementIterate = statementPrototype.iterate;
+      let nextIteratorId = 0;
+      statementPrototype.iterate = function (...args) {
+        const iterator = originalStatementIterate.apply(this, args);
+        const id = ++nextIteratorId;
+        const record = {
+          id,
+          sql: redactSql(this.sourceSQL || this.expandedSQL || '<unknown SQL>'),
+          startedAt: Date.now(),
+          steps: 0,
+        };
+        activeCatalogIterators.set(id, record);
+        return {
+          next(...nextArgs) {
+            let result;
+            try {
+              result = iterator.next(...nextArgs);
+            } catch (error) {
+              activeCatalogIterators.delete(id);
+              throw error;
+            }
+            record.steps += 1;
+            if (result.done) activeCatalogIterators.delete(id);
+            return result;
+          },
+          return(...returnArgs) {
+            try {
+              return iterator.return?.(...returnArgs) ?? { done: true };
+            } finally {
+              activeCatalogIterators.delete(id);
+            }
+          },
+          [Symbol.iterator]() { return this; },
+        };
+      };
+      iteratorProbeDb.close();
+      diagnosticsChannel.subscribe('sqlite.db.query', ({ sql, database, duration }) => {
+        if (!tracingDeletion || database !== catalog?.catalogDb) return;
+        sqlTrace.push({
+          elapsedMs: Number(process.hrtime.bigint() - traceStartedAt) / 1e6,
+          durationMs: Number(duration) / 1e6,
+          sql: redactSql(sql),
+        });
+      });
       try {
         catalog = createCatalog(input.dataDir, { skipAutoSeed: true });
+        diagnostics.busyTimeout = catalog.catalogDb.prepare('PRAGMA busy_timeout').get();
+        diagnostics.journalMode = catalog.catalogDb.prepare('PRAGMA journal_mode').get();
+        diagnostics.lockingMode = catalog.catalogDb.prepare('PRAGMA locking_mode').get();
+        diagnostics.sqliteVersion = catalog.catalogDb.prepare('SELECT sqlite_version() AS version').get();
+        diagnostics.sqliteCompileOptions = catalog.catalogDb.prepare("PRAGMA compile_options").all()
+          .map((row) => row.compile_options)
+          .filter((option) => /THREADSAFE|SETLK|WAL|LOCK|DEBUG/i.test(option));
+        diagnostics.databaseLocation = catalog.catalogDb.location();
+        diagnostics.walAutoCheckpoint = catalog.catalogDb.prepare('PRAGMA wal_autocheckpoint').get();
+        diagnostics.pageSize = catalog.catalogDb.prepare('PRAGMA page_size').get();
+        diagnostics.walFileBytesBeforeDelete = walBytes();
+        diagnostics.activeCatalogIteratorsBeforeDelete = [...activeCatalogIterators.values()];
+        catalogExec = catalog.catalogDb.exec.bind(catalog.catalogDb);
+        catalog.catalogDb.exec = (sql) => {
+          const normalized = String(sql).trim().replace(/;$/, '').toUpperCase();
+          if (normalized !== 'BEGIN IMMEDIATE' && normalized !== 'COMMIT' && normalized !== 'ROLLBACK') {
+            return catalogExec(sql);
+          }
+          const event = {
+            sql: normalized,
+            elapsedMs: tracingDeletion ? Number(process.hrtime.bigint() - traceStartedAt) / 1e6 : null,
+            transactionBefore: catalog.catalogDb.isTransaction,
+            activeCatalogIterators: [...activeCatalogIterators.values()],
+            startedAt: Date.now(),
+          };
+          transactionEvents.push(event);
+          try {
+            const result = catalogExec(sql);
+            event.ok = true;
+            event.endedAt = Date.now();
+            event.durationMs = event.endedAt - event.startedAt;
+            event.transactionAfter = catalog.catalogDb.isTransaction;
+            return result;
+          } catch (error) {
+            event.ok = false;
+            event.endedAt = Date.now();
+            event.durationMs = event.endedAt - event.startedAt;
+            event.transactionAfter = catalog.catalogDb.isTransaction;
+            event.error = {
+              message: String(error?.message || error),
+              code: error?.code || null,
+              errcode: error?.errcode ?? null,
+              errstr: error?.errstr ?? null,
+            };
+            throw error;
+          }
+        };
+        phase = 'awaiting-release';
         fs.writeFileSync(input.readyPath, 'ready');
         while (!fs.existsSync(input.goPath)) {
           await new Promise((resolve) => setTimeout(resolve, 10));
         }
-        const value = catalog.deleteSystem(input.systemId, 'admin', {
-          actor: input.actor,
-          idempotencyKey: input.idempotencyKey,
-        });
-        outcome = { ok: true, value };
+        phase = 'deleteSystem';
+        diagnostics.deleteStartedAt = Date.now();
+        diagnostics.transactionBeforeDelete = catalog.catalogDb.isTransaction;
+        traceStartedAt = process.hrtime.bigint();
+        tracingDeletion = true;
+        let value;
+        try {
+          value = catalog.deleteSystem(input.systemId, 'admin', {
+            actor: input.actor,
+            idempotencyKey: input.idempotencyKey,
+          });
+        } finally {
+          tracingDeletion = false;
+        }
+        diagnostics.deleteElapsedMs = Date.now() - diagnostics.deleteStartedAt;
+        diagnostics.transactionAfterDelete = catalog.catalogDb.isTransaction;
+        diagnostics.walFileBytesAfterDelete = walBytes();
+        diagnostics.activeCatalogIteratorsAfterDelete = [...activeCatalogIterators.values()];
+        diagnostics.sqlTrace = sqlTrace;
+        diagnostics.transactionEvents = transactionEvents;
+        outcome = { ok: true, value, diagnostics };
       } catch (error) {
+        diagnostics.failedAt = Date.now();
+        diagnostics.elapsedMs = diagnostics.failedAt - diagnostics.startedAt;
+        if (diagnostics.deleteStartedAt) {
+          diagnostics.deleteElapsedMs = diagnostics.failedAt - diagnostics.deleteStartedAt;
+        }
+        diagnostics.isTransactionAfterFailure = catalog?.catalogDb?.isTransaction ?? null;
+        diagnostics.busyTimeoutAfterFailure = catalog?.catalogDb?.prepare('PRAGMA busy_timeout').get() ?? null;
+        diagnostics.journalModeAfterFailure = catalog?.catalogDb?.prepare('PRAGMA journal_mode').get() ?? null;
+        diagnostics.lockingModeAfterFailure = catalog?.catalogDb?.prepare('PRAGMA locking_mode').get() ?? null;
+        diagnostics.sqliteVersionAfterFailure = catalog?.catalogDb?.prepare('SELECT sqlite_version() AS version').get() ?? null;
+        diagnostics.walFileBytesAfterFailure = walBytes();
+        diagnostics.activeCatalogIteratorsAfterFailure = [...activeCatalogIterators.values()];
+        diagnostics.sqlTrace = sqlTrace;
+        diagnostics.transactionEvents = transactionEvents;
         outcome = {
           ok: false,
-          error: { message: String(error?.message || error), code: error?.code || null },
+          phase,
+          diagnostics,
+          error: {
+            message: String(error?.message || error),
+            code: error?.code || null,
+            errcode: error?.errcode ?? null,
+            errstr: error?.errstr ?? null,
+            errno: error?.errno ?? null,
+            ownProperties: Object.getOwnPropertyNames(error),
+            stack: error?.stack || null,
+          },
         };
       } finally {
         await catalog?.closeAll();
@@ -1272,6 +1477,7 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
     });
     const readyPaths = [0, 1].map((index) => path.join(barrierDir, 'ready-' + index));
     const outcomes = [];
+    const readyDeadline = Date.now() + 15000;
     for (let index = 0; index < 2; index += 1) {
       const child = spawn(process.execPath, ['--input-type=module', '-e', workerSource], {
         env: {
@@ -1290,14 +1496,87 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       });
       children.push(child);
       outcomes.push(waitForChild(child));
-    }
-    const readyDeadline = Date.now() + 15000;
-    while (!readyPaths.every((readyPath) => fs.existsSync(readyPath))) {
-      if (Date.now() > readyDeadline) throw new Error('Concurrent deletion children did not reach the start barrier.');
-      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      // Keep Catalog startup out of the concurrency window. The test is
+      // intended to race deleteSystem(), not concurrent schema/connection
+      // initialisation. Both independent Catalog connections are ready before
+      // the shared release barrier opens.
+      while (!fs.existsSync(readyPaths[index])) {
+        // A failed createCatalog() exits before the ready marker; surface its
+        // captured worker stack now instead of hiding it behind the barrier timeout.
+        const earlyOutcome = await Promise.race([
+          outcomes[index].then(
+            (result) => ({ completed: true, result }),
+            (error) => ({ completed: true, error })
+          ),
+          new Promise((resolve) => setTimeout(() => resolve(null), 10)),
+        ]);
+        if (earlyOutcome?.error) throw earlyOutcome.error;
+        if (earlyOutcome?.result) {
+          throw new Error(
+            'Concurrent deletion child ' + index +
+            ' exited before readiness: ' + JSON.stringify(earlyOutcome.result)
+          );
+        }
+        if (Date.now() > readyDeadline) {
+          throw new Error('Concurrent deletion child ' + index + ' did not reach the start barrier.');
+        }
+      }
     }
     fs.writeFileSync(goPath, 'start');
     const results = await Promise.all(outcomes);
+    const compactSql = (sql) => {
+      const normalized = String(sql).replace(/\s+/g, ' ').trim();
+      const verb = normalized.match(/^(SELECT|INSERT INTO|UPDATE|DELETE FROM|REPLACE INTO|SAVEPOINT|RELEASE SAVEPOINT|BEGIN IMMEDIATE|COMMIT|ROLLBACK)\b/i)?.[1]?.toUpperCase();
+      if (verb === 'SELECT') {
+        const tables = [...normalized.matchAll(/\b(?:FROM|JOIN)\s+([a-z_][a-z0-9_.]*)/gi)].map((match) => match[1]);
+        return 'SELECT ' + [...new Set(tables)].join(',');
+      }
+      if (verb === 'INSERT INTO') return 'INSERT ' + (normalized.match(/^INSERT INTO\s+([a-z_][a-z0-9_]*)/i)?.[1] || '?');
+      if (verb === 'UPDATE') return 'UPDATE ' + (normalized.match(/^UPDATE\s+([a-z_][a-z0-9_]*)/i)?.[1] || '?');
+      if (verb === 'DELETE FROM') return 'DELETE ' + (normalized.match(/^DELETE FROM\s+([a-z_][a-z0-9_]*)/i)?.[1] || '?');
+      return normalized.slice(0, 80);
+    };
+    t.diagnostic('Concurrent deletion SQLite diagnostics: ' + JSON.stringify(results.map(({ ok, diagnostics, error }) => ({
+      ok,
+      parentCatalogLocation: catalog.catalogDb.location(),
+      parentCatalogIsTransaction: catalog.catalogDb.isTransaction,
+      parentActiveCatalogIterators: [...parentActiveIterators.values()],
+      pid: diagnostics.pid,
+      startedAt: diagnostics.startedAt,
+      deleteStartedAt: diagnostics.deleteStartedAt,
+      failedAt: diagnostics.failedAt,
+      elapsedMs: diagnostics.elapsedMs,
+      deleteElapsedMs: diagnostics.deleteElapsedMs,
+      sqliteVersion: diagnostics.sqliteVersion,
+      sqliteCompileOptions: diagnostics.sqliteCompileOptions,
+      journalMode: diagnostics.journalMode,
+      lockingMode: diagnostics.lockingMode,
+      busyTimeout: diagnostics.busyTimeout,
+      walAutoCheckpoint: diagnostics.walAutoCheckpoint,
+      pageSize: diagnostics.pageSize,
+      walFileBytesBeforeDelete: diagnostics.walFileBytesBeforeDelete,
+      walFileBytesAfterDelete: diagnostics.walFileBytesAfterDelete,
+      walFileBytesAfterFailure: diagnostics.walFileBytesAfterFailure,
+      activeCatalogIteratorsBeforeDelete: diagnostics.activeCatalogIteratorsBeforeDelete,
+      activeCatalogIteratorsAfterDelete: diagnostics.activeCatalogIteratorsAfterDelete,
+      activeCatalogIteratorsAfterFailure: diagnostics.activeCatalogIteratorsAfterFailure,
+      transactionBeforeDelete: diagnostics.transactionBeforeDelete,
+      transactionAfterDelete: diagnostics.transactionAfterDelete,
+      isTransactionAfterFailure: diagnostics.isTransactionAfterFailure,
+      transactionEvents: diagnostics.transactionEvents,
+      error: error ? {
+        message: error.message,
+        code: error.code,
+        errcode: error.errcode,
+        errstr: error.errstr,
+      } : null,
+      sqlTrace: diagnostics.sqlTrace.map((entry) => ({
+        elapsedMs: entry.elapsedMs,
+        durationMs: entry.durationMs,
+        sql: compactSql(entry.sql),
+      })),
+    }))));
     assert.ok(results.every((result) => result.ok), JSON.stringify(results));
     assert.equal(new Set(results.map((result) => result.value.operationId)).size, 1);
     assert.deepEqual(
@@ -1323,9 +1602,13 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       if (child.exitCode !== null || child.signalCode !== null) return resolve();
       child.once('close', resolve);
     })));
-    await catalog?.closeAll();
-    fs.rmSync(barrierDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
+    try {
+      await catalog?.closeAll();
+    } finally {
+      restoreParentIteratorTracker();
+      fs.rmSync(barrierDir, { recursive: true, force: true });
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
   }
 });
 

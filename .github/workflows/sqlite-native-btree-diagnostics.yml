@@ -1,0 +1,76 @@
+name: Standalone SQLite B-tree diagnostics
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "scripts/test-support/sqlite-btree-diagnostic.c"
+      - "scripts/test-support/instrument-sqlite-btree.py"
+      - ".github/workflows/sqlite-native-btree-diagnostics.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sqlite-native-btree-diagnostics-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sqlite-diagnostic:
+    name: Compile and run standalone SQLite diagnostic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out Entry
+        uses: actions/checkout@v7
+
+      - name: Check out the exact SQLite amalgamation bundled by Node v26.13.1
+        uses: actions/checkout@v7
+        with:
+          repository: nodejs/node
+          ref: v26.13.1
+          path: node-sqlite-source
+          sparse-checkout: deps/sqlite
+          sparse-checkout-cone-mode: true
+
+      - name: Instrument SQLite B-tree transaction boundaries
+        run: |
+          set -euo pipefail
+          test -f node-sqlite-source/deps/sqlite/sqlite3.c
+          python3 scripts/test-support/instrument-sqlite-btree.py node-sqlite-source/deps/sqlite/sqlite3.c
+
+      - name: Compile standalone diagnostic utility
+        run: |
+          set -euo pipefail
+          cc -O2 -g -Wall -Wextra -pthread \
+            -D_GNU_SOURCE \
+            -DSQLITE_THREADSAFE=1 \
+            -Inode-sqlite-source/deps/sqlite \
+            node-sqlite-source/deps/sqlite/sqlite3.c \
+            scripts/test-support/sqlite-btree-diagnostic.c \
+            -ldl -lm -o sqlite-btree-diagnostic
+          ./sqlite-btree-diagnostic 2> sqlite-btree-native-trace.log | tee sqlite-btree-diagnostic.log
+
+      - name: Verify native trace and lock outcomes
+        run: |
+          set -euo pipefail
+          grep -q 'phase=begin-failed' sqlite-btree-native-trace.log
+          grep -q 'busy_handler_eligible=0' sqlite-btree-native-trace.log
+          grep -q 'CASE ordinary-writer-contention: PASS' sqlite-btree-diagnostic.log
+          grep -q 'CASE retained-cursor-contention: PASS' sqlite-btree-diagnostic.log
+          grep -q 'CASE cursor-closed-retry: PASS' sqlite-btree-diagnostic.log
+          cat sqlite-btree-diagnostic.log
+          cat sqlite-btree-native-trace.log
+
+      - name: Upload standalone diagnostic output
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: standalone-sqlite-btree-diagnostics-${{ github.run_number }}
+          path: |
+            sqlite-btree-diagnostic.log
+            sqlite-btree-native-trace.log
+          if-no-files-found: warn
+          retention-days: 14
