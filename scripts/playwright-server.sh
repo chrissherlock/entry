@@ -30,13 +30,7 @@ if [[ "${ENTRY_E2E_PROFILE:-0}" == "1" ]]; then
 fi
 
 log_file="$ENTRY_E2E_ARTIFACT_DIR/entry-server.log"
-if [[ "${ENTRY_E2E_PROFILE:-0}" == "1" ]]; then
-  profile_dir="$ENTRY_E2E_ARTIFACT_DIR/cpu-profile"
-  mkdir -p "$profile_dir"
-  # Replace the shell with Node so Playwright's shutdown signal reaches the
-  # server process directly. This lets the normal graceful-shutdown path flush
-  # request/event-loop metrics and Node's V8 CPU profile before process exit.
-  exec node --cpu-prof --cpu-prof-dir="$profile_dir" --cpu-prof-name=entry-server.cpuprofile src/index.js >>"$log_file" 2>&1
-else
-  exec node src/index.js >>"$log_file" 2>&1
-fi
+# Replace the shell with Node so Playwright's shutdown signal reaches the
+# server process directly. The server uses the Inspector API to stop and write
+# its CPU profile before entering the normal graceful-shutdown path.
+exec node src/index.js >>"$log_file" 2>&1
