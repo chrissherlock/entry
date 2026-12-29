@@ -97,3 +97,8 @@ The five-module Books producer comparison also records module-GUID input variati
 ## Initial Books receiver test gap
 
 The current HTTP authority test exercises a signed Treasury producer with an empty module GUID in single-database test setup, plus unsigned-producer and cross-namespace denial, replay and payload-conflict cases. Shared-outbox tests prove that a non-empty GUID is included in the outgoing signed request, but do not establish that Books binds it to trusted tenant/module registration. The contract HMAC test rejects changed module key and idempotency key but does not explicitly mutate only the GUID. The architecture conformance requirements therefore now call for explicit GUID-tampering and registered-producer binding tests where the deployment mode requires registered module identities. See inventory section 21.
+
+
+## Consolidated convergence matrix
+
+The current producer/receiver and responsibility-owner matrix is maintained in [interaction inventory section 24](../security/cross-module-security-interaction-inventory.md). It separates transport/proof mechanisms from the security responsibilities they do or do not satisfy, records module-specific adoption owners (#1106–#1108 and existing #248), and identifies where different implementations are justified rather than duplicate. Section 24 is a source-review matrix, not an accepted architecture decision or compliance certification; unresolved rows remain explicit.
