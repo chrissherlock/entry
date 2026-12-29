@@ -1242,11 +1242,7 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       } catch (error) {
         outcome = {
           ok: false,
-          error: {
-            message: String(error?.message || error),
-            code: error?.code || null,
-            stack: error?.stack || null,
-          },
+          error: { message: String(error?.message || error), code: error?.code || null },
         };
       } finally {
         await catalog?.closeAll();
