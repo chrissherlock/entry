@@ -1312,7 +1312,7 @@ The equivalent neutral exports already exist in `packages/shared-runtime/index.j
 
 Core-specific `CoreError`, schema ownership, governance, membership, audit policy, party/reference-data rules and system-currency business behaviour remain Core-owned. The tracing bridge is registered by central application composition through `src/middleware/request-tracing.js`; it is not a reason for Core service modules to import Books DB.
 
-**Residual error-type dependency:** `src/models/erp/erp-db.js` also imports `LedgerError` from `src/models/ledger/ledger.js` and uses it as a status/code error type for ERP failures. This is not a transaction/time helper and is explicitly outside #1135. The current source does not establish whether `LedgerError` is intended as a legacy application-wide HTTP error contract or whether ERP should own/use a neutral error type. Keep this as an unresolved architecture disposition pending review of error-handler and test compatibility; no separate remediation issue is created until that decision is made.
+**Error-class dependency:** `src/models/erp/erp-db.js` is one of 18 non-Books consumers of Books `LedgerError`; the broader Leasing/Loans/Payroll/Stock/ERP consumer set and error-handler compatibility are recorded in §11.24.19 and owned by [#1136](https://github.com/chrissherlock/entry/issues/1136). This is distinct from #1135's generic transaction/time/money helper migration.
 
 **Ownership and remediation:** [#1135](https://github.com/chrissherlock/entry/issues/1135) owns the fifteen-file generic import correction, semantic-preservation tests and architecture regression invariant. #1109 records the dependency and its consumers; it does not absorb the code change. The separate shared migration-runner cycle is owned by [#1134](https://github.com/chrissherlock/entry/issues/1134).
 
@@ -1376,6 +1376,33 @@ The previously classified Loans↔Treasury PARTIAL relationship is an implemente
 - [#1102](https://github.com/chrissherlock/entry/issues/1102), [#1103](https://github.com/chrissherlock/entry/issues/1103) and [#1128](https://github.com/chrissherlock/entry/issues/1128) own initiating-principal continuity, the common cross-store audit contract and complete module audit coverage respectively.
 
 **Status:** SOURCE PATH CONFIRMED; scope, action authority and actor/evidence continuity remain unverified. No code changed and no tests executed.
+
+
+### 11.24.19 Neutral error contract and non-Books LedgerError consumers
+
+Books defines `LedgerError` in `src/models/ledger/ledger.js`. A repository-wide source search found 18 non-Books consumers across Leasing, Loans, Payroll, Stock and ERP. These imports are a separate dependency from #1135's transaction/time/money helpers.
+
+| Consumer domain | Files | Existing module-owned alternative / handler note |
+|---|---|---|
+| Leasing | `apps/leasing/app.js`, `service.js`, `enterprise-service.js`, `novated-opening.js`, `operational-tools.js` | Standalone app error handler currently selects HTTP status only for `instanceof LedgerError`; other error types become 500. A module-owned Leasing error contract/handler is required. |
+| Loans | `apps/loans/covenant-engine.js`, `hedge-and-collateral.js`, `valuation-and-tax-tools.js`, `facility-document-vault.js`, `benchmark-and-period-batch.js`, `loan-audit-service.js` | `CorporateLoanError` already exists in another Loan service; reuse/extend module-owned errors where suitable. |
+| Payroll | `apps/payroll/payroll-service.js`, `accounting-configuration.js`, `calculation-batch-service.js`, `obligation-subledger.js`, `run-lifecycle-service.js` | `PayrollEngineError` already exists; other payroll paths still import Books `LedgerError`. |
+| Stock | `apps/stock/inventory-service.js` | `WarehouseError` already exists for warehouse operations; reconcile the inventory service error contract. |
+| ERP platform | `src/models/erp/erp-db.js` | Uses `LedgerError` to express status/code for ERP identity/database failures; its identity-open classifier reads `error.code`, not class identity. |
+
+**Error-handler semantics**
+
+- `src/app.js` special-cases `LedgerError` to preserve `details` and `validationErrors`, then has a generic `status`/`code` fallback for other structured errors. The shared response contract must preserve those optional fields for all module-owned errors, not only Books errors.
+- `apps/leasing/app.js` standalone error handling uses `err instanceof LedgerError` to choose status; a non-LedgerError with a valid 4xx/5xx status currently falls back to 500. This must be corrected when the Leasing consumer is migrated.
+- Existing module-owned errors already expose `status`, `code` and optional `details` in several domains (Core, Projects, Investments, Payroll, Tax, Payables, Loans, Treasury, Receivables and Stock). The goal is a neutral transport/error shape, not one universal business exception or shared business validation logic.
+
+**Ownership**
+
+- [#1136](https://github.com/chrissherlock/entry/issues/1136) owns the 18-file inventory, neutral status/code/message/details/validationErrors contract, migration of non-Books consumers and handler/architecture regression tests.
+- #1135 remains limited to generic transaction/time/money helper imports. The error-class dependency is deliberately separate.
+- Books may retain `LedgerError` and its Books-specific validation semantics; non-Books modules must not import it merely to communicate HTTP status or error code.
+
+**Status:** SOURCE DEPENDENCIES CONFIRMED; no code changed and no tests executed.
 
 ## 11.25 External systems and third-party boundary — first source-backed inventory
 
