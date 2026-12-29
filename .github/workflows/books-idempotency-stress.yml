@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   concurrency:
-    name: 20 independent-connection repetitions per idempotency case
+    name: Single independent-connection check per idempotency case
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -41,5 +41,5 @@ jobs:
           echo "$node_bin" >> "$GITHUB_PATH"
       - name: Install production dependencies
         run: npm ci --omit=dev
-      - name: Run repeated independent-connection idempotency races
+      - name: Run one independent-connection idempotency race per case
         run: node scripts/test-support/books-ledger-event-idempotency-stress.mjs
