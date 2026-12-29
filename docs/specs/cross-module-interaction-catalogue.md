@@ -1288,7 +1288,7 @@ The repository contains background execution primitives, but no common scheduler
 **Diagnostic trace-store worker**
 
 - `src/models/diagnostics/trace-store.js` optionally starts a Node worker thread to batch-write trace events to the SQLite trace store. It uses a bounded queue, worker lifecycle/error handling and explicit close/terminate behaviour; the worker is unref'd while idle and ref'd while work/close is in flight.
-- This is diagnostic persistence, not a business scheduler or durable audit writer. Queue/worker failure may drop diagnostic events; the authoritative audit/business records remain separately owned. Worker failure/restart and Catalog/single-DB deployment coverage are documented in §11.26.13 and remain to be tested.
+- This is diagnostic persistence, not a business scheduler or durable audit writer. Queue/worker failure may drop diagnostic events; the authoritative audit/business records remain separately owned. Deterministic worker-failure and Catalog/single-DB deployment tests are now being added under #1139 / PR #1140; execution and CI evidence remain pending.
 
 **Other timers and delivery timeouts**
 
@@ -2246,6 +2246,18 @@ The source and existing test inventory were reconciled against the outstanding t
 4. Keep durable audit traversal independent: missing, dropped or pruned trace events must not break the durable business-action chain.
 
 **Disposition:** Existing tests cover normal persistence, queue-capacity, pruning, retention, correlation and ordinary tenant isolation. Source inspection confirms Catalog/single-database ownership and the tenant filter on related-trace export. Worker failure injection, full app deployment wiring and partial-persistence related-trace tests remain unverified. No tests were executed in this source/documentation pass. #1103 retains audit traversal/durability; #1129 retains cross-module propagation; this catalogue records the shared-service evidence and gaps.
+
+### 11.26.13 implementation update — 2026-12-30 (verification pending)
+
+PR [#1140](https://github.com/chrissherlock/entry/pull/1140) adds the first deterministic verification package. This is implementation progress, not accepted verification; all eight #1139 gates remain unverified until the exact PR head passes focused tests and CI.
+
+- `createTraceStore()` now accepts an optional `workerFactory` seam. Production continues to construct the standard Node `Worker`; tests can provide a controlled Worker-compatible event emitter without global monkey-patching or timing-based failure simulation.
+- `test/integration/core/request-trace-store.test.js` now injects worker `error`, unexpected `exit`, and batch `write-error` while work is pending. It asserts exact-once failed-event accounting, queue clearing, flush settlement, worker availability, later-record rejection, close/termination and continued processing after an ordinary batch write error.
+- Catalog construction accepts an optional test-only `traceStoreFactory`, defaulting to the production `createTraceStore`. New integration cases cover default durable-store creation, construction-failure fallback to in-memory diagnostics, Catalog ownership across app shutdown, single-database injected-store closure and single-database in-memory default.
+- Tenant-scoped export cases inject partial related-trace results, throwing detail reads and throwing related-trace reads; the tests assert that only the authenticated tenant's traces appear and that the bundle retains its best-effort storage limitation.
+- `docs/request-tracing.md` now records worker crash versus batch-write-error semantics, the absence of automatic restart/replay, deployment-specific ownership and the rule that missing diagnostic traces are not evidence of missing business/audit history.
+
+**Verification status:** PR #1140 is draft. Tests and exact-head CI have not yet completed. No acceptance gate is marked VERIFIED.
 
 ### 11.26.14 Treasury → Leasing bank-evidenced provider-remittance walkthrough
 
