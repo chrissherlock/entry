@@ -757,14 +757,16 @@ Continue with Pass 11 — Projects against Investments. Preserve #1114 as the si
 
 ## 11.22 Pass 11 — Projects ↔ Investments
 
-**Pass status: 0 / 1 pairs VERIFIED.** No direct Projects↔Investments relationship is declared in the inspected module specifications or established by current app/service composition. Projects owns project/WBS/CIP and billable-WIP lifecycles; Investments owns securities, trades, tax lots and realised gains. Both publish their own accounting facts to Books, but this shared Books receiver does not create a Projects↔Investments interaction. No tests were executed.
+**Pass status: 0 / 1 implemented relationships fully VERIFIED; 1 / 1 pair CONFIRMED NO INTERACTION.** No direct Projects↔Investments relationship is declared in the inspected module specifications or established by current app/service composition. Projects owns project/WBS/CIP and billable-WIP lifecycles; Investments owns securities, trades, tax lots and realised gains. Both publish their own accounting facts to Books, but this shared Books receiver does not create a Projects↔Investments interaction. No tests were executed in this source/documentation pass.
 
 | Pair | Direction and current evidence | Classification / outstanding verification |
 |---|---|---|
-| Projects ↔ Investments | Projects module specification and service define WBS, cost entries, CIP and billable WIP; Investments specification and service define securities, trades, tax lots and disposals. No project investment funding/portfolio interface, investment-to-project attribution, route, event, query or service injection was located. Main src/app.js constructs and mounts Projects and Investments independently. | NOT INVESTIGATED. No direct interaction is declared or located. Complete source-wide call-site/config search and verify there is no external portfolio/project funding adapter before marking CONFIRMED NO INTERACTION. |
+| Projects ↔ Investments | Projects and Investments app/service source contain no direct client, route, event, query, shared identifier or service injection. Their canonical specifications define separate WBS/CIP/billable-WIP versus securities/trades/tax-lot ownership. Main `src/app.js` constructs and mounts them independently. Both publish accounting facts to Books, but no direct Projects↔Investments contract exists. | CONFIRMED NO INTERACTION in current supported module source. |
 
 ### Pass 11 source and ownership observations
 
+- Source-wide search across both `apps/projects` and `apps/investments` found no cross-module client, route, event, query, shared identity or service adapter. Their module specifications contain no direct relationship. Main application composition mounts both independently.
+- Both modules publish separate accounting events to Books; the common Books receiver is not a Projects↔Investments interface.
 - Projects and Investments both publish their own domain facts to Books, but they do not exchange operational data directly.
 - Project CIP commissioning is owned by Projects↔Assets (#1114); it is not an investment acquisition or Investments interaction.
 - Investments' trade settlement date and net settlement amounts are not evidence of project funding or a Treasury/Projects service contract.
