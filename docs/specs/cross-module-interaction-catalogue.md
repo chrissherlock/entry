@@ -815,6 +815,7 @@ The prescribed pairwise order has now covered all 66 unique unordered module pai
 
 | Candidate external system/party | Required source review | Status |
 |---|---|---|
+| Independently operated external applications | Managed integration identities, bearer authentication, canonical accounting commands, ledger/permission scope, external actor attribution, command idempotency, committed-event delivery and reconciliation | IMPLEMENTED GENERIC HTTP/API CAPABILITY — the sample POS client and integration test exercise a real HTTP command workflow. This proves the generic boundary, not a named provider connection or a currently configured external deployment. See §11.25.4. |
 | Generic external applications | Entry's public API, managed integration identities, canonical accounting commands, signed webhook subscriptions, external-reference reconciliation and observability | IMPLEMENTED GENERIC PLATFORM — sample POS external module passes a real HTTP command workflow; this is a capability, not proof of any named provider is connected. Outbound webhook destination/egress hardening is open in #1122. |
 | Banks and financial institutions | Statement import, payment initiation, settlement confirmation, bank feeds and reconciliation | FILE-BASED / OPERATOR-MEDIATED — Treasury accepts operator-supplied CSV statements; no bank API, credential retrieval or automated feed. Guide explicitly says CSV provenance does not prove direct bank download. |
 | Australian Taxation Office (ATO) | BAS/IAS, lodgement, payment, response/status and credential flows | MANUAL / SPECIFICATION-ONLY — Tax produces workpapers/review packs; no ATO API/lodgement client. Leasing ATO residual estimator is a local static statutory calculation, not an ATO connection. |
@@ -1073,6 +1074,40 @@ This establishes an implemented generic integration platform. It does **not** es
 
 **Existing test boundary:** `test/integration/books/outbox-webhooks.test.js` verifies transactional outbox coupling, HMAC signing, transient retry/dead-letter, secret rotation and operator replay using an injected fake fetch. It does not exercise prohibited IPv4/IPv6 ranges, DNS rebinding, redirect-to-private-address, protocol downgrade or actual network-egress policy. The current production dispatcher calls `fetchImpl(row.targetUrl, ...)` without setting a restrictive redirect mode or revalidating the destination at dispatch time. Do not treat the existing webhook test as egress-security verification.
 
+
+### 11.25.4 Inbound external-application contract — managed identity to Books command
+
+The generic external-application boundary is a real inbound API workflow, distinct from both first-party module events and Books' outbound webhooks.
+
+**Identity lifecycle and authentication**
+
+- An authorised human administrator manages integration identities through `/api/v1/integrations` using the `tokens.manage` permission. Create, rotate, revoke and reactivate operations require an explicit reason; integration principals and service tokens cannot create or escalate integration credentials.
+- Each integration has a stable `int:<slug>` principal identity, a capability tier, explicit permissions, optional allowed-ledger IDs and expiring bearer credentials (90 days by default). Rotation can revoke the prior credential; revocation disables the integration and revokes its active credentials; reactivation requires explicit operator confirmation and issues a new credential.
+- Authentication resolves the bearer token to its tenant-local integration record and rejects missing, disabled, revoked or expired credentials. A credential linked to an integration cannot silently degrade to a generic service-token principal if its integration record is missing.
+- The receiving app verifies the integration principal binding in the tenant identity context. Ledger selection is then checked against the principal's accessible ledger set; possession of a valid token does not grant access to every ledger.
+
+**Business-operation boundary**
+
+- External applications submit supported business intent through `POST /api/v1/accounting/commands`, not by writing Entry databases or publishing first-party trusted module events.
+- The command receiver requires an authenticated actor. The command service checks the specific permission required by the selected command, resolves the authorised ledger, validates command type and payload, rejects arbitrary debit/credit lines for business commands, and delegates the operation to the owning Books/Receivables/Payables service.
+- The central API's `Idempotency-Key` middleware stores/replays request outcomes in an actor/method/path scope. Separately, the accounting-command service protects business-level duplicate submissions by ledger + caller-supplied `sourceSystem` + `externalReference`, rejecting a repeated reference with a different or unverifiable request. These are distinct idempotency layers.
+- On successful command execution, the Books transaction records the command result, committed outbox event (where the command has a mapped event), and audit attribution. The response exposes command, resource, journal and event identifiers where available.
+- `sourceSystem` and `externalReference` are correlation values supplied in the business request; they do not authenticate the caller. The bearer credential establishes the integration principal. `X-External-Actor` is explicitly treated as caller-supplied attribution metadata only, not a verified human identity or delegated-authority proof.
+- External integrations cannot impersonate a first-party module by setting `sourceSystem`, `X-Module-Guid` or a module-looking name. The trusted Books ledger-event route remains a separate first-party producer boundary; external integrations submit authorised business commands and the owning module/Books workflow creates the committed event.
+
+**Outbound and reconciliation counterpart**
+
+- Books' webhook subscriptions are the separate outbound path. They deliver committed events to administrator-configured external URLs with HMAC signatures, retries, dead-lettering and replay; they do not turn the external application into a trusted first-party module.
+- Integration observability can trace commands/events by ledger, correlation ID, source system, external reference or journal entry, and reconcile a supplied set of external references against recorded commands.
+- The generic HTTP capability is demonstrated by `examples/sample-pos-module.mjs` and `test/integration/cross-module/module-architecture.test.js`; the managed identity lifecycle and scope are exercised by `test/integration/books/integration-identities-http.test.js`. These tests were inspected, not executed in this catalogue pass.
+
+**Unwired extension primitives**
+
+`src/models/integrations/extensibility.js` contains namespaced external metadata, service-principal and extension-capability helpers, with unit tests. Repository call-site search found no production composition using these helpers; they must remain classified as utility/test primitives, not as an active external identity federation or extension-capability runtime.
+
+**Deployment qualification:** the project owner confirms that the current alpha runs only on their MacBook Air and has no live external provider or webhook destination configured. This section records a supported generic product capability and tested sample flow, not a claim that a third-party application is currently connected. Provider-specific bank, ATO, payroll, payment, accounting-platform, brokerage, storage, FX and external identity connectors remain absent or operator-mediated as classified in the external-system register.
+
+No application code or tests were changed/executed in this source/documentation pass.
 
 ### 11.24.4 Repository deployment/configuration sweep
 
