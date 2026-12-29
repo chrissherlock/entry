@@ -31,6 +31,7 @@ try {
           message: String(error?.message || error),
           status: Number(error?.status || 0),
           code: String(error?.code || ''),
+          stack: error?.stack || null,
         },
       },
     });
