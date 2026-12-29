@@ -435,11 +435,11 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 | 6.10 | Treasury ↔ Assets | NOT INVESTIGATED — no direct Treasury/Assets service, route, event or query located in inspected module source |
 | 6.11 | Treasury ↔ Projects | NOT INVESTIGATED — no direct Treasury/Projects payment, query or event contract located in inspected module source |
 | 6.12 | Treasury ↔ Investments | NOT INVESTIGATED — Investments calculates trade settlement locally and posts to Books; no Treasury payment/settlement adapter located |
-| 7.8 | Receivables ↔ Payables | NOT INVESTIGATED |
-| 7.9 | Receivables ↔ Tax | NOT INVESTIGATED |
-| 7.10 | Receivables ↔ Assets | NOT INVESTIGATED |
-| 7.11 | Receivables ↔ Projects | NOT INVESTIGATED |
-| 7.12 | Receivables ↔ Investments | NOT INVESTIGATED |
+| 7.8 | Receivables ↔ Payables | NOT INVESTIGATED — no direct AR/AP service, route, event or query contract located; customer and supplier lifecycles remain separate |
+| 7.9 | Receivables ↔ Tax | NOT INVESTIGATED — Receivables resolves effective-dated tax-code versions from the Books tax model; this is not an Entry.Tax module integration |
+| 7.10 | Receivables ↔ Assets | NOT INVESTIGATED — no direct AR/Assets route, service, event or query located; invoice SKU text does not establish asset disposal billing integration |
+| 7.11 | Receivables ↔ Projects | PARTIAL — Projects billUnbilledWip marks local WIP as billed with invoiceRef but does not create/acknowledge an AR invoice; #1117 owns the hand-off |
+| 7.12 | Receivables ↔ Investments | NOT INVESTIGATED — no direct AR/Investments service, route, event or query located in inspected source |
 | 8.9 | Payables ↔ Tax | NOT INVESTIGATED |
 | 8.10 | Payables ↔ Assets | NOT INVESTIGATED |
 | 8.11 | Payables ↔ Projects | NOT INVESTIGATED |
@@ -630,6 +630,31 @@ Continue the remaining module pairwise passes in the prescribed order. Keep the 
 ### Pass 6 follow-up
 
 Continue remaining module passes in order. For #1111, preserve its production hand-off scope. For #1042, ensure AC-02 covers the Treasury-to-Payables settlement/return state propagation question and does not treat Books posting as a substitute for Payables acknowledgement. Do not create a duplicate issue until #1042's ownership and scope are reconciled.
+
+## 11.18 Pass 7 — Receivables against the remaining five business modules
+
+**Pass status: 0 / 5 pairs VERIFIED.** The only source-backed relationship in this pass is the declared Projects-to-Receivables billing hand-off, which remains local-only and is tracked by #1117. Receivables' tax-code lookup is a dependency on the Books tax model, not the separate Entry.Tax business module. Other pairings remain NOT INVESTIGATED. No tests were executed.
+
+| Pair | Direction and current evidence | Classification / outstanding verification |
+|---|---|---|
+| Receivables ↔ Payables | No direct Receivables/Payables service injection, API client, event producer/receiver or query adapter was located. Customer invoice/receipt and supplier invoice/payment lifecycles use separate module databases and ownership. | NOT INVESTIGATED. Check shared-party master data or customer-as-supplier workflows only where a concrete cross-module contract exists; common party concepts do not establish an integration. |
+| Receivables ↔ Tax | Receivables resolves effective-dated tax-code versions via resolveEntryTax from the main application composition. That resolver returns the Books tax model and is used to validate Books-owned tax-code IDs/versions for invoice lines. The separate Entry.Tax app exposes employee-vehicle assessments, loan-interest ingestion and tax-period workpapers, but no Receivables client or Tax receiver for AR invoice tax data was located. | NOT INVESTIGATED as a business-module pair. Record the Books tax catalogue lookup as a Receivables→shared Books capability dependency, not an Entry.Receivables↔Entry.Tax integration. Trace BAS reporting data extraction separately in the platform/external-system passes. |
+| Receivables ↔ Assets | No direct Receivables/Assets route, event, service injection or query adapter was located. Receivables invoice lines accept a SKU field as invoice data, but no asset identifier, disposal reference, fixed-asset valuation or Assets service call is established by that field. | NOT INVESTIGATED. Determine whether fixed-asset sale proceeds are handled through manual invoice entry or a future Assets→Receivables workflow; do not infer from generic invoice capability. |
+| Receivables ↔ Projects | Projects job-costing service has billUnbilledWip(), which updates local project WIP/time/expense rows to BILLED and stores invoiceRef. It does not call Receivables createInvoice(), receive an AR invoice ID, or persist an AR acknowledgement. The Projects mounted route simply returns the local billing result. | PARTIAL — declared project billing workflow without production hand-off; #1117 owns the invoice request/acknowledgement contract and production integration. |
+| Receivables ↔ Investments | No direct Receivables/Investments route, service injection, event, query or adapter was located. Investments' trade events are Books-facing; no customer invoice or AR receipt hand-off is present in inspected Investment source. | NOT INVESTIGATED. Check any managed investment client-fee billing only if a concrete source-owned integration is found. |
+
+### Pass 7 source and contract observations
+
+- Receivables' canonical module specification describes its peer accounting boundaries as Books and Treasury: AR emits business events to Books; Treasury separately settles the bank deposit. The spec does not establish direct AP, Tax, Assets, Projects or Investments adapters.
+- The Receivables invoice tax lookup is wired to the Books tax model through erpAppOpts.resolveEntryTax. Do not misclassify this as an Entry.Tax service integration. Books owns the tax-code catalogue and effective-dated versions used to validate invoice line classification.
+- The separate Entry.Tax module currently exposes loan-interest summary ingestion and employee-vehicle GST/FBT assessment workflows; no current AR invoice tax feed/consumer was located.
+- Projects' billUnbilledWip currently records a local invoiceRef and changes local WIP state; it does not create an AR invoice. #1117 owns that missing business hand-off. Books revenue recognition remains a separate accounting fact.
+- Receivables invoice line SKU is descriptive invoice data; it does not prove Stock dispatch, asset disposal or any other module integration.
+- No tests were executed in this source/documentation pass. Existing Receivables and Projects tests should be mapped to #1117's mounted-app acceptance scenarios.
+
+### Pass 7 follow-up
+
+Continue remaining module passes in order. Preserve #1117 as the single owner for Projects→Receivables billing integration. Record Books tax-code lookup in the shared platform/Books dependency inventory, not as a Tax module pair.
 
 ### Platform-service inventory — discovery register
 
