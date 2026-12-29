@@ -66,7 +66,7 @@ function runShard(index, total, forwardedArgs) {
     `--test-skip-pattern=${skipPattern}`,
     ...(hasConcurrencyArg ? [] : [`--test-concurrency=${concurrency}`]),
     ...(hasReporterArg ? [] : [`--test-reporter=${reporter}`]),
-    `--test-shard=${index}/${total}`,
+    ...(total > 1 ? [`--test-shard=${index}/${total}`] : []),
     ...forwardedArgs,
   ];
 
