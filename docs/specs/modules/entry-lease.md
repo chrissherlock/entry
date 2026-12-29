@@ -125,7 +125,7 @@ flowchart LR
 ### 4.1 Core Inputs & Outputs
 
 - **Inputs:** Lease contract terms (commencement date, term, payment frequency, fixed/variable/CPI escalation, purchase/extension options, IBR/implicit rate), legal party records, asset descriptors, classification evidence packets, novated deed & ATO residual inputs, signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` messages, and modification/termination instructions.
-- **Outputs:** Discounted present-value measurement schedules (exact integer cents), monthly interest & ROU amortisation accruals, CPI remeasurement deltas, novated deduction instructions for `Entry.Pay`, packaging-pool statements, FBT/RFBA/ECM workpaper extracts, and idempotent `lease.*` outbox events.
+- **Outputs:** Discounted present-value measurement schedules (exact integer cents), monthly interest & ROU amortisation accruals, CPI remeasurement deltas, declared future novated deduction instructions for `Entry.Pay` (not currently wired), packaging-pool statements, FBT/RFBA/ECM workpaper extracts, and idempotent `lease.*` outbox events.
 
 ### 4.2 Precision, Rounding & Period Lock
 
