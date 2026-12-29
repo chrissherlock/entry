@@ -770,14 +770,15 @@ The prescribed pairwise order has now covered all 66 unique unordered module pai
 
 | Candidate external system/party | Required source review | Status |
 |---|---|---|
-| Banks and financial institutions | Statement import, payment initiation, settlement confirmation, bank feeds and reconciliation | PARTIAL — Treasury/AR settlement paths identified; complete external boundary unverified |
-| Australian Taxation Office (ATO) | BAS/IAS, lodgement, payment, response/status and credential flows | NOT INVESTIGATED |
-| Payroll providers | Payroll processing, employee/super data, payment files and acknowledgements | NOT INVESTIGATED |
-| Payment providers | Payment initiation, processing, settlement, webhooks and failure handling | NOT INVESTIGATED |
-| Accounting/financial platforms | Imports, exports, synchronisation and reconciliation | NOT INVESTIGATED |
-| External identity providers | Federation, authentication, provisioning and revocation | NOT INVESTIGATED |
-| Document/storage services | Upload, retrieval, retention, archival and access control | NOT INVESTIGATED |
-| Other third parties | Search all integrations, connectors, webhooks, clients and configuration for additional parties | NOT INVESTIGATED |
+| Banks and financial institutions | Statement import, payment initiation, settlement confirmation, bank feeds and reconciliation | FILE-BASED / OPERATOR-MEDIATED — Treasury accepts operator-supplied CSV statements; no bank API, credential retrieval or automated feed. Guide explicitly says CSV provenance does not prove direct bank download. |
+| Australian Taxation Office (ATO) | BAS/IAS, lodgement, payment, response/status and credential flows | MANUAL / SPECIFICATION-ONLY — Tax produces workpapers/review packs; no ATO API/lodgement client. Leasing ATO residual estimator is a local static statutory calculation, not an ATO connection. |
+| Payroll providers | Payroll processing, employee/super data, payment files and acknowledgements | FILE-BASED / OPERATOR-MEDIATED — manual CSV input is documented for Xero, MYOB, Employment Hero or spreadsheets; no provider API/connector. STP Phase 2 export is described in spec but no current source implementation was located. |
+| Superannuation funds and clearing houses | Super contributions, remittance batches, acceptance/return confirmations and member allocations | DEFERRED / NO CONNECTOR — Payroll settlement contract explicitly keeps super clearing-house confirmation unavailable until an approved external connector exists. |
+| Payment providers | Payment initiation, processing, settlement, webhooks and failure handling | NOT FOUND IN CURRENT SOURCE SEARCH — no payment-provider API/webhook/credential adapter located; Treasury bank-evidence settlement is manual CSV/operator workflow. |
+| Accounting/financial platforms | Imports, exports, synchronisation and reconciliation | FILE-BASED / FUTURE — manual CSV workflows exist; TODO references future Xero/QuickBooks/MYOB import wizards; no live API synchronisation connector located. |
+| External identity providers | Federation, authentication, provisioning and revocation | NOT FOUND IN CURRENT SOURCE SEARCH — no OAuth/OIDC/SAML federation/provider connector located; current shared identity is Entry-owned. |
+| Document/storage services | Upload, retrieval, retention, archival and access control | LOCAL STORAGE ONLY IN INSPECTED PATHS — Books attachments and Loan document metadata/content are stored locally/in SQLite; no S3/Azure/GDrive/OneDrive provider adapter located. |
+| Other third parties | Search all integrations, connectors, webhooks, clients and configuration for additional parties | PARTIAL — no additional live third-party API connector found in source search; manual FX rate CSV/import is supported with no rate-provider API located. Continue full deployment/config scan. |
 
 ### Relationship status rules
 
@@ -818,4 +819,35 @@ The header comment in `packages/shared-config/index.js` previously stated that e
 - Books control-balance bridge coverage: #1119.
 - Leasing producer-side event schema validation: #1118.
 - Stock/Leasing technical registry metadata reconciliation: #1045.
+
+
+
+## 11.24 External systems and third-party boundary — first source-backed inventory
+
+**Status: PARTIAL.** The inspected backend source and canonical operational guides show that current external interactions are predominantly operator-mediated or file-based. No live bank, ATO, payroll-provider, payment-provider, external identity or cloud document-storage API connector was located in this pass. A future specification, tax rule reference or external source field is not evidence of a deployed connection.
+
+| External party/system | Current Entry-facing workflow | Classification and evidence | Outstanding boundary review |
+|---|---|---|---|
+| Banks and financial institutions | Treasury imports one bank statement CSV per account through POST /treasury/api/v1/statements/import-csv. The import retains original file content/hash, filename, parser version, actor/time, row values and line provenance. Operators obtain the file from the institution and select the Treasury account. | FILE-BASED / OPERATOR-MEDIATED. docs/operations/treasury-bank-statement-import.md explicitly says the importer does not connect to a bank, retrieve credentials or prove the CSV was downloaded directly from a bank. It explicitly lists bank API feeds and automated credential management as not implemented. | Trace how operators obtain files, supported bank CSV variants, credential handling outside Entry (if any), and whether any bank-feed provider is an approved future integration. |
+| Australian Taxation Office (ATO) | Entry.Tax creates BAS/IAS/FY workpapers, evidence assessments and accountant review packs. Payroll computes PAYG/HELP obligations. Leasing computes an ATO minimum residual estimate from a local static percentage table. | MANUAL / SPECIFICATION-ONLY. No ATO API, lodgement client, webhook or credential adapter was found in the Tax/Payroll/Leasing app source. ATO residual calculation is local arithmetic using fixed statutory percentages, not an ATO connection. | Confirm external lodgement/payment remains out of scope; identify manual accountant submission and receipt capture requirements. Do not mark a return LODGED based solely on local workflow status. |
+| Payroll providers (Xero, MYOB, Employment Hero and spreadsheets) | Payroll CSV parser accepts a generic RFC-4180 employee/gross/employer-tax/withholding/super data file. The user manual describes pasting a CSV exported from Xero, MYOB, Employment Hero or a spreadsheet. | FILE-BASED / OPERATOR-MEDIATED. No provider-specific API client, OAuth connection or webhook was located. The Payroll spec describes STP Phase 2 export payloads, but no current STP generator/transport was located in source. | Confirm whether provider CSV import is a supported ongoing interface or tutorial/manual convenience; separately scope STP Phase 2 output and ATO submission if approved. |
+| Superannuation funds / clearing houses | Payroll records super liabilities and settlement evidence requirements. | DEFERRED / NO CONNECTOR. The Payroll settlement contract says super clearing-house confirmation is unavailable until a separately approved connector exists; no SuperStream/clearing-house API adapter was located. | Preserve liability as unpaid until authoritative fund/clearing-house evidence is acquired and verified. |
+| Payment providers / bank payment rails | Payables creates payment batches and Treasury stores payment rail/reference fields and records bank-evidenced settlement. | NOT FOUND AS LIVE EXTERNAL CONNECTOR. No Stripe, PayPal, Square, payment gateway, bank payment API, webhook or provider credential adapter was located. Internal Payables→Treasury service hand-off is not an external payment execution connector. | Trace any future ABA file generation/upload and provider return channels separately; do not infer payment execution from batch approval or hand-off. |
+| Accounting/financial platforms (Xero, QuickBooks, MYOB) | Existing manual CSV import/export and historical migration documentation; TODO lists future guided CSV/JSON import wizards. | FILE-BASED / FUTURE. No live API synchronisation, OAuth app or webhook connector located. | Keep manual import/export separate from future integration capability; define source authority, idempotency and reconciliation if an API connector is approved. |
+| External identity providers | No federated login, user provisioning or external identity token exchange path located. | NOT FOUND IN CURRENT SOURCE SEARCH. Current identity is Entry-owned through shared identity store and internal typed-context/service credentials. | Verify deployment-level reverse proxy/SSO configuration separately; do not infer an application connector from an upstream deployment possibility. |
+| Document/object storage providers | Books attachments, Loan facility documents and other module evidence are stored through local SQLite/filesystem paths in inspected code. | LOCAL STORAGE ONLY IN INSPECTED PATHS. No S3, Azure Blob, Google Drive or OneDrive SDK/client was located. | Map retention, backup, access control and any operator-managed external archival separately. Catalog audit archiver is provider-neutral adapter architecture, not proof that a provider is configured. |
+| FX/rate data providers | Books FX rates support manual CRUD and CSV import with a source label; Treasury supports FX settlement transaction types. | FILE-BASED / MANUAL. No RBA or commercial rate-provider API client was located. | Confirm rate source authority, effective date, verification and update cadence; keep source labels distinct from authenticated provider integration. |
+| Other third parties / regulators | No other live external API/webhook integration identified in this source pass. | NOT FOUND IN CURRENT SOURCE SEARCH. ATO references, statutory percentages and generic payment-rail fields are local domain rules/data, not external calls. | Complete deployment/environment configuration and connector inventory before marking external-system discovery complete. |
+
+### 11.24.1 External transport distinction
+
+The backend does use HTTP fetch for Entry-owned module delivery and cross-module queries (for example, outbox delivery to Books/Leasing and remote Leasing control-balance query when configured). These are internal Entry trust-boundary relationships, authenticated by Entry's own URL/HMAC/token mechanisms. The current source search did not identify a corresponding third-party API call. Browser `fetch()` calls are same-origin module UI requests and are not external-system connectors.
+
+### 11.24.2 External-system status rules
+
+- **LIVE API/CONNECTOR** requires a current backend client/transport, endpoint/configuration, authentication and receiver/response handling.
+- **FILE-BASED / OPERATOR-MEDIATED** means Entry accepts or emits a file, but an operator obtains/sends it outside Entry.
+- **MANUAL / SPECIFICATION-ONLY** means the workflow is described or locally calculated, but no external transport is implemented.
+- **DEFERRED / NO CONNECTOR** means the product explicitly keeps settlement/action unavailable until an approved connector is built.
+- **NOT FOUND IN CURRENT SOURCE SEARCH** is not a proof of global absence; deployment configuration and all scripts/connectors still need final scan.
 
