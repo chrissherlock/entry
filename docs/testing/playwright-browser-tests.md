@@ -517,10 +517,12 @@ for repeated reproduction before taking action. Follow the repository's
 [mandatory flaky-test response](../../devdocs/testing/test-methodology.md#mandatory-response-to-flaky-or-suspected-flaky-tests).
 A passing retry alone does not establish reliability.
 
-CI uploads the test output, HTML report and server logs even when the browser
-job fails. Artifacts are retained for 14 days. They may contain application
-state and diagnostic information; treat them as test evidence, not public
-fixtures, and keep secrets and real personal/financial data out of them.
+CI uploads the test output, HTML report and server logs when the browser job
+fails or is cancelled. Successful runs retain their normal Actions logs without
+uploading redundant diagnostic artifacts. Failure/cancellation artifacts are
+retained for 14 days. They may contain application state and diagnostic
+information; treat them as test evidence, not public fixtures, and keep secrets
+and real personal/financial data out of them.
 
 ## 9. Continuous integration
 
@@ -547,13 +549,17 @@ The job:
    cache (falling back to `npm ci` and parallel verified ZIP downloads from the
    Playwright CDN on cache miss);
 3. selects the preinstalled `.nvmrc` Node.js binary directly from
-   `$RUNNER_TOOL_CACHE` and verifies `chrome-headless-shell`, `ffmpeg`,
-   `node_modules/.bin/playwright` and the pinned `browsers.json` revisions;
+   `$RUNNER_TOOL_CACHE` and verifies `chrome-headless-shell`, the FFmpeg
+   executable/installation marker, `node_modules/.bin/playwright` and the
+   pinned `browsers.json` revisions; the FFmpeg binary is executed for a
+   version check after a fresh install, but is not needlessly paged in on each
+   verified cache hit;
 4. executes `package.json`'s `scripts["test:e2e"]` directly with `CI=true` and
    a four-minute step bound (with `use.contextOptions.reducedMotion = 'reduce'`
    and application-level `prefers-reduced-motion` scroll support);
 5. uploads `test-results/`, `playwright-report/` and `.artifacts/playwright/`
-   under `if: always()` (14-day retention).
+   when the job fails or is cancelled (14-day retention); successful runs avoid
+   the artifact-upload step.
 
 Live npm dependency vulnerability auditing runs in parallel in the required
 `dependency-audit` job (`npm audit --package-lock-only`), so warm dependency

@@ -470,7 +470,12 @@ jobs:
             bg_pids+=("$!")
           fi
 
+          # A freshly extracted FFmpeg binary is executed once for validation. On cache hits,
+          # the verified archive marker plus executable check are sufficient; avoid
+          # paging the binary into the runner on every successful browser job.
+          ffmpeg_reinstalled=0
           if [ ! -f "$ffmpeg_dir/INSTALLATION_COMPLETE" ] || [ ! -x "$ffmpeg_bin" ]; then
+            ffmpeg_reinstalled=1
             # Playwright 1.57's installer downloads this archive successfully but
             # hangs in its bundled zip extractor on the hosted runner. Extract the
             # exact pinned Playwright build with Python's standard-library zipfile,
@@ -524,7 +529,11 @@ jobs:
             }
           '
           "$node_bin/node" --version
-          "$ffmpeg_bin" -version | head -n 1
+          if [ "$ffmpeg_reinstalled" -eq 1 ]; then
+            "$ffmpeg_bin" -version | head -n 1
+          else
+            echo "Using verified cached FFmpeg binary (revision 1011)"
+          fi
 
       - name: Inspect Playwright browser cache
         if: failure()
@@ -546,7 +555,7 @@ jobs:
           CI: true
 
       - name: Upload Playwright diagnostics
-        if: always()
+        if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@v6
         with:
           name: playwright-diagnostics
