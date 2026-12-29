@@ -2025,6 +2025,10 @@ The source and existing test inventory were reconciled against the outstanding t
 | `test/integration/catalog/catalog-trace-store-option.test.js` | `disableTraceStore: true` leaves `catalog.traceStore` null and does not create `traces.db`. | Does not prove Catalog's default durable-store construction, failure-to-create fallback, or the full single-database injected/uninjected app wiring. |
 | `test/integration/catalog/request-tracing-auth.test.js` | Catalog-wide versus tenant-scoped trace search/detail/export access and sanitised trace bundles. | Does not prove audit-history traversal across module-owned durable records; trace search is diagnostic observability. |
 
+**Shutdown ownership observed in source**
+
+- `src/runtime.js` graceful shutdown invokes `app.closeAll()` and then `catalog.closeAll()`. `src/app.js::app.closeAll()` closes the injected Catalog trace store, and `src/models/catalog/catalog.js::closeAll()` also closes that same store. `createTraceStore().close()` is explicitly idempotent, so the current double-close is tolerated; however, the resource is Catalog-owned and the app is also closing it as a borrower. Keep the ownership contract explicit if shutdown is refactored; no current runtime failure was established.
+
 **Worker failure behaviour observed in source**
 
 - A worker `error` or unexpected exit sets `workerFailed`, counts queued/in-flight events as failed, clears the pending queue and settles flush waiters.
