@@ -1059,6 +1059,45 @@ This source pass maps the current Entry-owned identity and access-control platfo
 Primary source paths reviewed: `src/app.js`; `packages/shared-identity/index.js`; `src/models/auth/auth.js`; `src/models/auth/local-erp-identity.js`; `src/models/auth/permission-graph.js`; `src/models/auth/capability-guard.js`; `src/models/erp/sod-conflict-matrix.js`; `src/middleware/request-tracing.js`; and `packages/shared-config/index.js`. Existing integration test evidence includes `test/integration/core/core-route-authorization.test.js`, which exercises typed principal/tenant-bound authorization for the Core API; it is not proof of uniform enforcement across all 12 business modules. No tests were executed in this source/documentation pass.
 
 
+### Actual module-entrypoint consumption of centrally injected platform adapters
+
+The main app constructs the canonical satellite apps with a common erpAppOpts object. That establishes adapter availability, not uniform use. A separate source pass inspected each mounted satellite app's API guard and direct references to the injected adapters.
+
+**Uniform API entry guard**
+
+All 11 canonical non-Books module routers (Leasing, Loans, Stock, Payroll, Treasury, Receivables, Payables, Tax, Assets, Projects and Investments) install an API-wide /api/v1 guard combining central authentication and module access. The legacy /leases compatibility router does the same. The canonical Leasing app names these authGuard/checkAppAccess; the other app entrypoints use requireAuth/authMw and requireAppAccess/appAccessMw. The central requireAppAccess middleware also checks that the module is enabled and the user has module access, and applies generic viewer/write and selected approval/domain-role restrictions.
+
+This common API gate does not prove that every business action is protected by the correct operation-specific capability, delegation grant or data access tier. The module's local route/service checks and receiver-side enforcement remain distinct evidence requirements under #1104.
+
+**Adapter consumption matrix**
+
+| App entrypoint | Directly observed injected/shared adapter use | Boundary / evidence status |
+|---|---|---|
+| Canonical Leasing | verifyContextToken and resolveTenantErpGuid; shared-identity trusted-context helpers; shared-config URL/dispatch helpers. | Explicit receiver-side typed-context and tenant binding path. No direct resolveAudit call was found in this app entrypoint; Leasing's approval/inbox evidence remains domain-owned. |
+| Loans | requirePermission, resolveAudit, resolveEntryLedger; shared-config helpers. Main app also injects Treasury app as a service dependency. | Uses selected operation guards and audit calls; Treasury dependency is a direct in-process module relationship. |
+| Stock | requirePermission, resolveAudit, resolveEntryLedger; shared-outbox and shared-config. | Uses selected operation guards/audit calls; shared outbox handles consumables, while core inventory has a distinct Books path. |
+| Payroll | requirePermission, resolveAudit, resolveEntryLedger, resolveAccountingCommands; shared-config. | Uses selected operation guards/audit calls and a Books accounting-command path; Leasing acknowledgement delivery is a separate dispatcher contract. |
+| Treasury | Central auth/module-access guard; shared-outbox and shared-config. | No direct resolveAudit or requirePermission reference was found in this app entrypoint; statement/reconciliation/payment evidence is module-owned and requires separate call-site review. |
+| Receivables | Central auth/module-access guard; resolveEntryTax and resolveEntryLedger; request tracing. | Books tax lookup is a shared Books capability, not an Entry.Tax integration. No direct resolveAudit call was found in this app entrypoint. |
+| Payables | Central auth/module-access guard; shared-outbox and shared-config. | No direct resolveAudit or requirePermission reference was found in this app entrypoint; payment-batch actor/event records are module-owned. |
+| Tax | Central auth/module-access guard. | No direct shared outbox, shared config, resolveAudit, resolveEntryTax or requirePermission reference was found in this app entrypoint; Tax-local decisions/workpapers remain its own evidence. |
+| Assets | Central auth/module-access guard; shared-outbox and shared-config. | No direct resolveAudit or requirePermission reference was found in this app entrypoint; asset lifecycle and outbox evidence are module-owned. |
+| Projects | Central auth/module-access guard; shared-outbox and shared-config. | No direct resolveAudit or requirePermission reference was found in this app entrypoint; project/WIP evidence is module-owned. |
+| Investments | Central auth/module-access guard; shared-config. | No direct resolveAudit or requirePermission reference was found in this app entrypoint; the Investments service owns its event/outbox and tax-lot evidence. |
+| Legacy Leases compatibility app | requirePermission, resolveAudit, resolveEntryLedger; shared-config. | This remains an additional mounted legacy API surface, not a thirteenth canonical business module. Its security/audit adoption must not be mistaken for canonical Leasing adoption. |
+
+The direct-reference matrix is intentionally limited to app entrypoints. Absence of a direct adapter name in an app file is not proof that no module service, middleware or domain-specific guard supplies equivalent behaviour. Conversely, an injected adapter or global module-access guard is not evidence that every route uses the required capability, audit record or scope check.
+
+**Cross-cutting implications**
+
+- Central authentication and module access middleware are consistently mounted across the API routers, but action-level authorisation remains mixed in the inspected entrypoints. #1104 must define and verify the receiver's operation-specific permission/delegation checks rather than infer them from module access.
+- The shared audit adapter is only directly consumed in selected app entrypoints (Loans, Stock, Payroll and legacy Leases); canonical Leasing and the other module entrypoints do not show equivalent direct calls. This confirms #1128 is necessary; it does not require every domain to write to one central audit store.
+- Canonical Leasing is the only inspected app entrypoint with explicit verifyContextToken and resolveTenantErpGuid references. Other modules receive the central auth/context adapters, but their exact token-verification and scope-binding paths require receiver-by-receiver verification under #1104.
+- resolveEntryTax is consumed by Receivables for Books tax-code resolution. That is not a Tax module connection.
+- resolveAccountingCommands is consumed by Payroll in the inspected app entrypoint; the other modules' Books-facing paths use their own outbox/adapter or other explicit posting boundaries.
+
+Source reviewed on security/1104-cross-module-trust-inventory: src/app.js app composition and erpAppOpts; apps/leases/app.js; apps/leasing/app.js; apps/loans/app.js; apps/stock/app.js; apps/payroll/app.js; apps/treasury/app.js; apps/receivables/app.js; apps/payables/app.js; apps/tax/app.js; apps/assets/app.js; apps/projects/app.js; apps/investments/app.js. This was a static source scan of app entrypoints and API guard registration; it did not prove all route/service call paths or execute tests.
+
 ## Shared outbox, inbox and delivery lifecycle reconciliation — 2026-12-29
 
 ### Shared delivery infrastructure
