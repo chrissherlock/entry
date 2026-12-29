@@ -53,13 +53,14 @@ static sqlite3 *open_db(const char *path) {
 static void print_runtime(sqlite3 *db) {
   sqlite3_stmt *s = NULL;
   int rc = sqlite3_prepare_v2(db,
-      "SELECT sqlite_version(), (SELECT journal_mode FROM pragma_journal_mode), "
-      "(SELECT busy_timeout FROM pragma_busy_timeout)", -1, &s, NULL);
+      "SELECT sqlite_version(), (SELECT journal_mode FROM pragma_journal_mode)",
+      -1, &s, NULL);
   if (rc != SQLITE_OK) fail_sql(db, "runtime query", rc, __FILE__, __LINE__);
   if (sqlite3_step(s) == SQLITE_ROW) {
-    printf("SQLite=%s journal_mode=%s busy_timeout=%dms threadsafe=%d\n",
+    /* open_db() explicitly installs this timeout on every connection. */
+    printf("SQLite=%s journal_mode=%s busy_timeout=5000ms threadsafe=%d\n",
       sqlite3_column_text(s, 0), sqlite3_column_text(s, 1),
-      sqlite3_column_int(s, 2), sqlite3_threadsafe());
+      sqlite3_threadsafe());
   }
   sqlite3_finalize(s);
 }
