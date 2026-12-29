@@ -405,15 +405,15 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 | 2.10 | Leases ↔ Assets | PARTIAL — Leasing persists lease_asset_sync_events and exposes service-level ROU sync, but no production caller/wiring; #1113 owns adapter/recovery gap |
 | 2.11 | Leases ↔ Projects | NOT INVESTIGATED — no direct runtime producer/consumer path established in inspected app composition |
 | 2.12 | Leases ↔ Investments | NOT INVESTIGATED — no direct runtime producer/consumer path established in inspected app composition |
-| 3.4 | Loans ↔ Stock | NOT INVESTIGATED |
-| 3.5 | Loans ↔ Payroll | NOT INVESTIGATED |
-| 3.6 | Loans ↔ Treasury | NOT INVESTIGATED |
-| 3.7 | Loans ↔ Receivables | NOT INVESTIGATED |
-| 3.8 | Loans ↔ Payables | NOT INVESTIGATED |
-| 3.9 | Loans ↔ Tax | NOT INVESTIGATED |
-| 3.10 | Loans ↔ Assets | NOT INVESTIGATED |
-| 3.11 | Loans ↔ Projects | NOT INVESTIGATED |
-| 3.12 | Loans ↔ Investments | NOT INVESTIGATED |
+| 3.4 | Loans ↔ Stock | NOT INVESTIGATED — no direct runtime contract found in the inspected Loan and Stock service/app paths |
+| 3.5 | Loans ↔ Payroll | NOT INVESTIGATED — no direct Loan/Payroll producer, receiver or service adapter located; payroll deduction acknowledgement path is specifically Leasing-related |
+| 3.6 | Loans ↔ Treasury | PARTIAL — Loans reads Treasury daily cleared balances through injected in-process service for offset interest audit; no Loan→Treasury operational request/command path established |
+| 3.7 | Loans ↔ Receivables | NOT INVESTIGATED — no direct runtime contract found in inspected module services/apps |
+| 3.8 | Loans ↔ Payables | NOT INVESTIGATED — no direct runtime contract found; lender fees/payments must not be inferred from generic supplier/payment capabilities |
+| 3.9 | Loans ↔ Tax | DECLARED ONLY / PARTIAL — Tax exposes loan-interest-summary ingestion; no Loan-side producer/call site located despite Loan specification declaring the feed |
+| 3.10 | Loans ↔ Assets | REFERENCE ONLY / NOT VERIFIED — Loan collateral register stores an Assets reference locally; no Assets API, event or receiver contract established |
+| 3.11 | Loans ↔ Projects | NOT INVESTIGATED — no direct runtime producer/consumer path located in inspected module source |
+| 3.12 | Loans ↔ Investments | DECLARED / REFERENCE ONLY — Loan stores a hedgeInstrumentRef and calculates exposure locally; Investments exposes no matching hedge API/receiver in inspected app/service; formal integration remains a plan gap |
 | 4.5 | Stock ↔ Payroll | NOT INVESTIGATED |
 | 4.6 | Stock ↔ Treasury | NOT INVESTIGATED |
 | 4.7 | Stock ↔ Receivables | NOT INVESTIGATED |
@@ -520,6 +520,35 @@ The register is intentionally unverified at this stage. Existing Books-centred s
 ### Pass 2 follow-up
 
 Continue source-wide trace for the six uninvestigated pairs, determine the current manual-versus-integrated Tax workflow, and trace Treasury remittance prerequisites and Payroll acknowledgement production reachability. Only after route composition, scheduled/background callers, config and receiver evidence are reviewed may a pair be marked VERIFIED or CONFIRMED NO INTERACTION.
+
+## 11.14 Pass 3 — Loans against the remaining nine business modules
+
+**Pass status: 0 / 9 pairs VERIFIED.** One current module-to-module data dependency is confirmed (Treasury daily cleared balances consumed by Loans). Tax has an ingestion receiver but no current Loan producer was located. Assets and Investments have reference-only relationships in Loan-owned tables, not verified live module interfaces. Remaining pairs are not yet confirmed absent. Existing test files were identified but not executed.
+
+| Pair | Direction and current evidence | Classification / outstanding verification |
+|---|---|---|
+| Loans ↔ Stock | No direct Loan↔Stock route, service injection, event producer/receiver or query adapter was located in the inspected module apps/services. | NOT INVESTIGATED. Complete source-wide search for inventory-secured lending, collateral valuation feeds and scheduled workflows before confirming absence. |
+| Loans ↔ Payroll | No Loan↔Payroll producer, receiver, route or service adapter was located. Payroll's signed deduction acknowledgement is specific to employee-vehicle Leasing agreements and must not be generalised into loan repayment integration. | NOT INVESTIGATED. Check whether any loan repayment deduction or salary-sacrifice workflow exists beyond Leasing. |
+| Loans ↔ Treasury | Main composition in src/app.js creates Treasury first and injects treasuryApp into createLoanApp. The Loan interest-cycle route calls treasuryApp.getTreasuryContextForSlug(slug), then Treasury service getDailyClearedBalanceFeed(accountId, fromDate, toDate). Treasury's service supplies end-of-day cleared balances carried forward across calendar days. Treasury also exposes an authenticated daily-balances HTTP route. The inspected Loan consumer uses the in-process service accessor in the composed app, not an HTTP request. | PARTIAL — Treasury→Loans read/query dependency is implemented; no Loan→Treasury command or event was located. Verify offset-account ownership/scope, route authorization, stale/missing feed behavior and whether standalone Loan composition can operate without Treasury. |
+| Loans ↔ Receivables | No direct Loan↔Receivables service client, route, event, query or adapter was located in the inspected source. | NOT INVESTIGATED. Check mixed-purpose lending/customer debt or loan origination/repayment references only where source shows a concrete contract. |
+| Loans ↔ Payables | No direct Loan↔Payables service client, route, event, query or adapter was located. Generic supplier invoice/payment functionality is not proof of a loan relationship. | NOT INVESTIGATED. Inspect lender fees, loan servicing invoices and payable settlement only where actual module-owned source demonstrates a path. |
+| Loans ↔ Tax | Loan specification §1.2 states that Loans supplies deductible/non-deductible interest summaries to Tax. Tax exposes POST /api/v1/loan-interest-summaries/ingest and service ingestLoanInterestSummary(), which validates tax-period state, idempotency and persists a purpose-lot deductibility calculation. No Loan-side HTTP client, service call, outbox event or producer was located in the Loan app, dispatcher or service search. | DECLARED ONLY / PARTIAL. Tax receiver exists; current producer/delivery is unverified and likely an owned gap under #1037. Confirm manual import/user submission versus intended automated feed and define source snapshot/actor provenance before implementation. |
+| Loans ↔ Assets | Loan collateral register stores asset references in Loan-owned loan_collateral_links and exposes collateral-link operations; no Assets service/API client, Assets-originated event or Assets receiver was located. A reference string/ID is not a synchronised asset contract. | REFERENCE ONLY / NOT VERIFIED. Establish whether Assets record identity, ownership, valuation, lien/PPSR status and lifecycle are manually entered or intended to be queried/synchronised. |
+| Loans ↔ Projects | No direct Loan↔Projects route, service injection, event or query was located in inspected module source. | NOT INVESTIGATED. Review project finance/drawdown attribution only if a real producer/consumer is found. |
+| Loans ↔ Investments | Loan-owned loan_hedge_links stores hedge_instrument_ref, notional and swap rate; Loan calculates hedged exposure from those local rows. Investments app/service search located no matching hedge instrument API, event producer or receiver. The completed Loan remediation plan explicitly described formal Loan-to-Hedge integration with Investments as a gap, even though local reference storage and exposure calculation now exist. | DECLARED / REFERENCE ONLY. Do not describe this as an implemented Investments integration. Reconcile the remediation plan and current issue ownership (including #1037) before creating any separate issue. |
+
+### Pass 3 source and contract observations
+
+- Loan's current Treasury integration is an in-process module-service dependency in the main composed application. The Treasury HTTP daily-balance route also exists, but it is not the transport used by the inspected Loan interest-cycle handler.
+- The Treasury feed's business meaning is specifically daily cleared offset balance, not general cash balance, ledger balance or pending/uncleared funds.
+- The Loan→Tax relationship has a receiver and specification claim but no located current Loan producer. A receiving endpoint alone does not make the integration complete.
+- Loan-owned collateral and hedge reference tables are not sufficient evidence of cross-module data synchronisation. The referenced module must expose a defined identity, read/write contract, authority and lifecycle if this is to become a live integration.
+- The Loan remediation plan distinguishes a formal Loan-to-Hedge integration with Investments as a gap. The local Loan calculation currently treats recorded hedge references as inputs; it does not demonstrate Investment instrument existence, validation, lifecycle or accounting designation.
+- Existing tests identified include test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js, test/integration/modules/loans/loan-remediation-tier2-kestrel.test.js, and test/unit/modules/loans/loan-treasury-tools-seams.test.js. Their existence is not execution evidence; none was run during this documentation pass.
+
+### Pass 3 follow-up
+
+Trace Treasury feed scope/authorization and standalone behavior, confirm the Loan→Tax ingestion mode, inspect Assets collateral reference lifecycle and reconcile the Loan-to-Hedge planned gap with existing issue ownership. Continue remaining module pairs only after those source findings are recorded. Do not create a duplicate remediation issue where #1037 or an existing module issue already owns the gap.
 
 ### Platform-service inventory — discovery register
 
