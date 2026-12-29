@@ -457,3 +457,30 @@ The default signing secret is resolved from ENTRY_INTERNAL_DISPATCH_SECRET, then
 **Test gap disposition:** Add explicit module-GUID tampering and tenant/module-registration binding tests to the #1104 conformance requirements. Do not claim that the current HTTP test's empty GUID demonstrates Catalog-mode producer identity assurance. Keep the module-specific producer input questions under #1106/#1107/#1108; the common Books receiver binding and test contract belongs to #1104.
 
 No tests were executed as part of this source review.
+
+
+## 22. Existing erp2 identity-token receiver semantics and lifecycle
+
+The current erp2 token is a signed typed-principal identity assertion. Its implementation and receiver use must be distinguished from the stronger accounting-scope verifier.
+
+### Issuance and verification
+
+- packages/shared-identity/index.js issues tokenVersion 2 claims containing a unique jti, tenantErpGuid, principalType/principalId, role and application-context claims, iat and exp.
+- issueContextToken() accepts an optional audience. The normal identity-context endpoint and authenticate() path call it without an audience, so those tokens are tenant-bound but not recipient-bound by default.
+- verifyContextToken() validates compact token structure, HMAC, token version, typed tenant/principal envelope, roles and iat/exp. It does not itself require an audience, check a jti against revocation state, or query the current user/integration/session state.
+- verifyAccountingScopeToken() adds a required jti, independently resolved tenant, optional exact expected audience, canonical accountingScope and live ledger-ownership checks. It is a stronger accounting authorisation verifier, but is not the verifier used by the generic standalone Leasing identity middleware described below.
+
+### Leasing receiver path
+
+apps/leasing/app.js accepts the token through X-Entry-Identity or Bearer, calls the injected verifyContextToken(), independently resolves the receiving tenant, checks the signed tenant GUID, builds a trusted typed-principal context and reconstructs req.user from the claims. This path rejects invalid signatures, expired tokens, unsupported principal claims and cross-tenant replay. It does not itself require a non-empty exact audience or live accountingScope/ownership verification.
+
+test/integration/cross-module/master-plan-unification.test.js exercises this generic receiver path using context tokens issued without an audience, and proves signature/expiry/typed-principal and cross-tenant rejection. It does not prove exact recipient-audience enforcement or post-issuance user/session revocation.
+
+### Security interpretation and open questions
+
+1. This is an identity-context assertion, not by itself a service-to-service producer grant. A tenant-bound identity assertion may be useful for authenticating the initiating principal, but it must not be mistaken for recipient-specific authority to perform a protected operation.
+2. The token is stateless at verification. The inspected verifier has no jti revocation lookup and no current user/session status check. A token may therefore remain cryptographically valid until exp even if the underlying principal/session is disabled or revoked, unless another receiver control or operational mechanism invalidates it.
+3. The default issuance path omits audience. The architecture must decide whether to preserve a general identity assertion for authentication while requiring a separate exact-audience grant/envelope for cross-module operation authority, or to issue recipient-bound identity assertions per hop. Do not silently retrofit audience enforcement into all current identity routes without assessing their existing contracts.
+4. The one-hour default token lifetime is a concrete current default, not a guarantee of revocation or immediate policy freshness.
+
+**Disposition:** Keep this as a common #1104 architecture and lifecycle decision (ADR-0028/0029/0030), not a separate module remediation issue. The conformance plan must test wrong/missing audience where required, principal disable/session revocation after issuance, token expiry, and the distinction between identity authentication and producer-operation authorisation. No runtime tests were run for this inventory update.
