@@ -98,6 +98,14 @@ static void release_writer(Writer *w) {
   pthread_mutex_unlock(&w->mutex);
 }
 
+static void *delayed_release_thread(void *arg) {
+  Writer *w = (Writer *)arg;
+  struct timespec pause = {.tv_sec=0, .tv_nsec=250000000};
+  nanosleep(&pause, NULL);
+  release_writer(w);
+  return NULL;
+}
+
 static void ordinary_contention(const char *path) {
   sqlite3 *a = open_db(path);
   sqlite3 *b = open_db(path);
@@ -111,13 +119,15 @@ static void ordinary_contention(const char *path) {
     perror("pthread_create"); exit(1);
   }
   wait_writer(&w);
-  /* Let A enter BEGIN IMMEDIATE while B owns the writer lock. */
-  struct timespec pause = {.tv_sec=0, .tv_nsec=250000000};
-  nanosleep(&pause, NULL);
-  release_writer(&w);
+  /* Release B asynchronously while A is blocked in BEGIN IMMEDIATE. */
+  pthread_t releaser;
+  if (pthread_create(&releaser, NULL, delayed_release_thread, &w) != 0) {
+    perror("pthread_create releaser"); exit(1);
+  }
   long long start = now_ms();
   int rc = sqlite3_exec(a, "BEGIN IMMEDIATE", NULL, NULL, NULL);
   long long elapsed = now_ms() - start;
+  pthread_join(releaser, NULL);
   if (rc != SQLITE_OK) fail_sql(a, "ordinary contention BEGIN IMMEDIATE",
                                 rc, __FILE__, __LINE__);
   CHECK_SQL(a, "ROLLBACK");
