@@ -1,0 +1,80 @@
+name: Native SQLite B-tree diagnostics
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "scripts/test-support/instrument-node-sqlite-btree.py"
+      - ".github/workflows/sqlite-native-btree-diagnostics.yml"
+      - "scripts/profile-full-node-tests.sh"
+      - "test/integration/catalog/system-cleanup.test.js"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sqlite-native-btree-diagnostics-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  instrumented-full-suite:
+    name: Full-suite profile with native SQLite transaction-state tracing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out Entry
+        uses: actions/checkout@v7
+
+      - name: Set up the pinned stock Node.js for npm install
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install Entry dependencies
+        run: npm ci
+
+      - name: Check out the exact Node.js source used by Entry CI
+        uses: actions/checkout@v7
+        with:
+          repository: nodejs/node
+          ref: v26.13.1
+          path: node-src
+
+      - name: Instrument SQLite's native B-tree transaction boundary
+        run: python3 scripts/test-support/instrument-node-sqlite-btree.py node-src/deps/sqlite/sqlite3.c
+
+      - name: Build diagnostic Node.js runtime
+        working-directory: node-src
+        run: |
+          set -euo pipefail
+          ./configure --without-npm
+          make -j"$(nproc)"
+          out/Release/node --version
+          out/Release/node -p "JSON.stringify({node: process.version, sqlite: process.versions.sqlite})"
+          test "$(out/Release/node -p 'process.version')" = "v26.13.1"
+          test "$(out/Release/node -p 'process.versions.sqlite')" = "3.54.1"
+
+      - name: Select instrumented runtime
+        run: echo "$GITHUB_WORKSPACE/node-src/out/Release" >> "$GITHUB_PATH"
+
+      - name: Run the same eight-way full-suite profile with native diagnostics
+        run: |
+          set -euo pipefail
+          mkdir -p .artifacts
+          node --version
+          node -p "JSON.stringify({node: process.version, sqlite: process.versions.sqlite})"
+          ENTRY_SQLITE_BTREE_TRACE=1 npm run test:profile:full 2> .artifacts/sqlite-native-btree-trace.log
+
+      - name: Upload native SQLite diagnostics and test profile
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: sqlite-native-btree-diagnostics-${{ github.run_number }}
+          path: |
+            .artifacts/sqlite-native-btree-trace.log
+            .artifacts/unit-test-profile/
+          if-no-files-found: warn
+          retention-days: 14
