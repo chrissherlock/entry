@@ -2130,42 +2130,54 @@ A focused follow-up source pass refined the distinction between shared audit ava
 
 ### 11.26.13 Trace-store deployment and resilience test-coverage reconciliation — 2026-12-29
 
-The source and existing test inventory were reconciled against the outstanding trace-store verification questions in §11.26.5.
+The source and existing test inventory were reconciled against the outstanding trace-store verification questions in §11.26.5. This section distinguishes confirmed source behaviour from tests that have merely been inspected.
 
-**Deployment wiring**
+**Deployment and ownership**
 
-- Catalog construction attempts to create a durable `traces.db` by default using the resolved trace-store limits. If creation fails, Catalog logs a warning and continues without the durable store; the main app then creates an in-memory request tracer.
-- `createApp()` uses an explicitly injected `options.traceStore` first, or the Catalog trace store in Catalog-managed mode. In single-database mode there is no default durable trace store in the inspected composition; it uses bounded in-memory tracing unless a store is explicitly injected.
-- `disableTraceStore` is an explicit Catalog option used by fixtures that do not exercise persistence. This is not the same as an unexpected store-construction failure.
+- Catalog construction attempts to create a durable `traces.db` by default using the resolved trace-store limits. If construction throws, Catalog logs a warning and continues without a durable trace store; `createApp()` then creates a request tracer with its bounded in-memory cache.
+- `createApp()` prefers an explicitly injected `options.traceStore`; otherwise, in Catalog-managed mode, it uses `catalog.traceStore`.
+- Single-database mode has no default durable trace store in the inspected composition. It uses bounded in-memory tracing unless a store is explicitly injected.
+- `disableTraceStore: true` is an explicit Catalog option for fixtures that do not exercise persistence. It is not evidence that unexpected store-construction failure has been tested.
+
+**Shutdown ownership**
+
+- In Catalog-managed mode, Catalog owns the durable trace store. `app.closeAll()` does not close it; `catalog.closeAll()` closes it after app shutdown.
+- In single-database mode, if a durable trace store is explicitly injected, `app.closeAll()` closes that store.
+- The previous wording that both app and Catalog close the same Catalog-owned store was incorrect for the inspected source and is superseded by this ownership statement.
+
+**Worker lifecycle observed in source**
+
+- A worker `error` or unexpected exit marks the worker unavailable, accounts for queued/in-flight events as failed, clears pending work and settles flush waiters.
+- Later `recordEvent()` calls are rejected/dropped while that worker remains unavailable. No automatic worker restart was identified.
+- A worker-reported batch `write-error` increments failed-event accounting and allows dispatch to continue; it is not the same state transition as a worker crash. No automatic replay of a failed batch was identified.
+- `close()` waits for queued work where possible and terminates a worker already marked failed. A forced process termination can still lose queued diagnostic events.
+- This is an intentional diagnostics fail-open boundary for business operations, not a durability guarantee for audit evidence. Missing traces must never be interpreted as proof that no business action occurred.
 
 **Existing test evidence — inspected, not executed in this pass**
 
 | Test | Existing coverage | Remaining limitation |
 |---|---|---|
-| `test/integration/core/request-trace-store.test.js` | Durable persistence across store instances; tenant filtering; trace-count pruning with cascading event cleanup; per-trace event cap; retention expiry; bounded queue/drop behaviour; downstream lookup by upstream trace ID with tenant filtering; upstream retention after event trimming; v3→v4 migration; batched trimming/recounting; trace-ID case normalization. | The bounded-queue test proves a third event is dropped with a two-event queue and that callers are not blocked. No deterministic worker `error`/unexpected-exit injection test was found. |
+| `test/integration/core/request-trace-store.test.js` | Durable persistence across store instances; tenant filtering; trace-count pruning with cascading event cleanup; per-trace event cap; retention expiry; bounded queue/drop behaviour; downstream lookup by upstream trace ID with tenant filtering; upstream retention after event trimming; v3→v4 migration; batched trimming/recounting; trace-ID case normalization. | The bounded-queue test proves a third event is dropped with a two-event queue. No deterministic worker `error`/unexpected-exit injection test was found. |
 | `test/integration/core/request-tracing-store.test.js` | Worker-backed traces are immediately visible in the in-process cache before durable flush; detached background work creates and persists a trace when no HTTP context exists. | Does not prove every production module worker passes the configured tracer/context. |
 | `test/unit/shared/request-tracing.test.js` | In-memory retention, upstream/W3C correlation, tenant/request search, redaction, asynchronous span restoration, concurrency isolation and fallback when the store's record operation fails. | Exercises request-tracer fallback, not an actual trace-store worker crash or process termination. |
 | `test/integration/catalog/catalog-trace-store-option.test.js` | `disableTraceStore: true` leaves `catalog.traceStore` null and does not create `traces.db`. | Does not prove Catalog's default durable-store construction, failure-to-create fallback, or the full single-database injected/uninjected app wiring. |
-| `test/integration/catalog/request-tracing-auth.test.js` | Catalog-wide versus tenant-scoped trace search/detail/export access and sanitised trace bundles. | Does not prove audit-history traversal across module-owned durable records; trace search is diagnostic observability. |
+| `test/integration/catalog/request-tracing-auth.test.js` | Catalog-wide versus tenant-scoped trace search/detail/export access and sanitised trace bundles. | Does not test related-trace access when persistence is partial or unavailable; it also does not prove audit-history traversal across module-owned durable records. |
 
-**Shutdown ownership observed in source**
+**Tenant-scoped related-trace path observed in source**
 
-- `src/runtime.js` graceful shutdown invokes `app.closeAll()` and then `catalog.closeAll()`. `src/app.js::app.closeAll()` closes the injected Catalog trace store, and `src/models/catalog/catalog.js::closeAll()` also closes that same store. `createTraceStore().close()` is explicitly idempotent, so the current double-close is tolerated; however, the resource is Catalog-owned and the app is also closing it as a borrower. Keep the ownership contract explicit if shutdown is refactored; no current runtime failure was established.
-
-**Worker failure behaviour observed in source**
-
-- A worker `error` or unexpected exit sets `workerFailed`, counts queued/in-flight events as failed, clears the pending queue and settles flush waiters.
-- Subsequent `recordEvent()` calls are rejected/dropped while the failed worker remains unavailable; no automatic worker restart was identified.
-- This is an intentional diagnostics fail-open boundary for business operations, not a safe durability guarantee for audit evidence. The failure state must be visible in diagnostics and must not cause callers to mistake trace absence for proof that no action occurred.
+- The export route passes the authenticated tenant's server-resolved `activeSlug` to `requestTracing.findRelatedTraces()`.
+- It then filters the retrieved related trace details again against that same tenant slug. The selected trace is also rejected as not found if its tenant does not match.
+- When the durable store becomes unavailable, the request tracer falls back to its local in-process trace cache. Related-trace lookup and the export route retain the tenant filter on that local path.
+- This establishes the source-level tenant filter on both durable and local-cache paths. It does **not** prove that related traces from other workers remain available during a partial store failure, or that a cross-tenant result cannot escape under injected store errors; deterministic failure-injection coverage remains outstanding.
 
 **Remaining verification**
 
-1. Add deterministic coverage for worker error and unexpected exit, including queued/in-flight event accounting, flush/close completion and subsequent record rejection.
+1. Add deterministic coverage for worker `error` and unexpected exit, including queued/in-flight event accounting, flush/close completion and subsequent record rejection.
 2. Prove Catalog default durable-store creation and fallback when the store cannot be created, plus single-database explicit-injection and in-memory-default behaviour at app level.
-3. Verify trace search/related-trace access remains tenant-scoped when a trace is partially persisted or one linked store is unavailable.
-4. Keep durable audit traversal independent: missing/dropped/pruned trace events must not break the durable business-action chain.
+3. Exercise tenant-scoped related-trace access when persistence is partial or the durable store's related-trace/detail reads fail; verify no cross-tenant trace is returned and document that traces from other workers may be unavailable.
+4. Keep durable audit traversal independent: missing, dropped or pruned trace events must not break the durable business-action chain.
 
-**Disposition:** Existing tests cover most normal persistence, queue-capacity, pruning, retention, correlation and tenant-isolation behaviours, but worker failure and full app deployment wiring remain unverified. No tests were executed in this source/documentation pass. #1103 retains audit traversal/durability; #1129 retains cross-module propagation; this catalogue records the shared-service evidence and gaps.
+**Disposition:** Existing tests cover normal persistence, queue-capacity, pruning, retention, correlation and ordinary tenant isolation. Source inspection confirms Catalog/single-database ownership and the tenant filter on related-trace export. Worker failure injection, full app deployment wiring and partial-persistence related-trace tests remain unverified. No tests were executed in this source/documentation pass. #1103 retains audit traversal/durability; #1129 retains cross-module propagation; this catalogue records the shared-service evidence and gaps.
 
 ### 11.26.14 Treasury → Leasing bank-evidenced provider-remittance walkthrough
 
