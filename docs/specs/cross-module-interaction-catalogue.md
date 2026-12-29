@@ -1361,3 +1361,52 @@ The shared outbox has a common trace-context wrapper, but trace propagation is s
 **Required conformance rule:** every cross-process adapter must either propagate a validated upstream trace ID and link its receiver trace, or document why that hop is intentionally not trace-linked. Detached workers must use the configured application tracer and server-resolved tenant/actor/module context; a fallback in-memory tracer is not sufficient evidence of durable cross-process observability. Neither rule replaces durable business audit identifiers.
 
 No tests were executed for this source/documentation review.
+
+
+### 11.26.11 Books control-account reconciliation: caller coverage, result semantics and scope
+
+The Books reconciliation path is a query/verification relationship, not a shared reconciliation database. The owning module calculates its own subledger evidence; Books obtains that evidence, compares it with Books-owned GL control-account balances and owns the tie-out result.
+
+**Books orchestration path**
+
+- GET /api/v1/reports/control-account-tie-out delegates to computeControlAccountTieOut() in src/models/ledger/control-accounts.js.
+- The engine selects active control accounts for the requested Books ledgerId, groups them by canonical owner module, calls the injected fetchSubledgerBalances adapter once per owner, and matches returned rows by controlAccountRole.
+- src/app.js::fetchSubledgerBalances currently has explicit branches for Leasing (entry.lease), Receivables (entry.books.ar), Loans (entry.loan), Treasury (entry.treasury) and Investments (entry.investments). It returns null for other owner keys.
+- Ten satellite app paths expose GET /api/v1/reconciliation/control-balances: Leasing, Loans, Stock, Payroll, Treasury, Receivables, Payables, Assets, Projects and Investments. Tax has no such endpoint and no established control-account role in the inspected source; it is not automatically a missing subledger.
+- The five existing module endpoints without a Books bridge branch are Assets, Payables, Payroll, Projects and Stock. This is the bounded gap already assigned to [#1119](https://github.com/chrissherlock/entry/issues/1119). Endpoint availability must not be represented as Books integration or completed reconciliation.
+
+**Result-state defect and contract mismatch**
+
+The tie-out engine currently emits item statuses including UNLINKED, SUBLEDGER_UNAVAILABLE, IN_BALANCE, TIMING_DIFFERENCE and OUT_OF_BALANCE. However, summary.overallStatus is derived only from whether any item is OUT_OF_BALANCE. An item that is UNLINKED or SUBLEDGER_UNAVAILABLE does not prevent the overall summary from reporting IN_BALANCE. That is not evidence of a successful tie-out and must be corrected within the #1119 reconciliation status/contract work before the report is relied upon.
+
+There is also a vocabulary mismatch: docs/api/books-v1.md describes PENDING_OUTBOX and MODULE_UNREACHABLE, while the current engine emits TIMING_DIFFERENCE and SUBLEDGER_UNAVAILABLE (plus UNLINKED). The documentation and implementation do not yet describe one canonical status model.
+
+The engine matches a returned balance by role but does not validate the response's asOfDate, ledger/entity scope or module identity against the request before accepting the amount. The query contract therefore needs explicit request/response scope and freshness validation; a correct role label alone is insufficient.
+
+**Source-level endpoint and scope observations**
+
+| Owner | Current source behaviour | Catalogue disposition |
+|---|---|---|
+| Leasing | enterprise-service.js::getControlBalances filters active contracts by optional entityId and ledgerId, then uses the latest schedule as of the requested date. The Books in-process branch supplies ledger ID and module GUID but not entity ID. The remote branch sends ledger ID and request ID, but omits entity ID and module GUID. | PARTIAL: scope capability exists, but Books adapter paths do not pass the complete scope consistently. |
+| Receivables | service.js::getControlBalances reconstructs dated posted invoices, debit/credit memos, receipt applications and write-offs, filters by ledger ID and requires Books to supply the configured AR control-account code. | IMPLEMENTED query path, but still requires end-to-end verification of returned scope and failure/recovery behaviour. |
+| Loans | getLoanControlBalances reads all loan facilities and their schedules; its current signature accepts as-of date and module GUID, not ledger ID. The Books branch likewise does not pass ledger ID. | PARTIAL / SCOPE NOT VERIFIED; do not treat the returned amount as a ledger-scoped tie-out. |
+| Treasury | service.js::getControlBalances totals daily cleared/ledger balances across listAccounts() and pending outbox rows; it accepts as-of date and module GUID but no ledger/entity scope. The Books branch does not pass ledger ID. | PARTIAL / SCOPE NOT VERIFIED. |
+| Investments | service.js::getControlBalances aggregates tax lots, disposals and pending events without book/ledger scope. | Known issue [#1126](https://github.com/chrissherlock/entry/issues/1126); not verified until its scope/calc fix and Books query contract are proven. |
+| Payroll | The route resolves the active Books ledger, filters payroll runs by ledger_id, validates functional currency and delegates to reconcilePayrollObligations. The response includes ledger and entity context. | Endpoint has stronger explicit ledger/currency semantics, but Books currently has no bridge branch; #1119. |
+| Payables | The route sums non-reversed invoice totals without ledger/book filtering and without subtracting payments/credits from the outstanding liability. | Known issue [#1125](https://github.com/chrissherlock/entry/issues/1125); do not treat the current response as a valid AP outstanding balance. |
+| Assets | The route sums active fixed-asset net book value by acquisition date and reports pending outbox count; the query shown does not filter by ledger or entity. | PARTIAL / SCOPE NOT VERIFIED; Books branch absent under #1119. |
+| Projects | getControlBalanceReconciliation sums project cost entries by effective date; the query does not filter by ledger and the parsed request does not carry ledger/entity scope. | PARTIAL / SCOPE NOT VERIFIED; Books branch absent under #1119. |
+| Stock | The route calls getTotalValuationSummary(), which sums stock-location balances and in-transit transfers without ledger or as-of-date scope. The engine returns totalInventoryCents, but the route reads summary.totalValueCents; the current expression therefore falls back to zero. | PARTIAL / RESPONSE DEFECT AND SCOPE NOT VERIFIED; Books branch absent under #1119. |
+| Tax | No /api/v1/reconciliation/control-balances route or canonical control-account role was found in the inspected Tax app. | NOT A SUBLEDGER QUERY GAP on current evidence; do not add Tax by assumption. |
+
+The Loans, Treasury, Assets, Projects and Stock scope observations are source-review findings, not verified runtime outcomes. Their persistence schemas, tenant/book/ledger invariants and existing issue ownership must be reconciled before any new remediation issue is proposed. The Stock response-field mismatch is a direct source-level defect; no tests were executed to quantify its runtime effect.
+
+**Ownership and verification boundary**
+
+- #1119 owns the Books bridge coverage, canonical query contract and fail-closed status/scope semantics for its five missing module branches. It now records the UNLINKED/overall-status defect and the status-vocabulary mismatch.
+- #1125 owns Payables' incorrect outstanding-liability calculation and scope.
+- #1126 owns Investments' book/ledger scoping and related calculation correctness.
+- This catalogue records the remaining endpoint evidence and does not silently claim that the other endpoint calculations are correct.
+- No tests were executed during this source review. Endpoint presence, successful HTTP response and role-name matching are not substitutes for ledger/entity/date/currency validation or end-to-end tie-out evidence.
+
+Source reviewed on security/1104-cross-module-trust-inventory: src/app.js::fetchSubledgerBalances; src/models/ledger/control-accounts.js::computeControlAccountTieOut; src/controllers/reports.js; apps/leasing/enterprise-service.js::getControlBalances; apps/receivables/service.js::getControlBalances; apps/loans/outbox-dispatcher.js::getLoanControlBalances; apps/treasury/service.js::getControlBalances; apps/payroll/app.js; apps/payables/app.js; apps/assets/app.js; apps/projects/service.js::getControlBalanceReconciliation; apps/stock/app.js; apps/stock/warehouse-engine.js::getTotalValuationSummary; apps/investments/service.js::getControlBalances; apps/tax/app.js. No tests executed.
