@@ -3259,8 +3259,18 @@ export function createLedger(db, options = {}) {
       if (original.entryType === 'reversal') {
         throw new LedgerError('Reversing entries cannot be voided.', 400);
       }
-      if (original.entryType === 'closing') {
-        throw new LedgerError('Year-end closing entries cannot be voided.', 400);
+      if (original.entryType === 'closing' && callerOptions.allowTutorialReplay !== true) {
+        throw new LedgerError('Year-end closing entries cannot be voided outside the dedicated tutorial replay workflow.', 400);
+      }
+      if (
+        original.entryType === 'closing' &&
+        db.prepare('SELECT 1 FROM fiscal_year_closes WHERE ledger_id = ? AND closing_entry_id = ?').get(ledger.id, id)
+      ) {
+        throw new LedgerError(
+          'A year-end closing entry must have its tutorial close state reopened before reversal.',
+          409,
+          'FISCAL_YEAR_CLOSE_ACTIVE'
+        );
       }
       if (original.voidedByEntryId !== null) {
         throw new LedgerError('This journal entry has already been voided.', 409);
