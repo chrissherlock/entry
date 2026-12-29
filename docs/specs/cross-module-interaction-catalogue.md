@@ -1635,3 +1635,29 @@ The provider-remittance path is implemented in the reviewed branch. It is a dist
 - The ADR-0008 current-state addendum, ADR-0018 implementation-status paragraph and `src/models/shared/domain-ownership.js` still contained stale text saying no Treasury producer/receiver existed or omitting the Treasury events. Those records are corrected in this update; historical pre-migration descriptions remain identified as history.
 
 **Disposition:** The operational event and bank-evidence checks are implemented; the durable chain is traversable through stable business identifiers, without a single shared audit database. Typed actor provenance and explicit trace propagation remain gaps owned by #1102/#1103/#1129. No tests were executed in this source/documentation pass.
+
+### 11.26.15 Treasury provider-remittance Books-posting prerequisite — unresolved reachability gap
+
+The previous section confirms that the signed Treasury→Leasing operational adapter and Leasing inbox are implemented. A further source-to-route check found that this does **not** yet prove the full payment→Books cash posting→Leasing remittance workflow is reachable through the current app API.
+
+**Required by the provider-remittance service**
+
+- `settleProviderRemittance()` refuses to emit the Leasing operational event unless the matched Treasury transaction is already `CLEARED` and `POSTED`, with positive `books_ledger_event_id` and `journal_entry_id` values.
+- The function itself does not call Books or create those identifiers; it only reads them from the Treasury transaction and then writes the settlement evidence and operational remittance outbox.
+
+**Current transaction creation/posting paths inspected**
+
+- The public `POST /api/v1/transactions` route calls `recordTransaction()` without exposing its internal `allowCleared` or `emitOutboxEvent` options. It cannot be used by a caller to self-assert a cleared/Books-posted payment.
+- The public statement-line create route calls `createTransactionFromStatementLine()`. That method marks the transaction/line matched and calls `enqueueStatementBackedEvent()`; the latter emits Books events only for `FEE` and `INTEREST_CREDIT`. It returns no event for `PAYMENT`.
+- The generic `recordTransaction()` event map supports opening, fee, interest and internal transfer event types; it has no dedicated provider-payment event. Its fallback is `TREASURY_TRANSFER_SETTLED`, which ADR-0016 and ADR-0027 reserve for internal Treasury asset transfers and explicitly prohibit as a shortcut for a liability/customer settlement.
+- `settlePayablesPaymentWithBankEvidence()` is a separate supplier-AP workflow requiring a canonical Payables handoff and independent match approval. It posts `TREASURY_AP_PAYMENT_SETTLED` through an injected Books callback and stores the Books settlement identifiers on `treasury_payables_handoffs`; its local transaction projection updates `journal_entry_id` but not `books_ledger_event_id`. No production Treasury app route invoking this method was found in the inspected route/call graph, and it is not the provider-remittance service path.
+
+**Test evidence and limitation**
+
+- `test/integration/modules/treasury/statement-import-reconciliation.test.js` directly updates `treasury_transactions` with `reconciliation_status = 'POSTED'`, `books_ledger_event_id` and `journal_entry_id` before calling `settleProviderRemittance()`.
+- `test/integration/modules/leasing/employee-vehicle-payroll-events.test.js` does the same in its Treasury→Leasing timeout/replay/reversal scenario. Those tests verify the post-Books-evidence remittance boundary, but they seed the prerequisite identifiers with SQL; they do not demonstrate a supported production API path that generates them for a provider PAYMENT transaction.
+- The Treasury module specification requires the Books-posted Treasury transaction as a prerequisite, but the inspected production route graph does not show how a PAYMENT transaction obtains that state.
+
+**Classification:** PARTIAL — the operational producer/receiver, scope validation, immutable evidence, retry/replay and reversal mechanics exist; the upstream Books-posting prerequisite for the provider-payment transaction is not source-verified as reachable. Do not mark Treasury→Leasing fully VERIFIED or describe #556 closure as proof of the entire settlement chain.
+
+**Follow-up disposition:** This is a concrete cross-module posting/reachability gap, not a new design idea. During AC-03 issue reconciliation, check for an existing open issue and, if none exists, create a bounded child under the Books/subledger posting owner (#1041) to define and implement the correct Books cash-posting contract and wire the provider-remittance precondition to its durable acknowledgement. Do not reuse `TREASURY_TRANSFER_SETTLED`; do not treat the operational Leasing event as a Books journal; and do not relax the requirement for bank evidence or Books acknowledgement. No tests were executed in this source/documentation pass.
