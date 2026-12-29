@@ -510,8 +510,12 @@ When investigating a failure, inspect evidence in this order:
 
 Distinguish a server startup/readiness failure from a browser assertion failure,
 an authentication failure, a domain validation failure and a downstream
-integration failure. Do not label a test as flaky until the failure has been
-reproduced or its nondeterministic cause has been demonstrated.
+integration failure. Treat unexplained intermittent outcomes, timeouts, order
+sensitivity or resource races as suspected flakiness immediately: preserve the
+first failure and stop the current workstream while investigating. Do not wait
+for repeated reproduction before taking action. Follow the repository's
+[mandatory flaky-test response](../../devdocs/testing/test-methodology.md#mandatory-response-to-flaky-or-suspected-flaky-tests).
+A passing retry alone does not establish reliability.
 
 CI uploads the test output, HTML report and server logs even when the browser
 job fails. Artifacts are retained for 14 days. They may contain application
