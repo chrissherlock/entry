@@ -1224,6 +1224,8 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
     const goPath = path.join(barrierDir, 'go');
     const workerSource = `
       import fs from 'node:fs';
+      import path from 'node:path';
+      import { DatabaseSync } from 'node:sqlite';
       import diagnosticsChannel from 'node:diagnostics_channel';
       const input = JSON.parse(process.env.ENTRY_DELETION_WORKER_DATA);
       const { createCatalog } = await import(input.catalogUrl);
@@ -1246,6 +1248,47 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       const redactSql = (sql) => sql
         .replace(/'(?:''|[^'])*'/g, "'<redacted>'")
         .replace(/\b\d+(?:\.\d+)?\b/g, '?');
+      const expectedCatalogPath = path.join(fs.realpathSync(input.dataDir), 'catalog.db');
+      const activeCatalogIterators = new Map();
+      let nextIteratorId = 0;
+      const originalPrepare = DatabaseSync.prototype.prepare;
+      DatabaseSync.prototype.prepare = function (sql, ...args) {
+        const statement = originalPrepare.call(this, sql, ...args);
+        let isCatalogDatabase = false;
+        try {
+          isCatalogDatabase = path.resolve(this.location()) === expectedCatalogPath;
+        } catch { /* ignore non-file-backed connections */ }
+        if (!isCatalogDatabase) return statement;
+        const originalIterate = statement.iterate.bind(statement);
+        statement.iterate = (...iterateArgs) => {
+          const iterator = originalIterate(...iterateArgs);
+          const id = ++nextIteratorId;
+          const record = {
+            id,
+            sql: redactSql(String(sql)),
+            startedAt: Date.now(),
+            steps: 0,
+          };
+          activeCatalogIterators.set(id, record);
+          return {
+            next(...nextArgs) {
+              const result = iterator.next(...nextArgs);
+              record.steps += 1;
+              if (result.done) activeCatalogIterators.delete(id);
+              return result;
+            },
+            return(...returnArgs) {
+              try {
+                return iterator.return?.(...returnArgs) ?? { done: true };
+              } finally {
+                activeCatalogIterators.delete(id);
+              }
+            },
+            [Symbol.iterator]() { return this; },
+          };
+        };
+        return statement;
+      };
       diagnosticsChannel.subscribe('sqlite.db.query', ({ sql, database, duration }) => {
         if (!tracingDeletion || database !== catalog?.catalogDb) return;
         sqlTrace.push({
@@ -1267,6 +1310,7 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
         diagnostics.walAutoCheckpoint = catalog.catalogDb.prepare('PRAGMA wal_autocheckpoint').get();
         diagnostics.pageSize = catalog.catalogDb.prepare('PRAGMA page_size').get();
         diagnostics.walFileBytesBeforeDelete = walBytes();
+        diagnostics.activeCatalogIteratorsBeforeDelete = [...activeCatalogIterators.values()];
         catalogExec = catalog.catalogDb.exec.bind(catalog.catalogDb);
         catalog.catalogDb.exec = (sql) => {
           const normalized = String(sql).trim().replace(/;$/, '').toUpperCase();
@@ -1277,6 +1321,7 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
             sql: normalized,
             elapsedMs: tracingDeletion ? Number(process.hrtime.bigint() - traceStartedAt) / 1e6 : null,
             transactionBefore: catalog.catalogDb.isTransaction,
+            activeCatalogIterators: [...activeCatalogIterators.values()],
             startedAt: Date.now(),
           };
           transactionEvents.push(event);
@@ -1323,6 +1368,7 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
         diagnostics.deleteElapsedMs = Date.now() - diagnostics.deleteStartedAt;
         diagnostics.transactionAfterDelete = catalog.catalogDb.isTransaction;
         diagnostics.walFileBytesAfterDelete = walBytes();
+        diagnostics.activeCatalogIteratorsAfterDelete = [...activeCatalogIterators.values()];
         diagnostics.sqlTrace = sqlTrace;
         diagnostics.transactionEvents = transactionEvents;
         outcome = { ok: true, value, diagnostics };
@@ -1338,6 +1384,7 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
         diagnostics.lockingModeAfterFailure = catalog?.catalogDb?.prepare('PRAGMA locking_mode').get() ?? null;
         diagnostics.sqliteVersionAfterFailure = catalog?.catalogDb?.prepare('SELECT sqlite_version() AS version').get() ?? null;
         diagnostics.walFileBytesAfterFailure = walBytes();
+        diagnostics.activeCatalogIteratorsAfterFailure = [...activeCatalogIterators.values()];
         diagnostics.sqlTrace = sqlTrace;
         diagnostics.transactionEvents = transactionEvents;
         outcome = {
@@ -1460,6 +1507,9 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       walFileBytesBeforeDelete: diagnostics.walFileBytesBeforeDelete,
       walFileBytesAfterDelete: diagnostics.walFileBytesAfterDelete,
       walFileBytesAfterFailure: diagnostics.walFileBytesAfterFailure,
+      activeCatalogIteratorsBeforeDelete: diagnostics.activeCatalogIteratorsBeforeDelete,
+      activeCatalogIteratorsAfterDelete: diagnostics.activeCatalogIteratorsAfterDelete,
+      activeCatalogIteratorsAfterFailure: diagnostics.activeCatalogIteratorsAfterFailure,
       transactionBeforeDelete: diagnostics.transactionBeforeDelete,
       transactionAfterDelete: diagnostics.transactionAfterDelete,
       isTransactionAfterFailure: diagnostics.isTransactionAfterFailure,
