@@ -1206,7 +1206,7 @@ test('#661: a failure on the second tutorial target rolls back the entire deleti
   }
 });
 
-test('#661: concurrent duplicate deletion requests commit one operation and one cleanup job', async () => {
+test('#661: concurrent duplicate deletion requests commit one operation and one cleanup job', async (t) => {
   const dataDir = makeTempDir('entry-delete-concurrent-replay-');
   const barrierDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-delete-concurrent-barrier-'));
   let catalog = null;
@@ -1380,6 +1380,18 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
     }
     fs.writeFileSync(goPath, 'start');
     const results = await Promise.all(outcomes);
+    t.diagnostic('Concurrent deletion SQLite diagnostics: ' + JSON.stringify(results.map(({ diagnostics }) => ({
+      pid: diagnostics.pid,
+      sqliteVersion: diagnostics.sqliteVersion,
+      sqliteCompileOptions: diagnostics.sqliteCompileOptions,
+      journalMode: diagnostics.journalMode,
+      lockingMode: diagnostics.lockingMode,
+      busyTimeout: diagnostics.busyTimeout,
+      transactionBeforeDelete: diagnostics.transactionBeforeDelete,
+      transactionAfterDelete: diagnostics.transactionAfterDelete,
+      deleteElapsedMs: diagnostics.deleteElapsedMs,
+      sqlTrace: diagnostics.sqlTrace,
+    }))));
     assert.ok(results.every((result) => result.ok), JSON.stringify(results));
     assert.equal(new Set(results.map((result) => result.value.operationId)).size, 1);
     assert.deepEqual(
