@@ -46,6 +46,7 @@ jobs:
           set -euo pipefail
           cc -O2 -g -Wall -Wextra -pthread \
             -DSQLITE_THREADSAFE=1 \
+            -Inode-sqlite-source/deps/sqlite \
             node-sqlite-source/deps/sqlite/sqlite3.c \
             scripts/test-support/sqlite-btree-diagnostic.c \
             -ldl -lm -o sqlite-btree-diagnostic
