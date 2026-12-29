@@ -1,14 +1,13 @@
-name: Native SQLite B-tree diagnostics
+name: Standalone SQLite B-tree diagnostics
 
 on:
   pull_request:
     branches:
       - main
     paths:
-      - "scripts/test-support/instrument-node-sqlite-btree.py"
+      - "scripts/test-support/sqlite-btree-diagnostic.c"
+      - "scripts/test-support/instrument-sqlite-btree.py"
       - ".github/workflows/sqlite-native-btree-diagnostics.yml"
-      - "scripts/profile-full-node-tests.sh"
-      - "test/integration/catalog/system-cleanup.test.js"
   workflow_dispatch:
 
 permissions:
@@ -19,63 +18,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  instrumented-full-suite:
-    name: Full-suite profile with native SQLite transaction-state tracing
+  sqlite-diagnostic:
+    name: Compile and run standalone SQLite diagnostic
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 10
     steps:
       - name: Check out Entry
         uses: actions/checkout@v7
 
-      - name: Set up the pinned stock Node.js for npm install
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install Entry dependencies
-        run: npm ci
-
-      - name: Check out the exact Node.js source used by Entry CI
+      - name: Check out the exact SQLite amalgamation bundled by Node v26.13.1
         uses: actions/checkout@v7
         with:
           repository: nodejs/node
           ref: v26.13.1
-          path: node-src
+          path: node-sqlite-source
+          sparse-checkout: deps/sqlite
+          sparse-checkout-cone-mode: true
 
-      - name: Instrument SQLite's native B-tree transaction boundary
-        run: python3 scripts/test-support/instrument-node-sqlite-btree.py node-src/deps/sqlite/sqlite3.c
-
-      - name: Build diagnostic Node.js runtime
-        timeout-minutes: 45
-        working-directory: node-src
+      - name: Instrument SQLite B-tree transaction boundaries
         run: |
           set -euo pipefail
-          ./configure --without-npm --without-intl --without-inspector --without-lief --without-amaro --without-ffi --without-node-code-cache --v8-disable-temporal-support --disable-single-executable-application
-          make -j"$(nproc)"
-          out/Release/node --version
-          out/Release/node -p "JSON.stringify({node: process.version, sqlite: process.versions.sqlite})"
-          test "$(out/Release/node -p 'process.version')" = "v26.13.1"
-          test "$(out/Release/node -p 'process.versions.sqlite')" = "3.54.1"
+          test -f node-sqlite-source/deps/sqlite/sqlite3.c
+          python3 scripts/test-support/instrument-sqlite-btree.py node-sqlite-source/deps/sqlite/sqlite3.c
 
-      - name: Select instrumented runtime
-        run: echo "$GITHUB_WORKSPACE/node-src/out/Release" >> "$GITHUB_PATH"
-
-      - name: Run the same eight-way full-suite profile with native diagnostics
+      - name: Compile standalone diagnostic utility
         run: |
           set -euo pipefail
-          mkdir -p .artifacts
-          node --version
-          node -p "JSON.stringify({node: process.version, sqlite: process.versions.sqlite})"
-          ENTRY_SQLITE_BTREE_TRACE=1 npm run test:profile:full 2> .artifacts/sqlite-native-btree-trace.log
+          cc -O2 -g -Wall -Wextra -pthread \
+            -DSQLITE_THREADSAFE=1 \
+            node-sqlite-source/deps/sqlite/sqlite3.c \
+            scripts/test-support/sqlite-btree-diagnostic.c \
+            -ldl -lm -o sqlite-btree-diagnostic
+          ./sqlite-btree-diagnostic 2> sqlite-btree-native-trace.log | tee sqlite-btree-diagnostic.log
 
-      - name: Upload native SQLite diagnostics and test profile
+      - name: Verify native trace and lock outcomes
+        run: |
+          set -euo pipefail
+          grep -q 'phase=begin-failed' sqlite-btree-native-trace.log
+          grep -q 'busy_handler_eligible=0' sqlite-btree-native-trace.log
+          grep -q 'CASE ordinary-writer-contention: PASS' sqlite-btree-diagnostic.log
+          grep -q 'CASE retained-cursor-contention: PASS' sqlite-btree-diagnostic.log
+          grep -q 'CASE cursor-closed-retry: PASS' sqlite-btree-diagnostic.log
+          cat sqlite-btree-diagnostic.log
+          cat sqlite-btree-native-trace.log
+
+      - name: Upload standalone diagnostic output
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: sqlite-native-btree-diagnostics-${{ github.run_number }}
+          name: standalone-sqlite-btree-diagnostics-${{ github.run_number }}
           path: |
-            .artifacts/sqlite-native-btree-trace.log
-            .artifacts/unit-test-profile/
+            sqlite-btree-diagnostic.log
+            sqlite-btree-native-trace.log
           if-no-files-found: warn
           retention-days: 14
