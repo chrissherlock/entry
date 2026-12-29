@@ -1216,3 +1216,15 @@ The architecture should standardise reconciliation request/result semantics, sco
 7. Verify trace-header propagation for every outbox adapter and receiving middleware, not only the explicit Books adapter.\n8. Add contract/conformance and failure/replay tests. No tests were executed in this documentation/source-review step.
 
 **Current conclusion:** multiple authoritative audit stores are acceptable. The missing capability is demonstrated end-to-end lineage and an auditor/operator's ability to traverse it reliably. Do not create a central store as a substitute for solving identity, correlation, causation, retention, integrity and query semantics.
+
+
+### 11.26.6 Reconciliation endpoint correctness findings
+
+The Books bridge inventory and endpoint inventory must be kept separate from endpoint correctness. Source search confirms module control-balance routes in Assets, Payables, Payroll, Projects, Stock, Leasing, Loans, Treasury, Receivables and Investments. Books currently invokes five (Leasing, Receivables, Loans, Treasury, Investments); #1119 owns the five missing bridge branches (Assets, Payables, Payroll, Projects, Stock). Tax has no equivalent endpoint identified and is not assumed to be a control-account subledger.
+
+Two current endpoint defects mean that endpoint presence is not sufficient evidence of a valid reconciliation source:
+
+- **Payables:** `apps/payables/app.js` calculates the response by summing invoice `total_cents` for every non-REVERSED invoice through the as-of date. It does not scope by book/ledger and does not subtract payments, credits or other liability reductions. This cannot represent the outstanding AP control liability. Remediation: [#1125](https://github.com/chrissherlock/entry/issues/1125).
+- **Investments:** `apps/investments/service.js::getControlBalances` aggregates tax lots, disposals and pending outbox rows across the database. The route does not pass a book/ledger scope even though the underlying investment records carry `book_id`. It cannot safely be compared with a book-scoped Books control account. Remediation: [#1126](https://github.com/chrissherlock/entry/issues/1126).
+
+These findings were previously visible in the closed #935 financial-integrity audit and the Payables finding was also noted in #229. The follow-up issues do not reopen completed lifecycle work; they isolate the still-present reconciliation endpoint defects. #1119 must coordinate its Investments and Payables bridge branches with #1126 and #1125. No tests were executed in this source-review pass.
