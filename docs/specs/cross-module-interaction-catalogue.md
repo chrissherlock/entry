@@ -1265,3 +1265,56 @@ Source reviewed: `apps/receivables/service.js`, `apps/receivables/db.js`, `src/m
 
 
 **Durable-versus-diagnostic correlation clarification:** the inspected Receivables `ar_events_outbox` schema and Books `ledger_events_inbox` schema persist request/idempotency and posting identifiers but do not define a dedicated trace-ID column. Receivables `ar_operational_audit` can persist a trace ID; Books' upstream trace relationship is held by the separate diagnostic trace store. Since trace persistence is optional, bounded and best-effort, that relationship may be unavailable after loss, pruning or in-memory-only operation. Therefore trace IDs are supplementary navigation only. The durable audit traversal MUST use persisted business identifiers (source outbox ID, Books event ID, journal ID, plus the relevant local audit-record IDs) and MUST remain possible when diagnostic traces are unavailable.
+
+
+
+### 11.26.8 Representative workflow trace — Payroll to Leasing
+
+**Classification: PARTIAL — implemented operational hand-off with a durable event/inbox identity chain; complete actor/audit linkage, detached-worker trace continuity and worker lifecycle verification remain outstanding.**
+
+This workflow is deliberately distinct from provider remittance. Payroll confirms an actual deduction withheld from an employee's pay. It does not confirm that cash was paid to a financier or packaging provider, does not move the Leasing packaging pool, and does not create a second Books journal.
+
+**Producer and Books posting**
+
+- `apps/payroll/run-lifecycle-service.js` obtains the committed Books journal result before creating the completed Payroll run projection. In a Payroll SQLite transaction it persists the run, per-worker Payroll lines and calculation-batch links, then creates one immutable `PAYROLL_DEDUCTION_ACKNOWLEDGED` envelope for each qualifying applied novated deduction.
+- Each envelope carries `payrollRunId`, `payrollLineId`, `payrollJournalEntryId`, agreement/profile/deed/employee references, deduction component, applied amount, currency, effective/pay dates, source reference and supporting evidence. Zero-applied components are not represented as actual acknowledgements.
+- The Payroll acknowledgement outbox row is inserted in the same Payroll transaction as the completed run projection and posting-operation completion. `apps/payroll/db.js` gives the row a unique event ID and idempotency key, tenant/entity and ledger scope, immutable payload, delivery status, attempt count, retry time, lease token/expiry, last error, per-attempt request ID and response JSON. Update/delete triggers preserve the payload and outbox history.
+- The Payroll module remains authoritative for the payroll journal and the actual withheld deduction. The event references the Payroll journal ID; it does not ask Leasing or Books to create another posting.
+
+**Delivery and recovery**
+
+- `apps/payroll/acknowledgement-dispatcher.js` uses the shared destination-neutral outbox lifecycle with a Payroll-specific persistence adapter and signed Leasing delivery adapter. It validates that the persisted envelope's event ID and idempotency key match the outbox row before transmission.
+- The dispatcher sends the immutable envelope to Leasing with `Idempotency-Key`, `X-Entity-Id`, `X-Ledger-Id`, `X-Request-Id` and a first-party `X-Entry-Module-Auth` signature bound to the canonical envelope and entity/ledger scope. The adapter validates that the Leasing acknowledgement returns the expected event ID before marking the source row posted.
+- The shared lifecycle supplies lease-token-fenced claims, bounded request timeouts, retry scheduling, exhausted-attempt dead-lettering and safe replay. Payroll configures up to eight attempts with exponential backoff (capped at one hour), a 60-second lease and a 15-second request timeout. Permanent 4xx responses are not retried except 408 and 429.
+- The Payroll app attempts immediate dispatch after a calculation-batch post, lazily attaches an unref'd per-tenant 30-second retry poller on the first authenticated Payroll API request, and exposes a permission-protected manual dispatch route. This is a module-owned worker, not a shared scheduler or process-start scheduler.
+- **Existing lifecycle gap:** `router.closeAll` closes cached Payroll databases and clears the DB cache but does not clear `acknowledgementWorkerTimers`. A stale timer can continue to target a closed DB and leave the tenant slug in the timer map, preventing a recreated tenant with the same slug from attaching a new poller. #1034 AC-06 explicitly owns the worker stop/recreation and deterministic lifecycle tests. This is not a new #1109 remediation issue.
+
+**Receiver and authoritative evidence**
+
+- `apps/leasing/app.js` exposes the machine-to-machine Payroll inbox route. It checks the idempotency header against the signed envelope, requires entity and positive ledger scope, verifies the first-party Payroll signature and delegates to the Leasing-owned service.
+- `apps/leasing/employee-vehicle-event-contracts.js` defines the schema-v1 contract with `entry.pay` as producer, `entry.lease` as consumer and Payroll as posting owner. The contract expressly states that the acknowledgement creates no Books journal.
+- `apps/leasing/enterprise-service.js::recordEmployeeVehiclePayrollDeductionEvent` validates the event type/schema and authenticated scope, then checks agreement/profile/deed linkage, employee identity, agreement effective dates, payload hash and idempotency. It persists an immutable row in `employee_vehicle_payroll_deduction_events`, including source event ID, idempotency key, entity/ledger, agreement/profile/deed, component and amount, Payroll run/line/journal IDs, source reference, evidence and payload. Replayed identical events return the existing row; conflicting reuse is rejected.
+- Leasing's agreement history query reads those persisted inbox records. The receiver does not change packaging-pool transactions or emit a Books event. Treasury provider remittance remains a separate, bank-evidence-backed interaction and must not be inferred from this Payroll acknowledgement.
+
+**Durable cross-store links and gaps**
+
+The durable chain can be reconstructed using the Payroll run and calculation-batch/line links, the Payroll journal ID, the Payroll outbox event ID/idempotency key, the source outbox's persisted response, and the same event ID in Leasing's immutable inbox row. The Payroll envelope and Leasing inbox both retain the Payroll run, line and journal identities. These are distinct from the source outbox row ID and per-attempt request ID.
+
+However, the mounted Payroll calculation-batch audit call (`apps/payroll/app.js`, action `payroll.calculation_batch_post`) records the initiating request user and the calculation-batch target, with run ID and journal ID in its details; it does not record the individual acknowledgement outbox event IDs. It therefore provides a route from the audit record to the Payroll run/journal, but not a direct audit-row-to-each-Leasing-inbox-event link. The inbox route does not append a corresponding shared audit record; its immutable domain inbox row is the receiver-side operational evidence. The broader audit call-site inventory and initiating-principal continuity remain within #1102/#1103.
+
+**Tracing distinction**
+
+- The Payroll delivery adapter sends `X-Request-Id` but does not send `X-Trace-Id`. The shared outbox creates and persists a distinct `req_pay_*` delivery request ID per attempt.
+- The shared dispatcher captures an active trace context when one exists and emits outbox spans through the tracing bridge. An immediate dispatch invoked inside the authenticated calculation-batch request can inherit that request's asynchronous context. The detached 30-second timer does not establish a parent/background trace context or pass the application's configured tracer into the dispatcher; its diagnostic spans therefore cannot be assumed to reach the durable trace store.
+- Because the Payroll adapter does not propagate `X-Trace-Id`, the Leasing receiver creates its own local request trace without a durable upstream trace link to the Payroll dispatch. The Leasing inbox schema does not persist the inbound request ID as a separate field.
+- This is an observed trace-continuity gap, not a failure of the durable event/inbox identity chain. Trace IDs remain best-effort diagnostics; durable lineage must use the event, run, line and journal identifiers.
+
+**Existing test evidence (inspected, not executed in this documentation pass)**
+
+- `test/integration/modules/leasing/employee-vehicle-payroll-events.test.js` covers signed acceptance, duplicate replay, tampered payload/signature, entity-scope tampering, idempotency conflict, wrong employee attribution, persisted agreement history, no packaging-pool movement, timeout-after-Leasing-commit followed by replay with exactly one inbox row, and the shared outbox lifecycle against a real Leasing inbox.
+- `test/integration/payroll/payroll-acknowledgement-dispatch.test.js` covers the Payroll dispatcher lifecycle. The module-level test does not establish the tenant timer's deletion/recreation lifecycle; #1034 AC-06 explicitly requires deterministic worker lifecycle tests and remains IN PROGRESS.
+- No tests were run for this source/documentation review.
+
+**Conclusion:** Payroll→Leasing is a real, signed, idempotent asynchronous business interaction with a durable producer outbox and immutable receiver inbox. Its operational meaning and accounting boundary are clear. It is not yet a fully verified end-to-end audit/trace chain: audit records do not directly enumerate each acknowledgement event, detached worker tracing is not explicitly parented/persisted, the receiver does not persist a request/trace link, and the timer lifecycle gap remains owned by #1034 AC-06. Do not describe the Payroll acknowledgement as provider settlement or as a second Books posting.
+
+Source reviewed: `apps/payroll/run-lifecycle-service.js`, `apps/payroll/db.js`, `apps/payroll/acknowledgement-dispatcher.js`, `apps/payroll/app.js`, `apps/leasing/app.js`, `apps/leasing/employee-vehicle-event-contracts.js`, `apps/leasing/enterprise-service.js`, `docs/api/leasing-v1.md`, `docs/specs/modules/entry-pay.md`, `docs/specs/modules/entry-lease.md`, `docs/request-tracing.md`, `src/middleware/request-tracing.js`, `packages/shared-outbox/index.js`, `test/integration/modules/leasing/employee-vehicle-payroll-events.test.js` and `test/integration/payroll/payroll-acknowledgement-dispatch.test.js`.
