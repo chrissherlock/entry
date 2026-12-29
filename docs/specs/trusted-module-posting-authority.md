@@ -41,6 +41,8 @@ Implementation: [`packages/shared-config/trusted-url.js`](../../packages/shared-
 
 The proof binds the producer key, GUID (including the empty string when no GUID is used), and immutable idempotency key. It does **not** bind the event payload, actor, entity, ledger, event type, or request ID. Those values are independently validated by the Books request and domain pipeline. The event namespace check binds the event type to the canonical producer after HMAC verification; idempotency and payload-hash checks protect replay consistency.
 
+The same limitation applies to the initiating action timestamp and source-action/source-record/source-audit references required by the canonical provenance contract: this HMAC does not protect them. They must be carried in the versioned, receiver-verifiable security context and linked to durable source, inbox and journal identifiers under #1102/#1103/#1104. Do not treat `X-Request-Id` or `X-Trace-Id` as substitutes for those durable references; trace IDs remain diagnostic only.
+
 ### Secret configuration and process boundaries
 
 The signer/verifier selects its key in this order:
@@ -64,6 +66,7 @@ The current implementation uses a shared internal secret across first-party disp
 | `Idempotency-Key` | Immutable outbox event key; sent as request header | Deduplication identity and one of the HMAC inputs. |
 | `X-Entity-Id`, `X-Ledger-Id` | Explicit event/dispatcher context | Target scope, independently resolved and authorised for the initiating principal by Books. |
 | `X-Request-Id`, `X-Trace-Id` | Request/trace correlation | Diagnostics only; neither grants authority nor changes accounting decisions. |
+| `initiatedAt`, `sourceActionRef`, `sourceRecordRef`, `sourceAuditRef` | Required target fields in the canonical security/provenance context defined by #1102/#1104; source values are created by the owning module and validated at the receiver. | Original business-action time and stable source action/record/audit references. These are not currently bound by the dispatch HMAC. |
 | `sourceSystem`, `eventType` | Event body | Claims that Books checks against canonical module identity and the event namespace. They are not trusted merely because they are present. |
 
 The Books controller resolves the GUID from `X-Module-Guid` first, then `body.sourceModuleGuid`. The dispatchers send the same `moduleGuid` in both places when one is present and sign that value. **The GUID is not itself proof of producer authority.** In particular, the current Stock and Loans HTTP dispatch routes accept a GUID from the request header/body and pass it to their server-side dispatcher; Books binds that supplied value into the HMAC and separately enforces GUID ownership through control-account ownership rules where applicable. Do not treat a caller-supplied GUID as trusted configuration or use it as a substitute for the HMAC. A missing GUID is represented by the empty string in the HMAC inputs; single-database deployments may legitimately have no module GUID.
