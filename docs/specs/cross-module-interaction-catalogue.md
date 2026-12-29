@@ -1596,3 +1596,42 @@ The source and existing test inventory were reconciled against the outstanding t
 4. Keep durable audit traversal independent: missing/dropped/pruned trace events must not break the durable business-action chain.
 
 **Disposition:** Existing tests cover most normal persistence, queue-capacity, pruning, retention, correlation and tenant-isolation behaviours, but worker failure and full app deployment wiring remain unverified. No tests were executed in this source/documentation pass. #1103 retains audit traversal/durability; #1129 retains cross-module propagation; this catalogue records the shared-service evidence and gaps.
+
+### 11.26.14 Treasury → Leasing bank-evidenced provider-remittance walkthrough
+
+The provider-remittance path is implemented in the reviewed branch. It is a distinct Treasury-to-Leasing operational event, not a Books ledger-event delivery and not a Payroll deduction acknowledgement. The previously open implementation work is tracked by closed #556 and #585.
+
+**1. Treasury settlement evidence and source records**
+
+- `settleProviderRemittance()` runs inside a Treasury database transaction. It requires a released payment, exact entity/ledger match, matched bank statement line and Treasury transaction, correct source bank account, payment type/sign/amount/currency, matching release reference and beneficiary, and a cleared/posted Treasury transaction with persisted positive Books ledger-event and journal-entry IDs.
+- It verifies that allocation rows sum exactly to the payment amount and match entity, ledger, currency and provider. It hashes a settlement evidence bundle containing payment/release identity, bank import/line, parsed-record and file hashes, transaction, external reference, amount/currency/value date, Books event/journal IDs and allocation evidence.
+- It writes `treasury_payment_settlements` with `settled_by`, timestamp, evidence digest and evidence JSON; updates the payment and statement-line state; then inserts one `treasury_remittance_outbox` row per allocation and links each allocation to its local outbox row. These writes are in the same Treasury transaction.
+- The immutable event envelope carries schema version, producer `entry.treasury`, entity/ledger scope, stable `eventId` and idempotency key, plus payment/allocation, agreement/profile/deed/component, amount/currency, provider/invoice references, bank evidence IDs/digest and the separate Books ledger-event/journal IDs. It does not carry a typed initiating-principal assertion or a trace ID.
+
+**2. Signed delivery and Leasing receiver**
+
+- Treasury uses the shared outbox lifecycle with a custom operational adapter, not the Books `/api/v1/ledger-events` adapter. Before delivery, it validates the persisted event type, producer, scope, source event ID and idempotency key.
+- `employeeVehicleEventSignatureKey()` hashes the canonical full event envelope together with entity and ledger scope. The adapter sends the idempotency, entity, ledger and request-ID headers plus the first-party module HMAC. The HMAC is payload-and-scope-bound for this event contract, but its outer dispatch proof still uses the shared first-party dispatch secret; it does not create per-module cryptographic isolation.
+- The Leasing machine-to-machine route verifies the Treasury producer proof, requires the idempotency header to match the envelope, and passes the authenticated entity/ledger context to the domain service. The receiver independently checks schema version, producer/event ownership, scope, agreement/profile/deed relationship, agreement dates, financier/provider identity and reference, payload hash, idempotency and allocation uniqueness before inserting the immutable inbox record.
+- The Leasing inbox stores the producer event ID, idempotency key, payload hash, producer, tenant/ledger, payment and Books IDs, agreement/profile/deed/component, amount/currency, provider references, bank evidence references/digest and payload/evidence. It does not store the Treasury local outbox row ID, initiating actor, request ID or trace ID.
+- The producer's `source_event_id` is the stable event ID echoed by Leasing as its inbox `event_id`; Treasury also stores the acknowledged Leasing event ID in `leasing_event_id`. The local Treasury outbox row ID remains a separate identity. Books ledger-event and journal-entry IDs are separate again and refer to Treasury's bank-cash posting, not a second Leasing journal.
+
+**3. Acknowledgement, retry, reversal and recovery**
+
+- The adapter accepts success only when Leasing returns the expected event ID. The token-fenced persistence callback records that acknowledgement and changes the allocation from `SETTLED` to `ACKNOWLEDGED` in the same local completion transaction.
+- A lost HTTP response after Leasing commits is covered by the integration test: retry with the same idempotency key returns the existing Leasing inbox event, leaves exactly one inbox row and allows Treasury to persist the acknowledgement.
+- Reversal is a new bank-evidenced event. Treasury requires an acknowledged original allocation, matched/cleared bank return and separate Books event/journal acknowledgement; it prevents reversal beyond the unreversed amount. The reversal envelope links the original Leasing event and allocation and carries reason and its own bank/Books evidence. Leasing stores an immutable reversal inbox row referencing the original event. Partial reversals are supported; Treasury marks the allocation `REVERSED` only after every partial reversal is acknowledged by Leasing.
+- Manual dead-letter replay is entity/ledger scoped, requires actor and reason, retains the original source event ID/idempotency key/payload, and writes an immutable replay record with prior attempts, actor and reason.
+
+**4. Audit and traceability gaps**
+
+- Treasury's settlement, allocation, reversal and replay records provide durable domain evidence and join keys. The settlement/reversal/replay actor fields are populated by the HTTP routes from `req.user.username` (or the fallback `operator`); they are not a typed immutable principal/actor assertion. The event envelope and Leasing inbox do not preserve that actor. #1102 must establish initiating-principal continuity and #1103 must define how this domain evidence joins the common audit history.
+- Treasury outbox has a request-ID field, and the adapter sends `X-Request-Id`, but it does not send `X-Trace-Id`; the Leasing inbox does not persist request or trace IDs. Cross-store lineage therefore relies on durable payment/allocation/source-event/acknowledgement/Books IDs, not tracing. #1129 owns propagation; diagnostics are supplementary.
+- The current Treasury/Leasing integration test exercises the real Leasing HTTP receiver and Treasury dispatcher, including timeout-after-commit replay and partial reversal. In the scenario, Books acknowledgement IDs are seeded onto the Treasury transaction rather than created by a live Books delivery within the same test. The Treasury service tests separately prove that remittance settlement is blocked until those Books IDs exist. This is strong boundary coverage, but not one single end-to-end test from Books posting through bank evidence and Leasing acknowledgement.
+
+**5. Current source/documentation reconciliation**
+
+- #556 and #585 are closed and the current Treasury/Leasing module specifications describe the implemented producer/receiver.
+- The ADR-0008 current-state addendum, ADR-0018 implementation-status paragraph and `src/models/shared/domain-ownership.js` still contained stale text saying no Treasury producer/receiver existed or omitting the Treasury events. Those records are corrected in this update; historical pre-migration descriptions remain identified as history.
+
+**Disposition:** The operational event and bank-evidence checks are implemented; the durable chain is traversable through stable business identifiers, without a single shared audit database. Typed actor provenance and explicit trace propagation remain gaps owned by #1102/#1103/#1129. No tests were executed in this source/documentation pass.
