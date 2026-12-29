@@ -27,7 +27,20 @@ This catalogue is the business-facing source of truth for those interactions. It
 8. **Observable outcomes.** Acceptance, rejection, retryability, idempotency and reconciliation outcomes MUST be explicit.
 9. **Distinct responsibilities remain distinct.** Similar transport does not justify collapsing distinct business facts or domain records into one generic operation.
 10. **Consolidate genuine duplication.** Duplicated or fragmented implementations MUST be identified, tracked and converged where semantics are genuinely the same. Each independently actionable remediation stream receives its own issue after duplicate search and canonical issue-standard review.
+11. **No direct cross-module state mutation.** A module MUST NOT write another module's private data or bypass its business rules. Cross-module changes use an explicit business command/capability and are independently validated and executed by the owning receiver. Query/read access is also controlled by the receiver. Direct data-level access is limited to separately authorised and audited migration, provisioning, backup/restore or disaster-recovery operations—not routine integration.
 
+## 2.1 Module ownership and interaction boundary
+
+A module's membership in Entry establishes neither blanket mutual trust nor shared ownership of business data. Modules cooperate through explicitly published business capabilities. The producer states business intent; the receiver retains authority over validation, processing and persistence.
+
+- A producer MUST NOT update another module's tables, database files, private APIs or internal state directly in normal runtime operation.
+- A producer MUST request a defined business operation. It MUST NOT send arbitrary low-level field/table mutations or prescribe the receiver's internal persistence steps.
+- The receiver independently authenticates the caller, checks the delegated operation and scope, validates business preconditions and invariants, and commits its own state transition.
+- Read/query interactions are also controlled: the receiving owner decides what information may be disclosed, to which tenant/principal and at what access tier.
+- Direct data-level access is reserved for explicitly authorised operational tasks (migration, provisioning, backup/restore or disaster recovery), separated from ordinary module identities and covered by audit, documentation and tests.
+- Shared platform services enforce their own capabilities and do not become generic bypasses around module ownership. External systems are separate, lower-trust principals whose data is validated at the receiving boundary.
+
+The contract catalogue must identify the owning receiver, the permitted business operation, scope and security requirements for every interaction that can disclose or change state.
 ## 3. Interaction taxonomy
 
 | Type | Meaning | Producer/consumer expectation |
