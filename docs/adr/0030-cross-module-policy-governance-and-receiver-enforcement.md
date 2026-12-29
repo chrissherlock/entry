@@ -16,12 +16,12 @@ A single policy vocabulary and governance model is needed across Entry modules, 
 
 1. Adopt a logical **Policy Decision Point (PDP) / Policy Enforcement Point (PEP)** separation.
 2. Every receiving module MUST be a PEP and MUST enforce the final allow/deny result before side effects.
-3. Policy definitions, canonical action identifiers, grant governance and policy versioning have authoritative ownership. A module cannot unilaterally alter a shared producer grant.
+3. Policy definitions, canonical action identifiers, grant governance and policy versioning have authoritative ownership. Action identifiers MUST reuse Entry's canonical Permission DAG node key (`module:resource:action`) and node metadata; no parallel/free-form permission vocabulary is introduced. A module cannot unilaterally alter a shared producer grant.
 4. A shared PDP or common policy library MAY calculate reusable policy decisions, but the receiving module remains responsible for validating its own resource ownership, tenant/entity/ledger scope, workflow state and business invariants.
 5. A policy decision MUST be bound to the exact caller, subject, producer, recipient, action, resource scope, grant version and request/payload identity. A decision for one request cannot be replayed for another.
 6. Policy evaluation MUST fail closed when required identity, grant, ownership or policy evidence is missing, invalid, stale beyond the approved bound or unavailable.
 7. Local caching is permitted only with explicit maximum staleness, revocation invalidation and outage semantics. No indefinite stale allow.
-8. Human RBAC/SoD, machine delegation grants and receiver-local domain rules are separate policy inputs. A policy result cannot manufacture a missing human permission or override Books accounting controls.
+8. Human RBAC/SoD, machine delegation grants and receiver-local domain rules are separate policy inputs. Human permissions use the existing `G_dep` prerequisite DAG and identity-aware `G_sod` conflict graph over canonical `module:resource:action` nodes; `access_tier` remains orthogonal data visibility. Machine grants reference canonical action nodes but do not become human role grants or bypass subject permission/SoD checks. A policy result cannot manufacture a missing human permission or override Books accounting controls.
 9. Allow and deny decisions, policy/grant changes and material policy failures link to the shared audit mechanism in #1103.
 
 ## Alternatives considered
