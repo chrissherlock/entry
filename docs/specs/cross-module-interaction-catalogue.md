@@ -41,6 +41,21 @@ A module's membership in Entry establishes neither blanket mutual trust nor shar
 - Shared platform services enforce their own capabilities and do not become generic bypasses around module ownership. External systems are separate, lower-trust principals whose data is validated at the receiving boundary.
 
 The contract catalogue must identify the owning receiver, the permitted business operation, scope and security requirements for every interaction that can disclose or change state.
+
+### 2.2 Mandatory module-to-module API boundary
+
+Every business-module interaction MUST cross the receiving module's published API boundary, including when both modules are mounted in the same Node.js process. This is a logical ownership boundary, not a requirement to deploy modules in separate processes.
+
+- A module MUST NOT receive another module's router or service object through application composition and invoke it directly.
+- A module MUST NOT import another module's private service, model, repository, database helper or internal business implementation to perform a cross-module operation or read module-owned business data.
+- A module MUST NOT open or query another module's database as a substitute for its API.
+- Synchronous queries and commands MUST call the receiver's published endpoint. Asynchronous events MUST enter through the receiver's published ingestion endpoint. Shared transport clients may wrap these API calls but MUST NOT bypass the receiver boundary.
+- The receiver MUST authenticate the calling principal/service, validate the exact operation and delegated resource scope, apply its own business rules and record its decision.
+- In-process calls remain valid within a module's own implementation and to genuinely neutral shared platform primitives. They MUST NOT exercise another module's business authority.
+- Same-process deployment is permitted; same-process service invocation across module ownership boundaries is not.
+
+Every catalogue entry for a synchronous module interaction must record the receiver endpoint, caller identity/capability, tenant/book/ledger/entity scope, request/response contract, timeout, idempotency and failure semantics.
+
 ## 3. Interaction taxonomy
 
 | Type | Meaning | Producer/consumer expectation |
@@ -1403,6 +1418,39 @@ Books defines `LedgerError` in `src/models/ledger/ledger.js`. A repository-wide 
 - Books may retain `LedgerError` and its Books-specific validation semantics; non-Books modules must not import it merely to communicate HTTP status or error code.
 
 **Status:** SOURCE DEPENDENCIES CONFIRMED; no code changed and no tests executed.
+
+
+### 11.24.20 Non-conforming Loans→Treasury in-process service call
+
+**Required boundary:** Module-to-module business communication must cross the receiver's published API endpoint. Co-location in one Node.js process does not create an exception.
+
+**Observed source path:**
+
+- `src/app.js` constructs `treasuryApp` and passes the router object into Loans: `createLoanApp({ ...erpAppOpts, treasuryApp })`.
+- `apps/loans/app.js` accepts the `treasuryApp` dependency. The `POST /api/v1/audits/interest-cycle` handler calls `treasuryApp.getTreasuryContextForSlug(slug)`, then `tCtx.service.getDailyClearedBalanceFeed(accountId, dates)` directly.
+- Treasury separately exposes `GET /api/v1/accounts/:id/daily-balances`, but the Loans handler does not call it.
+- The Loans handler also accepts `treasuryDailyBalances` from the request body when the direct service path is unavailable. That allows caller-supplied data to stand in for the authoritative Treasury feed.
+- The Treasury endpoint currently uses ordinary user authentication/app-access middleware; this source review did not establish a dedicated Loans service capability or a verified delegated caller contract for this read.
+
+**Security and correctness consequences:**
+
+1. Loans bypasses the Treasury receiver boundary and its opportunity to authenticate the calling module, authorise the exact read operation, and enforce Treasury-owned account scope.
+2. The direct service method receives only account ID and date range. It does not receive caller book/ledger/entity scope or a capability/delegation assertion.
+3. The Loan route does not establish the relationship between the requested Loan facility and the Treasury account's book/entity/ledger ownership before using the returned data.
+4. Client-supplied balance arrays are not authoritative Treasury evidence and must not be accepted as a fallback for an offset audit.
+5. The current integration test demonstrates the user-facing workflow but does not assert the module-to-module transport boundary or negative scope/capability cases.
+
+**Required correction — owner #1033 AC-08.2, architecture owner #1104:**
+
+- Remove `treasuryApp` from `createLoanApp()` and from application composition.
+- Loans must call Treasury's published `GET /api/v1/accounts/:id/daily-balances` endpoint. The request must authenticate Loans as the calling service and carry only the explicitly delegated, tenant/book/entity/ledger-scoped read capability plus initiating-principal context where applicable.
+- Treasury must independently validate service identity, audience, operation capability, account ownership, book/entity/ledger scope and date range before returning balances.
+- Loans must validate that the requested facility belongs to the active tenant/ledger/entity and that the Treasury account is the facility's authorised offset account. Fail closed on missing or mismatched scope.
+- Remove request-body `treasuryDailyBalances` as an authority/fallback path. An interest audit requiring offset data must use the authenticated Treasury response or fail closed; no caller-supplied array may impersonate the Treasury source.
+- Apply the explicit `loan_audit.manage` action permission to the interest-cycle operation, and preserve initiating principal, service caller, delegated capability, request/trace correlation and source account in audit evidence.
+- Test the actual API boundary, authentication/capability failures, wrong audience, wrong tenant/book/entity/ledger, mismatched facility/account, unavailable Treasury, malformed response and caller-supplied balance injection.
+
+**Classification:** CONFIRMED IMPLEMENTATION VIOLATION. This is not merely a future hardening recommendation. The in-process call is present in current source and must be removed. No code changes or tests were performed during this catalogue review.
 
 ## 11.25 External systems and third-party boundary — first source-backed inventory
 
