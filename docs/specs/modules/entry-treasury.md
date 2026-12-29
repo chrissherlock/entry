@@ -62,7 +62,7 @@ flowchart LR
 - **International (`NZ`, `UK`, `US`, `EU`):** IBAN/SWIFT/Sort-Code/Routing-Number institutional metadata, ISO-4217 account currency, and MT940/CAMT.053 bank statement formats.
 
 ### 3.1 Bank-evidenced provider remittance boundary (#556, #585)
-Payment approval is a segregation-of-duties decision, not proof of payment. A payment must be explicitly released with an external bank payment reference, allocated cleanly across agreement/profile/deed components, matched against an imported bank statement line and Books-posted Treasury transaction, and dispatched via `treasury_remittance_outbox` (`PROVIDER_REMITTANCE_ACKNOWLEDGED` / `PROVIDER_REMITTANCE_REVERSED`) to the Leasing operational inbox without creating a duplicate Books journal.
+Payment approval is a segregation-of-duties decision, not proof of payment. A payment must be explicitly released with an external bank payment reference, allocated cleanly across agreement/profile/deed components, matched against an imported bank statement line and a cleared Treasury `PAYMENT` transaction with separate Books event and journal acknowledgements persisted, before dispatch via `treasury_remittance_outbox` (`PROVIDER_REMITTANCE_ACKNOWLEDGED` / `PROVIDER_REMITTANCE_REVERSED`) to the Leasing operational inbox. **Current-state limitation:** `settleProviderRemittance()` enforces this Books-evidence gate, but `createTransactionFromStatementLine()` currently emits Books events only for FEE and INTEREST_CREDIT. The Books identifiers in the focused remittance integration fixture are seeded directly. The end-to-end Treasury PAYMENT-to-Books posting path therefore remains incomplete; do not treat the operational hand-off test as proof of that upstream accounting path.
 
 ---
 
