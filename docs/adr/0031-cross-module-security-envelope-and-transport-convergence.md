@@ -47,3 +47,10 @@ A common security contract must survive transport changes and delayed delivery w
 - What canonical serialization and payload digest definition will be used?
 - Should event proof be signed by the producer, issuer, or both, and how are keys isolated per module?
 - What exact event acceptance/revocation cutoff applies to queued work and recovery?
+
+
+## Additional open question — outbound recipient trust
+
+- What outbound webhook destination policy applies to configured target URLs: permitted host/IP classes, DNS resolution and rebinding, redirects, HTTPS/TLS, proxy handling and deployment-level egress restrictions? How is the resolved recipient cryptographically/operationally bound to the approved subscription?
+
+The source finding and bounded implementation are tracked in [#1122](https://github.com/chrissherlock/entry/issues/1122). No destination policy is selected by this Proposed ADR; the decision requires threat-model review and explicit approval before implementation.
