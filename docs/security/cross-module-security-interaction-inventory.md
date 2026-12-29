@@ -616,3 +616,56 @@ The generic platform is not a named provider integration: no bank, ATO, payroll-
 The repository-level configuration sweep found no provider-specific environment variable families or production SDK dependencies for banks, ATO, payroll providers, payment gateways, external identity, cloud storage or FX rate services. Root `package.json` has Express as its only production dependency. No `.env.example` file was present at the inspected branch path. The `*_BASE_URL` values found in source point to Entry-owned Books/Leasing/module services. The generic webhook subscription target is the only configurable arbitrary external HTTP destination located and is tracked by #1122.
 
 This does not establish the absence of external integrations in a production host environment, reverse proxy or operator-managed secret store; those deployment surfaces remain NOT INVESTIGATED. No tests or deployment runtime checks were executed.
+
+
+## 27. Shared audit, provenance, tracing and reconciliation services — 2026-12-29
+
+### 27.1 Finding: one shared API facade does not yet mean one authoritative audit mechanism
+
+The current application exposes a `resolveAudit` adapter to mounted satellite modules, but the adapter resolves through the request-scoped application context. It is not evidence of a separate, deployment-wide audit service or a single canonical append-only event store. The current `audit_logs` implementation (`src/models/auth/audit.js`) is backed by the active Books/tenant database and has its own hash-chain extension (`src/models/ledger/audit-chain.js`). The API is reused in some routes and satellite applications, but adoption is selective and writes are not uniformly atomic with the business transaction.
+
+Source-backed stores/mechanisms identified in the current inventory:
+
+| Store / mechanism | Current owner and role | Architectural disposition |
+|---|---|---|
+| `audit_logs` + `src/models/auth/audit.js` + `audit-chain.js` | Books/tenant user, role, period, ledger and selected module-action audit; SHA-256 row chain and auditor export. | Candidate source for common audit semantics, but current per-tenant DB placement and API do not alone establish the final cross-module service. |
+| `audit_log_entries` + `src/models/core/audit.js` | Core domain append-only hash-chained entries with actor, module, action, entity, request/correlation, batch/idempotency and before/after state. | Separate Core governance/domain audit authority; must be mapped and linked, not silently merged or retired. |
+| `catalog_audit_events` + Catalog archiver | Platform Catalog security/administrative events, append-only and hash-chained with checkpointed archival. | Separate Catalog Admin trust realm and lifecycle; must remain distinct from ERP business audit. |
+| `erp_audit_logs` / governance receipt path | Tenant ERP governance audit and receipt of Books governance audit intents. | Separate tenant-governance domain; reconcile event lineage and actor semantics with common contract. |
+| `books_governance_audit_events` + outbox | Immutable Books governance intent committed atomically with selected Books mutations, then delivered to ERP governance receiver. | Existing purpose-specific cross-boundary audit integration; a strong atomicity pattern, but not a general all-module audit service. |
+| `ar_operational_audit` | Receivables actor/ledger/subject and outbox linkage. | Preserve as Receivables operational evidence; bridge common audit identity and lineage. |
+| `loan_statement_audits` / Loan audit service | Loan statement and reconciliation-specific audit evidence. | Preserve as Loan domain evidence; link to shared provenance. |
+| Treasury match/unmatch/exclude decisions and remittance replay audit | Append-only bank-statement decisions with actor, method, timestamp and reason; other payment lifecycle evidence. | Preserve as Treasury operational evidence; common audit must reference decisions rather than replace them. |
+| Tax assessment/period decision records and Leasing approval/committee decisions | Domain-specific statutory and approval decisions, some immutable. | Preserve domain authority; map event taxonomy, actor and lineage. |
+| Payables / Payroll actor and lifecycle fields | Mixed actor/provenance columns, payment hand-off and payroll lifecycle records; not a uniform audit API. | Inventory each write path and bridge required events; fields alone are not an audit trail. |
+| Assets / Projects / Investments / Stock | No dedicated module-wide audit table established by this search; this is not proof that no audit evidence exists in services, outboxes or individual workflows. | Source-wide call-site and schema verification remains open. |
+
+Books controllers and some satellite app routes call `audit.record()` / `resolveAudit(req).record()`. The API shape is reused, but the underlying storage is not universal, the event vocabulary is caller-defined, and the current inventory does not prove complete module coverage or atomic coupling between business mutation and audit append. Some domain records are already append-only/hash-chained; others are actor columns or outbox linkage only. AC-01 must distinguish an audit event from a domain decision record, business record, outbox envelope and trace event.
+
+### 27.2 Provenance is related to audit, but is not yet one canonical lineage contract
+
+Initiating actor, immediate authenticated producer, dispatcher/service identity, delegated authority, receiving-module decision, source event, outbox delivery and resulting Books journal are represented across different fields and records. Receivables `ar_operational_audit` and outbox linkage provide one source-side example; Books `ledger_events_inbox` and journal provenance provide receiver-side evidence; governance envelopes carry a separate source event and integrity hash. #1102 owns the end-to-end initiating-principal contract and must define the canonical lineage joins. A shared audit event must not invent or accept a caller-asserted initiator; it must consume verified provenance from the security boundary.
+
+### 27.3 Tracing is a shared diagnostic mechanism, not the authoritative audit trail
+
+`src/middleware/request-tracing.js` provides common request/background tracing and `src/models/diagnostics/trace-store.js` persists traces. In Catalog multi-database mode, the durable `traces.db` is shared by application workers using the same data directory; it is separate from Catalog and tenant business databases. Trace writes use a bounded asynchronous queue and worker, are best-effort, and may be dropped when capacity or persistence fails. Trace records have bounded retention/event counts and diagnostic context. Separate downstream services create their own local trace IDs and link to upstream trace IDs rather than sharing one global trace aggregate.
+
+ADR-0014 and `docs/request-tracing.md` explicitly state that traces are not immutable financial audit, proof of authorisation or accounting truth. Preserve this separation. The target architecture should standardise correlation/causation links between trace IDs and authoritative audit/provenance records, but MUST NOT use trace persistence as the commit record for a business action or as evidence that a mutation succeeded.
+
+### 27.4 Reconciliation is a family of domain-owned authorities, not one generic shared ledger
+
+No single universal reconciliation service/store was established. Current mechanisms have different owners and questions:
+
+- **Books bank/GL reconciliation:** Books-owned statement reconciliation sessions and accounting balances; Books is authoritative for the ledger and its bank-account reconciliation.
+- **Treasury bank-evidence reconciliation:** Treasury-owned immutable imports/statement lines, append-only match/unmatch/exclude decisions, and Treasury reconciliation sessions/items. Completion means every imported line has a Treasury disposition; it does not mean Books GL reconciliation is complete. ADR-0016 and `docs/operations/treasury-bank-statement-import.md` preserve this distinction.
+- **Subledger control-account tie-out:** ADR-0006 defines a common `GET /api/v1/reconciliation/control-balances` contract exposed by owning modules and an orchestrating Books report. It is a shared contract and aggregation boundary, not a shared database or universal reconciliation engine. #1041 owns verification of cross-module posting/reconciliation contracts.
+- **Loan statement reconciliation:** Loan-owned statement/shadow-schedule comparison and `loan_statement_audits`; it is not interchangeable with bank reconciliation or Books control-account tie-out.
+- **External-reference reconciliation:** Books integration observability compares external references to Books records; this is integration-specific matching, not a general subledger reconciliation service.
+
+These mechanisms should share common concepts where justified (scope, as-of/effective date, source/target authority, status, exception, evidence, correction and lineage), but their authoritative records and completion criteria remain domain-owned. Do not centralise unlike reconciliation state merely to create one table or service.
+
+### 27.5 Architecture conclusion and remaining verification
+
+The target is **one canonical contract and one authoritative writer per responsibility**, not one physical database for every kind of evidence. Common audit/provenance needs a canonical shared write/query contract and traceable links; Catalog Admin, ERP governance, Books audit and module operational decision records retain distinct authority where their domains require it. Tracing remains diagnostic. Reconciliation remains domain-owned with shared interoperation contracts and Books aggregation where Books owns the ledger comparison.
+
+AC-01 remains IN PROGRESS. The source search above is a first architectural classification, not a complete per-module write-path inventory. Still required: exact `resolveAudit` storage/context wiring; all module audit call sites and direct local writes; transaction atomicity of each audit event; actor taxonomy and trusted provenance source; retention and access semantics across databases; full Assets/Projects/Investments/Stock audit search; reconciliation API coverage/semantics for all modules; and tests/operational evidence. No tests were executed in this documentation pass.
