@@ -666,6 +666,23 @@ Do not append unbounded ledgers/source transcripts/repeated snapshots; mark test
 Update this standard when workflow, agent capabilities or repository conventions change. Keep the companion template and github-issue-triage skill aligned. Issues should link here rather than duplicate this standard.
 
 
+### Whole-issue readability and structure review on every update (mandatory)
+
+Before **every** edit to a GitHub issue body, inspect the **entire live issue**, not only the sentence, table cell or section that prompted the update. This applies to progress updates, evidence changes, scope/acceptance changes, dependency and child-checklist maintenance, PR registers, closure preparation and ordinary documentation corrections.
+
+Review the issue as a reader sees it in GitHub:
+
+- **Canonical structure:** metadata table is first; applicable sections follow the prescribed order; heading levels are consistent; no duplicated or misplaced sections.
+- **Readability:** paragraphs express one coherent point and are short enough to scan; multi-topic explanations are divided into descriptive subheadings, short paragraphs or bullets; lists have clear grouping and indentation.
+- **Tables:** use tables for compact, genuinely tabular information. Do not force long explanations, multiple actions, dense evidence or multi-line prose into wide tables. Convert those sections into descriptive headings and bullets, or a short table with supporting detail below it.
+- **Information architecture:** separate purpose, scope, decisions, current status, next actions, acceptance criteria, gate evidence, dependencies, related work and historical notes. Put each fact in its authoritative section; avoid duplicated explanations and repeated link chains.
+- **Consistency and preservation:** check that titles, metadata, labels, parent/child relationships, acceptance IDs, checkboxes, progress totals, statuses, PR/commit state, evidence and update history agree. Preserve exact meaning, scope, ownership, links, technical detail and evidence when restructuring. Do not silently weaken, remove, reclassify or mark work complete.
+- **Language and rendering:** use descriptive headings and link labels, consistent terminology, valid Markdown, readable code spans/fences and no malformed tables or accidental raw markup.
+
+If any part of the issue is hard to scan, structurally inconsistent, overly dense, repetitive or malformed, **repair it as part of the same update**. Do not merely append a readable paragraph to an otherwise unreadable issue or leave neighbouring dense content untouched. Prefer small structural repairs that improve the whole issue without unnecessary cosmetic churn. For wide tables, move long prose into per-topic headings and bullets while retaining concise comparison tables only where they add value.
+
+After saving, fetch the complete issue again and inspect the whole updated body. Confirm that the requested change is present, the issue remains canonical and readable from top to bottom, and no scope, evidence, acceptance, status or ownership information was lost or made contradictory. Treat this whole-issue review as a required part of issue maintenance, not optional polish.
+
 ## 13. Live granular acceptance-gate progress section
 
 For a substantial issue with hierarchical or multiple granular acceptance gates, the **live progress dashboard is a first-class section in the main issue description**, not a GitHub comment.
