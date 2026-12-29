@@ -384,72 +384,72 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 
 | Pair | Relationship | Evidence status |
 |---:|---|---|
-| 1.2 | Books ↔ Leases | PARTIAL — Leasing→Books event path and Books→Leasing control-balance query identified; exact event/receiver and transport conformance still to reconcile |
-| 1.3 | Books ↔ Loans | PARTIAL — Loan→Books outbox events and Books→Loan control-balance query identified; reclassification/modification consumer gap tracked by #1112 |
-| 1.4 | Books ↔ Stock | PARTIAL — Stock direct Books journal calls and consumables outbox identified; no Books→Stock bridge query; atomicity/recovery gap tracked by #1110 |
-| 1.5 | Books ↔ Payroll | PARTIAL — Payroll durable Books posting command identified; Books response is command acknowledgement, not separate business event; fallback path needs disposition |
-| 1.6 | Books ↔ Treasury | PARTIAL — Treasury→Books events and Books→Treasury control-balance query identified; Payables settlement uses Treasury/Books multi-party workflow |
-| 1.7 | Books ↔ Receivables | PARTIAL — Receivables→Books business events and Books→Receivables control-balance query identified; receipt capture/application and settlement remain distinct facts |
-| 1.8 | Books ↔ Payables | PARTIAL — Payables→Books invoice event and Books acknowledgement identified; no Payables branch in Books control-balance bridge; payment workflow also involves Treasury |
-| 1.9 | Books ↔ Tax | DECLARED ONLY / PARTIAL — Tax spec says it reads Books GL/tax balances, but Tax workpaper currently reads only Tax-local loan summaries and vehicle assessments; no Books query client/adapter located |
-| 1.10 | Books ↔ Assets | PARTIAL — Assets→Books capitalisation/depreciation/disposal events identified; no Books→Assets bridge query; Books acknowledgements are delivery outcomes |
-| 1.11 | Books ↔ Projects | PARTIAL — Projects→Books cost allocation event identified; no Books→Projects bridge query; WIP/revenue and CIP paths have separately tracked gaps |
-| 1.12 | Books ↔ Investments | PARTIAL — Investments→Books trade events and Books→Investments control-balance query identified; dividend/corporate-action emitters not assumed |
-| 2.3 | Leases ↔ Loans | CONFIRMED NO INTERACTION — separate Books-facing lease and loan lifecycles; no direct client, route, event, query, shared identifier or service injection in current supported composition |
-| 2.4 | Leases ↔ Stock | CONFIRMED NO INTERACTION — no Leasing↔Stock route, client, event, query, dispatcher, SKU/warehouse identity or service injection in current supported source |
-| 2.5 | Leases ↔ Payroll | PARTIAL — Payroll→Leasing signed PAYROLL_DEDUCTION_ACKNOWLEDGED inbox/outbox path is implemented; Leasing→Payroll deduction-instruction delivery not located |
-| 2.6 | Leases ↔ Treasury | PARTIAL — Treasury→Leasing signed provider-remittance acknowledgement/reversal inbox and Treasury outbox dispatcher identified; reverse operational request path not established |
-| 2.7 | Leases ↔ Receivables | CONFIRMED NO INTERACTION — no customer-invoice/AR client, route, event, query or outbox contract; Treasury provider remittance is a separate fact, not AR receipt |
-| 2.8 | Leases ↔ Payables | REFERENCE ONLY — Leasing's initial-condition sourceModule values include PAYABLES/TREASURY, but no Payables client, route, dispatcher or receiver path was located; the label is not proof of a module integration |
-| 2.9 | Leases ↔ Tax | DECLARED ONLY — Leasing specifications describe FBT/RFBA/ECM workpaper inputs, but no Leasing→Tax producer/receiver adapter was located; Leasing's local GL/tax workpaper and ATO residual estimate are not Tax-module or ATO integrations |
-| 2.10 | Leases ↔ Assets | PARTIAL / TEST-ONLY — Leasing persists lease_asset_sync_events and exposes GET /api/v1/assets-sync/events plus syncPendingRouAssetsToAssetsService(assetsService); the integration test directly invokes the service with Assets, but no production Assets consumer/injection/dispatcher was located; #1113 owns adapter/recovery gap |
-| 2.11 | Leases ↔ Projects | CONFIRMED NO INTERACTION — no WBS/project attribution, client, route, event, query or service injection between Leasing and Projects in current supported source |
-| 2.12 | Leases ↔ Investments | CONFIRMED NO INTERACTION — no lease/instrument/holding contract, client, route, event, query or service injection between the modules |
-| 3.4 | Loans ↔ Stock | NOT INVESTIGATED — no direct runtime contract found in the inspected Loan and Stock service/app paths |
-| 3.5 | Loans ↔ Payroll | NOT INVESTIGATED — no direct Loan/Payroll producer, receiver or service adapter located; payroll deduction acknowledgement path is specifically Leasing-related |
-| 3.6 | Loans ↔ Treasury | PARTIAL — Loans reads Treasury daily cleared balances through injected in-process service for offset interest audit; no Loan→Treasury operational request/command path established |
-| 3.7 | Loans ↔ Receivables | NOT INVESTIGATED — no direct runtime contract found in inspected module services/apps |
-| 3.8 | Loans ↔ Payables | NOT INVESTIGATED — no direct runtime contract found; lender fees/payments must not be inferred from generic supplier/payment capabilities |
-| 3.9 | Loans ↔ Tax | DECLARED ONLY / PARTIAL — Tax exposes loan-interest-summary ingestion; no Loan-side producer/call site located despite Loan specification declaring the feed |
-| 3.10 | Loans ↔ Assets | REFERENCE ONLY / NOT VERIFIED — Loan collateral register stores an Assets reference locally; no Assets API, event or receiver contract established |
-| 3.11 | Loans ↔ Projects | NOT INVESTIGATED — no direct runtime producer/consumer path located in inspected module source |
-| 3.12 | Loans ↔ Investments | DECLARED / REFERENCE ONLY — Loan stores a hedgeInstrumentRef and calculates exposure locally; Investments exposes no matching hedge API/receiver in inspected app/service; formal integration remains a plan gap |
-| 4.5 | Stock ↔ Payroll | NOT INVESTIGATED — no direct Stock/Payroll producer, receiver or service adapter located in inspected app/service paths |
-| 4.6 | Stock ↔ Treasury | NOT INVESTIGATED — no direct Stock/Treasury route, service injection, event or query path located; Stock's Books offset account is not a Treasury service interaction |
-| 4.7 | Stock ↔ Receivables | DECLARED ONLY — Stock spec depicts Receivables sales-order/dispatch input; Receivables accepts free-form SKU invoice lines but no Stock reservation/dispatch adapter or shared movement identity was located |
-| 4.8 | Stock ↔ Payables | PARTIAL / DECLARED ONLY — Stock spec declares PO/GRN/landed-cost relationship; Payables PO/receipt and Stock purchase records remain independent with no adapter/shared receipt identity; #1120 owns the contract |
-| 4.9 | Stock ↔ Tax | NOT INVESTIGATED — no direct Stock/Tax service or route found; GST treatment is currently handled through Books posting/tax configuration, not proof of a Tax-module interface |
-| 4.10 | Stock ↔ Assets | NOT INVESTIGATED — Stock spec assigns fixed assets held for long-term use to Assets and excludes them from Stock; no direct runtime interface located |
-| 4.11 | Stock ↔ Projects | PARTIAL — Projects↔Stock material request/actual consumption cost attribution not implemented; #1116 owns the two-way workflow |
-| 4.12 | Stock ↔ Investments | NOT INVESTIGATED — no direct Stock/Investments route, service injection, event or query path located |
-| 5.6 | Payroll ↔ Treasury | DECLARED FUTURE / NOT IMPLEMENTED — Payroll spec explicitly states no current payment-batch hand-off or Treasury integration; settlement evidence remains separate |
-| 5.7 | Payroll ↔ Receivables | NOT INVESTIGATED — no direct Payroll/Receivables producer, receiver, service adapter or query located in inspected source |
-| 5.8 | Payroll ↔ Payables | NOT INVESTIGATED — no direct Payroll/Payables interface located; contractor supplier invoices are explicitly outside Payroll's ownership |
-| 5.9 | Payroll ↔ Tax | DECLARED ONLY / PARTIAL — Tax spec lists PAYG W1/W2 and Entry.Pay as inputs; no Payroll producer or Tax ingestion route found; distinguish Books GL/manual data from a direct feed |
-| 5.10 | Payroll ↔ Assets | NOT INVESTIGATED — no direct Payroll/Assets service, route, event or query located in inspected app/service source |
-| 5.11 | Payroll ↔ Projects | NOT INVESTIGATED — Projects records its own time/cost entries; no Payroll actual-labour feed or project allocation receiver was located |
-| 5.12 | Payroll ↔ Investments | NOT INVESTIGATED — super/benefit liabilities are Payroll-owned and do not by themselves establish an Investments service integration |
-| 6.7 | Treasury ↔ Receivables | PARTIAL — Treasury accepts a sourceArReceiptEventId from an operator and emits bank-evidenced settlement to Books; no direct AR adapter/acknowledgement path located |
-| 6.8 | Treasury ↔ Payables | PARTIAL — Payables service-level hand-off producer and Treasury acceptance service exist but no production adapter/receiver route (#1111); settlement status callback to Payables is also not wired and belongs to #1042 assurance |
-| 6.9 | Treasury ↔ Tax | DECLARED ONLY / PARTIAL — Tax spec declares BAS/FBT settlement schedules to Books/Treasury; no Tax outbox/dispatch or Treasury tax-schedule receiver found |
-| 6.10 | Treasury ↔ Assets | NOT INVESTIGATED — no direct Treasury/Assets service, route, event or query located in inspected module source |
-| 6.11 | Treasury ↔ Projects | NOT INVESTIGATED — no direct Treasury/Projects payment, query or event contract located in inspected module source |
-| 6.12 | Treasury ↔ Investments | NOT INVESTIGATED — Investments calculates trade settlement locally and posts to Books; no Treasury payment/settlement adapter located |
-| 7.8 | Receivables ↔ Payables | NOT INVESTIGATED — no direct AR/AP service, route, event or query contract located; customer and supplier lifecycles remain separate |
-| 7.9 | Receivables ↔ Tax | NOT INVESTIGATED — Receivables resolves effective-dated tax-code versions from the Books tax model; this is not an Entry.Tax module integration |
-| 7.10 | Receivables ↔ Assets | NOT INVESTIGATED — no direct AR/Assets route, service, event or query located; invoice SKU text does not establish asset disposal billing integration |
-| 7.11 | Receivables ↔ Projects | PARTIAL — Projects billUnbilledWip marks local WIP as billed with invoiceRef but does not create/acknowledge an AR invoice; #1117 owns the hand-off |
-| 7.12 | Receivables ↔ Investments | NOT INVESTIGATED — no direct AR/Investments service, route, event or query located in inspected source |
-| 8.9 | Payables ↔ Tax | NOT INVESTIGATED — AP tax treatment and input tax codes resolve through Books posting rules; no separate Entry.Tax service/event path located |
-| 8.10 | Payables ↔ Assets | DECLARED ONLY — Assets spec describes capital-purchase reference from Payables, but no AP→Assets adapter/receiver found; source/spec reconciliation sits with #1030/#1045 |
-| 8.11 | Payables ↔ Projects | PARTIAL — AP invoice lines have no project/WBS allocation or Projects delivery; #1115 owns supplier invoice cost attribution |
-| 8.12 | Payables ↔ Investments | NOT INVESTIGATED — no direct AP/Investments service, route, event or query located in inspected source |
-| 9.10 | Tax ↔ Assets | DECLARED ONLY / PARTIAL — Assets spec declares depreciation/disposal schedules to Tax; Tax has a CGT parcel table permitting FIXED_ASSET refs but no ingestion service/route or Assets producer located |
-| 9.11 | Tax ↔ Projects | NOT INVESTIGATED — no direct Tax/Projects producer, receiver or declared interaction located in inspected module specifications/source |
-| 9.12 | Tax ↔ Investments | DECLARED ONLY / PARTIAL — Tax spec declares CGT parcels/holding periods/franking data; Investments has no Tax producer/adapter and Tax CGT table has no ingestion/query service path |
-| 10.11 | Assets ↔ Projects | PARTIAL — Assets accepts sourceProjectId and Projects has linked_asset_id fields, but no production adapter/commissioning hand-off or reverse acknowledgement is wired; #1114 owns the gap |
-| 10.12 | Assets ↔ Investments | NOT INVESTIGATED — module specifications explicitly separate fixed assets from marketable shares/ETFs; no direct interface located |
-| 11.12 | Projects ↔ Investments | CONFIRMED NO INTERACTION — separate WBS/CIP/billable-WIP and securities/trades/tax-lot domains; both post independently to Books with no direct interface |
+| 1.2 | Books ↔ Leases | PARTIAL |
+| 1.3 | Books ↔ Loans | PARTIAL |
+| 1.4 | Books ↔ Stock | PARTIAL |
+| 1.5 | Books ↔ Payroll | PARTIAL |
+| 1.6 | Books ↔ Treasury | PARTIAL |
+| 1.7 | Books ↔ Receivables | PARTIAL |
+| 1.8 | Books ↔ Payables | PARTIAL |
+| 1.9 | Books ↔ Tax | DECLARED ONLY / PARTIAL |
+| 1.10 | Books ↔ Assets | PARTIAL |
+| 1.11 | Books ↔ Projects | PARTIAL |
+| 1.12 | Books ↔ Investments | PARTIAL |
+| 2.3 | Leases ↔ Loans | CONFIRMED NO INTERACTION |
+| 2.4 | Leases ↔ Stock | CONFIRMED NO INTERACTION |
+| 2.5 | Leases ↔ Payroll | PARTIAL |
+| 2.6 | Leases ↔ Treasury | PARTIAL |
+| 2.7 | Leases ↔ Receivables | CONFIRMED NO INTERACTION |
+| 2.8 | Leases ↔ Payables | REFERENCE ONLY |
+| 2.9 | Leases ↔ Tax | DECLARED ONLY / PARTIAL |
+| 2.10 | Leases ↔ Assets | PARTIAL / TEST-ONLY |
+| 2.11 | Leases ↔ Projects | CONFIRMED NO INTERACTION |
+| 2.12 | Leases ↔ Investments | CONFIRMED NO INTERACTION |
+| 3.4 | Loans ↔ Stock | CONFIRMED NO INTERACTION |
+| 3.5 | Loans ↔ Payroll | CONFIRMED NO INTERACTION |
+| 3.6 | Loans ↔ Treasury | PARTIAL |
+| 3.7 | Loans ↔ Receivables | CONFIRMED NO INTERACTION |
+| 3.8 | Loans ↔ Payables | CONFIRMED NO INTERACTION |
+| 3.9 | Loans ↔ Tax | DECLARED ONLY / PARTIAL |
+| 3.10 | Loans ↔ Assets | REFERENCE ONLY / NOT VERIFIED |
+| 3.11 | Loans ↔ Projects | CONFIRMED NO INTERACTION |
+| 3.12 | Loans ↔ Investments | DECLARED / REFERENCE ONLY |
+| 4.5 | Stock ↔ Payroll | CONFIRMED NO INTERACTION |
+| 4.6 | Stock ↔ Treasury | CONFIRMED NO INTERACTION |
+| 4.7 | Stock ↔ Receivables | DECLARED ONLY / TARGET |
+| 4.8 | Stock ↔ Payables | PARTIAL / DECLARED ONLY |
+| 4.9 | Stock ↔ Tax | CONFIRMED NO INTERACTION |
+| 4.10 | Stock ↔ Assets | CONFIRMED NO INTERACTION |
+| 4.11 | Stock ↔ Projects | PARTIAL |
+| 4.12 | Stock ↔ Investments | CONFIRMED NO INTERACTION |
+| 5.6 | Payroll ↔ Treasury | DECLARED FUTURE / NOT IMPLEMENTED |
+| 5.7 | Payroll ↔ Receivables | CONFIRMED NO INTERACTION |
+| 5.8 | Payroll ↔ Payables | CONFIRMED NO INTERACTION |
+| 5.9 | Payroll ↔ Tax | REFERENCE ONLY / INDIRECT VIA BOOKS |
+| 5.10 | Payroll ↔ Assets | CONFIRMED NO INTERACTION |
+| 5.11 | Payroll ↔ Projects | REFERENCE ONLY / INDIRECT VIA BOOKS |
+| 5.12 | Payroll ↔ Investments | CONFIRMED NO INTERACTION |
+| 6.7 | Treasury ↔ Receivables | PARTIAL |
+| 6.8 | Treasury ↔ Payables | PARTIAL |
+| 6.9 | Treasury ↔ Tax | DECLARED ONLY / NOT IMPLEMENTED |
+| 6.10 | Treasury ↔ Assets | REFERENCE ONLY |
+| 6.11 | Treasury ↔ Projects | CONFIRMED NO INTERACTION |
+| 6.12 | Treasury ↔ Investments | DECLARED ONLY / REFERENCE ONLY |
+| 7.8 | Receivables ↔ Payables | CONFIRMED NO INTERACTION |
+| 7.9 | Receivables ↔ Tax | CONFIRMED NO INTERACTION |
+| 7.10 | Receivables ↔ Assets | CONFIRMED NO INTERACTION |
+| 7.11 | Receivables ↔ Projects | PARTIAL |
+| 7.12 | Receivables ↔ Investments | CONFIRMED NO INTERACTION |
+| 8.9 | Payables ↔ Tax | CONFIRMED NO INTERACTION |
+| 8.10 | Payables ↔ Assets | DECLARED ONLY / MANUAL-OR-PLANNED |
+| 8.11 | Payables ↔ Projects | PARTIAL |
+| 8.12 | Payables ↔ Investments | CONFIRMED NO INTERACTION |
+| 9.10 | Tax ↔ Assets | DECLARED ONLY / PARTIAL |
+| 9.11 | Tax ↔ Projects | CONFIRMED NO INTERACTION |
+| 9.12 | Tax ↔ Investments | DECLARED ONLY / PARTIAL |
+| 10.11 | Assets ↔ Projects | PARTIAL — #1114 |
+| 10.12 | Assets ↔ Investments | CONFIRMED NO INTERACTION |
+| 11.12 | Projects ↔ Investments | CONFIRMED NO INTERACTION |
 
 The register is intentionally unverified at this stage. Existing Books-centred source inventory is useful evidence but does not by itself complete a pair review or establish the absence of a reverse interaction.
 
