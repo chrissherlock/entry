@@ -51,3 +51,12 @@ The current module-dispatch proof uses a shared secret and binds only canonical 
 - Should service authentication use per-module bearer credentials, mTLS, or layered controls?
 - What deployment topology and operational controls are required for key rotation and revocation?
 - Can the current `erp2` format be safely extended, or should a distinct cross-module delegation assertion be defined?
+
+
+## Source-review clarification: erp2 identity assertions are not automatically audience-bound or revocable
+
+The current shared identity implementation issues a signed typed-principal token with jti, tenant, principal, role/context claims and iat/exp. Normal authenticate()/identity-context issuance calls issueContextToken() without an audience; audience is optional. verifyContextToken() validates the signature, token version, typed principal, tenant GUID, roles and time claims, but does not require an exact recipient audience, consult a jti revocation list, or re-check the current principal/session record.
+
+The generic standalone Leasing identity middleware uses verifyContextToken(), then independently resolves and compares the receiving tenant and reconstructs req.user from the signed claims. The stronger verifyAccountingScopeToken() API adds jti presence, optional exact expected audience, canonical accounting scope and live ledger ownership checks, but it is not used by that generic middleware path.
+
+This is not automatically a defect: an erp2 token can be an identity assertion rather than a producer grant. The architecture must decide whether recipient-bound service authority is carried separately or whether per-hop identity assertions become audience-bound. It must also define the intended revocation window for already-issued tokens, principal/session disablement, role freshness and token lifetime. The current one-hour default and stateless verification are evidence to evaluate, not accepted target policy. See interaction inventory section 22.
