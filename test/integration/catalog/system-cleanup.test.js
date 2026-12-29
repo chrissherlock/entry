@@ -1228,23 +1228,39 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       const { createCatalog } = await import(input.catalogUrl);
       let catalog = null;
       let outcome;
+      let phase = 'createCatalog';
+      const diagnostics = { pid: process.pid, startedAt: Date.now() };
       try {
         catalog = createCatalog(input.dataDir, { skipAutoSeed: true });
+        diagnostics.busyTimeout = catalog.catalogDb.prepare('PRAGMA busy_timeout').get();
+        diagnostics.journalMode = catalog.catalogDb.prepare('PRAGMA journal_mode').get();
+        phase = 'awaiting-release';
         fs.writeFileSync(input.readyPath, 'ready');
         while (!fs.existsSync(input.goPath)) {
           await new Promise((resolve) => setTimeout(resolve, 10));
         }
+        phase = 'deleteSystem';
+        diagnostics.deleteStartedAt = Date.now();
         const value = catalog.deleteSystem(input.systemId, 'admin', {
           actor: input.actor,
           idempotencyKey: input.idempotencyKey,
         });
-        outcome = { ok: true, value };
+        diagnostics.deleteElapsedMs = Date.now() - diagnostics.deleteStartedAt;
+        outcome = { ok: true, value, diagnostics };
       } catch (error) {
+        diagnostics.failedAt = Date.now();
+        diagnostics.elapsedMs = diagnostics.failedAt - diagnostics.startedAt;
         outcome = {
           ok: false,
+          phase,
+          diagnostics,
           error: {
             message: String(error?.message || error),
             code: error?.code || null,
+            errcode: error?.errcode ?? null,
+            errstr: error?.errstr ?? null,
+            errno: error?.errno ?? null,
+            ownProperties: Object.getOwnPropertyNames(error),
             stack: error?.stack || null,
           },
         };
