@@ -1,0 +1,89 @@
+name: Compare suspected Catalog startup regression
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/compare-catalog-startup-regression.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: catalog-startup-regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Same-runner npm test before and after 5249449
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Check out comparison harness
+        uses: actions/checkout@v7
+
+      - name: Select pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies once
+        run: npm ci
+
+      - name: Prepare exact before/after worktrees
+        env:
+          BEFORE_SHA: bb4dd976304618196afa14e8ee62aa2b14707c0a
+          AFTER_SHA: 5249449f2693198e561f5afa300bb2efb0d820a9
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$BEFORE_SHA" "$AFTER_SHA"
+          git worktree add --detach /tmp/entry-before "$BEFORE_SHA"
+          git worktree add --detach /tmp/entry-after "$AFTER_SHA"
+          ln -s "$GITHUB_WORKSPACE/node_modules" /tmp/entry-before/node_modules
+          ln -s "$GITHUB_WORKSPACE/node_modules" /tmp/entry-after/node_modules
+          mkdir -p .artifacts/catalog-regression
+
+      - name: Run full npm test before and after the suspected commit
+        run: |
+          set -uo pipefail
+          for variant in before after; do
+            if [ "$variant" = before ]; then
+              worktree=/tmp/entry-before
+              sha=bb4dd976304618196afa14e8ee62aa2b14707c0a
+            else
+              worktree=/tmp/entry-after
+              sha=5249449f2693198e561f5afa300bb2efb0d820a9
+            fi
+            echo "===== $variant ($sha) ====="
+            set +e
+            (cd "$worktree" && /usr/bin/time -f "ELAPSED_SECONDS=%e" -o "$GITHUB_WORKSPACE/.artifacts/catalog-regression/$variant.time" npm test) \
+              > "$GITHUB_WORKSPACE/.artifacts/catalog-regression/$variant.log" 2>&1
+            status=$?
+            set -e
+            cat ".artifacts/catalog-regression/$variant.time"
+            echo "EXIT_STATUS=$status"
+            echo "$status" > ".artifacts/catalog-regression/$variant.status"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::$variant revision npm test failed"
+              tail -n 100 ".artifacts/catalog-regression/$variant.log"
+              exit "$status"
+            fi
+          done
+
+      - name: Upload same-runner comparison
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: catalog-startup-regression-before-after
+          path: .artifacts/catalog-regression/
+          if-no-files-found: warn
+          retention-days: 14
