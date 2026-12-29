@@ -194,8 +194,14 @@ Every protected cross-module operation MUST carry or resolve a versioned securit
 | `grantRef` | Conditional | Immutable identifier/version of the authority grant supporting delegated or service-owned action. Required whenever a service acts under delegated authority. |
 | `delegationChain` | Conditional | Verifiable chain of subject-to-actor delegations, with no authority amplification. |
 | `issuedAt`, `expiresAt` | Yes | Time bounds for the protected assertion. Long-lived durable events require a distinct policy for event retention versus credential validity. |
+| `initiatedAt` | Yes | Original business-action time, captured at the source and immutable across delivery, retry and replay. It is distinct from the assertion's `issuedAt` and the receiver's decision/posting time. |
+| `sourceActionRef` | Yes | Stable reference to the originating business action. For autonomous work, identifies the governed system action/schedule invocation rather than inventing a human subject. |
+| `sourceRecordRef` | Conditional | Canonical owner, record type and stable identifier for the source business record affected by or giving rise to the action. |
+| `sourceAuditRef` | Conditional | Durable identifier of the source audit record when the source workflow records one. It is a business/audit reference, not a trace ID. |
+| `sourceEventRef` | Conditional | Stable source event/outbox identity for durable asynchronous work; immutable across retries and distinct from receiver event and journal IDs. |
 | `jti` / proof ID | Yes | Unique identifier for replay detection and security-event correlation. |
-| `requestId`, `correlationId`, `causationId` | Yes where applicable | Trace and causal lineage; must not be treated as authority. |
+| `requestId`, `correlationId`, `causationId` | Yes where applicable | Request and causal lineage references. They support traversal but do not grant authority; durable business/audit references remain the primary joins. |
+| `traceId` | Optional | Diagnostic observability only. It is not a durable audit join key and the audit trail MUST remain traversable when tracing is disabled, unavailable, pruned or loses events. |
 | `idempotencyKey` | Required for durable/retryable commands/events | Stable business-delivery identity, immutable across retries. |
 | `payloadDigest` | Required for payload-bearing messages | Digest over canonical, versioned payload bytes or canonical semantic representation. |
 | `policyVersion` / decision reference | Where evaluated | Identifies the policy/grant version or decision evidence used; exact semantics are settled by ADR. |
@@ -346,9 +352,9 @@ No algorithm or token format is mandated here. ADRs must select the mechanism ba
 
 ## 13. Shared audit and provenance
 
-Every security-sensitive interaction MUST produce or link audit evidence through the shared audit/provenance facility owned by #1103.
+Every security-sensitive interaction MUST produce or link audit evidence through the common audit/provenance contract, adapters and traversal capability owned by #1103. **This means one logical, queryable cross-module history—not one physical audit database or universal write store.** Module/domain-owned audit records remain authoritative for their own decisions and state transitions; the common contract links them without taking ownership of their business records.
 
-The audit event must distinguish at least:
+The audit event and linked records must distinguish at least:
 
 - subject/initiating principal and principal type;
 - immediate actor/caller and canonical service identity;
@@ -356,11 +362,16 @@ The audit event must distinguish at least:
 - action/event type and resource scope;
 - grant ID/version and relevant policy/decision reference;
 - authentication result and receiver authorisation result;
-- request/correlation/causation/idempotency/proof identifiers;
+- original `initiatedAt` time, distinct from assertion issuance and receiver decision time;
+- stable source-action, source-record and source-audit references where applicable;
+- source outbox/event identity, receiving event/receipt identity and resulting journal identity where applicable;
+- durable local audit-record identifiers plus request/correlation/causation/idempotency/proof identifiers;
 - decision timestamp and contract version;
 - outcome, stable denial reason or resulting business event/journal reference.
 
-Audit records MUST NOT contain bearer secrets, private keys, raw authentication headers or sensitive token contents. A trace ID alone is not audit evidence. Successful and denied decisions, grant lifecycle changes, replay/recovery attempts and security-relevant corrections must be attributable and queryable.
+Cross-store traversal MUST use durable business and audit identifiers (for example source outbox row ID, receiver inbox/event ID, Books ledger-event ID, journal-entry ID and local audit-record IDs). Request/correlation/causation references supplement that lineage. Diagnostic trace IDs MUST NOT be the sole join mechanism: traversal must continue to work when tracing is disabled, unavailable, pruned or loses queued events.
+
+Audit records MUST NOT contain bearer secrets, private keys, raw authentication headers or sensitive token contents. Successful and denied decisions, grant lifecycle changes, replay/recovery attempts and security-relevant corrections must be attributable and queryable.
 
 ## 14. Failure modes and operational controls
 
