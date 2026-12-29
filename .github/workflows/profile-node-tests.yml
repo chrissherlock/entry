@@ -66,6 +66,7 @@ jobs:
           ENTRY_SQLITE_FCNTL_LOG: ${{ github.workspace }}/.artifacts/sqlite-fcntl-trace/locks.log
           ENTRY_SQLITE_FCNTL_PATH_FILTER: entry-delete-concurrent-replay-
           ENTRY_TEST_PROFILE_CPU_PROF: "0"
+          ENTRY_TEST_FIXTURE_TIMING_FILE: ${{ github.workspace }}/.artifacts/unit-test-profile/fixture-timings.jsonl
         run: npm run test:profile:full
       - name: Summarize SQLite WAL lock trace
         if: always()
