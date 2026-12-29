@@ -494,3 +494,22 @@ test/integration/cross-module/master-plan-unification.test.js exercises this gen
 - #939 retired the legacy erp1 token contract; this review concerns the current erp2 semantics and does not reopen the completed erp1 retirement.
 
 These facts reinforce the need to decide whether identity assertion, service authentication, operation grant and live principal status are separate checks or a single receiver contract. No conclusion is drawn that all generic Leasing routes require accountingScope; route-level business authorisation remains a distinct control.
+
+
+## 23. HMAC key-source and key-separation review
+
+The two current HMAC mechanisms have different fallback behaviour:
+
+- packages/shared-identity/index.js createSharedIdentity() uses options.identitySecret, then ENTRY_IDENTITY_SECRET, then a deterministic SHA-256-derived local fallback from the literal application string entry-erp-local-identity-secret.
+- packages/shared-config/trusted-url.js getDispatchSecret() uses an explicit override, then ENTRY_INTERNAL_DISPATCH_SECRET, then ENTRY_IDENTITY_SECRET, then a process-local random secret generated at module load.
+
+Consequences requiring an explicit deployment/security decision:
+
+1. If ENTRY_IDENTITY_SECRET is configured and ENTRY_INTERNAL_DISPATCH_SECRET is not, the erp2 identity-token HMAC and first-party module-dispatch HMAC use the same configured secret. They have different message formats/domains, but key separation is not guaranteed.
+2. If neither environment variable is configured, shared identity falls back to a deterministic application-derived secret while module dispatch falls back to a process-local random secret. This may make dispatch verification process-local and unsuitable across independently running module/Books processes; the deterministic identity fallback must not be assumed safe for production.
+3. Supplying options.identitySecret to createSharedIdentity() does not automatically configure the module-dispatch helper's key; the two can diverge unless deployment configuration explicitly aligns them.
+4. The current module-dispatch helper has no key identifier, per-module key selection or rotation overlap mechanism. The shared identity verifier also uses one signing secret per shared-identity instance.
+
+This is a source-level key-source finding, not proof of the deployed environment configuration. Deployment manifests, launch agents, service environment and secret provisioning must be inspected before asserting which fallback is active.
+
+**Disposition:** ADR-0028 must decide separate key domains, secret provisioning requirements, per-service/per-module isolation, key identifiers, rotation and compromise response. Do not reuse the current HMAC secret as the proposed erp2 or future envelope signing key by default. No runtime configuration audit was performed.
