@@ -92,8 +92,12 @@ test('#1121 AC-04.1: satellite runtime consumers use shared-runtime for generic 
 
   for (const relPath of runtimeConsumers) {
     const src = readRepoFile(relPath);
-    const ledgerImports = [...src.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"][^'"]*src\/models\/ledger\/db\.js['"]/g)]
-      .flatMap((match) => match[1].split(',').map((name) => name.trim().replace(/\s+as\s+\w+$/, '')))
+    const ledgerImports = [...src.matchAll(
+      /import\s*\{([^}]+)\}\s*from\s*['"][^'"]*src\/models\/ledger\/db\.js['"]/g
+    )]
+      .flatMap((match) =>
+        match[1].split(',').map((name) => name.trim().replace(/\s+as\s+\w+$/, ''))
+      )
       .filter(Boolean)
       .sort();
     const allowed = [...(allowedLedgerDomainImports.get(relPath) || [])].sort();
