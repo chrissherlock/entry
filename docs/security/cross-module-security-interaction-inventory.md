@@ -669,3 +669,30 @@ These mechanisms should share common concepts where justified (scope, as-of/effe
 The target is **one canonical contract and one authoritative writer per responsibility**, not one physical database for every kind of evidence. Common audit/provenance needs a canonical shared write/query contract and traceable links; Catalog Admin, ERP governance, Books audit and module operational decision records retain distinct authority where their domains require it. Tracing remains diagnostic. Reconciliation remains domain-owned with shared interoperation contracts and Books aggregation where Books owns the ledger comparison.
 
 AC-01 remains IN PROGRESS. The source search above is a first architectural classification, not a complete per-module write-path inventory. Still required: exact `resolveAudit` storage/context wiring; all module audit call sites and direct local writes; transaction atomicity of each audit event; actor taxonomy and trusted provenance source; retention and access semantics across databases; full Assets/Projects/Investments/Stock audit search; reconciliation API coverage/semantics for all modules; and tests/operational evidence. No tests were executed in this documentation pass.
+
+## 28. Loans→Treasury in-process service query — authority and scope
+
+### 28.1 Observed call path
+
+- `src/app.js` creates Treasury and injects `treasuryApp` into `createLoanApp()`.
+- `POST /api/v1/audits/interest-cycle` in `apps/loans/app.js` calls `treasuryApp.getTreasuryContextForSlug(slug)` and then `tCtx.service.getDailyClearedBalanceFeed(accountId, { fromDate, toDate })`. This is an in-process service call, not HTTP and not a direct database write.
+- The Loan route has `requireAuth` and app-wide module access, but no explicit `requirePermission('loan_audit.manage')` check; the adjacent statement route does use that operation permission.
+- The route accepts `treasuryDailyBalances` from the request body if the trusted service path is not used. No source-provenance validation is visible for those values.
+
+### 28.2 Receiver-side scope gap
+
+- Treasury `getAccount(accountId)` selects by numeric account ID only. `getDailyClearedBalanceFeed()` reads `treasury_daily_balances` by account ID and date only and accepts no book/ledger/entity or caller-capability context.
+- `treasury_accounts` persists `book_id`; the daily balance table is keyed by account/date. Loan `loan_facilities` persists `ledger_id`. The Loan route does not establish or verify the relationship between the supplied facility and Treasury account.
+- `loan_statement_audits` stores `facility_id` and `treasury_account_id` but no foreign key to the facility, no entity/ledger scope and no actor/request/correlation fields. The route inserts the supplied facility ID without resolving it against the active ledger.
+
+### 28.3 Security interpretation and ownership
+
+This is a valid read-only cross-module service dependency, but an in-process function reference is not blanket authority. The Treasury service must expose a narrow read capability with receiver-side book/resource checks. The Loan caller must prove the facility/account pairing, enforce the intended action permission, reject unverified client-supplied balances and persist attributable audit evidence.
+
+- [#1033](https://github.com/chrissherlock/entry/issues/1033) AC-08.2 owns the Loan route permission, facility/account pairing, trusted-feed requirement and audit record scope/provenance.
+- [#1032](https://github.com/chrissherlock/entry/issues/1032) AC-05.2 owns Treasury's scoped daily-balance service contract.
+- [#1104](https://github.com/chrissherlock/entry/issues/1104) owns the cross-module rule that in-process service dependencies require explicit authority and receiving-service resource/scope enforcement.
+- [#1102](https://github.com/chrissherlock/entry/issues/1102), [#1103](https://github.com/chrissherlock/entry/issues/1103) and [#1128](https://github.com/chrissherlock/entry/issues/1128) own initiating-principal continuity, the common audit/lineage contract and complete module audit adoption.
+
+**Status:** Source review only. The call path exists; authority, scope and actor provenance remain unverified. No tests were executed.
+
