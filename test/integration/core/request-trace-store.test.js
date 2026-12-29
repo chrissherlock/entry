@@ -357,7 +357,7 @@ function makeWorkerTestEvent(sequence) {
   };
 }
 
-for ( (const failureMode of ['error', 'unexpected exit']) ) {
+for (const failureMode of ['error', 'unexpected exit']) {
   test(`trace worker ${failureMode} settles flush and accounts for in-flight and queued events exactly once`, async (t) => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `entry-trace-worker-${failureMode.replaceAll(' ', '-')}-`));
     const dbPath = path.join(dataDir, 'traces.db');
