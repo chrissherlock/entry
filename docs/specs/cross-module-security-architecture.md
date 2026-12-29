@@ -43,7 +43,29 @@ This specification defines security properties and logical contracts. It deliber
 8. **Books remains authoritative.** A producer grant never gives a module general journal-creation or accounting-control authority.
 9. **Auditable decisions.** Authentication, delegation and receiver decisions MUST link to the shared audit mechanism owned by #1103.
 10. **No implicit trust.** Network reachability, module registration, a shared secret, a valid signature, a caller-supplied actor ID or a prior successful request MUST NOT imply permission.
+11. **Owned business operations only.** A module MUST expose cross-module business capabilities through explicit, versioned contracts. A caller MUST NOT obtain authority to mutate another module's private records or invoke its internal persistence mechanisms merely because the caller is an authenticated Entry module.
 
+## 3.1 Module ownership, controlled cooperation and prohibition on direct cross-module writes
+
+Entry modules cooperate through **explicit business capabilities**, not shared ownership of one another's internals. Authentication establishes which service is calling; it does not make that service generally trusted. Trust is not transitive: a module's authority to call one approved operation does not authorise it to call another operation, access another resource, or pass its authority onward.
+
+The following requirements apply to all business modules and to shared platform services that expose protected capabilities:
+
+1. **Private state ownership.** Each module owns the integrity, validation, lifecycle and persistence of its business records. Other modules MUST NOT write directly to its database, tables, files or private persistence APIs in normal runtime operation.
+2. **Published business operations.** Cross-module state changes MUST be requested through a published, versioned business command or capability. The operation describes business intent (for example, receive a payment, register an asset or record an approved settlement), not low-level SQL, arbitrary field updates, table names or internal state transitions.
+3. **Receiver-controlled processing.** The receiving module MUST authenticate the immediate caller, verify the initiating principal and any delegation, enforce the operation-specific grant and tenant/resource scope, validate current business preconditions and invariants, and perform its own state transition. A valid caller identity or producer credential alone is insufficient.
+4. **Narrow delegated authority.** A producer may receive only the authority required for the named operation, resource class and scope. It MUST NOT be able to manufacture its own grants, widen scopes, impersonate a user, select arbitrary target tenants or turn a narrow business capability into general CRUD or database access.
+5. **No authority by transport.** Direct HTTP, internal function calls, queues, outbox/inbox delivery, scheduled workers, retries, replay and recovery are transport/execution paths, not grants of business authority. They MUST preserve the same initiating-principal, delegation and receiver-enforcement semantics.
+6. **Controlled exceptions only.** Direct data-level access MAY be used only for explicitly authorised infrastructure operations such as schema migration, backup/restore, tenant provisioning or disaster recovery where invoking business operations is inappropriate or impossible. Such paths MUST be separately scoped, unavailable to ordinary module runtime identities, protected by a maintenance/operational boundary, versioned, auditable, tested and documented with an owner and retirement/exit condition where temporary. An exception MUST NOT become a routine integration shortcut.
+7. **Read access is also controlled.** A query or direct read can disclose protected information and MUST use a published query contract or an explicitly authorised data-access boundary. No module may bypass the owner's disclosure, tenant, ledger, entity or access-tier controls by reading another module's storage.
+8. **Shared platform services are not universal bypasses.** A platform service may provide identity, policy, messaging, audit or configuration capabilities, but it MUST enforce its own service boundary and MUST NOT expose a generic mutation route that lets callers bypass the owning module's business rules.
+9. **External systems are separate principals.** Banks, payroll providers, the ATO and other external systems are not trusted Entry modules. Their inbound data and callbacks MUST be authenticated and validated under explicit external-integration contracts; an external assertion cannot directly mutate module-owned state without receiver-side processing.
+
+This rule does not mean every module must distrust every other module's identity. It means no module receives blanket authority from its membership in Entry. Modules trust verified identities and narrowly authorised contracts, while retaining independent ownership and enforcement of their own state.
+
+### Example: Receivables-to-Books posting
+
+An authorised AR clerk may perform the Receivables business action 'receive money' without receiving direct ledger permissions. Receivables validates the customer, invoice, amount, tenant and applicable AR rules, then invokes the specifically delegated Books posting capability. Books independently verifies the caller, initiating-principal provenance, delegation, ledger scope, idempotency and accounting controls before constructing and posting its own journal. Receivables cannot write Books journal rows, choose arbitrary debit/credit lines or bypass Books validation. The clerk's permission to receive money is not a general permission to operate the ledger.
 ## 4. Existing Entry capabilities and design constraints
 
 Entry already has bearer-token infrastructure. This architecture must assess and reuse or extend existing capabilities where appropriate; it does not assume bearer tokens must be introduced.
