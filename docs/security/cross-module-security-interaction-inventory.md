@@ -609,3 +609,10 @@ Entry has an implemented generic external integration framework, even though no 
 **Open security finding:** `createSubscription()` currently validates the target with an HTTP(S)-prefix check only; `dispatchPendingDeliveries()` fetches the persisted target URL without an explicit host/IP allowlist, DNS revalidation/pinning or redirect policy in the inspected path. This is an outbound SSRF/egress trust-boundary risk, not evidence of an existing exploit. [#1122](https://github.com/chrissherlock/entry/issues/1122) owns the destination/egress policy and implementation, blocked on #1104 Phase 1 architecture approval. Webhook subscription create/rotate actions are not currently audited by the integrations controller/model; #1103 owns the common audit/provenance requirement.
 
 The generic platform is not a named provider integration: no bank, ATO, payroll-provider, payment-gateway or accounting-SaaS connector was found. Internal module HTTP delivery remains distinct from this external egress boundary.
+
+
+### 26.2 Repository configuration and dependency sweep
+
+The repository-level configuration sweep found no provider-specific environment variable families or production SDK dependencies for banks, ATO, payroll providers, payment gateways, external identity, cloud storage or FX rate services. Root `package.json` has Express as its only production dependency. No `.env.example` file was present at the inspected branch path. The `*_BASE_URL` values found in source point to Entry-owned Books/Leasing/module services. The generic webhook subscription target is the only configurable arbitrary external HTTP destination located and is tracked by #1122.
+
+This does not establish the absence of external integrations in a production host environment, reverse proxy or operator-managed secret store; those deployment surfaces remain NOT INVESTIGATED. No tests or deployment runtime checks were executed.
