@@ -1274,6 +1274,32 @@ The repository contains background execution primitives, but no common scheduler
 
 **Disposition:** No common scheduler is present or required by this source inventory alone. Keep module-owned business workers and their lifecycle contracts explicit; track the confirmed Payroll timer teardown defect in #1034 AC-06. The rate-limit/auth-lockout cleanup intervals and trace-store worker remain separate infrastructure maintenance/diagnostic mechanisms.
 
+
+### 11.24.16 Core-to-Books generic helper dependency boundary
+
+The Core platform domain currently imports generic transaction/time helpers from the Books ledger database module. This is distinct from the shared migration-runner cycle in §11.24.13 and is not covered by the completed satellite import migration in #1121.
+
+**Confirmed direct consumers**
+
+| Core service | Current Books import |
+|---|---|
+| `src/models/core/audit.js` | `utcNowIso`, `withTransaction` |
+| `src/models/core/governance.js` | `utcNowIso` |
+| `src/models/core/idempotency.js` | `utcNowIso`, `withTransaction` |
+| `src/models/core/membership-provisioning.js` | `utcNowIso`, `withTransaction` |
+| `src/models/core/onboarding.js` | `utcNowIso` |
+| `src/models/core/parties.js` | `utcNowIso`, `withTransaction` |
+| `src/models/core/reference-data.js` | `utcNowIso` |
+| `src/models/core/system-currency.js` | `utcNowIso`, `withTransaction` |
+
+The equivalent neutral exports already exist in `packages/shared-runtime/index.js`. After #1121, the Books database facade delegates generic transaction/time helpers to shared-runtime while retaining its public compatibility API and tracing bridge registration. Core services should consume the neutral primitives directly; they should not load Books ledger persistence merely to obtain generic mechanics.
+
+Core-specific `CoreError`, schema ownership, governance, membership, audit policy, party/reference-data rules and system-currency business behaviour remain Core-owned. The tracing bridge is registered by central application composition through `src/middleware/request-tracing.js`; it is not a reason for Core service modules to import Books DB.
+
+**Ownership and remediation:** [#1135](https://github.com/chrissherlock/entry/issues/1135) owns the eight-file import correction, semantic-preservation tests and architecture regression invariant. #1109 records the dependency and its consumers; it does not absorb the code change. The separate shared migration-runner cycle is owned by [#1134](https://github.com/chrissherlock/entry/issues/1134).
+
+**Status:** CONFIRMED SOURCE-LEVEL DEPENDENCY DEFECT; runtime impact and regression behaviour remain to be verified. Source inspection only; no tests executed in this catalogue pass.
+
 ## 11.25 External systems and third-party boundary — first source-backed inventory
 
 **Status: PARTIAL.** The inspected backend source and canonical operational guides show that named external-system interactions are predominantly operator-mediated or file-based. No provider-specific bank, ATO, payroll-provider, payment-provider, external identity or cloud document-storage API connector was located. A generic configurable outbound webhook capability does exist, but no named provider deployment is established; its destination/egress security is separately tracked by #1122. A future specification, tax rule reference or external source field is not evidence of a deployed named connection.
