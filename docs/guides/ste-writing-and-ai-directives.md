@@ -51,7 +51,11 @@ Do not change identifiers, API paths, CLI commands, SQL, version strings or quot
 
 ## AI instruction governance
 
-`AGENTS.md` is the single source of truth for repository agent rules. Its marked STE section contains the complete writing requirements. Its engineering and testing sections contain mandatory operating rules for all contributors and AI agents. These rules include the immediate stop-work and root-cause response for flaky or suspected-flaky tests. A temporary quarantine may be used only when needed to restore momentum. The quarantine must be narrow and tracked. The test must return to required CI after repair. Every AI tool must follow these rules through its `AGENTS.md` pointer. Do not copy policy text into another instruction file.
+`AGENTS.md` is the single source of truth for repository agent rules. Its marked STE section contains the complete writing requirements. Its engineering and testing sections contain mandatory operating rules for all contributors and AI agents.
+
+These rules include the immediate stop-work and root-cause response for flaky or suspected-flaky tests. A temporary quarantine may be used only when needed to restore momentum. The quarantine must be narrow and tracked.
+
+The test must return to required CI after repair. Every AI tool must follow these rules through its `AGENTS.md` pointer. Do not copy policy text into another instruction file.
 
 Seven thin pointer files connect other AI tools to the source:
 
