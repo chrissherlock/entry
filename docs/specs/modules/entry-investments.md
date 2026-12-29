@@ -39,12 +39,12 @@ Because share units require up to **8 decimal places** and foreign-exchange (FX)
 ```mermaid
 flowchart LR
     TREAS["Entry.Treasury<br/>(Brokerage Cash<br/>Settlement Accounts)"]
-    INV["Entry.Investments<br/>(Securities Master, 8-dp BigInt<br/>Tax Lots, FIFO Matching &<br/>Dividends / Corporate Actions)"]
+    INV["Entry.Investments<br/>(Securities Master, 8-dp BigInt<br/>Tax Lots, FIFO Matching;<br/>Stage 2: Dividends / Corporate Actions)"]
     BOOKS["Entry.Books<br/>(1450 Investment Holdings,<br/>4200 Dividends &<br/>4250 Realised Capital Gains)"]
     TAX["Entry.Tax<br/>(CGT Parcels, 12-Month<br/>Discount & Franking Credits)"]
 
     TREAS -.->|"Target: brokerage cash settlement link<br/>(no current adapter)"| INV
-    INV -->|"Transactional Outbox<br/>(investment.trade_buy / sell,<br/>dividend, realized_gain)"| BOOKS
+    INV -->|"Transactional Outbox<br/>(investment.trade_buy / sell;<br/>Stage 2 dividend events planned)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| INV
     INV -.->|"Target: realised CGT parcels<br/>(no current producer)"| TAX
 ```
@@ -118,7 +118,7 @@ flowchart LR
 
 ### 4.1 Core Inputs & Outputs
 
-- **Inputs:** Security master definitions (ticker, exchange, currency), buy/sell trade confirmations (trade date, settlement date, units to 8 dp, unit price to 6 dp, FX rate to 6 dp, brokerage in cents), dividend/distribution notices (cash, franking credits, DRP units), and corporate-action instructions.
+- **Inputs:** Current Stage 1 inputs are security master definitions (ticker, exchange, currency) and buy/sell trade confirmations (trade date, settlement date, units to 8 dp, unit price to 6 dp, FX rate to 6 dp, brokerage in cents). Dividend/distribution notices (cash, franking credits, DRP units) and corporate-action instructions are Stage 2 target inputs; their producer routes are not currently mounted.
 - **Outputs:** Open tax-lot holdings register, FIFO disposal schedules with exact realised gain/loss and holding-period flags, `1450` control balance tie-outs, and idempotent `investment.*` outbox events.
 
 ### 4.2 Precision, Rounding & Period Lock
@@ -178,7 +178,7 @@ stateDiagram-v2
 | `investment.trade_buy` | Security purchase settled | `investments.holdings_asset` (`1450`, gross + brokerage) | `treasury.cash_at_bank` (`1000`) | `NONE` (input-taxed financial supply) |
 | `investment.trade_sell` (Gain) | Security sold above matched cost base | `treasury.cash_at_bank` (`1000`, net proceeds) | `investments.holdings_asset` (`1450`, matched cost) + `investments.realized_gain_loss` (`4250`, gain) | `NONE` |
 | `investment.trade_sell` (Loss / Negative Settlement) | Security sold below matched cost base (or brokerage > gross) | `treasury.cash_at_bank` (if net > 0) + `investments.realized_gain_loss` (`4250`, loss) | `investments.holdings_asset` (`1450`, matched cost) + `treasury.cash_at_bank` (if net < 0) | `NONE` |
-| `investment.dividend_received` | Cash dividend or distribution credited | `treasury.cash_at_bank` (`1000`) | `investments.dividend_income` (`4200`) | `NONE` (franking metadata forwarded to `Entry.Tax`) |
+| `investment.dividend_received` (Stage 2 target; not currently emitted) | Cash dividend or distribution credited | `treasury.cash_at_bank` (`1000`) | `investments.dividend_income` (`4200`) | `NONE` (franking metadata is not currently forwarded to `Entry.Tax`; Tax feed remains target-only under #1037 AC-05) |
 
 ---
 
@@ -325,7 +325,7 @@ Base path: `/investments/api/v1`.
 | `GET /securities` · `POST /securities` | List or register equities/ETFs in security master | `investments:security:read` / `investments:trade:create` |
 | `POST /trades/buy` | Record buy trade (8-dp units, 6-dp price/FX) and open tax lot | `investments:trade:create` |
 | `POST /trades/sell` | Execute FIFO lot disposal, compute realised CGT, handle negative net settlement | `investments:trade:create` |
-| `POST /dividends` · `POST /corporate-actions` | Record cash/DRP dividends or approve corporate actions | `investments:trade:create` / `:approve` |
+| `POST /dividends` · `POST /corporate-actions` (Stage 2 target; not currently mounted) | Record cash/DRP dividends or approve corporate actions | `investments:trade:create` / `:approve` |
 | `GET /reconciliation/control-balances?asOf=YYYY-MM-DD` | Tie out total open tax-lot cost base to `1450` in Books | `investments:security:read` |
 | `GET /outbox` · `POST /outbox/dispatch` | Inspect and recover outbox events (`#496`) | `investments:trade:approve` |
 
