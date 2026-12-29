@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { createCatalog } from '../src/models/catalog/catalog.js';
 import { runCatalogErpIdentityMigrationCommand } from './migrate-catalog-erp-identities.mjs';
 
@@ -10,9 +11,12 @@ if (!requestedDataDir || !requestedBackupPath) {
 }
 
 const dataDir = path.resolve(requestedDataDir);
+const catalogStartedAt = performance.now();
 const catalog = createCatalog(dataDir, { skipAutoSeed: true });
 await catalog.closeAll();
+const catalogElapsedMs = Math.round(performance.now() - catalogStartedAt);
 
+const migrationStartedAt = performance.now();
 const result = await runCatalogErpIdentityMigrationCommand([
   '--catalog', path.join(dataDir, 'catalog.db'),
   '--apply',
