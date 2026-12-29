@@ -1232,8 +1232,17 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       let phase = 'createCatalog';
       const diagnostics = { pid: process.pid, startedAt: Date.now() };
       const sqlTrace = [];
+      const transactionEvents = [];
       let tracingDeletion = false;
       let traceStartedAt = 0n;
+      let catalogExec = null;
+      const walBytes = () => {
+        try {
+          return fs.statSync(diagnostics.databaseLocation + '-wal').size;
+        } catch {
+          return null;
+        }
+      };
       const redactSql = (sql) => sql
         .replace(/'(?:''|[^'])*'/g, "'<redacted>'")
         .replace(/\b\d+(?:\.\d+)?\b/g, '?');
@@ -1255,6 +1264,43 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
           .map((row) => row.compile_options)
           .filter((option) => /THREADSAFE|SETLK|WAL|LOCK|DEBUG/i.test(option));
         diagnostics.databaseLocation = catalog.catalogDb.location();
+        diagnostics.walAutoCheckpoint = catalog.catalogDb.prepare('PRAGMA wal_autocheckpoint').get();
+        diagnostics.pageSize = catalog.catalogDb.prepare('PRAGMA page_size').get();
+        diagnostics.walFileBytesBeforeDelete = walBytes();
+        catalogExec = catalog.catalogDb.exec.bind(catalog.catalogDb);
+        catalog.catalogDb.exec = (sql) => {
+          const normalized = String(sql).trim().replace(/;$/, '').toUpperCase();
+          if (normalized !== 'BEGIN IMMEDIATE' && normalized !== 'COMMIT' && normalized !== 'ROLLBACK') {
+            return catalogExec(sql);
+          }
+          const event = {
+            sql: normalized,
+            elapsedMs: tracingDeletion ? Number(process.hrtime.bigint() - traceStartedAt) / 1e6 : null,
+            transactionBefore: catalog.catalogDb.isTransaction,
+            startedAt: Date.now(),
+          };
+          transactionEvents.push(event);
+          try {
+            const result = catalogExec(sql);
+            event.ok = true;
+            event.endedAt = Date.now();
+            event.durationMs = event.endedAt - event.startedAt;
+            event.transactionAfter = catalog.catalogDb.isTransaction;
+            return result;
+          } catch (error) {
+            event.ok = false;
+            event.endedAt = Date.now();
+            event.durationMs = event.endedAt - event.startedAt;
+            event.transactionAfter = catalog.catalogDb.isTransaction;
+            event.error = {
+              message: String(error?.message || error),
+              code: error?.code || null,
+              errcode: error?.errcode ?? null,
+              errstr: error?.errstr ?? null,
+            };
+            throw error;
+          }
+        };
         phase = 'awaiting-release';
         fs.writeFileSync(input.readyPath, 'ready');
         while (!fs.existsSync(input.goPath)) {
@@ -1276,7 +1322,9 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
         }
         diagnostics.deleteElapsedMs = Date.now() - diagnostics.deleteStartedAt;
         diagnostics.transactionAfterDelete = catalog.catalogDb.isTransaction;
+        diagnostics.walFileBytesAfterDelete = walBytes();
         diagnostics.sqlTrace = sqlTrace;
+        diagnostics.transactionEvents = transactionEvents;
         outcome = { ok: true, value, diagnostics };
       } catch (error) {
         diagnostics.failedAt = Date.now();
@@ -1289,7 +1337,9 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
         diagnostics.journalModeAfterFailure = catalog?.catalogDb?.prepare('PRAGMA journal_mode').get() ?? null;
         diagnostics.lockingModeAfterFailure = catalog?.catalogDb?.prepare('PRAGMA locking_mode').get() ?? null;
         diagnostics.sqliteVersionAfterFailure = catalog?.catalogDb?.prepare('SELECT sqlite_version() AS version').get() ?? null;
+        diagnostics.walFileBytesAfterFailure = walBytes();
         diagnostics.sqlTrace = sqlTrace;
+        diagnostics.transactionEvents = transactionEvents;
         outcome = {
           ok: false,
           phase,
@@ -1380,6 +1430,18 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
     }
     fs.writeFileSync(goPath, 'start');
     const results = await Promise.all(outcomes);
+    const compactSql = (sql) => {
+      const normalized = String(sql).replace(/\\s+/g, ' ').trim();
+      const verb = normalized.match(/^(SELECT|INSERT INTO|UPDATE|DELETE FROM|REPLACE INTO|SAVEPOINT|RELEASE SAVEPOINT|BEGIN IMMEDIATE|COMMIT|ROLLBACK)\\b/i)?.[1]?.toUpperCase();
+      if (verb === 'SELECT') {
+        const tables = [...normalized.matchAll(/\\b(?:FROM|JOIN)\\s+([a-z_][a-z0-9_.]*)/gi)].map((match) => match[1]);
+        return 'SELECT ' + [...new Set(tables)].join(',');
+      }
+      if (verb === 'INSERT INTO') return 'INSERT ' + (normalized.match(/^INSERT INTO\\s+([a-z_][a-z0-9_]*)/i)?.[1] || '?');
+      if (verb === 'UPDATE') return 'UPDATE ' + (normalized.match(/^UPDATE\\s+([a-z_][a-z0-9_]*)/i)?.[1] || '?');
+      if (verb === 'DELETE FROM') return 'DELETE ' + (normalized.match(/^DELETE FROM\\s+([a-z_][a-z0-9_]*)/i)?.[1] || '?');
+      return normalized.slice(0, 80);
+    };
     t.diagnostic('Concurrent deletion SQLite diagnostics: ' + JSON.stringify(results.map(({ ok, diagnostics, error }) => ({
       ok,
       pid: diagnostics.pid,
@@ -1393,16 +1455,26 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       journalMode: diagnostics.journalMode,
       lockingMode: diagnostics.lockingMode,
       busyTimeout: diagnostics.busyTimeout,
+      walAutoCheckpoint: diagnostics.walAutoCheckpoint,
+      pageSize: diagnostics.pageSize,
+      walFileBytesBeforeDelete: diagnostics.walFileBytesBeforeDelete,
+      walFileBytesAfterDelete: diagnostics.walFileBytesAfterDelete,
+      walFileBytesAfterFailure: diagnostics.walFileBytesAfterFailure,
       transactionBeforeDelete: diagnostics.transactionBeforeDelete,
       transactionAfterDelete: diagnostics.transactionAfterDelete,
       isTransactionAfterFailure: diagnostics.isTransactionAfterFailure,
+      transactionEvents: diagnostics.transactionEvents,
       error: error ? {
         message: error.message,
         code: error.code,
         errcode: error.errcode,
         errstr: error.errstr,
       } : null,
-      sqlTrace: diagnostics.sqlTrace,
+      sqlTrace: diagnostics.sqlTrace.map((entry) => ({
+        elapsedMs: entry.elapsedMs,
+        durationMs: entry.durationMs,
+        sql: compactSql(entry.sql),
+      })),
     }))));
     assert.ok(results.every((result) => result.ok), JSON.stringify(results));
     assert.equal(new Set(results.map((result) => result.value.operationId)).size, 1);
