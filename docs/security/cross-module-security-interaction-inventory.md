@@ -684,6 +684,7 @@ AC-01 remains IN PROGRESS. The source search above is a first architectural clas
 - Treasury `getAccount(accountId)` selects by numeric account ID only. `getDailyClearedBalanceFeed()` reads `treasury_daily_balances` by account ID and date only and accepts no book/ledger/entity or caller-capability context.
 - `treasury_accounts` persists `book_id`; the daily balance table is keyed by account/date. Loan `loan_facilities` persists `ledger_id`. The Loan route does not establish or verify the relationship between the supplied facility and Treasury account.
 - `loan_statement_audits` stores `facility_id` and `treasury_account_id` but no foreign key to the facility, no entity/ledger scope and no actor/request/correlation fields. The route inserts the supplied facility ID without resolving it against the active ledger.
+- Existing positive composed coverage is `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`; it creates a Treasury offset account in the test system's `bookId`, calls the Loan interest-cycle route with facility/account IDs and checks the calculated overcharge result. It does not test mismatched book/ledger/resource denial, action-permission denial, untrusted balance-array rejection or audit actor/correlation persistence.
 
 ### 28.3 Security interpretation and ownership
 
