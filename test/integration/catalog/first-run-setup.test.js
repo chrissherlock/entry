@@ -236,7 +236,7 @@ test('Catalog preserves an existing valid setup token file and matching hash acr
 });
 
 
-test('Catalog injected token-file write failure leaves the hash uncommitted and permits restart recovery', () => {
+test('Catalog injected token-file write failure leaves the hash uncommitted and permits restart recovery', async () => {
   const dir = makeTempDir('entry-catalog-token-write-injected-');
   const token = 'catalog-injected-write-failure-token';
   const injectedFailure = new Error('injected Catalog token-file publication failure');
