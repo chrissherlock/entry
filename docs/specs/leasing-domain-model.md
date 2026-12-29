@@ -449,7 +449,7 @@ Employee-vehicle agreement transitions are stored as immutable predecessor/succe
 Schema-v1 event envelopes are defined in `apps/leasing/employee-vehicle-event-contracts.js`. They separate four facts:
 
 - `PAYROLL_DEDUCTION_ACKNOWLEDGED`: Entry.Pay confirms an actual withheld component against a stable employee-vehicle agreement. The calculation snapshot alone is not an acknowledgement. Entry.Pay remains the owner of its payroll journal; Entry.Lease records the operational acknowledgement without posting a duplicate journal.
-- `PROVIDER_REMITTANCE_ACKNOWLEDGED`: Reserved contract for Entry.Treasury to confirm an actual provider payment and supply the Books inbox event ID and journal ID as distinct identities. No current producer/receiver or dispatch path exists; the contract is not an implemented settlement workflow. Entry.Treasury remains the intended payment-evidence owner.
+- `PROVIDER_REMITTANCE_ACKNOWLEDGED` / `PROVIDER_REMITTANCE_REVERSED`: Implemented signed schema-v1 producer/receiver path. Entry.Treasury owns payment approval, bank evidence and Books posting; it emits the acknowledgement/reversal through its durable outbox to the Leasing operational inbox. The Books event/journal IDs remain distinct from Treasury outbox and Leasing inbox IDs. Leasing records the operational fact without a duplicate journal or profile-pool movement.
 - `PACKAGING_POOL_MOVEMENT_RECORDED`: Entry.Lease records an evidenced operational profile-pool movement with explicit direction. A pool row does not establish that the employer owns a GL asset or liability.
 - `EXTERNAL_SETTLEMENT_FACT_RECORDED`: Entry.Lease records insurer proceeds, financier payout or a reported pool refund as separate source facts. These facts are non-posting for `CONDUIT_PAYROLL_ONLY`.
 
@@ -457,7 +457,7 @@ Every envelope has an event type, schema version, producer module, stable event 
 
 The old `LEASE_NOVATED_DEDUCTION_POSTED` and `LEASE_PACKAGING_POOL_DISBURSED` names were removed from the Books allowlist because no fixed Books-owned handler or valid versioned accounting payload existed. The profile-pool service no longer emits them. Pool transactions and audited corrections remain operational subledger records until an evidence-backed accounting contract is implemented. The fixed Novated opening-balance Books contract is separate and unchanged.
 
-The Payroll actual-run acknowledgement producer, outbox dispatcher and Leasing inbox are implemented: they record an actual withheld component as an operational fact only. They do not move the profile pool, create a Books journal or prove provider remittance. Treasury provider-remittance delivery and provider settlement reconciliation remain unimplemented; the fixed Novated opening-balance Books contract is a separate workflow. See #619 for the settlement evidence/lifecycle contract.
+The Payroll actual-run acknowledgement producer, outbox dispatcher and Leasing inbox are implemented: they record an actual withheld component as an operational fact only. They do not move the profile pool, create a Books journal or prove provider remittance. Treasury provider-remittance delivery and reconciliation are also implemented, but only after approved/released payment, imported bank-statement evidence, Treasury transaction and Books posting acknowledgement. The fixed Novated opening-balance Books contract is a separate workflow. See #619 for the settlement evidence/lifecycle contract.
 
 
 ## 17. Actual Payroll deduction acknowledgement inbox
