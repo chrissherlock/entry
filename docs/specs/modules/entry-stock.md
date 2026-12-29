@@ -33,7 +33,7 @@ Because the same product may be purchased at different prices over time (for exa
 
 ### 1.2 Where `Entry.Stock` Fits in Entry.ERP
 
-`Entry.Stock` is the **authoritative perpetual inventory, warehouse, and consumables subledger**. It supplies goods-receipt confirmation for 3-way matching in `Entry.Payables`, receives stock consumption allocations from `Entry.Projects`, and emits inventory receipt, COGS dispatch, and shrinkage events via `stock_outbox` to `Entry.Books`.
+`Entry.Stock` is the **authoritative perpetual inventory, warehouse, and consumables subledger**. Its current production integration emits inventory receipt, COGS dispatch, and shrinkage events via `stock_outbox` to `Entry.Books`. The specification also declares target workflows with Payables (goods-receipt confirmation), Projects (material requests/actual cost allocation) and Receivables (sales dispatch trigger); the current mounted apps do not yet provide those module adapters. See the implementation-status reconciliation below and issues #1120/#1116.
 
 ```mermaid
 flowchart LR
@@ -49,6 +49,16 @@ flowchart LR
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| STOCK
     STOCK -->|"Material Cost<br/>Allocation"| PROJECTS
 ```
+
+### Current implementation status — cross-module edges
+
+The module diagram above includes target relationships. Current source evidence distinguishes these from production integrations:
+
+- **Stock→Books:** Implemented. Core inventory purchase/sale/count commands use the Books ledger facade; consumables use `stock_outbox` and the shared dispatcher.
+- **Stock↔Payables:** Target goods-receipt/three-way-match workflow only. Payables persists monetary receipt records without Stock SKU, quantity, UoM, warehouse or movement identity; Stock purchase records do not carry Payables PO/GRN identity. No production adapter or shared receipt identity exists. Tracked by [#1120](https://github.com/chrissherlock/entry/issues/1120).
+- **Stock↔Projects:** Target material request and actual-cost allocation workflow only. Current Stock movements have no project/WBS source identity and neither app invokes the other's service. Tracked by [#1116](https://github.com/chrissherlock/entry/issues/1116).
+- **Receivables→Stock:** Declared target sales-order/dispatch trigger only. Receivables invoice lines accept a SKU string, but no Stock reservation, availability, dispatch, return or movement-identity adapter is present. The direct sale endpoint is Stock-user initiated. This relationship remains DECLARED ONLY pending an approved order-to-cash scope decision; do not treat a SKU field as a module contract.
+- **Payroll, Treasury, Tax, Assets and Investments:** No direct Stock module route, client, event, query or service injection was located in the inspected current app/service composition. A local `taxDeductible` flag is Stock metadata; a Books cash/AP offset account is a ledger-account reference; neither establishes a Tax or Treasury module interface. Stock and Assets have distinct ownership boundaries.
 
 ### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
 
