@@ -1367,31 +1367,28 @@ This is an authorised exceptional platform migration path, with Catalog Admin au
 **Status:** IMPLEMENTED PRIVILEGED WORKFLOW; stage/signature/backup/transaction/audit behaviour has existing integration coverage, but this source review did not execute tests. Stable Catalog-principal provenance and a guaranteed unique Catalog↔Books audit join remain unverified.
 
 
-### 11.24.18 Loans→Treasury daily cleared-balance query
+### 11.24.18 Loans→Treasury daily cleared-balance query — confirmed API-boundary violation
 
-The previously classified Loans↔Treasury PARTIAL relationship is an implemented in-process read dependency, not an HTTP call or direct database write. A deeper source review confirms that the query's tenant selection is present but its book/ledger scope, read authority and evidence provenance are not established.
+**Required architecture:** This is a legitimate business dependency — Loans needs Treasury-owned cleared offset-account balances — but the communication MUST cross Treasury's published API endpoint. It is not a legitimate in-process service dependency. The fact that both routers are composed into one Node.js process does not relax the module boundary.
 
 **Observed execution path**
 
-1. `src/app.js` constructs Treasury first and injects `treasuryApp` into `createLoanApp()`.
-2. `POST /api/v1/audits/interest-cycle` in `apps/loans/app.js` is guarded by `requireAuth` and the app-wide module-access middleware, but unlike the adjacent Loan statement route it does not declare an explicit `requirePermission('loan_audit.manage')` check. Confirm the intended action-level permission rather than assuming generic module write access is sufficient.
-3. When `treasuryAccountId` is supplied and the injected app exists, Loans resolves the Treasury context for the same system slug and calls `getDailyClearedBalanceFeed(accountId, { fromDate, toDate })` directly. The call is in-process; no HTTP token, delegated capability or receiver middleware is involved.
-4. The Treasury service's `getAccount(accountId)` selects by account ID only. `getDailyClearedBalanceFeed()` then selects daily balances by account ID/date only. The service method accepts no book, ledger, entity or caller/capability context.
-5. `treasury_accounts` persists `book_id`; `treasury_daily_balances` is keyed by account/date. The Loan `loan_facilities` table persists `ledger_id`. The interest-cycle route does not establish a mapping between the Loan facility's ledger and the Treasury account's book, nor verify that the supplied facility/account pair is compatible.
-6. If the trusted Treasury service path is not used, the route accepts `treasuryDailyBalances` directly from the request body and passes those values into the interest audit calculation without visible provenance verification.
-7. The resulting `loan_statement_audits` row stores `facility_id` and `treasury_account_id`, but the table has no foreign key to the facility and no entity/ledger/correlation or actor fields. The route inserts the supplied facility ID without first resolving it against the active ledger.
-8. Existing positive integration coverage is in `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`: it creates a Treasury offset account in the test system's `bookId`, calls the Loan interest-cycle route with `facilityId: 1` and `treasuryAccountId`, and verifies an overcharge result. The test demonstrates the composed happy path only; it does not test cross-book/ledger denial, mismatched facility/account pairs, missing Treasury capability, action-permission denial, caller-supplied balance provenance or actor/audit linkage.
+1. `src/app.js` constructs Treasury and injects the `treasuryApp` router object into `createLoanApp()`.
+2. `POST /api/v1/audits/interest-cycle` in `apps/loans/app.js` calls `treasuryApp.getTreasuryContextForSlug(slug)`, then invokes `tCtx.service.getDailyClearedBalanceFeed(accountId, { fromDate, toDate })` directly.
+3. Treasury separately exposes `GET /api/v1/accounts/:id/daily-balances`, but Loans does not call it. No receiver API middleware, service authentication, audience validation or delegated capability is exercised by the in-process call.
+4. The Treasury service method selects the account and daily balances by account ID/date only. It receives no caller book/ledger/entity scope or capability. Treasury accounts persist `book_id`; Loan facilities persist `ledger_id`; the Loan handler does not prove that the requested facility and offset account belong to the same authorised book/entity/ledger.
+5. If the Treasury service path is not used, the Loan route accepts `treasuryDailyBalances` from the request body and passes those values into the calculation without proving Treasury provenance.
+6. The interest-cycle route is guarded by authentication and module access, but unlike the adjacent statement route it does not explicitly require `loan_audit.manage`. It inserts the supplied facility ID into `loan_statement_audits` without resolving it against the active ledger.
+7. Existing positive integration coverage is in `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`. It proves a composed happy path only; it does not assert that Loans calls the Treasury API or test cross-scope, capability, permission, forged-input or audit-lineage failures.
 
-**Boundary and ownership**
+**Required correction and ownership**
 
-- This is a legitimate read-only Loans→Treasury service dependency, but service injection is not blanket authority. The Treasury read must be a narrow, scope-checked capability; the account's book and the Loan facility's ledger must be explicitly related and verified.
-- [#1033](https://github.com/chrissherlock/entry/issues/1033) AC-08.2 owns the Loan route's action permission, facility/account pairing validation, rejection of unverified client-supplied balance arrays, and durable audit scope/provenance.
-- [#1032](https://github.com/chrissherlock/entry/issues/1032) AC-05.2 owns the Treasury read-service contract: require and verify the target book/scope for an account feed, rather than accepting account ID/date alone.
-- [#1104](https://github.com/chrissherlock/entry/issues/1104) owns the cross-module trust rule for in-process service dependencies: explicit caller/service authority and receiver-side resource/scope enforcement remain necessary even when no network boundary exists.
-- [#1102](https://github.com/chrissherlock/entry/issues/1102), [#1103](https://github.com/chrissherlock/entry/issues/1103) and [#1128](https://github.com/chrissherlock/entry/issues/1128) own initiating-principal continuity, the common cross-store audit contract and complete module audit coverage respectively.
+- [#1033](https://github.com/chrissherlock/entry/issues/1033) AC-08.2 owns the Loans route correction: remove `treasuryApp` from `createLoanApp()` and composition; call Treasury's published daily-balances endpoint; explicitly enforce `loan_audit.manage`; validate facility/account pairing; reject caller-supplied balance arrays; fail closed on unavailable or invalid Treasury responses; and persist scope/provenance evidence.
+- [#1032](https://github.com/chrissherlock/entry/issues/1032) AC-05.2 owns the Treasury receiver contract: authenticate the Loans service, validate the delegated read capability and target book/entity/ledger scope, verify account ownership and date range, and disclose only the authorised balance feed.
+- [#1104](https://github.com/chrissherlock/entry/issues/1104) AC-08 owns the cross-cutting rule: all module-to-module queries, commands and event ingestion cross the receiver's published API endpoint. Direct in-process service/router injection or invocation, private business implementation imports and routine cross-module database access are prohibited, including in same-process deployments.
+- [#1102](https://github.com/chrissherlock/entry/issues/1102), [#1103](https://github.com/chrissherlock/entry/issues/1103) and [#1128](https://github.com/chrissherlock/entry/issues/1128) own initiating-principal continuity, cross-store audit linkage and module audit attribution respectively.
 
-**Status:** SOURCE PATH CONFIRMED; scope, action authority and actor/evidence continuity remain unverified. No code changed and no tests executed.
-
+**Classification:** CONFIRMED IMPLEMENTATION VIOLATION. The business dependency is valid; its current transport is not. Remove the in-process call rather than merely adding scope checks around it. No code changed and no tests executed in this review.
 
 ### 11.24.19 Neutral error contract and non-Books LedgerError consumers
 
@@ -1419,38 +1416,6 @@ Books defines `LedgerError` in `src/models/ledger/ledger.js`. A repository-wide 
 
 **Status:** SOURCE DEPENDENCIES CONFIRMED; no code changed and no tests executed.
 
-
-### 11.24.20 Non-conforming Loans→Treasury in-process service call
-
-**Required boundary:** Module-to-module business communication must cross the receiver's published API endpoint. Co-location in one Node.js process does not create an exception.
-
-**Observed source path:**
-
-- `src/app.js` constructs `treasuryApp` and passes the router object into Loans: `createLoanApp({ ...erpAppOpts, treasuryApp })`.
-- `apps/loans/app.js` accepts the `treasuryApp` dependency. The `POST /api/v1/audits/interest-cycle` handler calls `treasuryApp.getTreasuryContextForSlug(slug)`, then `tCtx.service.getDailyClearedBalanceFeed(accountId, dates)` directly.
-- Treasury separately exposes `GET /api/v1/accounts/:id/daily-balances`, but the Loans handler does not call it.
-- The Loans handler also accepts `treasuryDailyBalances` from the request body when the direct service path is unavailable. That allows caller-supplied data to stand in for the authoritative Treasury feed.
-- The Treasury endpoint currently uses ordinary user authentication/app-access middleware; this source review did not establish a dedicated Loans service capability or a verified delegated caller contract for this read.
-
-**Security and correctness consequences:**
-
-1. Loans bypasses the Treasury receiver boundary and its opportunity to authenticate the calling module, authorise the exact read operation, and enforce Treasury-owned account scope.
-2. The direct service method receives only account ID and date range. It does not receive caller book/ledger/entity scope or a capability/delegation assertion.
-3. The Loan route does not establish the relationship between the requested Loan facility and the Treasury account's book/entity/ledger ownership before using the returned data.
-4. Client-supplied balance arrays are not authoritative Treasury evidence and must not be accepted as a fallback for an offset audit.
-5. The current integration test demonstrates the user-facing workflow but does not assert the module-to-module transport boundary or negative scope/capability cases.
-
-**Required correction — owner #1033 AC-08.2, architecture owner #1104:**
-
-- Remove `treasuryApp` from `createLoanApp()` and from application composition.
-- Loans must call Treasury's published `GET /api/v1/accounts/:id/daily-balances` endpoint. The request must authenticate Loans as the calling service and carry only the explicitly delegated, tenant/book/entity/ledger-scoped read capability plus initiating-principal context where applicable.
-- Treasury must independently validate service identity, audience, operation capability, account ownership, book/entity/ledger scope and date range before returning balances.
-- Loans must validate that the requested facility belongs to the active tenant/ledger/entity and that the Treasury account is the facility's authorised offset account. Fail closed on missing or mismatched scope.
-- Remove request-body `treasuryDailyBalances` as an authority/fallback path. An interest audit requiring offset data must use the authenticated Treasury response or fail closed; no caller-supplied array may impersonate the Treasury source.
-- Apply the explicit `loan_audit.manage` action permission to the interest-cycle operation, and preserve initiating principal, service caller, delegated capability, request/trace correlation and source account in audit evidence.
-- Test the actual API boundary, authentication/capability failures, wrong audience, wrong tenant/book/entity/ledger, mismatched facility/account, unavailable Treasury, malformed response and caller-supplied balance injection.
-
-**Classification:** CONFIRMED IMPLEMENTATION VIOLATION. This is not merely a future hardening recommendation. The in-process call is present in current source and must be removed. No code changes or tests were performed during this catalogue review.
 
 ## 11.25 External systems and third-party boundary — first source-backed inventory
 
