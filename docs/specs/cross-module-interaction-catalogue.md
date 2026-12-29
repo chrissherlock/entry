@@ -1302,7 +1302,9 @@ The equivalent neutral exports already exist in `packages/shared-runtime/index.j
 
 Core-specific `CoreError`, schema ownership, governance, membership, audit policy, party/reference-data rules and system-currency business behaviour remain Core-owned. The tracing bridge is registered by central application composition through `src/middleware/request-tracing.js`; it is not a reason for Core service modules to import Books DB.
 
-**Ownership and remediation:** [#1135](https://github.com/chrissherlock/entry/issues/1135) owns the ten-file import correction, semantic-preservation tests and architecture regression invariant. #1109 records the dependency and its consumers; it does not absorb the code change. The separate shared migration-runner cycle is owned by [#1134](https://github.com/chrissherlock/entry/issues/1134).
+**Residual error-type dependency:** `src/models/erp/erp-db.js` also imports `LedgerError` from `src/models/ledger/ledger.js` and uses it as a status/code error type for ERP failures. This is not a transaction/time helper and is explicitly outside #1135. The current source does not establish whether `LedgerError` is intended as a legacy application-wide HTTP error contract or whether ERP should own/use a neutral error type. Keep this as an unresolved architecture disposition pending review of error-handler and test compatibility; no separate remediation issue is created until that decision is made.
+
+**Ownership and remediation:** [#1135](https://github.com/chrissherlock/entry/issues/1135) owns the twelve-file generic import correction, semantic-preservation tests and architecture regression invariant. #1109 records the dependency and its consumers; it does not absorb the code change. The separate shared migration-runner cycle is owned by [#1134](https://github.com/chrissherlock/entry/issues/1134).
 
 **Status:** CONFIRMED SOURCE-LEVEL DEPENDENCY DEFECT; runtime impact and regression behaviour remain to be verified. Source inspection only; no tests executed in this catalogue pass.
 
