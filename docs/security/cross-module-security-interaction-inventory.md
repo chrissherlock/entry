@@ -595,3 +595,17 @@ The current source review found that external workflows are predominantly operat
 Entry does use HTTP for internal module dispatch/query paths. These are governed by Entry's trusted URL, HMAC, token and receiver controls; they must not be counted as external integrations. Browser same-origin fetch calls are not external connectors.
 
 **Status:** First source-backed external boundary pass complete; deployment/environment and all scripts/configuration still require final review. No external API or runtime test was executed.
+
+
+### 26.1 Generic external integration capability and webhook egress finding
+
+Entry has an implemented generic external integration framework, even though no named third-party provider deployment was located:
+- `src/controllers/tokens.js` provisions managed integration identities (`int:<slug>`) with scoped permissions/ledgers, credential rotation, revocation and reactivation.
+- `src/controllers/accounting-commands.js` exposes the canonical command boundary to external applications.
+- `examples/sample-pos-module.mjs` and `test/integration/cross-module/module-architecture.test.js` demonstrate a real external POS HTTP workflow with scoped identity and journal posting.
+- `src/controllers/integrations.js` manages webhook subscriptions, secret rotation, outbox inspection/replay and integration observability.
+- `src/models/integrations/outbox.js` signs outbound event payloads with HMAC-SHA256 and implements retry/dead-letter/replay.
+
+**Open security finding:** `createSubscription()` currently validates the target with an HTTP(S)-prefix check only; `dispatchPendingDeliveries()` fetches the persisted target URL without an explicit host/IP allowlist, DNS revalidation/pinning or redirect policy in the inspected path. This is an outbound SSRF/egress trust-boundary risk, not evidence of an existing exploit. [#1122](https://github.com/chrissherlock/entry/issues/1122) owns the destination/egress policy and implementation, blocked on #1104 Phase 1 architecture approval. Webhook subscription create/rotate actions are not currently audited by the integrations controller/model; #1103 owns the common audit/provenance requirement.
+
+The generic platform is not a named provider integration: no bank, ATO, payroll-provider, payment-gateway or accounting-SaaS connector was found. Internal module HTTP delivery remains distinct from this external egress boundary.
