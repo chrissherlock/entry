@@ -4,7 +4,7 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 import { createTutorial } from '../../../src/models/tutorials/tutorial.js';
-import { MAZO_ACCOUNTS, MAZO_QUIZZES, MAZO_STEPS } from '../../../src/models/tutorials/tutorial-mazo.js';
+import { MAZO_ACCOUNTS, MAZO_FISCAL_YEAR_END, MAZO_FISCAL_YEAR_START, MAZO_QUIZZES, MAZO_STEPS } from '../../../src/models/tutorials/tutorial-mazo.js';
 
 test('Interactive Tutorial: Mazo Resells (Year 1) full 12-month curriculum, Try-It-Yourself validation, quizzes, replay, and year-end close', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
@@ -130,6 +130,9 @@ test('Interactive Tutorial: Mazo Resells (Year 1) full 12-month curriculum, Try-
   assert.deepEqual(replayed.passedQuizzes, [1, 2, 3]);
   assert.equal(replayed.steps.find((s) => s.id === '9.4').completed, true);
   assert.equal(replayed.steps.find((s) => s.id === '10.1').completed, false);
+  const replayedLedger = ledger.resolveLedger(started.ledgerId);
+  assert.equal(replayedLedger.fiscalYearStart.slice(0, 10), MAZO_FISCAL_YEAR_START.slice(0, 10));
+  assert.equal(replayedLedger.fiscalYearEnd.slice(0, 10), MAZO_FISCAL_YEAR_END.slice(0, 10));
 
   // Replay preserves immutable journal history and records a reversal for the year-end close.
   const closingHistory = db.prepare(
