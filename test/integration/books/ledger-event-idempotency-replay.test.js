@@ -173,13 +173,10 @@ function initialiseBooksDatabase(dbPath) {
 function runConcurrentLedgerEventAttempts({ dbPath, idempotencyKey, amounts }) {
   const gate = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
   const outcomes = new Array(amounts.length);
-  const workers = amounts.map((amountCents) => new Worker(
-    new URL('../../../scripts/test-support/ledger-event-idempotency-worker.js', import.meta.url),
-    { workerData: { dbPath, idempotencyKey, amountCents, gate: gate.buffer } }
-  ));
+  const workers = new Array(amounts.length);
 
   return new Promise((resolve, reject) => {
-    let readyCount = 0;
+    let nextWorkerIndex = 0;
     let outcomeCount = 0;
     let exitCount = 0;
     let settled = false;
@@ -187,7 +184,7 @@ function runConcurrentLedgerEventAttempts({ dbPath, idempotencyKey, amounts }) {
     const fail = (error) => {
       if (settled) return;
       settled = true;
-      for (const worker of workers) worker.terminate().catch(() => {});
+      for (const worker of workers) worker?.terminate().catch(() => {});
       reject(error);
     };
 
@@ -198,14 +195,26 @@ function runConcurrentLedgerEventAttempts({ dbPath, idempotencyKey, amounts }) {
       }
     };
 
-    workers.forEach((worker, index) => {
+    const releaseConcurrentAttempts = () => {
+      Atomics.store(gate, 0, 1);
+      Atomics.notify(gate, 0, workers.length);
+    };
+
+    const startNextWorker = () => {
+      const index = nextWorkerIndex++;
+      const worker = new Worker(
+        new URL('../../../scripts/test-support/ledger-event-idempotency-worker.js', import.meta.url),
+        { workerData: { dbPath, idempotencyKey, amountCents: amounts[index], gate: gate.buffer } }
+      );
+      workers[index] = worker;
+
       worker.on('message', (message) => {
         if (message.type === 'ready') {
-          readyCount += 1;
-          if (readyCount === workers.length) {
-            Atomics.store(gate, 0, 1);
-            Atomics.notify(gate, 0, workers.length);
-          }
+          // Each worker calls createDatabase(), which runs Books schema checks and
+          // migrations. Finish that fixture setup sequentially so this test measures
+          // concurrent ledger-event requests, not concurrent database initialisation.
+          if (nextWorkerIndex < workers.length) startNextWorker();
+          else releaseConcurrentAttempts();
           return;
         }
         if (message.type === 'fatal') {
@@ -227,7 +236,9 @@ function runConcurrentLedgerEventAttempts({ dbPath, idempotencyKey, amounts }) {
         exitCount += 1;
         finishIfReady();
       });
-    });
+    };
+
+    startNextWorker();
   });
 }
 
