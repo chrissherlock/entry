@@ -31,6 +31,7 @@ import { dispatchTreasuryOutbox } from '../../../apps/treasury/outbox-dispatcher
 
 const today = '2026-12-10';
 test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits, Preview, and Ledger-Events Integration', async () => {
+  const treasuryModuleGuid = '33333333-3333-4333-8333-333333333333';
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pr-e2e-'));
   let catalog = null;
   let srv = null;
@@ -797,7 +798,6 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.ok(sourceReceipt.data.eventId > 0);
 
     const treasurySettlementKey = 'treasury-ar-settlement-001';
-    const treasuryModuleGuid = 'treasury-settlement-instance-01';
     const treasurySettlementHeaders = {
       ...ownerHeaders,
       'Idempotency-Key': treasurySettlementKey,
