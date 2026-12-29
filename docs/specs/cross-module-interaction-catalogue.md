@@ -916,6 +916,27 @@ The header comment in `packages/shared-config/index.js` previously stated that e
 
 
 
+### 11.24.5 Shared configuration trust mechanisms — actual consumers and proof limits
+
+The shared configuration package exposes several distinct mechanisms. They must not be described as one generic trust service:
+
+| Mechanism | Source-backed behaviour and consumers | Security meaning / boundary |
+|---|---|---|
+| Trusted service URL validation | `assertTrustedServiceUrl()` accepts HTTP(S) origins in the server-configured `ENTRY_TRUSTED_SERVICE_ORIGINS` allowlist, or loopback when the caller explicitly permits it; it rejects embedded credentials and unsupported schemes. Used by Books remote reconciliation and the Payroll/Treasury Leasing adapters, among other server-side URL resolutions. | Constrains which configured service origin a caller may contact. It does not authenticate the remote service, establish the human actor's authority, or replace receiver authentication. Do not treat it as a complete network-egress/SSRF control for externally configurable webhook destinations; #1122 owns that separate boundary. |
+| Books module-dispatch HMAC | `signModuleDispatchHeader()` is used by the shared Books outbox adapter; Books verifies it in `src/controllers/ledger-events.js`. | Proof of possession of the internal dispatch secret for a canonical module key, module GUID and idempotency key. It is not a user/delegation token or a business permission. |
+| Leasing operational-event HMAC | Payroll and Treasury custom adapters sign their immutable employee-vehicle event identity; the Leasing receiver verifies the proof against the expected producer and event identity. | A separate operational receiver contract. It does not make the Payroll/Treasury event interchangeable with a Books ledger event. |
+| Standard module endpoints | `mountStandardModuleEndpoints()` is explicitly adopted by canonical Leasing, Loans, Stock and Payroll apps. Other modules expose their own health/configuration routes or do not mount the optional standard config API. | Opt-in convenience, not a mandatory universal service or proof that every module uses identical configuration semantics. |
+
+**HMAC proof limits that matter to the trust model**
+
+- The current Books dispatch HMAC input is `v1|<canonical module key>|<module GUID>|<idempotency key>`. It does not cryptographically bind the event payload, initiating actor, entity, ledger, event type or request ID. The receiver must continue to validate those independently, including canonical event namespace, tenant/ledger scope, module ownership, payload schema/hash and idempotency.
+- The current implementation uses one shared internal dispatch secret across first-party dispatchers rather than a unique secret per module. A process that can read that secret can calculate a proof for another module key; the module key in the HMAC is therefore not cryptographic isolation between mutually untrusted module processes. Treat the secret-bearing processes as part of the trusted computing base until #1104 establishes and implements the required key-domain separation and service identity model.
+- The secret is resolved from `ENTRY_INTERNAL_DISPATCH_SECRET`, then `ENTRY_IDENTITY_SECRET`, then a process-local random fallback. A multi-process deployment must not rely on independent random fallbacks for interoperable proofs; deployment secret provisioning and rotation remain part of the #1104 contract.
+- The HMAC is a producer-authentication layer only. It does not establish that the initiating human had permission to perform the business action, that a module may act under delegated authority, or that the receiver may skip its own tenant/resource/business-rule checks.
+- Where a route accepts a module GUID from request input and the server-side dispatcher signs it, that GUID is not thereby trusted configuration. Books must independently enforce canonical producer and module-GUID ownership; the GUID cannot substitute for the HMAC or receiver validation.
+
+**Disposition:** shared-config is a real shared platform dependency, but its URL policy, producer proof and optional endpoint helper have distinct contracts and consumer sets. The security limitations and key separation are assigned to #1104; this catalogue records the source-backed dependency and must not claim that a valid HMAC alone creates cross-module authority. No tests were executed in this source/documentation pass.
+
 ## 11.25 External systems and third-party boundary — first source-backed inventory
 
 **Status: PARTIAL.** The inspected backend source and canonical operational guides show that named external-system interactions are predominantly operator-mediated or file-based. No provider-specific bank, ATO, payroll-provider, payment-provider, external identity or cloud document-storage API connector was located. A generic configurable outbound webhook capability does exist, but no named provider deployment is established; its destination/egress security is separately tracked by #1122. A future specification, tax rule reference or external source field is not evidence of a deployed named connection.
