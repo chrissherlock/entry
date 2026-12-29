@@ -1185,20 +1185,34 @@ This is useful operational observability, but it is not by itself a durable fina
 
 The shared tracing bridge removes package-level dependency on core middleware; it does not itself prove every producer, dispatcher, receiver and Books journal preserves the same trace/correlation lineage. End-to-end adoption and durable trace-store configuration remain to be verified.
 
-### 11.26.3 Reconciliation remains domain-owned, with a common orchestration contract
+### 11.26.3 Trace-store deployment and asynchronous boundary findings
+
+The trace-store source review establishes a more specific deployment distinction:
+
+- `src/models/diagnostics/trace-store.js::createTraceStore` provides a SQLite-backed durable trace store, with a worker-thread writer for file-backed databases, a bounded queue, pruning/retention and trace/related-trace queries.
+- Catalog composition in `src/models/catalog/catalog.js` creates `traces.db` by default for Catalog-managed deployments. Durable trace storage is explicitly optional: it can be disabled, and startup continues with in-memory tracing if trace-store creation fails.
+- The default store policy is 10,000 traces, 30-day retention, 250 events per trace and a 5,000-event write queue. The queue can reject/drop events when full or when the worker fails; the tracer records that diagnostics storage is unavailable but deliberately does not disrupt business operations.
+- In `src/app.js`, the trace store is taken from the Catalog in multi-database mode or an explicit `options.traceStore`. The inspected single-database default has no Catalog trace store, so it uses bounded in-memory traces unless a store is explicitly supplied.
+- The request middleware generates a new local trace ID for each receiving HTTP request. A valid inbound `X-Trace-Id` is retained as `upstreamTraceId`, rather than reusing the remote ID; this avoids merging separate local traces and enables related-trace lookup when durable storage is available.
+- `packages/shared-outbox/index.js` captures the active trace context, creates a new delivery request ID per attempt, and the explicit Books adapter sends `X-Trace-Id` to the Books ledger-event endpoint. The receiving app creates its own trace and records the upstream link. This is a useful hop-link, not proof of a complete persisted business-action lineage.
+- Scheduled/detached dispatches must receive the application's `requestTracing` instance to write into its configured store. The generic bridge's fallback tracer is local-only. The inspected Books adapter propagates trace ID; equivalent propagation must be verified separately for every other adapter/receiver.
+
+**Implication:** durable tracing is available but not guaranteed uniformly across deployment modes or failures. It must be treated as best-effort observability. The audit contract must persist its own durable correlation/causation references in domain records and outbox/receiver records, so the business-action chain remains reconstructable even if trace events are dropped, pruned, disabled or unavailable.
+
+### 11.26.4 Reconciliation remains domain-owned, with a common orchestration contract
 
 Books' `fetchSubledgerBalances` is a Books-owned orchestration bridge, not a universal shared reconciliation service. It currently queries Leasing, Receivables, Loans, Treasury and Investments; Assets, Payables, Payroll, Projects and Stock have endpoints without corresponding Books bridge branches; no Tax control-balance endpoint was located. #1119 owns missing Books bridge branches; #1041 AC-05 retains parent-level reconciliation coverage.
 
 The architecture should standardise reconciliation request/result semantics, scope, as-of time, currency, control-account mapping, evidence freshness, completeness/status, exception references and traceability. Each module remains authoritative for its own subledger balances and domain-specific reconciliation decisions. Books independently evaluates returned balances against its own ledger/control accounts. Do not move module calculation or evidence ownership into a central reconciliation database.
 
-### 11.26.4 Required next verification
+### 11.26.5 Required next verification
 
 1. Trace actual audit writer call sites and adapters for all 12 modules; distinguish durable audit decisions from operational state, actor columns, logs and outbox payloads.
 2. Trace one representative cross-module business action end-to-end, from initiating request through producer persistence, outbox, receiver validation, Books journal and audit records; include retry/replay and failure paths.
 3. Prove correlation/causation and initiating-principal continuity across synchronous and asynchronous boundaries, including background workers and operator recovery.
-4. Identify the configured trace-store implementation, retention/durability and deployment wiring; verify cross-process search and related-trace traversal rather than relying on in-memory traces.
+4. Verify durable trace-store configuration and cross-process related-trace traversal in Catalog-managed and single-database deployments; explicitly test queue saturation, worker failure, pruning and store-unavailable behaviour.
 5. Define a cross-store audit query/traversal interface or equivalent operator workflow, with tenant isolation, access controls, pagination, integrity status and explicit partial/unavailable results.
 6. Inventory reconciliation callers and responses across all modules; verify as-of semantics, completeness, stale/unavailable results, control-account mapping and exception traceability.
-7. Add contract/conformance and failure/replay tests. No tests were executed in this documentation/source-review step.
+7. Verify trace-header propagation for every outbox adapter and receiving middleware, not only the explicit Books adapter.\n8. Add contract/conformance and failure/replay tests. No tests were executed in this documentation/source-review step.
 
 **Current conclusion:** multiple authoritative audit stores are acceptable. The missing capability is demonstrated end-to-end lineage and an auditor/operator's ability to traverse it reliably. Do not create a central store as a substitute for solving identity, correlation, causation, retention, integrity and query semantics.
