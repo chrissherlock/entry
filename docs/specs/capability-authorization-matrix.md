@@ -1,6 +1,8 @@
-# Capability-Level Authorization Matrix Specification
+# Capability Vocabulary and Authorization Conformance Specification
 
-This specification defines Entry's deny-by-default capability authorization matrix across all 12 registered ERP modules and Platform/IAM governance (`#133`). It builds on ADR-0012 (`src/models/erp/sod-conflict-matrix.js`), the permission graph (`src/models/auth/permission-graph.js`), and the legacy permission bridge (`src/models/auth/permission-bridge.js`, `#145`).
+**Architecture status:** The shared `src/models/auth/capability-guard.js` implementation delivered by #133 is historical and transitional, not the target enforcement architecture. The accepted #1104 / ADR-0030 decision requires each module to own its final server-side authorization decision and enforcement boundary. This document retains the canonical capability vocabulary and security semantics; implementation references to the shared guard must not be read as a requirement to centralize decisions.
+
+This specification defines Entry's deny-by-default capability vocabulary and conformance requirements across all 12 registered ERP modules and Platform/IAM governance. It builds on ADR-0012 (`src/models/erp/sod-conflict-matrix.js`), the permission graph (`src/models/auth/permission-graph.js`), and the legacy permission bridge (`src/models/auth/permission-bridge.js`, `#145`).
 
 ## 1. Canonical Capability Vocabulary
 
@@ -14,14 +16,18 @@ Every registered capability uses canonical 3-part naming (`<module>:<resource>:<
 
 Module access alone (`viewer` or `operator`) never grants `approve` or `admin` capabilities.
 
-## 2. Server-Side Enforcement Boundary
+## 2. Module-Owned Server-Side Enforcement Boundary
 
-`src/models/auth/capability-guard.js` enforces authorization deny-by-default at the API and service boundary:
+Each module MUST own the final authorization decision for its API operations and enforce it before protected side effects. Module-owned boundaries MUST apply the canonical `CAPABILITY_REGISTRY` vocabulary and Permission DAG semantics, including effective `G_dep` prerequisites, identity-aware `G_sod` conflicts, and applicable object/resource scope. They MUST independently validate trusted caller and initiating-principal context, producer/delegation grants where relevant, tenant/book/entity/ledger scope, and module-specific domain rules.
 
-- `generateCapabilityMatrix()` — generates the complete matrix across all 12 modules in `MODULE_ROLE_CATALOG` and `PLATFORM_GOVERNANCE_CATALOG`.
-- `authorizeCapability()` / `requireCapability()` — verifies authenticated actor identity, checks `CAPABILITY_REGISTRY` registration, enforces Three-Tier SoD duty separation (`admin` vs. `operational`), evaluates effective capabilities via `resolveActorCapabilities()`, and blocks on critical SoD conflicts in `DUAL_DUTY_MAKER_CHECKER` mode.
-- `assertObjectScope()` — fails closed (`403 SCOPE_MISMATCH`) when active server context (`tenantId`, `bookId`, `ledgerId`, `entityId`) does not match target record ownership.
-- `deriveTrustedProducerIdentity()` — derives actor attribution strictly from the authenticated server session, ignoring caller-supplied `actorId`, `createdBy`, or `approvedBy` body fields.
+The following remain shared, non-authoritative contracts or primitives:
+
+- `generateCapabilityMatrix()` and `CAPABILITY_REGISTRY` — canonical vocabulary and metadata for conformance; not a central grant decision.
+- `resolveActorCapabilities()` and Permission DAG semantics — reusable graph definitions/semantics may be consumed by module-owned implementations, but a shared `authorizeCapability()`/`requireCapability()` result MUST NOT be the final authority for another module.
+- Object-scope requirements — each module validates active server context against its own target record ownership; a common schema or neutral comparison primitive may be reused.
+- Trusted producer identity derivation — common authentication/identity validation may be shared, while the receiving module independently validates the operation-specific grant and local authority.
+
+`src/models/auth/capability-guard.js` is a legacy implementation being retired under #1138. Do not add new module routes to it as the permanent authorization boundary. Migrate existing callers to module-owned enforcement and remove the shared final-decision path only after #1137 and module owners prove complete coverage.
 
 ## 3. Object-Level Scoping Across Satellite Modules
 
