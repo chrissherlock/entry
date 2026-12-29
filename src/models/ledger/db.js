@@ -1637,7 +1637,7 @@ export function ensureAuthTables(db, options = {}) {
     // Legacy SQLite table rebuilds toggle PRAGMA foreign_keys = OFF, which SQLite
     // only honors outside an active transaction. Run those rebuilds before opening
     // the batched schema transaction when upgrading a legacy users table.
-    prepareLegacyUsersSchema(db);
+    timing.measure('legacyUsersPreflightMs', () => prepareLegacyUsersSchema(db));
     const runAuthSetup = () => {
       timing.measure('roleSetupMs', () => ensureRolesTable(db));
 
@@ -1755,7 +1755,7 @@ export function ensureAuthTables(db, options = {}) {
         CREATE INDEX IF NOT EXISTS idx_audit_logs_target ON audit_logs(target_type);
       `);
 
-      ensureUsersTableColumns(db);
+      timing.measure('usersColumnEnsureMs', () => ensureUsersTableColumns(db));
 
       const sessionCols = db.prepare('PRAGMA table_info(sessions)').all();
       const sessionColNames = new Set(sessionCols.map((c) => c.name));
@@ -2000,7 +2000,7 @@ export function ensureAuthTables(db, options = {}) {
       }
     };
 
-    runInTransaction(db, runAuthSetup);
+    timing.measure('authSetupTransactionMs', () => runInTransaction(db, runAuthSetup));
 
     if (pendingSetupToken) {
       db._initialSetupToken = pendingSetupToken;
@@ -3206,6 +3206,10 @@ export function rebindBooksSystemCurrencyAnchor(db, {
 }
 
 export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
+  const timing = createSchemaTiming('createDatabase', {
+    dbName: 'books',
+    dbPathKind: dbPath === ':memory:' ? 'memory' : 'file',
+  });
   let attachmentsDir;
   let autoTempAttachmentsDir = null;
 
@@ -3292,10 +3296,12 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   }
 
   try {
-    ensureBooksCoreSchema(db, { ...options, dbPath, attachmentsDir, existingAccountsTable: Boolean(existingAccountsTable) });
-    ensureAccountAccessTierColumn(db);
+    timing.measure('coreSchemaAndAuthMs', () => {
+      ensureBooksCoreSchema(db, { ...options, dbPath, attachmentsDir, existingAccountsTable: Boolean(existingAccountsTable) });
+      ensureAccountAccessTierColumn(db);
+    });
 
-    runMigrations(db, {
+    timing.measure('versionedMigrationsMs', () => runMigrations(db, {
       dbName: 'books',
       dbPath,
       appVersion: APP_VERSION,
@@ -3492,15 +3498,17 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
           },
         },
       ],
-    });
+    }));
   } catch (error) {
     try {
       db.close();
     } catch {
       // Preserve the original startup error.
     }
+    timing.emit({ outcome: 'error' });
     throw error;
   }
+  timing.emit({ outcome: 'success' });
   return db;
 }
 
