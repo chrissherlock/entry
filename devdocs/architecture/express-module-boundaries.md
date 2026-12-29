@@ -6,10 +6,22 @@ This document records the repository directory map, allowed dependency direction
 
 | Directory | Role | Allowed dependencies | Owning issues |
 |---|---|---|---|
-| `src/` | Core Entry.Books and ERP shell (`controllers/`, `models/`, `middleware/`, `app.js`). | `src/`, `packages/*`. | `#161`–`#163`, `#159` |
+| `src/` | Core application composition, Books ledger, ERP platform services and middleware (`controllers/`, `models/`, `middleware/`, `app.js`). | `src/`, `packages/*`, subject to the domain boundary below: platform Core services must not import Books ledger persistence for generic runtime primitives or private state. | `#161`–`#163`, `#159`, `#1109`, `#1134`, `#1135` |
 | `apps/*` | First-party satellite apps (`payroll`, `projects`, `loans`, `leasing`, `receivables`, `payables`, `stock`, `assets`, `investments`, `treasury`). | Own `apps/<module>/`, `packages/*`, and approved core facades. | `#920`, `#922`, `#923` |
 | `packages/*` | Shared runtime libraries (`shared-runtime`, `shared-config`, `shared-identity`, `shared-outbox`, `shared-csv`, `shared-ui`). | `packages/*` only (`#918` completed; mechanically enforced). | `#918`, `#808` |
 | `public/`, `apps/*/public/` | Static frontend assets mounted narrowly per app. | None (browser assets only). | `#808` |
+
+## Platform Core and Books Ledger Dependency Boundary (#1109, #1134, #1135)
+
+The `src/` tree contains more than one authority. Platform Core services (`src/models/core/**`), Catalog/ERP control-plane services and Books ledger services share a process and composition root, but they do not share ownership of one another's persistence internals.
+
+- **Core platform services** own Core database state and platform capabilities such as governance, membership, idempotency, parties, reference data, onboarding and system-currency provisioning. They may consume neutral primitives from `packages/shared-runtime` and explicit published Books capabilities, but MUST NOT import `src/models/ledger/db.js` merely to obtain generic transaction/time helpers or access Books-private state.
+- **Books ledger services** own Books schema, ledger state, accounting policy and Books-specific helpers. The Books DB facade may retain compatibility re-exports of neutral shared-runtime functions for Books callers; that does not make the facade the canonical owner of those primitives.
+- **Shared schema migration infrastructure** is consumed by Books, Core and diagnostics and MUST depend only on neutral primitives, not back on Books DB. The source-level migration-runner cycle is tracked by [#1134](https://github.com/chrissherlock/entry/issues/1134).
+- **Core domain-service imports** of generic `utcNowIso` and `withTransaction` from Books DB are tracked by [#1135](https://github.com/chrissherlock/entry/issues/1135). The source inventory identified eight Core service files; migration and regression evidence remain outstanding.
+- **Composition root exception:** `src/app.js` may construct and inject Books and Core services into their respective routes. That wiring does not authorise Core domain modules to import Books database internals directly. Cross-domain business work must use explicit service/API contracts.
+
+This is a source-layer boundary within `src/`; the package and satellite rules in #918/#920 remain separate and unchanged.
 
 ## HTTP, Validation, Service, and Persistence Layering (`#920` AC-02.1, AC-02.2)
 
