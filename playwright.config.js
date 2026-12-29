@@ -59,6 +59,10 @@ export default defineConfig({
     command: 'bash scripts/playwright-server.sh',
     url: `${baseURL}/readyz`,
     timeout: 120_000,
+    // Playwright otherwise force-kills the process group with SIGKILL, which
+    // bypasses Entry's graceful shutdown and prevents CPU/event-loop profile
+    // artifacts from being flushed. Allow the server to stop cleanly.
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
     reuseExistingServer: false,
     stdout: 'pipe',
     stderr: 'pipe',
