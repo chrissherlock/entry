@@ -7,6 +7,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { EventEmitter } from 'node:events';
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { createApp } from '../../../src/app.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';
 import { SESSION_COOKIE_NAME } from '../../../src/models/auth/auth.js';
 
 async function startServer(app) {
@@ -972,3 +974,56 @@ for (const failureMode of ['partial related-trace results with throwing detail r
     }
   });
 }
+
+
+test('single-database app closes only an explicitly injected trace store', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-single-db-'));
+  const db = createDatabase(path.join(dataDir, 'books.db'));
+  bootstrapTestLocalErpIdentity(db);
+  let closeCount = 0;
+  const injectedStore = {
+    recordEvent() {},
+    search() { return []; },
+    getTrace() { return null; },
+    findRelatedTraces() { return []; },
+    close() { closeCount += 1; },
+  };
+  const app = createApp(db, {
+    traceStore: injectedStore,
+    disableRateLimit: true,
+    disableAuthLockout: true,
+  });
+  try {
+    assert.equal(app.locals.traceStore, injectedStore);
+    await app.closeAll();
+    assert.equal(closeCount, 1, 'single-database app shutdown owns and closes the explicitly injected store');
+    assert.equal(db.prepare('SELECT 1 AS value').get().value, 1, 'app shutdown must not close the caller-owned Books database');
+  } finally {
+    db.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('single-database app defaults to in-memory tracing without an injected durable store', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-single-db-memory-'));
+  const db = createDatabase(path.join(dataDir, 'books.db'));
+  bootstrapTestLocalErpIdentity(db);
+  const app = createApp(db, {
+    disableRateLimit: true,
+    disableAuthLockout: true,
+  });
+  try {
+    assert.equal(app.locals.traceStore, null);
+    const traceId = addTrace(app.locals.requestTracing, 'single-db-tenant', 'req-single-db-memory');
+    assert.match(traceId, /^[a-f0-9]{32}$/);
+    assert.equal(
+      app.locals.requestTracing.search({ requestId: 'req-single-db-memory', tenantSlug: 'single-db-tenant' }).length,
+      1,
+    );
+    await app.closeAll();
+    assert.equal(db.prepare('SELECT 1 AS value').get().value, 1);
+  } finally {
+    db.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
