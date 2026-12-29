@@ -100,7 +100,7 @@ test('Catalog republishes only ENTRY_SETUP_TOKEN matching an existing hash after
       .get().hash, originalHash);
     assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
   } finally {
-    recovered?.closeAll();
+    await recovered?.closeAll();
     first?.closeAll();
     if (originalSetupToken === undefined) delete process.env.ENTRY_SETUP_TOKEN;
     else process.env.ENTRY_SETUP_TOKEN = originalSetupToken;
