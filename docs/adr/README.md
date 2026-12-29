@@ -57,6 +57,7 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0025](0025-tenant-scoped-party-identity-anchors-and-book-local-profiles.md) | Tenant-Scoped Party Identity Anchors and Book-Local Profiles | Accepted — architecture only; not implemented |
 | [ADR-0026](0026-sqlite-persistence-profile-and-boundary.md) | Supported SQLite Persistence Profile, Limits and Import Boundary | Accepted & Implemented |
 | [ADR-0027](0027-supplier-payment-settlement-across-payables-treasury-and-books.md) | Supplier Payment Settlement Across Payables, Treasury and Books | Accepted & Implemented |
+| [ADR-0028](0028-build-integrate-or-defer-manufacturing-crm-hr.md) | Build, Integrate, or Defer Strategy for Manufacturing, CRM, and HR Domains | Accepted |
 
 ---
 
