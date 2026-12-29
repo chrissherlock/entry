@@ -82,7 +82,7 @@ The Tax app currently assembles workpaper data from Tax-local `loan_interest_tax
 | Statutory tax periods (FY, BAS, IAS, FBT Year) and lifecycle (`OPEN → REVIEW → LOCKED → LODGED`) | Authoritative GL journal storage, GST posting lines, and accounting period locks (`Entry.Books`) |
 | BAS/GST workpaper aggregation (Accrual and Cash basis) and immutable accountant Review Packs | Daily bank reconciliation and EFT payment execution (`Entry.Treasury`) |
 | Ingestion of deductible vs. non-deductible loan interest summaries from `Entry.Loan` | Computing daily offset loan interest schedules (`Entry.Loan`) |
-| CGT parcel register and holding-period discount tracking | Recording brokerage trades and 8-dp share lots (`Entry.Investments`) |
+| CGT parcel register and holding-period discount tracking (target; current DB schema only, no ingestion or workpaper query) | Recording brokerage trades and 8-dp share lots (`Entry.Investments`) |
 | Immutable, independently approved employee-vehicle GST component assessments and FBT/RFBA evidence snapshots (`#535`) | Executing employee pay runs or STP Phase 2 reporting (`Entry.Pay`) |
 
 ---
