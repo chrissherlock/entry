@@ -559,3 +559,18 @@ This matrix consolidates the detailed findings above. “Canonical target” des
 - Trace every producer's initiating principal and durable outbox provenance against #1102, and every module audit store against #1103.
 - Map each existing test to the actual authentication middleware and receiver enforcement; run the selected suites only after the source inventory and test plan are complete.
 - Complete the threat-boundary diagram and ensure every supported interaction in the module registry and outside it has an explicit included/excluded disposition.
+
+
+## 25. Three-layer interaction and trust-boundary coverage
+
+The security interaction inventory covers three distinct architectural layers. They must be connected in the threat model without being conflated:
+
+1. **Operational business modules:** the 12 registered financial modules. Their pairwise business interactions are catalogued by #1109; the first Books pass has identified all 11 Books pairings as partial source-backed relationships, with none yet verified complete.
+2. **Shared platform services:** infrastructure consumed by modules, including identity/authentication, authorisation/policy, outbox/delivery, audit/provenance, configuration/secrets, tenant/entity/ledger context, shared contracts/schema validation, reconciliation, notifications and scheduling/background execution. The list is a discovery checklist, not a declaration that every capability is implemented as one shared service.
+3. **External systems and parties:** banks/financial institutions, ATO, payroll/payment providers, external identity providers, accounting/financial platforms, document/storage services and other third parties discovered from source and deployment configuration.
+
+Required trust-boundary relationship coverage includes module↔platform, module↔external, platform↔platform and platform↔external interactions, in addition to module↔module. For mediated paths, record each hop (for example, module → outbox service → external institution), the authenticated identity at each hop, the initiating principal, the authority carried across the hop, the receiver's independent enforcement and audit linkage.
+
+The interaction catalogue is the business/dependency inventory; this security inventory owns security properties, threats, enforcement and conformance. Do not count platform services as business modules or external systems as Entry services. A missing registry row is not evidence of no relationship. Mark unknown relationships NOT INVESTIGATED until source, route composition, worker, configuration, receiver and test evidence have been examined.
+
+**Current state:** the architecture boundary and review method are documented; the full platform-service and external-system inventories remain NOT INVESTIGATED. No tests or runtime security exercises were run for this documentation update. Implementation remains blocked by #1104's architecture-first exit gate.
