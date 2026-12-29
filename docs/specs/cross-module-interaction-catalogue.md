@@ -280,3 +280,18 @@ The Books reconciliation bridge in `src/app.js::fetchSubledgerBalances` currentl
 This is a coverage statement about this one Books reconciliation adapter, not a conclusion that no other module-owned report or reconciliation exists. #1041 AC-05 owns the full subledger/control-account coverage assessment; #1036 owns Stock module completeness and #1045 owns module registry/posting-rule evidence reconciliation. Keep these query gaps distinct from event delivery and do not mark a subledger reconciled merely because its Books posting events are accepted.
 
 **AC-01.1 status:** IN PROGRESS — source-backed inventory now distinguishes current runtime paths, service-level/test-only paths, specification-declared but unverified paths, legacy compatibility paths and Books reconciliation queries. A final completeness pass across every module route, worker, direct call and scheduled/recovery path is still required.
+
+
+### 11.10.1 Module-owned reconciliation endpoints outside the Books bridge
+
+A further source pass found that some modules expose a reconciliation/control-balance endpoint even though `src/app.js::fetchSubledgerBalances` does not call it:
+
+| Module | Module-owned endpoint / query | Books bridge status | Source evidence |
+|---|---|---|---|
+| Assets | `GET /assets/api/v1/reconciliation/control-balances` | No Assets branch in `fetchSubledgerBalances`. | `apps/assets/app.js`; response identifies `entry.assets` and fixed-asset NBV role. |
+| Payables | `GET /payables/api/v1/reconciliation/control-balances` | No Payables branch in `fetchSubledgerBalances`. | `apps/payables/app.js`; response identifies `entry.books.ap` and AP control role. |
+| Payroll | `GET /payroll/api/v1/reconciliation/control-balances` | No Payroll branch in `fetchSubledgerBalances`. | `apps/payroll/app.js`; delegates to Payroll obligation reconciliation. |
+| Projects | `GET /projects/api/v1/reconciliation/control-balances` | No Projects branch in `fetchSubledgerBalances`. | `apps/projects/app.js`; delegates to `getControlBalanceReconciliation()`. |
+| Receivables | `GET /receivables/api/v1/reconciliation/control-balances` and in-process `getControlBalancesForSlug`. | Receivables is queried through the in-process method, not its module HTTP route. | `apps/receivables/app.js`; `src/app.js::fetchSubledgerBalances`. |
+
+The difference between a module exposing a reconciliation endpoint and Books actually invoking it must remain explicit. Do not claim end-to-end tie-out merely because a route exists. #1041 AC-05 owns the full contract, coverage and reconciliation assessment; #1045 owns registry and posting-rule status reconciliation. No separate query-adapter issue is created until the owner determines whether the transport differences are intentional deployment adapters or an independently actionable gap.
