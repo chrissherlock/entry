@@ -15,6 +15,8 @@ Entry already has multiple authentication-related capabilities:
 - signed `erp2` typed-principal context assertions with tenant identity, optional audience and accounting scope;
 - first-party module-dispatch HMAC proofs using a shared internal secret.
 
+The current `erp2` signer has an additional unsafe fallback: the standard `src/index.js` bootstrap does not pass an `identitySecret` override to `createApp()`, and `packages/shared-identity/index.js` resolves `ENTRY_IDENTITY_SECRET` before falling back to `SHA-256('entry-erp-local-identity-secret')`. If the environment variable is absent, this is a deterministic source-known signing key. The actual deployed environment value has not been inspected, so this is a confirmed code fallback, not proof of the current deployment's active key.
+
 These mechanisms solve different problems. A service credential authenticates a caller; a typed context assertion conveys a principal identity; a producer proof identifies a trusted event producer. None is automatically a delegated grant to perform a particular operation at a receiver.
 
 The current module-dispatch proof uses a shared secret and binds only canonical module key, module GUID and idempotency key. The shared identity token audience is optional in the current implementation. The service-token design does not, by itself, establish a uniform exact recipient audience and per-operation delegation contract.
@@ -28,6 +30,7 @@ The current module-dispatch proof uses a shared secret and binds only canonical 
 5. Require per-service identity and credential isolation. A credential that allows one module to impersonate another is not acceptable as the default target.
 6. Require expiry, revocation, rotation and compromise response. Long-lived credentials may be used only for the service-authentication layer with a documented rotation/revocation policy; per-operation authority remains separately time- and scope-bounded.
 7. Evaluate per-module credentials, audience-restricted short-lived assertions, mTLS and token exchange against the deployment model before choosing the final combination. Do not infer that adopting mTLS or token exchange is necessary solely because they are recognised patterns.
+8. Production MUST fail closed if a required identity or producer signing key is missing, blank, known, deterministic-from-source or otherwise unsafe. The `erp2` signer MUST NOT use the hard-coded fallback; development/test keys must be explicit and isolated from production. The standard process bootstrap must deliver the provisioned key through the approved secret mechanism, and key-domain separation from module-dispatch HMAC MUST be enforced.
 
 ## Alternatives considered
 
@@ -70,3 +73,7 @@ Further source evidence: the current erp2 typed envelope permits only human and 
 Source review found that shared identity uses options.identitySecret, then ENTRY_IDENTITY_SECRET, then a deterministic application-derived fallback. First-party dispatch uses an explicit override, then ENTRY_INTERNAL_DISPATCH_SECRET, then ENTRY_IDENTITY_SECRET, then a process-local random fallback. Thus, when only ENTRY_IDENTITY_SECRET is configured, the erp2 and module-dispatch HMAC mechanisms share the same secret; when neither is configured, their fallback behaviours differ and dispatch proof may be process-local. This is not evidence of the deployed environment values.
 
 The target design must require explicit production secret provisioning, separate cryptographic key domains, service/module key isolation where justified, key identifiers, rotation overlap and compromise response. No fallback secret may silently become a production trust root. See inventory section 23.
+
+## Additional source finding — Books→Leasing remote query and key fallback
+
+The Books→Leasing remote reconciliation path in `src/app.js::fetchSubledgerBalances` forwards incoming `Authorization` and `Cookie` headers to a configured trusted Leasing URL; #1104 must define the exact caller/delegation/audience semantics for that path. Separately, the `erp2` signer fallback described above must be removed from production trust. Both are source findings only; deployment environment values and runtime behaviour remain unverified.
