@@ -8,6 +8,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+function isSqliteBusyError(error) {
+  const codes = [error?.errcode, error?.sqliteCode, error?.code].map((value) => String(value || '').toUpperCase());
+  return codes.some((code) => code === '5' || code === '6' || code.includes('SQLITE_BUSY') || code.includes('SQLITE_LOCKED'))
+    || /database (?:table )?is locked|SQLITE_BUSY|SQLITE_LOCKED/i.test(String(error?.message || ''));
+}
+
+function withSqliteBusyRetry(operation, { attempts = 50, delayMs = 25 } = {}) {
+  const waitCell = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return operation();
+    } catch (error) {
+      if (!isSqliteBusyError(error) || attempt === attempts - 1) throw error;
+      // SQLITE_LOCKED does not always invoke SQLite's busy handler. A short,
+      // bounded retry lets another connection finish its schema transaction.
+      Atomics.wait(waitCell, 0, 0, delayMs);
+    }
+  }
+  throw new Error('SQLite busy retry exhausted without a result.');
+}
+
 function runSchemaTransaction(db, fn) {
   const nested = Boolean(db.isTransaction);
   const savepoint = 'sp_ensure_receivables_schema';
@@ -767,27 +788,22 @@ export function openReceivablesDatabase(dbPath = ':memory:') {
     // Multiple workers may open the same already-initialized Receivables DB
     // at once. Reissuing journal_mode=WAL is a schema-level write and can
     // return SQLITE_BUSY even when the database is already in WAL mode.
-    let journalMode = '';
-    try {
-      journalMode = String(db.prepare('PRAGMA journal_mode').get()?.journal_mode || '').toLowerCase();
-    } catch {
-      // A concurrent first-time journal-mode transition may briefly hold the
-      // schema lock; the guarded transition below rechecks the final mode.
-    }
-    if (journalMode !== 'wal') {
-      try {
-        db.exec('PRAGMA journal_mode = WAL;');
-      } catch (error) {
-        let retryMode = '';
+    withSqliteBusyRetry(() => {
+      const journalMode = String(db.prepare('PRAGMA journal_mode').get()?.journal_mode || '').toLowerCase();
+      if (journalMode !== 'wal') {
         try {
-          retryMode = String(db.prepare('PRAGMA journal_mode').get()?.journal_mode || '').toLowerCase();
-        } catch {
-          // Preserve the original SQLite failure when the mode cannot be read.
+          db.exec('PRAGMA journal_mode = WAL;');
+        } catch (error) {
+          const retryMode = String(db.prepare('PRAGMA journal_mode').get()?.journal_mode || '').toLowerCase();
+          if (retryMode !== 'wal') throw error;
         }
-        if (retryMode !== 'wal') throw error;
       }
-    }
+    });
   }
-  ensureReceivablesSchema(db);
+  // Existing databases still pass through idempotent schema checks. Two
+  // workers can collide on SQLite schema locks here even after WAL mode is
+  // stable, so retry only transient BUSY/LOCKED failures around the complete
+  // rolled-back schema transaction.
+  withSqliteBusyRetry(() => ensureReceivablesSchema(db));
   return db;
 }
