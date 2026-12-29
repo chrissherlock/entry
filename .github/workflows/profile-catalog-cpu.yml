@@ -1,0 +1,83 @@
+name: Catalog integration CPU profile
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    name: CPU profile all Catalog integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Run Catalog integration tests with V8 CPU profiling
+        run: |
+          set -uo pipefail
+          mkdir -p .artifacts/catalog-cpu
+          echo "Node: $(node --version)"
+          echo "Available CPUs: $(node -p 'require("node:os").availableParallelism()')"
+          /usr/bin/time -f 'CATALOG_INTEGRATION_END_TO_END_SECONDS=%e' -o .artifacts/catalog-cpu/elapsed.txt \
+            node --cpu-prof --cpu-prof-dir=.artifacts/catalog-cpu --test --test-concurrency=8 test/integration/catalog
+          status=$?
+          echo "$status" > .artifacts/catalog-cpu/exit-status.txt
+          exit "$status"
+      - name: Summarize V8 CPU profiles
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import collections, glob, json, os
+          paths = glob.glob('.artifacts/catalog-cpu/*.cpuprofile')
+          totals = collections.Counter()
+          functions = collections.Counter()
+          for path in paths:
+              try:
+                  profile = json.load(open(path))
+              except Exception:
+                  continue
+              nodes = {n['id']: n.get('callFrame', {}) for n in profile.get('nodes', [])}
+              samples = profile.get('samples', [])
+              deltas = profile.get('timeDeltas', [])
+              for node_id, delta in zip(samples, deltas):
+                  frame = nodes.get(node_id, {})
+                  url = frame.get('url') or '[native]'
+                  name = frame.get('functionName') or '(anonymous)'
+                  totals[url] += delta
+                  functions[(url, name)] += delta
+          lines = [
+              '# Catalog integration V8 CPU profile',
+              '',
+              f'- Profile files: {len(paths)}',
+              f'- Sampled CPU time: {sum(totals.values()) / 1_000_000:.2f}s',
+              '',
+              '## Source files by sampled CPU time',
+              '',
+              '| Source | CPU seconds |',
+              '|---|---:|',
+          ]
+          for url, micros in totals.most_common(40):
+              lines.append(f'| `{url}` | {micros / 1_000_000:.3f} |')
+          lines += ['', '## Hot functions', '', '| Source | Function | CPU seconds |', '|---|---|---:|']
+          for (url, name), micros in functions.most_common(60):
+              lines.append(f'| `{url}` | `{name}` | {micros / 1_000_000:.3f} |')
+          open('.artifacts/catalog-cpu/summary.md', 'w').write('\n'.join(lines) + '\n')
+          print('\n'.join(lines[:55]))
+          PY
+      - name: Upload Catalog CPU profiles
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: catalog-integration-cpu-profile-${{ github.run_number }}
+          path: .artifacts/catalog-cpu/
+          if-no-files-found: warn
+          retention-days: 14
