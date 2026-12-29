@@ -135,7 +135,7 @@ test('#621 AC-02/AC-03/AC-04: canonical signed accountingScope binds #620 owner 
 
     // Descriptive-only token (no accountingScope) must be rejected by verifyAccountingScopeToken.
     const descriptiveToken = shared.issueContextToken(
-      { userId: 7, username: 'owner', activeEntityId: 'default', activeLedgerId: 1 },
+      { userId: 7, username: 'owner', activeEntityId: 'default', activeLedgerId: 1, roles: ['operator'] },
       trustedIdentity,
       3600,
       { audience: 'erp.payroll' },
