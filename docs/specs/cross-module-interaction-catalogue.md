@@ -1341,6 +1341,31 @@ This is an authorised exceptional platform migration path, with Catalog Admin au
 
 **Status:** IMPLEMENTED PRIVILEGED WORKFLOW; stage/signature/backup/transaction/audit behaviour has existing integration coverage, but this source review did not execute tests. Stable Catalog-principal provenance and a guaranteed unique Catalog↔Books audit join remain unverified.
 
+
+### 11.24.18 Loans→Treasury daily cleared-balance query
+
+The previously classified Loans↔Treasury PARTIAL relationship is an implemented in-process read dependency, not an HTTP call or direct database write. A deeper source review confirms that the query's tenant selection is present but its book/ledger scope, read authority and evidence provenance are not established.
+
+**Observed execution path**
+
+1. `src/app.js` constructs Treasury first and injects `treasuryApp` into `createLoanApp()`.
+2. `POST /api/v1/audits/interest-cycle` in `apps/loans/app.js` is guarded by `requireAuth` and the app-wide module-access middleware, but unlike the adjacent Loan statement route it does not declare an explicit `requirePermission('loan_audit.manage')` check. Confirm the intended action-level permission rather than assuming generic module write access is sufficient.
+3. When `treasuryAccountId` is supplied and the injected app exists, Loans resolves the Treasury context for the same system slug and calls `getDailyClearedBalanceFeed(accountId, { fromDate, toDate })` directly. The call is in-process; no HTTP token, delegated capability or receiver middleware is involved.
+4. The Treasury service's `getAccount(accountId)` selects by account ID only. `getDailyClearedBalanceFeed()` then selects daily balances by account ID/date only. The service method accepts no book, ledger, entity or caller/capability context.
+5. `treasury_accounts` persists `book_id`; `treasury_daily_balances` is keyed by account/date. The Loan `loan_facilities` table persists `ledger_id`. The interest-cycle route does not establish a mapping between the Loan facility's ledger and the Treasury account's book, nor verify that the supplied facility/account pair is compatible.
+6. If the trusted Treasury service path is not used, the route accepts `treasuryDailyBalances` directly from the request body and passes those values into the interest audit calculation without visible provenance verification.
+7. The resulting `loan_statement_audits` row stores `facility_id` and `treasury_account_id`, but the table has no foreign key to the facility and no entity/ledger/correlation or actor fields. The route inserts the supplied facility ID without first resolving it against the active ledger.
+
+**Boundary and ownership**
+
+- This is a legitimate read-only Loans→Treasury service dependency, but service injection is not blanket authority. The Treasury read must be a narrow, scope-checked capability; the account's book and the Loan facility's ledger must be explicitly related and verified.
+- [#1033](https://github.com/chrissherlock/entry/issues/1033) AC-08.2 owns the Loan route's action permission, facility/account pairing validation, rejection of unverified client-supplied balance arrays, and durable audit scope/provenance.
+- [#1032](https://github.com/chrissherlock/entry/issues/1032) AC-05.2 owns the Treasury read-service contract: require and verify the target book/scope for an account feed, rather than accepting account ID/date alone.
+- [#1104](https://github.com/chrissherlock/entry/issues/1104) owns the cross-module trust rule for in-process service dependencies: explicit caller/service authority and receiver-side resource/scope enforcement remain necessary even when no network boundary exists.
+- [#1102](https://github.com/chrissherlock/entry/issues/1102), [#1103](https://github.com/chrissherlock/entry/issues/1103) and [#1128](https://github.com/chrissherlock/entry/issues/1128) own initiating-principal continuity, the common cross-store audit contract and complete module audit coverage respectively.
+
+**Status:** SOURCE PATH CONFIRMED; scope, action authority and actor/evidence continuity remain unverified. No code changed and no tests executed.
+
 ## 11.25 External systems and third-party boundary — first source-backed inventory
 
 **Status: PARTIAL.** The inspected backend source and canonical operational guides show that named external-system interactions are predominantly operator-mediated or file-based. No provider-specific bank, ATO, payroll-provider, payment-provider, external identity or cloud document-storage API connector was located. A generic configurable outbound webhook capability does exist, but no named provider deployment is established; its destination/egress security is separately tracked by #1122. A future specification, tax rule reference or external source field is not evidence of a deployed named connection.
