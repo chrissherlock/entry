@@ -800,6 +800,8 @@ The prescribed pairwise order has now covered all 66 unique unordered module pai
 | Candidate shared service | Required source review | Status |
 |---|---|---|
 | Identity and authentication | Issuers, verifiers, middleware, principal types, sessions, service credentials and consumers | PARTIAL / CONVERGENCE DECIDED — current runtime still uses `entry_session` and Catalog/tenant-local `sessions` tables; `packages/shared-identity` separately creates unused `shared_users`/`shared_sessions` and exposes `erp_shared_session` APIs. Project decision under #1104/ADR-0032: converge ERP human identities, tenant memberships and interactive sessions into one central tenant-aware identity store and canonical service; preserve Catalog Admin as a separate security realm in `catalog.db`; retain per-ERP roles/grants/duty/SoD in `erp.db`. Migration not implemented; do not enable both login paths. |
+| Catalog and system lifecycle control plane | `src/models/catalog/catalog.js` and `catalog.db`; Catalog system/module registry, canonical `systems.erp_guid`, module GUID/status records, Catalog Admin identity and lifecycle/audit workflows. | Main app resolves the registered system context through Catalog and supplies tenant context to the mounted module apps. Module routers consume resolved context/middleware; they do not thereby receive direct Catalog DB authority. | IMPLEMENTED central control-plane dependency. Catalog Admin is a separate security realm from ERP human identity and operational module roles. |
+| ERP tenant governance control plane | `src/models/erp/erp-db.js`, `src/models/erp/sod-conflict-matrix.js`, `src/models/auth/permission-graph.js` and the per-ERP `erp.db`. | Owns per-ERP settings, ERP Admin grants, per-module operational grants/domain roles, duty separation, SoD rules/waivers and platform/IAM governance. Central composition resolves the relevant adapters and supplies access/policy middleware to module apps. | IMPLEMENTED central governance authority. Keep operational module grants in `erp.db` distinct from human authentication in shared identity and Catalog Admin authority in `catalog.db`. |
 | Authorisation and policy | Permission registries, role/capability checks, delegation, policy evaluation and receiver enforcement | PARTIAL — `G_dep`/`G_sod`, `CAPABILITY_REGISTRY`, module grants and server capability guards exist; complete route-by-route receiver adoption and delegation enforcement remain to be inventoried under #1104. |
 | Outbox/inbox and delivery | Shared packages, module adapters, persistence, dispatch, retries, replay, dead letters and recovery | PARTIAL — shared `dispatchSharedOutbox` lifecycle serves eight Books-facing event producers plus Stock and Payroll hybrid paths; module-owned outbox tables/payload contracts remain; Treasury and Payroll use destination-specific Leasing adapters; Books has its ledger-event receiver and Leasing has signed module-specific inbox routes; no universal shared inbox is present. Books governance audit outbox also uses the shared dispatcher. |
 | Audit and provenance | Core audit adapter, module-local authoritative audit records, common event/provenance contract, correlation/causation links and cross-store traversal | PARTIAL — the tenant-context `audit` adapter is injected into all satellite app options and used on selected Leasing, Loans, Stock and Payroll paths; core controllers also use it. Module-specific records remain separate, and adoption/lineage is not universal. No end-to-end common lineage traversal is yet demonstrated. #1102/#1103 own convergence; a single physical store is NOT required |
@@ -962,6 +964,34 @@ A source review identified `entry.core` as an additional platform foundation tha
 - If a module needs a Core capability, its contract must state whether Core owns the shared record (for example, a Party identity) or the module owns a domain projection/reference. Do not copy or mutate Core-owned records through a module-local table or direct SQL without an explicit contract.
 
 **Disposition:** Add Entry.Core to the platform-service inventory, but classify business-module adoption as NOT ESTABLISHED on the reviewed source. This is a source-backed inventory clarification, not a proposal to force all modules to consume every Core capability. No tests were executed.
+
+### 11.24.7 Catalog and ERP governance control planes — distinct authorities
+
+The source inventory now treats Catalog and per-ERP governance as first-class platform control-plane dependencies rather than subsuming them under identity.
+
+**Catalog — system registry and lifecycle authority**
+
+- `catalog.db` owns registered ERP systems and their canonical `systems.erp_guid`, attached module records/identities, enablement state, Catalog Admin identities and Catalog lifecycle/security audit.
+- In Catalog mode, `src/app.js` resolves the registered system through `catalog.getSystemContext()`; the Catalog GUID is the canonical tenant identity and the per-tenant ERP metadata GUID is a verified mirror, not a competing authority.
+- The central composition binds the resolved tenant context and module-specific database handles before the satellite routers process tenant requests. A module receiving a resolved tenant context is not thereby authorised to query or mutate the Catalog database.
+- Catalog Admin is a distinct administrative security realm. Its authority over system creation, attachment, clone, archive, restore and deletion is not the same as an ERP user's operational role or module permission.
+
+**ERP tenant governance — per-ERP access and policy authority**
+
+- Each ERP's `erp.db` owns `user_erp_grants`, `user_module_grants`, ERP settings, module-role/domain-role assignments and ERP governance audit. The canonical module-role and platform-governance catalogues are defined in `src/models/erp/sod-conflict-matrix.js`.
+- The permission/capability model in `src/models/auth/permission-graph.js` and `src/models/auth/capability-guard.js` evaluates capability, prerequisite, SoD, duty and object-scope rules. The platform/IAM governance catalogue remains distinct from the 12 operational module grant catalogue.
+- Main app composition supplies the authentication, app-access and permission adapters to satellite apps. This is central policy enforcement using ERP-owned grants; it does not transfer grant ownership to each module or mean that every route's operation-level enforcement is already verified.
+- Module receivers must still enforce the capability and object scope required for the operation. A module's presence in the registry, authenticated caller identity or module-level access does not imply blanket permission to read or mutate its data.
+
+**Identity remains a separate responsibility**
+
+- The shared identity package issues/verifies typed `erp2` principal-context assertions. That is distinct from Catalog Admin identity and per-ERP operational grants/SoD.
+- The current interactive login/session path still uses the Catalog or tenant auth stores and the `entry_session` cookie; the shared identity package's separate `erp_shared_session` APIs are not the active universal login path in the inspected composition. The previously recorded target to consolidate ERP human identities/sessions is a design decision, not an implemented migration.
+- Therefore the platform trust chain has distinct authorities: Catalog resolves which ERP/system exists; shared identity establishes the authenticated principal/context; `erp.db` establishes that principal's ERP and module grants/duties; the receiving module applies its operation and resource-scope checks.
+
+**Dependency classification:** Catalog → tenant-context composition → module apps is a central platform dependency; ERP governance → central authorisation adapters → module routes is a platform-to-module dependency; shared identity → typed-principal context is a separate platform dependency. These are not business-module pair interactions and must not be counted as such.
+
+No tests were executed in this source/documentation pass. The inventory records implementation and composition boundaries, not full security conformance; #1104 retains the normative identity, delegation and receiver-enforcement work.
 
 ## 11.25 External systems and third-party boundary — first source-backed inventory
 
