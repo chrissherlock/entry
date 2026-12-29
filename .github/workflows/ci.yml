@@ -596,8 +596,8 @@ jobs:
         with:
           name: playwright-cpu-profile
           path: |
-            .artifacts/playwright/cpu-profile/
-            .artifacts/playwright/entry-server.log
+            .artifacts/playwright/**/cpu-profile/*.cpuprofile
+            .artifacts/playwright/**/entry-server.log
           if-no-files-found: error
           retention-days: 3
 
