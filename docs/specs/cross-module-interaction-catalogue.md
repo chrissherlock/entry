@@ -701,12 +701,12 @@ Continue with Pass 9 — Tax against Assets, Projects and Investments. Preserve 
 
 ## 11.20 Pass 9 — Tax against Assets, Projects and Investments
 
-**Pass status: 0 / 3 pairs VERIFIED.** Assets and Investments are named as Tax source domains in the canonical specifications, but no current producer/receiver path was found. Tax has a CGT parcel database table with both investment and fixed-asset reference types, but the Tax service exposes no CGT ingestion/query methods and the workpaper does not read the table. Projects has no declared Tax relationship in the inspected specification/source. This pass also identified related spec-only Tax boundaries with Books, Payroll and Treasury that correct earlier pair statuses. No tests were executed.
+**Pass status: 0 / 3 implemented relationships fully VERIFIED; 2 / 3 pairs DECLARED ONLY / PARTIAL and 1 / 3 pair CONFIRMED NO INTERACTION.** Assets and Investments have Tax specification/schema declarations but no producer/receiver or Tax workpaper consumption; #1037 AC-05/AC-06 own these gaps. Projects has no direct Tax relationship in current supported source. No tests were executed in this source/documentation pass.
 
 | Pair | Direction and current evidence | Classification / outstanding verification |
 |---|---|---|
 | Tax ↔ Assets | Assets specification §1.2 declares depreciation/disposal schedules flowing to Tax for tax depreciation and balancing adjustments. Assets service currently emits ASSET_CAPITALIZED, ASSET_DEPRECIATION_POSTED and ASSET_DISPOSED to Books only; no Tax client, Tax route or Tax outbox delivery exists. Tax DB defines cgt_parcels.asset_ref_type FIXED_ASSET, but Tax service has no CGT parcel ingestion/read function and getPeriodWorkpaper does not query cgt_parcels. | DECLARED ONLY / PARTIAL. #1037 AC-06 owns the Assets/other tax integration source/spec reconciliation. Determine whether tax depreciation schedule ingestion is manual, deferred or required; don't assume accounting depreciation equals tax depreciation. |
-| Tax ↔ Projects | Projects module specification/service describes WBS costs, CIP treatment and PROJECT_COST_ALLOCATED to Books, but no direct Tax service, route, event or query relationship is declared or located. Project costs may affect tax through Books balances, but that is not a direct Projects↔Tax interface. | NOT INVESTIGATED. Keep indirect Books reporting separate. Only create a direct relationship if a source-backed tax-purpose/project attribute feed is identified. |
+| Tax ↔ Projects | Projects specification/service describes WBS costs, CIP treatment and `PROJECT_COST_ALLOCATED` to Books, but no direct Tax service, route, event or query relationship is declared or located. Project costs may affect tax through Books balances, but that is not a direct Projects↔Tax interface. | CONFIRMED NO INTERACTION in current supported module source. Keep indirect Books reporting separate; no project-specific Tax feed is declared or implemented. |
 | Tax ↔ Investments | Tax specification §1.2 declares realised CGT parcels, holding periods and franking-credit summaries from Investments. Investments currently calculates FIFO tax lots and realised gains locally and emits investment.trade_buy / investment.trade_sell to Books; its app exposes a Books outbox dispatcher but no Tax route/client/adapter. Tax DB has a cgt_parcels table with asset_ref_type INVESTMENT_HOLDING, but Tax service has no ingestion method and getPeriodWorkpaper does not query cgt_parcels. | DECLARED ONLY / PARTIAL. #1037 AC-05 owns CGT/investment tax data reconciliation. Establish whether current supported process is a manual CSV export/import or whether a versioned Investments→Tax parcel feed is required; include holding period, cost-base adjustments, franking and disposal lineage. |
 
 ### Pass 9 related Tax specification/source discrepancies
@@ -720,6 +720,9 @@ Continue with Pass 9 — Tax against Assets, Projects and Investments. Preserve 
 
 ### Pass 9 source and contract observations
 
+- Source checks confirmed Assets emits capitalisation/depreciation/disposal events to Books only; Investments emits trade/dividend events to Books only. Neither app has a Tax client or Tax event delivery adapter; Tax has no corresponding inbound routes.
+- Tax `cgt_parcels` schema includes INVESTMENT_HOLDING and FIXED_ASSET reference types, but Tax service has no CGT parcel ingestion/read method and `getPeriodWorkpaper()` does not query this table. Schema scaffolding is not an operational tax workflow.
+- Projects has no Tax client, route, event, query or declared tax-purpose project feed. Indirect Books balances remain separate.
 - Tax spec's component diagram declares Books, Loan, Lease, Investments, Payroll and settlement relationships. Current Tax app/service code implements the Loan interest-summary receiver and user-submitted employee-vehicle evidence assessments; it does not implement all the depicted inbound/outbound paths.
 - The Tax module currently has a CGT persistence table but no corresponding service API or workpaper consumption. This is a stronger finding than simple absence of an external adapter: the schema is present, but the operational ingestion and calculation lifecycle is not.
 - Assets tax depreciation and Investments CGT are distinct source facts; accounting depreciation or investment Books posting cannot substitute for tax-specific schedules/parcels.
@@ -728,7 +731,7 @@ Continue with Pass 9 — Tax against Assets, Projects and Investments. Preserve 
 
 ### Pass 9 follow-up
 
-Reconcile #1037 AC-03/AC-05/AC-06/AC-07 against these findings, correct any module specification statements that imply runtime integration without evidence, and preserve the distinction between direct module feeds, manual evidence submission, Books-sourced balances and external ATO lodgement. Continue the remaining module passes in order.
+Preserve #1037 AC-05 for Investments CGT parcel ingestion and AC-06 for Assets/Loan/Leasing/Payroll source facts. The Tax `cgt_parcels` schema is not a usable integration until the Tax service exposes validated ingestion/query operations and the workpaper consumes them. Continue with Pass 10 — Assets against Projects and Investments.
 
 ## 11.21 Pass 10 — Assets against Projects and Investments
 
