@@ -1,6 +1,14 @@
 name: Catalog integration CPU profile
 
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'test/integration/catalog/**'
+      - 'src/models/catalog/**'
+      - 'test/helpers/catalog-identity.js'
+      - '.github/workflows/profile-catalog-cpu.yml'
   workflow_dispatch:
 
 permissions:
