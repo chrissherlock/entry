@@ -37,7 +37,7 @@ Under modern accounting standards (**AASB 16** in Australia, **IFRS 16** interna
 
 ### 1.2 Where `Entry.Lease` Fits in Entry.ERP
 
-`Entry.Lease` is the **authoritative leasing and employee-vehicle subledger**. It owns contracts, assets, contractual payment schedules, evidence-backed accounting classifications, AASB 16/IFRS 16/ASC 842 measurement schedules, and novated packaging profiles/deeds. It never writes directly to `Entry.Books` tables; instead, it emits signed, idempotent financial events through its transactional outbox (`lease_events_outbox`) and consumes signed deduction acknowledgements from `Entry.Pay` via its durable inbox.
+`Entry.Lease` is the **authoritative leasing and employee-vehicle subledger**. It owns contracts, assets, contractual payment schedules, evidence-backed accounting classifications, AASB 16/IFRS 16/ASC 842 measurement schedules, and novated packaging profiles/deeds. It never writes directly to `Entry.Books` tables; instead, it emits signed, idempotent financial events through its transactional outbox (`outbox_events`) and consumes signed deduction acknowledgements from `Entry.Pay` via its durable inbox.
 
 ```mermaid
 flowchart LR
@@ -55,7 +55,7 @@ flowchart LR
     end
 
     PAY -->|"Signed PAYROLL_DEDUCTION_ACKNOWLEDGED"| LEASE
-    TREAS -.->|"PROVIDER_REMITTANCE_ACKNOWLEDGED<br/>(contract only; no producer/receiver)"| LEASE
+    TREAS -->|"Signed PROVIDER_REMITTANCE_ACKNOWLEDGED / REVERSED<br/>(bank evidence + Books acknowledgement)"| LEASE
     LEASE -->|"Transactional Outbox<br/>(lease.* events)"| BOOKS
     BOOKS -->|"Ledger Event ID &<br/>Journal Entry ID Ack"| LEASE
     LEASE -->|"FBT / RFBA / ECM<br/>operational facts"| TAX
@@ -202,7 +202,7 @@ stateDiagram-v2
 | `LEASE_NOVATED_OPENING_RECORDED` | Approved profile-scoped opening balance migration | `NOVATED_PACKAGING_POOL` asset plus each approved deed-specific `NOVATED_RESIDUAL_ASSET` | `Opening Balance Equity` (explicit account ID; credit for total opening assets) | `NONE` |
 | `LEASE_NOVATED_OPENING_REVERSED` | Approved reversal linked to the original opening event | `Opening Balance Equity` (exact inverse of original credit) | `NOVATED_PACKAGING_POOL` and original deed-specific `NOVATED_RESIDUAL_ASSET` lines (exact inverse) | `NONE` |
 
-**Novated event boundary:** `PAYROLL_DEDUCTION_ACKNOWLEDGED` is not a Books posting event and does not move the operational profile pool. `PROVIDER_REMITTANCE_ACKNOWLEDGED` remains a declared contract without a producer/receiver; no current provider-remittance posting rule exists. `PACKAGING_POOL_MOVEMENT_RECORDED` and `EXTERNAL_SETTLEMENT_FACT_RECORDED` are operational/non-posting facts, not substitutes for a Books settlement contract.
+**Novated event boundary:** `PAYROLL_DEDUCTION_ACKNOWLEDGED` is not a Books posting event and does not move the operational profile pool. Treasury is the producer and Leasing is the operational receiver of signed schema-v1 `PROVIDER_REMITTANCE_ACKNOWLEDGED` and `PROVIDER_REMITTANCE_REVERSED` events. Treasury emits them only after the approved payment is released, matched to bank-statement evidence and Books-posted; the Books event/journal IDs refer to Treasury's cash posting, and Leasing creates no duplicate journal or packaging-pool movement. `PACKAGING_POOL_MOVEMENT_RECORDED` and `EXTERNAL_SETTLEMENT_FACT_RECORDED` remain operational/non-posting facts, not substitutes for a Books settlement contract.
 
 ---
 
@@ -300,14 +300,14 @@ erDiagram
 
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
-- **Outbound (`lease_events_outbox` → `Entry.Books`):** Uses the shared destination-neutral delivery lifecycle (`PENDING → LEASED → ACKNOWLEDGED | RETRY_WAIT | DEAD_LETTER`). Each row stores `outbox_id`, `idempotency_key`, `books_event_id`, and `books_journal_entry_id` separately.
+- **Outbound (`outbox_events` → `Entry.Books`):** Uses the shared destination-neutral delivery lifecycle (`PENDING → LEASED → ACKNOWLEDGED | RETRY_WAIT | DEAD_LETTER`). Each row stores `outbox_id`, `idempotency_key`, `books_event_id`, and `books_journal_entry_id` separately.
 - **Inbound (`Entry.Pay` → `Entry.Lease`):** Signed HTTP inbox (`POST /leasing/api/v1/inbox/payroll-deduction-acknowledgements`) verifies HMAC signature, entity/ledger scope and idempotency key, then persists an immutable operational deduction acknowledgement. It does not credit a novated packaging profile's pool balance or create a Books journal (`#541`).
 
 ```mermaid
 sequenceDiagram
     participant Pay as Entry.Pay
     participant Lease as Entry.Lease
-    participant Outbox as lease_events_outbox
+    participant Outbox as outbox_events
     participant Books as Entry.Books
 
     Pay->>Lease: POST /inbox/payroll-deduction-acknowledgements<br/>(Signed PAYROLL_DEDUCTION_ACKNOWLEDGED)
@@ -324,6 +324,15 @@ sequenceDiagram
         Outbox->>Outbox: Mark ACKNOWLEDGED & store both Books IDs
     end
 ```
+
+
+### Current cross-module implementation status (source review 2026-12-29)
+
+- **Books outbox:** Current Leasing source persists Books events in the shared `outbox_events` table and dispatches them with `dispatchLeasingOutbox`; the older `lease_events_outbox` name in this specification was stale.
+- **Treasury provider remittance:** The signed `PROVIDER_REMITTANCE_ACKNOWLEDGED` and `PROVIDER_REMITTANCE_REVERSED` producer/receiver path is implemented. Treasury owns bank evidence and Books settlement; Leasing is the operational consumer. See `docs/specs/leasing-domain-model.md`, ADR-0018 and the Treasury/Leasing integration tests.
+- **ROU asset register:** Leasing persists `lease_asset_sync_events` and exposes `syncPendingRouAssetsToAssetsService(assetsService)`, but the mounted Leasing app/main composition does not currently wire or invoke the Assets service. Production adapter/recovery is tracked by [#1113](https://github.com/chrissherlock/entry/issues/1113).
+- **Generic event route:** `POST /api/v1/contracts/:id/events` accepts request-supplied eventType/payload and does not enforce a canonical producer-side allowlist/schema before outbox persistence. Books receiver validation remains independent. Producer conformance is tracked by [#1118](https://github.com/chrissherlock/entry/issues/1118).
+- **Cross-module business catalogue:** [#1109](https://github.com/chrissherlock/entry/issues/1109) owns the canonical business interaction inventory; this module specification owns Leasing business semantics and lifecycle.
 
 ---
 
