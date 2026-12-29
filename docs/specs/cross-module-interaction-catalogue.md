@@ -894,6 +894,8 @@ The platform services also depend on one another. The following direct package/c
 | Platform service / core component | Direct dependency | Evidence and boundary |
 |---|---|---|
 | `packages/shared-runtime` | Node.js built-ins only | Foundational leaf package. Its public index re-exports SQLite transaction/time, password, tracing-bridge, money and fixed-point primitives; it does not import from `src/**` or `apps/**`. |
+| `packages/shared-csv` | No package imports; pure tokenizer implementation | Neutral CSV grammar and structural validation (`parseCsvRecords`). Consumed by Books reconciliation and Treasury statement CSV adapter; callers retain ownership of headers, normalization, domain validation, evidence and financial meaning. Governed by ADR-0017. |
+| `packages/shared-ui` | Browser modules/CSS/assets; server-side shell imports `dual-ui-profile.js` | Shared presentation and navigation components served by `apps/shell/index.js` at `/erp-shared/*`. Used by the ERP shell, satellite navigation, public auth/onboarding surfaces and v2 workbenches. It is not an authentication, authorisation or server-side access-control boundary. |
 | `packages/shared-identity` | `packages/shared-runtime` | Uses shared password hashing/verification, transaction and UTC timestamp primitives; owns its identity SQLite schema, sessions and typed-context token functions. |
 | `packages/shared-config` | `packages/shared-runtime`; local `trusted-url.js` | Uses shared transaction/time primitives and re-exports trusted URL validation plus module HMAC signing/verification. It does not depend on shared identity. |
 | `packages/shared-outbox` | `packages/shared-runtime` and `packages/shared-config` | Uses shared transaction/time/tracing primitives and `signModuleDispatchHeader`; common delivery engine is composed with module-owned persistence and destination adapters. |
@@ -1216,6 +1218,29 @@ This closes the first repository-source/configuration pass, but does not inspect
 | Document/object storage providers | Books attachments, Loan facility documents and other module evidence are stored through local SQLite/filesystem paths in inspected code. | LOCAL STORAGE ONLY IN INSPECTED PATHS. No S3, Azure Blob, Google Drive or OneDrive SDK/client was located. | Map retention, backup, access control and any operator-managed external archival separately. Catalog audit archiver is provider-neutral adapter architecture, not proof that a provider is configured. |
 | FX/rate data providers | Books FX rates support manual CRUD and CSV import with a source label; Treasury supports FX settlement transaction types. | FILE-BASED / MANUAL. No RBA or commercial rate-provider API client was located. | Confirm rate source authority, effective date, verification and update cadence; keep source labels distinct from authenticated provider integration. |
 | Other third parties / regulators | Entry provides a generic admin-managed external integration identity and signed outbound webhook subscription/delivery facility. No named third-party deployment/provider was identified. | GENERIC WEBHOOK CAPABILITY IMPLEMENTED; NO NAMED PROVIDER DEPLOYMENT ESTABLISHED. The generic dispatcher calls configured HTTP(S) target URLs; #1122 owns destination allowlisting, DNS/redirect and egress hardening. | Inventory configured production subscriptions and deployment targets; distinguish generic webhook transport from provider-specific integrations. Check all other scripts/configuration before closing discovery. |
+
+### 11.24.14 Shared CSV and UI package consumer boundaries
+
+The package inventory includes two additional shared packages that have different responsibilities and should not be mistaken for backend security services.
+
+**Shared CSV parser**
+
+- `packages/shared-csv/index.js` is a dependency-free strict CSV tokenizer. It handles CSV grammar, escaped/quoted fields, embedded line breaks, BOM, NUL and input-size checks, consistent-column diagnostics and physical line ranges.
+- Current production consumers located are Books `src/models/ledger/reconciliation.js` and Treasury `apps/treasury/statement-csv.js`.
+- The shared package returns neutral records/raw field values. Books and Treasury retain ownership of their respective headers, field normalization, amount/date semantics, evidence persistence, hashing and financial interpretation.
+- ADR-0017 requires Treasury and Books to use the shared tokenizer and directs other importers to reuse it unless a documented reason justifies an exception.
+- The unit suite `test/unit/shared/shared-csv.test.js` tests tokenizer mechanics; Books parser tests and Treasury schema/integration tests cover their separate domain adapters. Tests were inspected, not executed in this review.
+- **Disposition:** An intentional shared library and a platform-to-module dependency. No consolidation or new remediation issue is indicated by this inventory.
+
+**Shared UI package**
+
+- `packages/shared-ui/` contains presentation assets and browser modules: design tokens/components, shell navigation, auth-shell presentation, module manifest, drawers, palettes, permission/SoD visualisations, diagnostics and user-management views.
+- `apps/shell/index.js` imports `dual-ui-profile.js` for server-side navigation-model composition and serves the package at `/erp-shared/*`. Browser consumers include the ERP portal, the authenticated Books/Catalog/onboarding/settings surfaces, the v2 shell/workbenches and the satellite app navigation scripts. The source search found canonical satellite navigation use in Assets, Investments, Loans, Payables, Payroll, Projects, Stock, Tax, Treasury and Leasing, plus the legacy Leases surface; no equivalent Receivables navigation import was found in this pass.
+- The permission DAG explorer, SoD fixer and user-management components present governance state and invoke protected APIs. They are user-interface affordances only: hiding a control, filtering a navigation item or rendering a permission state does not authorise an operation. Backend route/service permission checks and receiver-side business authority remain authoritative.
+- The static package is served by the authenticated application composition, but static-asset delivery itself is not a substitute for route-level API authorisation. The browser code is not trusted to enforce tenant, module, ledger or role boundaries.
+- **Disposition:** An intentional shared presentation layer, not a shared identity/authorisation service. Existing UX ownership and accessibility work remains under the UI architecture issues; no new cross-module security remediation issue is created solely for this package inventory.
+
+**Boundary summary:** shared-csv shares parsing mechanics while domain modules own data meaning; shared-ui shares presentation while backend services own security decisions. Neither package centralises the business or security authority of its consumers.
 
 
 ### 11.24.13 Shared schema migration dependency boundary
