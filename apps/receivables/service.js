@@ -5,7 +5,7 @@
  * never writes to Books tables and never accepts caller-supplied journal lines.
  */
 import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
-import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 
 export class ReceivablesError extends Error {
   constructor(message, status = 400, code = 'RECEIVABLES_ERROR', details = null) {
