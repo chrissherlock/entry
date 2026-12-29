@@ -1211,8 +1211,43 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
   const barrierDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-delete-concurrent-barrier-'));
   let catalog = null;
   const children = [];
+  const parentActiveIterators = new Map();
+  let nextParentIteratorId = 0;
   try {
     catalog = createCatalogForDeletionFixture(dataDir, { skipAutoSeed: true });
+    const parentPrepare = catalog.catalogDb.prepare.bind(catalog.catalogDb);
+    catalog.catalogDb.prepare = (sql, ...args) => {
+      const statement = parentPrepare(sql, ...args);
+      const originalIterate = statement.iterate.bind(statement);
+      statement.iterate = (...iterateArgs) => {
+        const iterator = originalIterate(...iterateArgs);
+        const id = ++nextParentIteratorId;
+        const record = {
+          id,
+          sql: String(sql).replace(/'(?:''|[^'])*'/g, "'<redacted>'").replace(/\b\d+(?:\.\d+)?\b/g, '?'),
+          startedAt: Date.now(),
+          steps: 0,
+        };
+        parentActiveIterators.set(id, record);
+        return {
+          next(...nextArgs) {
+            const result = iterator.next(...nextArgs);
+            record.steps += 1;
+            if (result.done) parentActiveIterators.delete(id);
+            return result;
+          },
+          return(...returnArgs) {
+            try {
+              return iterator.return?.(...returnArgs) ?? { done: true };
+            } finally {
+              parentActiveIterators.delete(id);
+            }
+          },
+          [Symbol.iterator]() { return this; },
+        };
+      };
+      return statement;
+    };
     const system = catalog.createSystem({
       name: 'Concurrent Deletion Corp',
       provisionModulesNow: false,
@@ -1491,6 +1526,9 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
     };
     t.diagnostic('Concurrent deletion SQLite diagnostics: ' + JSON.stringify(results.map(({ ok, diagnostics, error }) => ({
       ok,
+      parentCatalogLocation: catalog.catalogDb.location(),
+      parentCatalogIsTransaction: catalog.catalogDb.isTransaction,
+      parentActiveCatalogIterators: [...parentActiveIterators.values()],
       pid: diagnostics.pid,
       startedAt: diagnostics.startedAt,
       deleteStartedAt: diagnostics.deleteStartedAt,
