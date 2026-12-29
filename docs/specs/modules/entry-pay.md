@@ -16,15 +16,15 @@
 
 ### 1.1 Plain-English Domain Primer (Zero Prior Knowledge Assumed)
 
-**Payroll** is the process of paying employees for their work while calculating, withholding, and remitting statutory taxes and retirement contributions to government agencies and super funds on their behalf.
+**Payroll** calculates employee pay, statutory withholdings and employer retirement contributions, and manages the resulting pay-run and liability records. Actual employee bank disbursement and remittance to tax authorities or super funds are separate settlement activities; this module does not itself prove that cash was transferred.
 
-Every pay cycle (weekly, fortnightly, or monthly), a **Gross-to-Net calculation** transforms an employee's **Gross Pay** (what they earned before tax) into **Net Pay** (the cash actually deposited into their bank account). In Australia, this follows a strict **7-step sequence**:
+Every pay cycle (weekly, fortnightly, or monthly), a **Gross-to-Net calculation** transforms an employee's **Gross Pay** (what they earned before tax) into **Net Pay** (the amount due to the employee before external payment). In Australia, this follows a strict **7-step sequence**:
 1. **Ordinary Time Earnings (OTE) & Gross Earnings:** Base salary, hourly wages, overtime, and allowances.
 2. **Pre-Tax Deductions (Salary Sacrifice):** Approved pre-tax amounts such as extra super or a **pre-tax novated lease deduction**, which reduce taxable income.
 3. **Taxable Gross:** Gross earnings minus pre-tax deductions.
-4. **PAYG Withholding (Pay As You Go):** Income tax withheld by the employer using Australian Taxation Office (ATO) tax tables (including HELP/HECS study-loan repayments where applicable) and remitted to the ATO.
+4. **PAYG Withholding (Pay As You Go):** Income tax withheld by the employer using Australian Taxation Office (ATO) tax tables (including HELP/HECS study-loan repayments where applicable) and recorded as a liability pending separate ATO remittance.
 5. **Post-Tax Deductions:** Deductions taken *after* income tax, such as union fees or **Employee Contribution Method (ECM)** post-tax novated lease contributions.
-6. **Superannuation Guarantee (SG):** Mandatory employer retirement contribution (e.g. 11.5%–12% of OTE) paid *on top of* wages into the employee's super fund.
+6. **Superannuation Guarantee (SG):** Mandatory employer retirement contribution (e.g. 11.5%–12% of OTE) calculated *on top of* wages and recorded as a liability pending separate fund settlement.
 7. **Net Pay:** Taxable Gross minus PAYG Withholding minus Post-Tax Deductions.
 
 Because payroll is one of the highest-fraud areas in any business (for example, creating a "ghost employee" and paying wages to a personal bank account), **Segregation of Duties (SoD)** is critical: the person who maintains employee master records must not approve pay runs, and the person who processes payroll must not reconcile the company bank account.
@@ -139,7 +139,7 @@ The legacy labels `payroll.novated_deduction_clearing` and hard-coded chart code
 ### 4.1 Core Inputs & Outputs
 
 - **Inputs:** Employee master profiles, pay period dates, timesheet/salary hours, allowances, pre-tax & post-tax deduction instructions (including `agreement_id` for novated leases), effective-dated statutory rule IDs, or imported CSV payslips.
-- **Outputs:** Immutable per-worker gross-to-net calculation snapshots, payslip documents, balanced `Entry.Books` payroll journals, signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` messages to `Entry.Lease`, and net-pay/super disbursement batches for `Entry.Treasury`.
+- **Outputs:** Immutable per-worker gross-to-net calculation snapshots, payslip documents, balanced `Entry.Books` payroll journals, signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` messages to `Entry.Lease`, and Payroll-owned obligation/settlement-evidence records. Entry.Pay does **not** currently generate net-pay/super payment batches or send payment instructions to `Entry.Treasury`.
 
 ### 4.2 Precision, Rounding & Period Lock
 
@@ -160,7 +160,8 @@ flowchart TD
     APPROVE -->|Approved| POST[Post Balanced Payroll Journal<br/>to Entry.Books]
     POST --> ACK[Snapshot Agreement-Linked Deductions<br/>into Durable Ack Outbox]
     ACK --> DISPATCH[Background Dispatcher Sends Signed<br/>PAYROLL_DEDUCTION_ACKNOWLEDGED to Entry.Lease]
-    POST --> PAYOUT[Generate Net Pay & Super<br/>Disbursement Batch for Entry.Treasury]
+    POST --> OBLIGATIONS[Retain Payroll Obligations<br/>& Settlement Evidence Requirements]
+    OBLIGATIONS -.-> TREAS[Future payment interface<br/>(not implemented; no batch link)]
 ```
 
 ### 4.4 Pay Run Lifecycle State Machine (UML State Machine)
