@@ -1431,15 +1431,15 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
     fs.writeFileSync(goPath, 'start');
     const results = await Promise.all(outcomes);
     const compactSql = (sql) => {
-      const normalized = String(sql).replace(/\\s+/g, ' ').trim();
-      const verb = normalized.match(/^(SELECT|INSERT INTO|UPDATE|DELETE FROM|REPLACE INTO|SAVEPOINT|RELEASE SAVEPOINT|BEGIN IMMEDIATE|COMMIT|ROLLBACK)\\b/i)?.[1]?.toUpperCase();
+      const normalized = String(sql).replace(/\s+/g, ' ').trim();
+      const verb = normalized.match(/^(SELECT|INSERT INTO|UPDATE|DELETE FROM|REPLACE INTO|SAVEPOINT|RELEASE SAVEPOINT|BEGIN IMMEDIATE|COMMIT|ROLLBACK)\b/i)?.[1]?.toUpperCase();
       if (verb === 'SELECT') {
-        const tables = [...normalized.matchAll(/\\b(?:FROM|JOIN)\\s+([a-z_][a-z0-9_.]*)/gi)].map((match) => match[1]);
+        const tables = [...normalized.matchAll(/\b(?:FROM|JOIN)\s+([a-z_][a-z0-9_.]*)/gi)].map((match) => match[1]);
         return 'SELECT ' + [...new Set(tables)].join(',');
       }
-      if (verb === 'INSERT INTO') return 'INSERT ' + (normalized.match(/^INSERT INTO\\s+([a-z_][a-z0-9_]*)/i)?.[1] || '?');
-      if (verb === 'UPDATE') return 'UPDATE ' + (normalized.match(/^UPDATE\\s+([a-z_][a-z0-9_]*)/i)?.[1] || '?');
-      if (verb === 'DELETE FROM') return 'DELETE ' + (normalized.match(/^DELETE FROM\\s+([a-z_][a-z0-9_]*)/i)?.[1] || '?');
+      if (verb === 'INSERT INTO') return 'INSERT ' + (normalized.match(/^INSERT INTO\s+([a-z_][a-z0-9_]*)/i)?.[1] || '?');
+      if (verb === 'UPDATE') return 'UPDATE ' + (normalized.match(/^UPDATE\s+([a-z_][a-z0-9_]*)/i)?.[1] || '?');
+      if (verb === 'DELETE FROM') return 'DELETE ' + (normalized.match(/^DELETE FROM\s+([a-z_][a-z0-9_]*)/i)?.[1] || '?');
       return normalized.slice(0, 80);
     };
     t.diagnostic('Concurrent deletion SQLite diagnostics: ' + JSON.stringify(results.map(({ ok, diagnostics, error }) => ({
