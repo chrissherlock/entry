@@ -566,6 +566,34 @@ Live npm dependency vulnerability auditing runs in parallel in the required
 caches never skip security auditing. The overall browser job remains bounded to
 15 minutes.
 
+### Opt-in performance profiling
+
+For a diagnostic run that must not be used as an under-20-second benchmark,
+open **Actions → CI → Run workflow**, select the branch under investigation,
+and leave **Capture a Node.js CPU profile of the Entry server** enabled. A
+manual dispatch runs only the browser job; the normal pull-request path remains
+unprofiled and retains its ordinary timing characteristics.
+
+The opt-in run records:
+
+- Catalog creation/close and identity-migration durations, plus backup cleanup;
+- Entry server startup phases (runtime contract, configuration, storage trust,
+  Catalog open/migrations, application composition and HTTP listen);
+- aggregate API route latency and status counts, including total and maximum
+  duration per route;
+- Node.js event-loop delay percentiles and maximum delay;
+- a V8 CPU profile of the Entry server, retained as the
+  playwright-cpu-profile workflow artifact for three days;
+- the existing Playwright UI-stage, fixture-provisioning, request/response and
+  DOM-refresh timings.
+
+The CPU profile is diagnostic instrumentation and adds overhead. Never count
+that run towards the complete-job performance target. Use the profile to find
+hot server functions, then validate any proposed optimization with ordinary,
+unprofiled CI runs. The profile contains function/source locations rather than
+request bodies or credentials; existing browser trace, screenshot and video
+retention rules remain unchanged.
+
 The Node.js test shards remain independently responsible for the complete Node
 unit, integration, migration, architecture and contract test suite. A green
 browser job does not replace or imply a green accounting integration test.
