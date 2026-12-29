@@ -56,6 +56,16 @@ flowchart LR
 
 The dashed Leasing→Payroll instruction edge above is a declared target contract, not a current runtime integration. The mounted Payroll application uses its own agreement-linked deduction records; no Leasing schedule-read client or Payroll instruction receiver was located. The implemented direction is Payroll→Leasing: signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` after actual withholding.
 
+### Current implementation status — cross-module edges
+
+- **Payroll→Books:** Implemented through the durable posting operation and Books accounting command. Books remains the sole journal authority.
+- **Payroll→Leasing:** Implemented through the signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` outbox. This confirms actual employee-vehicle withholding only; it is not a payment instruction or provider-remittance confirmation.
+- **Payroll↔Treasury:** No Payroll payment-batch or net-pay/super instruction adapter is implemented. Treasury's `PAYROLL_DEDICATED` account type and Payroll-related SoD rules are account/governance metadata, not a Payroll service contract. Bank evidence and settlement must remain authoritative and separately recorded.
+- **Payroll→Tax:** Tax's specification declares Payroll summaries as target workpaper inputs, but no current Payroll producer or Tax receiver/workpaper ingestion path was located. Payroll calculates statutory PAYG/HELP and employer payroll tax locally; ATO/STP submission is an external-system workflow, not a Tax-module integration. See #1037 AC-06.
+- **Payroll↔Projects:** Projects references the Books account role `payroll.wages_expense` in its posting specification, but no Payroll actual-labour feed, Projects ingestion route or shared pay-line/WBS identity exists. This is a Books account-role reference only.
+- **Receivables, Payables, Assets and Investments:** No direct Payroll module client, route, event, query or service injection was found in current supported app/service source. Supplier invoices, employee asset allocation and super fund investments remain separately owned workflows unless a future contract is approved.
+- **External systems:** Payroll-provider CSVs are operator-imported; ATO/STP transport and superannuation clearing-house connectors are not implemented in the inspected source. These remain external-system relationships, not internal module pairs.
+
 ### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
 
 | In-Scope (`Entry.Pay` Owns) | Out-of-Scope (Owned Elsewhere) |
