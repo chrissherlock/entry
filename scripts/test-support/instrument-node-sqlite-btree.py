@@ -14,6 +14,10 @@ marker = "[ENTRY_SQLITE_BTREE]"
 if marker in source:
     raise SystemExit(f"Refusing to instrument an already-patched source: {source_path}")
 
+function_start = source.index("static SQLITE_NOINLINE int btreeBeginTrans(")
+function_end = source.index("\nSQLITE_PRIVATE int sqlite3BtreeBeginTrans", function_start)
+function_source = source[function_start:function_end]
+
 entry_needle = """  sqlite3BtreeEnter(p);
   btreeIntegrity(p);
 """
@@ -40,9 +44,9 @@ entry_replacement = """  sqlite3BtreeEnter(p);
     fflush(stderr);
   }
 """
-if source.count(entry_needle) != 1:
-    raise SystemExit(f"Expected exactly one B-tree entry point in {source_path}; found {source.count(entry_needle)}")
-source = source.replace(entry_needle, entry_replacement, 1)
+if function_source.count(entry_needle) != 1:
+    raise SystemExit(f"Expected exactly one B-tree entry point in btreeBeginTrans(); found {function_source.count(entry_needle)}")
+function_source = function_source.replace(entry_needle, entry_replacement, 1)
 
 failure_needle = """    if( rc!=SQLITE_OK ){
       (void)sqlite3PagerWalWriteLock(pPager, 0);
@@ -66,9 +70,10 @@ failure_replacement = """    if( getenv("ENTRY_SQLITE_BTREE_TRACE")!=0 && rc!=SQ
     if( rc!=SQLITE_OK ){
       (void)sqlite3PagerWalWriteLock(pPager, 0);
 """
-if source.count(failure_needle) != 1:
-    raise SystemExit(f"Expected exactly one B-tree failure boundary in {source_path}; found {source.count(failure_needle)}")
-source = source.replace(failure_needle, failure_replacement, 1)
+if function_source.count(failure_needle) != 1:
+    raise SystemExit(f"Expected exactly one B-tree failure boundary in btreeBeginTrans(); found {function_source.count(failure_needle)}")
+function_source = function_source.replace(failure_needle, failure_replacement, 1)
 
+source = source[:function_start] + function_source + source[function_end:]
 source_path.write_text(source)
 print(f"Instrumented {source_path}")
