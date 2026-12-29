@@ -3,7 +3,34 @@ import { createDatabase, getTransactionDiagnostics } from '../../src/models/ledg
 import { createLedger } from '../../src/models/ledger/ledger.js';
 import { createLedgerEventsService } from '../../src/models/accounting/ledger-events.js';
 
-const db = createDatabase(workerData.dbPath);
+let db = null;
+const describeError = (error, phase) => ({
+  phase,
+  name: String(error?.name || 'Error'),
+  message: String(error?.message || error),
+  code: error?.code == null ? null : String(error.code),
+  sqliteErrorCode: error?.errcode == null ? null : Number(error.errcode),
+  sqliteErrorMessage: error?.errstr == null ? null : String(error.errstr),
+  stack: error?.stack || null,
+  diagnostics: (() => {
+    try {
+      return db ? {
+        ...getTransactionDiagnostics(db),
+        lockingMode: String(db.prepare('PRAGMA locking_mode').get()?.locking_mode || ''),
+        readUncommitted: Number(db.prepare('PRAGMA read_uncommitted').get()?.read_uncommitted ?? 0),
+        transactionDepth: Number(db._txDepth || 0),
+      } : null;
+    } catch (diagnosticError) {
+      return { diagnosticError: String(diagnosticError?.message || diagnosticError) };
+    }
+  })(),
+});
+process.on('uncaughtExceptionMonitor', (error, origin) => {
+  try {
+    parentPort.postMessage({ type: 'fatal', error: { ...describeError(error, origin), origin } });
+  } catch {}
+});
+db = createDatabase(workerData.dbPath);
 const originalExec = db.exec.bind(db);
 db.exec = (sql) => {
   if (/^\s*BEGIN\s+IMMEDIATE\s*;?\s*$/i.test(String(sql))) {
@@ -65,5 +92,10 @@ try {
     });
   }
 } finally {
-  db.close();
+  try {
+    db.close();
+  } catch (error) {
+    parentPort.postMessage({ type: 'fatal', error: describeError(error, 'database-close') });
+    throw error;
+  }
 }
