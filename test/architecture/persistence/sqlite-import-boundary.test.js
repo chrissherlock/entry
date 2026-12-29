@@ -44,6 +44,16 @@ const SCAN_ROOTS = ['src', 'apps', 'packages'];
 const SOURCE_EXTENSIONS = new Set(['.js', '.mjs', '.cjs']);
 const SQLITE_IMPORT_RE = /(?:from\s+['"]node:sqlite['"]|require\(\s*['"]node:sqlite['"]\s*\)|import\(\s*['"]node:sqlite['"]\s*\))/;
 
+function stripJSDocComments(source) {
+  // JSDoc import('node:sqlite').DatabaseSync annotations are type references,
+  // not runtime imports or database-connection ownership.
+  return source.replace(/\\/\\*\\*[\\s\\S]*?\\*\\//g, '');
+}
+
+function hasDirectSqliteImport(source) {
+  return SQLITE_IMPORT_RE.test(stripJSDocComments(source));
+}
+
 function walkSourceFiles(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -63,8 +73,8 @@ export function findDirectSqliteImporters(rootDir = REPO_ROOT) {
   for (const relRoot of SCAN_ROOTS) {
     const files = walkSourceFiles(path.join(rootDir, relRoot));
     for (const filePath of files) {
-      const text = fs.readFileSync(filePath, 'utf8');
-      if (SQLITE_IMPORT_RE.test(text)) {
+      const source = fs.readFileSync(filePath, 'utf8');
+      if (hasDirectSqliteImport(source)) {
         importers.push(path.relative(rootDir, filePath).split(path.sep).join('/'));
       }
     }
@@ -86,6 +96,17 @@ test('#926 (ADR-0026): no new source file outside the approved baseline imports 
       'Route persistence through an existing storage module or record an ADR-0026 amendment.'
   );
   assert.ok(importers.length <= SQLITE_IMPORT_ALLOWLIST.size, 'Importer count must not exceed baseline allowlist');
+});
+
+test('#926 (ADR-0026): JSDoc SQLite types are not runtime imports', () => {
+  assert.equal(
+    hasDirectSqliteImport("/** @param {import('node:sqlite').DatabaseSync} db */\\nfunction useDb(db) {}"),
+    false
+  );
+  assert.equal(
+    hasDirectSqliteImport("const { DatabaseSync } = await import('node:sqlite');"),
+    true
+  );
 });
 
 test('#926 (ADR-0026): boundary detector rejects unapproved imports and allows removals', () => {
