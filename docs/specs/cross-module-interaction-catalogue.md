@@ -1157,6 +1157,20 @@ Existing tests include `test/integration/shared/shared-outbox-and-stock-dispatch
 Reviewed `apps/payroll/app.js`, `apps/payroll/acknowledgement-dispatcher.js`, `src/app.js`, `src/runtime.js`, `scripts/install-service.sh`, `scripts/start-entry.sh`, `deploy/launchd/com.entry.bookkeeping.plist`, `deploy/systemd/entry.service`, `deploy/systemd/entry-system.service` and `package.json`. No tests were executed for this source/documentation review. Scheduling/background execution remains PARTIAL; the Payroll worker lifecycle gap is tracked in #1034 AC-06.
 
 
+## Current alpha deployment boundary and future external integrations — 2026-12-29
+
+The project owner confirms that Entry is currently in alpha and runs only on their MacBook Air. There are no current production deployments or independently operated Entry environments to inventory for live external provider connections, webhook destinations or external SSO/reverse-proxy arrangements.
+
+Accordingly:
+
+- **Current deployment:** one local alpha instance on the project owner's MacBook Air.
+- **External provider integrations:** none confirmed as currently configured for this deployment. Existing operator-mediated/file workflows and generic webhook capability in the source are product capabilities, not evidence of a live third-party connection.
+- **External webhook destinations:** no live destination is confirmed for the current local alpha instance. The Books webhook feature and its SSRF/egress issue #1122 remain relevant future security obligations before external destinations are enabled.
+- **External SSO/reverse proxy:** no external SSO or reverse-proxy deployment is currently in use.
+- **Future deployment posture:** provider integrations, webhook destinations, external identity, reverse proxies and production host-level worker/scheduler configuration are deferred until a later deployment stage. They must be revisited before any non-local deployment or external connection is enabled; they are not current alpha acceptance blockers.
+
+This owner-confirmed deployment fact supersedes the repository-only uncertainty for the current environment. It does not establish that future external integrations are unnecessary, nor does it close the related architecture/security work. Catalogue statuses should distinguish "not configured in current alpha deployment" from "capability not implemented" and "future deployment decision required".
+
 ## External webhook delivery versus human notifications — 2026-12-29
 
 ### Implemented Books external-event webhook service
