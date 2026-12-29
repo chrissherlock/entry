@@ -50,7 +50,39 @@ static const char *command_name(int cmd) {
   return "fcntl";
 }
 
-#define SQLITE_UNIX_SHM_WAL_WRITE_LOCK 120
+static _Thread_local int pending_lock_sleep = 0;
+static _Thread_local char pending_lock_path[1024];
+
+static void write_sleep_trace(const struct timespec *requested,
+                              int rc, int saved_errno) {
+  const char *log_path = getenv("ENTRY_SQLITE_FCNTL_LOG");
+  if (!log_path || !*log_path || !pending_lock_sleep || !requested) return;
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  long long mono_ns = (long long)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+  char line[2048];
+  int n = snprintf(line, sizeof(line),
+      "kind=nanosleep mono_ns=%lld pid=%ld tid=%ld path=%s "
+      "requested_sec=%lld requested_nsec=%lld rc=%d errno=%d\\n",
+      mono_ns, (long)getpid(), (long)syscall(SYS_gettid), pending_lock_path,
+      (long long)requested->tv_sec, (long long)requested->tv_nsec,
+      rc, saved_errno);
+  if (n <= 0) return;
+  size_t length = (size_t)n < sizeof(line) ? (size_t)n : sizeof(line) - 1;
+  int log_fd = (int)syscall(SYS_openat, AT_FDCWD, log_path,
+      O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+  if (log_fd < 0) return;
+  (void)syscall(SYS_write, log_fd, line, length);
+  (void)syscall(SYS_close, log_fd);
+}
+
+int nanosleep(const struct timespec *requested, struct timespec *remaining) {
+  int rc = (int)syscall(SYS_nanosleep, requested, remaining);
+  int saved_errno = errno;
+  write_sleep_trace(requested, rc, saved_errno);
+  errno = saved_errno;
+  return rc;
+}
 
 static void write_trace(int fd, int cmd, const struct flock *requested,
                         int rc, int saved_errno,
@@ -64,12 +96,12 @@ static void write_trace(int fd, int cmd, const struct flock *requested,
   ssize_t path_len = readlink(proc_path, db_path, sizeof(db_path) - 1);
   if (path_len < 0) return;
   db_path[path_len] = '\0';
-  /* SQLite 3.54.1 unix VFS maps WAL_WRITE_LOCK to byte 120. Trace this
-   * lock for every SQLite database so cross-module contention can be compared. */
+  /* Trace all WAL shared-memory lock bytes only for the selected database
+   * family. This exposes reader/checkpointer locks alongside WAL_WRITE_LOCK. */
   if (!strstr(db_path, "-shm")) return;
-  if (requested->l_whence != SEEK_SET ||
-      requested->l_start != SQLITE_UNIX_SHM_WAL_WRITE_LOCK ||
-      requested->l_len != 1) return;
+  const char *path_filter = getenv("ENTRY_SQLITE_FCNTL_PATH_FILTER");
+  if (path_filter && *path_filter && !strstr(db_path, path_filter)) return;
+  if (requested->l_whence != SEEK_SET) return;
 
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -90,6 +122,15 @@ static void write_trace(int fd, int cmd, const struct flock *requested,
       conflict ? (long long)conflict->l_len : -1LL);
   if (n <= 0) return;
   size_t length = (size_t)n < sizeof(line) ? (size_t)n : sizeof(line) - 1;
+
+  if (rc < 0 && requested->l_type == F_WRLCK) {
+    pending_lock_sleep = 1;
+    snprintf(pending_lock_path, sizeof(pending_lock_path), "%s", db_path);
+  } else if (rc == 0 && requested->l_type == F_WRLCK &&
+             pending_lock_sleep && strcmp(pending_lock_path, db_path) == 0) {
+    pending_lock_sleep = 0;
+    pending_lock_path[0] = '\\0';
+  }
 
   int log_fd = (int)syscall(SYS_openat, AT_FDCWD, log_path,
       O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
