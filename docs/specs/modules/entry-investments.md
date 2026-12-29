@@ -34,7 +34,7 @@ Because share units require up to **8 decimal places** and foreign-exchange (FX)
 
 ### 1.2 Where `Entry.Investments` Fits in Entry.ERP
 
-`Entry.Investments` is the **authoritative securities, tax-lot, and realised-CGT subledger**. It records trade/settlement dates and net cash amounts, and emits trade buy/sell, dividend/distribution, and realised capital gain/loss events via `investment_events_outbox` to `Entry.Books`. Treasury cash-account settlement and Tax CGT-parcel feeds are declared target relationships, not current producer/receiver integrations.
+`Entry.Investments` is the **authoritative securities, tax-lot, and realised-CGT subledger**. It records trade/settlement dates and net cash amounts, and currently emits trade buy/sell events via `investment_events_outbox` to `Entry.Books`. Dividend/distribution and corporate-action event producers are planned Stage 2 work, not current implementation (#1040 AC-03). Treasury cash-account settlement and Tax CGT-parcel feeds are declared target relationships, not current producer/receiver integrations.
 
 ```mermaid
 flowchart LR
@@ -51,6 +51,9 @@ flowchart LR
 
 ### Current implementation status — module edges
 
+- **Leases, Stock, Payroll, Receivables, Payables, Assets and Projects:** No direct Investments module client, route, event, query or service injection was found in current supported source. Books is the shared accounting receiver; that does not create cross-module integrations among these operational modules.
+- **Books↔Investments:** Implemented in both directions for the current Stage 1 scope. Investments emits `investment.trade_buy` and `investment.trade_sell` through `investment_events_outbox`; Books independently validates and derives the journal. Books also queries Investments control balances for subledger reconciliation. The Books handler/preset for `investment.dividend_received` does not establish an Investments producer; dividend/distribution and corporate-action producers remain planned under [#1040 AC-03](https://github.com/chrissherlock/entry/issues/1040).
+- **Loans↔Investments:** No instrument validation or lifecycle contract is currently wired. Loan stores a local `hedge_instrument_ref`; it is not validated against Investments. See [#1124](https://github.com/chrissherlock/entry/issues/1124).
 - **Investments→Books:** Implemented through `investment_events_outbox`; Books derives the journal from the business event and returns Books event/journal identifiers to the Investments outbox.
 - **Investments↔Treasury:** No Investments client or Treasury receiver/acknowledgement is currently wired. `investment_trades` stores `trade_date`, `settlement_date` and `net_settlement_cents`; the Books event posts against the Books account role `treasury.cash_at_bank`. This does not create a Treasury transaction, bind a Treasury account ID, match an imported bank statement line or prove brokerage settlement. The Treasury relationship remains a target-only settlement integration, owned by [#1040 AC-07](https://github.com/chrissherlock/entry/issues/1040).
 - **Investments→Tax:** The current Investments app has no Tax client, producer outbox event or receiver acknowledgement for CGT parcels/franking summaries. Local disposal and tax-lot records do not establish a Tax feed. The target relationship is tracked by [#1040 AC-07](https://github.com/chrissherlock/entry/issues/1040) and [#1037 AC-05](https://github.com/chrissherlock/entry/issues/1037).
