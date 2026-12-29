@@ -34,7 +34,7 @@ For businesses and corporate borrowers, `Entry.Loan` also models **Debt Modifica
 
 ### 1.2 Where `Entry.Loan` Fits in Entry.ERP
 
-`Entry.Loan` is the **authoritative debt, mortgage, and offset-interest subledger**. It consumes daily cleared offset balances from `Entry.Treasury`, computes daily interest accruals and statement audits, posts principal and interest events to `Entry.Books` via its transactional outbox (`loan_events_outbox`), and supplies deductible vs. non-deductible interest breakdowns to `Entry.Tax`.
+`Entry.Loan` is the **authoritative debt, mortgage, and offset-interest subledger**. In the composed application it reads daily cleared offset balances from `Entry.Treasury` through an in-process module-service accessor, computes daily interest accruals and statement audits, and posts principal and interest events to `Entry.Books` via its transactional outbox (`loan_events_outbox`). The Tax-facing deductible/non-deductible interest summary is a declared target relationship, not a verified current Loan→Tax producer path; `Entry.Tax` has an ingestion endpoint, but no Loan-side client, outbox producer or delivery adapter is currently located. [#1037 AC-06](https://github.com/chrissherlock/entry/issues/1037) owns this Tax integration reconciliation.
 
 ```mermaid
 flowchart LR
@@ -43,11 +43,18 @@ flowchart LR
     BOOKS["Entry.Books<br/>(Loan Principal Control,<br/>Interest Expense &<br/>Refinancing Journals)"]
     TAX["Entry.Tax<br/>(Deductible vs Private<br/>Interest & Redraw Taint)"]
 
-    TREAS -->|"GET /treasury/api/v1/accounts/:id/daily-balances"| LOAN
+    TREAS -->|"In-process service read<br/>(getDailyClearedBalanceFeed)"| LOAN
     LOAN -->|"Transactional Outbox<br/>(loan.interest_accrued, loan.repayment)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| LOAN
-    LOAN -->|"Deductible / Non-Deductible<br/>Interest Summary"| TAX
+    LOAN -.->|"Declared target only<br/>(no current producer; #1037 AC-06)"| TAX
 ```
+
+### Current implementation status — cross-module edges
+
+- **Treasury→Loans:** Implemented as an in-process read in the main composition. The business fact is daily end-of-day cleared offset-account balances; it is not a general cash/ledger balance. The separate Treasury HTTP route is not the transport used by the inspected Loan interest-cycle handler.
+- **Loans→Tax:** Declared target only. Tax has an ingestion receiver, but no current Loan producer or delivery adapter was located. See #1037 AC-06.
+- **Loans↔Investments:** Loan stores local hedge instrument references and calculates exposure, but does not validate the referenced instrument against Investments. The formal identity/lifecycle contract is tracked by #1124 and must align with #1109/#1104.
+- **Loans↔Assets:** Loan stores collateral references locally. A reference string does not establish an Assets-module interface; do not infer one for collateral that may be external to Entry.
 
 ### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
 
@@ -84,11 +91,11 @@ flowchart LR
 ### 2.3 Module Domain Decisions
 
 1. **Daily Cleared Balance Rule:** Offset reductions use the *cleared* end-of-day balance from `Entry.Treasury`, never uncleared/pending card authorisations.
-2. **Mixed-Purpose Proportion Tracking:** When a loan has both deductible (investment/business) and non-deductible (private) tranches or a private redraw occurs, `Entry.Loan` tracks the exact deductible percentage (`basis_points`) over time so `Entry.Tax` never over-claims interest deductions.
+2. **Mixed-Purpose Proportion Tracking:** When a loan has both deductible (investment/business) and non-deductible (private) tranches or a private redraw occurs, `Entry.Loan` tracks the exact deductible percentage (`basis_points`) over time. This is Loan-owned calculation data; automated delivery of the resulting summary to `Entry.Tax` remains a separate, unimplemented integration tracked by #1037 AC-06.
 3. **Personal vs. Business Context:** Personal books highlight **Home Loan & Offset Auditor** (tied to Discovery anchor `home_loan_mortgage`); Business books highlight **Corporate Debt Facilities, Covenants & AASB 7/107 Net Debt**.
 
 ### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
-- **Entry.Loan Remediation Blueprint** ([2026-12-15-entry_loan_remediation_plan.md](../../../devdocs/plans/completed/2026-12-15-entry_loan_remediation_plan.md)): Establishes AASB 101 Current vs. Non-Current debt reclassification, master facility & multi-tranche drawdowns, AASB 9 10% modification/refinancing engine, AASB 7/107 statutory disclosures, automated covenant monitoring, loan-to-hedge linkage with `Entry.Investments`, and the Collateral / PPSR Security & Guarantee register.
+- **Entry.Loan Remediation Blueprint** ([2026-12-15-entry_loan_remediation_plan.md](../../../devdocs/plans/completed/2026-12-15-entry_loan_remediation_plan.md)): Establishes AASB 101 Current vs. Non-Current debt reclassification, master facility & multi-tranche drawdowns, AASB 9 10% modification/refinancing engine, AASB 7/107 statutory disclosures, automated covenant monitoring, planned loan-to-hedge linkage with `Entry.Investments`, and the Collateral / PPSR Security & Guarantee register. The current `loan_hedge_links.hedge_instrument_ref` is a Loan-owned reference; authoritative Investments instrument validation/lifecycle integration is not implemented and is tracked by [#1124](https://github.com/chrissherlock/entry/issues/1124).
 - **Bank Interest Audit Engine Spec** ([2026-12-12-technical_specification_entry_loan_bank_interest_audit_engine.md](../../../devdocs/plans/completed/2026-12-12-technical_specification_entry_loan_bank_interest_audit_engine.md)): Specifies exact daily integer-cent offset interest verification and bank statement variance diagnostics.
 
 ---
@@ -247,8 +254,9 @@ erDiagram
 
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
-- **Inbound Read (`Entry.Treasury`):** Synchronous read-only query `GET /treasury/api/v1/accounts/:id/daily-balances?from=...&to=...` returns end-of-day cleared balances in integer cents.
+- **Inbound Read (`Entry.Treasury`):** In the main composed application, Loan reads the Treasury service's `getDailyClearedBalanceFeed(accountId, { fromDate, toDate })` through `treasuryApp.getTreasuryContextForSlug(slug)`. The Treasury HTTP daily-balances route also exists, but the inspected Loan interest-cycle path does not call it; it uses the in-process service accessor.
 - **Outbound (`loan_events_outbox` → `Entry.Books`):** Destination-neutral outbox delivery with exponential retry, dead-letter recovery (`#496`), and strict acknowledgement storage (`books_event_id`, `books_journal_entry_id`).
+- **Declared Tax target (`Entry.Loan` → `Entry.Tax`):** Tax exposes `POST /api/v1/loan-interest-summaries/ingest` and persists purpose-lot deductibility summaries. No current Loan producer/client/outbox delivery path was found; automated integration remains unimplemented and is owned by #1037 AC-06.
 
 ```mermaid
 sequenceDiagram
@@ -258,7 +266,7 @@ sequenceDiagram
     participant Books as Entry.Books
 
     User->>Loan: POST /loans/api/v1/audits/interest-cycle
-    Loan->>Treas: GET /treasury/api/v1/accounts/:id/daily-balances
+    Loan->>Treas: getTreasuryContextForSlug(slug) → getDailyClearedBalanceFeed()
     Treas-->>Loan: 200 OK [ { date, cleared_balance_cents }, ... ]
     Loan->>Loan: Compute daily interest & statement variance
     Loan->>Loan: Enqueue loan.interest_accrued in loan_events_outbox
