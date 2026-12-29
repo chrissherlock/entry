@@ -1018,6 +1018,13 @@ The platform inventory now includes the HTTP request boundary and central operat
 - This creates a platform-to-all-module ingress dependency. It does not mean every business operation is centrally authorised: each receiver still needs the correct operation, delegated authority, tenant/resource scope and business-invariant checks. The central middleware cannot be used as evidence that every route has complete receiver-side enforcement.
 - `trust proxy` is set from the application option and defaults to `false`. The current alpha deployment is local; any future reverse-proxy deployment must explicitly review proxy trust and forwarded-header handling.
 
+**Module entitlement versus action permission**
+
+- `requireAppAccess(appKey, appLabel)` is a coarse module gate. It checks authentication, whether the module is enabled, the user's module grant, and the operational role (for example, viewer cannot mutate; approval routes require approver/owner; selected Treasury/AP domain-role restrictions are hard-coded).
+- It does **not** evaluate an arbitrary action permission for each mutation. The separate `requirePermission(permission)` middleware calls `actorHasPermission(req.user, permission)` and must be attached to the relevant route when the action requires a specific permission.
+- Consequently, `requireAuth` plus `requireAppAccess` proves only that the user may access and generally write within the module; it does not prove that the user has the action-specific permission for every endpoint. Route-level enforcement is selective and must be audited explicitly.
+- Concrete example: Loans `POST /api/v1/audits/interest-cycle` uses `requireAuth` and the app-wide module-access gate but does not declare `requirePermission('loan_audit.manage')`; the adjacent facility-statement route does. #1033 AC-08.2 owns the Loan route correction. #1104 owns the cross-module/action-authorisation rule.
+
 **Central logging and diagnostics**
 
 - `createSystemLogger()` records HTTP request timing and central application errors. `requestTracing` records request/security-context events and exposes tenant-scoped diagnostic search, trace view and export routes.
