@@ -35,9 +35,10 @@ In Australia (Entry's baseline jurisdiction), `Entry.Tax` covers four core compl
 
 ### 1.2 Where `Entry.Tax` Fits in Entry.ERP
 
-`Entry.Tax` is a **read-and-govern compliance aggregator**. It reads authoritative GL balances from `Entry.Books` and tax-relevant summaries from `Entry.Loan`, `Entry.Lease`, `Entry.Pay`, and `Entry.Investments`. It never mutates historical GL journals directly; settlement payments or statutory accrual adjustments flow through approved `Entry.Books` journals / `Entry.Treasury` remittances.
+`Entry.Tax` is intended to be a **read-and-govern compliance aggregator**. The target model reads authoritative GL balances from `Entry.Books` and tax-relevant summaries from `Entry.Loan`, `Entry.Lease`, `Entry.Pay`, and `Entry.Investments`. It never mutates historical GL journals directly; settlement payments or statutory accrual adjustments flow through approved `Entry.Books` journals / `Entry.Treasury` remittances. These are target ownership boundaries, not proof that every source adapter is currently implemented.
 
 ```mermaid
+%% Target-state relationships; see current implementation reconciliation below.
 flowchart LR
     subgraph Sources["Authoritative Sources (Read-Only Inputs)"]
         BOOKS["Entry.Books<br/>(GST Collected 2100,<br/>GST Paid 2110 & P&L)"]
@@ -53,13 +54,26 @@ flowchart LR
         SETTLE["Entry.Books / Entry.Treasury<br/>(BAS Settlement Payment)"]
     end
 
-    BOOKS -->|"Authoritative GL Balances"| TAX
-    LOAN -->|"POST /loan-interest-summaries/ingest"| TAX
+    BOOKS -.->|"Target: authoritative GL balances"| TAX
+    LOAN -.->|"Declared target: interest summary<br/>(no current Loan producer)"| TAX
     LEASE -.->|"Agreement & vehicle facts"| TAX
     INV -.->|"CGT parcels & holding periods"| TAX
     TAX -->|"Frozen Review Pack Snapshot"| AGENT
     TAX -.->|"BAS / FBT Settlement Obligation"| SETTLE
 ```
+
+### Current implementation reconciliation — 2026-12-29
+
+The diagram above is a target-state domain model. The current mounted Tax application and `getPeriodWorkpaper()` implementation do not yet implement all depicted module feeds:
+
+- **Books→Tax:** No Books query client or authoritative trial-balance/GST snapshot assembly was found in the Tax app/service. The current workpaper does not read Books balances.
+- **Loans→Tax:** Tax exposes authenticated `POST /api/v1/loan-interest-summaries/ingest` and persists Loan-interest summaries, but no Loan-side producer, client, outbox event or delivery adapter was found. This is a receiver without a verified module producer.
+- **Leasing→Tax:** Leasing FBT/RFBA/ECM facts are declared as Tax inputs; no Leasing producer/Tax receiver adapter was found.
+- **Investments→Tax:** Investments owns tax lots and calculates realised gains locally; no Tax producer/adapter or Tax workpaper consumption of `cgt_parcels` was found.
+- **Payroll→Tax:** Payroll calculates PAYG/HELP amounts, but no Payroll producer/Tax receiver feed or Tax workpaper query was found.
+- **Tax→Treasury/Books:** Settlement obligations are declared, but no Tax settlement outbox/dispatcher or Treasury tax-schedule receiver was found.
+
+The Tax app currently assembles workpaper data from Tax-local `loan_interest_tax_summaries` and employee-vehicle GST/FBT assessment records. These source/specification gaps are tracked by [#1037 AC-03/05/06/07](https://github.com/chrissherlock/entry/issues/1037) and the canonical pairwise catalogue [#1109](https://github.com/chrissherlock/entry/issues/1109). Do not report these target relationships as implemented integrations until producer, receiver, transport, scope, provenance and lifecycle evidence is available.
 
 ### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
 
