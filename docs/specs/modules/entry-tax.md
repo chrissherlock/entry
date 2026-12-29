@@ -247,7 +247,7 @@ erDiagram
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
 - **Inbound Data Flows:** Reads `Entry.Books` trial-balance and GST ledger endpoints; ingests `Entry.Loan` deductible/non-deductible interest summaries via `POST /tax/api/v1/loan-interest-summaries/ingest`.
-- **Outbound Flow:** Generates immutable Review Packs and hands BAS/FBT settlement schedules to `Entry.Books` / `Entry.Treasury` (no direct GL mutation from `Entry.Tax`).
+- **Outbound Flow:** Generates immutable Review Packs and records BAS/FBT settlement obligations as workpaper outputs. The target settlement workflow uses approved `Entry.Books` journals and `Entry.Treasury` bank-evidence/payment processes, but no Tax settlement outbox/dispatcher or Treasury tax-schedule receiver is currently implemented ([#1037 AC-07](https://github.com/chrissherlock/entry/issues/1037)). `Entry.Tax` does not directly mutate GL journals or initiate bank payments.
 
 ```mermaid
 sequenceDiagram
