@@ -422,13 +422,13 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 | 4.10 | Stock ↔ Assets | NOT INVESTIGATED — Stock spec assigns fixed assets held for long-term use to Assets and excludes them from Stock; no direct runtime interface located |
 | 4.11 | Stock ↔ Projects | PARTIAL — Projects↔Stock material request/actual consumption cost attribution not implemented; #1116 owns the two-way workflow |
 | 4.12 | Stock ↔ Investments | NOT INVESTIGATED — no direct Stock/Investments route, service injection, event or query path located |
-| 5.6 | Payroll ↔ Treasury | NOT INVESTIGATED |
-| 5.7 | Payroll ↔ Receivables | NOT INVESTIGATED |
-| 5.8 | Payroll ↔ Payables | NOT INVESTIGATED |
-| 5.9 | Payroll ↔ Tax | NOT INVESTIGATED |
-| 5.10 | Payroll ↔ Assets | NOT INVESTIGATED |
-| 5.11 | Payroll ↔ Projects | NOT INVESTIGATED |
-| 5.12 | Payroll ↔ Investments | NOT INVESTIGATED |
+| 5.6 | Payroll ↔ Treasury | DECLARED FUTURE / NOT IMPLEMENTED — Payroll spec explicitly states no current payment-batch hand-off or Treasury integration; settlement evidence remains separate |
+| 5.7 | Payroll ↔ Receivables | NOT INVESTIGATED — no direct Payroll/Receivables producer, receiver, service adapter or query located in inspected source |
+| 5.8 | Payroll ↔ Payables | NOT INVESTIGATED — no direct Payroll/Payables interface located; contractor supplier invoices are explicitly outside Payroll's ownership |
+| 5.9 | Payroll ↔ Tax | NOT INVESTIGATED — Payroll calculates PAYG/statutory amounts locally and posts through Books; no Tax-module feed/receiver was located |
+| 5.10 | Payroll ↔ Assets | NOT INVESTIGATED — no direct Payroll/Assets service, route, event or query located in inspected app/service source |
+| 5.11 | Payroll ↔ Projects | NOT INVESTIGATED — Projects records its own time/cost entries; no Payroll actual-labour feed or project allocation receiver was located |
+| 5.12 | Payroll ↔ Investments | NOT INVESTIGATED — super/benefit liabilities are Payroll-owned and do not by themselves establish an Investments service integration |
 | 6.7 | Treasury ↔ Receivables | NOT INVESTIGATED |
 | 6.8 | Treasury ↔ Payables | NOT INVESTIGATED |
 | 6.9 | Treasury ↔ Tax | NOT INVESTIGATED |
@@ -577,6 +577,33 @@ Trace Treasury feed scope/authorization and standalone behavior, confirm the Loa
 ### Pass 4 follow-up
 
 Continue the remaining module pairwise passes in the prescribed order. Separately, #1120 begins with AC-01 source/schema/route/test reconciliation; implementation is blocked pending #1109 contract definition and #1104 architecture approval.
+
+## 11.16 Pass 5 — Payroll against the remaining seven business modules
+
+**Pass status: 0 / 7 pairs VERIFIED.** The Payroll specification explicitly states that net-pay/super payment integration with Treasury is not implemented. The other six pairs have no direct runtime producer/consumer established from the inspected app/service sources; statutory calculations and local cost records are not treated as module interfaces. No tests were executed.
+
+| Pair | Direction and current evidence | Classification / outstanding verification |
+|---|---|---|
+| Payroll ↔ Treasury | Payroll specification §1.2 states that payment initiation, bank evidence and settlement remain separate Treasury workflows and that no Payroll-to-Treasury payment integration is currently implemented. The Payroll app emits no net-pay/super payment instruction outbox or Treasury delivery adapter. Payroll has a durable obligation/settlement evidence ledger, but it explicitly rejects workflow/outbox/payment-instruction sources as settlement authority; it requires authoritative external settlement evidence and linked Books settlement lines. | DECLARED FUTURE / NOT IMPLEMENTED. This is not a current integration defect by itself. Confirm whether the intended product roadmap still requires an automated payment batch interface; do not create an issue without an approved requirement and duplicate/roadmap review. |
+| Payroll ↔ Receivables | No Payroll/Receivables route, service injection, event, query or receiver was located in inspected source. Payroll's employee payables/withholding are not customer AR balances. | NOT INVESTIGATED. Complete source-wide reference/config and external connector checks before confirming no relationship. |
+| Payroll ↔ Payables | No Payroll/Payables service adapter or producer/receiver was located. Payroll specification explicitly places contractor supplier invoices outside Payroll ownership. | NOT INVESTIGATED. Check only whether any employee reimbursement/contractor payment workflow is actually implemented in either module; do not infer one from shared payment concepts. |
+| Payroll ↔ Tax | Payroll computes PAYG/HELP withholding and employer payroll tax using its own effective-dated statutory rules, then posts the accounting consequence through Books. The Tax app's inspected routes do not expose a Payroll-specific receiver or payroll report ingestion; no Payroll-to-Tax client/outbox was located. ATO remittance is an external-system relationship, not automatically a Payroll↔Tax module relationship. | NOT INVESTIGATED. Distinguish Payroll-owned statutory calculation/export from Tax-module workflows and external ATO lodgement. |
+| Payroll ↔ Assets | No Payroll/Assets service injection, route, event, query or adapter was located in inspected app/service source. | NOT INVESTIGATED. Check only for a concrete employee asset allocation, benefit-in-kind or asset-register hand-off before concluding no relationship. |
+| Payroll ↔ Projects | Projects stores its own project/WBS labour and time-entry cost records; Payroll run lifecycle stores employee pay lines and calculation batches. No Payroll actual-labour outbox, Projects payroll ingestion route or shared time/payroll line identity was located. | NOT INVESTIGATED. Establish whether project labour costing is deliberately manual/project-owned or intended to be sourced from posted Payroll actuals. Do not infer an integration from both modules tracking labour costs. |
+| Payroll ↔ Investments | Payroll owns super/benefit payable calculations and records. No Payroll/Investments route, service injection, event or query was located. A superannuation payable does not imply that Investments manages or receives fund contributions. | NOT INVESTIGATED. Check external super clearing-house and investment account flows separately; classify direct Investments integration only if an actual receiver/producer exists. |
+
+### Pass 5 source and contract observations
+
+- The canonical module specification is docs/specs/modules/entry-pay.md. It explicitly separates Payroll posting to Books from Treasury payment/settlement and says no Payroll-to-Treasury payment integration is currently implemented.
+- Payroll's current cross-module event is PAYROLL_DEDUCTION_ACKNOWLEDGED to Leasing only. It confirms an actual withheld employee-vehicle deduction; it is not a Treasury payment instruction, provider remittance or liability settlement.
+- Payroll's durable obligation/settlement model records liability evidence and Books settlement linkage. It rejects operational notifications, outbox delivery, payment approval and payment dispatch as authoritative settlement proof. This is an internal Payroll-owned settlement record, not proof of an integration with a particular module.
+- Payroll calculates statutory PAYG/HELP/employer tax and super amounts, but the accounting journal goes to Books. A Tax calculation/reporting relationship or ATO lodgement relationship must be traced separately.
+- Projects time/cost records and Payroll employee pay lines are separate source records; no current project/WBS payroll cost attribution adapter was found.
+- No tests were executed in this source/documentation pass. Existing Payroll-to-Leasing event tests do not establish any of these other pairings.
+
+### Pass 5 follow-up
+
+Continue the remaining module pairwise passes in the prescribed order. Keep the future Payroll-to-Treasury payment interface as NOT IMPLEMENTED unless a current approved requirement is confirmed; do not create an issue from a roadmap statement alone.
 
 ### Platform-service inventory — discovery register
 
