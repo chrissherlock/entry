@@ -8,7 +8,7 @@
 
 import crypto from 'node:crypto';
 import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
-import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 
 export class AssetsError extends Error {
   constructor(message, status = 400, code = 'ASSETS_ERROR') {
