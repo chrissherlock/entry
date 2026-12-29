@@ -253,7 +253,7 @@ A producer-to-capability grant MUST be explicit, governed and independently veri
 - grant issuer/owner and approval authority;
 - grantee service/module identity;
 - recipient module/service;
-- permitted canonical action/event types;
+- permitted canonical action/operation types (including read/query operations) and event types;
 - tenant ERP scope;
 - permitted entity, ledger and resource scope;
 - whether the grant is service-owned or may act for specified subject classes;
