@@ -395,16 +395,16 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 | 1.10 | Books ↔ Assets | PARTIAL — Assets→Books capitalisation/depreciation/disposal events identified; no Books→Assets bridge query; Books acknowledgements are delivery outcomes |
 | 1.11 | Books ↔ Projects | PARTIAL — Projects→Books cost allocation event identified; no Books→Projects bridge query; WIP/revenue and CIP paths have separately tracked gaps |
 | 1.12 | Books ↔ Investments | PARTIAL — Investments→Books trade events and Books→Investments control-balance query identified; dividend/corporate-action emitters not assumed |
-| 2.3 | Leases ↔ Loans | NOT INVESTIGATED — no direct runtime producer/consumer path established; keep financial disclosure aggregation distinct from a direct module interface |
-| 2.4 | Leases ↔ Stock | NOT INVESTIGATED — no direct runtime path established in inspected Leasing service/app and Stock app; confirm by full call-site/config search |
+| 2.3 | Leases ↔ Loans | CONFIRMED NO INTERACTION — separate Books-facing lease and loan lifecycles; no direct client, route, event, query, shared identifier or service injection in current supported composition |
+| 2.4 | Leases ↔ Stock | CONFIRMED NO INTERACTION — no Leasing↔Stock route, client, event, query, dispatcher, SKU/warehouse identity or service injection in current supported source |
 | 2.5 | Leases ↔ Payroll | PARTIAL — Payroll→Leasing signed PAYROLL_DEDUCTION_ACKNOWLEDGED inbox/outbox path is implemented; Leasing→Payroll deduction-instruction delivery not located |
 | 2.6 | Leases ↔ Treasury | PARTIAL — Treasury→Leasing signed provider-remittance acknowledgement/reversal inbox and Treasury outbox dispatcher identified; reverse operational request path not established |
-| 2.7 | Leases ↔ Receivables | NOT INVESTIGATED — no direct runtime path established; inspect customer/provider invoicing and receipt references before confirming absence |
+| 2.7 | Leases ↔ Receivables | CONFIRMED NO INTERACTION — no customer-invoice/AR client, route, event, query or outbox contract; Treasury provider remittance is a separate fact, not AR receipt |
 | 2.8 | Leases ↔ Payables | REFERENCE ONLY — Leasing's initial-condition sourceModule values include PAYABLES/TREASURY, but no Payables client, route, dispatcher or receiver path was located; the label is not proof of a module integration |
 | 2.9 | Leases ↔ Tax | DECLARED ONLY — Leasing specifications describe FBT/RFBA/ECM workpaper inputs, but no Leasing→Tax producer/receiver adapter was located; Leasing's local GL/tax workpaper and ATO residual estimate are not Tax-module or ATO integrations |
 | 2.10 | Leases ↔ Assets | PARTIAL / TEST-ONLY — Leasing persists lease_asset_sync_events and exposes GET /api/v1/assets-sync/events plus syncPendingRouAssetsToAssetsService(assetsService); the integration test directly invokes the service with Assets, but no production Assets consumer/injection/dispatcher was located; #1113 owns adapter/recovery gap |
-| 2.11 | Leases ↔ Projects | NOT INVESTIGATED — no direct runtime producer/consumer path established in inspected app composition |
-| 2.12 | Leases ↔ Investments | NOT INVESTIGATED — no direct runtime producer/consumer path established in inspected app composition |
+| 2.11 | Leases ↔ Projects | CONFIRMED NO INTERACTION — no WBS/project attribution, client, route, event, query or service injection between Leasing and Projects in current supported source |
+| 2.12 | Leases ↔ Investments | CONFIRMED NO INTERACTION — no lease/instrument/holding contract, client, route, event, query or service injection between the modules |
 | 3.4 | Loans ↔ Stock | NOT INVESTIGATED — no direct runtime contract found in the inspected Loan and Stock service/app paths |
 | 3.5 | Loans ↔ Payroll | NOT INVESTIGATED — no direct Loan/Payroll producer, receiver or service adapter located; payroll deduction acknowledgement path is specifically Leasing-related |
 | 3.6 | Loans ↔ Treasury | PARTIAL — Loans reads Treasury daily cleared balances through injected in-process service for offset interest audit; no Loan→Treasury operational request/command path established |
@@ -449,7 +449,7 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 | 9.12 | Tax ↔ Investments | DECLARED ONLY / PARTIAL — Tax spec declares CGT parcels/holding periods/franking data; Investments has no Tax producer/adapter and Tax CGT table has no ingestion/query service path |
 | 10.11 | Assets ↔ Projects | PARTIAL — Assets accepts sourceProjectId and Projects has linked_asset_id fields, but no production adapter/commissioning hand-off or reverse acknowledgement is wired; #1114 owns the gap |
 | 10.12 | Assets ↔ Investments | NOT INVESTIGATED — module specifications explicitly separate fixed assets from marketable shares/ETFs; no direct interface located |
-| 11.12 | Projects ↔ Investments | NOT INVESTIGATED — no direct Projects/Investments producer, receiver, route or query contract declared or located; both modules currently post their own events to Books |
+| 11.12 | Projects ↔ Investments | CONFIRMED NO INTERACTION — separate WBS/CIP/billable-WIP and securities/trades/tax-lot domains; both post independently to Books with no direct interface |
 
 The register is intentionally unverified at this stage. Existing Books-centred source inventory is useful evidence but does not by itself complete a pair review or establish the absence of a reverse interaction.
 
@@ -938,3 +938,55 @@ The final repository-level provider configuration search found:
 - The generic webhook subscription target is the only inspected configurable arbitrary external HTTP destination; its destination/egress policy is tracked by #1122.
 
 This closes the first repository-source/configuration pass, but does not inspect production host environment variables, reverse proxies, operator-managed secrets or third-party infrastructure outside the repository. Those deployment surfaces remain NOT INVESTIGATED.
+
+
+## Residual pair reconciliation — 2026-12-29
+
+This review closes the remaining uninvestigated pair classifications. It does **not** promote any pair to fully VERIFIED; the separate verification standard still requires contract, deployment, lifecycle, failure/recovery and test evidence.
+
+### Books ↔ Tax — DECLARED ONLY / PARTIAL
+
+- The Tax module specification describes a target model in which Tax reads authoritative Books trial-balance/GST balances. This is a declared business dependency, not evidence of a live Books↔Tax adapter.
+- The mounted Tax app (`apps/tax/app.js`) constructs `createTaxService(taxDb)` without a Books client/service. Its current `getPeriodWorkpaper()` in `apps/tax/service.js` reads Tax-local `loan_interest_tax_summaries` and employee-vehicle GST/FBT assessment/decision records; it does not assemble a Books trial-balance or GST snapshot.
+- Books owns tax-code configuration, tax provenance and its own GST/BAS reporting capabilities. A Books tax-code lookup used by Receivables (`resolveEntryTax`) is a Books capability and must not be misclassified as an Entry.Tax module interaction.
+- No Tax-originated Books event/command or Books-originated Tax query adapter was established in this source review. Keep the pair DECLARED ONLY / PARTIAL and reconcile the target workpaper and settlement boundaries under #1037 AC-03/AC-07 and #1045. Do not describe the target Books feed as implemented.
+
+### Leases ↔ Loans — CONFIRMED NO INTERACTION
+
+- `src/app.js` constructs the Loan app with a Treasury service dependency (`createLoanApp({ ...erpAppOpts, treasuryApp })`); it does not inject Leasing into Loans. The canonical Leasing router is constructed separately from the shared app options.
+- `apps/leasing/app.js` and `apps/leasing/service.js` import Leasing-owned and shared infrastructure/Books primitives, not a Loan client, service, route or event contract. The Loan module's direct offset-balance dependency is Treasury, not Leasing.
+- `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js` exercises Treasury→Loan daily cleared offset balances, Loan→Books interest posting and independent control-balance queries for Treasury, Loan and Lease. The Lease endpoint's presence in the same test does not create a Lease↔Loan interaction.
+- Lease liabilities and loan balances may both appear in Books reporting, but shared Books accounting/reporting is not a direct module contract.
+
+### Leases ↔ Stock — CONFIRMED NO INTERACTION
+
+- The canonical Leasing app/service exposes no Stock client, route, event, query or dispatcher. Main app composition constructs Stock and Leasing independently.
+- Stock's current module specification identifies its live Books integration and target Payables, Projects and Receivables workflows; it does not define a Leasing adapter. Leasing's equipment/vehicle assets and Stock's inventory/warehouse movements have distinct domain ownership.
+- No shared SKU, warehouse, inventory-movement or lease-asset identity contract is established. A leased vehicle/equipment asset is not thereby a Stock inventory item.
+
+### Leases ↔ Receivables — CONFIRMED NO INTERACTION
+
+- No Leasing→Receivables invoice creation, AR customer/debtor query, receipt application, event producer/receiver or service injection is present in the inspected supported module composition.
+- Treasury's signed provider-remittance acknowledgement/reversal into Leasing records evidence of an external provider payment. It is not a customer receipt, AR invoice settlement or Receivables event.
+- The absence of an automated customer billing contract is not a claim that no commercial lessor invoice or customer payment can exist outside Entry; such manual/external processes are not a direct module interface.
+
+### Leases ↔ Projects — CONFIRMED NO INTERACTION
+
+- Main app composition constructs Projects and Leasing independently; neither app receives the other's service. The canonical Projects specification defines project/WBS/CIP and billable-WIP workflows and identifies Assets, Stock, Payables and Receivables as target boundaries, not Leasing.
+- No project/WBS identifier is exchanged with Leasing, and no lease acquisition, lease-cost allocation or project-funded lease contract adapter is established in current supported source.
+- Project CIP commissioning to Assets (#1114) is a separate relationship and must not be broadened into a Leasing interaction.
+
+### Leases ↔ Investments — CONFIRMED NO INTERACTION
+
+- Leasing and Investments are separately constructed and own different operational records. No instrument/holding identifier, lease-backed security contract, event, query, route or service injection links them in current supported source.
+- Investment trades/tax lots and lease contracts/ROU schedules each publish their own financial consequences to Books. Their common accounting receiver is not a direct module interface.
+
+### Projects ↔ Investments — CONFIRMED NO INTERACTION
+
+- The canonical module specifications define separate project/WBS/CIP/billable-WIP and securities/trades/tax-lot domains. Main app composition constructs the modules independently; neither service is injected into the other.
+- `test/integration/cross-module/layer4-projects-investments-assets-integration.test.js` runs separate Projects→Books, Assets→Books and Investments→Books workflows. The fact that these modules are exercised in one scenario does not prove a Projects↔Investments contract.
+- Project CIP commissioning is owned by Projects↔Assets (#1114), not Investments. Shared Books posting remains a separate relationship.
+
+### Pairwise classification result
+
+All 66 unique business-module pairs (132 directed relationship questions) now have a first-pass source/specification classification. The six previously uninvestigated direct-pair checks are classified CONFIRMED NO INTERACTION in current supported source; Books↔Tax remains DECLARED ONLY / PARTIAL. Current pairwise totals: **66/66 classified; 0/66 NOT INVESTIGATED; 28/66 CONFIRMED NO INTERACTION; 0/66 fully VERIFIED.** These are classification counts only. Shared platform-service and external-system inventories remain first-pass/incomplete, and the deeper evidence standard remains outstanding. No tests were executed for this source/documentation review.
