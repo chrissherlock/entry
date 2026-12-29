@@ -909,3 +909,66 @@ test('Catalog retains ownership of its trace store when the application shuts do
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+for (const failureMode of ['partial related-trace results with throwing detail read', 'throwing related-trace read']) {
+  test(`trace export remains tenant-scoped when the durable store has ${failureMode}`, async () => {
+    const f = sharedFixture;
+    const rootTraceId = 'a'.repeat(32);
+    const tenantATraceId = 'b'.repeat(32);
+    const tenantBTraceId = 'c'.repeat(32);
+    const store = {
+      recordEvent() {},
+      search() { return []; },
+      getTrace(traceId) {
+        if (failureMode.startsWith('partial') && traceId === tenantATraceId) {
+          throw new Error('controlled partial detail read failure');
+        }
+        return null;
+      },
+      findRelatedTraces(traceId, { tenantSlug }) {
+        assert.equal(traceId, rootTraceId);
+        assert.equal(tenantSlug, f.tenantBSlug);
+        if (failureMode.startsWith('throwing')) {
+          throw new Error('controlled related-trace query failure');
+        }
+        return [
+          { traceId: tenantATraceId, tenantSlug: f.tenantASlug },
+          { traceId: tenantBTraceId, tenantSlug: f.tenantBSlug },
+        ];
+      },
+    };
+    const app = createApp(f.catalog, {
+      traceStore: store,
+      disableRateLimit: true,
+      disableAuthLockout: true,
+    });
+    let server;
+    try {
+      const { server: listeningServer, baseUrl } = await startServer(app);
+      server = listeningServer;
+      const root = addTrace(app.locals.requestTracing, f.tenantBSlug, `req-root-${failureMode}`);
+      assert.equal(root, rootTraceId);
+      const tenantATrace = addTrace(app.locals.requestTracing, f.tenantASlug, `req-a-${failureMode}`, root);
+      const tenantBTrace = addTrace(app.locals.requestTracing, f.tenantBSlug, `req-b-${failureMode}`, root);
+      assert.equal(tenantATrace, tenantATraceId);
+      assert.equal(tenantBTrace, tenantBTraceId);
+
+      const response = await fetch(
+        `${baseUrl}/api/v1/erp/diagnostics/traces/${root}/export`,
+        { headers: { Cookie: f.tenantBAdminCookie } },
+      );
+      assert.equal(response.status, 200);
+      const bundle = await response.json();
+      assert.deepEqual(bundle.relatedTraces.map((trace) => trace.traceId), [tenantBTraceId]);
+      assert.ok(bundle.relatedTraces.every((trace) => trace.context.tenantSlug === f.tenantBSlug));
+      assert.ok(
+        bundle.limitations.some((item) => item.includes('best-effort')),
+        'the export must disclose that missing diagnostic traces do not establish missing business/audit history',
+      );
+    } finally {
+      if (server) await closeServer(server);
+      await app.closeAll();
+    }
+  });
+}
