@@ -2,7 +2,7 @@
 
 **Status:** Programme established; application-wide audit not yet complete  
 **Umbrella issue:** [#796 — Establish application-wide security hardening and assurance](https://github.com/chrissherlock/entry/issues/796)  
-**Last reviewed:** 2026-12-24
+**Last reviewed:** 2026-12-29
 
 > This is the authoritative, living security programme document for Entry. It records the security model, audit coverage, evidence, decisions, risks and remediation roadmap across the application. A listed control or subsystem is not considered secure merely because it appears here. Status must be supported by current source and verification evidence.
 
@@ -303,6 +303,7 @@ This is a coordination index, not a replacement for detailed findings in the lin
 | ERP tenant identity and exceptional repair evidence | [#642](https://github.com/chrissherlock/entry/issues/642), [#646](https://github.com/chrissherlock/entry/issues/646), [#645](https://github.com/chrissherlock/entry/issues/645) | Ordinary identity verification is implemented in focused slices; #646 defines a tiered Level A/Level B/Level C repair-evidence policy. Level B permits no external digital signature only where independent corroboration, exact current-content binding, explicit weaker-assurance acknowledgement and elevated approval are present. No qualifying Level A/B package or repair implementation is yet established; production repair remains blocked. See devdocs/security/erp-tenant-identity-repair-evidence.md. |
 | Production-readiness verification | [#130](https://github.com/chrissherlock/entry/issues/130) | Cross-platform release evidence gate; broader than security alone |
 | Hybrid test-suite reorganisation | [#250](https://github.com/chrissherlock/entry/issues/250) | Test infrastructure dependency; does not itself establish security coverage |
+| Outbound webhook destination/egress hardening | [#1122](https://github.com/chrissherlock/entry/issues/1122) | Open P1 security finding: webhook target validation lacks an explicit host/IP/DNS/redirect/network-egress policy; implementation blocked on #1104 architecture approval. #1103 owns subscription create/rotate audit attribution. |
 | Application-wide security programme | [#796](https://github.com/chrissherlock/entry/issues/796) | Umbrella tracker for inventory, audit, roadmap and assurance |
 
 Before adding any other issue to this register, verify its current state and scope against GitHub. Do not infer current status from an old audit note.
