@@ -5,7 +5,7 @@ import sys
 
 path = Path(sys.argv[1])
 source = path.read_text()
-source = "#include <stdio.h>\\n#include <stdlib.h>\\n#include <unistd.h>\\n" + source
+source = "#include <stdio.h>\n#include <stdlib.h>\n#include <unistd.h>\n" + source
 marker = "[ENTRY_SQLITE_BTREE]"
 if marker in source:
     raise SystemExit(f"Already instrumented: {path}")
