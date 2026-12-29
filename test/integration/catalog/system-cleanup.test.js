@@ -1301,6 +1301,8 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       // initialisation. Both independent Catalog connections are ready before
       // the shared release barrier opens.
       while (!fs.existsSync(readyPaths[index])) {
+        // A failed createCatalog() exits before the ready marker; surface its
+        // captured worker stack now instead of hiding it behind the barrier timeout.
         const earlyOutcome = await Promise.race([
           outcomes[index].then(
             (result) => ({ completed: true, result }),
