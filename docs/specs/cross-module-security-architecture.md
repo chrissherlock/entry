@@ -27,7 +27,7 @@ The architecture prevents a registered or authenticated module from becoming a c
 
 The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHOULD**, **SHOULD NOT** and **MAY** are normative.
 
-A cross-module interaction is conformant only when its caller and receiver satisfy this specification and the applicable versioned contract. A module is not conformant merely because it uses a shared helper, has a registry entry, or passes tests that inject a pre-authenticated request context.
+A cross-module interaction is conformant only when its caller and receiver satisfy this specification and the applicable versioned contract. A module is not conformant merely because it uses a shared helper, has a registry entry, or passes tests that inject a pre-authenticated request context. A module is not conformant merely because it invokes a shared authorization guard: it must own the final authorization decision and enforce it at its API boundary.
 
 This specification defines security properties and logical contracts. It deliberately does not yet mandate a specific wire token format, cryptographic algorithm, policy database, grant storage schema or central policy service. Those choices are recorded in the proposed ADRs and must be accepted before implementation.
 
@@ -76,6 +76,20 @@ A router or service object exposed from another module's app factory is not a pu
 A shared platform primitive may remain in-process only when it is genuinely neutral and does not exercise another module's business authority. Migration/provisioning/backup/restore/disaster-recovery database access is a separately authorised infrastructure operation with bounded scope and audit; it is not a routine module interaction and must not expose a general database handle to module runtime code.
 
 The current Loans→Treasury direct service call and Books→subledger direct accessor calls are confirmed examples of non-conformance. Satellite consumption of injected Books ledger/database/accounting-command/tax-model objects is also inventoried in catalogue §§11.24.18–11.24.21. Remediation owners are #1032, #1033, #1031, #1035, #1110, #1119 and #159, coordinated by #1104/#1109.
+
+## 3.3 Module-owned authorization boundary
+
+Each business module MUST implement and own its own server-side authorization decision boundary. The boundary is invoked by the module's API routes and receiving endpoints and is responsible for the final allow/deny decision for that module's operation. It MUST fail closed and MUST complete before persistence changes, accounting effects, event publication or other protected side effects.
+
+At minimum, each module-owned decision MUST evaluate, as applicable: authenticated immediate caller and verified initiating principal; explicit bounded producer/delegation grant and recipient/action/expiry/revocation; canonical `module:resource:action` capability and effective `G_dep` prerequisite closure; identity-aware `G_sod` conflicts; tenant/book/ledger/legal-entity/resource ownership and access-tier constraints; module-specific domain roles, workflow state, approval separation and business invariants.
+
+Shared authentication and trusted identity-context verification, canonical permission-node definitions and graph semantics, policy governance/version metadata and distribution, audit/provenance/correlation primitives, common denial schemas, test fixtures and cross-module conformance tests MAY be reused. A common library MUST NOT issue a final cross-module allow/deny decision that modules treat as authoritative. Central governance may author and distribute policy, but the receiving module makes its own decision.
+
+This prevents both a universal shared authorization implementation and twelve divergent permission languages. Common semantics are governed through versioned contracts and conformance tests; module-owned implementations are tested independently, including proof that one module's allow decision cannot authorize another module's operation.
+
+### Migration from the historical shared guard
+
+`src/models/auth/capability-guard.js` and `requireCapability()` were delivered historically by #133 and are not the target architecture. Inventory all uses of the shared guard and legacy `requirePermission()`, migrate routes and receivers to module-owned boundaries, and remove the shared final-decision implementation only after the route/receiver inventory proves zero production callers and module conformance gates pass. Until then, contain known defects for remaining legacy callers, but do not expand shared-guard use. #1137 owns route inventory/adoption assurance; #1138 owns transitional blocking-SoD containment and retirement coordination; #1029–#1040 retain module-specific implementation ownership.
 
 ## 4. Existing Entry capabilities and design constraints
 
