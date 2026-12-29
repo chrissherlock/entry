@@ -1687,3 +1687,36 @@ The standard Treasury→Books outbox path provides a durable posting chain for s
 - The provider-remittance precondition gap in §11.26.15 is not solved by this generic outbox path: the ordinary statement-backed event creator emits fee and interest events, not a Books posting for a provider `PAYMENT` transaction. Do not assume that the existence of a working Treasury→Books adapter means every Treasury payment transaction is posted.
 
 **Disposition:** Treasury→Books is VERIFIED for the tested AR settlement route and supported generic event paths, but the full Treasury payment/remittance lifecycle is not. Keep event-specific producer reachability separate from adapter correctness. No tests were executed in this source/documentation pass.
+
+### 11.26.17 Payroll → Leasing actual-withholding acknowledgement walkthrough
+
+This is a separate operational path from Treasury provider remittance and from Payroll's Books journal posting.
+
+**Producer and local durable lineage**
+
+- The canonical Novated deduction acknowledgement is created by `createPayrollRunFromCalculationBatch()` after Books returns a committed payroll journal. It iterates only the applied deduction facts for the posted calculation batch; the event records the actual withheld amount, not the requested deduction or a calculation-only amount.
+- The event envelope contains schema version, producer `entry.pay`, stable `eventId`, idempotency key and payload fields for payroll run, payroll line, committed Payroll journal entry, agreement/profile/deed/employee, deduction component, amount/currency, effective/pay dates, source reference and evidence.
+- The envelope and immutable `payroll_acknowledgement_outbox` row are inserted in the same Payroll database transaction as the completed payroll-run projection and calculation-line links. The outbox has a durable request ID, response JSON, attempt/lease/retry/dead-letter state and immutable payload/no-delete triggers; it has no trace-ID or actor column.
+- The Payroll run row stores `created_by_user_id` and `created_by_username`; the Payroll API also writes a `payroll.calculation_batch_post` audit record with the authenticated actor and run/journal references. The event's `payrollRunId` and `payrollLineId` allow the Leasing inbox event to be traversed back to the Payroll run, posting operation, calculation batch and local actor/audit evidence. The outbox/audit rows do not currently store a direct acknowledgement-event/outbox ID link.
+- The legacy `POST /api/v1/runs` path is a separate posting path and does not create Novated acknowledgement envelopes in the inspected implementation. The current calculation-batch post route is the path that produces actual applied deduction acknowledgements.
+
+**Signed delivery and receiver**
+
+- Payroll's custom dispatcher uses the shared outbox lifecycle for leases, retry/backoff, dead-lettering and acknowledgement fencing, but its destination adapter sends request ID, entity/ledger scope, idempotency key and signed `entry.pay` producer proof without `X-Trace-Id`. The worker wrapper does not accept or pass a detached tracer/context.
+- The Leasing `POST /api/v1/employee-vehicle/payroll-deduction-events` route authenticates the machine caller using the first-party module HMAC rather than an interactive user session. The HMAC input is derived from the canonical full event envelope plus entity/ledger scope; the receiver also requires the idempotency header to match the signed envelope.
+- The Leasing service independently validates agreement/profile/deed/employee identity, entity/ledger ownership, agreement dates, event schema, payload hash and idempotency. It writes an immutable `employee_vehicle_payroll_deduction_events` inbox row with event ID, payload hash, source module, scope, agreement/profile/deed/employee, component/amount/currency/dates, Payroll run/line/journal IDs, source reference and evidence.
+- The Leasing inbox does not store the Payroll outbox row ID, actor, request ID or trace ID. Its `event_id` is the stable producer event ID; Payroll stores the acknowledgement response JSON against the outbox row. The durable join is therefore event ID ↔ acknowledgement response, then payroll run/line/journal IDs ↔ Payroll's source records.
+
+**Failure and test evidence**
+
+- The integration test exercises the real Payroll dispatcher against the real Leasing HTTP inbox, including payload tampering, scope tampering, employee mismatch, idempotency conflict, duplicate replay and proof that the acknowledgement does not create a pool movement or Books journal.
+- It deliberately discards the first HTTP response after Leasing commits. The retry with the same idempotency key returns the existing inbox row, the Payroll outbox becomes posted, and exactly one Leasing event remains.
+- The separate Payroll calculation-posting tests verify that only applied pre-tax/ECM deductions create acknowledgement outbox rows and that the rows are created with the completed run projection. The two test groups do not form one single test that runs a real Payroll calculation, commits the Books journal, delivers to Leasing and then traverses the actor/audit chain end to end.
+
+**Audit and trace gaps**
+
+- The initiating actor is durably retrievable from the Payroll run and Payroll audit via the event's run ID, but it is not included in the signed event envelope or Leasing inbox. The common provenance contract should preserve a verifiable principal reference and distinguish initiating person from immediate Payroll service/dispatcher; #1102 owns that contract.
+- The Payroll outbox request ID is sent to Leasing, but no trace ID is propagated and neither outbox nor inbox persists a trace ID. The Leasing request creates its own local trace; there is no durable upstream trace link. #1129 owns propagation.
+- The Payroll audit entry identifies the calculation-batch post and run/journal, but does not directly reference each generated acknowledgement outbox/event ID. #1128/#1103 retain complete actor/audit attribution and traversable history.
+
+**Disposition:** PARTIAL — producer, immutable outbox, signed receiver, immutable inbox and timeout-after-commit idempotency are implemented and tested in separate focused suites. The durable chain can be traversed by stable run/line/journal/event identifiers, but direct actor propagation, audit-to-outbox references, trace propagation and a single end-to-end provenance test remain incomplete. No tests were executed in this source/documentation pass.
