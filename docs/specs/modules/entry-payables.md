@@ -43,6 +43,16 @@ flowchart LR
     Stock["Entry.Stock\n(Warehouse Receipts)"] -. "Optional Goods Receipt\nAlignment" .-> AP
 ```
 
+### Current implementation status — module edges
+
+- **Payables→Books:** Implemented through the matched supplier-invoice outbox; Books validates tax treatment, account ownership and AP control semantics and returns event/journal provenance.
+- **Payables↔Treasury:** Payables has a durable service-level hand-off payload and Treasury has an acceptance method, but no concrete production `deliverFn`, mounted receiver route or caller is wired. The dashed diagram arrow is a target/service contract only. [#1111](https://github.com/chrissherlock/entry/issues/1111) owns production reachability; [#1042](https://github.com/chrissherlock/entry/issues/1042) owns settlement/return acknowledgement state propagation.
+- **Payables↔Stock:** Payables' own receipt records do not carry Stock SKU, item, quantity, UoM, warehouse or movement identity; no Stock adapter exists. [#1120](https://github.com/chrissherlock/entry/issues/1120) owns the PO/expected-receipt and actual physical-receipt contract.
+- **Payables↔Projects:** Supplier invoice headers/receipt allocations have no invoice-line WBS/project attribution or Projects hand-off. [#1115](https://github.com/chrissherlock/entry/issues/1115) owns this gap.
+- **Payables↔Assets:** Assets' specification declares a capital-purchase reference, but Payables invoices currently contain no asset ID, asset class or capitalisation request and Assets has no Payables receiver. This is a declared/manual-or-planned boundary under [#1030](https://github.com/chrissherlock/entry/issues/1030) and [#1045](https://github.com/chrissherlock/entry/issues/1045), not a live integration.
+- **Payables↔Tax:** Supplier tax identifiers, tax treatment and GST amounts are validated/posted through Books posting rules. No Tax-module client, receiver or AP tax workpaper feed exists. ATO/TPAR and withholding submissions are external-system workflows.
+- **Payables↔Investments:** No direct client, route, event, query or adapter exists; brokerage/custody invoices remain supplier bills unless a dedicated contract is approved.
+
 ---
 
 ## 2. Historical Decisions, Account Decisions & Module Domain Decisions
