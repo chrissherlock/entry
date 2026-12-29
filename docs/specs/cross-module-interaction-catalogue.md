@@ -956,7 +956,7 @@ This establishes an implemented generic integration platform. It does **not** es
 
 The final repository-level provider configuration search found:
 - Root `package.json` has Express as the only production dependency; no bank, payment gateway, payroll-provider, cloud-storage, OAuth/OIDC/SAML or FX-provider SDK is declared.
-- No `.env.example` file was present at the inspected branch path.
+- A tracked `deploy/entry.env.example` is present and contains only `HOST`, `PORT` and `NODE_ENV`; it has no provider credentials or third-party endpoint settings. `deploy/entry-deployment.schema.json` and `deploy/entry-deployment.example.json` define installation/service/storage/runtime settings only and no connector/provider configuration.
 - Repository search found no provider-specific environment variable families for Xero/MYOB/QuickBooks, ATO/STP/SuperStream, bank feeds, payment gateways, cloud storage or external identity providers.
 - The discovered `*_BASE_URL` settings point to Entry-owned module services (Books, Leasing, etc.) and are internal module transport, not third-party provider endpoints.
 - The generic webhook subscription target is the only inspected configurable arbitrary external HTTP destination; its destination/egress policy is tracked by #1122.
