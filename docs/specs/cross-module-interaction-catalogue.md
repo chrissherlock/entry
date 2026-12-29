@@ -1661,3 +1661,29 @@ The previous section confirms that the signed Treasury→Leasing operational ada
 **Classification:** PARTIAL — the operational producer/receiver, scope validation, immutable evidence, retry/replay and reversal mechanics exist; the upstream Books-posting prerequisite for the provider-payment transaction is not source-verified as reachable. Do not mark Treasury→Leasing fully VERIFIED or describe #556 closure as proof of the entire settlement chain.
 
 **Follow-up disposition:** This is a concrete cross-module posting/reachability gap, not a new design idea. During AC-03 issue reconciliation, check for an existing open issue and, if none exists, create a bounded child under the Books/subledger posting owner (#1041) to define and implement the correct Books cash-posting contract and wire the provider-remittance precondition to its durable acknowledgement. Do not reuse `TREASURY_TRANSFER_SETTLED`; do not treat the operational Leasing event as a Books journal; and do not relax the requirement for bank evidence or Books acknowledgement. No tests were executed in this source/documentation pass.
+
+### 11.26.16 Treasury → Books cash-posting and acknowledgement lineage
+
+The standard Treasury→Books outbox path provides a durable posting chain for supported event types. It is separate from the Treasury→Leasing operational remittance adapter in §§11.26.14–15.
+
+**Standard shared-outbox path**
+
+- Treasury creates `treasury_events_outbox` rows in the same local transaction as the relevant bank/cash state change. The outbox row carries stable idempotency, aggregate/transaction ID, entity/ledger, effective date, event type and payload; delivery records request ID and response evidence.
+- `dispatchTreasuryOutbox()` uses the shared lifecycle and the Books adapter. The Books adapter sends the signed `entry.treasury` producer proof, entity/ledger, idempotency and request IDs, and forwards `X-Trace-Id` when an active trace context exists. The authenticated Treasury dispatch route executes within the request trace context; detached callers would need to supply a tracing context explicitly.
+- Books validates the producer, event contract and accounting scope, then returns distinct positive `eventId` and `journalEntryId`. The shared Books adapter rejects a 2xx response without both.
+- The fenced acknowledgement transaction stores the Books event and journal identifiers on the Treasury outbox row (the shared lifecycle adds the ledger-event ID column where needed) and runs Treasury's `onPosted` projection. For transaction-backed events, `treasury_transactions` is updated with `reconciliation_status = 'POSTED'`, `books_ledger_event_id` and `journal_entry_id`. For `TREASURY_AR_RECEIPT_SETTLED`, the same acknowledgement callback also marks the exact statement line settled, guarded by the source AR receipt event ID.
+- The Treasury outbox schema has a durable request ID but no dedicated trace-ID column. The Books-side diagnostic trace can carry the inbound trace ID, but durable audit traversal must use the Treasury outbox row, transaction/statement-line IDs, Books event ID and journal ID.
+
+**Representative end-to-end evidence**
+
+- `test/integration/cross-module/posting-rules-engine.test.js` exercises a real Treasury→signed shared outbox→Books API path for `TREASURY_AR_RECEIPT_SETTLED`, using a real imported CSV statement line rather than a fabricated Treasury event payload.
+- The test creates the source AR receipt in Books, imports and matches the bank statement line in Treasury, emits the fixed AR settlement event, dispatches it to the actual Books server, then verifies the Treasury statement line is `SETTLED`, the Treasury transaction is `POSTED`, and the Books journal ID is persisted. This is stronger than the isolated fake-fetch Treasury dispatcher test.
+- The generic Treasury dispatcher tests separately cover valid two-ID acknowledgements, permanent rejection/dead-lettering, concurrent claim exclusion and stale-worker fencing. They use a fake destination response and are not substitutes for the real Books integration test.
+
+**Other Treasury→Books contract shapes**
+
+- `TREASURY_TRANSFER_SETTLED` is reserved for internal Treasury asset-to-asset transfers. ADR-0016 and ADR-0027 explicitly prohibit reusing it for AR receipt or supplier liability settlement.
+- `TREASURY_AP_PAYMENT_SETTLED` / `TREASURY_AP_PAYMENT_RETURNED` use a separate Treasury service method with an injected `booksEventPoster` callback and a three-ID Books acknowledgement (event, journal and settlement-register IDs). The method requires a canonical Payables handoff and independent statement-match approval. In the inspected call graph, the method is present in the service and integration tests but no production Treasury app route/caller was found; #1042 retains the Treasury–Payables settlement/return callback gap.
+- The provider-remittance precondition gap in §11.26.15 is not solved by this generic outbox path: the ordinary statement-backed event creator emits fee and interest events, not a Books posting for a provider `PAYMENT` transaction. Do not assume that the existence of a working Treasury→Books adapter means every Treasury payment transaction is posted.
+
+**Disposition:** Treasury→Books is VERIFIED for the tested AR settlement route and supported generic event paths, but the full Treasury payment/remittance lifecycle is not. Keep event-specific producer reachability separate from adapter correctness. No tests were executed in this source/documentation pass.
