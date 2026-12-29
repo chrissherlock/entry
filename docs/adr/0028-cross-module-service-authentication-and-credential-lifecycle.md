@@ -23,7 +23,7 @@ The current module-dispatch proof uses a shared secret and binds only canonical 
 
 ## Decision (proposed)
 
-1. Retain the existing `ent_` bearer-token capability as an eligible service/integration authentication mechanism; do not introduce a second general-purpose bearer-token system without evidence that the existing mechanism cannot meet the requirements.
+1. Retain the existing `ent_` bearer-token implementation as an existing scoped API credential capability and a potential verifier/lifecycle component; do not treat a generic `service_token` as the canonical identity of a calling module or service. Current generic tokens resolve as `principalType: service_token`, `id: null` and credential `tokenId`; they have no required recipient/audience binding and expiry is optional. #639 explicitly denies generic service tokens at Core until a durable service-account principal, credential binding, membership and receiver support are implemented and accepted. Integration-linked credentials resolve a distinct tenant-local `integration` principal. Reuse of the existing verifier is an option, but cross-module use requires an explicit binding to a durable service identity, exact audience, expiry/revocation semantics and the approved delegation/receiver-authorisation contract. Do not introduce a second general-purpose bearer-token system without evidence that the existing mechanism cannot be safely extended.
 2. Retain `erp2` as an eligible signed identity-context mechanism, subject to receiver-specific validation and the additional claims/constraints required by the approved security specification. It is not a permission grant.
 3. Treat service authentication and initiating-principal context as distinct credentials/assertions with distinct issuers and validation rules. A service credential MUST authenticate the immediate caller; the context assertion MUST preserve the subject and delegation chain.
 4. Require exact recipient/audience binding for every protected cross-module call. Wildcard and absent audience are not valid for the target contract.
@@ -50,7 +50,7 @@ The current module-dispatch proof uses a shared secret and binds only canonical 
 
 ## Open questions for acceptance
 
-- Is the current service-token store and lifecycle appropriate for first-party module identities, or should service credentials have a distinct registry/table while reusing the token verifier?
+- Can the existing `ent_` verifier be safely reused after credentials are bound to a durable `service_account` or canonical module-service identity, with exact audience and required expiry, or is a distinct service-credential registry required? How will that remain separate from managed `integration` principals?
 - Should service authentication use per-module bearer credentials, mTLS, or layered controls?
 - What deployment topology and operational controls are required for key rotation and revocation?
 - Can the current `erp2` format be safely extended, or should a distinct cross-module delegation assertion be defined?
