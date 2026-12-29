@@ -735,15 +735,17 @@ Preserve #1037 AC-05 for Investments CGT parcel ingestion and AC-06 for Assets/L
 
 ## 11.21 Pass 10 — Assets against Projects and Investments
 
-**Pass status: 0 / 2 pairs VERIFIED.** Projects↔Assets is a declared commissioning workflow with partial source scaffolding but no production adapter/acknowledgement path; #1114 owns it. Assets↔Investments is an explicit domain ownership separation, with no direct interaction located. No tests were executed.
+**Pass status: 0 / 2 implemented relationships fully VERIFIED; 1 / 2 pair CONFIRMED NO INTERACTION.** Projects↔Assets is PARTIAL: source-reference fields exist but no production commissioning adapter/acknowledgement path; #1114 owns it. Assets↔Investments is CONFIRMED NO INTERACTION in current supported module source. No tests were executed in this source/documentation pass.
 
 | Pair | Direction and current evidence | Classification / outstanding verification |
 |---|---|---|
 | Assets ↔ Projects | Assets specification declares that it receives completed capital projects from Projects and records sourceProjectId on asset creation. Assets service stores source_project_id on fixed_assets, but no production caller/adapter from Projects was located. Projects has linked_asset_id on its project record but the inspected Projects service does not update it or call Assets. The previous Layer 4 test manually POSTs an Asset with sourceProjectId; this demonstrates API-level record creation under test, not an automatic producer/receiver workflow. | PARTIAL — source reference fields exist, production commissioning hand-off and reverse asset identity acknowledgement are absent; #1114 owns the integration and recovery contract. Trace approved CIP balance, source project/WBS lineage, asset identity, idempotency and Books transfer before closure. |
-| Assets ↔ Investments | Assets specification explicitly places marketable shares, ETFs and 8-decimal CGT tax lots outside Assets ownership and assigns them to Investments. Investments owns securities, trades and tax lots; Assets owns fixed assets/PPE and depreciation. No direct service, route, event, query or shared asset identity was located. | NOT INVESTIGATED — strong domain boundary suggests no direct relationship in current scope. Complete final source/config reference search before recording CONFIRMED NO INTERACTION. |
+| Assets ↔ Investments | Assets and Investments app/service source contain no direct client, route, event, query or shared asset identity. Their specifications explicitly separate fixed tangible/intangible PPE and depreciation from marketable securities, trades and investment tax lots. Both publish their accounting events to Books, which is a shared receiver rather than an Assets↔Investments interface. | CONFIRMED NO INTERACTION in current supported module source. |
 
 ### Pass 10 source and ownership observations
 
+- Source checks confirmed `apps/assets/service.js` accepts/persists `sourceProjectId` and Projects schema has `linked_asset_id`, but no Projects service call to Assets or reverse acknowledgement/commissioning path exists. The existing direct-API test does not establish production wiring. #1114 remains the owner.
+- Assets and Investments apps/services are independently composed; no shared asset ID, route, query or event is present. Fixed asset/PPE and marketable security/tax-lot ownership remain distinct.
 - The Projects→Assets commissioning relationship is more than a prose-only declaration: Assets accepts and persists a source project reference, and Projects has a linked-asset field. However, the source does not provide the production workflow to create the asset from approved CIP, atomically/consistently transfer the project CIP balance, or persist the resulting asset identity back to Projects.
 - A test that directly POSTs an Asset with sourceProjectId is not evidence of a mounted cross-module producer or durable recovery. #1114 remains the single owner; do not create a duplicate.
 - Assets and Investments are intentionally distinct subledger domains: fixed tangible/intangible assets versus marketable securities and investment tax lots. Their accounting events both reach Books but that common receiver is not an Assets↔Investments integration.
@@ -751,7 +753,7 @@ Preserve #1037 AC-05 for Investments CGT parcel ingestion and AC-06 for Assets/L
 
 ### Pass 10 follow-up
 
-Continue the final Projects anchor pass against Investments. Keep the Projects→Assets commissioning gap with #1114 and the Investments/Assets ownership boundary as separate module responsibilities.
+Continue with Pass 11 — Projects against Investments. Preserve #1114 as the single owner for Projects→Assets CIP commissioning; keep Assets↔Investments as confirmed separate domains with no direct current interface.
 
 ## 11.22 Pass 11 — Projects ↔ Investments
 
