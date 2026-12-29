@@ -7,6 +7,9 @@ on:
       - main
     paths:
       - ".github/workflows/catalog-deletion-idempotency-stress.yml"
+      - ".nvmrc"
+      - "package.json"
+      - "package-lock.json"
       - "test/integration/catalog/system-cleanup.test.js"
       - "scripts/test-support/catalog-deletion-idempotency-stress.mjs"
       - "src/models/catalog/catalog.js"
