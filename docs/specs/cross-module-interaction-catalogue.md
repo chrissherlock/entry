@@ -1184,6 +1184,18 @@ The configuration review distinguishes tenant/module preferences, deployment con
 
 **Status and deployment qualification:** PARTIAL — local module settings, deployment environment loading, trusted internal URL validation and several distinct credential lifecycles exist. A single shared configuration/secrets authority and per-module key isolation are not established. This is a future deployment/integration architecture concern rather than a claim that the current single-Mac alpha has live external connectivity. No application code or tests were changed/executed in this source/documentation pass.
 
+
+**Repository deployment/configuration sweep**
+
+The final repository-level provider configuration search found:
+- Root `package.json` has Express as the only production dependency; no bank, payment gateway, payroll-provider, cloud-storage, OAuth/OIDC/SAML or FX-provider SDK is declared.
+- A tracked `deploy/entry.env.example` is present and contains only `HOST`, `PORT` and `NODE_ENV`; it has no provider credentials or third-party endpoint settings. `deploy/entry-deployment.schema.json` and `deploy/entry-deployment.example.json` define installation/service/storage/runtime settings only and no connector/provider configuration.
+- Repository search found no provider-specific environment variable families for Xero/MYOB/QuickBooks, ATO/STP/SuperStream, bank feeds, payment gateways, cloud storage or external identity providers.
+- The discovered `*_BASE_URL` settings point to Entry-owned module services (Books, Leasing, etc.) and are internal module transport, not third-party provider endpoints.
+- The generic webhook subscription target is the only inspected configurable arbitrary external HTTP destination; its destination/egress policy is tracked by #1122.
+
+This closes the first repository-source/configuration pass, but does not inspect production host environment variables, reverse proxies, operator-managed secrets or third-party infrastructure outside the repository. Those deployment surfaces remain NOT INVESTIGATED.
+
 ## 11.25 External systems and third-party boundary — first source-backed inventory
 
 **Status: PARTIAL.** The inspected backend source and canonical operational guides show that named external-system interactions are predominantly operator-mediated or file-based. No provider-specific bank, ATO, payroll-provider, payment-provider, external identity or cloud document-storage API connector was located. A generic configurable outbound webhook capability does exist, but no named provider deployment is established; its destination/egress security is separately tracked by #1122. A future specification, tax rule reference or external source field is not evidence of a deployed named connection.
@@ -1267,16 +1279,6 @@ The generic external-application boundary is a real inbound API workflow, distin
 
 No application code or tests were changed/executed in this source/documentation pass.
 
-### 11.24.4 Repository deployment/configuration sweep
-
-The final repository-level provider configuration search found:
-- Root `package.json` has Express as the only production dependency; no bank, payment gateway, payroll-provider, cloud-storage, OAuth/OIDC/SAML or FX-provider SDK is declared.
-- A tracked `deploy/entry.env.example` is present and contains only `HOST`, `PORT` and `NODE_ENV`; it has no provider credentials or third-party endpoint settings. `deploy/entry-deployment.schema.json` and `deploy/entry-deployment.example.json` define installation/service/storage/runtime settings only and no connector/provider configuration.
-- Repository search found no provider-specific environment variable families for Xero/MYOB/QuickBooks, ATO/STP/SuperStream, bank feeds, payment gateways, cloud storage or external identity providers.
-- The discovered `*_BASE_URL` settings point to Entry-owned module services (Books, Leasing, etc.) and are internal module transport, not third-party provider endpoints.
-- The generic webhook subscription target is the only inspected configurable arbitrary external HTTP destination; its destination/egress policy is tracked by #1122.
-
-This closes the first repository-source/configuration pass, but does not inspect production host environment variables, reverse proxies, operator-managed secrets or third-party infrastructure outside the repository. Those deployment surfaces remain NOT INVESTIGATED.
 
 
 ## Residual pair reconciliation — 2026-12-29
