@@ -2116,3 +2116,24 @@ This is a separate operational path from Treasury provider remittance and from P
 - The Payroll audit entry identifies the calculation-batch post and run/journal, but does not directly reference each generated acknowledgement outbox/event ID. #1128/#1103 retain complete actor/audit attribution and traversable history.
 
 **Disposition:** PARTIAL — producer, immutable outbox, signed receiver, immutable inbox and timeout-after-commit idempotency are implemented and tested in separate focused suites. The durable chain can be traversed by stable run/line/journal/event identifiers, but direct actor propagation, audit-to-outbox references, trace propagation and a single end-to-end provenance test remain incomplete. No tests were executed in this source/documentation pass.
+
+### 11.26.18 Stock control-balance endpoint response and scope defect
+
+A focused source review of the Stock control-balance route found a response defect that makes the current endpoint unsuitable as a reconciliation source, independently of the missing Books bridge branch tracked by #1119.
+
+**Observed implementation**
+
+- `apps/stock/app.js` exposes `GET /api/v1/reconciliation/control-balances`. It calls `createWarehouseEngine(stockDb).getTotalValuationSummary()`, then reads `summary.totalValueCents` and `summary.itemCount`.
+- `apps/stock/warehouse-engine.js::getTotalValuationSummary()` returns `onHandCents`, `inTransitCents` and `totalInventoryCents`; it does not return `totalValueCents` or `itemCount`.
+- The route therefore applies `Number(undefined || 0)` to both values and reports a zero `INVENTORY_ASSET` balance and zero active-contract count even when the warehouse engine has valued inventory. This is a direct source-level response-field mismatch, not a runtime test result.
+- The same valuation helper sums all `stock_location_balances` and all `IN_TRANSIT` transfer values. Those tables have no `book_id`, `ledger_id` or `entity_id` columns. The endpoint accepts/echoes a module GUID but does not filter the valuation by a requested book, ledger or entity. Its `asOfDate` is used only for the pending-outbox count; the valuation itself is current-state, not as-of-date.
+- The Stock module also has a separate `inventory_items` model with `ledger_id`, but this route does not query it. Do not assume the warehouse valuation and ledger-scoped perpetual inventory records are interchangeable; their relationship and authoritative control-account basis need explicit reconciliation.
+
+**Disposition**
+
+- [#1036](https://github.com/chrissherlock/entry/issues/1036) owns the Stock module correction and verification under AC-07. The focused requirement is to make the endpoint return the correct valued balance/count from its authoritative model, or explicitly report that the warehouse model cannot provide a ledger-scoped control balance; it must not silently report zero for missing response fields.
+- [#1119](https://github.com/chrissherlock/entry/issues/1119) owns the canonical Books query contract and missing bridge. Its AC-01/AC-02 work must treat the current Stock response as invalid/incomplete, require book/ledger/entity/as-of semantics and reject a fabricated zero or unscoped amount.
+- #1109 records the dependency and does not take over Stock implementation or Books bridge ownership.
+
+**Status:** SOURCE DEFECT CONFIRMED; no code changed and no tests executed. The correct authoritative valuation model and scope semantics remain to be established by #1036/#1119.
+
