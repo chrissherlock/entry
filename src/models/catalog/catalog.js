@@ -561,7 +561,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
 
   let traceStore = null;
   const traceConfig = resolveTraceConfig(options.traceConfig);
-  const catalogDb = new DatabaseSync(catalogDbPath);
+  // Configure node:sqlite's connection-level busy handler at open time.
+  // Keep the PRAGMA explicit for runtime inspection and parity with existing
+  // connection diagnostics.
+  const catalogDb = new DatabaseSync(catalogDbPath, { timeout: 5000 });
   catalogDb.exec('PRAGMA foreign_keys = ON;');
   catalogDb.exec('PRAGMA busy_timeout = 5000;');
   catalogDb.exec('PRAGMA journal_mode = WAL;');
