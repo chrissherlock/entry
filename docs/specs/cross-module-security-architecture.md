@@ -44,6 +44,7 @@ This specification defines security properties and logical contracts. It deliber
 9. **Auditable decisions.** Authentication, delegation and receiver decisions MUST link to the shared audit mechanism owned by #1103.
 10. **No implicit trust.** Network reachability, module registration, a shared secret, a valid signature, a caller-supplied actor ID or a prior successful request MUST NOT imply permission.
 11. **Owned business operations only.** A module MUST expose cross-module business capabilities through explicit, versioned contracts. A caller MUST NOT obtain authority to mutate another module's private records or invoke its internal persistence mechanisms merely because the caller is an authenticated Entry module.
+12. **API boundary independent of deployment topology.** Every business-module-to-business-module query, command and event-ingestion interaction MUST cross the receiving module's published, versioned API endpoint, even when both modules run in one process. Direct service/router injection or invocation, imports of another module's private business implementation, and routine direct access to another module's database are prohibited. Same-process deployment is permitted; same-process cross-module invocation is not.
 
 ## 3.1 Module ownership, controlled cooperation and prohibition on direct cross-module writes
 
@@ -66,6 +67,16 @@ This rule does not mean every module must distrust every other module's identity
 ### Example: Receivables-to-Books posting
 
 An authorised AR clerk may perform the Receivables business action 'receive money' without receiving direct ledger permissions. Receivables validates the customer, invoice, amount, tenant and applicable AR rules, then invokes the specifically delegated Books posting capability. Books independently verifies the caller, initiating-principal provenance, delegation, ledger scope, idempotency and accounting controls before constructing and posting its own journal. Receivables cannot write Books journal rows, choose arbitrary debit/credit lines or bypass Books validation. The clerk's permission to receive money is not a general permission to operate the ledger.
+### 3.2 Mandatory API transport boundary
+
+A first-party module's deployment mode does not change its communication boundary. All synchronous module queries and commands MUST call the receiver's published HTTP API endpoint; asynchronous events MUST enter through the receiver's published ingestion endpoint. This applies to Books and every satellite module, including reconciliation reads and privileged platform-to-module operations.
+
+A router or service object exposed from another module's app factory is not a public API. Importing another module's private service/model/repository, calling an exported `get*ContextForSlug()` or `get*ForSlug()` accessor, or using a Books model/database proxy from another module is not conformant. A same-process HTTP client is an acceptable transport adapter only if the request traverses the receiver's actual mounted endpoint and its authentication, capability, scope, validation and audit middleware.
+
+A shared platform primitive may remain in-process only when it is genuinely neutral and does not exercise another module's business authority. Migration/provisioning/backup/restore/disaster-recovery database access is a separately authorised infrastructure operation with bounded scope and audit; it is not a routine module interaction and must not expose a general database handle to module runtime code.
+
+The current Loans→Treasury direct service call and Books→subledger direct accessor calls are confirmed examples of non-conformance. Satellite consumption of injected Books ledger/database/accounting-command/tax-model objects is also inventoried in catalogue §§11.24.18–11.24.21. Remediation owners are #1032, #1033, #1031, #1035, #1110, #1119 and #159, coordinated by #1104/#1109.
+
 ## 4. Existing Entry capabilities and design constraints
 
 Entry already has bearer-token infrastructure. This architecture must assess and reuse or extend existing capabilities where appropriate; it does not assume bearer tokens must be introduced.
