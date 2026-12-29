@@ -574,3 +574,24 @@ Required trust-boundary relationship coverage includes module↔platform, module
 The interaction catalogue is the business/dependency inventory; this security inventory owns security properties, threats, enforcement and conformance. Do not count platform services as business modules or external systems as Entry services. A missing registry row is not evidence of no relationship. Mark unknown relationships NOT INVESTIGATED until source, route composition, worker, configuration, receiver and test evidence have been examined.
 
 **Current state:** the architecture boundary and review method are documented; the full platform-service and external-system inventories remain NOT INVESTIGATED. No tests or runtime security exercises were run for this documentation update. Implementation remains blocked by #1104's architecture-first exit gate.
+
+
+## 26. External-system trust-boundary source review — 2026-12-29
+
+The current source review found that external workflows are predominantly operator-mediated or file-based; no live third-party API connector was located in the inspected backend code.
+
+| External boundary | Current transport / trust evidence | Security status |
+|---|---|---|
+| Banks | Treasury CSV statement import retains file/hash/actor/row provenance. The operator obtains the statement externally; the importer does not connect to the bank, retrieve credentials or prove direct bank download. Bank API feeds and automated credential management are explicitly not implemented. | File provenance is verified within Entry; authenticity of the source file depends on the operator's acquisition process. No bank API credential or webhook trust boundary exists in current code. |
+| ATO | Tax workpapers/review packs and Payroll statutory calculations are local. Leasing's ATO minimum residual estimator uses a static local percentage table. | No ATO API/lodgement transport, credential, webhook or remote confirmation handler located. A local LODGED state must not be represented as proof of external filing absent authoritative evidence. |
+| Payroll providers | Generic Payroll CSV parser and manual import guidance for Xero/MYOB/Employment Hero. | No provider API/OAuth/webhook connector. STP Phase 2 export appears in spec, not as current source implementation. |
+| Super funds/clearing houses | Payroll settlement evidence contract requires fund/clearing-house confirmation but explicitly defers connectors and keeps settlement unavailable. | No SuperStream/clearing-house API or provider credentials found. |
+| Payment providers | Payables/Treasury internal hand-off and bank-evidence settlement; payment rail fields are stored in Entry. | No payment gateway/bank payment API or webhook connector found. Internal Entry dispatch is not an external payment boundary. |
+| Accounting platforms | Manual CSV import/export and future TODO migration wizards. | No live Xero/QuickBooks/MYOB API synchronization or OAuth connector located. |
+| External identity | No OAuth/OIDC/SAML integration code located. | Current identity is Entry-owned; any deployment-level SSO/reverse-proxy configuration remains unverified. |
+| Document storage | Local SQLite/filesystem document paths and local Books attachments; provider-neutral archive adapter is not itself a configured destination. | No S3/Azure/Google Drive/OneDrive client located. |
+| FX rates | Books FX CRUD and CSV import support manual rate source labels. | No RBA/commercial FX rate API located. |
+
+Entry does use HTTP for internal module dispatch/query paths. These are governed by Entry's trusted URL, HMAC, token and receiver controls; they must not be counted as external integrations. Browser same-origin fetch calls are not external connectors.
+
+**Status:** First source-backed external boundary pass complete; deployment/environment and all scripts/configuration still require final review. No external API or runtime test was executed.
