@@ -1275,9 +1275,9 @@ The repository contains background execution primitives, but no common scheduler
 **Disposition:** No common scheduler is present or required by this source inventory alone. Keep module-owned business workers and their lifecycle contracts explicit; track the confirmed Payroll timer teardown defect in #1034 AC-06. The rate-limit/auth-lockout cleanup intervals and trace-store worker remain separate infrastructure maintenance/diagnostic mechanisms.
 
 
-### 11.24.16 Core-to-Books generic helper dependency boundary
+### 11.24.16 Platform-service-to-Books generic helper dependency boundary
 
-The Core platform domain currently imports generic transaction/time helpers from the Books ledger database module. This is distinct from the shared migration-runner cycle in §11.24.13 and is not covered by the completed satellite import migration in #1121.
+The platform-owned Core, Catalog and ERP identity domains currently import generic transaction/time helpers from the Books ledger database module. This is distinct from the shared migration-runner cycle in §11.24.13 and is not covered by the completed satellite import migration in #1121.
 
 **Confirmed direct consumers**
 
@@ -1291,12 +1291,14 @@ The Core platform domain currently imports generic transaction/time helpers from
 | `src/models/core/parties.js` | `utcNowIso`, `withTransaction` |
 | `src/models/core/reference-data.js` | `utcNowIso` |
 | `src/models/core/system-currency.js` | `utcNowIso`, `withTransaction` |
+| `src/models/catalog/deidentify.js` | `utcNowIso` |
+| `src/models/erp/identity-verification-schema.js` | `withTransaction` |
 
-The equivalent neutral exports already exist in `packages/shared-runtime/index.js`. After #1121, the Books database facade delegates generic transaction/time helpers to shared-runtime while retaining its public compatibility API and tracing bridge registration. Core services should consume the neutral primitives directly; they should not load Books ledger persistence merely to obtain generic mechanics.
+The equivalent neutral exports already exist in `packages/shared-runtime/index.js`. After #1121, the Books database facade delegates generic transaction/time helpers to shared-runtime while retaining its public compatibility API and tracing bridge registration. Core, Catalog de-identification and ERP identity-schema services should consume the neutral primitives directly; they should not load Books ledger persistence merely to obtain generic mechanics.
 
 Core-specific `CoreError`, schema ownership, governance, membership, audit policy, party/reference-data rules and system-currency business behaviour remain Core-owned. The tracing bridge is registered by central application composition through `src/middleware/request-tracing.js`; it is not a reason for Core service modules to import Books DB.
 
-**Ownership and remediation:** [#1135](https://github.com/chrissherlock/entry/issues/1135) owns the eight-file import correction, semantic-preservation tests and architecture regression invariant. #1109 records the dependency and its consumers; it does not absorb the code change. The separate shared migration-runner cycle is owned by [#1134](https://github.com/chrissherlock/entry/issues/1134).
+**Ownership and remediation:** [#1135](https://github.com/chrissherlock/entry/issues/1135) owns the ten-file import correction, semantic-preservation tests and architecture regression invariant. #1109 records the dependency and its consumers; it does not absorb the code change. The separate shared migration-runner cycle is owned by [#1134](https://github.com/chrissherlock/entry/issues/1134).
 
 **Status:** CONFIRMED SOURCE-LEVEL DEPENDENCY DEFECT; runtime impact and regression behaviour remain to be verified. Source inspection only; no tests executed in this catalogue pass.
 
