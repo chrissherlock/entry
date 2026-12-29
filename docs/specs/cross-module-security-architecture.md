@@ -348,7 +348,7 @@ The dispatcher authenticates as itself. It does not replace the original subject
 
 ### 11.4 Scheduled/system work
 
-Scheduled and autonomous actions use registered system principals and service-owned grants. The schedule/job identity, triggering policy, target scope and execution service are recorded. The current dispatcher or machine account is not misrepresented as a human initiator.
+Scheduled and autonomous actions use an explicit non-human initiating subject and service-owned grant. Tenant-owned business work uses the tenant-scoped service_account principal defined by #639 once its receiver/runtime support is implemented; platform-owned work uses a canonical platform service identity. The executing module/service actor remains distinct from the subject. The schedule/job identity, triggering policy, target scope and execution service are recorded. The current dispatcher or machine account is not misrepresented as a human initiator, and no generic null/system actor is permitted. A separate typed system principal requires an explicit ADR decision.
 
 ## 12. Integrity, replay and cryptographic protection
 
