@@ -4,9 +4,12 @@
  */
 
 import crypto from 'node:crypto';
-// Generic transaction/time primitives are owned by shared-runtime; retain the tracing import below to register its bridge.
-import { runInTransaction, withTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
-export { runInTransaction, withTransaction, utcNowIso };
+// Generic transaction/time primitives are owned by shared-runtime.
+import {
+  runInTransaction,
+  withTransaction,
+  utcNowIso,
+} from '../../../packages/shared-runtime/index.js';
 import { recordCurrentTraceEvent } from '../../middleware/request-tracing.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,6 +32,10 @@ import { APP_VERSION } from '../shared/compatibility.js';
 import { applyControlAccountMigrationV2 } from './control-accounts.js';
 import { applyPostingRulesMigrationV3 } from '../accounting/posting-rules.js';
 import { ensureAccountAccessTierColumn } from './account-scoping.js';
+
+// Preserve the public Books DB facade while keeping one shared implementation.
+// The request-tracing import above registers the shared-runtime tracing bridge.
+export { runInTransaction, withTransaction, utcNowIso };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', '..', 'data', 'ledger.db');
