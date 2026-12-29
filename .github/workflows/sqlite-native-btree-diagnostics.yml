@@ -45,6 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           cc -O2 -g -Wall -Wextra -pthread \
+            -D_GNU_SOURCE \
             -DSQLITE_THREADSAFE=1 \
             -Inode-sqlite-source/deps/sqlite \
             node-sqlite-source/deps/sqlite/sqlite3.c \
