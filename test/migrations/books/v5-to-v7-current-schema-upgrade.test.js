@@ -85,14 +85,14 @@ function makeV5Copy(dbPath, label) {
 }
 
 for (const label of ['personal', 'tutorial']) {
-  test(`v5-to-v7 Books upgrade preserves ${label} data and leaves currency unbound`, () => {
+  test(`v5-to-current Books upgrade preserves ${label} data and leaves currency unbound`, () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `entry-${label}-v7-`));
     const dbPath = path.join(tmpDir, 'books.db');
     try {
       const fixture = makeV5Copy(dbPath, label);
       const upgraded = createDatabase(dbPath);
       try {
-        assert.equal(getSchemaVersion(upgraded), 7);
+        assert.equal(getSchemaVersion(upgraded), 9);
         assert.equal(
           upgraded.prepare('SELECT description FROM journal_entries WHERE id = ?').get(fixture.entryId).description,
           `${label} preserved journal`
@@ -142,7 +142,7 @@ for (const label of ['personal', 'tutorial']) {
       // A second open must be a no-op; the one-off conversion is idempotent.
       const reopened = createDatabase(dbPath);
       try {
-        assert.equal(getSchemaVersion(reopened), 7);
+        assert.equal(getSchemaVersion(reopened), 9);
         assert.equal(
           reopened.prepare('SELECT COUNT(*) AS count FROM tax_code_versions WHERE tax_code_id = ?')
             .get(fixture.missingTaxCodeId).count,

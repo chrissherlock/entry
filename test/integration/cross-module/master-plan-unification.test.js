@@ -145,6 +145,7 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     tenantErpGuid: localTenantGuid,
     principalType: 'human',
     principalId: String(shUser.userId),
+    roles: ['operator'],
     iat: nowSec,
     exp: nowSec + 3600,
   };

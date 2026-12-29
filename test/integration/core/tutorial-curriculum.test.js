@@ -4,7 +4,7 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 import { createTutorial } from '../../../src/models/tutorials/tutorial.js';
-import { MAZO_ACCOUNTS, MAZO_QUIZZES, MAZO_STEPS } from '../../../src/models/tutorials/tutorial-mazo.js';
+import { MAZO_ACCOUNTS, MAZO_FISCAL_YEAR_END, MAZO_FISCAL_YEAR_START, MAZO_QUIZZES, MAZO_STEPS } from '../../../src/models/tutorials/tutorial-mazo.js';
 
 test('Interactive Tutorial: Mazo Resells (Year 1) full 12-month curriculum, Try-It-Yourself validation, quizzes, replay, and year-end close', (t) => {
   const db = createDatabase(':memory:', { seedDefaultAdmin: true });
@@ -130,6 +130,20 @@ test('Interactive Tutorial: Mazo Resells (Year 1) full 12-month curriculum, Try-
   assert.deepEqual(replayed.passedQuizzes, [1, 2, 3]);
   assert.equal(replayed.steps.find((s) => s.id === '9.4').completed, true);
   assert.equal(replayed.steps.find((s) => s.id === '10.1').completed, false);
+  const replayedLedger = ledger.resolveLedger(started.ledgerId);
+  assert.equal(replayedLedger.fiscalYearStart.slice(0, 10), MAZO_FISCAL_YEAR_START.slice(0, 10));
+  assert.equal(replayedLedger.fiscalYearEnd.slice(0, 10), MAZO_FISCAL_YEAR_END.slice(0, 10));
+
+  // Replay preserves immutable journal history and records a reversal for the year-end close.
+  const closingHistory = db.prepare(
+    "SELECT id, voided_by_entry_id AS voidedByEntryId FROM journal_entries WHERE ledger_id = ? AND entry_type = 'closing'"
+  ).get(started.ledgerId);
+  assert.ok(closingHistory, 'the original year-end closing entry remains in the journal');
+  assert.ok(closingHistory.voidedByEntryId, 'the original closing entry is linked to its reversal');
+  const closingReversal = db.prepare(
+    'SELECT reverses_entry_id AS reversesEntryId FROM journal_entries WHERE id = ?'
+  ).get(closingHistory.voidedByEntryId);
+  assert.equal(closingReversal.reversesEntryId, closingHistory.id);
 
   // Full Reset brings tutorial back to 0/48 and $0.00 ledger
   const reset = tutorial.resetTutorial(admin);
@@ -137,7 +151,9 @@ test('Interactive Tutorial: Mazo Resells (Year 1) full 12-month curriculum, Try-
   assert.deepEqual(reset.passedQuizzes, []);
   const zeroSummary = ledger.getSummary(started.ledgerId);
   assert.equal(zeroSummary.totals.assetsCents, 0);
-  assert.equal(zeroSummary.totals.totalDebitCents, 0);
+  assert.ok(zeroSummary.totals.totalDebitCents > 0, 'posted journal history remains present after reversal-based reset');
+  assert.equal(zeroSummary.totals.totalDebitCents, zeroSummary.totals.totalCreditCents);
+  assert.equal(zeroSummary.totals.isTrialBalanceBalanced, true);
 });
 
 test('Tutorial provisioning rejects a curriculum that differs from the owning Books functional currency', (t) => {

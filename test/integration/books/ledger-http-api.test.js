@@ -221,14 +221,31 @@ test('Express API serves state, accounts, and opening balances end-to-end', asyn
     assert.equal(currencyMutationError.code, 'LEDGER_CURRENCY_IMMUTABLE');
     assert.equal(db.prepare('SELECT currency FROM ledgers WHERE id = ?').get(ledgerId).currency, originalCurrency);
 
-    // Delete Side Hustle
+    // Posted opening-balance history is retained; deletion returns a domain conflict.
     const delRes = await fetch(`${base}/api/v1/ledgers/${created.state.activeLedger.id}?include=state`, {
       method: 'DELETE',
       headers: { Cookie: cookie },
     });
-    assert.equal(delRes.status, 200);
-    const afterDel = await delRes.json();
-    assert.equal(afterDel.state.ledgers.length, 1);
+    assert.equal(delRes.status, 409);
+    const delError = await delRes.json();
+    assert.equal(delError.code, 'LEDGER_HAS_POSTED_HISTORY');
+
+    // An empty ledger remains deletable.
+    const disposableRes = await fetch(`${base}/api/v1/ledgers?include=state`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ name: 'Disposable' }),
+    });
+    assert.equal(disposableRes.status, 201);
+    const disposable = await disposableRes.json();
+    const emptyDeleteRes = await fetch(`${base}/api/v1/ledgers/${disposable.state.activeLedger.id}?include=state`, {
+      method: 'DELETE',
+      headers: { Cookie: cookie },
+    });
+    assert.equal(emptyDeleteRes.status, 200);
+    const afterDel = await emptyDeleteRes.json();
+    assert.equal(afterDel.state.ledgers.length, 2);
+    assert.ok(afterDel.state.ledgers.some((system) => system.id === created.state.activeLedger.id));
   } finally {
     try {
       await server?.close();
