@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +8,11 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const skipPattern = 'PDF text-layer extraction|Tesseract OCR';
 const shardCount = positiveInteger(process.env.ENTRY_TEST_SHARDS, 4, 'ENTRY_TEST_SHARDS');
-const concurrency = positiveInteger(process.env.ENTRY_TEST_CONCURRENCY, 8, 'ENTRY_TEST_CONCURRENCY');
+const concurrency = positiveInteger(
+  process.env.ENTRY_TEST_CONCURRENCY,
+  Math.max(1, os.availableParallelism()),
+  'ENTRY_TEST_CONCURRENCY',
+);
 
 function positiveInteger(value, fallback, name) {
   if (value === undefined || value === '') return fallback;
