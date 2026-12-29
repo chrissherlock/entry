@@ -866,3 +866,15 @@ Entry exposes a generic external integration boundary:
 This establishes an implemented generic integration platform. It does **not** establish that a bank, ATO, payroll provider, payment gateway or accounting SaaS is configured or connected in the current deployment. No provider-specific client/SDK or configured named provider was located.
 
 **Security finding:** webhook subscription target validation currently checks only an HTTP(S) prefix; the dispatcher calls fetch on the persisted URL without an explicit destination allowlist/DNS/redirect policy in the inspected path. The signed payload includes ledger and business-event data. [#1122](https://github.com/chrissherlock/entry/issues/1122) owns the bounded outbound destination/egress hardening, blocked on #1104 architecture approval. Subscription create/rotate audit attribution is tracked under #1103.
+
+
+### 11.24.4 Repository deployment/configuration sweep
+
+The final repository-level provider configuration search found:
+- Root `package.json` has Express as the only production dependency; no bank, payment gateway, payroll-provider, cloud-storage, OAuth/OIDC/SAML or FX-provider SDK is declared.
+- No `.env.example` file was present at the inspected branch path.
+- Repository search found no provider-specific environment variable families for Xero/MYOB/QuickBooks, ATO/STP/SuperStream, bank feeds, payment gateways, cloud storage or external identity providers.
+- The discovered `*_BASE_URL` settings point to Entry-owned module services (Books, Leasing, etc.) and are internal module transport, not third-party provider endpoints.
+- The generic webhook subscription target is the only inspected configurable arbitrary external HTTP destination; its destination/egress policy is tracked by #1122.
+
+This closes the first repository-source/configuration pass, but does not inspect production host environment variables, reverse proxies, operator-managed secrets or third-party infrastructure outside the repository. Those deployment surfaces remain NOT INVESTIGATED.
