@@ -63,7 +63,7 @@ static void write_sleep_trace(const struct timespec *requested,
   char line[2048];
   int n = snprintf(line, sizeof(line),
       "kind=nanosleep mono_ns=%lld pid=%ld tid=%ld path=%s "
-      "requested_sec=%lld requested_nsec=%lld rc=%d errno=%d\\n",
+      "requested_sec=%lld requested_nsec=%lld rc=%d errno=%d\n",
       mono_ns, (long)getpid(), (long)syscall(SYS_gettid), pending_lock_path,
       (long long)requested->tv_sec, (long long)requested->tv_nsec,
       rc, saved_errno);
@@ -129,7 +129,7 @@ static void write_trace(int fd, int cmd, const struct flock *requested,
   } else if (rc == 0 && requested->l_type == F_WRLCK &&
              pending_lock_sleep && strcmp(pending_lock_path, db_path) == 0) {
     pending_lock_sleep = 0;
-    pending_lock_path[0] = '\\0';
+    pending_lock_path[0] = '\0';
   }
 
   int log_fd = (int)syscall(SYS_openat, AT_FDCWD, log_path,
