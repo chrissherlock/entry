@@ -391,3 +391,10 @@ These ADRs are Proposed architecture decisions. The project owner/security revie
 ## 19. Change control
 
 Any change to canonical principal types, delegation semantics, grant scope, receiver decision responsibilities, cryptographic binding, revocation semantics or transport equivalence requires an ADR review and a versioned specification update. Implementation must not silently diverge from this contract. Security exceptions require a named owner, explicit risk acceptance, compensating controls, expiry and audit evidence.
+
+
+## 20. Business interaction catalogue boundary
+
+The proposed [Cross-Module Business Interaction Catalogue](cross-module-interaction-catalogue.md), tracked by [#1109](https://github.com/chrissherlock/entry/issues/1109), is the business-facing inventory of interactions protected by this security architecture. It distinguishes business events, commands, queries, acknowledgements/results and transport/security envelopes, and records producer/receiver ownership and business meaning.
+
+This security specification continues to own authentication, initiating-principal identity, delegation, producer authority and receiving-module enforcement. Catalogue entries must reference those security requirements rather than define a competing security model. The catalogue is not yet complete; #1109 owns its full source-backed inventory and reconciliation.
