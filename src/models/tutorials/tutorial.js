@@ -724,10 +724,10 @@ export function createTutorial(db, ledger, auth) {
     const ledgerId = progressRow.ledgerId;
     const stepsToClear = curSteps.filter((s) => s.month >= month);
     const clearIdSet = new Set(stepsToClear.map((s) => s.id));
-    const entryIdsToDelete = [];
+    const entryIdsToReverse = new Set();
     for (const s of stepsToClear) {
       const eid = progressRow.stepEntries[s.id];
-      if (eid) entryIdsToDelete.push(Number(eid));
+      if (eid) entryIdsToReverse.add(Number(eid));
     }
 
     const minQuarterToClear = Math.ceil(month / 3);
@@ -739,14 +739,22 @@ export function createTutorial(db, ledger, auth) {
       db.prepare("UPDATE fiscal_periods SET status = 'open' WHERE ledger_id = ?").run(ledgerId);
       db.prepare("UPDATE ledgers SET lock_through_date = '' WHERE id = ?").run(ledgerId);
 
-      if (month === 1) {
-        // Full clean wipe of all journal entries on the tutorial ledger
-        db.prepare('DELETE FROM journal_entries WHERE ledger_id = ?').run(ledgerId);
-      } else if (entryIdsToDelete.length > 0) {
-        const delStmt = db.prepare('DELETE FROM journal_entries WHERE id = ? AND ledger_id = ?');
-        for (const eid of entryIdsToDelete) {
-          delStmt.run(eid, ledgerId);
-        }
+      // Tutorial replay never deletes posted journal history. Reverse only the
+      // entries owned by the steps being replayed, retaining originals and
+      // recording an immutable reversal for each active entry.
+      const findEntry = db.prepare(
+        'SELECT entry_type AS entryType, voided_by_entry_id AS voidedByEntryId FROM journal_entries WHERE id = ? AND ledger_id = ?'
+      );
+      for (const entryId of entryIdsToReverse) {
+        const entry = findEntry.get(entryId, ledgerId);
+        if (!entry || entry.voidedByEntryId) continue;
+        ledger.voidJournalEntry(
+          entryId,
+          { reason: `Tutorial replay from month ${month}` },
+          ledgerId,
+          null,
+          { allowTutorialReplay: true }
+        );
       }
 
       progressRow.completedSteps = progressRow.completedSteps.filter((id) => !clearIdSet.has(id));
