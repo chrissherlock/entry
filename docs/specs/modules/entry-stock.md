@@ -45,7 +45,7 @@ flowchart LR
 
     PAYABLES -.->|"Goods Received Note<br/>& Landed Costs"| STOCK
     RECV -.->|"Sales Order /<br/>Dispatch Qty"| STOCK
-    STOCK -->|"Transactional Outbox<br/>(stock.* / consumables)"| BOOKS
+    STOCK -->|"Core: direct Books facade today (non-conforming)<br/>Consumables: transactional outbox"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| STOCK
     STOCK -->|"Material Cost<br/>Allocation"| PROJECTS
 ```
@@ -54,7 +54,7 @@ flowchart LR
 
 The module diagram above includes target relationships. Current source evidence distinguishes these from production integrations:
 
-- **Stock→Books:** Implemented. Core inventory purchase/sale/count commands use the Books ledger facade; consumables use `stock_outbox` and the shared dispatcher.
+- **Stock→Books:** PARTIAL / NON-CONFORMING TRANSPORT. Core inventory purchase/sale/count commands currently call the injected Books ledger facade's `createJournalEntry()` directly in-process and use the injected Books DB handle for account lookups. This violates the API-only module boundary; #1110 owns replacing those reads/writes with authenticated published Books API endpoints and a durable recoverable command contract. Consumables use `stock_outbox` and the shared dispatcher. The direct Books service call must not be described as a compliant integration.
 - **Stock↔Payables:** Target goods-receipt/three-way-match workflow only. Payables persists monetary receipt records without Stock SKU, quantity, UoM, warehouse or movement identity; Stock purchase records do not carry Payables PO/GRN identity. No production adapter or shared receipt identity exists. Tracked by [#1120](https://github.com/chrissherlock/entry/issues/1120).
 - **Stock↔Projects:** Target material request and actual-cost allocation workflow only. Current Stock movements have no project/WBS source identity and neither app invokes the other's service. Tracked by [#1116](https://github.com/chrissherlock/entry/issues/1116).
 - **Receivables→Stock:** Declared target sales-order/dispatch trigger only. Receivables invoice lines accept a SKU string, but no Stock reservation, availability, dispatch, return or movement-identity adapter is present. The direct sale endpoint is Stock-user initiated. This relationship remains DECLARED ONLY pending an approved order-to-cash scope decision; do not treat a SKU field as a module contract.
