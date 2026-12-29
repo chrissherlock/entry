@@ -6,7 +6,7 @@ try {
   catalog = createTestCatalog(dataDir, { skipAutoSeed: true, disableTraceStore: true });
   process.send({ type: 'ready' });
 } catch (error) {
-  process.send({ type: 'startup-error', message: error?.message || String(error) });
+  process.send({ type: 'startup-error', message: error?.message || String(error), stack: error?.stack || null });
   process.disconnect();
 }
 
