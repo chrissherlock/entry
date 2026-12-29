@@ -391,7 +391,7 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 | 1.6 | Books ↔ Treasury | PARTIAL — Treasury→Books events and Books→Treasury control-balance query identified; Payables settlement uses Treasury/Books multi-party workflow |
 | 1.7 | Books ↔ Receivables | PARTIAL — Receivables→Books business events and Books→Receivables control-balance query identified; receipt capture/application and settlement remain distinct facts |
 | 1.8 | Books ↔ Payables | PARTIAL — Payables→Books invoice event and Books acknowledgement identified; no Payables branch in Books control-balance bridge; payment workflow also involves Treasury |
-| 1.9 | Books ↔ Tax | PARTIAL — no current Tax↔Books runtime interaction located in existing source review; full Books/Tax route, report and external-lodgement trace remains open |
+| 1.9 | Books ↔ Tax | DECLARED ONLY / PARTIAL — Tax spec says it reads Books GL/tax balances, but Tax workpaper currently reads only Tax-local loan summaries and vehicle assessments; no Books query client/adapter located |
 | 1.10 | Books ↔ Assets | PARTIAL — Assets→Books capitalisation/depreciation/disposal events identified; no Books→Assets bridge query; Books acknowledgements are delivery outcomes |
 | 1.11 | Books ↔ Projects | PARTIAL — Projects→Books cost allocation event identified; no Books→Projects bridge query; WIP/revenue and CIP paths have separately tracked gaps |
 | 1.12 | Books ↔ Investments | PARTIAL — Investments→Books trade events and Books→Investments control-balance query identified; dividend/corporate-action emitters not assumed |
@@ -425,13 +425,13 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 | 5.6 | Payroll ↔ Treasury | DECLARED FUTURE / NOT IMPLEMENTED — Payroll spec explicitly states no current payment-batch hand-off or Treasury integration; settlement evidence remains separate |
 | 5.7 | Payroll ↔ Receivables | NOT INVESTIGATED — no direct Payroll/Receivables producer, receiver, service adapter or query located in inspected source |
 | 5.8 | Payroll ↔ Payables | NOT INVESTIGATED — no direct Payroll/Payables interface located; contractor supplier invoices are explicitly outside Payroll's ownership |
-| 5.9 | Payroll ↔ Tax | NOT INVESTIGATED — Payroll calculates PAYG/statutory amounts locally and posts through Books; no Tax-module feed/receiver was located |
+| 5.9 | Payroll ↔ Tax | DECLARED ONLY / PARTIAL — Tax spec lists PAYG W1/W2 and Entry.Pay as inputs; no Payroll producer or Tax ingestion route found; distinguish Books GL/manual data from a direct feed |
 | 5.10 | Payroll ↔ Assets | NOT INVESTIGATED — no direct Payroll/Assets service, route, event or query located in inspected app/service source |
 | 5.11 | Payroll ↔ Projects | NOT INVESTIGATED — Projects records its own time/cost entries; no Payroll actual-labour feed or project allocation receiver was located |
 | 5.12 | Payroll ↔ Investments | NOT INVESTIGATED — super/benefit liabilities are Payroll-owned and do not by themselves establish an Investments service integration |
 | 6.7 | Treasury ↔ Receivables | PARTIAL — Treasury accepts a sourceArReceiptEventId from an operator and emits bank-evidenced settlement to Books; no direct AR adapter/acknowledgement path located |
 | 6.8 | Treasury ↔ Payables | PARTIAL — Payables service-level hand-off producer and Treasury acceptance service exist but no production adapter/receiver route (#1111); settlement status callback to Payables is also not wired and belongs to #1042 assurance |
-| 6.9 | Treasury ↔ Tax | NOT INVESTIGATED — Treasury tax sinking-fund buckets are manual cash allocations; no Tax-module service/event integration located |
+| 6.9 | Treasury ↔ Tax | DECLARED ONLY / PARTIAL — Tax spec declares BAS/FBT settlement schedules to Books/Treasury; no Tax outbox/dispatch or Treasury tax-schedule receiver found |
 | 6.10 | Treasury ↔ Assets | NOT INVESTIGATED — no direct Treasury/Assets service, route, event or query located in inspected module source |
 | 6.11 | Treasury ↔ Projects | NOT INVESTIGATED — no direct Treasury/Projects payment, query or event contract located in inspected module source |
 | 6.12 | Treasury ↔ Investments | NOT INVESTIGATED — Investments calculates trade settlement locally and posts to Books; no Treasury payment/settlement adapter located |
@@ -444,9 +444,9 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 | 8.10 | Payables ↔ Assets | DECLARED ONLY — Assets spec describes capital-purchase reference from Payables, but no AP→Assets adapter/receiver found; source/spec reconciliation sits with #1030/#1045 |
 | 8.11 | Payables ↔ Projects | PARTIAL — AP invoice lines have no project/WBS allocation or Projects delivery; #1115 owns supplier invoice cost attribution |
 | 8.12 | Payables ↔ Investments | NOT INVESTIGATED — no direct AP/Investments service, route, event or query located in inspected source |
-| 9.10 | Tax ↔ Assets | NOT INVESTIGATED |
-| 9.11 | Tax ↔ Projects | NOT INVESTIGATED |
-| 9.12 | Tax ↔ Investments | NOT INVESTIGATED |
+| 9.10 | Tax ↔ Assets | DECLARED ONLY / PARTIAL — Assets spec declares depreciation/disposal schedules to Tax; Tax has a CGT parcel table permitting FIXED_ASSET refs but no ingestion service/route or Assets producer located |
+| 9.11 | Tax ↔ Projects | NOT INVESTIGATED — no direct Tax/Projects producer, receiver or declared interaction located in inspected module specifications/source |
+| 9.12 | Tax ↔ Investments | DECLARED ONLY / PARTIAL — Tax spec declares CGT parcels/holding periods/franking data; Investments has no Tax producer/adapter and Tax CGT table has no ingestion/query service path |
 | 10.11 | Assets ↔ Projects | NOT INVESTIGATED |
 | 10.12 | Assets ↔ Investments | NOT INVESTIGATED |
 | 11.12 | Projects ↔ Investments | NOT INVESTIGATED |
@@ -679,6 +679,37 @@ Continue remaining module passes in order. Preserve #1117 as the single owner fo
 ### Pass 8 follow-up
 
 Continue remaining module passes in order. Reconcile the Payables↔Assets specification declaration under #1030/#1045 and preserve #1115 as the single owner of supplier invoice cost attribution to Projects. Do not create another issue until those owners have assessed the existing declaration and intended workflow.
+
+## 11.20 Pass 9 — Tax against Assets, Projects and Investments
+
+**Pass status: 0 / 3 pairs VERIFIED.** Assets and Investments are named as Tax source domains in the canonical specifications, but no current producer/receiver path was found. Tax has a CGT parcel database table with both investment and fixed-asset reference types, but the Tax service exposes no CGT ingestion/query methods and the workpaper does not read the table. Projects has no declared Tax relationship in the inspected specification/source. This pass also identified related spec-only Tax boundaries with Books, Payroll and Treasury that correct earlier pair statuses. No tests were executed.
+
+| Pair | Direction and current evidence | Classification / outstanding verification |
+|---|---|---|
+| Tax ↔ Assets | Assets specification §1.2 declares depreciation/disposal schedules flowing to Tax for tax depreciation and balancing adjustments. Assets service currently emits ASSET_CAPITALIZED, ASSET_DEPRECIATION_POSTED and ASSET_DISPOSED to Books only; no Tax client, Tax route or Tax outbox delivery exists. Tax DB defines cgt_parcels.asset_ref_type FIXED_ASSET, but Tax service has no CGT parcel ingestion/read function and getPeriodWorkpaper does not query cgt_parcels. | DECLARED ONLY / PARTIAL. #1037 AC-06 owns the Assets/other tax integration source/spec reconciliation. Determine whether tax depreciation schedule ingestion is manual, deferred or required; don't assume accounting depreciation equals tax depreciation. |
+| Tax ↔ Projects | Projects module specification/service describes WBS costs, CIP treatment and PROJECT_COST_ALLOCATED to Books, but no direct Tax service, route, event or query relationship is declared or located. Project costs may affect tax through Books balances, but that is not a direct Projects↔Tax interface. | NOT INVESTIGATED. Keep indirect Books reporting separate. Only create a direct relationship if a source-backed tax-purpose/project attribute feed is identified. |
+| Tax ↔ Investments | Tax specification §1.2 declares realised CGT parcels, holding periods and franking-credit summaries from Investments. Investments currently calculates FIFO tax lots and realised gains locally and emits investment.trade_buy / investment.trade_sell to Books; its app exposes a Books outbox dispatcher but no Tax route/client/adapter. Tax DB has a cgt_parcels table with asset_ref_type INVESTMENT_HOLDING, but Tax service has no ingestion method and getPeriodWorkpaper does not query cgt_parcels. | DECLARED ONLY / PARTIAL. #1037 AC-05 owns CGT/investment tax data reconciliation. Establish whether current supported process is a manual CSV export/import or whether a versioned Investments→Tax parcel feed is required; include holding period, cost-base adjustments, franking and disposal lineage. |
+
+### Pass 9 related Tax specification/source discrepancies
+
+- **Books ↔ Tax:** Tax spec states that it reads authoritative Books trial-balance/GST balances. The mounted Tax app is constructed without a Books service/client; Tax service getPeriodWorkpaper() reads Tax-local loan_interest_tax_summaries and employee-vehicle GST/FBT assessment tables only. No Books query or balance snapshot is assembled in that method. The Receivables resolveEntryTax dependency points to the Books tax-code model, not Entry.Tax, and must not be mistaken for Tax consuming Books balances. Classify Books↔Tax as DECLARED ONLY / PARTIAL pending reconciliation under #1037 AC-03/AC-07.
+- **Payroll ↔ Tax:** Tax spec lists PAYG W1/W2 and Entry.Pay as statutory workpaper inputs. Payroll computes PAYG/HELP and employer statutory amounts, but no Payroll producer/Tax receiver was located. The Tax workpaper currently has no Payroll summary table/query. Classify as DECLARED ONLY / PARTIAL, not a verified direct integration.
+- **Treasury ↔ Tax:** Tax spec says BAS/FBT settlement obligations flow to Books/Treasury, but the Tax app/service exposes no settlement outbox/dispatcher or Treasury tax-schedule receiver. Treasury's manual virtual sinking-fund buckets are not a Tax integration. Classify as DECLARED ONLY / PARTIAL.
+- **Loan ↔ Tax:** Tax has an implemented loan-interest summary receiver and Tax-local persistence; no Loan producer was located. This remains the distinct receiver-without-producer gap recorded in Pass 3.
+- **Leases ↔ Tax:** Leasing spec declares FBT/RFBA/ECM facts for Tax workpapers; no Leasing producer/Tax receiver adapter was located. Tax assessment endpoints are assessor-submitted and do not prove direct Leasing delivery.
+- **CGT database scaffolding:** Tax DB creates cgt_parcels with INVESTMENT_HOLDING and FIXED_ASSET reference types, but the service has no functions to ingest/query CGT parcels and the current period workpaper does not read the table. Table existence is not an implemented integration or tax workflow.
+
+### Pass 9 source and contract observations
+
+- Tax spec's component diagram declares Books, Loan, Lease, Investments, Payroll and settlement relationships. Current Tax app/service code implements the Loan interest-summary receiver and user-submitted employee-vehicle evidence assessments; it does not implement all the depicted inbound/outbound paths.
+- The Tax module currently has a CGT persistence table but no corresponding service API or workpaper consumption. This is a stronger finding than simple absence of an external adapter: the schema is present, but the operational ingestion and calculation lifecycle is not.
+- Assets tax depreciation and Investments CGT are distinct source facts; accounting depreciation or investment Books posting cannot substitute for tax-specific schedules/parcels.
+- No Tax/Projects direct interface was declared or located. Books aggregation, if implemented, is an indirect data dependency rather than a module-to-module business contract.
+- No tests were executed in this source/documentation pass. Existing Tax tests should be mapped to #1037 AC-03/AC-05/AC-06/AC-07 before any remediation scope is set.
+
+### Pass 9 follow-up
+
+Reconcile #1037 AC-03/AC-05/AC-06/AC-07 against these findings, correct any module specification statements that imply runtime integration without evidence, and preserve the distinction between direct module feeds, manual evidence submission, Books-sourced balances and external ATO lodgement. Continue the remaining module passes in order.
 
 ### Platform-service inventory — discovery register
 
