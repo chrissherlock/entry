@@ -273,7 +273,7 @@ erDiagram
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
 - **Payroll → Books:** Posts balanced multi-line payroll journals using effective-dated clearing roles and stores `books_journal_entry_id` on the pay run.
-- **Payroll → Leasing (`acknowledgement-dispatcher.js`):** Durable leased outbox worker with automatic restart recovery and dead-lettering for exhausted retries; delivers signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` events carrying exact worker, agreement ID, tax treatment (pre-tax vs. post-tax ECM), currency, and minor-unit amount.
+- **Payroll → Leasing (`acknowledgement-dispatcher.js`):** Durable leased outbox with a tenant-specific, lazy-start 30-second retry poller, immediate post-run dispatch, a protected manual dispatch route and dead-lettering after exhausted retries. After process restart the poller is reattached on the first authenticated Payroll API request for that tenant; this is not a process-start scheduler. The tenant timer cleanup/recreation lifecycle gap is tracked in #1034 AC-06. The dispatcher delivers signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` events carrying exact worker, agreement ID, tax treatment (pre-tax vs. post-tax ECM), currency, and minor-unit amount.
 
 ```mermaid
 sequenceDiagram
@@ -366,7 +366,7 @@ Base path: `/payroll/api/v1`.
 ## 11. Common Platform Functionality & Shared Infrastructure
 
 - Enforces tenant, entity, and ledger scoping on every request and outbox payload.
-- Uses the shared destination-neutral outbox retry/lease/dead-letter lifecycle for Leasing acknowledgements with automatic background worker re-attachment on restart.
+- Uses the shared destination-neutral outbox retry/lease/dead-letter lifecycle for Leasing acknowledgements. A tenant-specific 30-second poller is reattached lazily on the first authenticated Payroll API request after restart; worker lifecycle on tenant deletion/recreation remains an open #1034 AC-06 correction.
 - Integrates with Start Discovery (`personal_au_household_v1`) via `primary_net_income`.
 
 ---
@@ -453,3 +453,16 @@ Base path: `/payroll/api/v1`.
 | `0.3` | `2026-12-22` | Clarified Payroll source-of-truth, evidence-backed calculation snapshots, and Novated deduction acknowledgement contract. | `#529`, `#530`, `#541` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+
+
+## Background acknowledgement worker and tenant lifecycle — 2026-12-29
+
+The Payroll→Leasing acknowledgement outbox has a module-owned recurring poller; it is not managed by a shared scheduler.
+
+- `ensureAcknowledgementWorker(ctx, leasingBaseUrl)` in `apps/payroll/app.js` creates one unref'd 30-second interval per tenant slug. The timer calls `dispatchPayrollAcknowledgementOutbox`; `getPayrollContext` attaches it lazily on the first authenticated Payroll API request after process restart. Posting a calculation batch also attempts immediate delivery. The protected `POST /api/v1/acknowledgement-outbox/dispatch` endpoint allows manual dispatch.
+- The destination is `ENTRY_LEASING_BASE_URL` when configured, otherwise the local listener port. The worker does not trust Host or forwarded-host headers.
+- **Current lifecycle defect:** `router.closeAll` closes cached Payroll databases and clears the DB cache, but does not clear `acknowledgementWorkerTimers` or remove tenant entries. Catalog system deletion invokes satellite `closeAll` handlers; the stale timer continues against the closed DB (with errors swallowed). Recreating the same tenant slug in the same process cannot attach a new worker because the stale map entry still exists. This can suppress automatic retry delivery for that recreated tenant.
+- #1034 AC-06 owns the fix and verification: clear the timer and map entry when the tenant/module context closes; prevent callbacks after DB closure; and prove a recreated tenant slug receives a fresh worker. Add deterministic tests for close, delete/recreate, and shutdown. Do not expand this into a generic scheduler replacement.
+- The packaged launchd/systemd services start and supervise the Entry web application only. No separate packaged timer/worker unit or production scheduler dependency is present in repository configuration. Host-level cron or external orchestration remains unknown.
+
+No tests were executed for this documentation/source review.
