@@ -1242,7 +1242,11 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       } catch (error) {
         outcome = {
           ok: false,
-          error: { message: String(error?.message || error), code: error?.code || null },
+          error: {
+            message: String(error?.message || error),
+            code: error?.code || null,
+            stack: error?.stack || null,
+          },
         };
       } finally {
         await catalog?.closeAll();
@@ -1272,6 +1276,7 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
     });
     const readyPaths = [0, 1].map((index) => path.join(barrierDir, 'ready-' + index));
     const outcomes = [];
+    const readyDeadline = Date.now() + 15000;
     for (let index = 0; index < 2; index += 1) {
       const child = spawn(process.execPath, ['--input-type=module', '-e', workerSource], {
         env: {
@@ -1290,11 +1295,30 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       });
       children.push(child);
       outcomes.push(waitForChild(child));
-    }
-    const readyDeadline = Date.now() + 15000;
-    while (!readyPaths.every((readyPath) => fs.existsSync(readyPath))) {
-      if (Date.now() > readyDeadline) throw new Error('Concurrent deletion children did not reach the start barrier.');
-      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      // Keep Catalog startup out of the concurrency window. The test is
+      // intended to race deleteSystem(), not concurrent schema/connection
+      // initialisation. Both independent Catalog connections are ready before
+      // the shared release barrier opens.
+      while (!fs.existsSync(readyPaths[index])) {
+        const earlyOutcome = await Promise.race([
+          outcomes[index].then(
+            (result) => ({ completed: true, result }),
+            (error) => ({ completed: true, error })
+          ),
+          new Promise((resolve) => setTimeout(() => resolve(null), 10)),
+        ]);
+        if (earlyOutcome?.error) throw earlyOutcome.error;
+        if (earlyOutcome?.result) {
+          throw new Error(
+            'Concurrent deletion child ' + index +
+            ' exited before readiness: ' + JSON.stringify(earlyOutcome.result)
+          );
+        }
+        if (Date.now() > readyDeadline) {
+          throw new Error('Concurrent deletion child ' + index + ' did not reach the start barrier.');
+        }
+      }
     }
     fs.writeFileSync(goPath, 'start');
     const results = await Promise.all(outcomes);
