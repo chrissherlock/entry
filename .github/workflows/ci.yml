@@ -393,8 +393,27 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Check out repository
+      - name: Check out browser runtime source
         uses: actions/checkout@v7
+        with:
+          # The browser job does not execute the Node unit suite or documentation
+          # governance checks. Avoid checking out their 15+ MB of unrelated files.
+          # Keep every runtime, migration, static asset, package and browser fixture
+          # directory required by the real Entry server and Playwright tests.
+          sparse-checkout: |
+            .nvmrc
+            package.json
+            package-lock.json
+            playwright.config.js
+            src/
+            apps/
+            public/
+            packages/
+            scripts/
+            tests/browser/
+            tutorials/
+          sparse-checkout-cone-mode: true
+          persist-credentials: false
 
       # Cache Playwright 1.57's pinned chromium-headless-shell (r1200),
       # ffmpeg (r1011), and exact node_modules (pure JS, zero native addons or
