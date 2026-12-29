@@ -159,6 +159,15 @@ process.on('SIGTERM', () => {
 });
 
 if (startupProfile) {
+  // Playwright has finished all browser work before it stops the webServer.
+  // Close any remaining keep-alive sockets so the normal shutdown path can
+  // flush API/loop metrics and Node's V8 CPU profile before the runner timeout.
+  const closeProfileConnections = () => {
+    server.closeAllConnections?.();
+  };
+  process.on('SIGINT', closeProfileConnections);
+  process.on('SIGTERM', closeProfileConnections);
+
   process.on('exit', () => {
     eventLoopDelay?.disable();
     console.log('[e2e-profile] server event loop', JSON.stringify({
