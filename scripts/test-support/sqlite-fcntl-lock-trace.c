@@ -98,11 +98,36 @@ static int traced_fcntl(int fd, int cmd, va_list ap) {
   if (is_lock_command(cmd)) {
     request = va_arg(ap, struct flock *);
     arg = (unsigned long)request;
-  } else if (cmd == F_GETFD || cmd == F_GETFL || cmd == F_GETOWN) {
+#ifdef F_GETOWN_EX
+  } else if (cmd == F_GETOWN_EX || cmd == F_SETOWN_EX) {
+    arg = (unsigned long)va_arg(ap, void *);
+#endif
+#ifdef F_GET_RW_HINT
+  } else if (cmd == F_GET_RW_HINT || cmd == F_SET_RW_HINT
+#ifdef F_GET_FILE_RW_HINT
+      || cmd == F_GET_FILE_RW_HINT || cmd == F_SET_FILE_RW_HINT
+#endif
+      ) {
+    arg = (unsigned long)va_arg(ap, void *);
+#endif
+  } else if (cmd == F_GETFD || cmd == F_GETFL || cmd == F_GETOWN
+#ifdef F_GETSIG
+      || cmd == F_GETSIG
+#endif
+#ifdef F_GETLEASE
+      || cmd == F_GETLEASE
+#endif
+#ifdef F_GETPIPE_SZ
+      || cmd == F_GETPIPE_SZ
+#endif
+#ifdef F_GET_SEALS
+      || cmd == F_GET_SEALS
+#endif
+      ) {
     arg = 0;
   } else {
-    /* fcntl's remaining Linux commands take an integer or pointer argument. */
-    arg = va_arg(ap, unsigned long);
+    /* The remaining Linux fcntl commands take an integer argument. */
+    arg = (unsigned long)va_arg(ap, int);
   }
 
   int rc = (int)syscall(SYS_fcntl, fd, cmd, arg);
