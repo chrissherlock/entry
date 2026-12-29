@@ -883,6 +883,8 @@ The final anchor audit adds no new module pairs and finds no missed Investments-
 | Reconciliation and control-balance bridge | Books `src/app.js::fetchSubledgerBalances` and `src/models/ledger/control-accounts.js::computeControlAccountTieOut`; module-owned `GET /api/v1/reconciliation/control-balances` endpoints. No generic shared reconciliation package/service was identified. | Books currently queries Leasing, Receivables, Loans, Treasury and Investments. Assets, Payables, Payroll, Projects and Stock have module endpoints but no Books bridge branch. Tax has no equivalent endpoint or established control-account role. Scope and result-state defects are documented in §11.26.11. | PARTIAL — #1119 owns five missing Books query branches and canonical status/scope semantics; #1125/#1126 own Payables/Investments calculation defects. Do not assume endpoint presence proves correct scope or calculation. |
 | Scheduling and background execution | No common scheduler/job-runner package was identified in the source search. Payroll's app owns a 30-second timer for its Leasing acknowledgement outbox; other recovery/dispatch paths are module-specific. | Payroll acknowledgement dispatch is the only explicit recurring module timer found in this pass. Other outbox dispatchers and period-end/depreciation workflows are route/manual/worker-specific and need full invocation tracing. | PARTIAL — no central scheduling service established. Trace worker start/stop, system principal, tenant isolation, locking and shutdown semantics before proposing consolidation. |
 | Notifications | Books external webhook subscriptions and delivery in `src/models/integrations/outbox.js` / `src/controllers/integrations.js`; no general human-notification package or sender. | Ledger event subscriptions deliver to external URLs with HMAC signatures, secret rotation, bounded retries, dead-lettering and audited replay. This is not an in-app/email/SMS/push reminder service. | PARTIAL — external webhook delivery exists; human notification service remains NOT FOUND. Destination SSRF/egress controls are open under #1122 and create/rotate audit attribution under #1103. |
+| HTTP request boundary and API protections | `src/app.js` composes request IDs/tracing, security headers, CSRF/origin checks, read/write rate limits, authentication lockout and central API idempotency middleware. | Applied centrally to `/api/v1` and the canonical satellite API prefixes before requests reach module routers. The central `/api/v1` router receives the idempotency middleware; satellite prefixes receive the shared CSRF and rate-limit controls. | IMPLEMENTED at the application boundary. This is a shared ingress control, not a substitute for module receiver authentication, operation permission, tenant/resource checks or business validation. Proxy trust is configurable and defaults to false; deployment-specific proxy configuration remains a separate deployment concern. |
+| Central logging and operational diagnostics | `src/middleware/logger.js`, `src/middleware/request-tracing.js` and the central diagnostics routes in `src/app.js`. | Central request/error logging and diagnostic views cover requests entering the main application, with tenant-aware trace/error filtering and export. Module/domain audit records remain separate authoritative business evidence. | IMPLEMENTED as central operational diagnostics. Logs/traces are not the durable business audit trail; trace persistence remains optional/best-effort as detailed in §11.26. |
 
 ### 11.24.1 Platform-service dependency edges
 
@@ -992,6 +994,36 @@ The source inventory now treats Catalog and per-ERP governance as first-class pl
 **Dependency classification:** Catalog → tenant-context composition → module apps is a central platform dependency; ERP governance → central authorisation adapters → module routes is a platform-to-module dependency; shared identity → typed-principal context is a separate platform dependency. These are not business-module pair interactions and must not be counted as such.
 
 No tests were executed in this source/documentation pass. The inventory records implementation and composition boundaries, not full security conformance; #1104 retains the normative identity, delegation and receiver-enforcement work.
+
+### 11.24.8 Central API boundary and operational diagnostics — source-backed consumer map
+
+The platform inventory now includes the HTTP request boundary and central operational diagnostics as first-class shared services. These are not business modules and are not additional business-domain owners.
+
+**HTTP request boundary**
+
+- `src/app.js` composes the request ID and tracing middleware, security headers, CSRF/origin checks, rate limits, authentication lockout and idempotency handling.
+- The central `/api/v1` router is mounted behind the shared read/write rate limits and idempotency middleware. The canonical satellite API prefixes are separately mounted behind the shared CSRF and read/write rate-limit controls.
+- The main app resolves tenant, authenticated principal, ledger context and module access before dispatching to satellite routers. It supplies the common `requireAuth`, `requirePermission`, `requireAppAccess`, typed-context verification and tenant/ledger resolver adapters through `erpAppOpts`.
+- This creates a platform-to-all-module ingress dependency. It does not mean every business operation is centrally authorised: each receiver still needs the correct operation, delegated authority, tenant/resource scope and business-invariant checks. The central middleware cannot be used as evidence that every route has complete receiver-side enforcement.
+- `trust proxy` is set from the application option and defaults to `false`. The current alpha deployment is local; any future reverse-proxy deployment must explicitly review proxy trust and forwarded-header handling.
+
+**Central logging and diagnostics**
+
+- `createSystemLogger()` records HTTP request timing and central application errors. `requestTracing` records request/security-context events and exposes tenant-scoped diagnostic search, trace view and export routes.
+- The diagnostics API aggregates recent central errors and request traces. It is an operational support/observability facility, not a module-owned audit record or proof that a business action was authorised.
+- Trace persistence is optional and best-effort; queue/worker loss and retention limits remain as described in §11.26. Durable audit traversal must continue to use business/audit/outbox/inbox/journal identifiers, not diagnostic trace retention.
+
+**Entry.Core consumer call-site reconciliation**
+
+A repository-wide search of the current PR branch for `/api/v1/core`, `coreService` and `createEntryCoreService`, followed by inspection of the runtime call sites, resolves the apparent module-consumer ambiguity:
+
+- The actual browser clients are the Entry onboarding page (`public/onboarding.js`) and the shared ERP shell (`packages/shared-ui/erp-shell.js`). They call Core's onboarding/status/session endpoints as user-facing Entry UI clients; they are not business-module service consumers.
+- `src/controllers/index.js` creates or receives the Core service, mounts `createCoreRouter()`, and supplies Catalog's system-currency provisioner. This confirms the Catalog → Core platform-to-platform dependency.
+- `src/app.js` does not include `coreService` in the shared `erpAppOpts` passed to the 12 satellite app factories. The inspected module composition therefore does not inject the Core service into business modules.
+- One apparent Leasing hit, `bulkImportLeaseContracts(coreService, rows)` in `apps/leasing/operational-tools.js`, is a misleading parameter name: `apps/leasing/app.js` invokes it with `ctx.service`, the Leasing-owned service, and the helper calls `createContract()`. It is not an Entry.Core dependency.
+- Other search hits are Core's own router/model, documentation, tests, reset/provisioning scripts or platform composition; they do not establish a business-module runtime consumer.
+
+**Disposition:** Entry.Core is an implemented platform API used by Entry's onboarding/shell UI and Catalog's system-currency provisioning. Direct runtime consumption by the 12 business modules is **NOT ESTABLISHED** in the inspected application composition. Do not describe Universal Party Master, Evidence Vault, FX or Core audit as shared module capabilities already adopted by every module. Any future module adoption requires an explicit API/service contract, exact book/tenant scope, authority, audit and failure semantics. No application code or tests were changed or executed in this source/documentation pass.
 
 ## 11.25 External systems and third-party boundary — first source-backed inventory
 
