@@ -32,7 +32,7 @@ A **project** (or **job**) is a time-bounded piece of work with a defined budget
 
 ### 1.2 Where `Entry.Projects` Fits in Entry.ERP
 
-`Entry.Projects` is the **authoritative job-costing, WBS, CapEx-gate, and project-profitability subledger**. It receives direct cost attributions from `Entry.Payables` (contractor bills) and `Entry.Stock` (consumed materials), hands completed capital projects to `Entry.Assets` (CIP commissioning), passes billable milestones to `Entry.Receivables`, and emits cost-allocation and PoC revenue-recognition events via `project_events_outbox` to `Entry.Books`.
+`Entry.Projects` is the **authoritative job-costing, WBS, CapEx-gate, and project-profitability subledger**. It records project costs and emits cost-allocation and PoC revenue-recognition events via `project_events_outbox` to `Entry.Books`. The specification declares target workflows with Payables (contractor-bill attribution), Stock (consumed materials), Assets (CIP commissioning) and Receivables (billing hand-off); each must be distinguished from current production adapters in the implementation-status notes below.
 
 ```mermaid
 flowchart LR
@@ -50,6 +50,10 @@ flowchart LR
     PROJ -->|"Commission Completed CIP"| ASSETS
     PROJ -.->|"Billable WIP / Milestones"| RECV
 ```
+
+### Current implementation status — Receivables hand-off
+
+`billUnbilledWip()` in `apps/projects/job-costing.js` updates local project time/expense rows to `BILLED` and stores an `invoiceRef`. The mounted Projects route returns that local result; it does not invoke the Receivables `createInvoice()` service, receive an AR invoice ID or persist an AR acknowledgement. The arrow to Receivables is a target contract, not a current production integration. [#1117](https://github.com/chrissherlock/entry/issues/1117) owns the bounded request/acknowledgement contract and production wiring.
 
 ### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
 
