@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - "test/integration/catalog/first-run-setup.test.js"
+      - "src/models/catalog/catalog.js"
       - "scripts/test-support/catalog-first-run-setup-cleanup-stress.mjs"
 
 permissions:
