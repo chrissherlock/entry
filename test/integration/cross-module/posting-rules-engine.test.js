@@ -770,7 +770,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         ledgerId: arControlCandidate.ledgerId,
         isControlAccount: true,
         ownerModuleKey: 'entry.treasury',
-        ownerModuleGuid: 'treasury-settlement-instance-01',
+        ownerModuleGuid: treasuryModuleGuid,
       },
     });
     assert.equal(treasuryBankControl.status, 200, JSON.stringify(treasuryBankControl.data));
