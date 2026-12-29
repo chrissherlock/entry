@@ -208,6 +208,10 @@ function runConcurrentLedgerEventAttempts({ dbPath, idempotencyKey, amounts }) {
           }
           return;
         }
+        if (message.type === 'fatal') {
+          fail(new Error(`Ledger-event worker ${index} fatal error: ${JSON.stringify(message.error)}`));
+          return;
+        }
         if (message.type === 'outcome') {
           outcomes[index] = message.outcome;
           outcomeCount += 1;
