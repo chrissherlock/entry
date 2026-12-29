@@ -202,14 +202,16 @@ The current Books event boundary is layered and intentionally narrow; it is not 
 
 ## 12. Remaining AC-01 source-verification work
 
-The following items remain unverified and keep AC-01 open:
+Sections 15–24 extend the initial inventory with route-level findings, receiver distinctions, token lifecycle/key-source analysis and a consolidated convergence matrix. The following items remain open and keep AC-01 in progress:
 
-1. Trace the concrete route, middleware and service call chain for every producer/receiver row in sections 2–3, including the separate Treasury/Payroll-to-Leasing operational adapters and Leasing's transitional dispatcher.
-2. Verify the Stock and Loans dispatch route caller identity, route permission, module GUID source/ownership checks and whether request-controlled values can influence the server-side proof inputs.
-3. Inventory every `erp2` issuer and receiver call site, not just the shared package and contract. Record whether each receiver enforces signature, tenant, exact audience, expiry, typed-principal eligibility and live resource ownership.
-4. Inventory service-to-service paths outside the declared ledger-event registry, including integrations, webhooks, scheduled jobs, recovery/replay endpoints and any direct module API calls. Classify each as in-scope protected interaction or explicitly excluded with rationale.
-5. Map tests to real authentication/authorisation execution. Distinguish tests that use production middleware from tests that inject `requireAuth`, pre-populated `req.user`, mocked identity issuers or direct service calls.
-6. Reconcile every producer's source-action actor capture and durable outbox fields with #1102, and every module audit store/field with #1103. This inventory records the security architecture dependency; it does not take ownership of those implementation workstreams.
+1. Complete route/middleware/service/receiver tracing for every producer/receiver row in section 24, particularly Leasing's Books dispatcher, Stock's direct Books command and Payroll's durable Books command.
+2. Complete deployment-mode verification for the module-GUID omissions identified for Assets, Investments, Projects and Payables, and confirm trusted producer GUID derivation for every Catalog-mode Books producer.
+3. Inspect deployment manifests, LaunchAgents and service environment configuration to establish actual identity/dispatch secret provisioning, key separation and multi-process behaviour. Source fallbacks alone do not prove deployed configuration.
+4. Complete the call-site inventory for every erp2 issuer and receiver, including audience expectations, principal eligibility, expiry, revocation/current-principal freshness and whether accountingScope is required for the specific operation.
+5. Complete scheduled/background/recovery/replay/correction route and worker traces, including Payroll/Treasury-to-Leasing and all module outbox retry paths.
+6. Map tests to real authentication/authorisation execution for each row in section 24. Distinguish production middleware/receiver integration tests from tests that inject requireAuth, pre-populated req.user, mocked identity issuers or direct service calls.
+7. Reconcile every producer's source-action actor capture and durable outbox fields with #1102, and every module audit store/field with #1103. This inventory records the security architecture dependency; it does not take ownership of those implementation workstreams.
+8. Complete the threat-boundary diagram and explicitly classify every supported interaction as in-scope or excluded with rationale.
 
 No tests or runtime security exercises have been run for this update. AC-01 remains open; no receiver is certified compliant by this document.
 
