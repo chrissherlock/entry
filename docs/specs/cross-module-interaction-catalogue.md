@@ -1295,6 +1295,8 @@ The platform-owned Core, Catalog and ERP identity domains currently import gener
 | `src/models/core/system-currency.js` | `utcNowIso`, `withTransaction` |
 | `src/models/catalog/deidentify.js` | `utcNowIso` |
 | `src/models/erp/identity-verification-schema.js` | `withTransaction` |
+| `src/models/erp/erp-db.js` | `utcNowIso` (also imports Books `LedgerError`; separate error-type dependency is outside #1135) |
+| `src/models/erp/identity-verification.js` | `withTransaction` |
 
 The equivalent neutral exports already exist in `packages/shared-runtime/index.js`. After #1121, the Books database facade delegates generic transaction/time helpers to shared-runtime while retaining its public compatibility API and tracing bridge registration. Core, Catalog de-identification and ERP identity-schema services should consume the neutral primitives directly; they should not load Books ledger persistence merely to obtain generic mechanics.
 
