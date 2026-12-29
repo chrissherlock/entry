@@ -255,7 +255,7 @@ export function createApp(dbOrCatalog, options = {}) {
       res.once('finish', () => {
         const routePath = typeof req.route?.path === 'string'
           ? `${req.baseUrl || ''}${req.route.path}`
-          : req.path.replace(/\\b\\d+\\b/g, ':id');
+          : `${req.baseUrl || ''}<unmatched>`;
         const key = `${req.method} ${routePath}`;
         const metric = routeMetrics.get(key) || { count: 0, totalMs: 0, maxMs: 0, statuses: {} };
         const elapsedMs = performance.now() - startedAt;
