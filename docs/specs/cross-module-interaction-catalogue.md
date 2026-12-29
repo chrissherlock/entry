@@ -796,7 +796,7 @@ The prescribed pairwise order has now covered all 66 unique unordered module pai
 | Reconciliation infrastructure | Shared query/bridge logic, control-balance endpoints, tie-out and exception workflows | PARTIAL — Books fetchSubledgerBalances currently queries five modules; five other module endpoints lack Books bridge branches (#1119); Tax has no control-balance endpoint located |
 | Tracing and observability | Core request-tracing middleware and shared-runtime tracing bridge, trace context propagation and outbox instrumentation | PARTIAL — shared bridge exists; Leasing dispatcher and Receivables app retain direct src/middleware imports tracked by #1121 |
 | Notifications | Shared notification services, delivery adapters and subscribers | NOT FOUND IN CURRENT SOURCE SEARCH — no common notification service/provider identified; confirm external integrations separately |
-| Scheduling/background execution | Job runners, workers, system principals, locking, retries and recovery | PARTIAL — Payroll owns a 30-second acknowledgement outbox timer; no common scheduler/job-runner package identified; module-specific workers and external scheduling remain to be traced |
+| Scheduling/background execution | Job runners, workers, system principals, locking, retries and recovery | PARTIAL — Payroll lazily starts a per-tenant, unref'd 30-second acknowledgement retry timer on the first authenticated API request; other dispatchers are route/immediate-trigger driven. No common scheduler or packaged launchd/systemd timer found. Payroll timer cleanup on tenant deletion is incomplete; #1034 AC-06 owns the module lifecycle fix. External operator scheduling remains outside repository evidence. |
 
 ### External-system inventory — discovery register
 
@@ -1058,3 +1058,28 @@ Primary source paths reviewed: `src/app.js`; `packages/shared-identity/index.js`
 Reviewed shared infrastructure: `packages/shared-outbox/index.js` and `packages/shared-outbox/recovery.js`. Reviewed module adapters: `apps/leasing/outbox-dispatcher.js`, `apps/loans/outbox-dispatcher.js`, `apps/treasury/outbox-dispatcher.js`, `apps/treasury/remittance-outbox-dispatcher.js`, `apps/payroll/acknowledgement-dispatcher.js`, and shared-dispatch call sites in Receivables, Payables, Stock, Assets, Projects and Investments. Reviewed receivers: `src/controllers/ledger-events.js`, `apps/leasing/app.js` and `apps/leasing/employee-vehicle-event-contracts.js`.
 
 Existing tests include `test/integration/shared/shared-outbox-and-stock-dispatch.test.js` and `test/contracts/events/cross-module-conformance.test.js`. They cover shared claims, retry/dead-letter, malformed payloads/acknowledgements, reserved-header protection, aggregate ordering, timeout-after-commit replay, destination-neutral adapters and contract/HMAC conformance. These test files were inspected but not executed in this documentation pass. The shared delivery service remains PARTIAL until production trigger/scheduler ownership, all module route/receiver adoption, recovery/operations and the complete conformance suite are verified.
+
+
+## Scheduling and background execution source reconciliation — 2026-12-29
+
+### Current in-process worker
+
+- The only recurring module worker located in the reviewed business-module applications is Payroll's Leasing acknowledgement poller in `apps/payroll/app.js`. `ensureAcknowledgementWorker(ctx, leasingBaseUrl)` creates one `setInterval` per tenant slug, dispatching `dispatchPayrollAcknowledgementOutbox` every 30 seconds. The timer is `unref()`'d and is created lazily when the first authenticated Payroll API request resolves that tenant context; it is also invoked immediately after a payroll calculation batch is posted. A protected manual dispatch endpoint is available at `POST /api/v1/acknowledgement-outbox/dispatch`.
+- The Leasing destination is taken from `ENTRY_LEASING_BASE_URL` when configured, otherwise from the local listener port. Host and forwarded-host request headers are not used to choose the destination.
+- This worker is a module-owned retry poller for one Payroll→Leasing business contract. It is not a general scheduler, job queue, or shared worker service. Other module outbox dispatchers are exposed through module-specific API routes or immediate dispatch paths; no common recurring dispatch scheduler was located in the reviewed module apps.
+
+### Verified worker lifecycle gap
+
+- `apps/payroll/app.js` stores interval handles in `acknowledgementWorkerTimers` keyed by tenant slug. `router.closeAll` closes cached Payroll databases and clears `dbCache` but does not clear the corresponding intervals or remove their timer-map entries.
+- In Catalog mode, `src/app.js` invokes satellite `closeAll` handlers when a system is deleted. The Payroll timer therefore retains a reference to the closed tenant database. Its callback catches and suppresses dispatch failures. If a system is later recreated with the same slug in the same running process, `ensureAcknowledgementWorker` sees the stale timer-map entry and refuses to create a poller for the newly opened database. This can leave the recreated tenant without automatic Payroll acknowledgement retry delivery.
+- This is a bounded Payroll acknowledgement worker lifecycle defect, not a generic scheduler redesign. It is included in #1034 AC-06, which owns the Payroll/Leasing deduction acknowledgement lifecycle. Required correction: clear the tenant's interval and remove its map entry whenever the tenant/module context closes; ensure a recreated slug gets a fresh worker; ensure no callback can dispatch against a closed database. Add deterministic tests for close, delete/recreate, and process shutdown.
+
+### Deployment service boundary
+
+- The packaged macOS LaunchAgent (`deploy/launchd/com.entry.bookkeeping.plist`) runs Entry at load and keeps the application process alive after unsuccessful exit. The packaged Linux user/system systemd units run `scripts/start-entry.sh` and restart the application process on failure. These units launch the web application; they do not define a separate outbox/queue worker or timer unit.
+- The reviewed `deploy/launchd` directory contains the application plist only; `deploy/systemd` contains the user and system application service units only. No packaged systemd timer or launchd `StartInterval` job was found. `package.json` has no scheduler/queue production dependency; Express is the only production dependency.
+- `src/runtime.js` timers observed in this pass are graceful-shutdown timeouts, not scheduled business jobs. Production cron, operator scripts, host-level timers or external orchestrators remain outside repository evidence and must not be described as confirmed absent from deployments.
+
+### Source evidence and status
+
+Reviewed `apps/payroll/app.js`, `apps/payroll/acknowledgement-dispatcher.js`, `src/app.js`, `src/runtime.js`, `scripts/install-service.sh`, `scripts/start-entry.sh`, `deploy/launchd/com.entry.bookkeeping.plist`, `deploy/systemd/entry.service`, `deploy/systemd/entry-system.service` and `package.json`. No tests were executed for this source/documentation review. Scheduling/background execution remains PARTIAL; the Payroll worker lifecycle gap is tracked in #1034 AC-06.
