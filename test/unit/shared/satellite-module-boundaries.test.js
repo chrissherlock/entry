@@ -120,7 +120,7 @@ test('#1121 AC-03.1: Books ledger DB compatibility facade delegates generic prim
   const src = readRepoFile('src/models/ledger/db.js');
   assert.match(
     src,
-    /from\s*['"]\.\.\.\/packages\/shared-runtime\/index\.js['"]/,
+    /from\s*['"]\.\.\/\.\.\/\.\.\/packages\/shared-runtime\/index\.js['"]/,
     'Books DB module must import generic transaction/time primitives from shared-runtime'
   );
   assert.match(
