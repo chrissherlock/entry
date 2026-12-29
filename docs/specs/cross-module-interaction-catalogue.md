@@ -414,14 +414,14 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 | 3.10 | Loans ↔ Assets | REFERENCE ONLY / NOT VERIFIED — Loan collateral register stores an Assets reference locally; no Assets API, event or receiver contract established |
 | 3.11 | Loans ↔ Projects | NOT INVESTIGATED — no direct runtime producer/consumer path located in inspected module source |
 | 3.12 | Loans ↔ Investments | DECLARED / REFERENCE ONLY — Loan stores a hedgeInstrumentRef and calculates exposure locally; Investments exposes no matching hedge API/receiver in inspected app/service; formal integration remains a plan gap |
-| 4.5 | Stock ↔ Payroll | NOT INVESTIGATED |
-| 4.6 | Stock ↔ Treasury | NOT INVESTIGATED |
-| 4.7 | Stock ↔ Receivables | NOT INVESTIGATED |
-| 4.8 | Stock ↔ Payables | NOT INVESTIGATED |
-| 4.9 | Stock ↔ Tax | NOT INVESTIGATED |
-| 4.10 | Stock ↔ Assets | NOT INVESTIGATED |
-| 4.11 | Stock ↔ Projects | NOT INVESTIGATED |
-| 4.12 | Stock ↔ Investments | NOT INVESTIGATED |
+| 4.5 | Stock ↔ Payroll | NOT INVESTIGATED — no direct Stock/Payroll producer, receiver or service adapter located in inspected app/service paths |
+| 4.6 | Stock ↔ Treasury | NOT INVESTIGATED — no direct Stock/Treasury route, service injection, event or query path located; Stock's Books offset account is not a Treasury service interaction |
+| 4.7 | Stock ↔ Receivables | DECLARED ONLY — Stock spec depicts Receivables sales-order/dispatch input; Receivables accepts free-form SKU invoice lines but no Stock reservation/dispatch adapter or shared movement identity was located |
+| 4.8 | Stock ↔ Payables | PARTIAL / DECLARED ONLY — Stock spec declares PO/GRN/landed-cost relationship; Payables PO/receipt and Stock purchase records remain independent with no adapter/shared receipt identity; #1120 owns the contract |
+| 4.9 | Stock ↔ Tax | NOT INVESTIGATED — no direct Stock/Tax service or route found; GST treatment is currently handled through Books posting/tax configuration, not proof of a Tax-module interface |
+| 4.10 | Stock ↔ Assets | NOT INVESTIGATED — Stock spec assigns fixed assets held for long-term use to Assets and excludes them from Stock; no direct runtime interface located |
+| 4.11 | Stock ↔ Projects | PARTIAL — Projects↔Stock material request/actual consumption cost attribution not implemented; #1116 owns the two-way workflow |
+| 4.12 | Stock ↔ Investments | NOT INVESTIGATED — no direct Stock/Investments route, service injection, event or query path located |
 | 5.6 | Payroll ↔ Treasury | NOT INVESTIGATED |
 | 5.7 | Payroll ↔ Receivables | NOT INVESTIGATED |
 | 5.8 | Payroll ↔ Payables | NOT INVESTIGATED |
@@ -549,6 +549,34 @@ Continue source-wide trace for the six uninvestigated pairs, determine the curre
 ### Pass 3 follow-up
 
 Trace Treasury feed scope/authorization and standalone behavior, confirm the Loan→Tax ingestion mode, inspect Assets collateral reference lifecycle and reconcile the Loan-to-Hedge planned gap with existing issue ownership. Continue remaining module pairs only after those source findings are recorded. Do not create a duplicate remediation issue where #1037 or an existing module issue already owns the gap.
+
+## 11.15 Pass 4 — Stock against the remaining eight business modules
+
+**Pass status: 0 / 8 pairs VERIFIED.** The source review confirms two distinct declared-but-unimplemented operational relationships (Payables and Receivables) and the already tracked Projects material workflow. No other direct Stock pairings were established from the inspected application/service sources. Uninvestigated relationships remain explicitly unresolved. No tests were executed.
+
+| Pair | Direction and current evidence | Classification / outstanding verification |
+|---|---|---|
+| Stock ↔ Payroll | No Stock/Payroll service injection, route, event, query or producer/receiver was located in the inspected app/service paths. Payroll run-lifecycle source has no Stock dependency. | NOT INVESTIGATED. Confirm through remaining scheduled jobs, external payroll connectors and source-wide references before recording confirmed absence. |
+| Stock ↔ Treasury | No direct Stock/Treasury route, service injection, event, query or adapter was located. Stock purchase uses a Books ledger offset account (cash/bank or AP liability); that is a journal-account reference, not a Treasury account/service integration. | NOT INVESTIGATED. Confirm no bank settlement, inventory financing or cash forecast dependency in remaining background/connector code. |
+| Stock ↔ Receivables | Stock specification depicts Receivables supplying a sales-order/dispatch quantity. Receivables invoice creation accepts a SKU string as invoice-line data, but the inspected service does not call Stock, reserve stock, dispatch inventory or carry a Stock movement identity. Stock's own sale path calculates COGS independently. | DECLARED ONLY. Determine whether order-to-cash inventory reservation/dispatch is intended current scope or a future/manual workflow. Do not infer an integration from free-text SKU fields. |
+| Stock ↔ Payables | Stock specification describes purchase-order/goods-received-note and landed-cost interaction with Payables, and describes Stock receipt confirmation as input to AP three-way matching. Payables service persists PO and receipt records in its own DB; receipt rows carry supplier/PO, receipt number/type, monetary received amount, receiver and inspection status, but no Stock SKU/item, quantity/UoM, warehouse or Stock movement identity. Stock recordInventoryPurchase independently records item, quantity, unit cost, AP/cash offset, updates quantity/cost layers and posts through Books. Main src/app.js composition mounts Stock and Payables independently; neither app receives the other's service. | PARTIAL / DECLARED ONLY — no production adapter/shared receipt identity. #1120 now owns the bounded Payables↔Stock PO/expected-receipt and actual physical-receipt contract. This is distinct from #1115 Payables→Projects WBS attribution and #1116 Projects↔Stock materials. |
+| Stock ↔ Tax | No direct Stock/Tax route, service injection, event, query or adapter was located. Stock's specification describes GST input tax treatment through semantic Books account roles and Books posting rules; this is not a direct Tax-module contract. | NOT INVESTIGATED. Inspect Tax reporting/import routes and external tax integrations before confirming no interaction. |
+| Stock ↔ Assets | Stock specification explicitly excludes fixed assets held for long-term use, which are owned by Assets; Stock owns resale inventory and consumables. No Stock/Assets service interface or event path was located in inspected app/service source. | NOT INVESTIGATED. Distinguish the business ownership boundary from any future asset-tagging, spare-parts or maintenance workflow; do not create a relationship without a source-backed contract. |
+| Stock ↔ Projects | Stock specification declares receipt of project consumption allocations and return of material cost allocation. Projects records local WBS cost entries and emits PROJECT_COST_ALLOCATED to Books; Stock movement records have no project/WBS source identity and neither app is injected into the other. | PARTIAL — intended two-way material request/actual-cost workflow is not implemented; #1116 owns the contract, adapters and reconciliation. |
+| Stock ↔ Investments | No direct Stock/Investments route, service injection, event, query or adapter was located in the inspected app/service source. | NOT INVESTIGATED. Complete remaining source-wide references before confirming absence. |
+
+### Pass 4 source and ownership observations
+
+- Stock's current core inventory purchase path is a Stock-owned transaction that calls the Books ledger facade; it is not a Payables service call, even though the selected Books offset account may be AP control.
+- Payables goods receipts and Stock inventory receipts currently represent separate local records. Payables receipt values are monetary and lack item/quantity/location identity; Stock purchase records have item/quantity/cost layers but no Payables PO/GRN identity. This is the concrete reason #1120 is independently actionable.
+- Stock's declared Receivables sales-order/dispatch relationship is not evidenced by the current invoice-line SKU field. SKU text does not establish reservation, dispatch, stock availability, COGS, return or AR invoice linkage.
+- Stock's Projects material request/actual cost workflow is separately owned by #1116; do not duplicate it in #1120 or #1036.
+- Stock and Assets have distinct domain ownership: Stock handles inventory/consumables; Assets handles fixed assets held for use. A future maintenance/spares workflow would need its own evidence and contract rather than assuming it exists.
+- No tests were executed in this source/documentation pass. Existing Stock and Payables tests should be mapped to the new contract during #1120 AC-01 and extended for mounted production delivery once AC-02/AC-03 are accepted.
+
+### Pass 4 follow-up
+
+Continue the remaining module pairwise passes in the prescribed order. Separately, #1120 begins with AC-01 source/schema/route/test reconciliation; implementation is blocked pending #1109 contract definition and #1104 architecture approval.
 
 ### Platform-service inventory — discovery register
 
