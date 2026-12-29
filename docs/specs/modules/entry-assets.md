@@ -49,6 +49,13 @@ flowchart LR
     ASSETS -.->|"Depreciation & disposal<br/>schedules"| TAX
 ```
 
+### Current implementation status — Treasury and Tax boundaries
+
+- **Assets→Books:** Implemented through the durable `asset_events_outbox` and Books-owned journal derivation.
+- **Assets↔Treasury:** No Assets/Treasury client, service injection, event, query or settlement callback is implemented. Asset disposal/acquisition accounting may use the Books account role `treasury.cash_at_bank`; this is a ledger-account reference, not a Treasury transaction or bank-evidence link. Treasury bank-statement reconciliation remains separate.
+- **Assets→Tax:** Tax depreciation/balancing-adjustment schedules are a declared target relationship. No Assets producer or Tax receiver/feed was located in current source; reconcile under #1037.
+- **External cash evidence:** A sale proceeds amount on an Assets disposal is an operational fact used to derive the Books journal. It is not, by itself, proof that the bank received funds or that Treasury matched a bank statement line.
+
 ### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
 
 | In-Scope (`Entry.Assets` Owns) | Out-of-Scope (Owned Elsewhere) |
