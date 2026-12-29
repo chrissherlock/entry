@@ -83,9 +83,13 @@ Entry already has bearer-token infrastructure. This architecture must assess and
 
 ### 4.1 Scoped API service credentials (`ent_...`)
 
-The current implementation in `src/models/auth/auth.js` provides opaque bearer secrets, hashed persistence, explicit permission lists, optional ledger restrictions, expiry, revocation and issuer permission non-escalation. Managed integration credentials resolve to a tenant-local integration record; generic service tokens are a distinct principal type and do not automatically become typed human/integration principals.
+The current implementation in `src/models/auth/auth.js` provides opaque `ent_` bearer secrets, hashed persistence, explicit permission lists, optional ledger restrictions, revocation and issuer permission non-escalation. Expiry is optional at creation. The tenant/system slug in the token prefix selects the tenant authentication context; it is not a canonical identity for the calling module or service. The current token record has no required recipient/audience binding.
 
-These credentials are an existing authentication and coarse API-permission capability. The existence of a valid token does not, by itself, prove that a producer may invoke a particular receiving module, event type, business operation or resource scope. Current optional expiry and the lack of a demonstrated mandatory per-receiver audience/delegation chain require explicit assessment.
+**Generic service-token boundary:** A generic token authenticates as `principalType: service_token`, with `id: null` and a credential `tokenId`; it does not resolve a durable service-account principal. [#639](https://github.com/chrissherlock/entry/issues/639) explicitly keeps generic service tokens out of Core until a durable service-account record, credential-to-principal binding, Core membership and receiver support are implemented and accepted. Do not treat `service_token` as `service_account` or as the canonical identity of a first-party module service.
+
+**Integration-token boundary:** A credential linked to a managed integration resolves the tenant-local integration record and an `integration` principal. That is a distinct principal class and does not automatically identify a first-party Entry module service.
+
+The existing `ent_` mechanism remains an authentication/credential capability to assess and potentially reuse (including its verifier and lifecycle controls); it is not, in its current generic form, sufficient as the cross-module service identity contract. Any reuse must first establish durable service identity binding, exact recipient/audience, expiry/revocation semantics and the approved #1104 delegation/receiver-authorisation contract. A valid token or its coarse permission list does not, by itself, prove that a producer may invoke a particular receiving module, event type, business operation or resource scope.
 
 ### 4.2 Signed shared identity context (`erp2.*`)
 
