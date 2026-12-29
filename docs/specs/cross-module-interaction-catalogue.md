@@ -300,3 +300,10 @@ The difference between a module exposing a reconciliation endpoint and Books act
 ### 11.1.1 Payroll posting fallback distinction
 
 The Payroll main application composition supplies `resolveAccountingCommands` from `src/app.js`, so its normal `/payroll/api/v1/runs` and calculation-batch posting path use the durable `payroll_posting_operations` intent and Books `journal.post_external` command. `apps/payroll/run-lifecycle-service.js` also retains a fallback branch that calls the injected Books ledger's `createJournalEntry()` directly when `accountingCommands` is absent. The inspected main composition does not take that branch; the fallback remains reachable to standalone service/test constructions without the command adapter. Catalogue this as a non-main/test fallback, not as a second verified production posting path. The canonical production contract is the durable command path.
+
+
+### 11.1.2 Loan producer/Books consumer mismatch
+
+The current Loan source exposes live producers for LOAN_LIABILITY_RECLASSIFIED and LOAN_MODIFIED_OR_EXTINGUISHED. The Loan outbox dispatcher allows both event types, and Books' namespace allowlist accepts them. The inspected Books line builder does not contain event-specific derivation for either type, and the default posting-rule presets contain no matching uppercase event mapping. The existing Loan outbox integration test dispatches LOAN_INTEREST_ACCRUED and LOAN_REPAYMENT_POSTED; the Loan remediation tier-one test checks reclassification/modification calculations but does not dispatch these events to Books.
+
+The source review therefore finds a producer/consumer contract gap, not merely an unverified future capability. #1112 owns the focused remediation. LOAN_INTEREST_ADJUSTED is separately classified as a Books handler-only type because no current Loan producer was located.
