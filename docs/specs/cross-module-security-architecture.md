@@ -264,6 +264,8 @@ A producer-to-capability grant MUST be explicit, governed and independently veri
 
 A grant MUST be specific enough that a receiver can answer: “May this authenticated actor, for this subject, invoke this action on this resource at this time?”
 
+Existing credential permission lists, integration capability tiers, module-registry membership, event-namespace ownership, dispatch HMAC proofs and signed identity-context claims are not, individually or collectively by implication, a producer-to-capability grant. They may establish caller authentication, identity, namespace ownership or coarse scope, but the receiver still requires an explicit grant/policy decision for the exact subject, actor, recipient, action and resource. Current implementation evidence and gaps are recorded in the cross-module interaction inventory and #1104 AC-04.
+
 ### 8.2 Grant issuance and governance
 
 Grant creation, modification, approval and revocation MUST be restricted to an explicitly governed administrative capability. A producer MUST NOT create or broaden its own grant. An issuer MUST NOT delegate authority it does not possess. Self-approval and incompatible duties MUST be prevented or governed by the applicable SoD policy.
@@ -279,8 +281,8 @@ Delegation MUST be attenuating: a child grant cannot widen tenant, recipient, ac
 The contract distinguishes:
 
 - **User-delegated:** a human/integration initiates an action and an authorised module performs a constrained downstream operation on that subject's behalf. The original subject remains attributable.
-- **Service-owned:** a registered system/service principal initiates an autonomous operation under its own narrowly scoped mandate, such as a scheduled depreciation calculation. No human actor is invented.
-- **Mixed workflow:** a human authorises a standing arrangement and a system later executes within it. The system principal is the execution initiator; the original authorisation/mandate is linked as causation/authority evidence, not falsely represented as a contemporaneous human action.
+- **Service-owned:** tenant-owned autonomous business work uses a registered tenant-scoped service-account subject under #639 once its receiver/runtime support is implemented; platform-owned work uses a canonical platform service identity. The immediate executing module/service actor remains separately identified. No human actor is invented.
+- **Mixed workflow:** a human authorises a standing arrangement and a non-human principal later executes within it. The actual execution initiator (service-account subject for tenant-owned work, or canonical platform service identity for platform-owned work) is recorded separately; the original human authorisation/mandate is linked as causation/authority evidence, not falsely represented as a contemporaneous human action. A generic null/system actor is not permitted.
 
 ## 9. Receiving-module authorisation
 
