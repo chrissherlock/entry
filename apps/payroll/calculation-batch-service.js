@@ -7,7 +7,7 @@
  */
 
 import crypto from 'node:crypto';
-import { utcNowIso, runInTransaction } from '../../src/models/ledger/db.js';
+import { utcNowIso, runInTransaction } from '../../packages/shared-runtime/index.js';
 import { LedgerError, validateDate } from '../../src/models/ledger/ledger.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 import { classifyLegacyPayrollCurrency, normalizePayrollCurrency } from './payroll-currency.js';
