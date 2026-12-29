@@ -1038,6 +1038,18 @@ export function createLedger(db, options = {}) {
         }
       }
 
+      const journalEntryCount = Number(
+        db.prepare('SELECT COUNT(*) AS count FROM journal_entries WHERE ledger_id = ?').get(ledger.id).count
+      );
+      if (journalEntryCount > 0) {
+        throw new LedgerError(
+          'Cannot delete a bookkeeping system that contains posted journal history. Archive it instead.',
+          409,
+          'LEDGER_HAS_POSTED_HISTORY',
+          { ledgerId: ledger.id, journalEntryCount }
+        );
+      }
+
       storageKeysToCheck = db
         .prepare('SELECT DISTINCT storage_key AS storageKey FROM entry_attachments WHERE ledger_id = ?')
         .all(ledger.id)
