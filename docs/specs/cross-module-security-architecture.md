@@ -398,3 +398,18 @@ Any change to canonical principal types, delegation semantics, grant scope, rece
 The proposed [Cross-Module Business Interaction Catalogue](cross-module-interaction-catalogue.md), tracked by [#1109](https://github.com/chrissherlock/entry/issues/1109), is the business-facing inventory of interactions protected by this security architecture. It distinguishes business events, commands, queries, acknowledgements/results and transport/security envelopes, and records producer/receiver ownership and business meaning.
 
 This security specification continues to own authentication, initiating-principal identity, delegation, producer authority and receiving-module enforcement. Catalogue entries must reference those security requirements rather than define a competing security model. The catalogue is not yet complete; #1109 owns its full source-backed inventory and reconciliation.
+
+
+## 21. External integration and outbound webhook destination trust
+
+Entry's generic external integration platform is an implemented capability: managed integration identities (`int:<slug>`), scoped canonical accounting commands, external-reference reconciliation, and HMAC-signed transactional webhook subscriptions are present. The sample POS integration test exercises a real external-app HTTP workflow. This does not establish that any named bank, ATO, payroll provider or payment provider is connected.
+
+The outbound webhook path crosses Entry's trust boundary. Current source review found that:
+- `src/models/integrations/outbox.js::createSubscription` validates a target URL using an HTTP(S)-prefix check; no normative host/IP allowlist, private/reserved-address policy or DNS validation is present in the inspected function.
+- `dispatchPendingDeliveries()` fetches the persisted target URL. The inspected implementation does not explicitly define redirect-hop validation, DNS rebinding protection, connection pinning or network-level egress restrictions.
+- The signed event envelope includes ledger identity, correlation, occurrence time and business payload; destination misconfiguration can disclose sensitive financial/business event data.
+- Subscription create/rotate audit attribution is incomplete in the current integrations router/model; #1103 owns the shared audit/provenance requirement.
+
+**Normative requirements for the accepted architecture:** webhook destinations must be validated at configuration and delivery time against an approved egress policy; hostname resolution, address class, redirect, TLS/protocol, proxy and DNS-change semantics must be explicit; prohibited or unresolved destinations fail closed without marking delivery successful; signed payloads are sent only to the approved recipient boundary; and the policy must be testable in supported deployment modes.
+
+**Open decision:** the exact destination allowlist/address policy, DNS resolution/pinning strategy, redirect behaviour, HTTPS/TLS requirements, development/test exceptions and network egress enforcement mechanism are not yet selected. These are material security decisions and must be recorded in the ADR process before implementation. [#1122](https://github.com/chrissherlock/entry/issues/1122) owns the bounded enforcement work and is blocked on this architecture decision. No implementation is authorised by this section.
