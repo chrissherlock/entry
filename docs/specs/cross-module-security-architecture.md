@@ -60,6 +60,20 @@ The current shared-identity implementation in `packages/shared-identity/index.js
 
 This is an identity/context assertion, not automatically a producer permission. Generic service tokens are not silently converted into typed human or integration principals. Audience, accounting scope, expiry and receiver verification must be checked on the actual path; the existence of helper functions does not prove universal adoption.
 
+### 4.2.1 Interactive login and session authority — convergence requirement
+
+The current main application has a concrete overlap between the active login/session path and an unused second session implementation in the shared identity package. This is an architectural defect to resolve, not a target state to preserve.
+
+- The mounted §/auth/login§ controller calls the Catalog or tenant-local authentication service. §src/models/auth/auth.js§ validates the local user and creates a hashed opaque session in that database's §sessions§ table. The browser cookie is §entry_session§. Request middleware resolves and validates the session against the appropriate Catalog or tenant store, including expiry and disabled-user state.
+- §src/app.js§ also opens §identity.db§ and creates §createSharedIdentity§ for signed §erp2§ context issuance/verification. The package initialises §shared_users§ and §shared_sessions§ and exports an alternative password/user/session API with the §erp_shared_session§ cookie. The inspected main-app login, cookie and middleware paths do not call that alternative §authenticate§ / §resolveSession§ API; repository search found its use in tests, not in the mounted login path.
+- Therefore the active production login path is §entry_session§ plus Catalog/tenant-local session persistence. The shared package's §shared_sessions§ API is a second, currently unused implementation; it is not an active second login flow and must not be introduced as one.
+
+**Normative target:** one canonical interactive identity/session service contract and one authoritative session lifecycle across Entry. Login, password/authenticator verification, session issuance, validation, expiry, revocation, logout, disablement, duty/context switching, tenant binding and current-principal resolution MUST be defined once. Catalog, tenant-local and satellite deployment modes may use storage adapters only where distinct ownership/trust boundaries require them; they MUST NOT implement divergent authentication/session semantics or create duplicate identities.
+
+The current §entry_session§ behaviour is the production baseline until a reviewed migration decision is accepted. Do not switch to §erp_shared_session§ or maintain both as supported login cookies. Do not assume the existing §shared_users§ schema can replace tenant-local users: its global username uniqueness and simplified role/app-access fields do not demonstrate equivalence to tenant-scoped users, roles, duty/SoD, system access and ledger restrictions. The design must first specify canonical identity keys, tenant scoping, role and permission ownership, Catalog versus single-database resolution, session revocation and satellite validation.
+
+The architecture must select one of two defensible storage arrangements: (a) a genuinely central tenant-aware identity/session store with explicit tenant partitioning and complete preservation of existing authorisation semantics; or (b) separate physical identity/session stores for distinct trust/ownership domains behind one canonical shared service API and identical lifecycle/conformance rules. It must not retain a second unused user/session implementation without a bounded purpose. Any superseded tables, cookie names, APIs, migrations and tests must have explicit retirement criteria.
+
 ### 4.3 First-party dispatch HMAC
 
 The current module-dispatch proof in `packages/shared-config/trusted-url.js` binds a canonical module key, module GUID and idempotency key under a shared internal secret. The current proof does not cryptographically bind the initiating principal, recipient, event type, resource scope or payload. It is a producer-origin proof and is not a delegated-authority grant.
