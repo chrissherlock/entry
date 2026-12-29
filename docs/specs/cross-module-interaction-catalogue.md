@@ -1561,3 +1561,38 @@ A focused follow-up source pass refined the distinction between shared audit ava
 - These findings refine, rather than change, §11.26.10: durable event/inbox identifiers remain the audit join; the two Leasing-facing operational adapters lack the trace hop link and should be corrected under #1129. Do not solve this by making trace storage authoritative or mandatory for business persistence.
 
 **Disposition:** Audit storage remains distributed by domain, with common lineage and queryability as the requirement. The source inventory is still PARTIAL. No tests were executed in this source/documentation pass.
+
+### 11.26.13 Trace-store deployment and resilience test-coverage reconciliation — 2026-12-29
+
+The source and existing test inventory were reconciled against the outstanding trace-store verification questions in §11.26.5.
+
+**Deployment wiring**
+
+- Catalog construction attempts to create a durable `traces.db` by default using the resolved trace-store limits. If creation fails, Catalog logs a warning and continues without the durable store; the main app then creates an in-memory request tracer.
+- `createApp()` uses an explicitly injected `options.traceStore` first, or the Catalog trace store in Catalog-managed mode. In single-database mode there is no default durable trace store in the inspected composition; it uses bounded in-memory tracing unless a store is explicitly injected.
+- `disableTraceStore` is an explicit Catalog option used by fixtures that do not exercise persistence. This is not the same as an unexpected store-construction failure.
+
+**Existing test evidence — inspected, not executed in this pass**
+
+| Test | Existing coverage | Remaining limitation |
+|---|---|---|
+| `test/integration/core/request-trace-store.test.js` | Durable persistence across store instances; tenant filtering; trace-count pruning with cascading event cleanup; per-trace event cap; retention expiry; bounded queue/drop behaviour; downstream lookup by upstream trace ID with tenant filtering; upstream retention after event trimming; v3→v4 migration; batched trimming/recounting; trace-ID case normalization. | The bounded-queue test proves a third event is dropped with a two-event queue and that callers are not blocked. No deterministic worker `error`/unexpected-exit injection test was found. |
+| `test/integration/core/request-tracing-store.test.js` | Worker-backed traces are immediately visible in the in-process cache before durable flush; detached background work creates and persists a trace when no HTTP context exists. | Does not prove every production module worker passes the configured tracer/context. |
+| `test/unit/shared/request-tracing.test.js` | In-memory retention, upstream/W3C correlation, tenant/request search, redaction, asynchronous span restoration, concurrency isolation and fallback when the store's record operation fails. | Exercises request-tracer fallback, not an actual trace-store worker crash or process termination. |
+| `test/integration/catalog/catalog-trace-store-option.test.js` | `disableTraceStore: true` leaves `catalog.traceStore` null and does not create `traces.db`. | Does not prove Catalog's default durable-store construction, failure-to-create fallback, or the full single-database injected/uninjected app wiring. |
+| `test/integration/catalog/request-tracing-auth.test.js` | Catalog-wide versus tenant-scoped trace search/detail/export access and sanitised trace bundles. | Does not prove audit-history traversal across module-owned durable records; trace search is diagnostic observability. |
+
+**Worker failure behaviour observed in source**
+
+- A worker `error` or unexpected exit sets `workerFailed`, counts queued/in-flight events as failed, clears the pending queue and settles flush waiters.
+- Subsequent `recordEvent()` calls are rejected/dropped while the failed worker remains unavailable; no automatic worker restart was identified.
+- This is an intentional diagnostics fail-open boundary for business operations, not a safe durability guarantee for audit evidence. The failure state must be visible in diagnostics and must not cause callers to mistake trace absence for proof that no action occurred.
+
+**Remaining verification**
+
+1. Add deterministic coverage for worker error and unexpected exit, including queued/in-flight event accounting, flush/close completion and subsequent record rejection.
+2. Prove Catalog default durable-store creation and fallback when the store cannot be created, plus single-database explicit-injection and in-memory-default behaviour at app level.
+3. Verify trace search/related-trace access remains tenant-scoped when a trace is partially persisted or one linked store is unavailable.
+4. Keep durable audit traversal independent: missing/dropped/pruned trace events must not break the durable business-action chain.
+
+**Disposition:** Existing tests cover most normal persistence, queue-capacity, pruning, retention, correlation and tenant-isolation behaviours, but worker failure and full app deployment wiring remain unverified. No tests were executed in this source/documentation pass. #1103 retains audit traversal/durability; #1129 retains cross-module propagation; this catalogue records the shared-service evidence and gaps.
