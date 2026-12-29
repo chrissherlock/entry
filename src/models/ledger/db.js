@@ -1641,7 +1641,7 @@ export function ensureAuthTables(db, options = {}) {
     const runAuthSetup = () => {
       timing.measure('roleSetupMs', () => ensureRolesTable(db));
 
-      db.exec(`
+      timing.measure('authSchemaDdlMs', () => db.exec(`
         CREATE TABLE IF NOT EXISTS users (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           username TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -1753,7 +1753,7 @@ export function ensureAuthTables(db, options = {}) {
         CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
         CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC, id DESC);
         CREATE INDEX IF NOT EXISTS idx_audit_logs_target ON audit_logs(target_type);
-      `);
+      `));
 
       timing.measure('usersColumnEnsureMs', () => ensureUsersTableColumns(db));
 
@@ -3227,7 +3227,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   }
   fs.mkdirSync(attachmentsDir, { recursive: true });
 
-  const db = new DatabaseSync(dbPath);
+  const db = timing.measure('databaseOpenMs', () => new DatabaseSync(dbPath));
   db.attachmentsDir = attachmentsDir;
   if (autoTempAttachmentsDir) {
     const origClose = db.close.bind(db);
@@ -3267,13 +3267,13 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
     }
   }
 
-  const existingAccountsTable = db
+  const existingAccountsTable = timing.measure('accountsTableProbeMs', () => db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'accounts'")
-    .get();
+    .get());
 
   // Capture the actual on-disk alpha database before any ensure-schema helper
   // can make additive changes. The shared runner must not overwrite this copy.
-  const startingSchemaVersion = getSchemaVersion(db);
+  const startingSchemaVersion = timing.measure('startingSchemaVersionReadMs', () => getSchemaVersion(db));
   if (existingAccountsTable && dbPath !== ':memory:' && startingSchemaVersion < 7) {
     db.exec('PRAGMA wal_checkpoint(FULL);');
     const preUpgradeBackup = `${dbPath}.pre-v7.bak`;
