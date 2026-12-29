@@ -10,7 +10,7 @@ const skipPattern = 'PDF text-layer extraction|Tesseract OCR';
 const shardCount = positiveInteger(process.env.ENTRY_TEST_SHARDS, 4, 'ENTRY_TEST_SHARDS');
 const concurrency = positiveInteger(
   process.env.ENTRY_TEST_CONCURRENCY,
-  Math.max(1, os.availableParallelism()),
+  Math.max(1, Math.ceil((os.availableParallelism() * 2) / shardCount)),
   'ENTRY_TEST_CONCURRENCY',
 );
 
