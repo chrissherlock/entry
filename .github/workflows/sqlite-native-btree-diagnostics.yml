@@ -47,11 +47,12 @@ jobs:
         run: python3 scripts/test-support/instrument-node-sqlite-btree.py node-src/deps/sqlite/sqlite3.c
 
       - name: Build diagnostic Node.js runtime
+        timeout-minutes: 20
         working-directory: node-src
         run: |
           set -euo pipefail
           ./configure --without-npm
-          make -j"$(nproc)"
+          make -j2
           out/Release/node --version
           out/Release/node -p "JSON.stringify({node: process.version, sqlite: process.versions.sqlite})"
           test "$(out/Release/node -p 'process.version')" = "v26.13.1"
