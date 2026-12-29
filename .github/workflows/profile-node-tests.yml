@@ -40,6 +40,19 @@ jobs:
           cc -shared -fPIC -O2 -Wall -Wextra \
             scripts/test-support/sqlite-fcntl-lock-trace.c \
             -o .artifacts/libsqlite-fcntl-lock-trace.so
+      - name: Inspect Node SQLite symbol visibility for deeper runtime tracing
+        run: |
+          set -euo pipefail
+          node_bin="$(command -v node)"
+          {
+            echo "## Node SQLite symbol visibility"
+            echo 'Node binary:'
+            echo "`$node_bin`"
+            echo 'Dynamic SQLite symbols:'
+            nm -D "$node_bin" 2>/dev/null | grep -E 'sqlite3_(busy_timeout|busy_handler|step|prepare_v2|extended_errcode|WalBeginWriteTransaction|BtreeBeginTrans)' || echo 'No matching SQLite symbols exported dynamically.'
+            echo 'Linked SQLite libraries:'
+            ldd "$node_bin" 2>/dev/null | grep -i sqlite || echo 'No dynamically linked SQLite library detected.'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Run full-suite timing, V8 CPU profile and SQLite WAL lock trace
         env:
           LD_PRELOAD: ${{ github.workspace }}/.artifacts/libsqlite-fcntl-lock-trace.so
