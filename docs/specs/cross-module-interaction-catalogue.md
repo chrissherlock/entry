@@ -918,6 +918,11 @@ The header comment in `packages/shared-config/index.js` previously stated that e
 - Business interaction and service dependency catalogue: #1109.
 - Books control-balance bridge coverage: #1119.
 - Leasing producer-side event schema validation: #1118.
+- Complete module-wide audit and actor attribution adoption: #1128 (child of #1103; common contract/traversal remains #1103).
+- End-to-end trace-context propagation across modules, workers and external boundaries: #1129 (child of #1104).
+- Complete canonical versioned contract registry and runtime producer/receiver schema enforcement: #1131 (child of #1041; coordinate #1104 and #1109).
+- Governed configuration and secret-management architecture: #1132 (child of #1041; coordinate #1104).
+- Treasury provider PAYMENT→Books posting prerequisite: #1133 (child of #1041; separate from the implemented Treasury→Leasing operational adapter).
 - Stock/Leasing technical registry metadata reconciliation: #1045.
 
 
