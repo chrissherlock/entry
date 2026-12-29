@@ -1279,7 +1279,7 @@ The repository contains background execution primitives, but no common scheduler
 
 ### 11.24.16 Platform-service-to-Books generic helper dependency boundary
 
-The platform-owned Core, Catalog and ERP identity domains currently import generic transaction/time helpers from the Books ledger database module. This is distinct from the shared migration-runner cycle in §11.24.13 and is not covered by the completed satellite import migration in #1121.
+The platform-owned Core, Catalog, ERP identity and shared middleware domains currently import generic transaction/time/money helpers from the Books ledger database module. This is distinct from the shared migration-runner cycle in §11.24.13 and is not covered by the completed satellite import migration in #1121.
 
 **Confirmed direct consumers**
 
@@ -1293,19 +1293,21 @@ The platform-owned Core, Catalog and ERP identity domains currently import gener
 | `src/models/core/parties.js` | `utcNowIso`, `withTransaction` |
 | `src/models/core/reference-data.js` | `utcNowIso` |
 | `src/models/core/system-currency.js` | `utcNowIso`, `withTransaction` |
-| `src/controllers/core.js` | `withTransaction` |
+| `src/controllers/core.js` | `withTransaction`; `formatCentsToDecimal` from Books accounting helpers (neutral equivalent: `formatMinorUnits(cents, 2)`) |
+| `src/middleware/logger.js` | `utcNowIso` |
+| `src/middleware/idempotency.js` | `utcNowIso` |
 | `src/models/catalog/deidentify.js` | `utcNowIso` |
 | `src/models/erp/identity-verification-schema.js` | `withTransaction` |
 | `src/models/erp/erp-db.js` | `utcNowIso` (also imports Books `LedgerError`; separate error-type dependency is outside #1135) |
 | `src/models/erp/identity-verification.js` | `withTransaction` |
 
-The equivalent neutral exports already exist in `packages/shared-runtime/index.js`. After #1121, the Books database facade delegates generic transaction/time helpers to shared-runtime while retaining its public compatibility API and tracing bridge registration. Core, Catalog de-identification and ERP identity-schema services should consume the neutral primitives directly; they should not load Books ledger persistence merely to obtain generic mechanics.
+The equivalent neutral exports already exist in `packages/shared-runtime/index.js` and `packages/shared-runtime/money.js`. After #1121, the Books database facade delegates generic transaction/time helpers to shared-runtime while retaining its public compatibility API and tracing bridge registration. Core model services/controllers, shared middleware, Catalog de-identification and ERP identity-schema services should consume the neutral primitives directly; they should not load Books ledger persistence/accounting wrappers merely to obtain generic mechanics.
 
 Core-specific `CoreError`, schema ownership, governance, membership, audit policy, party/reference-data rules and system-currency business behaviour remain Core-owned. The tracing bridge is registered by central application composition through `src/middleware/request-tracing.js`; it is not a reason for Core service modules to import Books DB.
 
 **Residual error-type dependency:** `src/models/erp/erp-db.js` also imports `LedgerError` from `src/models/ledger/ledger.js` and uses it as a status/code error type for ERP failures. This is not a transaction/time helper and is explicitly outside #1135. The current source does not establish whether `LedgerError` is intended as a legacy application-wide HTTP error contract or whether ERP should own/use a neutral error type. Keep this as an unresolved architecture disposition pending review of error-handler and test compatibility; no separate remediation issue is created until that decision is made.
 
-**Ownership and remediation:** [#1135](https://github.com/chrissherlock/entry/issues/1135) owns the thirteen-file generic import correction, semantic-preservation tests and architecture regression invariant. #1109 records the dependency and its consumers; it does not absorb the code change. The separate shared migration-runner cycle is owned by [#1134](https://github.com/chrissherlock/entry/issues/1134).
+**Ownership and remediation:** [#1135](https://github.com/chrissherlock/entry/issues/1135) owns the fifteen-file generic import correction, semantic-preservation tests and architecture regression invariant. #1109 records the dependency and its consumers; it does not absorb the code change. The separate shared migration-runner cycle is owned by [#1134](https://github.com/chrissherlock/entry/issues/1134).
 
 **Status:** CONFIRMED SOURCE-LEVEL DEPENDENCY DEFECT; runtime impact and regression behaviour remain to be verified. Source inspection only; no tests executed in this catalogue pass.
 
