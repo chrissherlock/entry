@@ -2221,15 +2221,15 @@ The source and existing test inventory were reconciled against the outstanding t
 - `close()` waits for queued work where possible and terminates a worker already marked failed. A forced process termination can still lose queued diagnostic events.
 - This is an intentional diagnostics fail-open boundary for business operations, not a durability guarantee for audit evidence. Missing traces must never be interpreted as proof that no business action occurred.
 
-**Existing test evidence — inspected, not executed in this pass**
+**Initial test inventory — inspected on 2026-12-29 before #1139 implementation**
 
 | Test | Existing coverage | Remaining limitation |
 |---|---|---|
-| `test/integration/core/request-trace-store.test.js` | Durable persistence across store instances; tenant filtering; trace-count pruning with cascading event cleanup; per-trace event cap; retention expiry; bounded queue/drop behaviour; downstream lookup by upstream trace ID with tenant filtering; upstream retention after event trimming; v3→v4 migration; batched trimming/recounting; trace-ID case normalization. | The bounded-queue test proves a third event is dropped with a two-event queue. No deterministic worker `error`/unexpected-exit injection test was found. |
+| `test/integration/core/request-trace-store.test.js` | Initial coverage: durable persistence, tenant filtering, pruning, retention, bounded queue, correlation, migration and trace-ID normalization. | Initial gap: no deterministic worker `error`/unexpected-exit injection. Addressed by #1139 tests below. |
 | `test/integration/core/request-tracing-store.test.js` | Worker-backed traces are immediately visible in the in-process cache before durable flush; detached background work creates and persists a trace when no HTTP context exists. | Does not prove every production module worker passes the configured tracer/context. |
 | `test/unit/shared/request-tracing.test.js` | In-memory retention, upstream/W3C correlation, tenant/request search, redaction, asynchronous span restoration, concurrency isolation and fallback when the store's record operation fails. | Exercises request-tracer fallback, not an actual trace-store worker crash or process termination. |
-| `test/integration/catalog/catalog-trace-store-option.test.js` | `disableTraceStore: true` leaves `catalog.traceStore` null and does not create `traces.db`. | Does not prove Catalog's default durable-store construction, failure-to-create fallback, or the full single-database injected/uninjected app wiring. |
-| `test/integration/catalog/request-tracing-auth.test.js` | Catalog-wide versus tenant-scoped trace search/detail/export access and sanitised trace bundles. | Does not test related-trace access when persistence is partial or unavailable; it also does not prove audit-history traversal across module-owned durable records. |
+| `test/integration/catalog/catalog-trace-store-option.test.js` | `disableTraceStore: true` leaves `catalog.traceStore` null and does not create `traces.db`. | Initial gap: default construction, fallback and app ownership. Addressed by #1139 tests below. |
+| `test/integration/catalog/request-tracing-auth.test.js` | Initial coverage: Catalog-wide versus tenant-scoped search/detail/export access and sanitised bundles. | Initial gap: partial/throwing related reads and explicit diagnostic-versus-audit limitation. Addressed by #1139 tests below; audit-history traversal remains owned by #1103. |
 
 **Tenant-scoped related-trace path observed in source**
 
@@ -2238,18 +2238,25 @@ The source and existing test inventory were reconciled against the outstanding t
 - When the durable store becomes unavailable, the request tracer falls back to its local in-process trace cache. Related-trace lookup and the export route retain the tenant filter on that local path.
 - This establishes the source-level tenant filter on both durable and local-cache paths. It does **not** prove that related traces from other workers remain available during a partial store failure, or that a cross-tenant result cannot escape under injected store errors; deterministic failure-injection coverage remains outstanding.
 
-**Remaining verification**
+**Verification outcomes — #1139**
 
-1. Add deterministic coverage for worker `error` and unexpected exit, including queued/in-flight event accounting, flush/close completion and subsequent record rejection.
-2. Prove Catalog default durable-store creation and fallback when the store cannot be created, plus single-database explicit-injection and in-memory-default behaviour at app level.
-3. Exercise tenant-scoped related-trace access when persistence is partial or the durable store's related-trace/detail reads fail; verify no cross-tenant trace is returned and document that traces from other workers may be unavailable.
-4. Keep durable audit traversal independent: missing, dropped or pruned trace events must not break the durable business-action chain.
+1. **Worker lifecycle — VERIFIED.** The injected Worker-compatible test double exercises worker `error`, unexpected `exit` (including an exit following `error`), in-flight plus queued event accounting, flush settlement, later-record rejection, close/termination and batch `write-error` continuation.
+2. **Catalog and single-database deployment — VERIFIED.** Tests prove default durable-store construction at the Catalog's resolved `traces.db` path, propagation of resolved limits, fail-open fallback when construction throws, Catalog ownership across app shutdown, single-database in-memory default, and app closure of an explicitly injected store without closing the caller-owned Books DB.
+3. **Tenant-safe related trace reads — VERIFIED.** Partial related-row results, a throwing detail read and a throwing related-query read all preserve authenticated tenant filtering. The export explicitly states that missing diagnostic traces are not evidence that a business action did not occur or that durable audit history is absent.
+4. **Audit independence — VERIFIED at the diagnostics boundary.** The API and documentation distinguish best-effort trace storage from authoritative business/audit records. Traversal and durability of those distributed audit records remain owned by #1103; trace propagation remains owned by #1129.
 
-**Disposition:** Existing tests cover normal persistence, queue-capacity, pruning, retention, correlation and ordinary tenant isolation. Source inspection confirms Catalog/single-database ownership and the tenant filter on related-trace export. Worker failure injection, full app deployment wiring and partial-persistence related-trace tests remain unverified. No tests were executed in this source/documentation pass. #1103 retains audit traversal/durability; #1129 retains cross-module propagation; this catalogue records the shared-service evidence and gaps.
+**Executed evidence:** On PR head `89be9e547967b7891be755b825d23922fa392284`, CI's per-file diagnostic command passed both affected files:
+- `node --test --test-skip-pattern="PDF text-layer extraction|Tesseract OCR" --test-reporter=spec test/integration/core/request-trace-store.test.js` — PASS.
+- `node --test --test-skip-pattern="PDF text-layer extraction|Tesseract OCR" --test-reporter=spec test/integration/catalog/request-tracing-auth.test.js` — PASS.
+The exact CI command is executed with a 90-second timeout by `scripts/ci-diagnose-test-files.sh`. ESLint, browser smoke, PDF/OCR and dependency-audit checks also passed.
 
-### 11.26.13 implementation update — 2026-12-30 (verification pending)
+**Full-suite CI limitation:** [CI run #52530248008](https://github.com/chrissherlock/entry/actions/runs/52530248008) remains red because the four full-suite shards reproduce the same 18 failing test cases found on base `main` at [CI run #52524376153](https://github.com/chrissherlock/entry/actions/runs/52524376153), with no additional failing test names on this branch. Fifteen test files fail in the isolated diagnostic summary on both base and PR. These existing failures are outside #1139 and are not represented as passing CI.
 
-PR [#1140](https://github.com/chrissherlock/entry/pull/1140) adds the first deterministic verification package. This is implementation progress, not accepted verification; all eight #1139 gates remain unverified until the exact PR head passes focused tests and CI.
+**Disposition:** All eight #1139 acceptance gates are VERIFIED by focused exact-head test evidence. The repository-wide baseline test failures remain visible and are not silently waived or attributed to this PR. #1103 retains audit traversal/durability; #1129 retains cross-module propagation.
+
+### 11.26.13 implementation and verification result — 2026-12-30
+
+PR [#1140](https://github.com/chrissherlock/entry/pull/1140) adds the first deterministic verification package. All eight #1139 acceptance gates are VERIFIED on the exact PR head by the focused per-file diagnostic tests. The full repository CI run remains red only on the same baseline failures already present on base `main`; see the executed evidence above.
 
 - `createTraceStore()` now accepts an optional `workerFactory` seam. Production continues to construct the standard Node `Worker`; tests can provide a controlled Worker-compatible event emitter without global monkey-patching or timing-based failure simulation.
 - `test/integration/core/request-trace-store.test.js` now injects worker `error`, unexpected `exit`, and batch `write-error` while work is pending. It asserts exact-once failed-event accounting, queue clearing, flush settlement, worker availability, later-record rejection, close/termination and continued processing after an ordinary batch write error.
@@ -2257,7 +2264,7 @@ PR [#1140](https://github.com/chrissherlock/entry/pull/1140) adds the first dete
 - Tenant-scoped export cases inject partial related-trace results, throwing detail reads and throwing related-trace reads; the tests assert that only the authenticated tenant's traces appear and that the bundle retains its best-effort storage limitation.
 - `docs/request-tracing.md` now records worker crash versus batch-write-error semantics, the absence of automatic restart/replay, deployment-specific ownership and the rule that missing diagnostic traces are not evidence of missing business/audit history. `src/app.js` now includes that distinction explicitly in every trace export's storage-loss limitations; the tenant-failure test asserts the wording.
 
-**Verification status:** PR #1140 is draft. Tests and exact-head CI have not yet completed. No acceptance gate is marked VERIFIED.
+**Verification status:** PR #1140 has all eight acceptance gates VERIFIED. Full-suite CI remains red on the exact same 18 failing test cases as base `main`; the affected trace-store test files, lint, browser smoke, PDF/OCR and dependency audit pass.
 
 ### 11.26.14 Treasury → Leasing bank-evidenced provider-remittance walkthrough
 
