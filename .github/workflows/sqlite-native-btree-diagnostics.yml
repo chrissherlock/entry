@@ -22,7 +22,7 @@ jobs:
   instrumented-full-suite:
     name: Full-suite profile with native SQLite transaction-state tracing
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Check out Entry
         uses: actions/checkout@v7
@@ -47,12 +47,12 @@ jobs:
         run: python3 scripts/test-support/instrument-node-sqlite-btree.py node-src/deps/sqlite/sqlite3.c
 
       - name: Build diagnostic Node.js runtime
-        timeout-minutes: 20
+        timeout-minutes: 45
         working-directory: node-src
         run: |
           set -euo pipefail
           ./configure --without-npm
-          make -j2
+          make -j"$(nproc)"
           out/Release/node --version
           out/Release/node -p "JSON.stringify({node: process.version, sqlite: process.versions.sqlite})"
           test "$(out/Release/node -p 'process.version')" = "v26.13.1"
