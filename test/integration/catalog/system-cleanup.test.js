@@ -40,7 +40,13 @@ function installSqliteIteratorTracker(activeIterators, redactSql) {
     activeIterators.set(id, record);
     return {
       next(...nextArgs) {
-        const result = iterator.next(...nextArgs);
+        let result;
+        try {
+          result = iterator.next(...nextArgs);
+        } catch (error) {
+          activeIterators.delete(id);
+          throw error;
+        }
         record.steps += 1;
         if (result.done) activeIterators.delete(id);
         return result;
@@ -1309,7 +1315,13 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
         activeCatalogIterators.set(id, record);
         return {
           next(...nextArgs) {
-            const result = iterator.next(...nextArgs);
+            let result;
+            try {
+              result = iterator.next(...nextArgs);
+            } catch (error) {
+              activeCatalogIterators.delete(id);
+              throw error;
+            }
             record.steps += 1;
             if (result.done) activeCatalogIterators.delete(id);
             return result;
@@ -1590,10 +1602,13 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       if (child.exitCode !== null || child.signalCode !== null) return resolve();
       child.once('close', resolve);
     })));
-    await catalog?.closeAll();
-    restoreParentIteratorTracker();
-    fs.rmSync(barrierDir, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
+    try {
+      await catalog?.closeAll();
+    } finally {
+      restoreParentIteratorTracker();
+      fs.rmSync(barrierDir, { recursive: true, force: true });
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
   }
 });
 
