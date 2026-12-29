@@ -1219,6 +1219,29 @@ The intended dependency direction is that the migration runner consumes neutral 
 
 **Status:** CONFIRMED SOURCE-LEVEL DEPENDENCY DEFECT; runtime impact and regression behaviour remain to be verified. Source inspection only; no tests executed in this catalogue pass.
 
+### 11.24.14 Shared CSV and UI package consumer boundaries
+
+The package inventory includes two additional shared packages that have different responsibilities and should not be mistaken for backend security services.
+
+**Shared CSV parser**
+
+- `packages/shared-csv/index.js` is a dependency-free strict CSV tokenizer. It handles CSV grammar, escaped/quoted fields, embedded line breaks, BOM, NUL and input-size checks, consistent-column diagnostics and physical line ranges.
+- Current production consumers located are Books `src/models/ledger/reconciliation.js` and Treasury `apps/treasury/statement-csv.js`.
+- The shared package returns neutral records/raw field values. Books and Treasury retain ownership of their respective headers, field normalization, amount/date semantics, evidence persistence, hashing and financial interpretation.
+- ADR-0017 requires Treasury and Books to use the shared tokenizer and directs other importers to reuse it unless a documented reason justifies an exception.
+- The unit suite `test/unit/shared/shared-csv.test.js` tests tokenizer mechanics; Books parser tests and Treasury schema/integration tests cover their separate domain adapters. Tests were inspected, not executed in this review.
+- **Disposition:** An intentional shared library and a platform-to-module dependency. No consolidation or new remediation issue is indicated by this inventory.
+
+**Shared UI package**
+
+- `packages/shared-ui/` contains presentation assets and browser modules: design tokens/components, shell navigation, auth-shell presentation, module manifest, drawers, palettes, permission/SoD visualisations, diagnostics and user-management views.
+- `apps/shell/index.js` imports `dual-ui-profile.js` for server-side navigation-model composition and serves the package at `/erp-shared/*`. Browser consumers include the ERP portal, Books/Catalog/onboarding/settings surfaces, the v2 shell/workbenches and satellite app navigation scripts. The `erp-shell.js` browser module also imports the separately served `/theme.js`; the shared-ui package otherwise has no cross-package imports in the inspected JavaScript files. The source search found canonical satellite navigation use in Assets, Investments, Loans, Payables, Payroll, Projects, Stock, Tax, Treasury and Leasing, plus the legacy Leases surface; no equivalent Receivables navigation import was found in this pass.
+- The permission DAG explorer, SoD fixer and user-management components present governance state and invoke protected APIs. They are user-interface affordances only: hiding a control, filtering a navigation item or rendering a permission state does not authorise an operation. Backend route/service permission checks and receiver-side business authority remain authoritative.
+- The package is served as static assets through the shell route. Regardless of whether a request also carries an authenticated session, downloading a UI asset does not authorise an operation; protected APIs still require their own route/service checks. The browser code is not trusted to enforce tenant, module, ledger or role boundaries.
+- **Disposition:** An intentional shared presentation layer, not a shared identity/authorisation service. Existing UX ownership and accessibility work remains under the UI architecture issues; no new cross-module security remediation issue is created solely for this package inventory.
+
+**Boundary summary:** shared-csv shares parsing mechanics while domain modules own data meaning; shared-ui shares presentation while backend services own security decisions. Neither package centralises the business or security authority of its consumers.
+
 ### 11.24.15 Background workers, timers and shutdown lifecycle
 
 The repository contains background execution primitives, but no common scheduler or job-runner service. The observed mechanisms have different purposes and lifecycle owners.
@@ -1248,29 +1271,6 @@ The repository contains background execution primitives, but no common scheduler
 - The systemd migration helper performs a bounded local readiness probe; it does not schedule recurring work.
 
 **Disposition:** No common scheduler is present or required by this source inventory alone. Keep module-owned business workers and their lifecycle contracts explicit; track the confirmed Payroll timer teardown defect in #1034 AC-06. The rate-limit/auth-lockout cleanup intervals and trace-store worker remain separate infrastructure maintenance/diagnostic mechanisms.
-
-### 11.24.14 Shared CSV and UI package consumer boundaries
-
-The package inventory includes two additional shared packages that have different responsibilities and should not be mistaken for backend security services.
-
-**Shared CSV parser**
-
-- `packages/shared-csv/index.js` is a dependency-free strict CSV tokenizer. It handles CSV grammar, escaped/quoted fields, embedded line breaks, BOM, NUL and input-size checks, consistent-column diagnostics and physical line ranges.
-- Current production consumers located are Books `src/models/ledger/reconciliation.js` and Treasury `apps/treasury/statement-csv.js`.
-- The shared package returns neutral records/raw field values. Books and Treasury retain ownership of their respective headers, field normalization, amount/date semantics, evidence persistence, hashing and financial interpretation.
-- ADR-0017 requires Treasury and Books to use the shared tokenizer and directs other importers to reuse it unless a documented reason justifies an exception.
-- The unit suite `test/unit/shared/shared-csv.test.js` tests tokenizer mechanics; Books parser tests and Treasury schema/integration tests cover their separate domain adapters. Tests were inspected, not executed in this review.
-- **Disposition:** An intentional shared library and a platform-to-module dependency. No consolidation or new remediation issue is indicated by this inventory.
-
-**Shared UI package**
-
-- `packages/shared-ui/` contains presentation assets and browser modules: design tokens/components, shell navigation, auth-shell presentation, module manifest, drawers, palettes, permission/SoD visualisations, diagnostics and user-management views.
-- `apps/shell/index.js` imports `dual-ui-profile.js` for server-side navigation-model composition and serves the package at `/erp-shared/*`. Browser consumers include the ERP portal, Books/Catalog/onboarding/settings surfaces, the v2 shell/workbenches and satellite app navigation scripts. The `erp-shell.js` browser module also imports the separately served `/theme.js`; the shared-ui package otherwise has no cross-package imports in the inspected JavaScript files. The source search found canonical satellite navigation use in Assets, Investments, Loans, Payables, Payroll, Projects, Stock, Tax, Treasury and Leasing, plus the legacy Leases surface; no equivalent Receivables navigation import was found in this pass.
-- The permission DAG explorer, SoD fixer and user-management components present governance state and invoke protected APIs. They are user-interface affordances only: hiding a control, filtering a navigation item or rendering a permission state does not authorise an operation. Backend route/service permission checks and receiver-side business authority remain authoritative.
-- The package is served as static assets through the shell route. Regardless of whether a request also carries an authenticated session, downloading a UI asset does not authorise an operation; protected APIs still require their own route/service checks. The browser code is not trusted to enforce tenant, module, ledger or role boundaries.
-- **Disposition:** An intentional shared presentation layer, not a shared identity/authorisation service. Existing UX ownership and accessibility work remains under the UI architecture issues; no new cross-module security remediation issue is created solely for this package inventory.
-
-**Boundary summary:** shared-csv shares parsing mechanics while domain modules own data meaning; shared-ui shares presentation while backend services own security decisions. Neither package centralises the business or security authority of its consumers.
 
 ## 11.25 External systems and third-party boundary — first source-backed inventory
 
