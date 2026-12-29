@@ -449,7 +449,7 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 | 9.12 | Tax ↔ Investments | DECLARED ONLY / PARTIAL — Tax spec declares CGT parcels/holding periods/franking data; Investments has no Tax producer/adapter and Tax CGT table has no ingestion/query service path |
 | 10.11 | Assets ↔ Projects | PARTIAL — Assets accepts sourceProjectId and Projects has linked_asset_id fields, but no production adapter/commissioning hand-off or reverse acknowledgement is wired; #1114 owns the gap |
 | 10.12 | Assets ↔ Investments | NOT INVESTIGATED — module specifications explicitly separate fixed assets from marketable shares/ETFs; no direct interface located |
-| 11.12 | Projects ↔ Investments | NOT INVESTIGATED |
+| 11.12 | Projects ↔ Investments | NOT INVESTIGATED — no direct Projects/Investments producer, receiver, route or query contract declared or located; both modules currently post their own events to Books |
 
 The register is intentionally unverified at this stage. Existing Books-centred source inventory is useful evidence but does not by itself complete a pair review or establish the absence of a reverse interaction.
 
@@ -730,6 +730,25 @@ Reconcile #1037 AC-03/AC-05/AC-06/AC-07 against these findings, correct any modu
 ### Pass 10 follow-up
 
 Continue the final Projects anchor pass against Investments. Keep the Projects→Assets commissioning gap with #1114 and the Investments/Assets ownership boundary as separate module responsibilities.
+
+## 11.22 Pass 11 — Projects ↔ Investments
+
+**Pass status: 0 / 1 pairs VERIFIED.** No direct Projects↔Investments relationship is declared in the inspected module specifications or established by current app/service composition. Projects owns project/WBS/CIP and billable-WIP lifecycles; Investments owns securities, trades, tax lots and realised gains. Both publish their own accounting facts to Books, but this shared Books receiver does not create a Projects↔Investments interaction. No tests were executed.
+
+| Pair | Direction and current evidence | Classification / outstanding verification |
+|---|---|---|
+| Projects ↔ Investments | Projects module specification and service define WBS, cost entries, CIP and billable WIP; Investments specification and service define securities, trades, tax lots and disposals. No project investment funding/portfolio interface, investment-to-project attribution, route, event, query or service injection was located. Main src/app.js constructs and mounts Projects and Investments independently. | NOT INVESTIGATED. No direct interaction is declared or located. Complete source-wide call-site/config search and verify there is no external portfolio/project funding adapter before marking CONFIRMED NO INTERACTION. |
+
+### Pass 11 source and ownership observations
+
+- Projects and Investments both publish their own domain facts to Books, but they do not exchange operational data directly.
+- Project CIP commissioning is owned by Projects↔Assets (#1114); it is not an investment acquisition or Investments interaction.
+- Investments' trade settlement date and net settlement amounts are not evidence of project funding or a Treasury/Projects service contract.
+- No tests were executed in this source/documentation pass.
+
+### Pairwise first-pass completion
+
+The prescribed pairwise order has now covered all 66 unique unordered module pairs at least once in source review (132 directed relationship questions considered). This is **first-pass coverage**, not completion of verification: every pair remains subject to the deeper source/route/configuration/test evidence requirements in the catalogue. Current classifications deliberately retain NOT INVESTIGATED, DECLARED ONLY, PARTIAL and REFERENCE ONLY where evidence is incomplete; no pair is marked VERIFIED or CONFIRMED NO INTERACTION solely because a search returned no match.
 
 ### Platform-service inventory — discovery register
 
