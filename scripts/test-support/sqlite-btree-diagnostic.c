@@ -192,6 +192,7 @@ int main(void) {
   setenv("ENTRY_SQLITE_BTREE_TRACE", "1", 1);
 
   sqlite3 *db = open_db(path);
+  CHECK_SQL(db, "PRAGMA journal_mode=WAL");
   print_runtime(db);
   sqlite3_close(db);
 
