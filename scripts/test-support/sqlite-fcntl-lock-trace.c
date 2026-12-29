@@ -50,6 +50,8 @@ static const char *command_name(int cmd) {
   return "fcntl";
 }
 
+#define SQLITE_UNIX_SHM_WAL_WRITE_LOCK 120
+
 static void write_trace(int fd, int cmd, const struct flock *requested,
                         int rc, int saved_errno,
                         const struct flock *conflict) {
@@ -62,7 +64,12 @@ static void write_trace(int fd, int cmd, const struct flock *requested,
   ssize_t path_len = readlink(proc_path, db_path, sizeof(db_path) - 1);
   if (path_len < 0) return;
   db_path[path_len] = '\0';
-  if (!strstr(db_path, "-shm")) return;
+  /* SQLite 3.54.1 unix VFS maps WAL_WRITE_LOCK to byte 120. Keep this
+   * probe focused on the Catalog writer lock that gates BEGIN IMMEDIATE. */
+  if (!strstr(db_path, "catalog.db-shm")) return;
+  if (requested->l_whence != SEEK_SET ||
+      requested->l_start != SQLITE_UNIX_SHM_WAL_WRITE_LOCK ||
+      requested->l_len != 1) return;
 
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
