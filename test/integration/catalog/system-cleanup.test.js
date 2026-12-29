@@ -22,6 +22,44 @@ function applyIdentityMigration(catalog) {
   return applyCatalogErpIdentityMigrationV1(catalog.catalogDb);
 }
 
+function installSqliteIteratorTracker(activeIterators, redactSql) {
+  const probeDb = new DatabaseSync(':memory:');
+  const statementPrototype = Object.getPrototypeOf(probeDb.prepare('SELECT 1'));
+  const originalIterate = statementPrototype.iterate;
+  let nextIteratorId = 0;
+  statementPrototype.iterate = function (...args) {
+    const iterator = originalIterate.apply(this, args);
+    const id = ++nextIteratorId;
+    const record = {
+      id,
+      sql: redactSql(this.sourceSQL || this.expandedSQL || '<unknown SQL>'),
+      startedAt: Date.now(),
+      steps: 0,
+    };
+    activeIterators.set(id, record);
+    return {
+      next(...nextArgs) {
+        const result = iterator.next(...nextArgs);
+        record.steps += 1;
+        if (result.done) activeIterators.delete(id);
+        return result;
+      },
+      return(...returnArgs) {
+        try {
+          return iterator.return?.(...returnArgs) ?? { done: true };
+        } finally {
+          activeIterators.delete(id);
+        }
+      },
+      [Symbol.iterator]() { return this; },
+    };
+  };
+  probeDb.close();
+  return () => {
+    statementPrototype.iterate = originalIterate;
+  };
+}
+
 function catalogAdminActor(username = 'admin', id = 1) {
   return {
     kind: 'catalog_admin',
@@ -1212,42 +1250,12 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
   let catalog = null;
   const children = [];
   const parentActiveIterators = new Map();
-  let nextParentIteratorId = 0;
+  const redactParentSql = (sql) => String(sql)
+    .replace(/'(?:''|[^'])*'/g, "'<redacted>'")
+    .replace(/\b\d+(?:\.\d+)?\b/g, '?');
+  const restoreParentIteratorTracker = installSqliteIteratorTracker(parentActiveIterators, redactParentSql);
   try {
     catalog = createCatalogForDeletionFixture(dataDir, { skipAutoSeed: true });
-    const parentPrepare = catalog.catalogDb.prepare.bind(catalog.catalogDb);
-    catalog.catalogDb.prepare = (sql, ...args) => {
-      const statement = parentPrepare(sql, ...args);
-      const originalIterate = statement.iterate.bind(statement);
-      statement.iterate = (...iterateArgs) => {
-        const iterator = originalIterate(...iterateArgs);
-        const id = ++nextParentIteratorId;
-        const record = {
-          id,
-          sql: String(sql).replace(/'(?:''|[^'])*'/g, "'<redacted>'").replace(/\b\d+(?:\.\d+)?\b/g, '?'),
-          startedAt: Date.now(),
-          steps: 0,
-        };
-        parentActiveIterators.set(id, record);
-        return {
-          next(...nextArgs) {
-            const result = iterator.next(...nextArgs);
-            record.steps += 1;
-            if (result.done) parentActiveIterators.delete(id);
-            return result;
-          },
-          return(...returnArgs) {
-            try {
-              return iterator.return?.(...returnArgs) ?? { done: true };
-            } finally {
-              parentActiveIterators.delete(id);
-            }
-          },
-          [Symbol.iterator]() { return this; },
-        };
-      };
-      return statement;
-    };
     const system = catalog.createSystem({
       name: 'Concurrent Deletion Corp',
       provisionModulesNow: false,
@@ -1283,47 +1291,39 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       const redactSql = (sql) => sql
         .replace(/'(?:''|[^'])*'/g, "'<redacted>'")
         .replace(/\b\d+(?:\.\d+)?\b/g, '?');
-      const expectedCatalogPath = path.join(fs.realpathSync(input.dataDir), 'catalog.db');
       const activeCatalogIterators = new Map();
+      const iteratorProbeDb = new DatabaseSync(':memory:');
+      const statementPrototype = Object.getPrototypeOf(iteratorProbeDb.prepare('SELECT 1'));
+      const originalStatementIterate = statementPrototype.iterate;
       let nextIteratorId = 0;
-      const originalPrepare = DatabaseSync.prototype.prepare;
-      DatabaseSync.prototype.prepare = function (sql, ...args) {
-        const statement = originalPrepare.call(this, sql, ...args);
-        let isCatalogDatabase = false;
-        try {
-          isCatalogDatabase = path.resolve(this.location()) === expectedCatalogPath;
-        } catch { /* ignore non-file-backed connections */ }
-        if (!isCatalogDatabase) return statement;
-        const originalIterate = statement.iterate.bind(statement);
-        statement.iterate = (...iterateArgs) => {
-          const iterator = originalIterate(...iterateArgs);
-          const id = ++nextIteratorId;
-          const record = {
-            id,
-            sql: redactSql(String(sql)),
-            startedAt: Date.now(),
-            steps: 0,
-          };
-          activeCatalogIterators.set(id, record);
-          return {
-            next(...nextArgs) {
-              const result = iterator.next(...nextArgs);
-              record.steps += 1;
-              if (result.done) activeCatalogIterators.delete(id);
-              return result;
-            },
-            return(...returnArgs) {
-              try {
-                return iterator.return?.(...returnArgs) ?? { done: true };
-              } finally {
-                activeCatalogIterators.delete(id);
-              }
-            },
-            [Symbol.iterator]() { return this; },
-          };
+      statementPrototype.iterate = function (...args) {
+        const iterator = originalStatementIterate.apply(this, args);
+        const id = ++nextIteratorId;
+        const record = {
+          id,
+          sql: redactSql(this.sourceSQL || this.expandedSQL || '<unknown SQL>'),
+          startedAt: Date.now(),
+          steps: 0,
         };
-        return statement;
+        activeCatalogIterators.set(id, record);
+        return {
+          next(...nextArgs) {
+            const result = iterator.next(...nextArgs);
+            record.steps += 1;
+            if (result.done) activeCatalogIterators.delete(id);
+            return result;
+          },
+          return(...returnArgs) {
+            try {
+              return iterator.return?.(...returnArgs) ?? { done: true };
+            } finally {
+              activeCatalogIterators.delete(id);
+            }
+          },
+          [Symbol.iterator]() { return this; },
+        };
       };
+      iteratorProbeDb.close();
       diagnosticsChannel.subscribe('sqlite.db.query', ({ sql, database, duration }) => {
         if (!tracingDeletion || database !== catalog?.catalogDb) return;
         sqlTrace.push({
@@ -1590,6 +1590,7 @@ test('#661: concurrent duplicate deletion requests commit one operation and one 
       child.once('close', resolve);
     })));
     await catalog?.closeAll();
+    restoreParentIteratorTracker();
     fs.rmSync(barrierDir, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
