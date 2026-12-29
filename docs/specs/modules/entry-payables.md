@@ -52,7 +52,7 @@ flowchart LR
   - **Server-Derived Actor Attribution (`#71`):** Payment batch creation and approval strip any client-supplied `preparedBy`/`approvedBy` fields and derive actor identity strictly from authenticated `req.user`.
   - **Books Posting-Rule & AP Control Validation (`#562`, `1d4b71af`, `d158bed5`):** Every `PAYABLES_INVOICE_POSTED` event carries explicit `subtotalCents`, `taxCents`, `totalCents`, and tax treatment; Books validates the AP control account ownership (`entry.books.ap`) and retains full 3-ID provenance (`sourceOutboxId`, `ledgerEventId`, `journalEntryId`).
   - **Invoice-Backed Payment Items (`34aae121`):** Payment batches track itemised `payables_payment_items` linked to approved invoices and append-only `payables_payment_batch_events`.
-  - **Authoritative Treasury Handoff & Bank-Evidenced Return Lifecycle (`ADR-0027`, `#588`, `#597`):** Approved payment batches hand off operationally to `Entry.Treasury` via the shared destination-neutral outbox while retaining immutable Payables batch/item IDs. AP is cleared only by bank-evidenced `TREASURY_AP_PAYMENT_SETTLED` in Books. A post-settlement full bank return transitions the original payment item to terminal `RETURNED` only after Books acknowledges `TREASURY_AP_PAYMENT_RETURNED`, releasing the allocation once so a replacement payment requires a new item ID and fresh maker-checker approval.
+  - **Treasury Handoff Contract & Bank-Evidenced Return Lifecycle (`ADR-0027`, `#588`, `#597`):** Payables contains durable payment-handoff payload and dispatch service methods, and Treasury contains the matching service-level acceptance contract. However, Payables dispatch requires an injected `deliverFn`; no production delivery adapter or mounted Treasury hand-off route is currently wired ([#1111](https://github.com/chrissherlock/entry/issues/1111)). The intended lifecycle retains immutable Payables batch/item IDs; AP is cleared only by bank-evidenced `TREASURY_AP_PAYMENT_SETTLED` in Books. Treasury's bank-return event and Payables' return-state method exist, but the production Treasury→Payables status callback remains unverified/unwired under [#1042](https://github.com/chrissherlock/entry/issues/1042).
 - **Account Decisions:** Owns the `ACCOUNTS_PAYABLE` liability control account (`owner_module_key = 'entry.books.ap'`, `is_control_account = 1`) in `Entry.Books`. Expense/asset debit accounts and Input Tax Credit (`GST Paid`) accounts are resolved via Books Posting Rules.
 - **Domain Decisions:** Normalized supplier names prevent duplicate vendor master records (`409 DUPLICATE_SUPPLIER`); normalized invoice numbers prevent double-billing (`409 DUPLICATE_INVOICE`); off-cycle rush payment batches require an explicit `rushReason` (`>= 5` chars).
 
@@ -166,7 +166,7 @@ sequenceDiagram
     Out->>Books: Shared dispatcher POST /api/v1/ledger-events (HMAC + Idempotency-Key)
     Books-->>Out: 201 { eventId, journalEntryId }
     Out->>AP: Atomic update posting_status='POSTED', ledger_event_id, journal_entry_id
-    AP->>Tr: Approved Payment Batch hand-off for cash settlement
+    AP-->>Tr: Target service-level hand-off contract (production adapter/route not wired; #1111)
 ```
 
 ---
