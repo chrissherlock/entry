@@ -2152,3 +2152,27 @@ The source review of the remaining control-balance endpoints confirms four addit
 
 **Status:** Four source-level scope defects confirmed. Module-specific corrections are assigned to existing lifecycle issues; #1119 retains shared query/bridge responsibility. No code changed and no tests executed.
 
+### 11.26.20 Control-account ownership and role-assignment enforcement boundary
+
+The source review found that Books has a canonical role registry and governed role-assignment service, but account control flags and canonical role assignments are not yet one atomic/enforced lifecycle invariant.
+
+**Existing enforcement**
+
+- `src/models/ledger/control-accounts.js::applyControlAccountMigrationV2` installs SQLite triggers that require an `is_control_account = 1` account to have a non-empty `owner_module_key`. The trigger does not require that the owner be assigned a canonical role, that the role's owner match, or that the role mapping be unambiguous.
+- `src/models/ledger/ledger.js::createAccount()` and `updateAccount()` allow an Admin-Duty-authorised control account to be created/configured with a canonical module key and optional module GUID. Those operations do not create or require a `control_account_role_assignments` row before the account becomes active.
+- The separate `createControlAccountRoleRegistry().validateRoleAssignmentCandidate()` checks canonical role existence, canonical module owner, required/valid module GUID, scope dimensions, same-ledger account, active account, asset/liability type, contra semantics, control-account flag and single-cardinality overlap. The governed mutation service (#611) persists assignments and audit intent. This is strong validation when the assignment API is used, but it is not currently coupled to the account activation/update transaction.
+- `computeControlAccountTieOut()` first calls `resolveCanonicalTieOutRole()`, but falls back to `inferControlAccountRole()` when no assignment is returned. `resolveCanonicalTieOutRole()` catches lookup errors and returns null, so the same fallback path can also mask a registry lookup failure. The consumer migration register says heuristic fallback is for unmigrated ledgers, but this source path contains no explicit per-ledger migration-state check before fallback.
+- The canonical role catalogue currently defines 13 roles for AP, AR, Treasury, Payroll and Leasing. It does not yet define canonical role IDs for Assets, Projects, Loans, Stock or Investments. The inference template map covers some of those modules but is not a substitute for an approved canonical role definition.
+
+**Why this matters**
+
+A control account can be active and have an owner module key while lacking a governed role assignment. Tie-out may then infer a role from account code/name and appear linked, rather than exposing a missing/ambiguous role assignment. The account flag, module owner and canonical role assignment therefore represent distinct facts and must be reconciled before a control account is considered reconciliation-ready.
+
+**Ownership and next actions**
+
+- [#1119](https://github.com/chrissherlock/entry/issues/1119) AC-05.1 owns the enforceable Books invariant: every active module-controlled account must have a valid, unambiguous, ledger/scope-correct canonical role assignment, or be explicitly classified as a permitted non-subledger/manual account. Activation, owner changes, role reassignment/retirement and tie-out must fail closed. Any legacy fallback must be explicitly limited to a positively identified unmigrated state; registry errors must not be converted into inference.
+- [#1045](https://github.com/chrissherlock/entry/issues/1045) AC-05/AC-06 owns reconciling the canonical role catalogue and module registry against the complete set of module-owned control-account semantics, including determining which of Assets, Projects, Loans, Stock and Investments actually require canonical roles. Do not invent role IDs from account codes.
+- Closed design/implementation issues #608/#610/#611 remain the canonical role metadata, read-only registry and governed assignment mechanisms; this finding does not reopen their completed bounded scopes.
+
+**Status:** SOURCE-LEVEL ENFORCEMENT GAP CONFIRMED; the governed assignment mechanism exists, but the account lifecycle and tie-out fallback are not proven to enforce it universally. No code changed and no tests executed.
+
