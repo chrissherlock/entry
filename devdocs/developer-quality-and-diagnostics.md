@@ -167,6 +167,8 @@ bash scripts/ci-diagnose-test-files.sh
 
 Do not make a flaky test pass by adding arbitrary sleeps, widening timeouts without evidence, weakening assertions or suppressing errors. Identify the uncontrolled dependency and make it deterministic or explicitly provision it.
 
+**Stop-work rule:** Any flaky or credibly suspected flaky test takes priority over the current task. Preserve the first failure, stop the current workstream, investigate and repair the root cause. A green rerun is not proof of reliability. If the test blocks momentum and cannot be fixed immediately, temporarily quarantine only the smallest affected scope, with the failure evidence, reason, risk, owner, restoration condition and a linked repair issue recorded; keep unaffected coverage active. Return to the repair, restore the test to required CI and verify repeatable success. Never leave a known flaky test silently skipped or permanently quarantined. Follow the mandatory [test methodology protocol](testing/test-methodology.md#mandatory-response-to-flaky-or-suspected-flaky-tests).
+
 ## 3. Root-cause workflow for regressions and CI failures
 
 Use this sequence rather than immediately editing the line named by the final error.
@@ -236,7 +238,7 @@ Choose tools based on the failure mode. The table deliberately distinguishes ins
 | Cross-module posting/outbox | Integration tests through real module boundaries; trace correlation; persisted Books journal and control-account tie-out. | More automated fault-injection tests for dispatcher restarts, partial failures and retry races. |
 | API compatibility | OpenAPI contract tests and compatibility matrix test. | Generated client/consumer contract tests if external consumers require them. |
 | Browser/UI behavior | Playwright acceptance; trace, screenshot, video; browser Network/Console. | Broader cross-browser and accessibility automation where supported user journeys justify it. |
-| CI-only failure or hang | Per-file isolation diagnostic script, full CI logs, Playwright artifacts. | Test sharding/quarantine policy only after root cause and flake rate are measured. |
+| CI-only failure or hang | Preserve first-failure logs/artifacts; per-file isolation diagnostics; compare isolated/full-suite runs, shard and concurrency conditions. | Temporary, narrowly scoped quarantine only when needed to restore momentum; it must have an owned repair issue, explicit restoration condition and return-to-suite verification. |
 | Security/RBAC/SoD | Existing security, authorization and permission regression suites; least-privilege tests. | Dedicated SAST, secret scanning, dependency vulnerability policy and DAST if not already supplied by repository/org settings. |
 | Dependency/runtime drift | `package-lock.json`, pinned Node version, `npm ci`, Playwright version/container alignment. | Explicit scheduled dependency update and audit policy. |
 | Performance or resource leak | Trace span durations, application logs, isolated reproduction and runtime profiling. | Load testing, heap/CPU profiling automation and query-plan regression checks for measured bottlenecks. |
