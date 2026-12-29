@@ -1261,9 +1261,32 @@ The package inventory includes two additional shared packages that have differen
 | FX/rate data providers | Books FX rates support manual CRUD and CSV import with a source label; Treasury supports FX settlement transaction types. | FILE-BASED / MANUAL. No RBA or commercial rate-provider API client was located. | Confirm rate source authority, effective date, verification and update cadence; keep source labels distinct from authenticated provider integration. |
 | Other third parties / regulators | Entry provides a generic admin-managed external integration identity and signed outbound webhook subscription/delivery facility. No named third-party deployment/provider was identified. | GENERIC WEBHOOK CAPABILITY IMPLEMENTED; NO NAMED PROVIDER DEPLOYMENT ESTABLISHED. The generic dispatcher calls configured HTTP(S) target URLs; #1122 owns destination allowlisting, DNS/redirect and egress hardening. | Inventory configured production subscriptions and deployment targets; distinguish generic webhook transport from provider-specific integrations. Check all other scripts/configuration before closing discovery. |
 
-### 11.25.1 External transport distinction
+### 11.25.1 External transport distinction and outbound HTTP consumer map
 
-The backend uses HTTP fetch for Entry-owned module delivery and cross-module queries, authenticated by Entry's own URL/HMAC/token mechanisms. It also has a generic signed outbound webhook dispatcher that can call administrator-configured external HTTP(S) targets; this is external egress, but not a named provider connector. Its current target validation lacks an explicit destination allowlist/DNS/redirect policy and is tracked by #1122. No provider-specific third-party API client was identified. Browser `fetch()` calls are same-origin module UI requests and are not external-system connectors.
+The targeted source scan distinguishes same-origin browser traffic, first-party Entry service calls, generic third-party webhook egress and sample/test clients. They are not interchangeable.
+
+**Same-origin browser traffic**
+
+- Browser `fetch()` calls from Books, Catalog, onboarding/settings, the ERP shell, workbenches and satellite app pages call Entry-owned same-origin routes. They are not third-party connectors.
+- Shared UI components such as `erp-shell.js`, `permission-dag-explorer.js`, `sod-fixer-wizard.js`, `v2-users-manager.js` and diagnostics views call protected Entry APIs. UI visibility is not authority; each API route/service remains responsible for authentication, permission, tenant and resource scope.
+
+**First-party module and platform delivery**
+
+- The shared Books outbox dispatcher in `packages/shared-outbox/index.js` is used by module-owned dispatchers (including Leasing, Loans, Assets, Projects, Investments, Payables and Receivables) to POST events to the Entry Books ledger-event receiver. It uses injected `fetchImpl`, configured/trusted Books destination, module authentication headers, idempotency and request/trace context. The outbox engine is shared; persistence and business payload ownership remain with the producer module.
+- Payroll and Treasury have separate signed operational acknowledgement dispatchers to Leasing: `apps/payroll/acknowledgement-dispatcher.js` and `apps/treasury/remittance-outbox-dispatcher.js`. These are Entry-internal module calls, not external payroll-provider or bank APIs.
+- Books' remote Leasing reconciliation branch in `src/app.js::fetchSubledgerBalances` uses `ENTRY_LEASING_BASE_URL` only after `assertTrustedServiceUrl()`. It sends `X-Request-Id` and forwards the incoming `Authorization` and `Cookie` headers to the configured Leasing service. If no remote base URL is configured, the code uses the in-process Leasing service instead. This is an internal service-to-service query, not an external provider connection. The forwarded caller context, receiver-side authority and scope checks remain part of #1104; the Books reconciliation response-scope and request-field defects remain in #1119.
+- `scripts/systemd-migration.mjs` uses `fetch()` for a local loopback readiness check during migration/operations. It is not a third-party connection.
+
+**Generic external egress**
+
+- `src/models/integrations/outbox.js` dispatches administrator-configured signed webhook subscriptions to persisted HTTP(S) target URLs. This is the only generic arbitrary external HTTP destination located in the production server path. It is not a named provider connector; destination allowlisting, DNS/IP, redirect and egress enforcement are owned by [#1122](https://github.com/chrissherlock/entry/issues/1122).
+- `examples/sample-pos-module.mjs` is an example external application client calling Entry's inbound accounting-command API. It demonstrates how an outside application can call Entry; it is not an Entry-initiated provider connector.
+
+**Search disposition**
+
+The targeted repository search covered `fetch()`, injected `fetchImpl`, `http.request`, `https.request`, WebSocket, Axios, Got and Undici patterns. No other provider-specific server client or transport library was located. Browser same-origin calls, tests and sample clients were excluded from the list of Entry-initiated external integrations.
+
+**Status:** First-party Entry transport paths and generic webhook egress are identified. No named bank, ATO, payroll, payment, accounting SaaS, brokerage, storage, FX or external identity provider API connector was located. No current live provider/webhook destination is configured in the local alpha deployment. Host-level deployment configuration remains a pre-deployment verification boundary.
 
 ### 11.25.2 External-system status rules
 
