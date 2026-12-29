@@ -24,3 +24,9 @@ const result = await runCatalogErpIdentityMigrationCommand([
   '--backup', path.resolve(requestedBackupPath),
 ]);
 process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+if (process.env.ENTRY_E2E_PROFILE === '1') {
+  console.log('[e2e-profile] disposable Catalog preparation', JSON.stringify({
+    catalogCreateAndCloseMs: catalogElapsedMs,
+    identityMigrationMs: Math.round(performance.now() - migrationStartedAt),
+  }));
+}
