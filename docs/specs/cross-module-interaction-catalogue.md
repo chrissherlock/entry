@@ -213,3 +213,31 @@ This section records the first source-reconciled inventory pass for #1109 AC-01.
 - Identify and issue-link any independently actionable business-contract or module-boundary remediation after duplicate search and canonical issue-standard review.
 
 **AC-01.1 status:** IN PROGRESS — partial source-backed inventory recorded; completeness and full route-to-receiver reachability are not yet demonstrated. No tests were executed in this documentation pass.
+
+
+## 11.6 Books-to-subledger control-balance queries
+
+Books also queries operational subledgers for control-account reconciliation. These are read-only queries, not posting events or commands. The current composition is implemented in `src/app.js::fetchSubledgerBalances`:
+
+| Query producer | Query receiver | Contract / current adapter | Source evidence | Current status |
+|---|---|---|---|---|
+| Books | Leasing | Request control balances as of date and ledger. If `ENTRY_LEASING_BASE_URL` is configured, Books makes an authenticated HTTP GET to Leasing's `/api/v1/reconciliation/control-balances`; otherwise it calls the in-process Leasing enterprise service. | `src/app.js::fetchSubledgerBalances`; `apps/leasing/app.js::getLeasingContextForSlug`; `apps/leasing/enterprise-service.js::getControlBalances`. | Current query contract with two deployment-dependent transports. The same query semantics should be preserved across both adapters. |
+| Books | Receivables | Request AR subledger control balances with the Books-selected AR-owned control-account code, ledger, entity/system and module GUID context. | `src/app.js::fetchSubledgerBalances`; `apps/receivables/app.js::getControlBalancesForSlug`; Receivables service `getControlBalances`. | Current in-process query. Books explicitly excludes AR cash-clearing/unapplied-cash accounts from the trade-receivables control balance. |
+| Books | Loans | Request Loan control balances as of date with the registered Loan module GUID. | `src/app.js::fetchSubledgerBalances`; `apps/loans/app.js::getControlBalancesForSlug`; `apps/loans/outbox-dispatcher.js::getLoanControlBalances`. | Current in-process query. |
+| Books | Treasury | Request Treasury control balances as of date with the registered Treasury module GUID. | `src/app.js::fetchSubledgerBalances`; `apps/treasury/app.js::getControlBalancesForSlug`; `apps/treasury/service.js::getControlBalances`. | Current in-process query. |
+| Books | Investments | Request Investments control balances as of date with the registered Investments module GUID. | `src/app.js::fetchSubledgerBalances`; `apps/investments/app.js::getControlBalancesForSlug`; Investments service `getControlBalances`. | Current in-process query. |
+
+The inspected Books reconciliation bridge returns `null` for module keys outside these five branches. This means the bridge does not currently provide a control-balance query for Assets, Payables, Projects or Stock; it does not, by itself, prove that those modules have no other reconciliation/reporting mechanism. Record these as explicit coverage questions for #1041 rather than silently treating the bridge as complete.
+
+The Leasing transport variation (remote HTTP when configured, in-process otherwise) is a real implementation difference. It may be justified by independently deployed Leasing topology; do not label it defective or force a single transport until deployment modes, authentication and failure semantics have been reviewed. The catalogue should standardise the logical query contract while allowing a documented transport adapter where justified.
+
+Existing test evidence includes `test/integration/cross-module/control-account-enforcement.test.js` and `test/integration/modules/receivables/receivables-http.test.js`. Test existence is recorded as coverage evidence only; no tests were executed during this inventory pass.
+
+## 11.7 Production reachability follow-ups
+
+- **Payables → Treasury:** #588 implemented the service-level hand-off producer and Treasury acceptance logic, but current source review found no concrete production `deliverFn` adapter, Payables dispatch route/worker, Treasury HTTP receiver route or production caller. The existing cross-module test injects a delivery function that directly calls the Treasury service. [#1111](https://github.com/chrissherlock/entry/issues/1111) now owns the separate production adapter/invocation wiring gap; #588's business payload and state contract are not being reimplemented.
+- **Stock → Books core inventory:** core inventory purchase/sale/count calls the Books ledger facade directly across separate persistence transactions, distinct from the consumables outbox. [#1110](https://github.com/chrissherlock/entry/issues/1110) owns the separate failure-atomicity and recovery contract.
+- **Registry metadata:** the Stock and Leasing table/dispatcher names do not match inspected source. #1045 owns registry/posting-rules reconciliation; #1109 records the business-interaction mapping and must not independently rewrite the technical registry.
+- **Books reconciliation queries:** the control-balance query coverage and transport differences above are recorded for #1041's reconciliation assurance. No new query-consolidation issue is created at this stage because the current transport variation may be deployment-driven rather than duplicated business functionality.
+
+**AC-01.1 status:** IN PROGRESS — the inventory now includes current Books event/command paths, selected non-Books interactions, and Books-to-subledger read queries. Remaining source and route coverage is still required before the interaction set can be called complete.
