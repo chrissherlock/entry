@@ -4,6 +4,19 @@ import { createLedger } from '../../src/models/ledger/ledger.js';
 import { createLedgerEventsService } from '../../src/models/accounting/ledger-events.js';
 
 const db = createDatabase(workerData.dbPath);
+const originalExec = db.exec.bind(db);
+db.exec = (sql) => {
+  if (/^\\s*BEGIN\\s+IMMEDIATE\\s*;?\\s*$/i.test(String(sql))) {
+    const startedAt = process.hrtime.bigint();
+    try {
+      return originalExec(sql);
+    } catch (error) {
+      error.beginImmediateElapsedMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
+      throw error;
+    }
+  }
+  return originalExec(sql);
+};
 try {
   const ledger = createLedger(db);
   const service = createLedgerEventsService(db, ledger);
@@ -33,11 +46,14 @@ try {
           code: String(error?.code || ''),
           sqliteErrorCode: error?.errcode == null ? null : Number(error.errcode),
           sqliteErrorMessage: error?.errstr == null ? null : String(error.errstr),
+          beginImmediateElapsedMs: error?.beginImmediateElapsedMs == null ? null : Number(error.beginImmediateElapsedMs),
           stack: error?.stack || null,
           diagnostics: (() => {
             try {
               return {
                 ...getTransactionDiagnostics(db),
+                lockingMode: String(db.prepare('PRAGMA locking_mode').get()?.locking_mode || ''),
+                readUncommitted: Number(db.prepare('PRAGMA read_uncommitted').get()?.read_uncommitted ?? 0),
                 transactionDepth: Number(db._txDepth || 0),
               };
             } catch (diagnosticError) {
