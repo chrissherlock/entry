@@ -92,3 +92,8 @@ Therefore the convergence matrix must track three separate responsibilities: (1)
 
 
 The five-module Books producer comparison also records module-GUID input variation: Assets, Investments, Projects and Payables currently omit moduleGuid when calling their dispatch service (default null), while Receivables resolves it from trusted registered module metadata. The architecture must explicitly distinguish legitimate single-database omission from missing Catalog-mode producer identity. See inventory section 17.1 and #1108 AC-01.1.
+
+
+## Initial Books receiver test gap
+
+The current HTTP authority test exercises a signed Treasury producer with an empty module GUID in single-database test setup, plus unsigned-producer and cross-namespace denial, replay and payload-conflict cases. Shared-outbox tests prove that a non-empty GUID is included in the outgoing signed request, but do not establish that Books binds it to trusted tenant/module registration. The contract HMAC test rejects changed module key and idempotency key but does not explicitly mutate only the GUID. The architecture conformance requirements therefore now call for explicit GUID-tampering and registered-producer binding tests where the deployment mode requires registered module identities. See inventory section 21.
