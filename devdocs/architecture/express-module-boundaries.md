@@ -83,3 +83,10 @@ Boundary compliance is verified by `test/unit/shared/satellite-module-boundaries
 The accepted #920 exception table records the initial migration tranche, not the complete current import graph. A subsequent source review found generic transaction/time imports in Receivables, Payables, Assets, Investments and Treasury services, plus generic transaction/time/tracing imports in the Leasing outbox dispatcher and trace-context access in Receivables app. These are not domain-specific financial-authority helpers. [#1121](https://github.com/chrissherlock/entry/issues/1121) owns the remaining migration and architecture-test enforcement.
 
 Do not conflate these imports with the documented domain-specific exceptions: Books `LedgerError`, account validation, accounting helpers, permission policy and Stock's `normalizeUtcTimestamp` require separate ownership/semantic review.
+
+
+## Residual generic runtime/tracing imports — #1121 implementation update
+
+The first source search found seven call sites; the repository-wide search expanded the inventory to 18 runtime/service consumers. The current implementation migrates the generic transaction/time/tracing imports to `packages/shared-runtime` and consolidates the Books DB compatibility facade. See [#1121](https://github.com/chrissherlock/entry/issues/1121) for the exact file list, migration-only dispositions and architecture test.
+
+Two domain-specific `normalizeUtcTimestamp` imports remain deliberately local in `apps/stock/inventory-service.js` and `apps/payroll/run-lifecycle-service.js`. Five migration/legacy scripts remain explicitly dispositioned rather than automatically changed. This preserves the distinction between generic runtime infrastructure and Books-owned ledger/date semantics.
