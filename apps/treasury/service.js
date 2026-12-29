@@ -8,7 +8,7 @@
  */
 
 import crypto from 'node:crypto';
-import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 import { parseTreasuryStatementCsv, TreasuryStatementCsvError } from './statement-csv.js';
 
 export class TreasuryError extends Error {
