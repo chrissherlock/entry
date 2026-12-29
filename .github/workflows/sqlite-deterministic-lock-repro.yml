@@ -6,6 +6,7 @@ on:
     branches:
       - main
     paths:
+      - ".nvmrc"
       - "scripts/test-support/sqlite-deterministic-lock-repro.mjs"
       - ".github/workflows/sqlite-deterministic-lock-repro.yml"
 
