@@ -47,9 +47,13 @@ flowchart LR
     STOCK -.->|"Material cost allocations"| PROJ
     PROJ -->|"Transactional Outbox<br/>(PROJECT_COST_ALLOCATED,<br/>revenue_recognized)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| PROJ
-    PROJ -->|"Commission Completed CIP"| ASSETS
+    PROJ -.->|"Target CIP commissioning<br/>(not production-wired; #1114)"| ASSETS
     PROJ -.->|"Billable WIP / Milestones"| RECV
 ```
+
+### Current implementation status — Assets commissioning
+
+Projects has a `linked_asset_id` field, and Assets can persist a `sourceProjectId` reference, but the current Projects service does not call Assets to create/capitalise an asset, transfer approved CIP balances or persist the resulting asset identity. The existing direct-API test path is not a mounted producer/receiver workflow. [#1114](https://github.com/chrissherlock/entry/issues/1114) owns the commissioning contract, adapter, acknowledgement and recovery.
 
 ### Current implementation status — Receivables hand-off
 
