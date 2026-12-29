@@ -1355,6 +1355,7 @@ The previously classified Loans↔Treasury PARTIAL relationship is an implemente
 5. `treasury_accounts` persists `book_id`; `treasury_daily_balances` is keyed by account/date. The Loan `loan_facilities` table persists `ledger_id`. The interest-cycle route does not establish a mapping between the Loan facility's ledger and the Treasury account's book, nor verify that the supplied facility/account pair is compatible.
 6. If the trusted Treasury service path is not used, the route accepts `treasuryDailyBalances` directly from the request body and passes those values into the interest audit calculation without visible provenance verification.
 7. The resulting `loan_statement_audits` row stores `facility_id` and `treasury_account_id`, but the table has no foreign key to the facility and no entity/ledger/correlation or actor fields. The route inserts the supplied facility ID without first resolving it against the active ledger.
+8. Existing positive integration coverage is in `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`: it creates a Treasury offset account in the test system's `bookId`, calls the Loan interest-cycle route with `facilityId: 1` and `treasuryAccountId`, and verifies an overcharge result. The test demonstrates the composed happy path only; it does not test cross-book/ledger denial, mismatched facility/account pairs, missing Treasury capability, action-permission denial, caller-supplied balance provenance or actor/audit linkage.
 
 **Boundary and ownership**
 
