@@ -384,17 +384,17 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 
 | Pair | Relationship | Evidence status |
 |---:|---|---|
-| 1.2 | Books ↔ Leases | NOT INVESTIGATED |
-| 1.3 | Books ↔ Loans | NOT INVESTIGATED |
-| 1.4 | Books ↔ Stock | NOT INVESTIGATED |
-| 1.5 | Books ↔ Payroll | NOT INVESTIGATED |
-| 1.6 | Books ↔ Treasury | NOT INVESTIGATED |
-| 1.7 | Books ↔ Receivables | NOT INVESTIGATED |
-| 1.8 | Books ↔ Payables | NOT INVESTIGATED |
-| 1.9 | Books ↔ Tax | NOT INVESTIGATED |
-| 1.10 | Books ↔ Assets | NOT INVESTIGATED |
-| 1.11 | Books ↔ Projects | NOT INVESTIGATED |
-| 1.12 | Books ↔ Investments | NOT INVESTIGATED |
+| 1.2 | Books ↔ Leases | PARTIAL — Leasing→Books event path and Books→Leasing control-balance query identified; exact event/receiver and transport conformance still to reconcile |
+| 1.3 | Books ↔ Loans | PARTIAL — Loan→Books outbox events and Books→Loan control-balance query identified; reclassification/modification consumer gap tracked by #1112 |
+| 1.4 | Books ↔ Stock | PARTIAL — Stock direct Books journal calls and consumables outbox identified; no Books→Stock bridge query; atomicity/recovery gap tracked by #1110 |
+| 1.5 | Books ↔ Payroll | PARTIAL — Payroll durable Books posting command identified; Books response is command acknowledgement, not separate business event; fallback path needs disposition |
+| 1.6 | Books ↔ Treasury | PARTIAL — Treasury→Books events and Books→Treasury control-balance query identified; Payables settlement uses Treasury/Books multi-party workflow |
+| 1.7 | Books ↔ Receivables | PARTIAL — Receivables→Books business events and Books→Receivables control-balance query identified; receipt capture/application and settlement remain distinct facts |
+| 1.8 | Books ↔ Payables | PARTIAL — Payables→Books invoice event and Books acknowledgement identified; no Payables branch in Books control-balance bridge; payment workflow also involves Treasury |
+| 1.9 | Books ↔ Tax | PARTIAL — no current Tax↔Books runtime interaction located in existing source review; full Books/Tax route, report and external-lodgement trace remains open |
+| 1.10 | Books ↔ Assets | PARTIAL — Assets→Books capitalisation/depreciation/disposal events identified; no Books→Assets bridge query; Books acknowledgements are delivery outcomes |
+| 1.11 | Books ↔ Projects | PARTIAL — Projects→Books cost allocation event identified; no Books→Projects bridge query; WIP/revenue and CIP paths have separately tracked gaps |
+| 1.12 | Books ↔ Investments | PARTIAL — Investments→Books trade events and Books→Investments control-balance query identified; dividend/corporate-action emitters not assumed |
 | 2.3 | Leases ↔ Loans | NOT INVESTIGATED |
 | 2.4 | Leases ↔ Stock | NOT INVESTIGATED |
 | 2.5 | Leases ↔ Payroll | NOT INVESTIGATED |
@@ -452,6 +452,44 @@ The 12-module matrix contains 66 unique pairs. Review in this prescribed order, 
 | 11.12 | Projects ↔ Investments | NOT INVESTIGATED |
 
 The register is intentionally unverified at this stage. Existing Books-centred source inventory is useful evidence but does not by itself complete a pair review or establish the absence of a reverse interaction.
+
+## 11.12 Pass 1 — Books against all other business modules
+
+**Pass status: 0 / 11 pairs VERIFIED.** All 11 pairs now have first-pass source/specification evidence, but none is marked VERIFIED because each requires complete route/call-site, receiver, lifecycle and reverse-direction review. Existing test files were identified but not executed in this documentation pass.
+
+| Pair | Books-facing direction | Reverse direction / response | Current classification and outstanding work |
+|---|---|---|---|
+| Books ↔ Leases | Leasing emits lease lifecycle/opening/reversal events through its outbox dispatcher to the Books ledger-event receiver. | Books returns event/journal acknowledgement; Books also queries Leasing control balances (remote HTTP when configured, otherwise in-process enterprise service). | PARTIAL. Reconcile the actual Leasing outbox table/dispatcher against the technical registry, route validation, exact event schemas and both query transports. #1118 owns producer validation; #1045 owns registry reconciliation. |
+| Books ↔ Loans | Loans emits opening, repayment, interest, liability-reclassification and modification/extinguishment events. | Books acknowledges accepted events and queries Loan control balances. | PARTIAL. Books lacks event-specific posting derivation/default presets for liability reclassification and modification/extinguishment; #1112 owns those two gaps. Verify every event, retry/replay and receiver rule. |
+| Books ↔ Stock | Stock core inventory purchase/sale/count calls the Books ledger facade directly; Stock consumables separately emit three business events through stock_outbox. | Direct command result and outbox acknowledgement return to Stock. Books has no Stock control-balance query branch despite Stock exposing its own endpoint. | PARTIAL. These are distinct paths. #1110 owns direct-path failure atomicity/recovery; #1119 owns the missing Books control-balance branch. Reconcile stale registry table/dispatcher names under #1045. |
+| Books ↔ Payroll | Payroll's composed application persists a durable posting intent and invokes Books journal.post_external; this is not a ledger-event outbox. | Books command result/journal identity is persisted by Payroll. A service/test fallback can call createJournalEntry() directly when the command adapter is absent; main composition does not take that branch. | PARTIAL. Confirm command API/receiver policy, durable retry/recovery and standalone fallback disposition. Do not classify Payroll's Leasing acknowledgement outbox as its Books transport. |
+| Books ↔ Treasury | Treasury emits opening, bank-fee, interest, transfer, AR receipt-settlement and AP payment-settlement/return events to Books. | Books acknowledges events and queries Treasury control balances. Payables payment settlement spans Payables, Treasury and Books; it is not a simple Books↔Payables-only contract. | PARTIAL. Trace all event producers/handlers and statement-evidence preconditions, including reversals/returns and settlement idempotency. |
+| Books ↔ Receivables | Receivables emits invoice, credit/debit memo, late-fee, cash-received/applied, bad-debt and write-off business events. Books derives journals under its own posting rules. | Books acknowledges events and queries AR trade-receivable control balances. AR cash-clearing/unapplied-cash balances are not conflated with trade receivables. | PARTIAL. Finish event-by-event schema/handler map and verify the distinct receipt capture, invoice allocation and Treasury bank-settlement facts. |
+| Books ↔ Payables | Payables emits PAYABLES_INVOICE_POSTED for matched supplier invoices. | Books returns event/journal acknowledgement. The Books control-balance bridge has no Payables query branch; Payables exposes a local endpoint. | PARTIAL. Confirm whether the local AP reconciliation endpoint is intentionally outside the Books bridge or an uncovered tie-out; #1119 owns the bridge branch. Map payment batch hand-off separately with Treasury and preserve #1111's production-wiring gap. |
+| Books ↔ Tax | No current Tax-originated Books event/command or Books-originated Tax client/bridge was located in the inspected source inventory. | No current Books→Tax operational query was located; this is not a confirmed absence until Books reporting, Tax reads, API routes and external lodgement paths are fully traced. | NOT CONFIRMED. Existing Tax registry role none only describes absence of trusted Books event production; it does not prove no Books/Tax relationship. Reconcile under #1037/#1045 and distinguish direct interaction from a user-mediated reporting workflow. |
+| Books ↔ Assets | Assets emits ASSET_CAPITALIZED, ASSET_DEPRECIATION_POSTED and ASSET_DISPOSED; Books derives the journals, including multi-line disposal when cost data is supplied. | Books acknowledges events. Assets exposes control balances, but Books has no Assets branch in fetchSubledgerBalances. | PARTIAL. #1119 owns the missing Books query branch. Finish all event schemas, handler/posting-rule mapping and asset register tie-out. |
+| Books ↔ Projects | Projects emits PROJECT_COST_ALLOCATED to Books. Do not infer current WIP recognition or asset-capitalisation emitters from receiver allowlists/specifications alone. | Books acknowledges the event; no Books→Projects control-balance query branch was located. | PARTIAL. #1114 owns Projects→Assets CIP production wiring; #1117 owns Projects→Receivables invoice hand-off. Reconcile Projects WIP/CIP and control-balance contract against #1041/#1045. |
+| Books ↔ Investments | Investments emits investment.trade_buy and investment.trade_sell; no current dividend/corporate-action producer is assumed from Books handlers alone. | Books acknowledges events and queries Investments control balances. | PARTIAL. Complete event/handler and brokerage settlement-source trace; do not confuse use of Treasury-owned Books account roles with a direct Investments↔Treasury service interaction. |
+
+### Pass 1 shared findings and boundaries
+
+- Books is the authoritative journal system of record. Producer modules submit business intent/facts; they do not prescribe arbitrary debit/credit lines. Books independently validates namespace, event payload, posting rules, control-account ownership, period and ledger scope.
+- A Books acknowledgement is the result of the originating command/event delivery. It is not automatically a separate business event or an independent reverse-direction business workflow.
+- Books-originated control-balance queries are separate read contracts. Current bridge coverage is Leasing, Receivables, Loans, Treasury and Investments. Assets, Payables, Payroll, Projects and Stock have local endpoints but no Books bridge branch; #1119 tracks the five missing branches. Tax has no corresponding endpoint located in the inspected app.
+- Stock direct journal calls and Stock consumables outbox delivery are separate interaction contracts and failure boundaries.
+- Payroll's durable Books posting command is distinct from its Leasing deduction acknowledgement outbox; its direct-ledger fallback is not used by the main composed application.
+- The Payables→Treasury payment hand-off and Treasury→Books settlement events form a multi-party workflow; avoid flattening it into a single pairwise edge.
+- The Tax pair remains unresolved, not a confirmed absence. Search the Books reporting/query APIs, Tax service clients, routes, configuration and tests before assigning a final status.
+- No new module-specific remediation issue is created from this pass: identified gaps already have owners (#1110–#1119, #1037, #1041 and #1045). Any further distinct finding must be duplicate-checked and reviewed against the full issue standard before issue creation.
+
+### Pass 1 evidence sources
+
+- src/models/shared/cross-module-contracts.js — module roles and current producer/consumer entry points; registry mismatches remain explicit.
+- src/models/accounting/ledger-events.js — Books trusted producer namespaces, event acceptance and rejection boundaries.
+- src/app.js::fetchSubledgerBalances — Books-originated subledger control-balance queries.
+- apps/receivables/service.js, apps/payables/service.js, apps/assets/service.js, apps/investments/service.js, apps/projects/service.js, apps/loans/outbox-dispatcher.js, apps/leasing/service.js, apps/leasing/outbox-dispatcher.js, apps/treasury/service.js, apps/treasury/outbox-dispatcher.js, apps/stock/inventory-service.js, apps/stock/consumables.js, apps/payroll/run-lifecycle-service.js — module producer/command paths.
+- docs/specs/modules/entry-books.md and the 11 corresponding module specifications; docs/specs/cross-module-contract-conformance.md; docs/specs/accounting-posting-rules-register.md; docs/specs/receivables-books-posting-rules.md; docs/adr/0016-receivables-cash-settlement-across-treasury-and-books.md.
+- Existing tests identified include test/contracts/events/cross-module-conformance.test.js, test/integration/cross-module/receivables-books-reconciliation-tenant.test.js, test/integration/cross-module/payables-treasury-books-settlement-return.test.js, test/integration/cross-module/investments-posting.test.js, test/integration/cross-module/wave3-assets-stock-lifecycle.test.js, and test/integration/shared/shared-outbox-and-stock-dispatch.test.js. These tests were not run.
 
 ### Platform-service inventory — discovery register
 
