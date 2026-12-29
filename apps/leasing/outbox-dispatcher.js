@@ -16,8 +16,7 @@
 
 import crypto from 'node:crypto';
 import { createBooksOutboxAdapter, dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
-import { withTransaction, utcNowIso } from '../../src/models/ledger/db.js';
-import { getCurrentTraceContext, recordCurrentTraceEvent, runWithTraceContext } from '../../src/middleware/request-tracing.js';
+import { withTransaction, utcNowIso, getCurrentTraceContext, recordCurrentTraceEvent, runWithTraceContext } from '../../packages/shared-runtime/index.js';
 
 export const OUTBOX_DELIVERY_STATES = Object.freeze({
   PENDING: 'pending',
