@@ -17,7 +17,7 @@
 ## 1. Domain Primer, Module Overview, Scope & Where It Fits in Entry.ERP
 
 ### 1.1 Module Overview & Role in Entry.ERP
-**`Entry.Payables`** is the **Accounts Payable (AP) / Procure-to-Pay (P2P)** module in Layer 3 of Entry.ERP. It manages everything a business owes to external vendors — from onboarding suppliers and issuing Purchase Orders (POs), to confirming goods arrived (Goods Received Notes / Service Sign-Offs), matching supplier bills against POs and receipts (**3-Way Match**), and preparing dual-controlled **Payment Batches** for release by `Entry.Treasury`.
+**`Entry.Payables`** is the **Accounts Payable (AP) / Procure-to-Pay (P2P)** module in Layer 3 of Entry.ERP. It manages everything a business owes to external vendors — from onboarding suppliers and issuing Purchase Orders (POs), to confirming goods arrived (Goods Received Notes / Service Sign-Offs), matching supplier bills against POs and receipts (**3-Way Match**), and preparing dual-controlled **Payment Batches** intended for Treasury release. The service-level hand-off exists, but production delivery to Treasury is not currently wired (#1111).
 - **Who uses it:** Business bookkeepers, AP clerks (Makers), Finance Managers / Approvers (Checkers), and Treasurers (Releasers). Personal household users typically do not need POs or payment batches and use `Entry.Books` directly for everyday bills.
 
 ### 1.2 Plain-English Domain Glossary
@@ -26,7 +26,7 @@
 - **Goods Received Note (GRN) / Service Sign-Off:** Proof that physical goods were delivered (or a service was actually performed) and passed inspection.
 - **3-Way Match:** An automated fraud/error control that compares three independent documents — **PO amount ↔ Receipt amount ↔ Supplier Bill amount** — within a small tolerance (e.g., `$1.00`). If the supplier bills more than was ordered or received, the bill is placed on **Exception Hold**.
 - **Duplicate Invoice Blocking:** Normalising invoice numbers (stripping spaces, punctuation, and case) per supplier so `"INV-001"` and `"inv 001"` cannot be paid twice.
-- **Payment Batch / Run:** Grouping approved bills into a single payment file (e.g., Australian ABA/EFT, NPP/Osko, BPAY, Wire) that requires an independent Approver before `Entry.Treasury` executes the cash transfer.
+- **Payment Batch / Run:** Grouping approved bills into a payment batch for intended Treasury execution. Independent approval is required; the production Payables→Treasury hand-off is not currently wired (#1111), so an approved batch is not proof that a bank payment was initiated or settled.
 
 ### 1.3 Module Scope, Ownership & Boundaries (`ADR-0008`)
 - **In Scope:** Supplier master records (tax ID, bank details with verification controls, payment terms), Purchase Orders (`STANDARD`, `BLANKET`, `SERVICE_SOW`), Goods/Service Receipts, Supplier Bills with duplicate-invoice blocking & 3-Way Match, AP Aging, Payment Batch preparation & 4-eyes approval, and transactional outbox posting to `Entry.Books`.
@@ -39,7 +39,7 @@ flowchart LR
     APUI["v2 Entry.Payables Workbench\n(Bills, POs, Receipts, Suppliers, Batches)"] --> AP["Entry.Payables Service\n(apps/payables/)"]
     AP --> APDB[("payables/<slug>.db\n(Suppliers, POs, GRNs,\nBills, Batches, Outbox)")]
     AP -->|"Signed HMAC Outbox\nPAYABLES_INVOICE_POSTED"| Books["Entry.Books\n(GL Control: Accounts Payable)"]
-    AP -->|"Approved Payment Batch\nHand-Off"| Treasury["Entry.Treasury\n(Cash Execution & Bank Rec)"]
+    AP -.->|"Target approved-batch hand-off\n(service contract; production route not wired)"| Treasury["Entry.Treasury\n(Cash Execution & Bank Rec)"]
     Stock["Entry.Stock\n(Warehouse Receipts)"] -. "Optional Goods Receipt\nAlignment" .-> AP
 ```
 
