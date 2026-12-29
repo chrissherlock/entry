@@ -835,3 +835,77 @@ test('#178: external-support trace export enforces auth, tenant isolation, fail-
   assert.equal(internalBundle.redaction, undefined);
   assert.equal(internalBundle.trace?.context?.tenantSlug, f.tenantASlug);
 });
+
+
+test('Catalog creates the durable trace store at its resolved Catalog path by default', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-catalog-default-'));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true, withCoreCurrencyProvisioner: true });
+  try {
+    assert.ok(catalog.traceStore);
+    assert.equal(catalog.traceStore.dbPath, path.join(dataDir, 'traces.db'));
+    assert.equal(fs.existsSync(path.join(dataDir, 'traces.db')), true);
+    assert.equal(catalog.traceStore.stats.workerAvailable, true);
+  } finally {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('Catalog trace-store construction failure preserves startup and bounded in-memory request tracing', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-catalog-fallback-'));
+  const originalWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args.join(' '));
+  let catalog;
+  let app;
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      withCoreCurrencyProvisioner: true,
+      traceStoreFactory: () => { throw new Error('controlled trace database construction failure'); },
+    });
+    assert.equal(catalog.traceStore, null);
+    assert.equal(warnings.some((message) => message.includes('Durable trace storage unavailable')), true);
+
+    app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
+    assert.equal(app.locals.traceStore, null);
+    const traceId = addTrace(app.locals.requestTracing, 'fallback-tenant', 'req-trace-fallback');
+    assert.match(traceId, /^[a-f0-9]{32}$/);
+    assert.equal(
+      app.locals.requestTracing.search({ requestId: 'req-trace-fallback', tenantSlug: 'fallback-tenant' }).length,
+      1,
+    );
+  } finally {
+    console.warn = originalWarn;
+    if (app) await app.closeAll();
+    if (catalog) await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('Catalog retains ownership of its trace store when the application shuts down', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-catalog-ownership-'));
+  let closeCount = 0;
+  const traceStore = {
+    recordEvent() {},
+    search() { return []; },
+    getTrace() { return null; },
+    findRelatedTraces() { return []; },
+    close() { closeCount += 1; },
+  };
+  const catalog = createCatalog(dataDir, {
+    skipAutoSeed: true,
+    withCoreCurrencyProvisioner: true,
+    traceStoreFactory: () => traceStore,
+  });
+  const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
+  try {
+    await app.closeAll();
+    assert.equal(closeCount, 0, 'Catalog-mode app shutdown must not close a Catalog-owned store');
+    await catalog.closeAll();
+    assert.equal(closeCount, 1, 'Catalog shutdown must close its owned trace store exactly once');
+  } finally {
+    if (closeCount === 0) await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
