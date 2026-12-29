@@ -1215,6 +1215,25 @@ This closes the first repository-source/configuration pass, but does not inspect
 | FX/rate data providers | Books FX rates support manual CRUD and CSV import with a source label; Treasury supports FX settlement transaction types. | FILE-BASED / MANUAL. No RBA or commercial rate-provider API client was located. | Confirm rate source authority, effective date, verification and update cadence; keep source labels distinct from authenticated provider integration. |
 | Other third parties / regulators | Entry provides a generic admin-managed external integration identity and signed outbound webhook subscription/delivery facility. No named third-party deployment/provider was identified. | GENERIC WEBHOOK CAPABILITY IMPLEMENTED; NO NAMED PROVIDER DEPLOYMENT ESTABLISHED. The generic dispatcher calls configured HTTP(S) target URLs; #1122 owns destination allowlisting, DNS/redirect and egress hardening. | Inventory configured production subscriptions and deployment targets; distinguish generic webhook transport from provider-specific integrations. Check all other scripts/configuration before closing discovery. |
 
+
+### 11.24.13 Shared schema migration dependency boundary
+
+The shared SQLite migration runner is consumed by both Books database setup and the diagnostic trace store, but its current source dependency points back into Books:
+
+- `src/models/shared/migrations.js` imports `utcNowIso` from `src/models/ledger/db.js`.
+- `src/models/ledger/db.js` imports `runMigrations` from `src/models/shared/migrations.js` and itself imports the neutral `utcNowIso` primitive from `packages/shared-runtime/index.js`.
+- `src/models/diagnostics/trace-store.js` also imports `runMigrations` directly, so constructing the diagnostic trace store loads the Books database module merely to obtain a generic timestamp helper.
+
+This establishes a source-level circular dependency:
+
+`src/models/ledger/db.js → src/models/shared/migrations.js → src/models/ledger/db.js`
+
+The intended dependency direction is that the migration runner consumes neutral platform/runtime primitives and is then consumed by database-owning components such as Books and diagnostics. It must not depend on one of those consumers. The existing `packages/shared-runtime` `utcNowIso` export is the appropriate neutral dependency; no new timestamp utility or migration framework is required.
+
+**Ownership and remediation:** [#1134](https://github.com/chrissherlock/entry/issues/1134) owns replacing the Books import with the existing shared-runtime primitive, preserving migration behaviour, and adding focused dependency/regression verification. #1109 records the dependency and its consumers; it does not absorb the code change.
+
+**Status:** CONFIRMED SOURCE-LEVEL DEPENDENCY DEFECT; runtime impact and regression behaviour remain to be verified. Source inspection only; no tests executed in this catalogue pass.
+
 ### 11.25.1 External transport distinction
 
 The backend uses HTTP fetch for Entry-owned module delivery and cross-module queries, authenticated by Entry's own URL/HMAC/token mechanisms. It also has a generic signed outbound webhook dispatcher that can call administrator-configured external HTTP(S) targets; this is external egress, but not a named provider connector. Its current target validation lacks an explicit destination allowlist/DNS/redirect policy and is tracked by #1122. No provider-specific third-party API client was identified. Browser `fetch()` calls are same-origin module UI requests and are not external-system connectors.
