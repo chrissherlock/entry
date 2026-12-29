@@ -26,7 +26,7 @@ profile_after_catalog_ns="$(date +%s%N)"
 rm -f "$identity_backup" "$identity_backup-wal" "$identity_backup-shm" "$identity_backup-journal"
 profile_after_cleanup_ns="$(date +%s%N)"
 if [[ "${ENTRY_E2E_PROFILE:-0}" == "1" ]]; then
-  printf '[e2e-profile] server harness %s\n' "$(node -e 'console.log(JSON.stringify({catalogPreparationMs:Math.round((Number(process.argv[1])-Number(process.argv[2]))/1e6),backupCleanupMs:Math.round((Number(process.argv[1])-Number(process.argv[3]))/1e6)}))' "$profile_after_cleanup_ns" "$profile_started_ns" "$profile_after_catalog_ns")"
+  printf '[e2e-profile] server harness %s\n' "$(node -e 'const [start,afterCatalog,afterCleanup]=process.argv.slice(1).map(Number); console.log(JSON.stringify({catalogPreparationMs:Math.round((afterCatalog-start)/1e6),backupCleanupMs:Math.round((afterCleanup-afterCatalog)/1e6)}))' "$profile_started_ns" "$profile_after_catalog_ns" "$profile_after_cleanup_ns")"
 fi
 
 log_file="$ENTRY_E2E_ARTIFACT_DIR/entry-server.log"
