@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -43,8 +42,11 @@ function parseArguments(args) {
     forwarded.push(argument);
   }
 
-  if (shard !== null && !/^[1-9][0-9]*\/[1-9][0-9]*$/.test(shard)) {
-    throw new Error('--test-shard must use the form INDEX/TOTAL, for example 1/4.');
+  if (shard !== null) {
+    const match = /^([1-9][0-9]*)\/([1-9][0-9]*)$/.exec(shard);
+    if (!match || Number(match[1]) > Number(match[2])) {
+      throw new Error('--test-shard must use INDEX/TOTAL with INDEX no greater than TOTAL, for example 1/4.');
+    }
   }
 
   return { shard, forwarded };
@@ -98,11 +100,6 @@ async function main() {
     ? Array.from({ length: shardCount }, (_, index) => index + 1)
     : [Number(shard.split('/')[0])];
   const total = shard === null ? shardCount : Number(shard.split('/')[1]);
-
-  if (shard !== null && total !== shardCount) {
-    // CI can choose a different matrix width without changing the developer default.
-    // The explicitly requested shard is still delegated unchanged to Node.
-  }
 
   const results = await Promise.all(
     shards.map((index) => runShard(index, total, forwarded)),
