@@ -54,7 +54,7 @@ The business catalogue's AC-03.1 reconciliation (§13) is authoritative for the 
 
 The following are explicit conformance limitations, not implied successes:
 
-- `CROSS_MODULE_CONTRACT_REGISTRY` covers 12 module declarations; per-interaction schemas and lifecycle metadata live in `src/models/shared/interaction-contract-registry.js` (`v2.0.0`, 82 interactions, `schemaGaps: 0`) backed by `src/models/shared/contract-schema-validator.js`.
+- `CROSS_MODULE_CONTRACT_REGISTRY` covers 12 module declarations; per-interaction schemas and lifecycle metadata live in `src/models/shared/interaction-contract-registry.js` (`v2.1.0`, 83 interactions, `schemaGaps: 0`) backed by `src/models/shared/contract-schema-validator.js`.
 - `validateEventEnvelope()` remains a legacy generic helper covered by `#129` unit tests; live Books event runtime enforcement uses `validateLiveLedgerEventContract()` (preserving `eventVersion: 1` and the mixed-case `SUPPORTED_LEDGER_EVENT_TYPES` vocabulary) inside `src/models/accounting/ledger-events.js::processLedgerEvent()` and producer-side pre-dispatch validation inside `packages/shared-outbox/index.js::createBooksOutboxAdapter`.
 - Books accounting commands enforce machine-readable per-command payload schemas via `validateAccountingCommandPayload()` inside `src/models/accounting/commands.js::executeCommand()` before opening a mutation transaction (`400 COMMAND_SCHEMA_VALIDATION_FAILED`) and publish `payloadSchema` on `GET /api/v1/accounting/commands/contracts`.
 - Books-to-ERP governance audit v2 contract ownership is extracted into `src/models/shared/governance-audit-contract.js`, consumed independently by Books and the ERP receiver with zero Books-to-ERP-receiver imports.
