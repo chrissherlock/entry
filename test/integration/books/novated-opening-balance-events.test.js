@@ -322,6 +322,51 @@ test('#1202: Books reverses only the exact original Stock event/journal from the
       provenance: stockProvenance('stock.inventory.movement_reverse', 56, 560),
     }), (error) => error.status === 409 && error.code === 'STOCK_MOVEMENT_REVERSAL_ORIGIN_MISMATCH');
 
+    assert.throws(() => events.processLedgerEvent({
+      idempotencyKey: 'stock-reversal-wrong-type-1202',
+      eventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED',
+      sourceSystem: 'entry.stock',
+      sourceModuleGuid: moduleGuid,
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-12-31',
+      externalRef: 'stock-inventory-movement:56',
+      description: 'Reject mismatched original Stock event type',
+      payload: {
+        originalMovementId: 55, originalBooksEventId: original.eventId,
+        originalJournalEntryId: original.journalEntryId, compensatingMovementId: 56,
+        originalEventType: 'STOCK_INVENTORY_SOLD',
+        reason: 'The original event type does not match the purchase.',
+        reversalDate: '2026-12-31',
+      },
+      verifiedModuleProducer: true,
+      verifiedProvenance: true,
+      provenance: stockProvenance('stock.inventory.movement_reverse', 56, 560),
+    }), (error) => error.status === 409 && error.code === 'STOCK_MOVEMENT_REVERSAL_ORIGIN_MISMATCH');
+
+    assert.throws(() => events.processLedgerEvent({
+      idempotencyKey: 'stock-reversal-arbitrary-lines-1202',
+      eventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED',
+      sourceSystem: 'entry.stock',
+      sourceModuleGuid: moduleGuid,
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-12-31',
+      externalRef: 'stock-inventory-movement:56',
+      description: 'Reject caller-supplied journal lines',
+      payload: {
+        originalMovementId: 55, originalBooksEventId: original.eventId,
+        originalJournalEntryId: original.journalEntryId, compensatingMovementId: 56,
+        originalEventType: 'STOCK_INVENTORY_PURCHASED',
+        reason: 'Caller supplied journal lines must not be accepted.',
+        reversalDate: '2026-12-31',
+        lines: [{ accountId: inventory.id, debitCents: 1, creditCents: 0 }],
+      },
+      verifiedModuleProducer: true,
+      verifiedProvenance: true,
+      provenance: stockProvenance('stock.inventory.movement_reverse', 56, 560),
+    }), (error) => error.status === 400);
+
     const reversal = events.processLedgerEvent({
       idempotencyKey: 'stock-reversal-event-1202',
       eventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED',
