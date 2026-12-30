@@ -1,0 +1,13 @@
+{
+  "id": "releaser-sparse",
+  "plane": "tenant",
+  "governance": "DUAL_DUTY_MAKER_CHECKER",
+  "operatingArrangement": "STRUCTURED_TEAM",
+  "tiers": [
+    "general",
+    "banking"
+  ],
+  "grants": [
+    "payables:batch:release"
+  ]
+}

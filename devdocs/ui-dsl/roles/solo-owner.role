@@ -1,0 +1,23 @@
+{
+  "id": "solo-owner",
+  "plane": "tenant",
+  "governance": "SINGLE_OWNER",
+  "operatingArrangement": "SINGLE_OPERATOR",
+  "tiers": [
+    "general",
+    "payroll",
+    "banking",
+    "executive"
+  ],
+  "grants": [
+    "payables:bill:create",
+    "payables:bill:approve",
+    "payables:batch:draft",
+    "payables:batch:release",
+    "payables:supplier:manage"
+  ],
+  "dispositions": {
+    "payables:bill:create|payables:bill:approve": "MITIGATED",
+    "payables:batch:draft|payables:batch:release": "MITIGATED"
+  }
+}

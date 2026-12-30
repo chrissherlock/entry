@@ -1,0 +1,26 @@
+@ui multi-hat
+  source-dag:  entry.dag@sha256:runtime
+  source-ui:   payables.workbench@1.0.0
+  plane:       tenant
+  governance:  DUAL_DUTY_MAKER_CHECKER
+  arrangement: TWO_PERSON
+  access-tier: [general, banking]
+  @resolved-closure
+    explicit:  [payables:bill:create, receivables:invoice:read, books:journal:read]
+    inferred:  [books:journal:lookup, books:tax_code:lookup, payables:bill:lookup, payables:bill:read, payables:supplier:lookup, projects:project:lookup, receivables:invoice:lookup]
+    conflicts: 0 (0 conflicts)
+  @nav
+    landing:   /payables/#tab=bills
+  @screen payables.workbench
+    action-bar:  [+ New Bill]
+    queue-strip: [Drafts, Posted to Books]
+    tabs:        [bills]
+  @omitted-proof  # design-time audit only; never rendered in production UI
+    - tab.batches: missing payables:batch:read
+    - tab.suppliers: missing payables:supplier:read
+    - action.+ Draft Payment Batch: missing payables:batch:draft
+    - action.+ Manage Supplier: missing payables:supplier:manage
+    - queue.Awaiting Approval: missing payables:bill:approve
+    - queue.Ready to Release: missing payables:batch:release
+    - access_tier.masked: [payroll, executive] rendered via balanced contra rollup
+

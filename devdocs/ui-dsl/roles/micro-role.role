@@ -1,0 +1,12 @@
+{
+  "id": "micro-role",
+  "plane": "tenant",
+  "governance": "DUAL_DUTY_MAKER_CHECKER",
+  "operatingArrangement": "OWNER_MANAGED_RESTRICTED_STAFF",
+  "tiers": [
+    "general"
+  ],
+  "grants": [
+    "payables:bill:read"
+  ]
+}

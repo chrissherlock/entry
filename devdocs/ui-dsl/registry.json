@@ -2,5 +2,24 @@
   "dslVersion": "2.0.0",
   "dagFile": "devdocs/ui-dsl/policy/entry.dag",
   "dagSha256": "f6ba6705006ab15c32cb8a8eff1f8d2810f5fe47269e98af8be5cc0c5cc87899",
-  "screens": []
+  "screens": [
+    {
+      "id": "auth.shell",
+      "version": "1.0.0",
+      "plane": "pre-auth",
+      "module": "auth",
+      "specFile": "devdocs/ui-dsl/screens/01-auth-shell.ui.dsl",
+      "specSha256": "e78c9d8f9506547ee2dca17f2022c3cdba2f4e1d094ae55f7e2f030270b66388",
+      "outputFiles": []
+    },
+    {
+      "id": "payables.workbench",
+      "version": "1.0.0",
+      "plane": "tenant",
+      "module": "payables",
+      "specFile": "devdocs/ui-dsl/screens/05-payables.ui.dsl",
+      "specSha256": "84f96aad1bd57ce9a1cb3fb57bc5f6b0d5d3458e6d40b799f3378d0713b2572f",
+      "outputFiles": []
+    }
+  ]
 }
