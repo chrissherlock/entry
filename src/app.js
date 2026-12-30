@@ -1816,13 +1816,16 @@ export function createApp(dbOrCatalog, options = {}) {
           activeUserCount = 1;
         }
       }
-      const candidateLedgerId = req.headers['x-ledger-id'] || 1;
-      const ledgerId = resolveAuthorizedLedgerId(req.user, candidateLedgerId);
       const body = req.body ?? {};
+      const addStarterAccountCodes = Array.isArray(body.addStarterAccountCodes) ? body.addStarterAccountCodes : [];
+      const candidateLedgerId = req.headers['x-ledger-id'] || 1;
+      const ledgerId = addStarterAccountCodes.length > 0
+        ? resolveAuthorizedLedgerId(req.user, candidateLedgerId)
+        : (Number(candidateLedgerId) || 1);
       const result = erpStore.applyEntityConversion({
         targetContext: body.targetContext ?? body,
         confirmConversion: body.confirmConversion === true,
-        addStarterAccountCodes: Array.isArray(body.addStarterAccountCodes) ? body.addStarterAccountCodes : [],
+        addStarterAccountCodes,
         defaultUiProfile: body.defaultUiProfile || null,
         actor: req.user,
         booksDb,
