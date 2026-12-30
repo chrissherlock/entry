@@ -531,8 +531,9 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     });
   }
 
+  // The HTTP boundary authorises this operation with stock:movement:reverser.
+  // Stock correction is not a Books journal command and must not require journal.create.
   function reverseInventoryMovement(movementId, { reversalDate, reason = '' } = {}, ledgerId = null, actor = null, idempotencyKey = '') {
-    if (actor && !actorHasPermission(actor, 'journal.create')) throw new HttpError('Permission "journal.create" is required to reverse Stock inventory movements.', 403);
     const activeLedger = resolveActiveLedger(ledgerId);
     const originalId = Number(movementId);
     if (!Number.isSafeInteger(originalId) || originalId <= 0) throw new HttpError('A valid original Stock movement ID is required.', 400, 'STOCK_MOVEMENT_ID_INVALID');
