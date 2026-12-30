@@ -307,7 +307,7 @@ sequenceDiagram
 | `stock:movement:approve` | `approve` | Checker | `stock.action.approve_stocktake` |
 | `stock:movement:void` | `write` | Checker | `stock.action.reverse_movement` — Stock-only business correction |
 | `stock:outbox:lookup` / `:read` | `lookup` / `read` | Observer | Backend-only outbox scope prerequisites |
-| `stock:outbox:release` | `approve` | Releaser | `stock.action.dispatch_outbox`, `stock.action.replay_outbox` — immutable delivery recovery only |
+| `stock:outbox:release` | `approve` | Releaser | API-only immutable delivery recovery; no Stock workbench action is currently exposed |
 
 ### 8.1.1 Stock correction and delivery-recovery authority
 
