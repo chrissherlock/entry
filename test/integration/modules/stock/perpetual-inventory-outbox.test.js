@@ -375,7 +375,7 @@ test('#1110: committed Stock command and outbox recover after the Stock database
     });
     assert.equal(delivery.posted, 1);
     assert.equal(sent[0].idempotencyKey, originalOutbox.idempotency_key);
-    assert.equal(sent[0].payload.payload.movementId, Number(originalOutbox.aggregate_id));
+    assert.equal(sent[0].payload.payload?.movementId, Number(originalOutbox.aggregate_id), `Unexpected Books request body: ${JSON.stringify(sent[0].payload)}`);
     assert.equal(db.prepare('SELECT status FROM stock_inventory_outbox WHERE id = ?').get(original.posting.outboxEventId).status, 'posted');
     assert.equal(db.prepare('SELECT posting_status FROM inventory_movements WHERE id = ?').get(Number(originalOutbox.aggregate_id)).posting_status, 'posted');
   } finally {
