@@ -51,3 +51,59 @@ The following are explicit conformance limitations, not implied successes:
 - Stock's in-process Books journal path and consumables outbox are separate interactions; the former violates the API-only boundary and the registry's declared outbox table differs from the actual source table.
 
 #1131 owns cross-cutting machine-readable schema/registry/runtime reconciliation; #1118 owns Leasing producer validation; #1110 owns Stock boundary/path remediation. Module-specific event gaps remain with the existing issues named in catalogue §13.4. Technical conformance must not be promoted beyond the evidence for each individual interaction.
+
+## 7. Contract lifecycle, ownership and change governance
+
+The normative business lifecycle and change-control policy is defined in [the canonical interaction catalogue, §9](cross-module-interaction-catalogue.md#9-contract-lifecycle-ownership-and-change-control). This specification defines the technical conformance obligations that implement that policy.
+
+### 7.1 Authority separation
+
+The following authorities are linked, not interchangeable:
+
+| Authority | Owns | Does not establish |
+|---|---|---|
+| Canonical interaction catalogue | Business meaning, contract owner, producer/receiver responsibilities, lifecycle decision and interaction disposition. | Runtime enforcement or successful production delivery. |
+| Canonical module identity registry | Stable module identity and namespace. | SoD role, business interaction coverage or payload validity. |
+| Module-role / SoD catalogue | Roles and separation-of-duties metadata. | Canonical module identity or per-interaction schema coverage. |
+| Canonical contract registry and schemas | Contract ID/version, producer/receiver mapping, payload/request/response schema and compatibility declarations. | Business authority, authentication or accounting policy. |
+| Compatibility manifests | Supported provider/consumer API, database and event-version ranges. | Per-interaction payload validity unless explicitly linked to schemas. |
+| Producer and receiver runtime | Independent boundary validation and execution within each module's authority. | Approval to change the business meaning or lifecycle of a contract. |
+| Books posting rules | Books-owned accounting derivation and posting controls. | Producer-owned business facts or permission to send arbitrary GL instructions. |
+
+The business contract owner is accountable for meaning and lifecycle. Producer and receiver module owners are responsible for their respective boundary obligations. The registry steward owns technical completeness and drift tooling, not domain meaning. Cross-module and breaking changes require architecture approval. Security, initiating-principal and audit decisions remain with #1104, #1102 and #1103.
+
+### 7.2 Lifecycle and versioning
+
+Use the lifecycle states PROPOSED, APPROVED, ACTIVE, DEPRECATED, RETIRED, DEFERRED and UNSUPPORTED as defined in catalogue §9.2. Lifecycle state MUST remain separate from implementation/conformance classification and VERIFIED evidence.
+
+Contract identity, business payload schema version, transport/API version, module/database compatibility version and application release version MUST remain distinct and explicitly linked. A patch MUST preserve the accepted message set and business meaning. A minor change may add optional capability only when supported consumers remain compatible. A major change is required when required fields, types, semantics, authority/scope, idempotency, ordering, acknowledgements or failure/recovery behaviour change incompatibly. The exact machine-readable representation is owned by #1131. Existing live wire formats MUST NOT be silently changed.
+
+A deprecation requires a named owner, replacement or rationale, affected producers/consumers, migration plan, effective date, sunset/release gate and measurable usage. Dual acceptance is bounded. Retirement requires evidence that old producers and consumers have migrated and that replay/recovery obligations are resolved.
+
+### 7.3 Required change evidence
+
+A change that introduces or modifies an interaction must update, as applicable:
+
+- The canonical catalogue entry and its owner, producer, receiver, lifecycle and status.
+- The canonical machine-readable contract registry and payload/request/response schemas.
+- Compatibility declarations and supported version ranges.
+- Producer and receiver validation at their actual runtime boundaries.
+- OpenAPI and affected module/API specifications.
+- Positive and negative contract tests, including authorization/scope, idempotency, acknowledgement, retry, replay and recovery behaviour where applicable.
+- Release ordering, migration, deprecation and rollback/recovery instructions.
+- Links to the relevant security, principal-provenance and audit contracts.
+
+A supported interaction must map to exactly one canonical contract identity/version, or to an explicit unsupported, deferred or retired disposition with an owner and rationale. Producer and receiver validation are independent. A producer-side check, HMAC signature, test-only helper or successful schema parse does not replace receiver authorisation and business validation.
+
+### 7.4 CI drift and release requirements
+
+The target compatibility gate must fail for missing catalogue-to-registry mappings, orphan registry entries, missing owners or lifecycle metadata, unregistered production producers/receivers, schema or OpenAPI drift, incompatible producer/consumer version ranges, breaking changes without a version change, invalid deprecated/retired usage, missing runtime validation, missing required boundary tests, and expired/unowned exceptions.
+
+The existing `npm run check:compatibility` invokes `test/contracts/events/cross-module-conformance.test.js` and compatibility-matrix drift tests. The current suite verifies module-role registry parity and selected envelope-helper, trust, outbox and Payables lifecycle behaviour. It does not yet provide exhaustive per-interaction catalogue coverage, prove production invocation of `validateEventEnvelope()`, or establish schema parity for every producer and receiver. Those are target requirements, not current capabilities.
+
+[#1131](https://github.com/chrissherlock/entry/issues/1131) owns the canonical machine-readable contract registry/schema mapping, producer/receiver runtime enforcement and automated catalogue/registry/OpenAPI/compatibility drift checks. [#129](https://github.com/chrissherlock/entry/issues/129) remains the existing CI test foundation. This governance policy does not mark either implementation complete.
+
+### 7.5 Exception control
+
+Any temporary conformance exception must record its owner, exact interaction/version, reason, risk, compensating control, approving authority, expiry/review trigger and tracking issue. CI exceptions must be explicit and time-bounded. An exception cannot convert PARTIAL, TEST-ONLY or DECLARED ONLY into IMPLEMENTED or VERIFIED.
+
