@@ -63,3 +63,10 @@ As you select subroles, Entry automatically checks for both intra-resource and c
 - [ADR-0033: Explicit DAG Prerequisite Enforcement for Custom Roles](../adr/0033-custom-role-dag-prerequisite-enforcement.md)
 - [Permission Graph & Capability Guide](permission-graph-and-capabilities.md)
 - [Entry UX/UI Architecture & DAG-First Projection DSL Specification](../specs/entry-ux-dag-projection-dsl-spec.md)
+
+
+## Stock reversal and outbox recovery permissions
+
+- **Stock Movement Reverser** (`stock:movement:reverser`): may initiate the supported Stock correction workflow for an eligible posted movement. This does not grant any Books journal capability. The user cannot choose journal lines or accounts; Books independently validates the signed compensation event and owns the reversing journal.
+- **Stock Movement Releaser** (`stock:movement:releaser`): may dispatch/replay eligible immutable Stock outbox events using their original payload and idempotency identity. It cannot create or reverse a movement.
+- Assign these as separate Resource Subroles. Do not grant `books:journal:create` to solve a Stock workflow permission failure.
