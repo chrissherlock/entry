@@ -503,6 +503,15 @@ test('#1202: posted Stock movement reversal restores only the exact latest costi
       SET posting_status = 'posted', journal_entry_id = 901
       WHERE id = ?
     `).run(originalMovementId);
+    const originalOutbox = db.prepare('SELECT initiating_provenance_json AS provenanceJson FROM stock_inventory_outbox WHERE id = ?')
+      .get(purchase.posting.outboxEventId);
+    assert.ok(originalOutbox.provenanceJson);
+    assert.throws(() => db.prepare('UPDATE stock_inventory_outbox SET initiating_provenance_json = ? WHERE id = ?')
+      .run('{}', purchase.posting.outboxEventId), /Stock inventory outbox facts and initiating provenance are immutable/);
+    assert.throws(() => db.prepare('UPDATE stock_inventory_outbox SET payload_json = ? WHERE id = ?')
+      .run('{}', purchase.posting.outboxEventId), /Stock inventory outbox facts and initiating provenance are immutable/);
+    assert.throws(() => db.prepare('DELETE FROM stock_inventory_outbox WHERE id = ?')
+      .run(purchase.posting.outboxEventId), /Stock inventory outbox history is append-only/);
 
     assert.throws(() => inventory.reverseInventoryMovement(originalMovementId, {
       reversalDate: '2026-12-31',
