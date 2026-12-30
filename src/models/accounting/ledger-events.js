@@ -732,7 +732,7 @@ export function createLedgerEventsService(db, ledger) {
     }
     const originalEvent = db.prepare(`
       SELECT id, event_type AS eventType, source_system AS sourceSystem,
-             entity_id AS entityId, ledger_id AS ledgerId, effective_date AS effectiveDate,
+             entity_id AS entityId, ledger_id AS ledgerId,
              external_ref AS externalRef, journal_entry_id AS journalEntryId,
              initiating_actor_id AS initiatingActorId,
              initiating_actor_type AS initiatingActorType, source_action_ref AS sourceActionRef,
@@ -746,7 +746,6 @@ export function createLedgerEventsService(db, ledger) {
         Number(originalEvent.ledgerId) !== Number(resolvedLedger.id) ||
         Number(originalEvent.journalEntryId) !== originalJournalEntryId ||
         originalEvent.externalRef !== `stock-inventory-movement:${originalMovementId}` ||
-        reversalDate < String(originalEvent.effectiveDate || '').slice(0, 10) ||
         Number(originalEvent.provenanceVerified) !== 1 ||
         !String(originalEvent.initiatingActorId || '').trim() ||
         !String(originalEvent.initiatingActorType || '').trim() ||
@@ -756,13 +755,14 @@ export function createLedgerEventsService(db, ledger) {
       throw new LedgerError('Original Books event does not match the Stock movement, event type, journal, entity and ledger supplied for reversal.', 409, 'STOCK_MOVEMENT_REVERSAL_ORIGIN_MISMATCH', { nonRetryable: true });
     }
     const originalJournal = db.prepare(`
-      SELECT id, source_channel AS sourceChannel, source_module_key AS sourceModuleKey,
+      SELECT id, entry_date AS entryDate, source_channel AS sourceChannel, source_module_key AS sourceModuleKey,
              source_module_guid AS sourceModuleGuid, voided_by_entry_id AS voidedByEntryId
       FROM journal_entries WHERE id = ? AND ledger_id = ?
     `).get(originalJournalEntryId, Number(resolvedLedger.id));
     if (!originalJournal || originalJournal.sourceChannel !== 'SUBLEDGER_API' ||
         originalJournal.sourceModuleKey !== 'entry.stock' ||
         String(originalJournal.sourceModuleGuid || '') !== cleanModuleGuid ||
+        reversalDate < String(originalJournal.entryDate || '').slice(0, 10) ||
         originalJournal.voidedByEntryId !== null) {
       throw new LedgerError('Original journal is not an un-reversed SUBLEDGER_API posting from this exact Stock module instance.', 409, 'STOCK_MOVEMENT_REVERSAL_JOURNAL_INVALID', { nonRetryable: true });
     }
