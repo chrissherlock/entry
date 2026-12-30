@@ -1,14 +1,14 @@
 # Entry.ERP Accounting Posting Rules — Cross-Module Register
 
 - **Status:** Canonical implementation audit and posting-contract index
-- **Last audited:** 2026-12-30
+- **Last audited:** 2026-12-20
 - **Financial authority:** Entry.Books (`entry.books`)
 - **Scope:** Every canonical module in `docs/specs/modules/`
 - **Primary implementation:** `src/models/accounting/ledger-events.js`
 - **Producer inventory:** [Trusted Module Posting Authority](trusted-module-posting-authority.md)
 - **Outbox lifecycle:** [ADR-0010](../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md)
 
-This register records the accounting behaviour that can be verified in the current source. It is the event-by-event implementation-status cross-check for the canonical interaction catalogue in [#1109](https://github.com/chrissherlock/entry/issues/1109): an accepted Books handler, an emitted producer event, a direct Books journal workflow and a recommended or planned design remain separate statuses. It deliberately separates (1) an event type accepted by Books, (2) an event actually emitted by a module, (3) a direct Books journal workflow, and (4) a recommended or planned design. These are not interchangeable.
+This register records the accounting behaviour that can be verified in the current source. Its producer/handler distinctions were cross-checked against the canonical interaction catalogue during AC-03.1 on 2026-12-30; this cross-check does not claim a fresh full audit of every posting rule. It is the event-by-event implementation-status cross-check for the canonical interaction catalogue in [#1109](https://github.com/chrissherlock/entry/issues/1109): an accepted Books handler, an emitted producer event, a direct Books journal workflow and a recommended or planned design remain separate statuses. It deliberately separates (1) an event type accepted by Books, (2) an event actually emitted by a module, (3) a direct Books journal workflow, and (4) a recommended or planned design. These are not interchangeable.
 
 **Entry.Books is the only financial system of record.** A specialist module may own operational facts and subledger records, but a financial effect is authoritative only when it has been created in Books under Books' authentication, account, tax, period, idempotency, control-account and balancing rules.
 
