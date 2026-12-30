@@ -91,8 +91,7 @@ test('#1110: Stock core inventory mutation and Books intent commit together, ded
     assert.equal(sent.length, 2);
     assert.equal(sent[0].key, sent[1].key, 'retry must reuse the original Books idempotency key');
     assert.deepEqual(sent[0].payload, sent[1].payload, 'retry must reuse the immutable event payload');
-    assert.equal(sent[0].payload.eventType, undefined);
-    assert.equal(sent[0].payload.eventType, undefined);
+    assert.equal(sent[0].payload.eventType, 'STOCK_INVENTORY_PURCHASED');
     assert.equal(sent[0].headers['X-Entity-Id'], 'entity-stock-test');
     assert.equal(sent[0].headers['X-Ledger-Id'], '1');
     assert.ok(sent[0].headers['X-Entry-Module-Auth'].startsWith('v1.'));
