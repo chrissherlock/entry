@@ -2,7 +2,7 @@
 
 > **Machine-Readable Contract:** The full OpenAPI 3.1 specification is checked in at `docs/openapi/v1.json` and served live at `GET /api/v1/openapi.json`.
 > **Alpha Compatibility:** Until Entry is declared stable and has production consumers, event payload contracts may change incompatibly within v1; legacy payload fallbacks are not maintained. The stable-release versioning and deprecation policy applies thereafter.
-> **Schema & Contract Version:** `books.db` v9 (`books-api 1.2`, `ledger-events 1.1`, `ADR-0006`, `ADR-0015`, `ADR-0027`).
+> **Schema & Contract Version:** `books.db` v9 (`books-api 1.2`, `ledger-events 1.2`, `ADR-0006`, `ADR-0015`, `ADR-0027`).
 
 ---
 
