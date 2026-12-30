@@ -425,31 +425,7 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        include:
-          - id: smoke-startup
-            name: application startup
-            file: tests/browser/entry-smoke.spec.js
-            title: starts an isolated Entry instance and serves the browser application
-          - id: smoke-skip-link
-            name: ERP portal skip link
-            file: tests/browser/entry-smoke.spec.js
-            title: ERP portal skip link moves keyboard focus to the main landmark
-          - id: receivables-authentication
-            name: Receivables principal authentication
-            file: tests/browser/entry-fixtures.spec.js
-            title: provisions an isolated ERP and authenticates distinct Receivables principals
-          - id: catalog-admin-inventory
-            name: Catalog Admin inventory and bearer authorization
-            file: tests/browser/entry-fixtures.spec.js
-            title: Catalog Admin inventory UI and read-only bearer authorization are enforced in the browser
-          - id: receivables-debit-memo
-            name: Receivables debit memo and late fee workflows
-            file: tests/browser/entry-fixtures.spec.js
-            title: Receivables debit-memo and late-fee workbench enforces browser workflows and maker/checker controls
-          - id: novated-workbench
-            name: Novated workbench
-            file: tests/browser/entry-fixtures.spec.js
-            title: canonical Novated workbench loads Books account selectors and opening lifecycle controls
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -592,27 +568,72 @@ jobs:
           echo "FFmpeg executable:"
           ls -lah ~/.cache/ms-playwright/ffmpeg-1011/ || true
 
-      # Keep smoke tests together, parallelize the main workflows, and isolate Novated.
-      - name: Run single browser acceptance test
+      - name: Run Playwright test shard
         timeout-minutes: 4
         run: |
           set -euo pipefail
           export PATH="$PWD/node_modules/.bin:$PATH"
           echo "Runner: $RUNNER_NAME"
-          echo "Selected test: $PLAYWRIGHT_TEST_TITLE"
-          ./node_modules/.bin/playwright test "$PLAYWRIGHT_TEST_FILE" --grep "$PLAYWRIGHT_TEST_TITLE" --workers=1
+          echo "Playwright shard: $PLAYWRIGHT_SHARD/6"
+          ./node_modules/.bin/playwright test --shard="$PLAYWRIGHT_SHARD/6" --workers=2
         env:
           CI: true
-          PLAYWRIGHT_TEST_FILE: ${{ matrix.file }}
-          PLAYWRIGHT_TEST_TITLE: ${{ matrix.title }}
+          PLAYWRIGHT_SHARD: ${{ matrix.shard }}
       - name: Upload Playwright diagnostics
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: playwright-diagnostics-${{ matrix.id }}
+          name: playwright-diagnostics-shard-${{ matrix.shard }}
           path: |
             test-results/
             playwright-report/
             .artifacts/playwright/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Playwright blob report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-blob-report-${{ matrix.shard }}
+          path: blob-report/
+          if-no-files-found: ignore
+          retention-days: 1
+
+  browser-e2e-report:
+    name: Merge Playwright shard reports
+    runs-on: ubuntu-24.04
+    needs: [browser-e2e]
+    if: ${{ always() && !cancelled() }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Select pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+      - name: Install Playwright dependencies
+        run: npm ci --include=dev
+      - name: Download shard blob reports
+        uses: actions/download-artifact@v6
+        with:
+          pattern: playwright-blob-report-*
+          path: all-blob-reports
+          merge-multiple: true
+      - name: Merge shard reports into HTML
+        run: ./node_modules/.bin/playwright merge-reports --reporter html ./all-blob-reports
+      - name: Upload merged Playwright HTML report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-html-report-${{ github.run_attempt }}
+          path: playwright-report/
           if-no-files-found: ignore
           retention-days: 14
