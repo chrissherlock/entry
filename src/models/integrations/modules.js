@@ -6,7 +6,7 @@
  * mutates posted financial history.
  */
 
-import { runInTransaction, utcNowIso } from '../ledger/db.js';
+import { runInTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { LedgerError } from '../ledger/ledger.js';
 
 export const BUILTIN_FIRST_PARTY_MODULES = Object.freeze([
