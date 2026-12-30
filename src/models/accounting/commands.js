@@ -9,7 +9,7 @@
  */
 
 import crypto from 'node:crypto';
-import { runInTransaction, utcNowIso } from '../ledger/db.js';
+import { runInTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { LedgerError } from '../ledger/ledger.js';
 import { actorHasPermission } from '../auth/permissions.js';
 
