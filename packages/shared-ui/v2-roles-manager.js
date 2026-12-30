@@ -134,6 +134,36 @@ function formatCapabilityLabel(capKey, currentModKey = '', moduleLabelMap = null
   return base;
 }
 
+const MODULE_SORT_ORDER = Object.freeze([
+  'books',
+  'treasury',
+  'receivables',
+  'payables',
+  'payroll',
+  'tax',
+  'stock',
+  'projects',
+  'assets',
+  'leases',
+  'loans',
+  'investments',
+  'settings',
+]);
+
+function moduleOrderIndex(modKey) {
+  const idx = MODULE_SORT_ORDER.indexOf(modKey);
+  return idx === -1 ? MODULE_SORT_ORDER.length : idx;
+}
+
+function compareModuleKeys(a, b, moduleLabelMap = null) {
+  const ia = moduleOrderIndex(a);
+  const ib = moduleOrderIndex(b);
+  if (ia !== ib) return ia - ib;
+  const la = moduleLabelMap?.get(a) || a;
+  const lb = moduleLabelMap?.get(b) || b;
+  return la.localeCompare(lb);
+}
+
 const ACTION_SORT_ORDER = Object.freeze([
   'lookup',
   'read',
@@ -264,10 +294,15 @@ function renderSodConflictsPanel(sodConflicts, moduleLabelMap, { defaultOpen = f
     }
   }
 
+  const labelToModKey = new Map();
+  for (const [k, v] of (moduleLabelMap || new Map()).entries()) labelToModKey.set(v, k);
+
   const sortedScopes = [...byScope.entries()].sort((a, b) => {
     if (a[0] === 'Cross-Module') return 1;
     if (b[0] === 'Cross-Module') return -1;
-    return a[0].localeCompare(b[0]);
+    const modA = labelToModKey.get(a[0]) || a[0].toLowerCase();
+    const modB = labelToModKey.get(b[0]) || b[0].toLowerCase();
+    return compareModuleKeys(modA, modB, moduleLabelMap);
   });
 
   const rowsHtml = sortedScopes
@@ -382,7 +417,7 @@ function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflic
   }
 
   const rowsHtml = [...byModule.entries()]
-    .sort((a, b) => (moduleLabelMap.get(a[0]) || a[0]).localeCompare(moduleLabelMap.get(b[0]) || b[0]))
+    .sort((a, b) => compareModuleKeys(a[0], b[0], moduleLabelMap))
     .map(([modKey, resMap], modIdx) => {
       const modLabel = moduleLabelMap.get(modKey) || titleCase(modKey);
       const orderedNames = sortResourcesTopologically([...resMap.keys()], modKey, prereqMap);
@@ -727,7 +762,8 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       .flat()
       .filter((sr) => sr.hasIntraSod).length;
 
-    const modulePickersHtml = (payload?.capabilityCatalog || [])
+    const modulePickersHtml = [...(payload?.capabilityCatalog || [])]
+      .sort((a, b) => compareModuleKeys(a.module, b.module, moduleLabelMap))
       .map((mod) => {
         const byResource = new Map();
         for (const cap of mod.capabilities || []) {
@@ -914,10 +950,12 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       if (!q) return true;
       return `${r.name} ${r.description} ${(r.capabilities || []).join(' ')}`.toLowerCase().includes(q);
     });
-    const domainRoles = (payload.domainRoles || []).filter((r) => {
-      if (!q) return true;
-      return `${r.moduleLabel} ${r.label} ${r.key} ${(r.capabilities || []).join(' ')}`.toLowerCase().includes(q);
-    });
+    const domainRoles = (payload.domainRoles || [])
+      .filter((r) => {
+        if (!q) return true;
+        return `${r.moduleLabel} ${r.label} ${r.key} ${(r.capabilities || []).join(' ')}`.toLowerCase().includes(q);
+      })
+      .sort((a, b) => compareModuleKeys(a.module, b.module) || a.label.localeCompare(b.label));
 
     const moduleLabelMap = new Map(
       (payload.capabilityCatalog || []).map((m) => [m.module, m.label])
