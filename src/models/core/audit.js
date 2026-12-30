@@ -4,7 +4,7 @@
  */
 
 import crypto from 'node:crypto';
-import { utcNowIso, withTransaction } from '../ledger/db.js';
+import { utcNowIso, withTransaction } from '../../../packages/shared-runtime/index.js';
 import { CoreError } from './db.js';
 
 function computeAuditRowHash(fields) {
