@@ -714,7 +714,8 @@ export function createLedgerEventsService(db, ledger) {
       throw new LedgerError('Stock compensation effective date and external reference must match its signed payload.', 400, 'STOCK_MOVEMENT_REVERSAL_ENVELOPE_MISMATCH', { nonRetryable: true });
     }
     const ids = [originalMovementId, originalEventId, originalJournalEntryId, compensatingMovementId];
-    if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0) || !sourceModuleGuid) {
+    const cleanModuleGuid = String(sourceModuleGuid || '').trim();
+    if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
       throw new LedgerError('Stock movement reversal requires positive original movement, Books event/journal and compensating movement IDs plus a verified module instance.', 400, 'STOCK_MOVEMENT_REVERSAL_PAYLOAD_INVALID', { nonRetryable: true });
     }
     if (!['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'].includes(originalEventType)) {
@@ -744,7 +745,7 @@ export function createLedgerEventsService(db, ledger) {
     `).get(originalJournalEntryId, Number(resolvedLedger.id));
     if (!originalJournal || originalJournal.sourceChannel !== 'SUBLEDGER_API' ||
         originalJournal.sourceModuleKey !== 'entry.stock' ||
-        String(originalJournal.sourceModuleGuid || '') !== String(sourceModuleGuid) ||
+        String(originalJournal.sourceModuleGuid || '') !== cleanModuleGuid ||
         originalJournal.voidedByEntryId !== null) {
       throw new LedgerError('Original journal is not an un-reversed SUBLEDGER_API posting from this exact Stock module instance.', 409, 'STOCK_MOVEMENT_REVERSAL_JOURNAL_INVALID', { nonRetryable: true });
     }
@@ -758,7 +759,7 @@ export function createLedgerEventsService(db, ledger) {
     return {
       originalMovementId, originalEventId, originalJournalEntryId,
       compensatingMovementId, originalEventType, reason, reversalDate,
-      sourceModuleGuid: String(sourceModuleGuid),
+      sourceModuleGuid: cleanModuleGuid,
     };
   }
 
