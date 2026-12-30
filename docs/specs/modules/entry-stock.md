@@ -33,7 +33,7 @@ Because the same product may be purchased at different prices over time (for exa
 
 ### 1.2 Where `Entry.Stock` Fits in Entry.ERP
 
-`Entry.Stock` is the **authoritative perpetual inventory, warehouse, and consumables subledger**. It supplies goods-receipt confirmation for 3-way matching in `Entry.Payables`, receives stock consumption allocations from `Entry.Projects`, and emits inventory receipt, COGS dispatch, and shrinkage events via `stock_outbox` to `Entry.Books`.
+`Entry.Stock` is the **authoritative perpetual inventory, warehouse, and consumables subledger**. It supplies goods-receipt confirmation for 3-way matching in `Entry.Payables` and receives stock consumption allocations from `Entry.Projects`. Its current Books integration is not one uniform event stream: the perpetual-inventory purchase/sale/count service currently creates Books journals through an in-process Books service path, while the separate consumables workflow emits `STOCK_CONSUMABLE_PURCHASED`, `STOCK_CONSUMABLE_CONSUMED`, and `STOCK_CONSUMABLE_ADJUSTED` through `stock_outbox`. The in-process path is recorded as current implementation but is not conformant with the published API-only module boundary; `stock.received`, `stock.dispatched`, and `stock.shrinkage` below are target/specification names, not verified current Books event contracts. See the [source-verified Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md) and #1109.
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,8 @@ flowchart LR
 
     PAYABLES -.->|"Goods Received Note<br/>& Landed Costs"| STOCK
     RECV -.->|"Sales Order /<br/>Dispatch Qty"| STOCK
-    STOCK -->|"Transactional Outbox<br/>(stock.* / consumables)"| BOOKS
+    STOCK -->|"In-process journal path<br/>(perpetual inventory; boundary gap)"| BOOKS
+    STOCK -->|"Consumables outbox<br/>(STOCK_CONSUMABLE_*)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| STOCK
     STOCK -->|"Material Cost<br/>Allocation"| PROJECTS
 ```
@@ -155,12 +156,14 @@ stateDiagram-v2
 
 > **Source-Verified Live Audit:** See [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md).
 
-| Event Type | Trigger | Debit Account Role | Credit Account Role | Tax Treatment |
+| Event Type | Current trigger / meaning | Debit Account Role | Credit Account Role | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `stock.received` | Inventory purchase received into warehouse | `stock.inventory_asset` (`1300`) | `payables.ap_control` (`2000`) | `TAX_INCLUSIVE` / `GST_INPUT` → `2110` when GST-registered |
-| `stock.dispatched` | Resale goods dispatched to customer | `stock.cogs_expense` (`5000`) | `stock.inventory_asset` (`1300`) | `NONE` |
-| `stock.shrinkage` | Approved stocktake write-down / loss | `stock.shrinkage_expense` (`5000`/`5010`) | `stock.inventory_asset` (`1300`) | `NONE` |
-| `stock.consumable_consumed` | Internal consumable batch drawn down | `stock.consumables_expense` (`5120`) | `stock.inventory_asset` (`1300`) | `NONE` |
+| `STOCK_CONSUMABLE_PURCHASED` | Consumables purchase recorded | Consumables/inventory asset (or expense) | Cash, bank or payable | **CURRENT PRODUCER EVENT** — source-audited outbox path. |
+| `STOCK_CONSUMABLE_CONSUMED` | Consumables batch drawn down | Consumables expense / COGS | Inventory asset | **CURRENT PRODUCER EVENT** — not a perpetual-inventory sale event. |
+| `STOCK_CONSUMABLE_ADJUSTED` | Consumables adjustment recorded | Consumables/shrinkage expense or applicable adjustment role | Inventory asset | **CURRENT PRODUCER EVENT** — exact adjustment semantics remain payload-specific. |
+| `stock.received` | Target perpetual-inventory receipt contract | Inventory asset | AP control / other source | **PROPOSED / NOT VERIFIED** as a current Books event. |
+| `stock.dispatched` | Target perpetual-inventory sale/dispatch contract | COGS expense | Inventory asset | **PROPOSED / NOT VERIFIED** as a current Books event. |
+| `stock.shrinkage` | Target perpetual-inventory stocktake write-down contract | Shrinkage expense | Inventory asset | **PROPOSED / NOT VERIFIED** as a current Books event. |
 
 ---
 
@@ -219,21 +222,38 @@ erDiagram
 
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
-- **Outbound (`stock_outbox` → `Entry.Books`):** Uses the shared resilient outbox dispatcher with ordered delivery, idempotency keys, dead-letter recovery (`#496`), and Books journal acknowledgement storage.
+- **Current asynchronous outbound (`stock_outbox` → `Entry.Books`):** The consumables workflow uses the shared resilient dispatcher with ordered delivery, idempotency keys, dead-letter recovery (`#496`), and Books journal acknowledgement storage. Its current event names are `STOCK_CONSUMABLE_PURCHASED`, `STOCK_CONSUMABLE_CONSUMED`, and `STOCK_CONSUMABLE_ADJUSTED`.
+- **Current perpetual-inventory purchase/sale/count path:** `apps/stock/inventory-service.js` invokes the Books journal service in-process and writes Stock movement state. This is source-confirmed behaviour, but it bypasses the receiving module's published API endpoint and therefore remains a boundary violation, not a conformant cross-module contract. Track correction under #1110; do not describe it as an outbox event.
+- **Target event names:** `stock.received`, `stock.dispatched`, and `stock.shrinkage` are not the current event names emitted by `stock_outbox` or verified as current Books contracts. They remain proposed until a separately approved, versioned producer/receiver contract is implemented.
 
+**Perpetual inventory — current source path (boundary violation):**
 ```mermaid
 sequenceDiagram
     participant Op as Stock Operator
     participant Stock as Entry.Stock
-    participant Outbox as stock_outbox
-    participant Books as Entry.Books
+    participant Books as Books journal service
 
-    Op->>Stock: POST /stock/api/v1/items/:id/sale
-    Stock->>Stock: Verify on-hand qty & calculate FIFO/WAC COGS
-    Stock->>Outbox: Insert movement + stock.dispatched in single TX
-    Outbox->>Books: POST /api/v1/ledger-events (Idempotency-Key)
-    Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
-    Stock-->>Op: 200 OK (Updated On-Hand Qty & COGS Posted)
+    Op->>Stock: Purchase / sale / count API
+    Stock->>Stock: Validate quantity and calculate FIFO/WAC
+    Stock->>Books: In-process journal-service call
+    Books-->>Stock: Journal result
+    Stock->>Stock: Persist movement and quantity projection
+    Stock-->>Op: Operation result
+```
+
+**Consumables — current asynchronous contract:**
+```mermaid
+sequenceDiagram
+    participant Op as Stock Operator
+    participant Stock as Entry.Stock consumables
+    participant Outbox as stock_outbox
+    participant Books as Entry.Books API
+
+    Op->>Stock: Consumables purchase / drawdown / adjustment
+    Stock->>Stock: Persist consumables state
+    Stock->>Outbox: Insert STOCK_CONSUMABLE_* event atomically
+    Outbox->>Books: POST /api/v1/ledger-events
+    Books-->>Outbox: Event and journal acknowledgement
 ```
 
 ---
