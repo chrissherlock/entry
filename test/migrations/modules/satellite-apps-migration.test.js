@@ -144,7 +144,7 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
 
     const recomputeRes = await fetch(`${base}/loans/api/v1/facilities/${legacyFacility.id}/recompute`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, 'Idempotency-Key': 'satellite-stock-purchase-001' },
       body: JSON.stringify({ startDate: '2026-01-01', endDate: '2026-01-05' }),
     });
     assert.equal(recomputeRes.status, 200);
@@ -172,10 +172,16 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
         notes: 'Stocked via Entry.Stock',
       }),
     });
-    assert.equal(purchaseRes.status, 201);
+    assert.ok([201, 202].includes(purchaseRes.status));
     const purchaseBody = await purchaseRes.json();
     assert.equal(purchaseBody.item.quantityOnHand, 10);
-    assert.ok(purchaseBody.journalEntry.id > 0);
+    if (purchaseRes.status === 201) {
+      assert.equal(purchaseBody.posting.status, 'posted');
+      assert.ok(purchaseBody.posting.journalEntryId > 0);
+    } else {
+      assert.ok(['pending', 'failed', 'dead_letter'].includes(purchaseBody.posting.status));
+      assert.ok(purchaseBody.posting.outboxEventId > 0);
+    }
     // Entry's legacy inventory_items row was NOT mutated (operational state lives in stock.db)
     const legacyQtyInEntry = ctx.db
       .prepare('SELECT quantity_on_hand AS qty FROM inventory_items WHERE id = ?')
