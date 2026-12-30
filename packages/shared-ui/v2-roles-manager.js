@@ -1018,7 +1018,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
           : '';
         return `<tr>
           <td>
-            <strong>${esc(dr.label)}</strong> <span class="v2-mono v2-muted">(${esc(dr.key)})</span>
+            <strong>${esc(dr.label)}</strong>
           </td>
           <td>${esc(dr.moduleLabel)}</td>
           <td>${esc((dr.capabilities || []).length)} capabilities</td>

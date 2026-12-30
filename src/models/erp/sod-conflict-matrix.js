@@ -126,7 +126,7 @@ export const JOB_ROLE_TEMPLATES = Object.freeze({
   business_owner: {
     key: 'business_owner',
     label: 'Business Owner / Sole Director',
-    description: 'Broad operational ownership across all modules (best for SINGLE_OWNER or small businesses with director oversight waivers).',
+    description: 'Broad operational ownership across all modules (intended for sole operators or small businesses with documented oversight controls).',
     modules: {
       books: { operationalRole: 'owner', domainRole: '' },
       leases: { operationalRole: 'owner', domainRole: '' },
