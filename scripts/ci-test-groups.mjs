@@ -14,9 +14,14 @@ export const CI_TEST_GROUPS = Object.freeze([
     label: 'Core: Books & Accounting',
   }),
   Object.freeze({
-    id: 'core-catalog',
+    id: 'core-catalog-provisioning',
     category: 'Core',
-    label: 'Core: Catalog & Storage',
+    label: 'Core: Catalog Provisioning, Restore & Cleanup',
+  }),
+  Object.freeze({
+    id: 'core-catalog-governance',
+    category: 'Core',
+    label: 'Core: Catalog Governance, Audit & Tutorials',
   }),
   Object.freeze({
     id: 'core-platform',
@@ -73,10 +78,21 @@ const CLASSIFICATION_RULES = [
     match: (file) => /^test\/(integration|unit|migrations|legacy)\/books\//.test(file),
   },
   {
-    group: 'core-catalog',
+    group: 'core-catalog-provisioning',
+    match: (file) => (
+      /^test\/migrations\/(catalog\/catalog-path-|backup-restore\/)/.test(file)
+      || (
+        /^test\/(integration|unit|migrations)\/catalog\//.test(file)
+        && /\/(catalog-provisioning|catalog-core-currency-provisioning|catalog-pipeline-provisioning|catalog-inventory-provisioning|catalog-path-|catalog-restore-|restore-operation-|restore-recovery|catalog-snapshot-|catalog-migration-|catalog-lifecycle-isolation-migration|catalog-attachment-symlink-security|system-cleanup|receivables-tenant-lifecycle|first-run-setup|posting-rule-presets-provisioning|catalog-change-package-promotion)/.test(file)
+      )
+    ),
+  },
+  {
+    group: 'core-catalog-governance',
     match: (file) => (
       /^test\/(integration|unit|migrations)\/catalog\//.test(file)
-      || /^test\/migrations\/backup-restore\//.test(file)
+      && !/^test\/migrations\/catalog\/catalog-path-/.test(file)
+      && !/\/(catalog-provisioning|catalog-core-currency-provisioning|catalog-pipeline-provisioning|catalog-inventory-provisioning|catalog-path-|catalog-restore-|restore-operation-|restore-recovery|catalog-snapshot-|catalog-migration-|catalog-lifecycle-isolation-migration|catalog-attachment-symlink-security|system-cleanup|receivables-tenant-lifecycle|first-run-setup|posting-rule-presets-provisioning|catalog-change-package-promotion)/.test(file)
     ),
   },
   {

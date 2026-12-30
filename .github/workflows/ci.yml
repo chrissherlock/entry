@@ -80,8 +80,10 @@ jobs:
           # Core
           - group: core-books
             label: "Core: Books & Accounting"
-          - group: core-catalog
-            label: "Core: Catalog & Storage"
+          - group: core-catalog-provisioning
+            label: "Core: Catalog Provisioning, Restore & Cleanup"
+          - group: core-catalog-governance
+            label: "Core: Catalog Governance, Audit & Tutorials"
           - group: core-platform
             label: "Core: Platform, Runtime & Migrations"
           # Modules
