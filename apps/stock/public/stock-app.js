@@ -134,7 +134,7 @@ async function openMovements(itemId) {
   if (!item) return;
   movementsCard.dataset.itemId = String(itemId);
   movementsTitle.textContent = `Movements · ${item.sku} (${item.name})`;
-  movementsTbody.innerHTML = '<tr><td colspan="7" class="muted">Loading movements…</td></tr>';
+  movementsTbody.innerHTML = '<tr><td colspan="8" class="muted">Loading movements…</td></tr>';
   movementsCard.classList.remove('hidden');
 
   const res = await fetch(`/stock/api/v1/items/${itemId}/movements`, { credentials: 'same-origin' });
@@ -143,7 +143,7 @@ async function openMovements(itemId) {
   movementsTbody.dataset.itemId = String(itemId);
   const latestMovementId = rows.reduce((max, movement) => Math.max(max, Number(movement.id) || 0), 0);
   if (!rows.length) {
-    movementsTbody.innerHTML = '<tr><td colspan="7" class="muted">No movements recorded for this item yet.</td></tr>';
+    movementsTbody.innerHTML = '<tr><td colspan="8" class="muted">No movements recorded for this item yet.</td></tr>';
     return;
   }
   movementsTbody.innerHTML = rows
@@ -180,7 +180,7 @@ async function reverseMovement(movementId) {
   }
   const reversalDate = window.prompt('Reversal date (YYYY-MM-DD)', new Date().toISOString().slice(0, 10));
   if (reversalDate === null) return;
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(reversalDate)) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(reversalDate)) {
     showMsg('Enter the reversal date as YYYY-MM-DD.', true);
     return;
   }
