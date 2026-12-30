@@ -16,10 +16,10 @@ export default defineConfig({
   timeout: 30_000,
   expect: { timeout: 5_000 },
   outputDir: 'test-results',
-  reporter: [
-    ['list'],
-    ['html', { outputFolder: 'playwright-report', open: 'never' }],
-  ],
+  // CI writes test results directly to each shard's log; local runs also retain HTML.
+  reporter: process.env.CI
+    ? [['list']]
+    : [['list'], ['html', { outputFolder: 'playwright-report', open: 'never' }]],
   use: {
     browserName: 'chromium',
     // In CI, run Playwright's pinned chromium-headless-shell (cached alongside
