@@ -30,6 +30,7 @@
     resource receivables:invoice refs=[]
     resource receivables:receipt refs=[]
     resource stock:movement refs=[]
+    resource stock:outbox refs=[]
     resource tax:return refs=[]
     resource treasury:statement refs=[]
     resource treasury:transfer refs=[]
@@ -113,8 +114,10 @@
     node stock:movement:create { module: stock, kind: write, role: maker, requires: [], slots: [stock.action.record_movement] }
     node stock:movement:lookup { module: stock, kind: lookup, role: observer, requires: [], slots: [] }
     node stock:movement:read { module: stock, kind: read, role: observer, requires: [], slots: [stock.tab.movements] }
-    node stock:movement:release { module: stock, kind: approve, role: releaser, requires: [stock:movement:read], slots: [stock.action.dispatch_outbox, stock.action.replay_outbox] }
     node stock:movement:void { module: stock, kind: write, role: checker, requires: [stock:movement:read], slots: [stock.action.reverse_movement] }
+    node stock:outbox:lookup { module: stock, kind: lookup, role: observer, requires: [], slots: [] }
+    node stock:outbox:read { module: stock, kind: read, role: observer, requires: [stock:outbox:lookup], slots: [] }
+    node stock:outbox:release { module: stock, kind: approve, role: releaser, requires: [stock:outbox:read], slots: [stock.action.dispatch_outbox, stock.action.replay_outbox] }
     node tax:return:approve { module: tax, kind: approve, role: checker, requires: [], slots: [tax.action.lock_bas] }
     node tax:return:create { module: tax, kind: write, role: maker, requires: [], slots: [tax.action.prepare_bas] }
     node tax:return:lookup { module: tax, kind: lookup, role: observer, requires: [], slots: [] }
