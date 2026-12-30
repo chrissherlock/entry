@@ -178,6 +178,99 @@
 }
 
 .entry-control-evidence--warning {
+  border-left-color: var(--ux-warning, #b45309);
+  background: var(--ux-warning-bg, #fef3c7);
+}
+
+/* ── Global Search Command Palette (Cmd+K / Ctrl+K) & Bulk-Action Bar (#1051) ─ */
+.v2-cmdk-backdrop {
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 10vh;
+}
+
+.v2-cmdk-dialog {
+  width: min(560px, 92vw);
+  background: var(--ux-surface, #ffffff);
+  color: var(--ux-text-primary);
+  border: 1px solid var(--ux-border);
+  border-radius: 12px;
+  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.22);
+  overflow: hidden;
+}
+
+.v2-cmdk-input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--ux-border);
+}
+
+.v2-cmdk-input {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--ux-text-primary);
+  font-size: var(--text-base);
+  min-height: 44px;
+}
+
+.v2-cmdk-results {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-8);
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.v2-cmdk-item-btn {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--space-8) var(--space-12);
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ux-text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.v2-cmdk-item-btn:hover,
+.v2-cmdk-item-btn:focus-visible {
+  background: var(--ux-surface-subtle);
+}
+
+.v2-bulk-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border-radius: 8px;
+  border: 1px solid var(--ux-accent);
+  background: var(--ux-surface-subtle);
+}
+
+@media print {
+  .v2-sidebar,
+  .v2-topbar,
+  .v2-action-bar,
+  .v2-bulk-action-bar,
+  .v2-drawer-backdrop,
+  .v2-cmdk-backdrop {
+    display: none !important;
+  }
+  .v2-main {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+}
   border-left-color: var(--ux-env-nonprod-border);
   background: var(--ux-env-nonprod-bg);
   color: var(--ux-env-nonprod-fg);

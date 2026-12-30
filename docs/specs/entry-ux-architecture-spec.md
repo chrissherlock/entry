@@ -480,8 +480,9 @@ Whenever a developer adds or modifies a v2 screen, tab, CTA, KPI card, or permis
 - **No Catalog Admin bleed into tenant sessions:** Never mount `systems.html` links inside the tenant sidebar.
 - **No decorative pill sprawl or bare KPI cards:** Never use pills for tabs/filters/matrices and never ship bare label + number summary cards.
 
-### 15.2 Future Extension Points
-- **Keyboard Command Palette (`⌘K` / `Ctrl+K`):** Capability-filtered quick jump across permitted workbenches, tabs, and recent records.
+### 15.2 Verified Shell Primitives & Future Extension Points
+- **Keyboard Command Palette (`⌘K` / `Ctrl+K`, implemented in `packages/shared-ui/v2-shell-primitives.js` & `apps/shell/public/v2/v2-shell.js`, #1051):** Capability- and `access_tier`-filtered quick jump across permitted workbenches and actions; never leaks unauthorised modules or restricted tiers.
+- **High-Volume Bulk-Action Bar & 8-State Ergonomics (`packages/shared-ui/v2-shell-primitives.js`, `packages/shared-ui/drawer.js`, #1051):** Soft-SoD bulk selection evaluator with explicit skip counts (`N eligible · M skipped (self-authored)`), dirty-form navigation guard, `>250ms` CLS=0 loading / submit-lock / stale-409 conflict banner controller, RFC 4180 CSV export, `@media print` rules, and fail-closed `openLiveReviewBeforeCommitDrawer` balanced `Dr / Cr` preview verification.
 - **Saved Filter Views:** Per-user URL-backed filter presets stored in `user_preferences`.
 - **Pluggable `ext.*` Workbench Slots:** Extension-registered detail tabs and actions gated through the same `G_dep` / `G_sod` capability contract.
 - **Jurisdiction UI Packs:** Pluggable regional label, date, and tax-field adapters extending the §3.2 matrix without duplicating workbench templates.
