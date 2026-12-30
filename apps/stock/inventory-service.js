@@ -494,7 +494,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         adjustmentCents,
         quantityDelta: delta,
       };
-      persistOperationResponse(posting.outboxEventId, response);
+      persistOperationResponse({ outboxEventId: posting.outboxEventId, ledgerId: item.ledgerId, idempotencyKey: operationKey, payloadHash, response });
       return response;
     });
   }
