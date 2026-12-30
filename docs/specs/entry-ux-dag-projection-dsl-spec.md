@@ -872,6 +872,7 @@ Because Entry.ERP's backend and satellite modules are AI-assisted, the UI DSL mu
 ## Stock movement permission dependencies and UI projection
 
 - `stock:movement:void` requires `stock:movement:read`, which requires `stock:movement:lookup`. It projects `stock.action.reverse_movement` and is represented by `stock:movement:reverser`.
-- `stock:outbox:release` requires `stock:outbox:read`, which requires `stock:outbox:lookup`. It is an API-only delivery-recovery capability represented by `stock:outbox:releaser`; no workbench recovery control is currently exposed.
+- `stock:outbox:read` requires `stock:outbox:lookup` and is represented by `stock:outbox:reader` for API-only outbox inspection.
+- `stock:outbox:release` requires `stock:outbox:read` and is represented by `stock:outbox:releaser` for API-only delivery recovery; no workbench recovery control is currently exposed.
 
 Neither dependency path crosses into Books. The Stock UI reads the effective `/api/v1/me/capabilities` response to project controls; the Stock API independently enforces the matching subrole. A hidden button is never the security boundary. Books remains the receiver-side authority for verifying and posting the compensating journal.
