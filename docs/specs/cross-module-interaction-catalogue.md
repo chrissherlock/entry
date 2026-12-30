@@ -149,16 +149,112 @@ The older discovery table and its “inventory pending” labels have been super
 - #1102 defines durable initiating-principal provenance.
 - #1103 defines shared audit/provenance. Domain-specific operational records remain owned by their modules and are not indiscriminately removed.
 
-## 9. Contract lifecycle and change control
+## 9. Contract lifecycle, ownership and change control
 
-1. A new or changed interaction requires a catalogue entry before implementation.
-2. Producer and receiver owners review business meaning, responsibility boundaries, schema and failure semantics.
-3. Security and provenance requirements are reviewed against #1104, #1102 and #1103.
-4. Contract changes include producer/receiver conformance tests and compatibility impact.
-5. Breaking changes require an explicit version/deprecation and coordinated migration plan.
-6. Deprecated contracts remain observable during an approved transition and are retired by a defined owner/date or release gate; indefinite dual acceptance is prohibited.
-7. Consolidation findings are recorded as separate issues when they represent genuinely distinct, independently actionable workstreams. Search for duplicates and apply the canonical issue standard before creating each issue.
-8. Registry/catalogue drift must be detectable in CI or a documented release gate.
+### 9.1 Accountable ownership
+
+Every interaction MUST have exactly one accountable **business contract owner**. This is the module that owns the business meaning and the authoritative facts, not the transport implementation or the receiving module's internal accounting rules. An interaction with two independently owned business facts requires two linked contracts.
+
+| Role | Accountability |
+|---|---|
+| Business contract owner | Accountable for meaning, canonical name, required business facts, lifecycle, compatibility decision, deprecation and retirement. Names one responsible maintainer. |
+| Producer owner | Responsible for emitting only valid facts/requests, durable capture, producer-side validation, stable identity/idempotency and delivery obligations. |
+| Receiver owner | Responsible for independent authentication/authorisation, scope and schema validation, business preconditions, state mutation, acknowledgement and receiver-side evidence. |
+| Contract registry steward | Responsible for canonical IDs, schema/registry linkage, version metadata, machine-readable completeness and drift tooling. This role does not own domain meaning. |
+| Architecture approver | Reviews cross-module boundary changes, new shared patterns, breaking changes, exceptions and unresolved ownership disputes. |
+| Security / identity / audit owners | Review their separate authoritative concerns: #1104 (identity, trust, delegation and receiver authority), #1102 (initiating-principal provenance) and #1103 (shared audit/provenance). |
+
+The contract owner MUST be named by module and responsible maintainer in the catalogue/registry. Producer and receiver owners MUST be named for every active direction. A shared platform team or Books MUST NOT become the default business owner merely because it transports, validates or consumes an interaction. Where ownership is disputed, the interaction remains PROPOSED and MUST NOT be activated until the architecture approver records a decision.
+
+### 9.2 Required registration and lifecycle states
+
+Before implementation or a change to a supported interaction, the proposal MUST have a canonical catalogue entry and a corresponding registry disposition. At minimum, record: stable contract ID; business name and type; owner; producer and receiver; contract/payload schema reference and version; transport/API version where applicable; scope and authority references; idempotency, ordering, error and recovery semantics; compatibility range; lifecycle state; implementation/conformance status; evidence; deprecation/replacement metadata; and owning issues.
+
+Lifecycle state is separate from implementation and conformance status:
+
+| Lifecycle state | Meaning and permitted use |
+|---|---|
+| PROPOSED | Design under review. Not a production contract. |
+| APPROVED | Meaning, owners, schema and compatibility plan approved. Implementation may proceed, but production support is not implied. |
+| ACTIVE | Approved and supported for production. Producer and receiver obligations and release compatibility are defined. |
+| DEPRECATED | Still accepted only for a documented transition. No new producer should be added. Replacement and sunset/release gate are mandatory. |
+| RETIRED | No supported producer or receiver depends on this version. Runtime acceptance and publication are removed or explicitly blocked. |
+| DEFERRED | Deliberately not implemented now. Requires owner, reason, review trigger/date and any dependency. Must not be presented as active. |
+| UNSUPPORTED | Explicitly not a supported Entry interaction. Retain the rationale and evidence so declarations or old handlers are not mistaken for supported paths. |
+
+Allowed normal progression is PROPOSED → APPROVED → ACTIVE → DEPRECATED → RETIRED. APPROVED may move to DEFERRED. A retired contract is not silently reactivated; a new approved version or replacement decision is required. Lifecycle state MUST NOT be inferred from a handler, registry row, test, module-role label or documentation declaration alone.
+
+### 9.3 Versioning and compatibility policy
+
+1. Contract identity, business payload schema version, transport/API version, module/database compatibility version and application release version are distinct. Each MUST be linked where relevant and MUST NOT be substituted for another.
+2. A patch change corrects documentation or implementation without changing the accepted message set or business meaning.
+3. A minor change adds optional information or capability while preserving existing meaning and compatibility with every supported consumer. Optionality MUST be real: old producers and consumers must continue to behave correctly.
+4. A major change alters required fields, field type/meaning, event or command semantics, authority/scope, idempotency, ordering, acknowledgement, error or recovery behaviour, or otherwise breaks a supported producer/consumer. It requires a new major contract version or a separately identified contract.
+5. A field addition is not automatically compatible. Strict receivers, enum constraints, unknown-field handling and consumer assumptions MUST be tested. A producer MUST NOT emit a new required field until every supported receiver accepts it.
+6. Breaking migrations use an expand/migrate/contract sequence: publish the new contract; deploy receiver support; deploy producers; prove old-version traffic has ceased; then remove old acceptance. Do not change a live wire shape in place or silently reinterpret an existing version.
+7. Compatibility MUST be evaluated across the declared producer and receiver version ranges. A successful schema parse alone does not prove business, security or lifecycle compatibility.
+
+The exact machine-readable version representation belongs to the canonical registry work in #1131. This policy does not authorise changing the current Books `eventVersion`, event names or any existing wire format by assumption.
+
+### 9.4 Deprecation and retirement
+
+A deprecation decision MUST record the accountable owner, reason, replacement contract (if any), affected producers/receivers, migration steps, announcement/effective date, sunset date or release gate, and observable completion criteria. During transition:
+
+- Receivers MAY accept both versions only for the approved bounded window.
+- New producers MUST use the replacement after its activation gate.
+- Usage of the old version MUST be measurable by producer, consumer and version.
+- The owner MUST review migration progress and escalate blocked consumers.
+- Indefinite dual acceptance, silent fallback and unowned compatibility shims are prohibited.
+
+Retirement requires evidence that no supported producer emits the old version, no supported consumer depends on it, migration/replay/recovery obligations are resolved, and tests and published documentation no longer advertise it as active. Retain historical contract identity and migration evidence after runtime support is removed.
+
+### 9.5 Conformance obligations and release gates
+
+A new or changed interaction MUST NOT merge or release as ACTIVE until all applicable evidence exists:
+
+- Catalogue and registry: one canonical ID, one accountable owner, producer/receiver mapping, lifecycle state and linked schema/version. Every supported interaction in the inventory maps to a contract or an explicit UNSUPPORTED/DEFERRED/RETIRED disposition with owner and rationale.
+- Producer: validates its own business facts and schema before durable publication; commits business state and outbox intent atomically where applicable; preserves stable event identity and idempotency; does not assert receiver authority or fabricate initiating-principal provenance.
+- Receiver: independently authenticates the caller, checks delegated authority and tenant/entity/ledger/resource scope, validates schema and business preconditions before mutation, and records the outcome. Producer validation, HMAC or transport authentication never replaces receiver checks.
+- Behaviour: positive and negative tests cover required/optional fields, constraints, unknown values, duplicate delivery, idempotency, ordering, acknowledgements, permanent/transient errors, timeout-after-commit, retry, replay, dead-letter and recovery as applicable.
+- Security and lineage: tests and catalogue links cover #1104, #1102 and #1103 obligations without copying or weakening their authority.
+- Publication: OpenAPI, module specifications, compatibility manifests and conformance documentation agree with the registered contract and live boundary.
+- Evidence: record exact test commands/results, relevant CI run, source/PR/commit and any known limitation. A test-only validator is not runtime conformance.
+
+Conformance is an evidence result, not a lifecycle state. Use the catalogue's implementation classifications (including IMPLEMENTED, PARTIAL, TEST-ONLY, DECLARED ONLY, DUPLICATED/FRAGMENTED, DEFERRED, RETIRED and CONFIRMED NO INTERACTION) without promoting a relationship because a registry row or isolated test exists. VERIFIED requires source-backed producer and receiver evidence, required lifecycle behaviour, security references and applicable tests. Any exception MUST have an accountable owner, bounded scope, rationale, compensating control, expiry/review trigger and issue link. An exception does not silently change a relationship to VERIFIED.
+
+### 9.6 Automated drift detection
+
+The intended CI contract gate MUST fail when:
+
+1. A supported catalogue interaction has no canonical registry entry, or a registry entry has no catalogue disposition.
+2. An active contract lacks one owner, producer/receiver mapping, schema/version or lifecycle metadata.
+3. A production producer or receiver is added, removed or changes its contract without a corresponding registry/catalogue update.
+4. Producer and receiver schemas, compatibility ranges, event/command names or OpenAPI definitions disagree.
+5. A breaking change reuses an existing version or an active consumer falls outside the declared compatibility range.
+6. A deprecated/retired contract is emitted by a producer, or a deprecated transition has no sunset/review gate.
+7. Required runtime validation or positive/negative boundary tests are absent.
+8. A documented exception expires or loses its owner.
+
+The existing `npm run check:compatibility` and `test/contracts/events/cross-module-conformance.test.js` are the starting CI foundation. Today they establish module-role registry parity and exercise selected helper, trust and outbox behaviours; they do **not** yet prove complete per-interaction catalogue coverage, production invocation of `validateEventEnvelope()`, or exhaustive producer/receiver schema parity. #1131 owns the machine-readable registry/schema mapping, runtime enforcement and automated drift checks. This section defines the required outcome; it does not claim that outcome is already implemented.
+
+### 9.7 Change workflow
+
+For every new or changed interaction, the pull request MUST:
+
+1. Identify the canonical interaction and accountable owner, or propose a new entry.
+2. State the business reason, contract type, producer/receiver, scope and compatibility impact.
+3. Update the catalogue, registry/schema and affected API/module specifications together.
+4. Include producer and receiver tests, compatibility tests and lifecycle/recovery tests relevant to the change.
+5. Link security, initiating-principal and audit decisions to #1104, #1102 and #1103.
+6. Record release ordering, migration/deprecation and rollback or recovery steps.
+7. Obtain producer-owner, receiver-owner and architecture approval where the change crosses ownership or is breaking.
+8. Update evidence and status only to the level actually demonstrated.
+
+The contract owner is accountable for the decision and follow-through. The registry steward maintains technical consistency. A pull request MUST NOT use an unrelated implementation issue as a substitute for a missing contract decision.
+
+### 9.8 Consolidation and architecture decisions
+
+Consolidation findings are recorded as separate issues when they represent genuinely distinct, independently actionable workstreams. Search for duplicates and apply the canonical issue standard before creating each issue. Record material decisions as ADRs when they alter ownership, interaction semantics, shared patterns, compatibility strategy or lifecycle policy.
 
 ## 10. Remaining decisions and conformance work
 
