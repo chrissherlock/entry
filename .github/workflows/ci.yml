@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   lint-governance:
-    name: STE and AI directive governance
+    name: "Cross-Cutting: STE & AI Directive Governance"
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
@@ -47,7 +47,7 @@ jobs:
         run: npm run lint:ste
 
   lint-eslint:
-    name: Node.js ESLint baseline (#808)
+    name: "Cross-Cutting: ESLint Baseline"
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
@@ -71,12 +71,35 @@ jobs:
         run: node --test test/unit/shared/eslint-baseline.test.js
 
   test:
-    name: Node.js test suite (shard ${{ matrix.shard }}/9)
+    name: ${{ matrix.label }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        include:
+          # Core
+          - group: core-books
+            label: "Core: Books & Accounting"
+          - group: core-catalog
+            label: "Core: Catalog & Storage"
+          - group: core-platform
+            label: "Core: Platform, Runtime & Migrations"
+          # Modules
+          - group: module-ar-ap-treasury
+            label: "Module: Receivables, Payables & Treasury"
+          - group: module-leasing-loans
+            label: "Module: Leasing & Loans"
+          - group: module-payroll
+            label: "Module: Payroll"
+          - group: module-specialist
+            label: "Module: Stock, Assets, Projects, Investments & Tax"
+          # Cross-Cutting
+          - group: cross-cutting-contracts
+            label: "Cross-Cutting: Integration & Contracts"
+          - group: cross-cutting-security-ux
+            label: "Cross-Cutting: Security, Auth, UX & Shared"
+          - group: cross-cutting-tooling
+            label: "Cross-Cutting: Scripts, CLI & Tools"
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -117,29 +140,20 @@ jobs:
           test ! -d node_modules/@playwright/test
           "$node_bin/node" --version
 
-      # Validate the shared request-tracing fixture repeatedly before the full suite.
-      # Keep this targeted regression check on one shard so matrix expansion does not multiply it.
-      - name: Repeat request tracing auth tests in isolation
-        if: ${{ matrix.shard == 1 && github.event_name == 'pull_request' && github.head_ref == 'perf/unit-test-profiling-request-tracing-fixture' }}
-        run: |
-          for attempt in 1 2 3; do
-            echo "Isolated request tracing run ${attempt}/3"
-            node --test test/request-tracing-auth.test.js
-          done
-
-      # Assign files by measured historical duration, then run the heaviest files first.
-      # The planner keeps four Node test workers per runner and avoids Node's count-only sharding.
-      - name: Run complete test suite shard
+      # Run the domain-organized test group, ordering the heaviest files first
+      # across four Node test workers. Fails fast if any tracked test file is
+      # unclassified so zero tests can be silently dropped.
+      - name: Run ${{ matrix.label }} test suite
         id: full-test
         timeout-minutes: 20
         env:
           ENTRY_TEST_CONCURRENCY: 4
         run: |
           set -euo pipefail
-          node scripts/run-ci-test-shard.mjs --suite=main --shard=${{ matrix.shard }}/9
+          node scripts/run-ci-test-shard.mjs --suite=main --group=${{ matrix.group }}
       # Per-file diagnostics are expensive and repeat the full suite. Run them
-      # only after a failed shard, to isolate cross-file or environment issues.
-      - name: Diagnose test files independently after shard failure
+      # only after a failed group, to isolate cross-file or environment issues.
+      - name: Diagnose test files independently after group failure
         if: ${{ failure() && steps.full-test.outcome == 'failure' }}
         run: bash scripts/ci-diagnose-test-files.sh
 
@@ -147,13 +161,13 @@ jobs:
         if: ${{ always() && steps.full-test.outcome == 'failure' }}
         uses: actions/upload-artifact@v6
         with:
-          name: isolated-test-diagnostics-shard-${{ matrix.shard }}
+          name: isolated-test-diagnostics-${{ matrix.group }}
           path: ${{ runner.temp }}/entry-test-diagnostics/
           if-no-files-found: ignore
           retention-days: 14
 
   erp-tenant-identity:
-    name: ERP tenant identity regression suite (shard ${{ matrix.shard }}/5)
+    name: "Core: ERP Tenant Identity (shard ${{ matrix.shard }}/5)"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -199,7 +213,7 @@ jobs:
         run: node scripts/run-ci-test-shard.mjs --suite=erp-identity --shard=${{ matrix.shard }}/5
 
   pdf-text:
-    name: PDF receipt text extraction integration
+    name: "Core: Books PDF Text Extraction"
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
@@ -299,7 +313,7 @@ jobs:
         run: node --test --test-name-pattern='PDF text-layer extraction' test/integration/books/receipt-ocr.test.js
 
   receipt-ocr-tesseract:
-    name: Tesseract receipt OCR integration
+    name: "Core: Books Tesseract Receipt OCR"
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
@@ -397,7 +411,7 @@ jobs:
         run: node --test --test-name-pattern='Tesseract OCR' test/integration/books/receipt-ocr.test.js
 
   dependency-audit:
-    name: Dependency security audit
+    name: "Cross-Cutting: Dependency Security Audit"
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
@@ -421,7 +435,7 @@ jobs:
           npm audit --package-lock-only
 
   browser-e2e:
-    name: Playwright Test
+    name: "Cross-Cutting: Playwright Browser E2E"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
