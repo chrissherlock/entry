@@ -537,7 +537,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     const originalId = Number(movementId);
     if (!Number.isSafeInteger(originalId) || originalId <= 0) throw new HttpError('A valid original Stock movement ID is required.', 400, 'STOCK_MOVEMENT_ID_INVALID');
     const validDate = validateDate(reversalDate).slice(0, 10);
-    const cleanReason = String(reason || '').trim().slice(0, 1000);
+    const cleanReason = String(reason || '').trim().slice(0, 200);
     if (cleanReason.length < 10) throw new HttpError('A correction reason between 10 and 1000 characters is required.', 400, 'STOCK_MOVEMENT_REVERSAL_REASON_REQUIRED');
     const operationKey = requireIdempotencyKey(idempotencyKey);
     const payloadHash = hashOperation({ operation: 'reverse_inventory_movement', originalMovementId: originalId, ledgerId: activeLedger.id, reversalDate: validDate, reason: cleanReason });
