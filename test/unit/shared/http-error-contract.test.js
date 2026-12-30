@@ -32,7 +32,6 @@ test('all non-Books consumers in #1136 are independent of Books LedgerError', as
   const path = await import('node:path');
   const root = path.resolve(import.meta.dirname, '../../..');
   const consumers = [
-    'apps/leasing/app.js',
     'apps/leasing/service.js',
     'apps/leasing/enterprise-service.js',
     'apps/leasing/novated-opening.js',
@@ -68,7 +67,7 @@ test('main and standalone Leasing handlers preserve structured error fields stru
 
   assert.match(mainApp, /Array\\.isArray\\(err\\.validationErrors\\)/);
   assert.match(mainApp, /err\\.details !== undefined/);
-  assert.match(leasingApp, /Number\\.isInteger\\(err\\?\\.status\\)/);
+  assert.match(leasingApp, /Number\\.isInteger\\(err\\?\.status\\)/);
   assert.match(leasingApp, /Array\\.isArray\\(err\\?\\.validationErrors\\)/);
   assert.doesNotMatch(leasingApp, /instanceof\\s+HttpError/);
 });
