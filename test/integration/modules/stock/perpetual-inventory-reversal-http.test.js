@@ -141,7 +141,8 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   });
   assert.equal(deniedResponse.status, 403);
   assert.equal((await deniedResponse.json()).code, 'MISSING_SUBROLE');
-  stockActor.capabilities = ['stock:movement:void', 'stock:outbox:release'];
+  stockActor.permissions = [];
+  stockActor.capabilities = ['stock:movement:void'];
 
   let failBeforeBooksCommit = true;
   let loseBooksAcknowledgement = true;
@@ -184,6 +185,13 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   });
   assert.equal(blockedReplacement.status, 409);
   assert.equal((await blockedReplacement.json()).code, 'STOCK_MOVEMENT_CORRECTION_PENDING');
+
+  const deniedRecovery = await fetch(`${baseUrl}/inventory-outbox/dispatch`, {
+    method: 'POST', headers,
+  });
+  assert.equal(deniedRecovery.status, 403);
+  assert.equal((await deniedRecovery.json()).code, 'MISSING_SUBROLE');
+  stockActor.capabilities = ['stock:movement:void', 'stock:outbox:release'];
 
   const beforeCommitRetry = await fetch(`${baseUrl}/inventory-outbox/dispatch`, {
     method: 'POST', headers,
