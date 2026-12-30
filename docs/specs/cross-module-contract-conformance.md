@@ -60,7 +60,7 @@ The following are explicit conformance limitations, not implied successes:
 - `SUPPORTED_LEDGER_EVENT_TYPES` is not a per-event payload-schema registry.
 - `ACCOUNTING_COMMAND_CONTRACTS.requiredFields` is descriptive metadata; it is not a centrally enforced schema.
 - A Books handler without a verified producer remains handler-only; a module-specification target without a runtime path remains declared/target-only.
-- Stock's core perpetual-inventory path is implemented on the #1110 branch through a dedicated ledger-scoped `stock_inventory_outbox` and signed Books API events (`STOCK_INVENTORY_PURCHASED`, `STOCK_INVENTORY_SOLD`, `STOCK_INVENTORY_COUNT_ADJUSTED`). Consumables remain on the separate `stock_outbox`. Full fault-injection, retry/replay and actor-provenance acceptance remains pending.
+- Stock's core perpetual-inventory path is implemented in main through a dedicated ledger-scoped `stock_inventory_outbox` and signed Books API events (`STOCK_INVENTORY_PURCHASED`, `STOCK_INVENTORY_SOLD`, `STOCK_INVENTORY_COUNT_ADJUSTED`). Consumables remain on the separate `stock_outbox`. Retry/replay, restart recovery and real-HTTP initiating-actor provenance tests pass; AC-04.1 correction/reversal disposition and full control-balance reconciliation remain open under #1110.
 
 #1131 owns cross-cutting machine-readable schema/registry/runtime reconciliation; #1118 owns Leasing producer validation; #1110 owns Stock boundary/path remediation. Module-specific event gaps remain with the existing issues named in catalogue §13.4. Technical conformance must not be promoted beyond the evidence for each individual interaction.
 
