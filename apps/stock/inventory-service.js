@@ -212,7 +212,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         effectiveDate: validDate, description: `Inventory Purchase (${item.sku} × ${qty}): ${item.name}`,
         payload: { movementId, itemId: item.id, sku: item.sku, quantity: qty,
           unitCostCents: resolvedUnitCents, amountCents: totalCostCents,
-          inventoryAccountId: item.inventoryAccountId, offsetAccountId },
+          inventoryAccountId: item.inventoryAccountId, offsetAccountId: offsetAccId },
       });
 
       return { item: getInventoryItem(item.id, item.ledgerId), journalEntry: null, posting, totalCostCents };
