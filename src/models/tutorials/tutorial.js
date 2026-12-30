@@ -4,7 +4,8 @@
  * month replay, and year-end scorecard calculation.
  */
 
-import { defaultNormalBalanceForType, resolveBooksSystemCurrency, utcNowIso } from '../ledger/db.js';
+import { utcNowIso } from '../../../packages/shared-runtime/index.js';
+import { defaultNormalBalanceForType, resolveBooksSystemCurrency } from '../ledger/db.js';
 import { LedgerError, parseAmountToCents } from '../ledger/ledger.js';
 import { COUNTRY_PRESETS } from '../../../public/regional.js';
 import {
