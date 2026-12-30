@@ -30,7 +30,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, '../../..');
 
-export const INTERACTION_CONTRACT_REGISTRY_VERSION = '2.0.0';
+export const INTERACTION_CONTRACT_REGISTRY_VERSION = '2.1.0';
 
 export const VALID_INTERACTION_DISPOSITIONS = Object.freeze([
   'IMPLEMENTED',
@@ -105,7 +105,7 @@ const COMMAND_CALLER_TRACE = Object.freeze({
 });
 
 /**
- * Verified source-level producer trace for all 63 SUPPORTED_LEDGER_EVENT_TYPES (#1197 AC-01.1a, AC-02.1).
+ * Verified source-level producer trace for all 64 SUPPORTED_LEDGER_EVENT_TYPES (#1197 AC-01.1a, AC-02.1).
  * Entries with sourcePath: null are receiver-side handler/vocabulary declarations with NO verified
  * production producer in apps/ (never counted as active producers).
  */
@@ -166,10 +166,11 @@ const EVENT_PRODUCER_TRACE = Object.freeze({
   AR_WRITE_OFF: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
 
   // Stock consumables (3 active producers; core perpetual inventory is tracked separately under #1110 / #1200)
-  // Stock core perpetual inventory (durable API/outbox path implemented by #1110; acceptance remains pending)
+  // Stock core perpetual inventory (durable API/outbox path #1110; compensation implementation #1202)
   STOCK_INVENTORY_PURCHASED: { sourcePath: 'apps/stock/inventory-service.js', outboxTable: 'stock_inventory_outbox', disposition: 'PARTIAL', followUpIssue: '#1110' },
   STOCK_INVENTORY_SOLD: { sourcePath: 'apps/stock/inventory-service.js', outboxTable: 'stock_inventory_outbox', disposition: 'PARTIAL', followUpIssue: '#1110' },
   STOCK_INVENTORY_COUNT_ADJUSTED: { sourcePath: 'apps/stock/inventory-service.js', outboxTable: 'stock_inventory_outbox', disposition: 'PARTIAL', followUpIssue: '#1110' },
+  STOCK_INVENTORY_MOVEMENT_REVERSED: { sourcePath: 'apps/stock/inventory-service.js', outboxTable: 'stock_inventory_outbox', disposition: 'PARTIAL', followUpIssue: '#1202' },
   STOCK_CONSUMABLE_PURCHASED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   STOCK_CONSUMABLE_CONSUMED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   STOCK_CONSUMABLE_ADJUSTED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
