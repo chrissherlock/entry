@@ -366,8 +366,8 @@ Base path: `/stock/api/v1`.
 | `POST /warehouses` · `POST /transfers` | Manage warehouses and value-neutral transfers | `stock:item:manage` / `stock:movement:create` |
 | `POST /consumables` · `POST /consumables/:id/{purchase,consume}` | Manage expiry-tracked consumables (FEFO) | `stock:movement:create` |
 | `GET /consumables/alerts` | Low-stock and approaching-expiry alert feed | `stock:item:read` |
-| `GET /outbox` · `POST /outbox/dispatch` | Inspect outbox events and dispatch ready/failed deliveries (`#496`, `#1110`) | `stock:movement:release` |
-| `POST /inventory-outbox/:id/replay` | Requeue one dead-lettered core inventory event without changing its payload or Books idempotency key; requires a reason and explicit period-reopen confirmation when applicable | `stock:movement:release` |
+| `GET /outbox` · `POST /outbox/dispatch` | Inspect outbox events and dispatch ready/failed deliveries (`#496`, `#1110`) | `stock:outbox:release` |
+| `POST /inventory-outbox/:id/replay` | Requeue one dead-lettered core inventory event without changing its payload or Books idempotency key; requires a reason and explicit period-reopen confirmation when applicable | `stock:outbox:release` |
 | `GET /inventory-outbox/:id/replays` | Inspect append-only replay history, including the authenticated principal, reason and prior rejection | `ledger.view` |
 | `GET /reconciliation/control-balances?asOf=YYYY-MM-DD` | Tie out total stock valuation to `1300` Inventory Asset | `stock:item:read` |
 
