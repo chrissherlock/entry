@@ -554,6 +554,9 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         FROM inventory_movements WHERE id = ? AND ledger_id = ?
       `).get(originalId, activeLedger.id);
       if (!original) throw new HttpError('Original Stock inventory movement was not found in this ledger.', 404, 'STOCK_MOVEMENT_NOT_FOUND');
+      if (validDate < String(original.movementDate || '').slice(0, 10)) {
+        throw new HttpError('The reversal date cannot precede the original Stock movement date.', 409, 'STOCK_MOVEMENT_REVERSAL_DATE_INVALID');
+      }
       if (original.postingStatus !== 'posted' || !Number.isSafeInteger(Number(original.journalEntryId)) || Number(original.journalEntryId) <= 0) {
         throw new HttpError('Only a movement with a confirmed Books journal can be reversed. Retry or correct an unposted event instead.', 409, 'STOCK_MOVEMENT_NOT_POSTED');
       }
