@@ -307,20 +307,30 @@ test('Catalog migration failures at injected checkpoints remain incomplete after
     { checkpoint: 'before-completion-publication' },
   ];
 
-  for (const failureCase of failureCases) {
-    const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migrate-failure-restart-test-'));
-    const legacyPath = path.join(migDir, 'ledger.db');
-    let legacyDb = null;
-    try {
-      legacyDb = createDatabase(legacyPath, { seedDefaultAdmin: true });
-      const ledgerApi = createLedger(legacyDb);
-      const admin = createAuth(legacyDb).listUsers()[0];
-      ledgerApi.createLedgerSystem({ name: 'Failure Restart Side Ledger', currency: 'AUD' }, admin);
-      const firstLedgerId = Number(
-        legacyDb.prepare('SELECT id FROM ledgers ORDER BY id ASC LIMIT 1').get().id
-      );
-      legacyDb.close();
-      legacyDb = null;
+  // Construct the expensive legacy Books fixture once. Each failure case gets
+  // an isolated byte-for-byte copy after SQLite has closed and checkpointed it,
+  // so migration mutations from one injected failure cannot affect another.
+  const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migrate-failure-fixture-'));
+  const fixturePath = path.join(fixtureDir, 'ledger.db');
+  let fixtureDb = null;
+  let firstLedgerId;
+  try {
+    fixtureDb = createDatabase(fixturePath, { seedDefaultAdmin: true });
+    const ledgerApi = createLedger(fixtureDb);
+    const admin = createAuth(fixtureDb).listUsers()[0];
+    ledgerApi.createLedgerSystem({ name: 'Failure Restart Side Ledger', currency: 'AUD' }, admin);
+    firstLedgerId = Number(
+      fixtureDb.prepare('SELECT id FROM ledgers ORDER BY id ASC LIMIT 1').get().id
+    );
+    fixtureDb.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+    fixtureDb.close();
+    fixtureDb = null;
+
+    for (const failureCase of failureCases) {
+      const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migrate-failure-restart-test-'));
+      const legacyPath = path.join(migDir, 'ledger.db');
+      try {
+        fs.copyFileSync(fixturePath, legacyPath, fs.constants.COPYFILE_EXCL);
 
       let injected = false;
       let catalogCloseCount = 0;
@@ -367,9 +377,12 @@ test('Catalog migration failures at injected checkpoints remain incomplete after
         openOrMigrateCatalog(migDir),
         /Legacy Catalog migration is incomplete or invalid; recovery is required before startup/
       );
-    } finally {
-      legacyDb?.close();
-      fs.rmSync(migDir, { recursive: true, force: true });
+      } finally {
+        fs.rmSync(migDir, { recursive: true, force: true });
+      }
     }
+  } finally {
+    fixtureDb?.close();
+    fs.rmSync(fixtureDir, { recursive: true, force: true });
   }
 });
