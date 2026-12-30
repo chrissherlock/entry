@@ -377,7 +377,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       });
 
       const response = { item: getInventoryItem(item.id, item.ledgerId), journalEntry: null, posting, cogsCents };
-      persistOperationResponse(posting.outboxEventId, response);
+      persistOperationResponse({ outboxEventId: posting.outboxEventId, ledgerId: item.ledgerId, idempotencyKey: operationKey, payloadHash, response });
       return response;
     });
   }
