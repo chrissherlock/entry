@@ -7,8 +7,7 @@
 
 import path from 'node:path';
 import { openCoreDatabase, createEntryCoreService, createCoreMembershipProvisioner, createCoreMembershipLookup, CoreError } from '../models/core/index.js';
-import { withTransaction } from '../models/ledger/db.js';
-import { formatCentsToDecimal } from '../models/ledger/accounting-helpers.js';
+import { withTransaction, formatMinorUnits } from '../../packages/shared-runtime/index.js';
 import { actorHasPermission } from '../models/auth/permissions.js';
 import { ERP_MODULE_TYPES } from '../models/erp/erp-db.js';
 import { recordCurrentTraceEvent } from '../middleware/request-tracing.js';
@@ -897,7 +896,7 @@ export function createCoreRouter({
           if (payload.totalOpeningAssetsCents > 0) {
             lines.push({
               accountId: accts.assetAcc.id,
-              debit: formatCentsToDecimal(payload.totalOpeningAssetsCents),
+              debit: formatMinorUnits(payload.totalOpeningAssetsCents),
               credit: '0',
             });
           }
@@ -905,19 +904,19 @@ export function createCoreRouter({
             lines.push({
               accountId: accts.liabilityAcc.id,
               debit: '0',
-              credit: formatCentsToDecimal(payload.totalOpeningLiabilitiesCents),
+              credit: formatMinorUnits(payload.totalOpeningLiabilitiesCents),
             });
           }
           if (payload.openingEquityNetWorthCents > 0) {
             lines.push({
               accountId: accts.equityAcc.id,
               debit: '0',
-              credit: formatCentsToDecimal(payload.openingEquityNetWorthCents),
+              credit: formatMinorUnits(payload.openingEquityNetWorthCents),
             });
           } else if (payload.openingEquityNetWorthCents < 0) {
             lines.push({
               accountId: accts.equityAcc.id,
-              debit: formatCentsToDecimal(Math.abs(payload.openingEquityNetWorthCents)),
+              debit: formatMinorUnits(Math.abs(payload.openingEquityNetWorthCents)),
               credit: '0',
             });
           }
@@ -976,7 +975,7 @@ export function createCoreRouter({
           if (!accts) return null;
           const absDelta = Math.abs(payload.deltaCents);
           if (absDelta === 0) return null;
-          const amtDec = formatCentsToDecimal(absDelta);
+          const amtDec = formatMinorUnits(absDelta);
           const isAsset = payload.accountClass === 'asset';
           const targetAcc = isAsset ? accts.assetAcc : accts.liabilityAcc;
           const increase = payload.deltaCents > 0;
