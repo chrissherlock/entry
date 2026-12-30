@@ -428,7 +428,7 @@ Across all **13 modules**, the **29 resource groups** yield **157 valid subroles
 
 ### Stock Resource Subroles (ADR-0035)
 
-- `stock:movement:reverser` — includes `stock:movement:void` plus movement read/lookup prerequisites. It authorises initiation of a supported Stock correction only; it contains no Books journal capabilities.
+- `stock:movement:reverser` — includes `stock:movement:void`, movement read/lookup and Stock item read/lookup prerequisites. It authorises initiation of a supported Stock correction and the Stock reads required to select/inspect the item; it contains no Books journal capabilities.
 - `stock:outbox:reader` — includes `stock:outbox:read` plus outbox lookup prerequisites. It authorises inspection only.
 - `stock:outbox:releaser` — includes `stock:outbox:release` plus outbox read/lookup prerequisites. It authorises dispatch/replay of eligible immutable Stock outbox events only; it cannot reverse or create movements.
 
