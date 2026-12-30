@@ -8,6 +8,7 @@ import { createApp } from '../../../src/app.js';
 import { createPayroll } from '../../../apps/payroll/payroll-service.js';
 import { createLoanAudit } from '../../../apps/loans/loan-audit-service.js';
 import { createInventory } from '../../../apps/stock/inventory-service.js';
+import { openStockDatabase } from '../../../apps/stock/db.js';
 
 test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQLite DBs, lossless migration, and Entry financial authority', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-erp-satellites-'));
@@ -193,6 +194,38 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
       .prepare('SELECT id FROM journal_entries WHERE id = ?')
       .get(purchaseBody.posting.journalEntryId);
     assert.ok(postedInvJe);
+
+    // Dead-letter replay must reuse the original Books event identity and must not duplicate the journal.
+    const journalCountBeforeReplay = ctx.db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count;
+    const stockDb = openStockDatabase(path.join(tmpDir, 'apps', 'stock', `${sys.slug}.db`));
+    try {
+      stockDb.prepare("UPDATE stock_inventory_outbox SET status = 'dead_letter', last_error = 'Simulated permanent rejection after Books commit' WHERE id = ?")
+        .run(purchaseBody.posting.outboxEventId);
+    } finally {
+      stockDb.close();
+    }
+    const replayRes = await fetch(`${base}/stock/api/v1/inventory-outbox/${purchaseBody.posting.outboxEventId}/replay`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ reason: 'Reconcile the simulated dead-letter after confirming the original Books commit.' }),
+    });
+    assert.equal(replayRes.status, 200);
+    const replayBody = await replayRes.json();
+    assert.equal(replayBody.status, 'posted');
+    assert.equal(replayBody.journalEntryId, purchaseBody.posting.journalEntryId);
+    assert.equal(replayBody.ledgerEventId, purchaseBody.posting.ledgerEventId);
+    assert.equal(replayBody.replayCount, 1);
+    assert.equal(replayBody.delivery.posted, 1);
+    assert.equal(ctx.db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count, journalCountBeforeReplay);
+
+    const replayHistoryRes = await fetch(`${base}/stock/api/v1/inventory-outbox/${purchaseBody.posting.outboxEventId}/replays`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(replayHistoryRes.status, 200);
+    const replayHistory = await replayHistoryRes.json();
+    assert.equal(replayHistory.replays.length, 1);
+    assert.equal(replayHistory.replays[0].principalType, 'human');
+    assert.equal(replayHistory.replays[0].actorUsername, 'ops.user');
 
     // --- Entry.Pay (/payroll) ---
     const payHtml = await fetch(`${base}/payroll/`);
