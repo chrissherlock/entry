@@ -702,7 +702,7 @@ export function createLedgerEventsService(db, ledger) {
     };
   }
 
-  function buildStockMovementReversal({ resolvedLedger, sourceModuleGuid, entityId, effectiveDate, externalRef, payload = {} } = {}) {
+  function buildStockMovementReversal({ resolvedLedger, sourceModuleGuid, entityId, effectiveDate, externalRef, provenance, verifiedProvenance, payload = {} } = {}) {
     const originalMovementId = Number(payload.originalMovementId);
     const originalEventId = Number(payload.originalBooksEventId);
     const originalJournalEntryId = Number(payload.originalJournalEntryId);
@@ -718,6 +718,12 @@ export function createLedgerEventsService(db, ledger) {
     if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
       throw new LedgerError('Stock movement reversal requires positive original movement, Books event/journal and compensating movement IDs plus a verified module instance.', 400, 'STOCK_MOVEMENT_REVERSAL_PAYLOAD_INVALID', { nonRetryable: true });
     }
+    if (!verifiedProvenance || !provenance ||
+        provenance.sourceActionRef !== 'stock.inventory.movement_reverse' ||
+        provenance.sourceRecordRef !== `inventory_movements:${compensatingMovementId}` ||
+        !String(provenance.sourceEventRef || '').startsWith('stock_inventory_outbox:')) {
+      throw new LedgerError('Stock reversal requires verified initiating-principal provenance linked to the compensating movement and outbox event.', 403, 'STOCK_MOVEMENT_REVERSAL_PROVENANCE_REQUIRED', { nonRetryable: true });
+    }
     if (!['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'].includes(originalEventType)) {
       throw new LedgerError('Stock movement reversal references an unsupported original event type.', 400, 'STOCK_MOVEMENT_REVERSAL_ORIGINAL_TYPE_INVALID', { nonRetryable: true });
     }
@@ -727,7 +733,10 @@ export function createLedgerEventsService(db, ledger) {
     const originalEvent = db.prepare(`
       SELECT id, event_type AS eventType, source_system AS sourceSystem,
              entity_id AS entityId, ledger_id AS ledgerId, external_ref AS externalRef,
-             journal_entry_id AS journalEntryId
+             journal_entry_id AS journalEntryId, initiating_actor_id AS initiatingActorId,
+             initiating_actor_type AS initiatingActorType, source_action_ref AS sourceActionRef,
+             source_record_ref AS sourceRecordRef, source_event_ref AS sourceEventRef,
+             provenance_verified AS provenanceVerified
       FROM ledger_events_inbox WHERE id = ?
     `).get(originalEventId);
     if (!originalEvent || originalEvent.eventType !== originalEventType ||
@@ -735,7 +744,13 @@ export function createLedgerEventsService(db, ledger) {
         originalEvent.entityId !== String(entityId) ||
         Number(originalEvent.ledgerId) !== Number(resolvedLedger.id) ||
         Number(originalEvent.journalEntryId) !== originalJournalEntryId ||
-        originalEvent.externalRef !== `stock-inventory-movement:${originalMovementId}`) {
+        originalEvent.externalRef !== `stock-inventory-movement:${originalMovementId}` ||
+        Number(originalEvent.provenanceVerified) !== 1 ||
+        !String(originalEvent.initiatingActorId || '').trim() ||
+        !['human', 'integration'].includes(String(originalEvent.initiatingActorType || '').toLowerCase()) ||
+        !['stock.inventory.purchase', 'stock.inventory.sale', 'stock.inventory.count_adjustment'].includes(originalEvent.sourceActionRef) ||
+        originalEvent.sourceRecordRef !== `inventory_movements:${originalMovementId}` ||
+        !String(originalEvent.sourceEventRef || '').startsWith('stock_inventory_outbox:')) {
       throw new LedgerError('Original Books event does not match the Stock movement, event type, journal, entity and ledger supplied for reversal.', 409, 'STOCK_MOVEMENT_REVERSAL_ORIGIN_MISMATCH', { nonRetryable: true });
     }
     const originalJournal = db.prepare(`
@@ -2312,7 +2327,7 @@ export function createLedgerEventsService(db, ledger) {
           if (matchedRule) {
             throw new LedgerError('STOCK_INVENTORY_MOVEMENT_REVERSED has a fixed Books-owned reversal contract and cannot be overridden by a posting rule.', 422, 'STOCK_MOVEMENT_REVERSAL_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
           }
-          stockMovementReversalData = buildStockMovementReversal({ resolvedLedger, sourceModuleGuid, entityId: cleanEntity, effectiveDate: validDate, externalRef: cleanRef, payload });
+          stockMovementReversalData = buildStockMovementReversal({ resolvedLedger, sourceModuleGuid, entityId: cleanEntity, effectiveDate: validDate, externalRef: cleanRef, provenance: normalizedProvenance, verifiedProvenance, payload });
           lines = [];
         } else         if (cleanType === 'LEASE_NOVATED_OPENING_RECORDED') {
           if (cleanSource !== 'entry.lease' || !verifiedModuleProducer) {
