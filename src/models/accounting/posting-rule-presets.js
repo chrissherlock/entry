@@ -11,7 +11,8 @@
  *   the system's `gstRegistered` entity context (`ADR-0009`).
  */
 
-import { utcNowIso, inferDefaultAccountTaxonomy } from '../ledger/db.js';
+import { utcNowIso } from '../../../packages/shared-runtime/index.js';
+import { inferDefaultAccountTaxonomy } from '../ledger/db.js';
 import { normalizeRuleModuleKey, normalizeRuleEventType, normalizeRoleScope, normalizeTaxTreatment } from './posting-rules.js';
 
 export const STANDARD_MODULE_ACCOUNTS = Object.freeze({

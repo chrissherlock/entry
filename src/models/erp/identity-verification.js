@@ -6,7 +6,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { actorHasPermission } from '../auth/permissions.js';
 import { assertIdentityVerificationSchemaV1 } from './identity-verification-schema.js';
-import { withTransaction } from '../ledger/db.js';
+import { withTransaction } from '../../../packages/shared-runtime/index.js';
 
 const SUBJECTS = new Set(['LEGAL_PERSON','LEGAL_ARRANGEMENT','ACCOUNTING_ENTITY','CAPACITY_RELATIONSHIP']);
 const ORIGINS = new Set(['CUSTOMER_ASSERTED','THIRD_PARTY_ASSERTED','AUTHORITY_SOURCED','LEGACY_IMPORTED','INTERNAL_DERIVED']);

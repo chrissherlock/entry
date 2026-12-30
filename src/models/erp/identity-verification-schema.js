@@ -6,7 +6,7 @@
  * The runtime stores opaque references and provenance only; it never stores
  * protected identifier values, evidence payloads, storage URIs or credentials.
  */
-import { withTransaction } from '../ledger/db.js';
+import { withTransaction } from '../../../packages/shared-runtime/index.js';
 
 const TABLES = [
   'erp_identity_schema_migrations',

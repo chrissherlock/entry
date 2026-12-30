@@ -1,5 +1,4 @@
-import { runInTransaction, utcNowIso } from '../../src/models/ledger/db.js';
-import { LedgerError, validateDate } from '../../src/models/ledger/ledger.js';
+import { HttpError, validateDate, runInTransaction, utcNowIso  } from '../../packages/shared-runtime/index.js';
 import { findActiveAccount } from '../../src/models/ledger/accounting-helpers.js';
 
 export const PAYROLL_ACCOUNT_ROLE_TYPES = Object.freeze({
@@ -22,17 +21,17 @@ function normalizeEffectiveDate(value) {
 
 function normalizeMappings(mappings = {}) {
   if (!mappings || typeof mappings !== 'object' || Array.isArray(mappings)) {
-    throw new LedgerError('Payroll account mappings must be an object keyed by accounting role.', 400);
+    throw new HttpError('Payroll account mappings must be an object keyed by accounting role.', 400);
   }
   const entries = Object.entries(mappings);
-  if (!entries.length) throw new LedgerError('Provide at least one Payroll account-role mapping.', 400);
+  if (!entries.length) throw new HttpError('Provide at least one Payroll account-role mapping.', 400);
   const normalized = {};
   for (const [role, rawId] of entries) {
     const allowedTypes = Object.hasOwn(PAYROLL_ACCOUNT_ROLE_TYPES, role) ? PAYROLL_ACCOUNT_ROLE_TYPES[role] : null;
-    if (!allowedTypes) throw new LedgerError('Unsupported Payroll accounting role: ' + role, 400);
+    if (!allowedTypes) throw new HttpError('Unsupported Payroll accounting role: ' + role, 400);
     const accountId = Number(rawId);
     if (!Number.isSafeInteger(accountId) || accountId <= 0) {
-      throw new LedgerError('Account mapping for ' + role + ' must be a positive integer account ID.', 400);
+      throw new HttpError('Account mapping for ' + role + ' must be a positive integer account ID.', 400);
     }
     normalized[role] = accountId;
   }
@@ -50,7 +49,7 @@ export function savePayrollAccountRoleMappings(db, entryDb, ledger, {
     const account = findActiveAccount(entryDb, ledger.id, accountId, 'Payroll ' + role);
     const allowedTypes = PAYROLL_ACCOUNT_ROLE_TYPES[role];
     if (!allowedTypes.includes(account.type)) {
-      throw new LedgerError(
+      throw new HttpError(
         'Payroll role ' + role + ' requires an account of type ' + allowedTypes.join(' or ') + '; account ' + accountId + ' is ' + account.type + '.',
         422
       );
@@ -69,7 +68,7 @@ export function savePayrollAccountRoleMappings(db, entryDb, ledger, {
       const prior = find.get(ledger.id, mapping.role, date);
       if (prior) {
         if (Number(prior.account_id) !== mapping.accountId) {
-          throw new LedgerError('A Payroll account mapping already exists for ' + mapping.role + ' effective ' + date + '; create a new effective date instead.', 409);
+          throw new HttpError('A Payroll account mapping already exists for ' + mapping.role + ' effective ' + date + '; create a new effective date instead.', 409);
         }
         continue;
       }
@@ -101,16 +100,16 @@ export function resolvePayrollAccountRoleMappings(db, entryDb, ledger, effective
   const resolved = {};
   for (const role of wanted) {
     if (!Object.hasOwn(PAYROLL_ACCOUNT_ROLE_TYPES, role)) {
-      throw new LedgerError('Unsupported Payroll accounting role: ' + role, 400);
+      throw new HttpError('Unsupported Payroll accounting role: ' + role, 400);
     }
     const row = rows.get(ledger.id, role, date);
     if (!row) {
-      throw new LedgerError('Payroll accounting role ' + role + ' has no configured account effective on ' + date + '.', 409);
+      throw new HttpError('Payroll accounting role ' + role + ' has no configured account effective on ' + date + '.', 409);
     }
     const account = findActiveAccount(entryDb, ledger.id, Number(row.accountId), 'Payroll ' + role);
     const allowedTypes = PAYROLL_ACCOUNT_ROLE_TYPES[role];
     if (!allowedTypes.includes(account.type)) {
-      throw new LedgerError('Configured account for Payroll role ' + role + ' must be ' + allowedTypes.join(' or ') + '.', 422);
+      throw new HttpError('Configured account for Payroll role ' + role + ' must be ' + allowedTypes.join(' or ') + '.', 422);
     }
     resolved[role] = account;
   }

@@ -5,8 +5,7 @@
  * assumption comparisons — strictly read-only against the authoritative ledger.
  */
 
-import { runInTransaction, utcNowIso } from '../../src/models/ledger/db.js';
-import { LedgerError } from '../../src/models/ledger/ledger.js';
+import { HttpError, runInTransaction, utcNowIso  } from '../../packages/shared-runtime/index.js';
 import {
   generateLoanSchedule,
   normalizeIsoDate,
@@ -33,13 +32,13 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
   function requireAccountInLedger(ledgerId, accountId, label = 'Account') {
     const id = Number(accountId);
     if (!Number.isInteger(id) || id <= 0) {
-      throw new LedgerError(`${label} is required.`, 400);
+      throw new HttpError(`${label} is required.`, 400);
     }
     const row = entryDb
       .prepare('SELECT id, code, name, type FROM accounts WHERE id = ? AND ledger_id = ?')
       .get(id, Number(ledgerId));
     if (!row) {
-      throw new LedgerError(`${label} (#${id}) does not exist in this bookkeeping system.`, 404);
+      throw new HttpError(`${label} (#${id}) does not exist in this bookkeeping system.`, 404);
     }
     return row;
   }
@@ -200,7 +199,7 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
       .prepare(`${selectFacilitySql} WHERE f.id = ? AND f.ledger_id = ?`)
       .get(Number(facilityId), Number(ledgerId));
     if (!row) {
-      throw new LedgerError(`Loan facility #${facilityId} was not found.`, 404);
+      throw new HttpError(`Loan facility #${facilityId} was not found.`, 404);
     }
     const facility = mapFacility(row);
     return {
@@ -234,7 +233,7 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
   function validateFacilityFields(ledgerId, body = {}, existing = null) {
     const name = String(body.name ?? existing?.name ?? '').trim();
     if (!name || name.length > 120) {
-      throw new LedgerError('Facility name is required (1–120 characters).', 400);
+      throw new HttpError('Facility name is required (1–120 characters).', 400);
     }
 
     const loanAccountId = Number(body.loanAccountId ?? existing?.loanAccountId);
@@ -257,36 +256,36 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
 
     const interestMethod = String(body.interestMethod ?? existing?.interestMethod ?? 'daily_reducing');
     if (!VALID_INTEREST_METHODS.has(interestMethod)) {
-      throw new LedgerError('Invalid interest method.', 400);
+      throw new HttpError('Invalid interest method.', 400);
     }
     const capitalizationMode = String(
       body.capitalizationMode ?? existing?.capitalizationMode ?? 'monthly_statement'
     );
     if (!VALID_CAPITALIZATION_MODES.has(capitalizationMode)) {
-      throw new LedgerError('Invalid capitalization mode.', 400);
+      throw new HttpError('Invalid capitalization mode.', 400);
     }
     const dayCountBasis = String(body.dayCountBasis ?? existing?.dayCountBasis ?? '365');
     if (!VALID_DAY_COUNT_BASES.has(dayCountBasis)) {
-      throw new LedgerError('Day count basis must be 365, 366, or actual_365_366.', 400);
+      throw new HttpError('Day count basis must be 365, 366, or actual_365_366.', 400);
     }
     const offsetCapMode = String(body.offsetCapMode ?? existing?.offsetCapMode ?? 'cap_at_loan');
     if (!VALID_OFFSET_CAP_MODES.has(offsetCapMode)) {
-      throw new LedgerError('Offset cap mode must be cap_at_loan or allow_negative_net.', 400);
+      throw new HttpError('Offset cap mode must be cap_at_loan or allow_negative_net.', 400);
     }
     const cutoffMode = String(body.cutoffMode ?? existing?.cutoffMode ?? 'same_day');
     if (!VALID_CUTOFF_MODES.has(cutoffMode)) {
-      throw new LedgerError('Cutoff mode must be same_day or next_business_day.', 400);
+      throw new HttpError('Cutoff mode must be same_day or next_business_day.', 400);
     }
     const roundingMode = String(body.roundingMode ?? existing?.roundingMode ?? 'half_up_cent');
     if (!VALID_ROUNDING_MODES.has(roundingMode)) {
-      throw new LedgerError('Rounding mode must be half_up_cent or unrounded_sum.', 400);
+      throw new HttpError('Rounding mode must be half_up_cent or unrounded_sum.', 400);
     }
     const varianceToleranceCents =
       body.varianceToleranceCents !== undefined
         ? Number(body.varianceToleranceCents)
         : existing?.varianceToleranceCents ?? 2;
     if (!Number.isInteger(varianceToleranceCents) || varianceToleranceCents < 0) {
-      throw new LedgerError('Variance tolerance (cents) must be a non-negative integer.', 400);
+      throw new HttpError('Variance tolerance (cents) must be a non-negative integer.', 400);
     }
 
     return {
@@ -404,15 +403,15 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
     const facility = getFacility(resolved.id, facilityId);
     const effectiveDate = normalizeIsoDate(body.effectiveDate);
     if (!effectiveDate) {
-      throw new LedgerError('Effective date (YYYY-MM-DD) is required.', 400);
+      throw new HttpError('Effective date (YYYY-MM-DD) is required.', 400);
     }
     const annualRatePct = Number(body.annualRatePct);
     if (!Number.isFinite(annualRatePct) || annualRatePct < 0 || annualRatePct > 100) {
-      throw new LedgerError('Annual rate (%) must be between 0 and 100.', 400);
+      throw new HttpError('Annual rate (%) must be between 0 and 100.', 400);
     }
     const rateType = String(body.rateType || 'variable');
     if (!VALID_RATE_TYPES.has(rateType)) {
-      throw new LedgerError('Rate type must be variable, fixed, or split.', 400);
+      throw new HttpError('Rate type must be variable, fixed, or split.', 400);
     }
     const notes = String(body.notes || '').trim().slice(0, 300);
 
@@ -445,7 +444,7 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
       .prepare('DELETE FROM loan_rate_periods WHERE id = ? AND facility_id = ?')
       .run(Number(ratePeriodId), facility.id);
     if (!info.changes) {
-      throw new LedgerError(`Rate period #${ratePeriodId} not found.`, 404);
+      throw new HttpError(`Rate period #${ratePeriodId} not found.`, 404);
     }
     invalidateCachedSchedule(facility.id);
     return { deletedId: Number(ratePeriodId), facility: getFacility(resolved.id, facility.id) };
@@ -459,18 +458,18 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
 
     const offsetRatio = body.offsetRatio !== undefined ? Number(body.offsetRatio) : 1.0;
     if (!Number.isFinite(offsetRatio) || offsetRatio < 0 || offsetRatio > 1) {
-      throw new LedgerError('Offset ratio must be between 0.0 and 1.0 (e.g. 1.0 for 100%).', 400);
+      throw new HttpError('Offset ratio must be between 0.0 and 1.0 (e.g. 1.0 for 100%).', 400);
     }
     const activeFrom = body.activeFrom ? normalizeIsoDate(body.activeFrom) : null;
     if (body.activeFrom && !activeFrom) {
-      throw new LedgerError('Invalid activeFrom date (YYYY-MM-DD).', 400);
+      throw new HttpError('Invalid activeFrom date (YYYY-MM-DD).', 400);
     }
     const activeTo = body.activeTo ? normalizeIsoDate(body.activeTo) : null;
     if (body.activeTo && !activeTo) {
-      throw new LedgerError('Invalid activeTo date (YYYY-MM-DD).', 400);
+      throw new HttpError('Invalid activeTo date (YYYY-MM-DD).', 400);
     }
     if (activeFrom && activeTo && activeFrom > activeTo) {
-      throw new LedgerError('activeFrom cannot be after activeTo.', 400);
+      throw new HttpError('activeFrom cannot be after activeTo.', 400);
     }
     const isPrimary = body.isPrimary === false ? 0 : 1;
     const notes = String(body.notes || '').trim().slice(0, 300);
@@ -497,7 +496,7 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
       .prepare('DELETE FROM loan_offset_links WHERE id = ? AND facility_id = ?')
       .run(Number(linkId), facility.id);
     if (!info.changes) {
-      throw new LedgerError(`Offset link #${linkId} not found.`, 404);
+      throw new HttpError(`Offset link #${linkId} not found.`, 404);
     }
     invalidateCachedSchedule(facility.id);
     return { deletedId: Number(linkId), facility: getFacility(resolved.id, facility.id) };
@@ -535,7 +534,7 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
     const s = normalizeIsoDate(startDate);
     const e = normalizeIsoDate(endDate);
     if (!s || !e || s > e) {
-      throw new LedgerError('Valid startDate and endDate (YYYY-MM-DD, startDate <= endDate) are required.', 400);
+      throw new HttpError('Valid startDate and endDate (YYYY-MM-DD, startDate <= endDate) are required.', 400);
     }
 
     const effectiveFacility = {
@@ -648,11 +647,11 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
     const periodEnd = normalizeIsoDate(body.periodEnd);
     const statementDate = normalizeIsoDate(body.statementDate || periodEnd);
     if (!periodStart || !periodEnd || periodStart > periodEnd) {
-      throw new LedgerError('Valid periodStart and periodEnd (YYYY-MM-DD) are required.', 400);
+      throw new HttpError('Valid periodStart and periodEnd (YYYY-MM-DD) are required.', 400);
     }
     const actualInterestCharged = Number(body.actualInterestCharged);
     if (!Number.isFinite(actualInterestCharged) || actualInterestCharged < 0) {
-      throw new LedgerError('Actual interest charged must be a non-negative number.', 400);
+      throw new HttpError('Actual interest charged must be a non-negative number.', 400);
     }
     const actualFeesCharged = Number(body.actualFeesCharged || 0);
     const actualRepaymentsTotal = Number(body.actualRepaymentsTotal || 0);
@@ -685,7 +684,7 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
         .prepare('SELECT id FROM loan_statements WHERE id = ? AND facility_id = ?')
         .get(statementId, facility.id);
       if (!existing) {
-        throw new LedgerError(`Statement #${statementId} not found.`, 404);
+        throw new HttpError(`Statement #${statementId} not found.`, 404);
       }
       db.prepare(`
         UPDATE loan_statements
@@ -770,7 +769,7 @@ export function createLoanAudit(db, ledger, { entryDb = db } = {}) {
       .prepare('DELETE FROM loan_statements WHERE id = ? AND facility_id = ?')
       .run(Number(statementId), facility.id);
     if (!info.changes) {
-      throw new LedgerError(`Statement #${statementId} not found.`, 404);
+      throw new HttpError(`Statement #${statementId} not found.`, 404);
     }
     return { deletedId: Number(statementId), facility: getFacility(resolved.id, facility.id) };
   }

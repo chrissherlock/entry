@@ -1,8 +1,7 @@
-import { expect, test as base } from '@playwright/test';
+import { expect, test } from './fixtures/test.js';
 import {
   getCurrentPrincipal,
   loginPrincipal,
-  provisionEntryEnvironment,
 } from './fixtures/entry-environment.js';
 
 async function measureUiStage(label, operation) {
@@ -16,45 +15,6 @@ async function measureUiStage(label, operation) {
     }));
   }
 }
-
-const test = base.extend({
-  context: async ({ context }, use, testInfo) => {
-    const acquiredAt = performance.now();
-    console.log(`[e2e-timing] browser context acquired: ${testInfo.title}`);
-    await use(context);
-    console.log('[e2e-timing] browser context released', JSON.stringify({
-      title: testInfo.title,
-      contextLifetimeMs: Math.round(performance.now() - acquiredAt),
-      pageCount: context.pages().length,
-    }));
-  },
-  page: async ({ page }, use, testInfo) => {
-    const acquiredAt = performance.now();
-    console.log(`[e2e-timing] page fixture acquired: ${testInfo.title}`);
-    await use(page);
-    console.log('[e2e-timing] page fixture released', JSON.stringify({
-      title: testInfo.title,
-      fixtureLifetimeMs: Math.round(performance.now() - acquiredAt),
-      pageCount: page.context().pages().length,
-    }));
-  },
-  entryEnvironment: [async ({}, use, workerInfo) => {
-    const baseURL = workerInfo.project.use.baseURL;
-    const dataDir = workerInfo.project.use.entryDataDir;
-    const startedAt = performance.now();
-    const environment = await provisionEntryEnvironment({ baseURL, dataDir });
-    console.log('[e2e-timing] entryEnvironment fixture ready', JSON.stringify({
-      elapsedMs: Math.round(performance.now() - startedAt),
-      systemSlug: environment.system.slug,
-    }));
-    await use(environment);
-  }, { scope: 'worker' }],
-});
-
-// These tests share one worker-scoped, stateful ERP environment. If a test or
-// provisioning step fails, skip the remaining journey rather than starting a
-// replacement worker against a Catalog whose in-memory credentials were lost.
-test.describe.configure({ mode: 'serial' });
 
 // This file provisions and handles ephemeral credentials. Do not retain
 // browser traces, screenshots or video that could capture sessions or secrets.
@@ -773,6 +733,17 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   await expect(duplicateButton).toBeEnabled();
   const duplicateRequestPromise = page.waitForRequest((request) =>
     isLateFeeAssessment(request.url()) && request.method() === 'POST', { timeout: 10_000 });
+  // Register the response waiter before submission as well: a fast response can
+  // arrive between awaiting the request and installing a later response waiter.
+  const duplicateResponsePromise = page.waitForResponse((response) => {
+    const request = response.request();
+    return isLateFeeAssessment(response.url()) &&
+      request.method() === 'POST' &&
+      request.postDataJSON()?.documentNumber === 'PW-AR-187-LF-DUPLICATE';
+  }, { timeout: 10_000 }).then(
+    (response) => ({ response }),
+    (error) => ({ error }),
+  );
   await duplicateButton.click();
   let duplicateRequest;
   try {
@@ -787,9 +758,12 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   }
   let duplicateResponse;
   try {
-    duplicateResponse = await page.waitForResponse((response) => response.request() === duplicateRequest, {
-      timeout: 10_000,
-    });
+    const responseResult = await duplicateResponsePromise;
+    if (responseResult.error) throw responseResult.error;
+    duplicateResponse = responseResult.response;
+    if (duplicateResponse.request() !== duplicateRequest) {
+      throw new Error('Duplicate late-fee response did not match the submitted request.');
+    }
   } catch (error) {
     throw new Error('Second late-fee request started but no response arrived. ' + JSON.stringify({
       error: error.message,

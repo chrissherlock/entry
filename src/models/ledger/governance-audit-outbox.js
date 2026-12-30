@@ -9,7 +9,7 @@
  */
 
 import crypto from 'node:crypto';
-import { utcNowIso } from './db.js';
+import { utcNowIso } from '../../../packages/shared-runtime/index.js';
 import {
   GOVERNANCE_AUDIT_TARGET_KINDS,
   GovernanceAuditError,

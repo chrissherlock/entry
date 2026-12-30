@@ -4,11 +4,8 @@
  * (exact, prior-date fallback, inverse), and default FX account seeding.
  */
 
-import {
-  defaultNormalBalanceForType,
-  runInTransaction,
-  utcNowIso,
-} from '../ledger/db.js';
+import { runInTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
+import { defaultNormalBalanceForType } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
 import { actorHasPermission } from '../auth/permissions.js';
 import { assertBoundedTextInput } from '../../security/file-hardening.js';

@@ -16,7 +16,7 @@ Every registered capability uses canonical 3-part naming (`<module>:<resource>:<
 
 Module access alone (`viewer` or `operator`) never grants `approve` or `admin` capabilities.
 
-## 2. Module-Owned Server-Side Enforcement Boundary
+## 2. Module-Owned Server-Side Enforcement Boundary (Transitional Shared Guard vs. Target PEPs)
 
 Each module MUST own the final authorization decision for its API operations and enforce it before protected side effects. Module-owned boundaries MUST apply the canonical `CAPABILITY_REGISTRY` vocabulary and Permission DAG semantics, including effective `G_dep` prerequisites, identity-aware `G_sod` conflicts, and applicable object/resource scope. They MUST independently validate trusted caller and initiating-principal context, producer/delegation grants where relevant, tenant/book/entity/ledger scope, and module-specific domain rules.
 
@@ -24,10 +24,20 @@ The following remain shared, non-authoritative contracts or primitives:
 
 - `generateCapabilityMatrix()` and `CAPABILITY_REGISTRY` — canonical vocabulary and metadata for conformance; not a central grant decision.
 - `resolveActorCapabilities()` and Permission DAG semantics — reusable graph definitions/semantics may be consumed by module-owned implementations, but a shared `authorizeCapability()`/`requireCapability()` result MUST NOT be the final authority for another module.
-- Object-scope requirements — each module validates active server context against its own target record ownership; a common schema or neutral comparison primitive may be reused.
-- Trusted producer identity derivation — common authentication/identity validation may be shared, while the receiving module independently validates the operation-specific grant and local authority.
+- Object-scope requirements (`assertObjectScope()`) — each module validates active server context against its own target record ownership; a common schema or neutral comparison primitive may be reused.
+- Trusted producer identity derivation (`deriveTrustedProducerIdentity()`) — common authentication/identity validation may be shared, while the receiving module independently validates the operation-specific grant and local authority.
 
-`src/models/auth/capability-guard.js` is a legacy implementation being retired under #1138. Do not add new module routes to it as the permanent authorization boundary. Migrate existing callers to module-owned enforcement and remove the shared final-decision path only after #1137 and module owners prove complete coverage.
+`src/models/auth/capability-guard.js` is a transitional legacy guard contained under `#1138` (source audit confirms zero production routes import it directly; `apps/receivables/app.js` uses a module-owned guard). Do not add new module routes to it as the permanent authorization boundary. Migrate remaining callers to module-owned enforcement under `#1137` before deleting the legacy guard.
+
+### Transitional SoD Decision Truth Table (`#1138`)
+
+| Governance mode | Evaluator conflict severity | `isSodValid` | Guard outcome |
+| :--- | :--- | :--- | :--- |
+| `DUAL_DUTY_MAKER_CHECKER` | None | `true` | Allow |
+| `DUAL_DUTY_MAKER_CHECKER` | `BLOCKING` | `false` | Deny (`403 SOD_CONFLICT_BLOCKED`, no `next()`) |
+| `SINGLE_OWNER` | `INFORMATIONAL` | `true` | Allow (conflicts stay visible; not independent separation) |
+| `TWO_PARTY_FOUR_EYES` | `INFORMATIONAL` | `true` | Allow static overlap (runtime four-eyes blocks self-approval) |
+| Unknown or malformed mode / conflict state | Any | Any | Deny fail-closed (`403 GOVERNANCE_MODE_INVALID` or `403 SOD_CONFLICT_BLOCKED`) |
 
 ## 3. Object-Level Scoping Across Satellite Modules
 

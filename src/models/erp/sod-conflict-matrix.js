@@ -776,10 +776,10 @@ export function evaluateSodConflicts({
     const hit = rule.evaluate({ targetUserId, actorUserId, grants, previousGrants });
     if (!hit) continue;
     const waiver = rule.waivable ? waiverByRule.get(rule.code) || null : null;
-    const status = isSingleOwner
-      ? 'INFORMATIONAL'
-      : rule.severity === 'CRITICAL'
-        ? 'BLOCKED'
+    const status = rule.severity === 'CRITICAL'
+      ? 'BLOCKED'
+      : isSingleOwner
+        ? 'INFORMATIONAL'
         : isTwoPartyFourEyes
           ? 'INFORMATIONAL'
           : rule.severity === 'HIGH'
@@ -815,16 +815,14 @@ export function evaluateSodConflicts({
   let canSave = true;
   let blockingCode = null;
   let blockingReason = null;
-  if (!isSingleOwner) {
-    if (critical > 0) {
-      canSave = false;
-      blockingCode = 'SOD_CRITICAL_CONFLICT_FORBIDDEN';
-      blockingReason = `${critical} CRITICAL Segregation of Duties conflict(s) detected. Critical conflicts cannot be waived in DUAL_DUTY_MAKER_CHECKER mode.`;
-    } else if (unwaivedHigh > 0) {
-      canSave = false;
-      blockingCode = 'SOD_WAIVER_REQUIRED';
-      blockingReason = `${unwaivedHigh} HIGH-risk Segregation of Duties conflict(s) require an audited Risk Acceptance Waiver (mitigating control + expiry date).`;
-    }
+  if (critical > 0) {
+    canSave = false;
+    blockingCode = 'SOD_CRITICAL_CONFLICT_FORBIDDEN';
+    blockingReason = `${critical} CRITICAL Segregation of Duties conflict(s) detected. Critical/non-waivable conflicts cannot be waived in any governance mode.`;
+  } else if (!isSingleOwner && unwaivedHigh > 0) {
+    canSave = false;
+    blockingCode = 'SOD_WAIVER_REQUIRED';
+    blockingReason = `${unwaivedHigh} HIGH-risk Segregation of Duties conflict(s) require an audited Risk Acceptance Waiver (mitigating control + expiry date).`;
   }
 
   return {

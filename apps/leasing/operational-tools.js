@@ -4,9 +4,9 @@
  * Bulk Portfolio Import & Document Vault (`apps/leasing/operational-tools.js`).
  */
 
-import crypto from 'node:crypto';
-import { LedgerError } from '../../src/models/ledger/ledger.js';
+import { HttpError } from '../../packages/shared-runtime/index.js';
 
+import crypto from 'node:crypto';
 export function ensurePhase6Schema(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS lease_documents (
@@ -263,7 +263,7 @@ export function verifyLessorInvoice(
   const cid = Number(contractId);
   const invAmt = Math.round(Number(invoicedAmountCents || 0));
   const contract = db.prepare('SELECT * FROM lease_contracts WHERE id = ?').get(cid);
-  if (!contract) throw new LedgerError(`Lease contract #${cid} not found.`, 404);
+  if (!contract) throw new HttpError(`Lease contract #${cid} not found.`, 404);
 
   const ym = String(invoiceDate || new Date().toISOString().slice(0, 10)).slice(0, 7);
   const schedRow = db
@@ -302,7 +302,7 @@ export function verifyLessorInvoice(
  */
 export function bulkImportLeaseContracts(coreService, rows = []) {
   if (!Array.isArray(rows) || rows.length === 0) {
-    throw new LedgerError('Provide a non-empty array of lease contract rows to import.', 400);
+    throw new HttpError('Provide a non-empty array of lease contract rows to import.', 400);
   }
   const imported = [];
   const errors = [];
@@ -355,9 +355,9 @@ export function attachLeaseDocument(
   ensurePhase6Schema(db);
   const cid = Number(contractId);
   const contract = db.prepare('SELECT id FROM lease_contracts WHERE id = ?').get(cid);
-  if (!contract) throw new LedgerError(`Lease contract #${cid} not found.`, 404);
+  if (!contract) throw new HttpError(`Lease contract #${cid} not found.`, 404);
   const cleanName = String(filename || '').trim();
-  if (!cleanName) throw new LedgerError('filename is required.', 400);
+  if (!cleanName) throw new HttpError('filename is required.', 400);
 
   let digest = sha256Hash ? String(sha256Hash).trim() : '';
   let byteLen = Number(sizeBytes || 0);

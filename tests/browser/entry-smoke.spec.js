@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/test.js';
 
 test('starts an isolated Entry instance and serves the browser application', async ({ page, request }) => {
   const live = await request.get('/livez');

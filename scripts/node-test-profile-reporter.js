@@ -22,6 +22,20 @@ export default async function* testProfileReporter(source) {
         skipped: data.skip ?? false, todo: data.todo ?? false,
         failure,
       }) + '\n';
+    } else if (event.type === 'test:diagnostic') {
+      const data = event.data;
+      const message = String(data.message || '');
+      // The Catalog concurrency test emits redacted SQL and lock timings under
+      // this exact prefix. Preserve that bounded evidence in profiling artifacts;
+      // do not record arbitrary test diagnostics or payloads.
+      if (message.startsWith('Concurrent deletion SQLite diagnostics:')) {
+        yield JSON.stringify({
+          kind: 'diagnostic',
+          file: data.file ?? null,
+          line: data.line ?? null,
+          message: message.slice(0, 40000),
+        }) + '\n';
+      }
     } else if (event.type === 'test:summary') {
       const data = event.data;
       yield JSON.stringify({

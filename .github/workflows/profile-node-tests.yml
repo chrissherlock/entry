@@ -1,18 +1,8 @@
 name: Node.js test profiling
 
 on:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - 'test/**'
-      - 'scripts/**'
-      - '.github/workflows/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.nvmrc'
-      - '.npmrc'
-      - 'playwright.config.js'
+  # Profiling is diagnostic and must not run on ordinary pull requests.
+  # Dispatch it manually when a targeted performance investigation is needed.
   workflow_dispatch:
 
 permissions:
@@ -33,14 +23,55 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Run full-suite timing and V8 CPU profile
-        run: npm run test:profile:full
-
-      - name: Upload test profiling report
+      - name: Build Linux SQLite WAL lock tracer
+        run: |
+          set -euo pipefail
+          mkdir -p .artifacts/sqlite-fcntl-trace
+          cc -shared -fPIC -O2 -Wall -Wextra \
+            scripts/test-support/sqlite-fcntl-lock-trace.c \
+            -o .artifacts/libsqlite-fcntl-lock-trace.so
+      - name: Inspect Node SQLite symbol visibility for deeper runtime tracing
+        run: |
+          set -euo pipefail
+          node_bin="$(command -v node)"
+          {
+            echo "## Node SQLite symbol visibility"
+            echo "Node binary: $node_bin"
+            echo "Dynamic SQLite symbols:"
+            nm -D "$node_bin" 2>/dev/null | grep -E 'sqlite3_(busy_timeout|busy_handler|step|prepare_v2|extended_errcode|WalBeginWriteTransaction|BtreeBeginTrans)' || echo 'No matching SQLite symbols exported dynamically.'
+            echo "Linked SQLite libraries:"
+            ldd "$node_bin" 2>/dev/null | grep -i sqlite || echo 'No dynamically linked SQLite library detected.'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Run and time full suite with SQLite WAL lock tracing
+        env:
+          LD_PRELOAD: ${{ github.workspace }}/.artifacts/libsqlite-fcntl-lock-trace.so
+          ENTRY_SQLITE_FCNTL_LOG: ${{ github.workspace }}/.artifacts/sqlite-fcntl-trace/locks.log
+          ENTRY_SQLITE_FCNTL_PATH_FILTER: entry-delete-concurrent-replay-
+          ENTRY_TEST_PROFILE_CPU_PROF: "0"
+          ENTRY_TEST_FIXTURE_TIMING_FILE: ${{ github.workspace }}/.artifacts/unit-test-profile/fixture-timings.jsonl
+        run: |
+          set -euo pipefail
+          echo "Node: $(node --version)"
+          echo "Available CPUs: $(node -p 'require("node:os").availableParallelism()')"
+          /usr/bin/time -f 'END_TO_END_PROFILE_TEST_SECONDS=%e' npm run test:profile:full
+      - name: Summarize SQLite WAL lock trace
+        if: always()
+        run: |
+          if [ -f .artifacts/sqlite-fcntl-trace/locks.log ]; then
+            echo "SQLite WAL shared-memory lock records: $(wc -l < .artifacts/sqlite-fcntl-trace/locks.log)" >> "$GITHUB_STEP_SUMMARY"
+            echo "Failed lock attempts: $(grep -c 'rc=-1' .artifacts/sqlite-fcntl-trace/locks.log || true)" >> "$GITHUB_STEP_SUMMARY"
+            echo "Recent failed lock attempts:" >> "$GITHUB_STEP_SUMMARY"
+            grep 'rc=-1' .artifacts/sqlite-fcntl-trace/locks.log | tail -20 >> "$GITHUB_STEP_SUMMARY" || true
+          else
+            echo "No SQLite WAL shared-memory lock trace was produced." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload test profile and SQLite WAL lock trace
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: node-unit-test-profile-${{ github.run_number }}
-          path: .artifacts/unit-test-profile/
+          path: |
+            .artifacts/unit-test-profile/
+            .artifacts/sqlite-fcntl-trace/
           if-no-files-found: error
           retention-days: 14

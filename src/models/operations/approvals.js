@@ -4,7 +4,8 @@
  * workflows across accounting entities.
  */
 
-import { normalizeUtcTimestamp, utcNowIso, runInTransaction } from '../ledger/db.js';
+import { utcNowIso, runInTransaction } from '../../../packages/shared-runtime/index.js';
+import { normalizeUtcTimestamp } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
 import { parseNonNegativeCents } from '../ledger/accounting-helpers.js';
 import { actorHasPermission } from '../auth/permissions.js';

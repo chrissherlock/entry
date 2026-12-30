@@ -1,0 +1,37 @@
+name: Books idempotency concurrency stress
+
+on:
+  # Keep this as an explicit diagnostic; the normal PR suite already runs
+  # each independent-connection idempotency case once.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: books-idempotency-stress-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  concurrency:
+    name: Single independent-connection check per idempotency case
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Select pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+      - name: Install production dependencies
+        run: npm ci --omit=dev
+      - name: Run one independent-connection idempotency race per case
+        run: node scripts/test-support/books-ledger-event-idempotency-stress.mjs

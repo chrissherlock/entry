@@ -3,7 +3,7 @@
  * Transfers, Reason-Coded Adjustments & Landed Cost Allocation Engine (#28).
  */
 
-import { withTransaction } from '../../src/models/ledger/db.js';
+import { withTransaction } from '../../packages/shared-runtime/index.js';
 
 export class WarehouseError extends Error {
   constructor(message, status = 400, code = 'WAREHOUSE_ERROR') {

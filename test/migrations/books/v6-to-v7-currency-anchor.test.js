@@ -9,7 +9,7 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
 import { getSchemaVersion } from '../../../src/models/shared/migrations.js';
 
-test('v6-to-v7 upgrade leaves existing Books currency UNBOUND without inferring or relabelling', () => {
+test('v6-to-current upgrade leaves existing Books currency UNBOUND without inferring or relabelling', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-books-v6-v7-'));
   const dbPath = path.join(tmpDir, 'books.db');
   try {
@@ -34,7 +34,7 @@ test('v6-to-v7 upgrade leaves existing Books currency UNBOUND without inferring 
 
     const upgraded = createDatabase(dbPath);
     try {
-      assert.equal(getSchemaVersion(upgraded), 7);
+      assert.equal(getSchemaVersion(upgraded), 9);
       const anchor = upgraded.prepare(`
         SELECT functional_currency AS currency, provisioning_state AS state,
                first_ledger_created AS firstLedgerCreated

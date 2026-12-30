@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { createApp } from '../../../src/app.js';
-import { withTransaction } from '../../../src/models/ledger/db.js';
+import { withTransaction } from '../../../packages/shared-runtime/index.js';
 import { openIdentityDatabase, createSharedIdentity } from '../../../packages/shared-identity/index.js';
 import { createStandaloneLeasingApp } from '../../../apps/leasing/app.js';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
@@ -145,6 +145,7 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     tenantErpGuid: localTenantGuid,
     principalType: 'human',
     principalId: String(shUser.userId),
+    roles: ['operator'],
     iat: nowSec,
     exp: nowSec + 3600,
   };

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger, LedgerError } from '../../../src/models/ledger/ledger.js';
+import { HttpError } from '../../../packages/shared-runtime/index.js';
 import { createAuth } from '../../../src/models/auth/auth.js';
 import { createReports } from '../../../src/models/finance/reports.js';
 import { createReconciliation, parseBankStatement } from '../../../src/models/ledger/reconciliation.js';
@@ -2214,7 +2215,7 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
   // Bookkeeper cannot view or post payroll (403), while Owner and Controller can
   assert.throws(
     () => payroll.listPayrollRuns(active.id, bookkeeper),
-    (err) => err instanceof LedgerError && err.status === 403
+    (err) => err instanceof HttpError && err.status === 403
   );
   assert.throws(
     () =>
@@ -2230,7 +2231,7 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
         active.id,
         bookkeeper
       ),
-    (err) => err instanceof LedgerError && err.status === 403
+    (err) => err instanceof HttpError && err.status === 403
   );
   assert.equal(payroll.listPayrollRuns(active.id, owner).length, 1);
   assert.equal(payroll.listPayrollRuns(active.id, controller).length, 1);

@@ -3,11 +3,11 @@
  * actions, capturing actor duty/timezone context and UTC/local timestamps.
  */
 
+import { utcNowIso } from '../../../packages/shared-runtime/index.js';
 import {
   DEFAULT_TIMEZONE,
   formatLocalTimestampWithOffset,
   normalizeUtcTimestamp,
-  utcNowIso,
 } from '../ledger/db.js';
 
 const ADMIN_ROLE_KEYS = new Set(['admin', 'it_admin', 'security_admin', 'compliance_officer']);

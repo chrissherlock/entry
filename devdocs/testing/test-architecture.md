@@ -84,6 +84,7 @@ This is a hybrid layout: the top-level directories communicate test responsibili
 8. Do not let helpers silently close databases, Catalogs, workers or application resources owned by a test.
 9. Keep the complete Node suite and Playwright acceptance in PR CI. Do not introduce test tiers or reduce PR coverage without measured evidence and an explicit decision.
 10. Introduce coverage thresholds only after module/layer baselines and critical invariant mappings are understood.
+11. Treat every flaky or suspected-flaky test as an immediate defect: stop the current workstream, investigate and repair its root cause; if it blocks momentum, temporarily quarantine the smallest affected scope with a linked, owned repair issue and explicit restoration condition, then restore it to required CI after repeatable verification. Never normalize, silently skip or permanently quarantine known flakiness. See the mandatory protocol in [test methodology](test-methodology.md#mandatory-response-to-flaky-or-suspected-flaky-tests).
 
 ## 4. Naming and inventory
 

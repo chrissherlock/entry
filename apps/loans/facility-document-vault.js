@@ -4,9 +4,9 @@
  * Owns `loan_documents`.
  */
 
-import crypto from 'node:crypto';
-import { LedgerError } from '../../src/models/ledger/ledger.js';
+import { HttpError } from '../../packages/shared-runtime/index.js';
 
+import crypto from 'node:crypto';
 export function ensureLoanDocumentSchema(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS loan_documents (
@@ -32,7 +32,7 @@ export function attachLoanDocument(
   ensureLoanDocumentSchema(db);
   const fid = Number(facilityId);
   const cleanName = String(filename || '').trim();
-  if (!cleanName) throw new LedgerError('filename is required.', 400);
+  if (!cleanName) throw new HttpError('filename is required.', 400);
   const buf = Buffer.from(String(contentBase64 || cleanName), 'utf8');
   const digest = sha256Hash ? String(sha256Hash).trim() : crypto.createHash('sha256').update(buf).digest('hex');
   const now = new Date().toISOString();

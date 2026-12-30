@@ -5,7 +5,7 @@
  * Entry.Lease's isolated database.
  */
 
-import { runInTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { runInTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 
 const MIGRATION_KEY = 'legacy_entry_novated_leases_v1';
 

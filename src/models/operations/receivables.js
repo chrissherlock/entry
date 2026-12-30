@@ -4,7 +4,8 @@
  * adjustments, and customer statements.
  */
 
-import { normalizeUtcTimestamp, utcNowIso } from '../ledger/db.js';
+import { utcNowIso } from '../../../packages/shared-runtime/index.js';
+import { normalizeUtcTimestamp } from '../ledger/db.js';
 import { LedgerError, validateDate } from '../ledger/ledger.js';
 import {
   findActiveAccount,

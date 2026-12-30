@@ -6,7 +6,7 @@
  * residual/pool accounts, and Australian FY/FBT tax & GST savings reports.
  */
 
-import { runInTransaction, utcNowIso } from '../ledger/db.js';
+import { runInTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { LedgerError } from '../ledger/ledger.js';
 import {
   calculateLeaseTaxAndGstSavings,

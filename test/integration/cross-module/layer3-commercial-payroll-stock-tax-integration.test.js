@@ -384,7 +384,17 @@ test('Layer 3 Integration: Payables P2P -> Entry.Books, Payroll 7-Step, Stock Co
     assert.equal(pack.status, 201);
     assert.match(pack.data.reviewPack.packSha256, /^[0-9a-f]{64}$/);
 
-    await reqJson(base, 'PATCH', '/tax/api/v1/periods/FY27_Q2_L3/status', { cookie, body: { status: 'LOCKED' } });
+    const reviewPeriod = await reqJson(base, 'PATCH', '/tax/api/v1/periods/FY27_Q2_L3/status', { cookie, body: { status: 'REVIEW' } });
+    assert.equal(reviewPeriod.status, 200);
+    assert.equal(reviewPeriod.data.period.status, 'REVIEW');
+
+    const lodgedPeriod = await reqJson(base, 'PATCH', '/tax/api/v1/periods/FY27_Q2_L3/status', { cookie, body: { status: 'LODGED' } });
+    assert.equal(lodgedPeriod.status, 200);
+    assert.equal(lodgedPeriod.data.period.status, 'LODGED');
+
+    const lockedPeriod = await reqJson(base, 'PATCH', '/tax/api/v1/periods/FY27_Q2_L3/status', { cookie, body: { status: 'LOCKED' } });
+    assert.equal(lockedPeriod.status, 200);
+    assert.equal(lockedPeriod.data.period.status, 'LOCKED');
     const blocked = await reqJson(base, 'POST', '/tax/api/v1/loan-interest-summaries/ingest', {
       cookie,
       headers: { 'Idempotency-Key': 'l3-tax-ing-2' },

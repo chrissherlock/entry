@@ -6,24 +6,10 @@ This document records the repository directory map, allowed dependency direction
 
 | Directory | Role | Allowed dependencies | Owning issues |
 |---|---|---|---|
-| `src/` | Core application composition, Books ledger, ERP platform services and middleware (`controllers/`, `models/`, `middleware/`, `app.js`). | `src/`, `packages/*`, subject to the domain boundary below: platform Core services must not import Books ledger persistence for generic runtime primitives or private state. | `#161`–`#163`, `#159`, `#1109`, `#1134`, `#1135` |
+| `src/` | Core Entry.Books and ERP shell (`controllers/`, `models/`, `middleware/`, `app.js`). | `src/`, `packages/*`. | `#161`–`#163`, `#159` |
 | `apps/*` | First-party satellite apps (`payroll`, `projects`, `loans`, `leasing`, `receivables`, `payables`, `stock`, `assets`, `investments`, `treasury`). | Own `apps/<module>/`, `packages/*`, and approved core facades. | `#920`, `#922`, `#923` |
 | `packages/*` | Shared runtime libraries (`shared-runtime`, `shared-config`, `shared-identity`, `shared-outbox`, `shared-csv`, `shared-ui`). | `packages/*` only (`#918` completed; mechanically enforced). | `#918`, `#808` |
 | `public/`, `apps/*/public/` | Static frontend assets mounted narrowly per app. | None (browser assets only). | `#808` |
-
-## Platform Core and Books Ledger Dependency Boundary (#1109, #1134, #1135)
-
-The `src/` tree contains more than one authority. Platform-owned Core services (`src/models/core/**`), Catalog de-identification, ERP identity-schema services and Books ledger services share a process and composition root, but they do not share ownership of one another's persistence internals.
-
-- **Platform-owned Core services** own Core database state and platform capabilities such as governance, membership, idempotency, parties, reference data, onboarding and system-currency provisioning. Catalog de-identification and ERP identity-schema migration are also platform-owned operations with their own persistence contexts. These services may consume neutral primitives from `packages/shared-runtime` and explicit published Books capabilities, but MUST NOT import `src/models/ledger/db.js` merely to obtain generic transaction/time helpers or access Books-private state.
-- **Books ledger services** own Books schema, ledger state, accounting policy and Books-specific helpers. The Books DB facade may retain compatibility re-exports of neutral shared-runtime functions for Books callers; that does not make the facade the canonical owner of those primitives.
-- **Shared schema migration infrastructure** is consumed by Books, Core and diagnostics and MUST depend only on neutral primitives, not back on Books DB. The source-level migration-runner cycle is tracked by [#1134](https://github.com/chrissherlock/entry/issues/1134).
-- **Core, Catalog de-identification and ERP identity-schema imports** of generic `utcNowIso` and `withTransaction` from Books DB are tracked by [#1135](https://github.com/chrissherlock/entry/issues/1135). The source inventory identified eight Core model-service files, `src/controllers/core.js`, shared logger/idempotency middleware, Catalog de-identification, ERP database and ERP identity-verification/schema consumers. The Core controller also uses the Books accounting formatter `formatCentsToDecimal` where shared-runtime `formatMinorUnits(cents, 2)` is the neutral equivalent; migration and regression evidence remain outstanding.
-- **Composition root exception:** `src/app.js` may construct and inject Books and Core services into their respective routes. That wiring does not authorise Core, Catalog or ERP identity domain modules to import Books database internals directly. Cross-domain business work must use explicit service/API contracts.
-
-This is a source-layer boundary within `src/`; the package and satellite rules in #918/#920 remain separate and unchanged.
-
-**Separate error-class dependency:** ERP `erp-db.js` is one of 18 non-Books consumers of Books `LedgerError` across Leasing, Loans, Payroll, Stock and ERP. The neutral error contract, handler compatibility and migration are owned by [#1136](https://github.com/chrissherlock/entry/issues/1136); this is distinct from #1135's generic transaction/time/money helper migration.
 
 ## HTTP, Validation, Service, and Persistence Layering (`#920` AC-02.1, AC-02.2)
 
@@ -91,16 +77,24 @@ The five satellite service factories below publish JSDoc contracts with `@param`
 
 Boundary compliance is verified by `test/unit/shared/satellite-module-boundaries.test.js` and `test/integration/modules/projects-http-boundaries.test.js`.
 
+## Platform Core, Catalog, ERP and shared middleware dependencies
 
-## Residual generic runtime/tracing imports — 2026-12-29 (#1121)
+The shared schema migration runner (`src/models/shared/migrations.js`) must import generic timestamp primitives directly from `packages/shared-runtime/index.js`; it must not import the Books ledger database. Books, Core and diagnostics consume the shared migration runner, not vice versa.
 
-The accepted #920 exception table records the initial migration tranche, not the complete current import graph. A subsequent source review found generic transaction/time imports in Receivables, Payables, Assets, Investments and Treasury services, plus generic transaction/time/tracing imports in the Leasing outbox dispatcher and trace-context access in Receivables app. These are not domain-specific financial-authority helpers. [#1121](https://github.com/chrissherlock/entry/issues/1121) owns the remaining migration and architecture-test enforcement.
+Core, Catalog and ERP platform services, controllers and shared middleware must import generic transaction and timestamp primitives from `packages/shared-runtime/index.js`. They must not import `utcNowIso` or `withTransaction` from the Books-owned `src/models/ledger/db.js` facade.
 
-Do not conflate these imports with the documented domain-specific exceptions: Books `LedgerError`, account validation, accounting helpers, permission policy and Stock's `normalizeUtcTimestamp` require separate ownership/semantic review.
+The Core controller must use `formatMinorUnits(cents, 2)` from shared-runtime for fixed two-decimal integer-cent output. It must not import `formatCentsToDecimal` from Books accounting helpers.
 
+This rule does not move Core database ownership, CoreError, audit/governance policy, identity policy or business behaviour into Books or shared-runtime. The Books DB module retains its database/schema/domain responsibilities and consumes shared-runtime internally, but it no longer re-exports generic transaction/time primitives. Central request-tracing composition continues to register the shared-runtime tracing bridge.
 
-## Residual generic runtime/tracing imports — #1121 implementation update
+## Books and application shared-runtime adoption — #1193
 
-The first source search found seven call sites; the repository-wide search expanded the inventory to 18 runtime/service consumers. The current implementation migrates the generic transaction/time/tracing imports to `packages/shared-runtime` and consolidates the Books DB compatibility facade. See [#1121](https://github.com/chrissherlock/entry/issues/1121) for the exact file list, migration-only dispositions and architecture test.
+All remaining generic transaction/time consumers in `src/models/**` and Books-facing satellite migration scripts now import `runInTransaction`, `withTransaction` and/or `utcNowIso` directly from `packages/shared-runtime/index.js`. This includes 34 `src/models` consumers across Accounting, Auth, Catalog, Commercial, ERP, Finance, Integrations, Ledger, Operations, Tutorials and shared infrastructure, plus five satellite migration/legacy scripts under `apps/loans`, `apps/stock`, `apps/leases`, `apps/payroll` and `apps/receivables`, and four integration tests that exercise the generic primitives.
 
-Two domain-specific `normalizeUtcTimestamp` imports remain deliberately local in `apps/stock/inventory-service.js` and `apps/payroll/run-lifecycle-service.js`. Five migration/legacy scripts remain explicitly dispositioned rather than automatically changed. This preserves the distinction between generic runtime infrastructure and Books-owned ledger/date semantics.
+`src/models/ledger/db.js` continues to import shared-runtime primitives for its own Books database implementation, but it no longer exports them. No production source, app, script or test consumer may import or re-export these generic primitives through the Books DB module. The regression scan resolves static import/export specifiers against the actual Books DB path across `src/`, `apps/`, `scripts/` and `test/`.
+
+Books-specific database/domain helpers remain with Books, including `normalizeUtcTimestamp`, `formatLocalTimestampWithOffset`, `defaultNormalBalanceForType`, `inferDefaultAccountTaxonomy`, `resolveBooksSystemCurrency`, Books database construction and schema/migration APIs. The five satellite migration scripts now use shared-runtime only for generic transaction/time mechanics; their Books database/domain migration responsibilities are unchanged. The shared migration runner's import was corrected separately under #1134.
+
+The complete no-facade invariant is enforced by #1193 assertions in `test/unit/shared/satellite-module-boundaries.test.js`; it checks both direct imports for the 43 migrated consumers and the absence of generic imports/exports from the Books DB facade repository-wide.
+
+The fifteen-consumer invariant is enforced by the #1135 assertions in `test/unit/shared/satellite-module-boundaries.test.js`. The separate Books migration-runner cycle is tracked by #1134, and non-Books Books-error compatibility is tracked by #1136.

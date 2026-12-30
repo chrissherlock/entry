@@ -14,7 +14,7 @@
  */
 
 import crypto from 'node:crypto';
-import { withTransaction, utcNowIso } from '../ledger/db.js';
+import { withTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { LedgerError, validateDate } from '../ledger/ledger.js';
 import { formatCentsToDecimal, parsePositiveCents } from '../ledger/accounting-helpers.js';
 import {

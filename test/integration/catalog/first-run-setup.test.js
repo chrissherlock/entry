@@ -11,7 +11,7 @@ function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test('#11: fresh multi-DB catalog enforces first-run setup and supports automated initialAdmin provisioning', () => {
+test('#11: fresh multi-DB catalog enforces first-run setup and supports automated initialAdmin provisioning', async () => {
   const dir1 = makeTempDir('entry-first-run-cat1-');
   const dir2 = makeTempDir('entry-first-run-cat2-');
   const cat1 = createCatalog(dir1, { skipEnvInitialAdmin: true });
@@ -49,15 +49,15 @@ test('#11: fresh multi-DB catalog enforces first-run setup and supports automate
     });
     assert.equal(autoLogin.user.username, 'ops.bootstrap');
   } finally {
-    cat1.closeAll();
-    cat2.closeAll();
+    await cat1.closeAll();
+    await cat2.closeAll();
     fs.rmSync(dir1, { recursive: true, force: true });
     fs.rmSync(dir2, { recursive: true, force: true });
   }
 });
 
 
-test('Catalog adopts a private token file left behind before its database hash was committed', () => {
+test('Catalog adopts a private token file left behind before its database hash was committed', async () => {
   const dir = makeTempDir('entry-catalog-token-file-first-');
   const token = 'catalog-recovery-token-2026';
   const tokenPath = path.join(dir, '.first-run-setup-token');
@@ -71,12 +71,12 @@ test('Catalog adopts a private token file left behind before its database hash w
     assert.equal(hash, hashSetupToken(token));
     assert.equal(fs.readFileSync(tokenPath, 'utf8'), `${token}\n`);
   } finally {
-    catalog?.closeAll();
+    await catalog?.closeAll();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('Catalog republishes only ENTRY_SETUP_TOKEN matching an existing hash after restart', () => {
+test('Catalog republishes only ENTRY_SETUP_TOKEN matching an existing hash after restart', async () => {
   const dir = makeTempDir('entry-catalog-token-republish-');
   const token = 'catalog-configured-recovery-token';
   let first;
@@ -91,7 +91,7 @@ test('Catalog republishes only ENTRY_SETUP_TOKEN matching an existing hash after
     const originalHash = first.catalogDb
       .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
       .get().hash;
-    first.closeAll();
+    await first.closeAll();
     first = null;
 
     recovered = createCatalog(dir, { skipEnvInitialAdmin: true });
@@ -100,15 +100,15 @@ test('Catalog republishes only ENTRY_SETUP_TOKEN matching an existing hash after
       .get().hash, originalHash);
     assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
   } finally {
-    recovered?.closeAll();
-    first?.closeAll();
+    await recovered?.closeAll();
+    await first?.closeAll();
     if (originalSetupToken === undefined) delete process.env.ENTRY_SETUP_TOKEN;
     else process.env.ENTRY_SETUP_TOKEN = originalSetupToken;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('Catalog refuses to replace a committed setup-token hash when the configured recovery token differs', () => {
+test('Catalog refuses to replace a committed setup-token hash when the configured recovery token differs', async () => {
   const dir = makeTempDir('entry-catalog-token-mismatch-');
   const token = 'catalog-original-recovery-token';
   let first;
@@ -121,7 +121,7 @@ test('Catalog refuses to replace a committed setup-token hash when the configure
     const originalHash = first.catalogDb
       .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
       .get().hash;
-    first.closeAll();
+    await first.closeAll();
     first = null;
 
     assert.throws(
@@ -136,12 +136,12 @@ test('Catalog refuses to replace a committed setup-token hash when the configure
       probe.close();
     }
   } finally {
-    first?.closeAll();
+    await first?.closeAll();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('Catalog token publication failure leaves no committed hash and restart can complete setup-token publication', () => {
+test('Catalog token publication failure leaves no committed hash and restart can complete setup-token publication', async () => {
   const dir = makeTempDir('entry-catalog-token-publication-retry-');
   const tokenPath = path.join(dir, '.first-run-setup-token');
   const token = 'catalog-publication-retry-token';
@@ -166,13 +166,13 @@ test('Catalog token publication failure leaves no committed hash and restart can
       .get().hash, hashSetupToken(token));
     assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
   } finally {
-    recovered?.closeAll();
+    await recovered?.closeAll();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
 
-test('Catalog refuses to recover a committed hash when ENTRY_SETUP_TOKEN is absent', () => {
+test('Catalog refuses to recover a committed hash when ENTRY_SETUP_TOKEN is absent', async () => {
   const dir = makeTempDir('entry-catalog-token-absent-');
   const token = 'catalog-original-token-when-env-absent';
   let first;
@@ -187,7 +187,7 @@ test('Catalog refuses to recover a committed hash when ENTRY_SETUP_TOKEN is abse
     const originalHash = first.catalogDb
       .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
       .get().hash;
-    first.closeAll();
+    await first.closeAll();
     first = null;
     assert.throws(
       () => createCatalog(dir, { skipEnvInitialAdmin: true }),
@@ -201,7 +201,7 @@ test('Catalog refuses to recover a committed hash when ENTRY_SETUP_TOKEN is abse
       probe.close();
     }
   } finally {
-    first?.closeAll();
+    await first?.closeAll();
     if (originalSetupToken === undefined) delete process.env.ENTRY_SETUP_TOKEN;
     else process.env.ENTRY_SETUP_TOKEN = originalSetupToken;
     fs.rmSync(dir, { recursive: true, force: true });
@@ -209,7 +209,7 @@ test('Catalog refuses to recover a committed hash when ENTRY_SETUP_TOKEN is abse
 });
 
 
-test('Catalog preserves an existing valid setup token file and matching hash across restart', () => {
+test('Catalog preserves an existing valid setup token file and matching hash across restart', async () => {
   const dir = makeTempDir('entry-catalog-token-valid-restart-');
   let first;
   let restarted;
@@ -220,7 +220,7 @@ test('Catalog preserves an existing valid setup token file and matching hash acr
     const originalHash = first.catalogDb
       .prepare('SELECT first_run_setup_token_hash AS hash FROM catalog_settings WHERE id = 1')
       .get().hash;
-    first.closeAll();
+    await first.closeAll();
     first = null;
 
     restarted = createCatalog(dir, { skipEnvInitialAdmin: true });
@@ -229,14 +229,14 @@ test('Catalog preserves an existing valid setup token file and matching hash acr
       .get().hash, originalHash);
     assert.equal(fs.readFileSync(tokenPath, 'utf8'), originalToken);
   } finally {
-    restarted?.closeAll();
-    first?.closeAll();
+    await restarted?.closeAll();
+    await first?.closeAll();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
 
-test('Catalog injected token-file write failure leaves the hash uncommitted and permits restart recovery', () => {
+test('Catalog injected token-file write failure leaves the hash uncommitted and permits restart recovery', async () => {
   const dir = makeTempDir('entry-catalog-token-write-injected-');
   const token = 'catalog-injected-write-failure-token';
   const injectedFailure = new Error('injected Catalog token-file publication failure');
@@ -273,7 +273,7 @@ test('Catalog injected token-file write failure leaves the hash uncommitted and 
       .get().hash, hashSetupToken(token));
     assert.equal(fs.readFileSync(path.join(dir, '.first-run-setup-token'), 'utf8'), `${token}\n`);
   } finally {
-    recovered?.closeAll();
+    await recovered?.closeAll();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

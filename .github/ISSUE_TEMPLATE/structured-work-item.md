@@ -20,6 +20,9 @@ labels: []
 
 > Follow the [GitHub Issue Tracking & AI Work Execution Standard](../../devdocs/development/issue-tracking-and-ai-workflow.md). This table must remain the first content in the issue body. Do not add a Metadata heading or a third table column. Remove metadata rows only when genuinely inapplicable; Parent is mandatory for child issues.
 
+<!-- Readability rule: A sentence may reference at most two distinct issues and/or PRs. If three or more references are needed, introduce a grouped bulleted/numbered list instead. Preserve every link and relationship. -->
+<!-- AI maintenance rule: Before every issue-body update, inspect the entire live issue for readability and canonical structure, not just the targeted passage. If any section is dense, repetitive, malformed, hard to scan or out of order, repair it in the same update (for example, split multi-topic prose, group bullets under descriptive headings, and replace wide prose-heavy tables with readable lists). Preserve scope, acceptance IDs, ownership, links, status and evidence. Re-fetch and review the complete issue after saving. See the mandatory whole-issue readability and structure review in the canonical issue-tracking standard and AGENTS.md. -->
+
 ## Purpose / problem
 <!-- Observable problem, expected vs actual behaviour, affected users/systems and impact. Include reproduction if known. -->
 
@@ -148,21 +151,21 @@ labels: []
 
 
 ## Closure summary — YYYY-MM-DD
-<!-- Mandatory before closing; use the seven subsections in §10.1 of the canonical standard. The summary must explain the actual fix, not just list PRs or say all gates passed. Include concrete before/after behaviour, important source/migration/test/documentation paths, exact executed verification and commit SHAs, dependencies, exclusions/risks and final state. A closure comment alone is not sufficient. -->
+<!-- Mandatory before closing; use the seven descriptive, unnumbered subsections in §10.1 of the canonical standard, in the prescribed order. Do not number the subsection headings. The summary must explain the actual fix, not just list PRs or say all gates passed. Include concrete before/after behaviour, important source/migration/test/documentation paths, exact executed verification and commit SHAs, dependencies, exclusions/risks and final state. A closure comment alone is not sufficient. -->
 
-### 1. Disposition, completion reason, and completed scope
+### Disposition, completion reason, and completed scope
 - **Completion reason:** [Completed — all acceptance criteria met | Completed with approved scope exclusions | Not planned / wontfix — reason | Superseded by #N | Duplicate of #N]
 - **GitHub close state:** [completed | not_planned]
 - **Rationale and completed scope:** [Why the completion reason is justified by evidence or explicit approval; exact acceptance criteria completed and final verified/eligible count.]
 
-### 2. True issue / root cause
+### True issue / root cause
 
-### 3. What was delivered (the fix)
+### What was delivered (the fix)
 
-### 4. What was tested / verification evidence
+### What was tested / verification evidence
 
-### 5. Merged PRs and dependencies
+### Merged PRs and dependencies
 
-### 6. Deferred/excluded work, residual risks and follow-ups
+### Deferred/excluded work, residual risks and follow-ups
 
-### 7. Final state
+### Final state

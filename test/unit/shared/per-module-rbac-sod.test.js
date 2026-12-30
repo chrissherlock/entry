@@ -240,21 +240,45 @@ describe('Per-Module RBAC & Cross-Module SoD Conflict Matrix — Unit Tests (ADR
     assert.ok(!separated.conflicts.some((item) => item.ruleCode === 'SOD-HIGH-07'));
   });
 
-  it('treats all conflicts as non-blocking INFORMATIONAL in SINGLE_OWNER (Personal) mode', () => {
+  it('detects all conflicts in SINGLE_OWNER mode, keeps HIGH/MEDIUM overlaps INFORMATIONAL, and still hard-blocks CRITICAL non-waivable conflicts (#1050)', () => {
     const ownerGrants = {
       isErpAdmin: true,
       modules: JOB_ROLE_TEMPLATES.business_owner.modules,
     };
+    // Operational HIGH/MEDIUM overlaps remain visible as INFORMATIONAL (never suppressed)
     const res = evaluateSodConflicts({
       targetUserId: 1,
-      actorUserId: 1,
+      actorUserId: 2,
       grants: ownerGrants,
       governanceMode: 'SINGLE_OWNER',
     });
     assert.equal(res.canSave, true);
     assert.equal(res.blockingCode, null);
     assert.ok(res.conflicts.length > 0);
+    assert.equal(res.summary.critical, 0);
     assert.ok(res.conflicts.every((c) => c.status === 'INFORMATIONAL'));
+
+    // CRITICAL non-waivable conflicts remain hard-blocked even in SINGLE_OWNER mode
+    const selfEsc = evaluateSodConflicts({
+      targetUserId: 1,
+      actorUserId: 1,
+      previousGrants: { isErpAdmin: false, modules: { books: { operationalRole: 'viewer', isModuleAdmin: false } } },
+      grants: { isErpAdmin: true, modules: { books: { operationalRole: 'owner', isModuleAdmin: false } } },
+      governanceMode: 'SINGLE_OWNER',
+    });
+    assert.equal(selfEsc.canSave, false);
+    assert.equal(selfEsc.blockingCode, 'SOD_CRITICAL_CONFLICT_FORBIDDEN');
+    assert.ok(selfEsc.conflicts.some((c) => c.ruleCode === 'SOD-CRIT-01' && c.status === 'BLOCKED'));
+
+    const sameModAdmin = evaluateSodConflicts({
+      targetUserId: 1,
+      actorUserId: 2,
+      grants: { isErpAdmin: false, modules: { payables: { operationalRole: 'owner', isModuleAdmin: true } } },
+      governanceMode: 'SINGLE_OWNER',
+    });
+    assert.equal(sameModAdmin.canSave, false);
+    assert.equal(sameModAdmin.blockingCode, 'SOD_CRITICAL_CONFLICT_FORBIDDEN');
+    assert.ok(sameModAdmin.conflicts.some((c) => c.ruleCode === 'SOD-CRIT-02' && c.status === 'BLOCKED'));
   });
 
   it('maps every predefined legacy role explicitly and fails closed for unmapped roles', () => {

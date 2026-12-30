@@ -10,8 +10,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { utcNowIso } from '../ledger/db.js';
-import { LedgerError } from '../ledger/ledger.js';
+import { utcNowIso } from '../../../packages/shared-runtime/index.js';
+import { HttpError } from '../../../packages/shared-runtime/index.js';
 import {
   ensureGovernanceAuditReceiptSchema,
   receiveGovernanceAuditEnvelope,
@@ -98,7 +98,7 @@ export function isErpIdentityOpenError(error) {
 }
 
 function erpIdentityError(code, message) {
-  return new LedgerError(message, 409, code);
+  return new HttpError(message, 409, code);
 }
 
 function normalizeExpectedErpGuid(value) {
@@ -751,13 +751,13 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     const uid = Number(userId);
     const wid = Number(waiverId);
     if (!Number.isInteger(uid) || uid <= 0 || !Number.isInteger(wid) || wid <= 0) {
-      throw new LedgerError('Valid userId and waiverId are required.', 400);
+      throw new HttpError('Valid userId and waiverId are required.', 400);
     }
     const existing = erpDb
       .prepare('SELECT id, rule_code AS ruleCode, revoked_at AS revokedAt FROM sod_conflict_waivers WHERE id = ? AND user_id = ?')
       .get(wid, uid);
     if (!existing) {
-      throw new LedgerError('SoD waiver not found.', 404);
+      throw new HttpError('SoD waiver not found.', 404);
     }
     const ts = utcNowIso();
     erpDb.prepare('UPDATE sod_conflict_waivers SET revoked_at = ? WHERE id = ?').run(ts, wid);
@@ -839,7 +839,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
             ? String(spec.operationalRole).trim().toLowerCase()
             : prevMod.operationalRole;
         if (!MODULE_OPERATIONAL_ROLES.includes(opRole)) {
-          throw new LedgerError(`Invalid operational role "${opRole}" for module "${modType}".`, 400);
+          throw new HttpError(`Invalid operational role "${opRole}" for module "${modType}".`, 400);
         }
         const hasExplicitDomainRole = spec.domainRole !== undefined;
         const requestedDomainRole = hasExplicitDomainRole ? spec.domainRole : prevMod.domainRole || '';
@@ -866,7 +866,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
   function previewUserGrantsSod(userId, { isErpAdmin, modules: modUpdates, waivers = [] } = {}, actor = null) {
     const uid = Number(userId);
     if (!Number.isInteger(uid) || uid <= 0) {
-      throw new LedgerError('Valid userId is required.', 400);
+      throw new HttpError('Valid userId is required.', 400);
     }
     const cur = getUserGrants(uid);
     const proposed = buildProposedGrants(cur, { isErpAdmin, modules: modUpdates });
@@ -887,35 +887,10 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     });
   }
 
-  function setUserGrants(userId, { isErpAdmin, modules: modUpdates, waivers = [], enforceSod = true } = {}, actor = 'system') {
-    const uid = Number(userId);
-    if (!Number.isInteger(uid) || uid <= 0) {
-      throw new LedgerError('Valid userId is required.', 400);
-    }
-    const cur = getUserGrants(uid);
-    const proposed = buildProposedGrants(cur, { isErpAdmin, modules: modUpdates });
-    const ts = utcNowIso();
-    const validatedSubmitted = (Array.isArray(waivers) ? waivers : []).map((w) => validateWaiverSubmission(w, ts));
-
+  function persistUserGrants(uid, proposed, ts, validatedSubmitted, actor, sodEvaluation) {
     const actorUserId = actor && typeof actor === 'object' ? Number(actor.id || 0) || null : null;
     const actorUsername =
       actor && typeof actor === 'object' ? String(actor.username || 'system') : String(actor || 'system');
-
-    const sodEvaluation = evaluateSodConflicts({
-      targetUserId: uid,
-      actorUserId,
-      grants: proposed,
-      previousGrants: cur,
-      governanceMode: getEntityContext().governanceMode,
-      activeWaivers: [...(cur.activeWaivers || []), ...validatedSubmitted],
-      nowIso: ts,
-    });
-
-    if (enforceSod && !sodEvaluation.canSave) {
-      const err = new LedgerError(sodEvaluation.blockingReason, 409, sodEvaluation.blockingCode);
-      err.details = sodEvaluation;
-      throw err;
-    }
 
     erpDb
       .prepare(
@@ -972,6 +947,35 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     return { ...updated, sodEvaluation };
   }
 
+  function setUserGrants(userId, { isErpAdmin, modules: modUpdates, waivers = [], enforceSod = true } = {}, actor = 'system') {
+    const uid = Number(userId);
+    if (!Number.isInteger(uid) || uid <= 0) {
+      throw new HttpError('Valid userId is required.', 400);
+    }
+    const cur = getUserGrants(uid);
+    const proposed = buildProposedGrants(cur, { isErpAdmin, modules: modUpdates });
+    const ts = utcNowIso();
+    const validatedSubmitted = (Array.isArray(waivers) ? waivers : []).map((w) => validateWaiverSubmission(w, ts));
+    const actorUserId = actor && typeof actor === 'object' ? Number(actor.id || 0) || null : null;
+    const sodEvaluation = evaluateSodConflicts({
+      targetUserId: uid,
+      actorUserId,
+      grants: proposed,
+      previousGrants: cur,
+      governanceMode: getEntityContext().governanceMode,
+      activeWaivers: [...(cur.activeWaivers || []), ...validatedSubmitted],
+      nowIso: ts,
+    });
+
+    if (enforceSod && !sodEvaluation.canSave) {
+      const err = new HttpError(sodEvaluation.blockingReason, 409, sodEvaluation.blockingCode);
+      err.details = sodEvaluation;
+      throw err;
+    }
+
+    return persistUserGrants(uid, proposed, ts, validatedSubmitted, actor, sodEvaluation);
+  }
+
   function syncUserGrantsFromAppAccess(
     userId,
     { allAppsAccess, allowedAppKeys, role, hasAdminDuty } = {},
@@ -1010,37 +1014,36 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
           Boolean(prev?.isModuleAdmin),
       };
     }
-    // Always enforce CRITICAL SoD rules (SOD-CRIT-01 self-escalation & SOD-CRIT-02) on legacy sync (#74).
+
+    const proposed = buildProposedGrants(cur, {
+      isErpAdmin: hasAdminDuty !== undefined ? Boolean(hasAdminDuty) : cur.isErpAdmin,
+      modules: modUpdates,
+    });
+    const ts = utcNowIso();
     const actorUserId = actor && typeof actor === 'object' ? Number(actor.id || 0) || null : null;
+    const sodEvaluation = evaluateSodConflicts({
+      targetUserId: uid,
+      actorUserId,
+      grants: proposed,
+      previousGrants: cur,
+      governanceMode: getEntityContext().governanceMode,
+      activeWaivers: cur.activeWaivers || [],
+      nowIso: ts,
+    });
+
+    // Legacy sync always blocks CRITICAL conflicts. Self-service sync also blocks
+    // every conflict that would make the actor's own proposed grant set unsaveable.
     const isSelfUpdate = Boolean(actorUserId && actorUserId === uid);
-    if (enforceSod) {
-      const previewEval = evaluateSodConflicts({
-        targetUserId: uid,
-        actorUserId,
-        grants: buildProposedGrants(cur, {
-          isErpAdmin: hasAdminDuty !== undefined ? Boolean(hasAdminDuty) : cur.isErpAdmin,
-          modules: modUpdates,
-        }),
-        previousGrants: cur,
-        governanceMode: getEntityContext().governanceMode,
-        activeWaivers: cur.activeWaivers || [],
-        nowIso: utcNowIso(),
-      });
-      if (previewEval.summary.critical > 0 || (isSelfUpdate && !previewEval.canSave)) {
-        const err = new LedgerError(previewEval.blockingReason, 409, previewEval.blockingCode);
-        err.details = previewEval;
-        throw err;
-      }
+    if (enforceSod && (sodEvaluation.summary.critical > 0 || (isSelfUpdate && !sodEvaluation.canSave))) {
+      const err = new HttpError(sodEvaluation.blockingReason, 409, sodEvaluation.blockingCode);
+      err.details = sodEvaluation;
+      throw err;
     }
-    setUserGrants(
-      uid,
-      {
-        isErpAdmin: hasAdminDuty !== undefined ? Boolean(hasAdminDuty) : cur.isErpAdmin,
-        modules: modUpdates,
-        enforceSod: false,
-      },
-      actor || 'system'
-    );
+
+    // Reuse the exact proposal and SoD evaluation used above. The prior path
+    // called setUserGrants(), repeating the grant read, proposal build and
+    // SoD evaluation for an identical synchronisation operation.
+    persistUserGrants(uid, proposed, ts, [], actor || 'system', sodEvaluation);
   }
 
   function listErpAuditLogs(limit = 50) {

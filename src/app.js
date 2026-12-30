@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createSystemLogger, generateRequestId, stripFilePathsFromText } from './middleware/logger.js';
+import { normalizeHttpError } from '../packages/shared-runtime/index.js';
 import { createRequestTracing } from './middleware/request-tracing.js';
 import {
   EXTERNAL_SUPPORT_REDACTION_PROFILE,
@@ -2221,7 +2222,7 @@ export function createApp(dbOrCatalog, options = {}) {
     const relatedTraces = relatedRows
       .map((row) => requestTracing.getTrace(row.traceId))
       .filter((item) => item && (!activeSlug || item.context.tenantSlug === activeSlug));
-    const baseLimitations = ['Trace storage is best-effort; events dropped under queue pressure or lost during forced shutdown cannot be exported.'];
+    const baseLimitations = ['Trace storage is best-effort; events dropped under queue pressure, not persisted before worker failure, held only in another worker\'s local cache, or lost during forced shutdown may be unavailable to this export. Missing diagnostic traces are not evidence that a business action did not occur or that durable audit history is absent.'];
     const bundle = requestedProfile === EXTERNAL_SUPPORT_REDACTION_PROFILE
       ? buildExternalSupportTraceBundle({
         trace,
@@ -2641,18 +2642,28 @@ export function createApp(dbOrCatalog, options = {}) {
       return;
     }
     if (Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 && err.message) {
-      const code = err.code || `HTTP_${err.status}`;
-      const message = sanitizeMessage(err.message);
-      if (err.status >= 500) {
+      const normalized = normalizeHttpError(err, { sanitizeMessage });
+      const { status, code, message, details, validationErrors } = normalized;
+      if (status >= 500) {
         systemLogger.recordSystemError('http.error', err, {
           requestId,
           method: req.method,
           path: req.originalUrl || req.url,
-          statusCode: err.status,
+          statusCode: status,
           code,
         });
       }
-      res.status(err.status).json({ error: message, code, requestId, traceId, errorDetails: { code, message, requestId, traceId } });
+      const detailsField = details !== undefined ? { details } : {};
+      const validationErrorsField = validationErrors !== undefined ? { validationErrors } : {};
+      res.status(status).json({
+        error: message,
+        code,
+        requestId,
+        traceId,
+        ...detailsField,
+        errorDetails: { code, message, requestId, traceId, ...detailsField },
+        ...validationErrorsField,
+      });
       return;
     }
     const code = err?.code || 'INTERNAL_SERVER_ERROR';

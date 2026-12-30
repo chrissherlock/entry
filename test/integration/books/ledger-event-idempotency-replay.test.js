@@ -173,13 +173,10 @@ function initialiseBooksDatabase(dbPath) {
 function runConcurrentLedgerEventAttempts({ dbPath, idempotencyKey, amounts }) {
   const gate = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
   const outcomes = new Array(amounts.length);
-  const workers = amounts.map((amountCents) => new Worker(
-    new URL('../../../scripts/test-support/ledger-event-idempotency-worker.js', import.meta.url),
-    { workerData: { dbPath, idempotencyKey, amountCents, gate: gate.buffer } }
-  ));
+  const workers = new Array(amounts.length);
 
   return new Promise((resolve, reject) => {
-    let readyCount = 0;
+    let nextWorkerIndex = 0;
     let outcomeCount = 0;
     let exitCount = 0;
     let settled = false;
@@ -187,7 +184,7 @@ function runConcurrentLedgerEventAttempts({ dbPath, idempotencyKey, amounts }) {
     const fail = (error) => {
       if (settled) return;
       settled = true;
-      for (const worker of workers) worker.terminate().catch(() => {});
+      for (const worker of workers) worker?.terminate().catch(() => {});
       reject(error);
     };
 
@@ -198,14 +195,30 @@ function runConcurrentLedgerEventAttempts({ dbPath, idempotencyKey, amounts }) {
       }
     };
 
-    workers.forEach((worker, index) => {
+    const releaseConcurrentAttempts = () => {
+      Atomics.store(gate, 0, 1);
+      Atomics.notify(gate, 0, workers.length);
+    };
+
+    const startNextWorker = () => {
+      const index = nextWorkerIndex++;
+      const worker = new Worker(
+        new URL('../../../scripts/test-support/ledger-event-idempotency-worker.js', import.meta.url),
+        { workerData: { dbPath, idempotencyKey, amountCents: amounts[index], gate: gate.buffer } }
+      );
+      workers[index] = worker;
+
       worker.on('message', (message) => {
         if (message.type === 'ready') {
-          readyCount += 1;
-          if (readyCount === workers.length) {
-            Atomics.store(gate, 0, 1);
-            Atomics.notify(gate, 0, workers.length);
-          }
+          // Each worker calls createDatabase(), which runs Books schema checks and
+          // migrations. Finish that fixture setup sequentially so this test measures
+          // concurrent ledger-event requests, not concurrent database initialisation.
+          if (nextWorkerIndex < workers.length) startNextWorker();
+          else releaseConcurrentAttempts();
+          return;
+        }
+        if (message.type === 'fatal') {
+          fail(new Error(`Ledger-event worker ${index} fatal error: ${JSON.stringify(message.error)}`));
           return;
         }
         if (message.type === 'outcome') {
@@ -223,7 +236,9 @@ function runConcurrentLedgerEventAttempts({ dbPath, idempotencyKey, amounts }) {
         exitCount += 1;
         finishIfReady();
       });
-    });
+    };
+
+    startNextWorker();
   });
 }
 
@@ -263,7 +278,10 @@ test('concurrent same-key ledger events on independent SQLite connections commit
   });
 
   assert.equal(outcomes.length, 2);
-  assert.ok(outcomes.every((outcome) => outcome.kind === 'result'));
+  assert.ok(
+    outcomes.every((outcome) => outcome.kind === 'result'),
+    `Concurrent same-key attempts must both succeed; worker outcomes: ${JSON.stringify(outcomes)}`
+  );
   const results = outcomes.map((outcome) => outcome.result);
   assert.ok(results.every((result) => result.status === 'posted'));
   assert.deepEqual(results.map((result) => result.idempotentReplay).sort(), [false, true]);
@@ -292,10 +310,14 @@ test('concurrent same-key ledger events with different payloads produce one post
   assert.equal(outcomes.length, 2);
   const successful = outcomes.filter((outcome) => outcome.kind === 'result');
   const rejected = outcomes.filter((outcome) => outcome.kind === 'error');
-  assert.equal(successful.length, 1);
-  assert.equal(rejected.length, 1);
+  assert.equal(successful.length, 1, `Exactly one different-payload request must post; worker outcomes: ${JSON.stringify(outcomes)}`);
+  assert.equal(rejected.length, 1, `Exactly one different-payload request must be rejected; worker outcomes: ${JSON.stringify(outcomes)}`);
   assert.equal(successful[0].result.status, 'posted');
-  assert.equal(rejected[0].error.status, 409);
+  assert.equal(
+    rejected[0].error.status,
+    409,
+    `The losing different-payload request must receive HTTP 409, not a storage/transaction error; worker outcomes: ${JSON.stringify(outcomes)}`
+  );
   assert.match(rejected[0].error.message, /Idempotency-Key/);
   assert.doesNotMatch(rejected[0].error.message, /SQLITE_CONSTRAINT|UNIQUE constraint failed/i);
 

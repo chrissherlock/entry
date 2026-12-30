@@ -233,7 +233,7 @@ test('createJournalEntry enforces balance, multi-line splits, and voidJournalEnt
     (err) => err instanceof LedgerError && err.status === 400
   );
 
-  // Deleting a secondary system containing a voided+reversing pair cascades cleanly
+  // Posted history, including a voided/reversing pair, remains immutable when a ledger is deleted.
   const tempSys = ledger.createLedgerSystem({ name: 'Temp Reversal Sys' }, sydneyAdmin);
   const tempCheck = ledger.listAccounts(tempSys.id).find((a) => a.code === '1100');
   const tempExp = ledger.listAccounts(tempSys.id).find((a) => a.code === '5000');
@@ -250,7 +250,13 @@ test('createJournalEntry enforces balance, multi-line splits, and voidJournalEnt
     sydneyAdmin
   );
   ledger.voidJournalEntry(tempEntry.id, { reason: 'Cleanup' }, tempSys.id, sydneyAdmin);
-  assert.equal(ledger.deleteLedgerSystem(tempSys.id).deletedId, tempSys.id);
+  assert.throws(
+    () => ledger.deleteLedgerSystem(tempSys.id),
+    (err) => err instanceof LedgerError && err.status === 409 && err.code === 'LEDGER_HAS_POSTED_HISTORY'
+  );
+  assert.equal(ledger.listJournalEntries(tempSys.id).length, 2);
+  const emptyTempSys = ledger.createLedgerSystem({ name: 'Empty Temp Sys' }, sydneyAdmin);
+  assert.equal(ledger.deleteLedgerSystem(emptyTempSys.id).deletedId, emptyTempSys.id);
 });
 
 test('multiple bookkeeping systems stay isolated and can be created and deleted', (t) => {
@@ -309,8 +315,16 @@ test('multiple bookkeeping systems stay isolated and can be created and deleted'
     (err) => err instanceof LedgerError && err.status === 400
   );
 
-  // Deleting Business 2026 cleans up its entries and accounts without affecting Default
-  ledger.deleteLedgerSystem(business.id);
-  assert.equal(ledger.listLedgers().length, 1);
-  assert.equal(ledger.listLedgers()[0].id, defaultSystem.id);
+  // A ledger with posted opening balances cannot be deleted; an empty ledger can.
+  assert.throws(
+    () => ledger.deleteLedgerSystem(business.id),
+    (err) => err instanceof LedgerError && err.status === 409 && err.code === 'LEDGER_HAS_POSTED_HISTORY'
+  );
+  assert.equal(ledger.getSummary(business.id).totals.assetsCents, 750000);
+  const disposable = ledger.createLedgerSystem({ name: 'Disposable 2026' });
+  assert.equal(ledger.deleteLedgerSystem(disposable.id).deletedId, disposable.id);
+  const remaining = ledger.listLedgers();
+  assert.equal(remaining.length, 2);
+  assert.ok(remaining.some((system) => system.id === defaultSystem.id));
+  assert.ok(remaining.some((system) => system.id === business.id));
 });

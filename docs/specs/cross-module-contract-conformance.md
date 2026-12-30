@@ -19,8 +19,11 @@ The contract registry classifies business interaction types and delivery state; 
 
 ## 2. Versioned Event Envelope and Producer Trust
 
-- Every cross-module event envelope must pass `validateEventEnvelope()`: supported `schemaVersion` (`1`, `1.0`, `2`), canonical uppercase `eventType`, valid `sourceSystem` (`entry.*`), stable non-empty `idempotencyKey`, positive `ledgerId`, `YYYY-MM-DD` `effectiveDate`, and plain-object `payload`.
+- **Target contract requirement:** every active cross-module event must have a versioned, typed business payload contract and be validated at both producer and receiver boundaries. The generic `validateEventEnvelope()` helper currently validates a separate envelope shape (`schemaVersion`, uppercase event type, `sourceSystem`, idempotency key, positive `ledgerId`, `effectiveDate` and object payload), but source review found it called only by `test/contracts/events/cross-module-conformance.test.js`; no production route, dispatcher or receiver call site was found. It is not evidence of production enforcement.
 - Caller-supplied trust attributes (`trustedProducer`, `verifiedSignature`, `bypassAuth`) are rejected fail-closed.
+- **Live Books wire-format distinction:** `POST /api/v1/ledger-events` currently accepts `eventVersion` (supported set `[1]`), `eventType`, `sourceSystem`, `entityId`, `ledgerId`, `effectiveDate`, `externalRef`, `description`, `payload` and idempotency/request context. Event names include uppercase and lower-case forms. This is not the generic helper's `schemaVersion`/uppercase-only shape; do not claim or implement the helper as a production validator without an explicit schema/version/namespace migration decision.
+- **Receiver authority:** Books independently authenticates the request, verifies first-party module dispatch proof and canonical source identity for trusted event namespaces, and applies its own domain/posting validation. Producer-side schema validation supplements but never replaces receiver validation.
+- **Provenance distinction:** technical producer authentication is not proof of the initiating human actor or delegated authority. Those identities and their audit continuity are separate contract fields, governed by #1104, #1102 and #1103.
 - Server-signed HMAC dispatch headers (`signModuleDispatchHeader` / `verifyModuleDispatchHeader` in `packages/shared-config/trusted-url.js`) authenticate producer identity. Callers cannot override reserved signature headers.
 
 ## 3. Delivery, Recovery, and Conformance Gate
@@ -39,8 +42,93 @@ Module-specific gaps remain owned by their dedicated issues and are tracked in `
 
 ## 5. Business interaction catalogue
 
-The technical module-role registry and event-envelope validator do not, by themselves, define the business meaning or ownership of every cross-module interaction. The canonical business-facing source of truth is now proposed in [`docs/specs/cross-module-interaction-catalogue.md`](cross-module-interaction-catalogue.md), tracked by [#1109](https://github.com/chrissherlock/entry/issues/1109).
+The technical module-role registry and event-envelope validator do not, by themselves, define the business meaning or ownership of every cross-module interaction. The canonical business-facing source of truth is in [`docs/specs/cross-module-interaction-catalogue.md`](cross-module-interaction-catalogue.md), tracked by [#1109](https://github.com/chrissherlock/entry/issues/1109).
 
 The catalogue distinguishes business events, commands, queries, acknowledgements/results and transport/security envelopes. Each interaction must identify its business meaning, producer, consumer, contract owner, required facts, preconditions, producer and receiver responsibilities, authority requirements, idempotency/delivery semantics, outcome and lifecycle.
 
-This technical specification remains authoritative for the technical envelope and conformance behaviour. The catalogue is authoritative for business meaning and interaction ownership. The two must map to one another; neither substitutes for the other. The current catalogue is explicitly incomplete pending the source-backed inventory and reconciliation in #1109.
+This technical specification remains authoritative for the technical envelope and conformance behaviour. The catalogue is authoritative for business meaning and interaction ownership. The two must map to one another; neither substitutes for the other.
+
+## 6. AC-03.1 reconciliation status
+
+The business catalogue's AC-03.1 reconciliation (§13) is authoritative for the mapping between module identity, module roles, coarse contract registry, compatibility manifests, Books commands/events, OpenAPI, module specifications, producer/receiver source paths and tests.
+
+The following are explicit conformance limitations, not implied successes:
+
+- Registry parity covers 12 module declarations, not all individual interaction contracts.
+- `validateEventEnvelope()` remains test-only and is not the live Books event validator.
+- Live Books ingestion uses `eventVersion` and its existing mixed-case event vocabulary; do not substitute the helper's `schemaVersion`/uppercase-only shape without an approved #1131 migration.
+- `SUPPORTED_LEDGER_EVENT_TYPES` is not a per-event payload-schema registry.
+- `ACCOUNTING_COMMAND_CONTRACTS.requiredFields` is descriptive metadata; it is not a centrally enforced schema.
+- A Books handler without a verified producer remains handler-only; a module-specification target without a runtime path remains declared/target-only.
+- Stock's in-process Books journal path and consumables outbox are separate interactions; the former violates the API-only boundary and the registry's declared outbox table differs from the actual source table.
+
+#1131 owns cross-cutting machine-readable schema/registry/runtime reconciliation; #1118 owns Leasing producer validation; #1110 owns Stock boundary/path remediation. Module-specific event gaps remain with the existing issues named in catalogue §13.4. Technical conformance must not be promoted beyond the evidence for each individual interaction.
+
+## 7. Contract lifecycle, ownership and change governance
+
+The canonical interaction catalogue defines the business lifecycle and change policy in [§9](cross-module-interaction-catalogue.md#9-contract-lifecycle-ownership-and-change-control). This section defines the technical obligations.
+
+### 7.1 Separate authorities
+
+| Authority | Owns | Does not establish |
+|---|---|---|
+| Interaction catalogue | Business meaning, owner, producer, receiver and lifecycle. | Runtime enforcement or successful delivery. |
+| Module identity registry | Stable module identity and namespace. | SoD role or payload validity. |
+| Module-role / SoD catalogue | Role and separation-of-duties metadata. | Module identity or interaction coverage. |
+| Contract registry and schemas | Contract ID, version, boundaries, schemas and compatibility. | Business authority or accounting policy. |
+| Compatibility manifests | Supported provider and consumer versions. | Payload validity unless linked to schemas. |
+| Producer and receiver runtime | Independent validation and execution. | Approval to change contract meaning. |
+| Books posting rules | Books-owned accounting and posting controls. | Producer-owned business facts. |
+
+The business owner is accountable for meaning and lifecycle. Producer and receiver owners are responsible for their boundaries. The registry steward owns technical completeness, not domain meaning. Architecture approval is required for cross-module and breaking changes.
+
+Security and identity remain with #1104. Initiating-principal provenance remains with #1102. Shared audit and provenance remain with #1103.
+
+### 7.2 Lifecycle and versioning
+
+Use PROPOSED, APPROVED, ACTIVE, DEPRECATED, RETIRED, DEFERRED and UNSUPPORTED as defined in catalogue §9.2. Keep lifecycle separate from implementation status and VERIFIED evidence.
+
+Keep contract, payload schema, transport/API, module/database and release versions distinct. Link each relevant version. A patch preserves the accepted message set and business meaning. A minor change adds optional capability while preserving compatibility. A major change covers incompatible fields, types, meaning, authority, scope or lifecycle behaviour.
+
+The exact machine-readable version form belongs to #1131. Do not silently change an existing wire format.
+
+A deprecation requires an owner, replacement or rationale, affected producers and receivers, migration plan, effective date and sunset gate. Bound dual acceptance. Retire only after migration and recovery obligations are complete.
+
+### 7.3 Required change evidence
+
+A change that adds or modifies an interaction must update these records, where applicable:
+
+- Catalogue entry, owner, producer, receiver, lifecycle and status.
+- Machine-readable registry and payload/request/response schemas.
+- Compatibility declarations and supported version ranges.
+- Producer and receiver runtime validation.
+- OpenAPI and affected module/API specifications.
+- Positive and negative contract tests.
+- Retry, replay, idempotency and recovery tests.
+- Release order, migration and retirement steps.
+- Links to security, principal provenance and audit contracts.
+
+Map each supported interaction to one canonical contract ID and version. Otherwise, record an explicit unsupported, deferred or retired disposition. Include its owner and reason.
+
+Producer and receiver validation are independent. A producer check or HMAC does not replace receiver authorisation. A test-only helper does not prove runtime enforcement.
+
+### 7.4 CI drift and release requirements
+
+The target CI gate must fail when:
+
+1. A catalogue entry has no registry mapping or a registry row has no disposition.
+2. An active contract lacks an owner, producer, receiver, schema or version.
+3. A production boundary changes without a registry update.
+4. Producer, receiver, compatibility or OpenAPI definitions disagree.
+5. A breaking change reuses an existing version.
+6. A deprecated or retired version is still emitted.
+7. Required runtime validation or boundary tests are absent.
+8. A conformance exception expires or loses its owner.
+
+The existing `npm run check:compatibility` runs the cross-module contract suite and compatibility drift tests. Current tests check module-role parity and selected contract mechanisms. They do not prove complete interaction coverage. They do not prove production use of `validateEventEnvelope()` or schema parity for every producer and receiver.
+
+#129 owns the existing CI test foundation. #1131 owns the machine-readable registry, runtime enforcement and automated drift checks. These requirements are not claims of completed implementation.
+
+### 7.5 Exception control
+
+Record an owner, interaction/version, reason and risk for every temporary exception. Record its compensating control, approver, expiry and tracking issue. CI exceptions must be explicit and time-bounded. An exception cannot convert PARTIAL, TEST-ONLY or DECLARED ONLY into IMPLEMENTED or VERIFIED.

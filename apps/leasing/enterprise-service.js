@@ -10,12 +10,11 @@
  */
 
 import crypto from 'node:crypto';
-import {
+import { HttpError,
   withTransaction,
   annualRateToMonthlyFixed,
   discountAmountFixed,
-} from '../../packages/shared-runtime/index.js';
-import { LedgerError } from '../../src/models/ledger/ledger.js';
+ } from '../../packages/shared-runtime/index.js';
 import { validateEmployeeVehicleEvent } from './employee-vehicle-event-contracts.js';
 import {
   calculateLeaseTaxAndGstSavings,
@@ -41,7 +40,7 @@ import {
 
 function getContractOrThrow(db, contractId) {
   const row = db.prepare('SELECT * FROM lease_contracts WHERE id = ?').get(Number(contractId));
-  if (!row) throw new LedgerError(`Lease contract #${contractId} not found.`, 404);
+  if (!row) throw new HttpError(`Lease contract #${contractId} not found.`, 404);
   return row;
 }
 
@@ -151,7 +150,7 @@ export function createLeasingEnterpriseService(db) {
 
   function approveCreditReview(reviewId, { decision = 'APPROVED', reason = '' } = {}, { userId = 'system', bookId = 'default' } = {}) {
     const review = db.prepare('SELECT * FROM lease_credit_reviews WHERE id = ?').get(Number(reviewId));
-    if (!review) throw new LedgerError(`Credit review #${reviewId} not found.`, 404);
+    if (!review) throw new HttpError(`Credit review #${reviewId} not found.`, 404);
     const c = getContractOrThrow(db, review.contract_id);
     const authInfo = rbac.assertAuthorized({
       userId,
@@ -215,11 +214,11 @@ export function createLeasingEnterpriseService(db) {
     const conditionType = String(input.conditionType || '').toUpperCase();
     const allowed = ['INITIAL_DIRECT_COST', 'PREPAID_RENT', 'LEASE_INCENTIVE', 'RESTORATION_PROVISION'];
     if (!allowed.includes(conditionType)) {
-      throw new LedgerError(`Invalid conditionType "${input.conditionType}". Expected: ${allowed.join(', ')}.`, 400);
+      throw new HttpError(`Invalid conditionType "${input.conditionType}". Expected: ${allowed.join(', ')}.`, 400);
     }
     const amountCents = Math.round(Number(input.amountCents || 0));
     if (amountCents < 0) {
-      throw new LedgerError('amountCents must be non-negative.', 400);
+      throw new HttpError('amountCents must be non-negative.', 400);
     }
     const isFv = input.isFutureValue ? 1 : 0;
     const rate = input.discountRateAnnual !== undefined && input.discountRateAnnual !== null
@@ -271,16 +270,16 @@ export function createLeasingEnterpriseService(db) {
       'WHERE d.contract_id = ? ORDER BY x.version DESC LIMIT 1'
     ).get(contract.id);
     if (!assessment || assessment.decision !== 'APPROVED') {
-      throw new LedgerError('Novated contract accounting is blocked until its employee-vehicle agreement has an independently approved accounting assessment.', 409);
+      throw new HttpError('Novated contract accounting is blocked until its employee-vehicle agreement has an independently approved accounting assessment.', 409);
     }
     if (assessment.classification === 'CONDUIT_PAYROLL_ONLY') {
-      throw new LedgerError('A CONDUIT_PAYROLL_ONLY agreement cannot create an employer ROU asset or lease liability.', 409);
+      throw new HttpError('A CONDUIT_PAYROLL_ONLY agreement cannot create an employer ROU asset or lease liability.', 409);
     }
     if (assessment.classification === 'HEAD_LEASE_AND_SUBLEASE') {
-      throw new LedgerError('Head-lease/sublease accounting requires the linked agreement pair and #230 posting contract; this single-contract path is blocked.', 409);
+      throw new HttpError('Head-lease/sublease accounting requires the linked agreement pair and #230 posting contract; this single-contract path is blocked.', 409);
     }
     if (assessment.classification !== 'EMPLOYER_LESSEE') {
-      throw new LedgerError('The employee-vehicle accounting assessment does not authorize employer-lessee accounting.', 409);
+      throw new HttpError('The employee-vehicle accounting assessment does not authorize employer-lessee accounting.', 409);
     }
   }
 
@@ -567,7 +566,7 @@ export function createLeasingEnterpriseService(db) {
   // --- Canonical Novated Packaging Profiles ---
   function getPackagingProfileOrThrow(profileId) {
     const profile = db.prepare('SELECT * FROM novated_packaging_profiles WHERE id = ?').get(Number(profileId));
-    if (!profile) throw new LedgerError('Novated packaging profile #' + profileId + ' not found.', 404);
+    if (!profile) throw new HttpError('Novated packaging profile #' + profileId + ' not found.', 404);
     return profile;
   }
 
@@ -581,11 +580,11 @@ export function createLeasingEnterpriseService(db) {
   function assertProfileScope(profile, context = {}) {
     if (context.entityId !== undefined && context.entityId !== null &&
         String(profile.entity_id) !== String(context.entityId)) {
-      throw new LedgerError('Packaging profile is outside the active entity scope.', 404);
+      throw new HttpError('Packaging profile is outside the active entity scope.', 404);
     }
     if (context.ledgerId !== undefined && context.ledgerId !== null && context.ledgerId !== '' &&
         Number(profile.ledger_id) !== Number(context.ledgerId)) {
-      throw new LedgerError('Packaging profile is outside the active ledger scope.', 404);
+      throw new HttpError('Packaging profile is outside the active ledger scope.', 404);
     }
     return profile;
   }
@@ -604,32 +603,32 @@ export function createLeasingEnterpriseService(db) {
     const entityId = String(input.entityId || context.entityId || 'default');
     const ledgerId = Number(input.ledgerId || context.ledgerId || 1);
     if (context.entityId && entityId !== String(context.entityId)) {
-      throw new LedgerError('Packaging profile must belong to the active entity.', 403);
+      throw new HttpError('Packaging profile must belong to the active entity.', 403);
     }
     if (context.ledgerId && ledgerId !== Number(context.ledgerId)) {
-      throw new LedgerError('Packaging profile must belong to the active ledger.', 403);
+      throw new HttpError('Packaging profile must belong to the active ledger.', 403);
     }
     assertProfileAuthorized({ entity_id: entityId, ledger_id: ledgerId }, context, 'NOVATED_PROFILE_CREATE');
     const frequency = String(input.payFrequency || 'FORTNIGHTLY').toUpperCase();
     if (!['WEEKLY', 'FORTNIGHTLY', 'MONTHLY'].includes(frequency)) {
-      throw new LedgerError('Invalid packaging pay frequency.', 400);
+      throw new HttpError('Invalid packaging pay frequency.', 400);
     }
     const fee = Number(input.preTaxAdminFeeCents || 0);
-    if (!Number.isSafeInteger(fee) || fee < 0) throw new LedgerError('Invalid pre-tax administration fee.', 400);
+    if (!Number.isSafeInteger(fee) || fee < 0) throw new HttpError('Invalid pre-tax administration fee.', 400);
     const openingPoolCents = Number(input.openingPackagingPoolCents || 0);
     if (!Number.isSafeInteger(openingPoolCents) || openingPoolCents < 0) {
-      throw new LedgerError('openingPackagingPoolCents must be a non-negative integer number of cents.', 400);
+      throw new HttpError('openingPackagingPoolCents must be a non-negative integer number of cents.', 400);
     }
     const openingPoolDate = input.openingPoolAsOfDate ? normalizeIsoDate(input.openingPoolAsOfDate) : null;
     if (input.openingPoolAsOfDate && !openingPoolDate) {
-      throw new LedgerError('openingPoolAsOfDate must be a valid YYYY-MM-DD date.', 400);
+      throw new HttpError('openingPoolAsOfDate must be a valid YYYY-MM-DD date.', 400);
     }
     const poolAccountId = input.poolAssetAccountId === undefined || input.poolAssetAccountId === null || input.poolAssetAccountId === ''
       ? null : Number(input.poolAssetAccountId);
     const equityAccountId = input.openingBalanceEquityAccountId === undefined || input.openingBalanceEquityAccountId === null || input.openingBalanceEquityAccountId === ''
       ? null : Number(input.openingBalanceEquityAccountId);
     for (const [field, id] of [['poolAssetAccountId', poolAccountId], ['openingBalanceEquityAccountId', equityAccountId]]) {
-      if (id !== null && (!Number.isSafeInteger(id) || id <= 0)) throw new LedgerError(field + ' must be a positive account ID.', 400);
+      if (id !== null && (!Number.isSafeInteger(id) || id <= 0)) throw new HttpError(field + ' must be a positive account ID.', 400);
     }
     const poolAccountMigrationStatus = poolAccountId === null ? 'NO_LEGACY_DATA' : 'REVIEWED';
     const info = db.prepare(
@@ -680,25 +679,25 @@ export function createLeasingEnterpriseService(db) {
     const auth = assertProfileAuthorized(profile, context, 'NOVATED_PROFILE_UPDATE', getProfileContract(profile.id));
     const frequency = String(updates.payFrequency ?? profile.pay_frequency).toUpperCase();
     if (!['WEEKLY', 'FORTNIGHTLY', 'MONTHLY'].includes(frequency)) {
-      throw new LedgerError('Invalid packaging pay frequency.', 400);
+      throw new HttpError('Invalid packaging pay frequency.', 400);
     }
     const fee = Number(updates.preTaxAdminFeeCents ?? profile.pre_tax_admin_fee_cents);
-    if (!Number.isSafeInteger(fee) || fee < 0) throw new LedgerError('Invalid pre-tax administration fee.', 400);
+    if (!Number.isSafeInteger(fee) || fee < 0) throw new HttpError('Invalid pre-tax administration fee.', 400);
     const openingPoolCents = Number(updates.openingPackagingPoolCents ?? profile.opening_packaging_pool_cents ?? 0);
     if (!Number.isSafeInteger(openingPoolCents) || openingPoolCents < 0) {
-      throw new LedgerError('openingPackagingPoolCents must be a non-negative integer number of cents.', 400);
+      throw new HttpError('openingPackagingPoolCents must be a non-negative integer number of cents.', 400);
     }
     const rawOpeningPoolDate = updates.openingPoolAsOfDate === undefined ? profile.opening_pool_as_of_date : updates.openingPoolAsOfDate;
     const openingPoolDate = rawOpeningPoolDate ? normalizeIsoDate(rawOpeningPoolDate) : null;
     if (rawOpeningPoolDate && !openingPoolDate) {
-      throw new LedgerError('openingPoolAsOfDate must be a valid YYYY-MM-DD date.', 400);
+      throw new HttpError('openingPoolAsOfDate must be a valid YYYY-MM-DD date.', 400);
     }
     const rawPoolAccountId = updates.poolAssetAccountId === undefined ? profile.pool_asset_account_id : updates.poolAssetAccountId;
     const poolAccountId = rawPoolAccountId === null || rawPoolAccountId === '' ? null : Number(rawPoolAccountId);
     const rawEquityAccountId = updates.openingBalanceEquityAccountId === undefined ? profile.opening_balance_equity_account_id : updates.openingBalanceEquityAccountId;
     const equityAccountId = rawEquityAccountId === null || rawEquityAccountId === '' ? null : Number(rawEquityAccountId);
     for (const [field, id] of [['poolAssetAccountId', poolAccountId], ['openingBalanceEquityAccountId', equityAccountId]]) {
-      if (id !== null && (!Number.isSafeInteger(id) || id <= 0)) throw new LedgerError(field + ' must be a positive account ID.', 400);
+      if (id !== null && (!Number.isSafeInteger(id) || id <= 0)) throw new HttpError(field + ' must be a positive account ID.', 400);
     }
     const before = {
       employeeName: profile.employee_name,
@@ -786,7 +785,7 @@ export function createLeasingEnterpriseService(db) {
       const raw = input[key] === undefined ? (existing[column] ?? (key === 'latestPayoutQuoteCents' ? null : 0)) : input[key];
       if (raw === null && ['latestPayoutQuoteCents', 'atoMinimumResidualExGstCents', 'atoMinimumResidualIncGstCents'].includes(key)) { values[column] = null; continue; }
       const amount = Number(raw ?? 0);
-      if (!Number.isSafeInteger(amount) || amount < 0) throw new LedgerError(key + ' must be a non-negative integer number of cents.', 400);
+      if (!Number.isSafeInteger(amount) || amount < 0) throw new HttpError(key + ' must be a non-negative integer number of cents.', 400);
       values[column] = amount;
     }
     for (const [key, column] of [
@@ -796,7 +795,7 @@ export function createLeasingEnterpriseService(db) {
       if (raw === null && key === 'atoMinimumResidualBps') { values[column] = null; continue; }
       const amount = Number(raw ?? 0);
       if (!Number.isSafeInteger(amount) || amount < 0 || amount > 10000) {
-        throw new LedgerError(key + ' must be an integer between 0 and 10000 basis points.', 400);
+        throw new HttpError(key + ' must be an integer between 0 and 10000 basis points.', 400);
       }
       values[column] = amount;
     }
@@ -806,11 +805,11 @@ export function createLeasingEnterpriseService(db) {
       const raw = input[key] === undefined ? (existing[column] ?? null) : input[key];
       if (raw === null || raw === '') { values[column] = null; continue; }
       const id = Number(raw);
-      if (!Number.isSafeInteger(id) || id <= 0) throw new LedgerError(key + ' must be a positive account ID.', 400);
+      if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(key + ' must be a positive account ID.', 400);
       values[column] = id;
     }
     if (input.residualIsEstimated !== undefined && typeof input.residualIsEstimated !== 'boolean') {
-      throw new LedgerError('residualIsEstimated must be a boolean.', 400);
+      throw new HttpError('residualIsEstimated must be a boolean.', 400);
     }
     const estimated = input.residualIsEstimated === undefined
       ? Number(existing.residual_is_estimated || 0) === 1
@@ -818,19 +817,19 @@ export function createLeasingEnterpriseService(db) {
     values.residual_is_estimated = estimated ? 1 : 0;
     const treatment = String(input.fbtTreatment ?? existing.fbt_treatment ?? 'statutory_fraction');
     if (!['statutory_fraction', 'ev_exempt', 'operating_cost'].includes(treatment)) {
-      throw new LedgerError('Invalid FBT treatment.', 400);
+      throw new HttpError('Invalid FBT treatment.', 400);
     }
     values.fbt_treatment = treatment;
     for (const column of ['deed_start_date', 'deed_end_date', 'midterm_as_of_date', 'latest_payout_quote_date']) {
       if (values[column] === undefined) continue;
       if (values[column] === null || values[column] === '') { values[column] = null; continue; }
       const date = normalizeIsoDate(values[column]);
-      if (!date) throw new LedgerError(column + ' must be a valid YYYY-MM-DD date.', 400);
+      if (!date) throw new HttpError(column + ' must be a valid YYYY-MM-DD date.', 400);
       values[column] = date;
     }
-    if (!values.deed_start_date) throw new LedgerError('deedStartDate (YYYY-MM-DD) is required.', 400);
+    if (!values.deed_start_date) throw new HttpError('deedStartDate (YYYY-MM-DD) is required.', 400);
     if (values.deed_end_date && values.deed_end_date < values.deed_start_date) {
-      throw new LedgerError('deedEndDate must be on or after deedStartDate.', 400);
+      throw new HttpError('deedEndDate must be on or after deedStartDate.', 400);
     }
     for (const column of ['vehicle_label', 'financier_name', 'financier_reference', 'legacy_contract_ref', 'settlement_notes']) {
       if (values[column] !== undefined) values[column] = String(values[column] ?? '');
@@ -840,7 +839,7 @@ export function createLeasingEnterpriseService(db) {
 
   function getEmployeeVehicleAgreementOrThrow(agreementId) {
     const agreement = db.prepare('SELECT * FROM employee_vehicle_agreements WHERE agreement_id = ?').get(String(agreementId));
-    if (!agreement) throw new LedgerError('Employee-vehicle agreement not found.', 404);
+    if (!agreement) throw new HttpError('Employee-vehicle agreement not found.', 404);
     return agreement;
   }
 
@@ -848,7 +847,7 @@ export function createLeasingEnterpriseService(db) {
     const row = db.prepare(
       'SELECT a.* FROM employee_vehicle_agreements a JOIN novated_packaging_profiles p ON p.id = a.profile_id WHERE a.deed_id = ?'
     ).get(Number(deedId));
-    if (!row) throw new LedgerError('Employee-vehicle agreement not found for this deed.', 404);
+    if (!row) throw new HttpError('Employee-vehicle agreement not found for this deed.', 404);
     assertProfileScope(getPackagingProfileOrThrow(row.profile_id), context);
     return {
       ...row,
@@ -870,36 +869,36 @@ export function createLeasingEnterpriseService(db) {
     try {
       event = validateEmployeeVehicleEvent(envelope);
     } catch (error) {
-      if (error instanceof TypeError) throw new LedgerError(error.message, 400, 'INVALID_EMPLOYEE_VEHICLE_EVENT');
+      if (error instanceof TypeError) throw new HttpError(error.message, 400, 'INVALID_EMPLOYEE_VEHICLE_EVENT');
       throw error;
     }
     if (event.eventType !== 'PAYROLL_DEDUCTION_ACKNOWLEDGED') {
-      throw new LedgerError('Only Payroll deduction acknowledgement events are accepted by this inbox.', 400, 'UNSUPPORTED_EMPLOYEE_VEHICLE_EVENT');
+      throw new HttpError('Only Payroll deduction acknowledgement events are accepted by this inbox.', 400, 'UNSUPPORTED_EMPLOYEE_VEHICLE_EVENT');
     }
     const entityId = String(context.entityId || '').trim();
     const ledgerId = Number(context.ledgerId);
     if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
-      throw new LedgerError('Authenticated entity and ledger scope are required for Payroll acknowledgements.', 400, 'EVENT_SCOPE_REQUIRED');
+      throw new HttpError('Authenticated entity and ledger scope are required for Payroll acknowledgements.', 400, 'EVENT_SCOPE_REQUIRED');
     }
 
     const agreement = getEmployeeVehicleAgreementOrThrow(event.payload.agreementId);
     const profile = assertProfileScope(getPackagingProfileOrThrow(event.payload.profileId), { entityId, ledgerId });
     if (Number(agreement.profile_id) !== Number(profile.id)) {
-      throw new LedgerError('Payroll acknowledgement profile does not match the employee-vehicle agreement.', 409, 'EMPLOYEE_VEHICLE_PROFILE_MISMATCH');
+      throw new HttpError('Payroll acknowledgement profile does not match the employee-vehicle agreement.', 409, 'EMPLOYEE_VEHICLE_PROFILE_MISMATCH');
     }
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ? AND profile_id = ?')
       .get(Number(agreement.deed_id), Number(profile.id));
-    if (!deed) throw new LedgerError('Employee-vehicle agreement deed is missing or outside the profile.', 409, 'EMPLOYEE_VEHICLE_DEED_MISMATCH');
+    if (!deed) throw new HttpError('Employee-vehicle agreement deed is missing or outside the profile.', 409, 'EMPLOYEE_VEHICLE_DEED_MISMATCH');
     if (event.payload.deedId !== undefined && Number(event.payload.deedId) !== Number(deed.id)) {
-      throw new LedgerError('Payroll acknowledgement deed attribution does not match the agreement.', 409, 'EMPLOYEE_VEHICLE_DEED_MISMATCH');
+      throw new HttpError('Payroll acknowledgement deed attribution does not match the agreement.', 409, 'EMPLOYEE_VEHICLE_DEED_MISMATCH');
     }
     if (!String(deed.employee_ref || '').trim() ||
         String(deed.employee_ref).trim() !== String(event.payload.employeeRef).trim()) {
-      throw new LedgerError('Payroll acknowledgement employee reference does not match the agreement deed.', 409, 'EMPLOYEE_VEHICLE_EMPLOYEE_MISMATCH');
+      throw new HttpError('Payroll acknowledgement employee reference does not match the agreement deed.', 409, 'EMPLOYEE_VEHICLE_EMPLOYEE_MISMATCH');
     }
     if (event.payload.effectiveDate < String(agreement.effective_from) ||
         (agreement.effective_to && event.payload.effectiveDate > String(agreement.effective_to))) {
-      throw new LedgerError('Payroll deduction effective date falls outside the employee-vehicle agreement term.', 409, 'EMPLOYEE_VEHICLE_AGREEMENT_DATE_MISMATCH');
+      throw new HttpError('Payroll deduction effective date falls outside the employee-vehicle agreement term.', 409, 'EMPLOYEE_VEHICLE_AGREEMENT_DATE_MISMATCH');
     }
 
     const canonicalize = (value) => {
@@ -915,7 +914,7 @@ export function createLeasingEnterpriseService(db) {
     ).get(event.idempotencyKey);
     if (prior) {
       if (prior.payload_hash !== payloadHash) {
-        throw new LedgerError('Payroll acknowledgement idempotency key was reused with a different payload.', 409, 'IDEMPOTENCY_CONFLICT');
+        throw new HttpError('Payroll acknowledgement idempotency key was reused with a different payload.', 409, 'IDEMPOTENCY_CONFLICT');
       }
       return {
         replayed: true,
@@ -925,7 +924,7 @@ export function createLeasingEnterpriseService(db) {
     const eventIdPrior = db.prepare(
       'SELECT event_id, payload_hash FROM employee_vehicle_payroll_deduction_events WHERE event_id = ?'
     ).get(event.eventId);
-    if (eventIdPrior) throw new LedgerError('Payroll acknowledgement event ID already exists under another idempotency key.', 409, 'EVENT_ID_CONFLICT');
+    if (eventIdPrior) throw new HttpError('Payroll acknowledgement event ID already exists under another idempotency key.', 409, 'EVENT_ID_CONFLICT');
 
     try {
       db.prepare(`
@@ -946,7 +945,7 @@ export function createLeasingEnterpriseService(db) {
       );
     } catch (error) {
       if (/UNIQUE constraint/.test(String(error.message))) {
-        throw new LedgerError('A Payroll deduction acknowledgement already exists for this run, line, agreement and component.', 409, 'PAYROLL_ACKNOWLEDGEMENT_EXISTS');
+        throw new HttpError('A Payroll deduction acknowledgement already exists for this run, line, agreement and component.', 409, 'PAYROLL_ACKNOWLEDGEMENT_EXISTS');
       }
       throw error;
     }
@@ -961,43 +960,43 @@ export function createLeasingEnterpriseService(db) {
     try {
       event = validateEmployeeVehicleEvent(envelope);
     } catch (error) {
-      if (error instanceof TypeError) throw new LedgerError(error.message, 400, 'INVALID_EMPLOYEE_VEHICLE_EVENT');
+      if (error instanceof TypeError) throw new HttpError(error.message, 400, 'INVALID_EMPLOYEE_VEHICLE_EVENT');
       throw error;
     }
     if (event.eventType !== 'PROVIDER_REMITTANCE_ACKNOWLEDGED') {
-      throw new LedgerError('Only Treasury provider remittance acknowledgement events are accepted by this inbox.', 400, 'UNSUPPORTED_EMPLOYEE_VEHICLE_EVENT');
+      throw new HttpError('Only Treasury provider remittance acknowledgement events are accepted by this inbox.', 400, 'UNSUPPORTED_EMPLOYEE_VEHICLE_EVENT');
     }
     const entityId = String(context.entityId || '').trim();
     const ledgerId = Number(context.ledgerId);
     if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
-      throw new LedgerError('Authenticated entity and ledger scope are required for Treasury remittance acknowledgements.', 400, 'EVENT_SCOPE_REQUIRED');
+      throw new HttpError('Authenticated entity and ledger scope are required for Treasury remittance acknowledgements.', 400, 'EVENT_SCOPE_REQUIRED');
     }
-    if (event.entityId !== entityId || Number(event.ledgerId) !== ledgerId) throw new LedgerError('Signed Treasury remittance envelope scope does not match the authenticated entity/ledger.', 403, 'EVENT_SCOPE_MISMATCH');
+    if (event.entityId !== entityId || Number(event.ledgerId) !== ledgerId) throw new HttpError('Signed Treasury remittance envelope scope does not match the authenticated entity/ledger.', 403, 'EVENT_SCOPE_MISMATCH');
 
     const agreement = getEmployeeVehicleAgreementOrThrow(event.payload.agreementId);
     const profile = assertProfileScope(getPackagingProfileOrThrow(event.payload.profileId), { entityId, ledgerId });
     if (Number(agreement.profile_id) !== Number(profile.id)) {
-      throw new LedgerError('Provider remittance profile does not match the employee-vehicle agreement.', 409, 'EMPLOYEE_VEHICLE_PROFILE_MISMATCH');
+      throw new HttpError('Provider remittance profile does not match the employee-vehicle agreement.', 409, 'EMPLOYEE_VEHICLE_PROFILE_MISMATCH');
     }
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ? AND profile_id = ?')
       .get(Number(agreement.deed_id), Number(profile.id));
     if (!deed || Number(event.payload.deedId) !== Number(deed.id)) {
-      throw new LedgerError('Provider remittance deed attribution does not match the agreement.', 409, 'EMPLOYEE_VEHICLE_DEED_MISMATCH');
+      throw new HttpError('Provider remittance deed attribution does not match the agreement.', 409, 'EMPLOYEE_VEHICLE_DEED_MISMATCH');
     }
     if (event.payload.effectiveDate < String(agreement.effective_from) ||
         (agreement.effective_to && event.payload.effectiveDate > String(agreement.effective_to))) {
-      throw new LedgerError('Provider remittance effective date falls outside the employee-vehicle agreement term.', 409, 'EMPLOYEE_VEHICLE_AGREEMENT_DATE_MISMATCH');
+      throw new HttpError('Provider remittance effective date falls outside the employee-vehicle agreement term.', 409, 'EMPLOYEE_VEHICLE_AGREEMENT_DATE_MISMATCH');
     }
     const expectedProvider = String(deed.financier_name || profile.provider_name || '').trim();
     const actualProvider = String(event.payload.providerName || '').trim();
     const expectedProviderReference = String(deed.financier_reference || '').trim();
     if (!expectedProviderReference || expectedProviderReference.toLocaleLowerCase() !== String(event.payload.providerReference || '').trim().toLocaleLowerCase()) {
-      throw new LedgerError('Provider remittance beneficiary reference does not match the deed financier reference.', 409, 'EMPLOYEE_VEHICLE_PROVIDER_REFERENCE_MISMATCH', {
+      throw new HttpError('Provider remittance beneficiary reference does not match the deed financier reference.', 409, 'EMPLOYEE_VEHICLE_PROVIDER_REFERENCE_MISMATCH', {
         agreementId: agreement.agreement_id,
       });
     }
     if (!expectedProvider || expectedProvider.toLocaleLowerCase() !== actualProvider.toLocaleLowerCase()) {
-      throw new LedgerError('Provider remittance beneficiary does not match the agreement financier/provider.', 409, 'EMPLOYEE_VEHICLE_PROVIDER_MISMATCH', {
+      throw new HttpError('Provider remittance beneficiary does not match the agreement financier/provider.', 409, 'EMPLOYEE_VEHICLE_PROVIDER_MISMATCH', {
         agreementId: agreement.agreement_id,
       });
     }
@@ -1017,7 +1016,7 @@ export function createLeasingEnterpriseService(db) {
       ).get(event.idempotencyKey);
       if (prior) {
         if (prior.payload_hash !== payloadHash) {
-          throw new LedgerError('Provider remittance idempotency key was reused with a different payload.', 409, 'IDEMPOTENCY_CONFLICT');
+          throw new HttpError('Provider remittance idempotency key was reused with a different payload.', 409, 'IDEMPOTENCY_CONFLICT');
         }
         return {
           replayed: true,
@@ -1028,13 +1027,13 @@ export function createLeasingEnterpriseService(db) {
         'SELECT event_id FROM employee_vehicle_provider_remittance_events WHERE event_id = ?'
       ).get(event.eventId);
       if (eventIdPrior) {
-        throw new LedgerError('Provider remittance event ID already exists under another idempotency key.', 409, 'EVENT_ID_CONFLICT');
+        throw new HttpError('Provider remittance event ID already exists under another idempotency key.', 409, 'EVENT_ID_CONFLICT');
       }
       const allocationPrior = db.prepare(
         'SELECT event_id FROM employee_vehicle_provider_remittance_events WHERE allocation_id = ?'
       ).get(event.payload.allocationId);
       if (allocationPrior) {
-        throw new LedgerError('This Treasury allocation has already been acknowledged.', 409, 'PROVIDER_REMITTANCE_ALLOCATION_ALREADY_ACKNOWLEDGED');
+        throw new HttpError('This Treasury allocation has already been acknowledged.', 409, 'PROVIDER_REMITTANCE_ALLOCATION_ALREADY_ACKNOWLEDGED');
       }
       try {
         db.prepare(`
@@ -1059,7 +1058,7 @@ export function createLeasingEnterpriseService(db) {
         );
       } catch (error) {
         if (/UNIQUE constraint/.test(String(error.message))) {
-          throw new LedgerError('This Treasury allocation or acknowledgement already exists.', 409, 'PROVIDER_REMITTANCE_EXISTS');
+          throw new HttpError('This Treasury allocation or acknowledgement already exists.', 409, 'PROVIDER_REMITTANCE_EXISTS');
         }
         throw error;
       }
@@ -1075,26 +1074,26 @@ export function createLeasingEnterpriseService(db) {
     try {
       event = validateEmployeeVehicleEvent(envelope);
     } catch (error) {
-      if (error instanceof TypeError) throw new LedgerError(error.message, 400, 'INVALID_EMPLOYEE_VEHICLE_EVENT');
+      if (error instanceof TypeError) throw new HttpError(error.message, 400, 'INVALID_EMPLOYEE_VEHICLE_EVENT');
       throw error;
     }
     if (event.eventType !== 'PROVIDER_REMITTANCE_REVERSED') {
-      throw new LedgerError('Only Treasury provider remittance reversal events are accepted by this inbox.', 400, 'UNSUPPORTED_EMPLOYEE_VEHICLE_EVENT');
+      throw new HttpError('Only Treasury provider remittance reversal events are accepted by this inbox.', 400, 'UNSUPPORTED_EMPLOYEE_VEHICLE_EVENT');
     }
     const entityId = String(context.entityId || '').trim();
     const ledgerId = Number(context.ledgerId);
     if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
-      throw new LedgerError('Authenticated entity and ledger scope are required for Treasury remittance reversals.', 400, 'EVENT_SCOPE_REQUIRED');
+      throw new HttpError('Authenticated entity and ledger scope are required for Treasury remittance reversals.', 400, 'EVENT_SCOPE_REQUIRED');
     }
-    if (event.entityId !== entityId || Number(event.ledgerId) !== ledgerId) throw new LedgerError('Signed Treasury reversal envelope scope does not match the authenticated entity/ledger.', 403, 'EVENT_SCOPE_MISMATCH');
+    if (event.entityId !== entityId || Number(event.ledgerId) !== ledgerId) throw new HttpError('Signed Treasury reversal envelope scope does not match the authenticated entity/ledger.', 403, 'EVENT_SCOPE_MISMATCH');
 
     return withTransaction(db, () => {
       const original = db.prepare(
         'SELECT * FROM employee_vehicle_provider_remittance_events WHERE event_id = ? AND allocation_id = ?'
       ).get(event.payload.originalEventId, event.payload.originalAllocationId);
-      if (!original) throw new LedgerError('Original acknowledged provider remittance was not found.', 404, 'ORIGINAL_REMITTANCE_NOT_FOUND');
+      if (!original) throw new HttpError('Original acknowledged provider remittance was not found.', 404, 'ORIGINAL_REMITTANCE_NOT_FOUND');
       if (String(original.entity_id) !== entityId || Number(original.ledger_id) !== ledgerId) {
-        throw new LedgerError('Original provider remittance is outside the authenticated entity or ledger.', 404, 'ORIGINAL_REMITTANCE_SCOPE_MISMATCH');
+        throw new HttpError('Original provider remittance is outside the authenticated entity or ledger.', 404, 'ORIGINAL_REMITTANCE_SCOPE_MISMATCH');
       }
       const profile = assertProfileScope(getPackagingProfileOrThrow(original.profile_id), { entityId, ledgerId });
       const agreement = getEmployeeVehicleAgreementOrThrow(original.agreement_id);
@@ -1107,7 +1106,7 @@ export function createLeasingEnterpriseService(db) {
           String(event.payload.providerName).toLocaleLowerCase() !== String(original.provider_name).toLocaleLowerCase() ||
           String(event.payload.providerReference).toLocaleLowerCase() !== String(original.provider_reference).toLocaleLowerCase() ||
           String(event.payload.invoiceReference) !== String(original.invoice_reference)) {
-        throw new LedgerError('Provider remittance reversal does not match its original agreement, component, provider or payment.', 409, 'REMITTANCE_REVERSAL_ORIGINAL_MISMATCH');
+        throw new HttpError('Provider remittance reversal does not match its original agreement, component, provider or payment.', 409, 'REMITTANCE_REVERSAL_ORIGINAL_MISMATCH');
       }
 
       const canonicalize = (value) => {
@@ -1122,21 +1121,21 @@ export function createLeasingEnterpriseService(db) {
         'SELECT event_id, payload_hash FROM employee_vehicle_provider_remittance_reversals WHERE idempotency_key = ?'
       ).get(event.idempotencyKey);
       if (prior) {
-        if (prior.payload_hash !== payloadHash) throw new LedgerError('Provider remittance reversal idempotency key was reused with different data.', 409, 'IDEMPOTENCY_CONFLICT');
+        if (prior.payload_hash !== payloadHash) throw new HttpError('Provider remittance reversal idempotency key was reused with different data.', 409, 'IDEMPOTENCY_CONFLICT');
         return {
           replayed: true,
           event: db.prepare('SELECT * FROM employee_vehicle_provider_remittance_reversals WHERE event_id = ?').get(prior.event_id),
         };
       }
       if (db.prepare('SELECT event_id FROM employee_vehicle_provider_remittance_reversals WHERE event_id = ? OR reversal_id = ?').get(event.eventId, event.payload.reversalId)) {
-        throw new LedgerError('Provider remittance reversal event or reversal ID already exists.', 409, 'REMITTANCE_REVERSAL_ID_CONFLICT');
+        throw new HttpError('Provider remittance reversal event or reversal ID already exists.', 409, 'REMITTANCE_REVERSAL_ID_CONFLICT');
       }
       const priorReversed = Number(db.prepare(
         'SELECT COALESCE(SUM(amount_cents),0) AS total FROM employee_vehicle_provider_remittance_reversals WHERE original_allocation_id = ?'
       ).get(event.payload.originalAllocationId).total);
       const remaining = Number(original.amount_cents) - priorReversed;
       if (event.payload.amountCents > remaining) {
-        throw new LedgerError('Provider remittance reversal exceeds the un-reversed acknowledged amount.', 409, 'REMITTANCE_REVERSAL_OVER_ALLOCATED', {
+        throw new HttpError('Provider remittance reversal exceeds the un-reversed acknowledged amount.', 409, 'REMITTANCE_REVERSAL_OVER_ALLOCATED', {
           originalAmountCents: Number(original.amount_cents), alreadyReversedCents: priorReversed,
           requestedReversalCents: Number(event.payload.amountCents),
         });
@@ -1202,30 +1201,30 @@ export function createLeasingEnterpriseService(db) {
     assertProfileAuthorized(profile, context, 'EMPLOYEE_VEHICLE_ASSESSMENT_CREATE', contract);
     const classification = String(input.classification || '').toUpperCase();
     const allowed = ['CONDUIT_PAYROLL_ONLY', 'EMPLOYER_LESSEE', 'HEAD_LEASE_AND_SUBLEASE'];
-    if (!allowed.includes(classification)) throw new LedgerError('A supported employee-vehicle accounting classification is required.', 400);
+    if (!allowed.includes(classification)) throw new HttpError('A supported employee-vehicle accounting classification is required.', 400);
     const required = ['framework', 'jurisdiction', 'directsUseParty', 'economicBenefitsParty',
       'residualRiskBearer', 'terminationRiskBearer', 'exitObligations', 'rationale', 'effectiveFrom'];
     for (const key of required) {
-      if (!String(input[key] || '').trim()) throw new LedgerError(key + ' is required for an accounting assessment.', 400);
+      if (!String(input[key] || '').trim()) throw new HttpError(key + ' is required for an accounting assessment.', 400);
     }
     const evidence = input.evidence;
     if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence) || Object.keys(evidence).length === 0) {
-      throw new LedgerError('Assessment evidence must be a non-empty structured object.', 400);
+      throw new HttpError('Assessment evidence must be a non-empty structured object.', 400);
     }
     const effectiveFrom = normalizeIsoDate(input.effectiveFrom);
-    if (!effectiveFrom) throw new LedgerError('effectiveFrom must be a valid YYYY-MM-DD date.', 400);
+    if (!effectiveFrom) throw new HttpError('effectiveFrom must be a valid YYYY-MM-DD date.', 400);
     const assessor = String(context.userId || '').trim();
-    if (!assessor) throw new LedgerError('An authenticated assessor is required.', 403);
+    if (!assessor) throw new HttpError('An authenticated assessor is required.', 403);
     const latest = db.prepare(
       'SELECT x.id, x.version, ap.decision FROM employee_vehicle_accounting_assessments x ' +
       'LEFT JOIN employee_vehicle_assessment_approvals ap ON ap.assessment_id = x.id ' +
       'WHERE x.agreement_id = ? ORDER BY x.version DESC LIMIT 1'
     ).get(agreement.agreement_id);
     if (latest && !latest.decision) {
-      throw new LedgerError('The prior accounting assessment is awaiting an independent decision.', 409);
+      throw new HttpError('The prior accounting assessment is awaiting an independent decision.', 409);
     }
     if (latest?.decision === 'APPROVED') {
-      throw new LedgerError('An approved active agreement classification cannot be changed in place; create an approved successor agreement.', 409);
+      throw new HttpError('An approved active agreement classification cannot be changed in place; create an approved successor agreement.', 409);
     }
     const version = Number(latest?.version || 0) + 1;
     const info = db.prepare(
@@ -1243,22 +1242,22 @@ export function createLeasingEnterpriseService(db) {
 
   function decideEmployeeVehicleAccountingAssessment(assessmentId, input = {}, context = {}) {
     const assessment = db.prepare('SELECT * FROM employee_vehicle_accounting_assessments WHERE id = ?').get(Number(assessmentId));
-    if (!assessment) throw new LedgerError('Employee-vehicle accounting assessment not found.', 404);
+    if (!assessment) throw new HttpError('Employee-vehicle accounting assessment not found.', 404);
     const agreement = getEmployeeVehicleAgreementOrThrow(assessment.agreement_id);
     const profile = assertProfileScope(getPackagingProfileOrThrow(agreement.profile_id), context);
     assertProfileAuthorized(profile, context, 'EMPLOYEE_VEHICLE_ASSESSMENT_APPROVE');
     const approver = String(context.userId || '').trim();
     const decision = String(input.decision || '').toUpperCase();
-    if (!approver) throw new LedgerError('An authenticated independent approver is required.', 403);
-    if (approver === assessment.assessor_user_id) throw new LedgerError('The assessor cannot approve their own accounting assessment.', 403);
-    if (!['APPROVED', 'REJECTED'].includes(decision)) throw new LedgerError('Decision must be APPROVED or REJECTED.', 400);
-    if (!String(input.rationale || '').trim()) throw new LedgerError('Approval rationale is required.', 400);
+    if (!approver) throw new HttpError('An authenticated independent approver is required.', 403);
+    if (approver === assessment.assessor_user_id) throw new HttpError('The assessor cannot approve their own accounting assessment.', 403);
+    if (!['APPROVED', 'REJECTED'].includes(decision)) throw new HttpError('Decision must be APPROVED or REJECTED.', 400);
+    if (!String(input.rationale || '').trim()) throw new HttpError('Approval rationale is required.', 400);
     try {
       db.prepare(
         'INSERT INTO employee_vehicle_assessment_approvals (assessment_id, approver_user_id, decision, rationale) VALUES (?, ?, ?, ?)'
       ).run(assessment.id, approver, decision, String(input.rationale).trim());
     } catch (error) {
-      if (/UNIQUE constraint/.test(String(error.message))) throw new LedgerError('This assessment already has an immutable decision.', 409);
+      if (/UNIQUE constraint/.test(String(error.message))) throw new HttpError('This assessment already has an immutable decision.', 409);
       throw error;
     }
     return db.prepare(
@@ -1284,7 +1283,7 @@ export function createLeasingEnterpriseService(db) {
       'FROM employee_vehicle_agreement_successions s ' +
       'LEFT JOIN employee_vehicle_agreement_succession_decisions d ON d.succession_id = s.id WHERE s.id = ?'
     ).get(Number(successionId));
-    if (!succession) throw new LedgerError('Employee-vehicle agreement succession not found.', 404);
+    if (!succession) throw new HttpError('Employee-vehicle agreement succession not found.', 404);
     return succession;
   }
 
@@ -1294,59 +1293,59 @@ export function createLeasingEnterpriseService(db) {
     const predecessorProfile = assertProfileScope(getPackagingProfileOrThrow(predecessor.profile_id), context);
     const successorDeedId = Number(input.successorDeedId);
     if (!Number.isSafeInteger(successorDeedId) || successorDeedId <= 0) {
-      throw new LedgerError('successorDeedId must identify the successor vehicle deed.', 400);
+      throw new HttpError('successorDeedId must identify the successor vehicle deed.', 400);
     }
     const successor = db.prepare(
       'SELECT a.* FROM employee_vehicle_agreements a JOIN novated_deeds d ON d.id = a.deed_id WHERE d.id = ?'
     ).get(successorDeedId);
-    if (!successor) throw new LedgerError('Successor deed must already have a canonical employee-vehicle agreement.', 404);
+    if (!successor) throw new HttpError('Successor deed must already have a canonical employee-vehicle agreement.', 404);
     if (successor.agreement_id === predecessor.agreement_id) {
-      throw new LedgerError('An agreement cannot succeed itself.', 409);
+      throw new HttpError('An agreement cannot succeed itself.', 409);
     }
     const successorProfile = assertProfileScope(getPackagingProfileOrThrow(successor.profile_id), context);
     if (String(successorProfile.entity_id) !== String(predecessorProfile.entity_id) ||
         Number(successorProfile.ledger_id) !== Number(predecessorProfile.ledger_id)) {
-      throw new LedgerError('Predecessor and successor agreements must belong to the same entity and ledger.', 409);
+      throw new HttpError('Predecessor and successor agreements must belong to the same entity and ledger.', 409);
     }
     const predecessorDeed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(predecessor.deed_id);
     const successorDeed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(successor.deed_id);
     if (!predecessorDeed || !successorDeed || predecessorDeed.status !== 'ACTIVE' || successorDeed.status !== 'ACTIVE') {
-      throw new LedgerError('Only active predecessor and successor deeds can participate in an agreement transition.', 409);
+      throw new HttpError('Only active predecessor and successor deeds can participate in an agreement transition.', 409);
     }
     if (Number(predecessor.profile_id) !== Number(successor.profile_id) &&
         (!String(predecessorDeed.employee_ref || '').trim() ||
          String(predecessorDeed.employee_ref) !== String(successorDeed.employee_ref))) {
-      throw new LedgerError('Cross-profile successor deeds require the same explicit employee reference.', 409);
+      throw new HttpError('Cross-profile successor deeds require the same explicit employee reference.', 409);
     }
     const proposedBy = String(context.userId || '').trim();
-    if (!proposedBy) throw new LedgerError('An authenticated proposer is required.', 403);
+    if (!proposedBy) throw new HttpError('An authenticated proposer is required.', 403);
     assertProfileAuthorized(predecessorProfile, context, 'EMPLOYEE_VEHICLE_SUCCESSION_PROPOSE');
     const predecessorAssessment = getLatestApprovedEmployeeVehicleAssessment(predecessor.agreement_id);
     if (!predecessorAssessment || predecessorAssessment.decision !== 'APPROVED') {
-      throw new LedgerError('The predecessor agreement must have a current independently approved accounting assessment.', 409);
+      throw new HttpError('The predecessor agreement must have a current independently approved accounting assessment.', 409);
     }
     const effectiveDate = normalizeIsoDate(input.effectiveDate);
-    if (!effectiveDate) throw new LedgerError('effectiveDate must be a valid YYYY-MM-DD date.', 400);
+    if (!effectiveDate) throw new HttpError('effectiveDate must be a valid YYYY-MM-DD date.', 400);
     if (effectiveDate < String(predecessor.effective_from) || effectiveDate < String(predecessorAssessment.effective_from)) {
-      throw new LedgerError('A successor transition cannot take effect before the predecessor agreement and its approved assessment.', 409);
+      throw new HttpError('A successor transition cannot take effect before the predecessor agreement and its approved assessment.', 409);
     }
     if (effectiveDate !== String(successor.effective_from)) {
-      throw new LedgerError('The successor agreement effective date must equal the approved transition date to prevent overlap or a coverage gap.', 409);
+      throw new HttpError('The successor agreement effective date must equal the approved transition date to prevent overlap or a coverage gap.', 409);
     }
     const transitionType = String(input.transitionType || '').toUpperCase();
     const transitionTypes = [
       'LEGAL_WRAPPER_CHANGE', 'ACCOUNTING_RECLASSIFICATION', 'CONTRACTUAL_VARIATION',
       'EMPLOYER_CHANGE', 'TERMINATION', 'OTHER',
     ];
-    if (!transitionTypes.includes(transitionType)) throw new LedgerError('Unsupported agreement transition type.', 400);
+    if (!transitionTypes.includes(transitionType)) throw new HttpError('Unsupported agreement transition type.', 400);
     const accountingConsequence = String(input.accountingConsequence || '').toUpperCase();
     const consequences = ['COMMENCEMENT', 'MODIFICATION', 'TERMINATION', 'CONTINUATION', 'NO_GL_ENTRY'];
-    if (!consequences.includes(accountingConsequence)) throw new LedgerError('An explicit supported accounting consequence is required.', 400);
+    if (!consequences.includes(accountingConsequence)) throw new HttpError('An explicit supported accounting consequence is required.', 400);
     const rationale = String(input.rationale || '').trim();
     const evidence = input.evidence;
-    if (rationale.length < 10) throw new LedgerError('A transition rationale of at least ten characters is required.', 400);
+    if (rationale.length < 10) throw new HttpError('A transition rationale of at least ten characters is required.', 400);
     if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence) || !Object.keys(evidence).length) {
-      throw new LedgerError('Successor transition requires non-empty supporting evidence.', 400);
+      throw new HttpError('Successor transition requires non-empty supporting evidence.', 400);
     }
     const prior = db.prepare(
       'SELECT s.id, d.decision FROM employee_vehicle_agreement_successions s ' +
@@ -1357,10 +1356,10 @@ export function createLeasingEnterpriseService(db) {
       'SELECT id FROM employee_vehicle_agreement_successions WHERE successor_agreement_id = ?'
     ).get(successor.agreement_id);
     if (existingSuccessorLink) {
-      throw new LedgerError('The proposed successor agreement already participates in a predecessor transition.', 409);
+      throw new HttpError('The proposed successor agreement already participates in a predecessor transition.', 409);
     }
     if (prior && (!prior.decision || prior.decision === 'APPROVED')) {
-      throw new LedgerError('The predecessor already has a pending or approved successor transition.', 409);
+      throw new HttpError('The predecessor already has a pending or approved successor transition.', 409);
     }
     const transitionId = 'EVS-' + crypto.randomUUID();
     const info = db.prepare(
@@ -1378,46 +1377,46 @@ export function createLeasingEnterpriseService(db) {
   function decideEmployeeVehicleAgreementSuccession(successionId, input = {}, context = {}) {
     return withTransaction(db, () => {
     const succession = getEmployeeVehicleAgreementSuccessionOrThrow(successionId);
-    if (succession.decision) throw new LedgerError('This successor transition already has an immutable decision.', 409);
+    if (succession.decision) throw new HttpError('This successor transition already has an immutable decision.', 409);
     const predecessor = getEmployeeVehicleAgreementOrThrow(succession.predecessor_agreement_id);
     const successor = getEmployeeVehicleAgreementOrThrow(succession.successor_agreement_id);
     const predecessorProfile = assertProfileScope(getPackagingProfileOrThrow(predecessor.profile_id), context);
     const successorProfile = getPackagingProfileOrThrow(successor.profile_id);
     if (String(successorProfile.entity_id) !== String(predecessorProfile.entity_id) ||
         Number(successorProfile.ledger_id) !== Number(predecessorProfile.ledger_id)) {
-      throw new LedgerError('Predecessor and successor agreements must remain in the same entity and ledger.', 409);
+      throw new HttpError('Predecessor and successor agreements must remain in the same entity and ledger.', 409);
     }
     assertProfileAuthorized(predecessorProfile, context, 'EMPLOYEE_VEHICLE_SUCCESSION_APPROVE');
     const approver = String(context.userId || '').trim();
-    if (!approver) throw new LedgerError('An authenticated independent approver is required.', 403);
-    if (approver === succession.proposed_by) throw new LedgerError('The proposer cannot approve their own successor transition.', 403);
+    if (!approver) throw new HttpError('An authenticated independent approver is required.', 403);
+    if (approver === succession.proposed_by) throw new HttpError('The proposer cannot approve their own successor transition.', 403);
     const decision = String(input.decision || '').toUpperCase();
-    if (!['APPROVED', 'REJECTED'].includes(decision)) throw new LedgerError('Decision must be APPROVED or REJECTED.', 400);
+    if (!['APPROVED', 'REJECTED'].includes(decision)) throw new HttpError('Decision must be APPROVED or REJECTED.', 400);
     const rationale = String(input.rationale || '').trim();
-    if (rationale.length < 10) throw new LedgerError('Decision rationale of at least ten characters is required.', 400);
+    if (rationale.length < 10) throw new HttpError('Decision rationale of at least ten characters is required.', 400);
     if (decision === 'APPROVED') {
       const successorAssessment = getLatestApprovedEmployeeVehicleAssessment(successor.agreement_id);
       if (!successorAssessment || successorAssessment.decision !== 'APPROVED') {
-        throw new LedgerError('The successor agreement requires its own current independently approved accounting assessment before transition approval.', 409);
+        throw new HttpError('The successor agreement requires its own current independently approved accounting assessment before transition approval.', 409);
       }
       if (String(successorAssessment.effective_from) > String(succession.effective_date)) {
-        throw new LedgerError('The successor accounting assessment cannot take effect after the successor agreement transition.', 409);
+        throw new HttpError('The successor accounting assessment cannot take effect after the successor agreement transition.', 409);
       }
       const predecessorAssessment = getLatestApprovedEmployeeVehicleAssessment(predecessor.agreement_id);
       if (!predecessorAssessment || predecessorAssessment.decision !== 'APPROVED') {
-        throw new LedgerError('The predecessor agreement no longer has a current approved assessment.', 409);
+        throw new HttpError('The predecessor agreement no longer has a current approved assessment.', 409);
       }
       const approvedPrior = db.prepare(
         "SELECT 1 FROM employee_vehicle_agreement_successions s JOIN employee_vehicle_agreement_succession_decisions d ON d.succession_id = s.id WHERE s.predecessor_agreement_id = ? AND d.decision = 'APPROVED' LIMIT 1"
       ).get(predecessor.agreement_id);
-      if (approvedPrior) throw new LedgerError('The predecessor already has an approved successor transition.', 409);
+      if (approvedPrior) throw new HttpError('The predecessor already has an approved successor transition.', 409);
     }
     try {
       db.prepare(
         'INSERT INTO employee_vehicle_agreement_succession_decisions (succession_id, approver_user_id, decision, rationale) VALUES (?, ?, ?, ?)'
       ).run(succession.id, approver, decision, rationale);
     } catch (error) {
-      if (/UNIQUE constraint/.test(String(error.message))) throw new LedgerError('This successor transition already has an immutable decision.', 409);
+      if (/UNIQUE constraint/.test(String(error.message))) throw new HttpError('This successor transition already has an immutable decision.', 409);
       throw error;
     }
     return getEmployeeVehicleAgreementSuccessionOrThrow(succession.id);
@@ -1427,10 +1426,10 @@ export function createLeasingEnterpriseService(db) {
   function createNovatedDeed(contractId, input = {}, context = {}) {
     const contract = getContractOrThrow(db, contractId);
     if (context.entityId && String(contract.entity_id) !== String(context.entityId)) {
-      throw new LedgerError('Lease contract is outside the active entity scope.', 404);
+      throw new HttpError('Lease contract is outside the active entity scope.', 404);
     }
     if (context.ledgerId && Number(contract.ledger_id) !== Number(context.ledgerId)) {
-      throw new LedgerError('Lease contract is outside the active ledger scope.', 404);
+      throw new HttpError('Lease contract is outside the active ledger scope.', 404);
     }
     // The route creates the underlying contract with lease_type='novated',
     // while arrangement_type is still at its schema default until the deed
@@ -1438,7 +1437,7 @@ export function createLeasingEnterpriseService(db) {
     // otherwise NOVATED_PACKAGING_ADMIN is incorrectly rejected as a
     // non-Novated commercial-lease grant before this function can classify it.
     if (String(contract.lease_type || '').toLowerCase() !== 'novated') {
-      throw new LedgerError('A Novated deed can only be created for a contract whose lease type is novated.', 409, 'NOVATED_LEASE_TYPE_REQUIRED');
+      throw new HttpError('A Novated deed can only be created for a contract whose lease type is novated.', 409, 'NOVATED_LEASE_TYPE_REQUIRED');
     }
     const auth = rbac.assertAuthorized({
       userId: context.userId || 'system', bookId: context.bookId || 'default',
@@ -1479,7 +1478,7 @@ export function createLeasingEnterpriseService(db) {
         'PARTIAL_NOVATION', 'REIMBURSEMENT', 'HEAD_LEASE_SUBLEASE', 'OTHER',
       ];
       if (!legalWrapperTypes.includes(legalWrapperType)) {
-        throw new LedgerError('Unsupported employee-vehicle legal wrapper type.', 400);
+        throw new HttpError('Unsupported employee-vehicle legal wrapper type.', 400);
       }
       db.prepare(
         'INSERT INTO employee_vehicle_agreements (agreement_id, profile_id, deed_id, legal_wrapper_type, jurisdiction, effective_from, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)'
@@ -1500,9 +1499,9 @@ export function createLeasingEnterpriseService(db) {
 
   function updateNovatedDeed(deedId, updates = {}, context = {}) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
-    if (!deed) throw new LedgerError('Novated deed #' + deedId + ' not found.', 404);
+    if (!deed) throw new HttpError('Novated deed #' + deedId + ' not found.', 404);
     const profile = assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
-    if (deed.status !== 'ACTIVE') throw new LedgerError('A settled or reverted deed cannot be edited.', 409);
+    if (deed.status !== 'ACTIVE') throw new HttpError('A settled or reverted deed cannot be edited.', 409);
     const contract = getContractOrThrow(db, deed.contract_id);
     const auth = rbac.assertAuthorized({
       userId: context.userId || 'system', bookId: context.bookId || 'default',
@@ -1510,7 +1509,7 @@ export function createLeasingEnterpriseService(db) {
       contract, action: 'NOVATED_DEED_UPDATE',
     });
     if (deed.lifecycle_reconciliation_status === 'REVIEW_REQUIRED') {
-      throw new LedgerError('Legacy Novated lifecycle state must be reconciled before editing this deed.', 409);
+      throw new HttpError('Legacy Novated lifecycle state must be reconciled before editing this deed.', 409);
     }
     const values = resolveNovatedDeedValues(updates, deed);
     const changes = {};
@@ -1560,7 +1559,7 @@ export function createLeasingEnterpriseService(db) {
   function resolveProfileDeed(profileId, deedId) {
     if (deedId === undefined || deedId === null || deedId === '') return null;
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ? AND profile_id = ?').get(Number(deedId), Number(profileId));
-    if (!deed) throw new LedgerError('Deed attribution must belong to the packaging profile.', 409);
+    if (!deed) throw new HttpError('Deed attribution must belong to the packaging profile.', 409);
     return deed;
   }
 
@@ -1572,18 +1571,18 @@ export function createLeasingEnterpriseService(db) {
     if (deedId !== null) {
       const attributedDeed = resolveProfileDeed(profile.id, deedId);
       if (attributedDeed.status !== 'ACTIVE') {
-        throw new LedgerError('Schedules cannot be created or changed for a settled or reverted deed.', 409);
+        throw new HttpError('Schedules cannot be created or changed for a settled or reverted deed.', 409);
       }
     }
     const componentType = String(input.componentType ?? existing?.component_type ?? 'other').toLowerCase();
-    if (!VALID_COMPONENT_TYPES.has(componentType)) throw new LedgerError('Invalid packaging schedule component type.', 400);
+    if (!VALID_COMPONENT_TYPES.has(componentType)) throw new HttpError('Invalid packaging schedule component type.', 400);
     const defaultTaxType = input.preTaxAmountCents !== undefined && input.postTaxEcmAmountCents !== undefined
       ? (Number(input.preTaxAmountCents) > 0 && Number(input.postTaxEcmAmountCents) > 0 ? 'mixed'
         : (Number(input.postTaxEcmAmountCents) > 0 ? 'post_tax' : 'pre_tax'))
       : (existing?.tax_type || 'pre_tax');
     const taxType = String(input.taxType ?? defaultTaxType).toLowerCase();
     if (!VALID_TAX_TYPES.has(taxType) && taxType !== 'mixed') {
-      throw new LedgerError('taxType must be pre_tax or post_tax.', 400);
+      throw new HttpError('taxType must be pre_tax or post_tax.', 400);
     }
     const rawAmount = input.amountPerPayCents !== undefined
       ? Number(input.amountPerPayCents)
@@ -1593,19 +1592,19 @@ export function createLeasingEnterpriseService(db) {
           ? Number(existing.amount_per_pay_cents)
           : Number(input.preTaxAmountCents || 0) + Number(input.postTaxEcmAmountCents || 0);
     if (!Number.isSafeInteger(rawAmount) || rawAmount <= 0) {
-      throw new LedgerError('Amount per pay must be a positive integer number of cents.', 400);
+      throw new HttpError('Amount per pay must be a positive integer number of cents.', 400);
     }
     const effectiveFrom = normalizeIsoDate(input.effectiveFrom ?? existing?.effective_from ?? '');
-    if (!effectiveFrom) throw new LedgerError('effectiveFrom (YYYY-MM-DD) is required.', 400);
+    if (!effectiveFrom) throw new HttpError('effectiveFrom (YYYY-MM-DD) is required.', 400);
     const rawTo = input.effectiveTo !== undefined ? input.effectiveTo : (existing?.effective_to || null);
     const effectiveTo = rawTo ? normalizeIsoDate(rawTo) : null;
-    if (rawTo && !effectiveTo) throw new LedgerError('effectiveTo must be a valid YYYY-MM-DD date.', 400);
+    if (rawTo && !effectiveTo) throw new HttpError('effectiveTo must be a valid YYYY-MM-DD date.', 400);
     if (effectiveTo && effectiveTo < effectiveFrom) {
-      throw new LedgerError('effectiveTo must be on or after effectiveFrom.', 400);
+      throw new HttpError('effectiveTo must be on or after effectiveFrom.', 400);
     }
     const payFrequency = String(input.payFrequency ?? existing?.pay_frequency ?? profile.pay_frequency).toUpperCase();
     if (!['WEEKLY', 'FORTNIGHTLY', 'MONTHLY'].includes(payFrequency)) {
-      throw new LedgerError('Invalid schedule pay frequency.', 400);
+      throw new HttpError('Invalid schedule pay frequency.', 400);
     }
     let preTax = input.preTaxAmountCents !== undefined
       ? Number(input.preTaxAmountCents)
@@ -1618,11 +1617,11 @@ export function createLeasingEnterpriseService(db) {
       postTax = Number(existing?.post_tax_ecm_amount_cents || 0);
     }
     if (![preTax, postTax].every((value) => Number.isSafeInteger(value) && value >= 0)) {
-      throw new LedgerError('Schedule tax amounts must be non-negative integer cents.', 400);
+      throw new HttpError('Schedule tax amounts must be non-negative integer cents.', 400);
     }
     const fbtMethod = String(input.fbtMethod ?? existing?.fbt_method ?? 'ECM_STATUTORY').toUpperCase();
     if (!['ECM_STATUTORY', 'EV_FBT_EXEMPT', 'OPERATING_COST'].includes(fbtMethod)) {
-      throw new LedgerError('Invalid FBT method.', 400);
+      throw new HttpError('Invalid FBT method.', 400);
     }
     const gstCreditEligible = input.gstCreditEligible === undefined
       ? Number(existing?.gst_credit_eligible ?? 1)
@@ -1664,7 +1663,7 @@ export function createLeasingEnterpriseService(db) {
     const existing = db.prepare(
       'SELECT * FROM packaging_deduction_schedules WHERE id = ? AND profile_id = ?'
     ).get(Number(scheduleId), profile.id);
-    if (!existing) throw new LedgerError('Packaging schedule #' + scheduleId + ' not found.', 404);
+    if (!existing) throw new HttpError('Packaging schedule #' + scheduleId + ' not found.', 404);
     const values = resolvePackagingScheduleValues(profile, updates, existing);
     const deed = resolveProfileDeed(profile.id, values.deedId);
     const contract = deed ? getContractOrThrow(db, deed.contract_id) : getProfileContract(profile.id);
@@ -1717,7 +1716,7 @@ export function createLeasingEnterpriseService(db) {
     const existing = db.prepare(
       'SELECT * FROM packaging_deduction_schedules WHERE id = ? AND profile_id = ?'
     ).get(Number(scheduleId), profile.id);
-    if (!existing) throw new LedgerError('Packaging schedule #' + scheduleId + ' not found.', 404);
+    if (!existing) throw new HttpError('Packaging schedule #' + scheduleId + ' not found.', 404);
     const deed = resolveProfileDeed(profile.id, existing.deed_id);
     const contract = deed ? getContractOrThrow(db, deed.contract_id) : getProfileContract(profile.id);
     const auth = assertProfileAuthorized(profile, context, 'NOVATED_SCHEDULE_DELETE', contract);
@@ -1752,7 +1751,7 @@ export function createLeasingEnterpriseService(db) {
 
   function addPackagingSchedule(deedId, input = {}, context = {}) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
-    if (!deed) throw new LedgerError('Novated deed #' + deedId + ' not found.', 404);
+    if (!deed) throw new HttpError('Novated deed #' + deedId + ' not found.', 404);
     return createPackagingSchedule(deed.profile_id, { ...input, deedId: deed.id }, context);
   }
 
@@ -1782,13 +1781,13 @@ export function createLeasingEnterpriseService(db) {
     const profile = assertProfileScope(getPackagingProfileOrThrow(profileId), context);
     const deed = resolveProfileDeed(profile.id, input.deedId);
     if (deed && deed.status !== 'ACTIVE') {
-      throw new LedgerError('Pool transactions cannot be posted against a settled or reverted deed.', 409);
+      throw new HttpError('Pool transactions cannot be posted against a settled or reverted deed.', 409);
     }
     const contract = deed ? getContractOrThrow(db, deed.contract_id) : getProfileContract(profile.id);
     assertProfileAuthorized(profile, context, 'NOVATED_POOL_POST', contract);
     const type = String(input.txType || 'DEDUCTION_INFLOW').toUpperCase();
     const allowed = ['DEDUCTION_INFLOW', 'FINANCE_PAYMENT', 'FUEL', 'REGO', 'INSURANCE', 'SERVICING', 'TYRES', 'ADMIN_FEE', 'REFUND'];
-    if (!allowed.includes(type)) throw new LedgerError('Unsupported packaging pool transaction type.', 400);
+    if (!allowed.includes(type)) throw new HttpError('Unsupported packaging pool transaction type.', 400);
     const gross = Math.max(0, Math.round(Number(input.grossAmountCents || 0)));
     const gst = Math.max(0, Math.round(Number(input.gstAmountCents || 0)));
     const net = input.netAmountCents === undefined ? gross - gst : Math.round(Number(input.netAmountCents));
@@ -1814,7 +1813,7 @@ export function createLeasingEnterpriseService(db) {
 
   function postPackagingPoolTransaction(deedId, input = {}, context = {}) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
-    if (!deed) throw new LedgerError('Novated deed #' + deedId + ' not found.', 404);
+    if (!deed) throw new HttpError('Novated deed #' + deedId + ' not found.', 404);
     return createPackagingPoolTransaction(deed.profile_id, { ...input, deedId: deed.id }, context);
   }
 
@@ -1832,18 +1831,18 @@ export function createLeasingEnterpriseService(db) {
     const original = db.prepare(
       'SELECT * FROM packaging_pool_transactions WHERE id = ? AND profile_id = ?'
     ).get(Number(transactionId), profile.id);
-    if (!original) throw new LedgerError('Packaging pool transaction #' + transactionId + ' not found.', 404);
+    if (!original) throw new HttpError('Packaging pool transaction #' + transactionId + ' not found.', 404);
     if (original.correction_of_transaction_id !== null) {
-      throw new LedgerError('A correction reversal cannot itself be reversed; post a new compensating event.', 409);
+      throw new HttpError('A correction reversal cannot itself be reversed; post a new compensating event.', 409);
     }
     const priorCorrection = db.prepare(
       'SELECT id FROM packaging_pool_transactions WHERE correction_of_transaction_id = ?'
     ).get(original.id);
-    if (priorCorrection) throw new LedgerError('This pool transaction has already been reversed.', 409);
+    if (priorCorrection) throw new HttpError('This pool transaction has already been reversed.', 409);
     const reason = String(input.reason || '').trim();
-    if (reason.length < 5) throw new LedgerError('A correction reason of at least five characters is required.', 400);
+    if (reason.length < 5) throw new HttpError('A correction reason of at least five characters is required.', 400);
     const correctionDate = normalizeIsoDate(input.correctionDate || new Date().toISOString().slice(0, 10));
-    if (!correctionDate) throw new LedgerError('correctionDate must be a valid YYYY-MM-DD date.', 400);
+    if (!correctionDate) throw new HttpError('correctionDate must be a valid YYYY-MM-DD date.', 400);
     const deed = resolveProfileDeed(profile.id, original.deed_id);
     const contract = deed ? getContractOrThrow(db, deed.contract_id) : getProfileContract(profile.id);
     const auth = assertProfileAuthorized(profile, context, 'NOVATED_POOL_REVERSE', contract);
@@ -1954,12 +1953,12 @@ export function createLeasingEnterpriseService(db) {
     const grossAnnualIncome = query.grossAnnualIncome === undefined || query.grossAnnualIncome === ''
       ? 110000 : Number(query.grossAnnualIncome);
     if (!Number.isFinite(grossAnnualIncome) || grossAnnualIncome < 0) {
-      throw new LedgerError('grossAnnualIncome must be a non-negative number.', 400);
+      throw new HttpError('grossAnnualIncome must be a non-negative number.', 400);
     }
     const marginalRateOverride = query.marginalRateOverride === undefined || query.marginalRateOverride === ''
       ? null : Number(query.marginalRateOverride);
     if (marginalRateOverride !== null && (!Number.isFinite(marginalRateOverride) || marginalRateOverride < 0 || marginalRateOverride > 1)) {
-      throw new LedgerError('marginalRateOverride must be between 0 and 1.', 400);
+      throw new HttpError('marginalRateOverride must be between 0 and 1.', 400);
     }
     const report = calculateLeaseTaxAndGstSavings({
       events,
@@ -1998,14 +1997,14 @@ export function createLeasingEnterpriseService(db) {
 
   function reconcileNovatedDeedLifecycle(deedId, input = {}, context = {}) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
-    if (!deed) throw new LedgerError('Novated deed #' + deedId + ' not found.', 404);
+    if (!deed) throw new HttpError('Novated deed #' + deedId + ' not found.', 404);
     assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
     const contract = getContractOrThrow(db, deed.contract_id);
     if (context.entityId && String(contract.entity_id) !== String(context.entityId)) {
-      throw new LedgerError('Lease contract is outside the active entity scope.', 404);
+      throw new HttpError('Lease contract is outside the active entity scope.', 404);
     }
     if (context.ledgerId && Number(contract.ledger_id) !== Number(context.ledgerId)) {
-      throw new LedgerError('Lease contract is outside the active ledger scope.', 404);
+      throw new HttpError('Lease contract is outside the active ledger scope.', 404);
     }
     const auth = rbac.assertAuthorized({
       userId: context.userId || 'system',
@@ -2015,21 +2014,21 @@ export function createLeasingEnterpriseService(db) {
       action: 'NOVATED_DEED_LIFECYCLE_RECONCILE',
     });
     if (deed.lifecycle_reconciliation_status !== 'REVIEW_REQUIRED') {
-      throw new LedgerError('This deed has no unresolved legacy lifecycle state.', 409);
+      throw new HttpError('This deed has no unresolved legacy lifecycle state.', 409);
     }
     const resolution = String(input.resolution || '').trim().toLowerCase();
     const reason = String(input.reason || '').trim();
     if (resolution !== 'confirm_active') {
-      throw new LedgerError('Only confirm_active can be reconciled automatically. Historical terminal states require settlement evidence review.', 400);
+      throw new HttpError('Only confirm_active can be reconciled automatically. Historical terminal states require settlement evidence review.', 400);
     }
     if (!['quoted', 'terminating'].includes(String(deed.legacy_lifecycle_status || '').toLowerCase())) {
-      throw new LedgerError('This legacy lifecycle state cannot be confirmed active through this workflow.', 409);
+      throw new HttpError('This legacy lifecycle state cannot be confirmed active through this workflow.', 409);
     }
     if (!reason || reason.length > 2000) {
-      throw new LedgerError('A reconciliation reason between 1 and 2000 characters is required.', 400);
+      throw new HttpError('A reconciliation reason between 1 and 2000 characters is required.', 400);
     }
     if (!['draft', 'active'].includes(String(contract.status || '').toLowerCase())) {
-      throw new LedgerError('The linked lease contract is not in a state that can be confirmed active.', 409);
+      throw new HttpError('The linked lease contract is not in a state that can be confirmed active.', 409);
     }
     const priorAssetStates = db.prepare(
       'SELECT id, status FROM lease_assets WHERE contract_id = ? ORDER BY id'
@@ -2067,15 +2066,15 @@ export function createLeasingEnterpriseService(db) {
 
   function revertNovatedDeed(deedId, { reversionDate = new Date().toISOString().slice(0, 10), reason = 'Employment ended' } = {}, context = {}) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
-    if (!deed) throw new LedgerError(`Novated deed #${deedId} not found.`, 404);
-    if (deed.status !== 'ACTIVE') throw new LedgerError('Only an active Novated deed can be reverted.', 409);
+    if (!deed) throw new HttpError(`Novated deed #${deedId} not found.`, 404);
+    if (deed.status !== 'ACTIVE') throw new HttpError('Only an active Novated deed can be reverted.', 409);
     const profile = assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
     const c = getContractOrThrow(db, deed.contract_id);
     if (context.entityId && String(c.entity_id) !== String(context.entityId)) {
-      throw new LedgerError('Lease contract is outside the active entity scope.', 404);
+      throw new HttpError('Lease contract is outside the active entity scope.', 404);
     }
     if (context.ledgerId && Number(c.ledger_id) !== Number(context.ledgerId)) {
-      throw new LedgerError('Lease contract is outside the active ledger scope.', 404);
+      throw new HttpError('Lease contract is outside the active ledger scope.', 404);
     }
     const authInfo = rbac.assertAuthorized({
       userId: context.userId || 'system',
@@ -2085,14 +2084,14 @@ export function createLeasingEnterpriseService(db) {
       action: 'DEED_REVERT',
     });
     if (deed.lifecycle_reconciliation_status === 'REVIEW_REQUIRED') {
-      throw new LedgerError('Legacy Novated lifecycle state must be reconciled before reversion.', 409);
+      throw new HttpError('Legacy Novated lifecycle state must be reconciled before reversion.', 409);
     }
     const effectiveReversionDate = normalizeIsoDate(reversionDate);
     if (!effectiveReversionDate || effectiveReversionDate < String(deed.deed_start_date).slice(0, 10)) {
-      throw new LedgerError('A valid reversionDate on or after the deed start date is required.', 400);
+      throw new HttpError('A valid reversionDate on or after the deed start date is required.', 400);
     }
     const reversionReason = String(reason || '').trim().slice(0, 500);
-    if (!reversionReason) throw new LedgerError('A reversion reason is required.', 400);
+    if (!reversionReason) throw new HttpError('A reversion reason is required.', 400);
 
     return withTransaction(db, () => {
       const futureSchedules = db.prepare(
@@ -2176,18 +2175,18 @@ export function createLeasingEnterpriseService(db) {
 
   function settleNovatedDeed(deedId, input = {}, context = {}) {
     const deed = db.prepare('SELECT * FROM novated_deeds WHERE id = ?').get(Number(deedId));
-    if (!deed) throw new LedgerError('Novated deed #' + deedId + ' not found.', 404);
+    if (!deed) throw new HttpError('Novated deed #' + deedId + ' not found.', 404);
     const profile = assertProfileScope(getPackagingProfileOrThrow(deed.profile_id), context);
     const contract = getContractOrThrow(db, deed.contract_id);
     if (context.entityId && String(contract.entity_id) !== String(context.entityId)) {
-      throw new LedgerError('Lease contract is outside the active entity scope.', 404);
+      throw new HttpError('Lease contract is outside the active entity scope.', 404);
     }
     if (context.ledgerId && Number(contract.ledger_id) !== Number(context.ledgerId)) {
-      throw new LedgerError('Lease contract is outside the active ledger scope.', 404);
+      throw new HttpError('Lease contract is outside the active ledger scope.', 404);
     }
     if (String(contract.entity_id) !== String(profile.entity_id) ||
         Number(contract.ledger_id) !== Number(profile.ledger_id)) {
-      throw new LedgerError('Novated deed and packaging profile ownership do not match.', 409);
+      throw new HttpError('Novated deed and packaging profile ownership do not match.', 409);
     }
     const auth = rbac.assertAuthorized({
       userId: context.userId || 'system',
@@ -2197,21 +2196,21 @@ export function createLeasingEnterpriseService(db) {
       action: 'NOVATED_DEED_SETTLE',
     });
     if (deed.lifecycle_reconciliation_status === 'REVIEW_REQUIRED') {
-      throw new LedgerError('Legacy Novated lifecycle state must be reconciled before settlement.', 409);
+      throw new HttpError('Legacy Novated lifecycle state must be reconciled before settlement.', 409);
     }
 
     const settlementStatus = String(input.status || '').trim().toLowerCase();
     if (!['closed', 'written_off'].includes(settlementStatus)) {
-      throw new LedgerError('Settlement status must be closed or written_off.', 400);
+      throw new HttpError('Settlement status must be closed or written_off.', 400);
     }
     const terminationDate = normalizeIsoDate(input.terminationDate);
-    if (!terminationDate) throw new LedgerError('Valid terminationDate (YYYY-MM-DD) is required.', 400);
+    if (!terminationDate) throw new HttpError('Valid terminationDate (YYYY-MM-DD) is required.', 400);
     if (terminationDate < String(deed.deed_start_date).slice(0, 10)) {
-      throw new LedgerError('terminationDate cannot precede the deed start date.', 400);
+      throw new HttpError('terminationDate cannot precede the deed start date.', 400);
     }
     const idempotencyKey = String(input.idempotencyKey || '').trim();
     if (!idempotencyKey || idempotencyKey.length > 200) {
-      throw new LedgerError('A settlement idempotencyKey between 1 and 200 characters is required.', 400);
+      throw new HttpError('A settlement idempotencyKey between 1 and 200 characters is required.', 400);
     }
     const amounts = {
       insurerPayoutCents: Number(input.insurerPayoutCents ?? 0),
@@ -2220,19 +2219,19 @@ export function createLeasingEnterpriseService(db) {
     };
     for (const [field, value] of Object.entries(amounts)) {
       if (!Number.isSafeInteger(value) || value < 0) {
-        throw new LedgerError(field + ' must be a non-negative integer number of cents.', 400);
+        throw new HttpError(field + ' must be a non-negative integer number of cents.', 400);
       }
     }
     const settlementReconciliationDifferenceCents =
       amounts.insurerPayoutCents + amounts.poolRefundCents - amounts.contractPayoutCents;
     if (!Number.isSafeInteger(settlementReconciliationDifferenceCents)) {
-      throw new LedgerError('Settlement net amount exceeds the safe integer range.', 400);
+      throw new HttpError('Settlement net amount exceeds the safe integer range.', 400);
     }
     const notes = String(input.notes || '').trim().slice(0, 500);
     const keyOwner = db.prepare(
       'SELECT id FROM novated_deeds WHERE profile_id = ? AND settlement_idempotency_key = ? AND id <> ?'
     ).get(profile.id, idempotencyKey, deed.id);
-    if (keyOwner) throw new LedgerError('Settlement idempotencyKey is already used by another deed in this profile.', 409);
+    if (keyOwner) throw new HttpError('Settlement idempotencyKey is already used by another deed in this profile.', 409);
     const requested = { settlementStatus, terminationDate, ...amounts, notes };
 
     if (deed.settlement_idempotency_key) {
@@ -2246,7 +2245,7 @@ export function createLeasingEnterpriseService(db) {
       };
       if (deed.settlement_idempotency_key !== idempotencyKey ||
           JSON.stringify(existing) !== JSON.stringify(requested)) {
-        throw new LedgerError('This deed already has a different recorded settlement.', 409);
+        throw new HttpError('This deed already has a different recorded settlement.', 409);
       }
       const transaction = deed.settlement_pool_transaction_id
         ? db.prepare('SELECT * FROM packaging_pool_transactions WHERE id = ?').get(deed.settlement_pool_transaction_id)
@@ -2255,7 +2254,7 @@ export function createLeasingEnterpriseService(db) {
         ? db.prepare('SELECT * FROM outbox_events WHERE id = ?').get(deed.settlement_outbox_event_id)
         : null;
       if (deed.settlement_outbox_event_id && !outboxEvent) {
-        throw new LedgerError(
+        throw new HttpError(
           'The recorded Novated settlement references a missing source outbox event; refusing to report a complete replay.',
           500,
           'NOVATED_SETTLEMENT_OUTBOX_REFERENCE_MISSING'
@@ -2282,7 +2281,7 @@ export function createLeasingEnterpriseService(db) {
       };
     }
     if (deed.status !== 'ACTIVE') {
-      throw new LedgerError('Only an active Novated deed can be settled.', 409);
+      throw new HttpError('Only an active Novated deed can be settled.', 409);
     }
 
     return withTransaction(db, () => {
@@ -3151,7 +3150,7 @@ export function createLeasingEnterpriseService(db) {
 
   function syncPendingRouAssetsToAssetsService(assetsService) {
     if (!assetsService || typeof assetsService.capitalizeAsset !== 'function') {
-      throw new LedgerError('Valid Entry.Assets service instance is required.', 400);
+      throw new HttpError('Valid Entry.Assets service instance is required.', 400);
     }
     const pending = db.prepare("SELECT * FROM lease_asset_sync_events WHERE status = 'pending' ORDER BY id ASC").all();
     const synced = [];
@@ -3316,7 +3315,7 @@ export function createLeasingEnterpriseService(db) {
   function setContractCurrencyProfile(contractId, { currency = 'AUD', functionalCurrency = 'AUD', initialFxRate = 1.0 } = {}) {
     const c = getContractOrThrow(db, contractId);
     const rate = Number(initialFxRate);
-    if (!Number.isFinite(rate) || rate <= 0) throw new LedgerError('initialFxRate must be > 0.', 400);
+    if (!Number.isFinite(rate) || rate <= 0) throw new HttpError('initialFxRate must be > 0.', 400);
     db.prepare('UPDATE lease_contracts SET currency = ?, functional_currency = ?, initial_fx_rate = ? WHERE id = ?').run(
       String(currency).toUpperCase(),
       String(functionalCurrency).toUpperCase(),
@@ -3342,7 +3341,7 @@ export function createLeasingEnterpriseService(db) {
     const cleanDate = String(asOfDate).slice(0, 10);
     const closeRate = Number(closingFxRate);
     if (!Number.isFinite(closeRate) || closeRate <= 0) {
-      throw new LedgerError('closingFxRate must be positive.', 400);
+      throw new HttpError('closingFxRate must be positive.', 400);
     }
     const histRate = Number(c.initial_fx_rate || 1.0);
     const activeSched = db
@@ -3446,7 +3445,7 @@ export function createLeasingEnterpriseService(db) {
   function upsertIbrCurveRate({ entityId = 'default', currency = 'AUD', tenorMonths = 36, effectiveFrom, ibrAnnual, notes = '' } = {}) {
     const cleanEff = String(effectiveFrom || new Date().toISOString().slice(0, 10)).slice(0, 10);
     const rate = Number(ibrAnnual);
-    if (!Number.isFinite(rate) || rate < 0 || rate > 1) throw new LedgerError('ibrAnnual must be between 0 and 1.', 400);
+    if (!Number.isFinite(rate) || rate < 0 || rate > 1) throw new HttpError('ibrAnnual must be between 0 and 1.', 400);
     const info = db
       .prepare(
         'INSERT INTO lease_ibr_curves (entity_id, currency, tenor_months, effective_from, ibr_annual, notes) VALUES (?, ?, ?, ?, ?, ?)'

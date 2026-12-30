@@ -1,13 +1,13 @@
 # Cross-Module Business Interaction Catalogue
 
-- **Status:** Proposed — initial architecture baseline; inventory incomplete
+- **Status:** Proposed — canonical catalogue and source-reconciliation baseline; implementation conformance remains incomplete
 - **Version:** 0.1.0
-- **Date:** 2026-12-29
+- **Date:** 2026-12-30
 - **Owner:** Entry cross-module integration architecture
 - **Tracks:** [#1109 — Establish the canonical cross-module business interaction catalogue](https://github.com/chrissherlock/entry/issues/1109)
 - **Related:** [#1041](https://github.com/chrissherlock/entry/issues/1041), [#1045](https://github.com/chrissherlock/entry/issues/1045), [#1104](https://github.com/chrissherlock/entry/issues/1104), [#1102](https://github.com/chrissherlock/entry/issues/1102), [#1103](https://github.com/chrissherlock/entry/issues/1103), #129
 
-> This document establishes the proposed canonical model and entry format. It is not yet a complete inventory and does not authorise implementation or migration. AC-01 in #1109 owns evidence-backed inventory completion. Security semantics remain owned by #1104; shared initiating-principal provenance by #1102; shared audit/provenance by #1103.
+> This document establishes the canonical interaction model and source-backed inventory. AC-01.1 completed the 12-module, 66-pair, shared-platform and external-boundary inventory; AC-02.1 specifies canonical contract fields and responsibility boundaries; AC-03.1 reconciles those entries against existing registries, specifications, APIs, producers, receivers and tests. These documentation gates do not claim every interaction is implemented or conformant and do not authorise unrelated implementation or migration. Security semantics remain owned by #1104; initiating-principal provenance by #1102; shared audit/provenance by #1103.
 
 ## 1. Purpose
 
@@ -133,23 +133,13 @@ Bank settlement is a separate business fact and must not be inferred solely from
 
 ## 7. Inventory status
 
-The inventory is deliberately marked incomplete until AC-01 in #1109 has traced all source, registry, API/event, scheduled and recovery paths.
+<badge>COMPLETE — AC-01.1 VERIFIED</badge>
 
-| Producer | Consumer | Known interaction family / path | Current evidence status |
-|---|---|---|---|
-| Receivables | Books | AR business events including `AR_CASH_RECEIVED`, `AR_CASH_APPLIED` and invoice/adjustment posting events | Partial source evidence; full event inventory and contract reconciliation pending |
-| Payables | Books | AP invoice/payment-related event paths | Registry/source reconciliation pending |
-| Assets | Books | Asset acquisition, depreciation and disposal posting paths | Registry/source reconciliation pending |
-| Investments | Books | Investment accounting event paths | Registry/source reconciliation pending |
-| Projects | Books | Project costing/WIP event paths | Registry/source reconciliation pending |
-| Loans | Books | Current producer events: `LOAN_OPENING_RECORDED`, `LOAN_REPAYMENT_POSTED`, `LOAN_INTEREST_ACCRUED`, `LOAN_LIABILITY_RECLASSIFIED`, `LOAN_MODIFIED_OR_EXTINGUISHED`; `LOAN_INTEREST_ADJUSTED` is handler-only. | First three events have current Books paths; the two reclassification/modification events are emitted and allowlisted but lack a Books event-specific line builder/default posting mapping in inspected source. | #1112 owns the two producer/consumer gaps; current tests cover interest/repayment dispatch, not reclassification/modification dispatch. |
-| Leasing | Books | Lease commencement/remeasurement/periodic posting paths | Registry/source reconciliation pending |
-| Treasury | Books | Current events include `TREASURY_OPENING_RECORDED`, `TREASURY_BANK_FEE_POSTED`, `TREASURY_INTEREST_EARNED`, `TREASURY_TRANSFER_SETTLED`, `TREASURY_AR_RECEIPT_SETTLED`, `TREASURY_AP_PAYMENT_SETTLED` and `TREASURY_AP_PAYMENT_RETURNED`. | Treasury outbox dispatches to Books; AR/AP settlement events have fixed Books-owned posting contracts. `TREASURY_AR_RECEIPT_SETTLED` references an already-posted AR_CASH_RECEIVED event and independently validates its source journal, amount, currency and control-account ownership. | `apps/treasury/service.js`; `apps/treasury/outbox-dispatcher.js`; `src/models/accounting/ledger-events.js`; ADR-0016; ADR-0027. |
-| Stock | Books | Direct inventory command and consumables outbox paths | Hybrid path known; detailed interaction mapping pending |
-| Payroll | Books / Leasing | Durable Books posting command and Leasing acknowledgement outbox | Hybrid path known; detailed interaction mapping pending |
-| All modules | Other modules | Queries, commands, acknowledgements, callbacks, scheduled/recovery paths | Inventory not complete |
+The business-interaction inventory and classification required by #1109 AC-01.1 is complete. It covers all 12 business modules, all 66 unordered module pairs (132 directed relationship slots), shared platform services, external boundaries, and the identified source, registry, API/event, scheduled/background, delivery, retry, replay and recovery paths. The detailed evidence is recorded in §§11–13 and the pairwise matrix.
 
-This table is an initial discovery aid, not a claim of completeness or conformance. Exact canonical event/command names, schemas, all consumers and all execution paths must be verified from source and tests before the catalogue is treated as complete.
+**Completeness is not conformance.** Each relationship and interaction retains its evidence/status classification. A complete inventory can—and does—record paths that are test-only, declared-only, partial, duplicated/fragmented, deferred, retired, or confirmed absent. Production enforcement, security, provenance, audit, and producer/receiver implementation gaps remain open under their separately assigned issues.
+
+The older discovery table and its “inventory pending” labels have been superseded by the source-backed inventory and reconciliation below. They are not current status statements.
 
 ## 8. Relationship to technical registries and security
 
@@ -159,37 +149,168 @@ This table is an initial discovery aid, not a claim of completeness or conforman
 - #1102 defines durable initiating-principal provenance.
 - #1103 defines shared audit/provenance. Domain-specific operational records remain owned by their modules and are not indiscriminately removed.
 
-## 9. Contract lifecycle and change control
+## 9. Contract lifecycle, ownership and change control
 
-1. A new or changed interaction requires a catalogue entry before implementation.
-2. Producer and receiver owners review business meaning, responsibility boundaries, schema and failure semantics.
-3. Security and provenance requirements are reviewed against #1104, #1102 and #1103.
-4. Contract changes include producer/receiver conformance tests and compatibility impact.
-5. Breaking changes require an explicit version/deprecation and coordinated migration plan.
-6. Deprecated contracts remain observable during an approved transition and are retired by a defined owner/date or release gate; indefinite dual acceptance is prohibited.
-7. Consolidation findings are recorded as separate issues when they represent genuinely distinct, independently actionable workstreams. Search for duplicates and apply the canonical issue standard before creating each issue.
-8. Registry/catalogue drift must be detectable in CI or a documented release gate.
+### 9.1 Accountable ownership
 
-## 10. Open decisions and completion criteria
+Each interaction MUST have one accountable **business contract owner**. The owner is the module that owns its business meaning and source facts. Two independently owned facts require two linked contracts.
 
-- Complete all interaction inventory, including non-Books module-to-module interactions and background/recovery routes.
-- Confirm canonical event/command/query naming and ownership.
-- Map every interaction to implementation, schema, tests and security/provenance contract.
-- Identify genuine duplicate or fragmented capabilities and link separately owned remediation issues.
-- Define automated catalogue/registry drift checks and lifecycle governance.
+| Role | Accountability |
+|---|---|
+| Business contract owner | Owns meaning, name, required facts, lifecycle and compatibility. Names one responsible maintainer. |
+| Producer owner | Emits valid facts or requests. Owns producer validation, durable capture, identity and delivery. |
+| Receiver owner | Authenticates and authorises callers. Checks scope, schema and business rules before mutation. Records the outcome. |
+| Contract registry steward | Owns contract IDs, schema links, version metadata and registry completeness. Does not own business meaning. |
+| Architecture approver | Reviews cross-module changes, breaking changes, exceptions and ownership disputes. |
+| Security and audit owners | Retain their authority under #1104, #1102 and #1103. |
 
-Until these items are evidenced and accepted under #1109, this document remains a proposed architecture baseline and must not be represented as a complete or verified catalogue.
+Record the contract owner and maintainer in the catalogue and registry. Name producer and receiver owners for every active direction. A platform team does not become the business owner because it transports or validates an interaction. Keep disputed interactions PROPOSED until the architecture approver records a decision.
+
+### 9.2 Registration and lifecycle states
+
+Before implementation, register the proposed interaction in the catalogue. Add its registry disposition. Record these fields:
+
+- Stable contract ID, business name and interaction type.
+- Business owner, producer and receiver.
+- Payload or request/response schema and version.
+- Transport or API version, where applicable.
+- Scope and authority references.
+- Idempotency, ordering, errors and recovery rules.
+- Supported producer and receiver versions.
+- Lifecycle state and implementation/conformance status.
+- Evidence, related issues and replacement details.
+
+Lifecycle state is separate from implementation and conformance status.
+
+| State | Meaning |
+|---|---|
+| PROPOSED | Design under review. Not a production contract. |
+| APPROVED | Meaning, owners, schema and compatibility plan are approved. Production support is not implied. |
+| ACTIVE | Approved and supported in production. Producer and receiver obligations are defined. |
+| DEPRECATED | Supported only during a documented transition. No new producer is added. |
+| RETIRED | No supported producer or receiver depends on this version. Runtime acceptance is removed or blocked. |
+| DEFERRED | Not implemented now. Record an owner, reason and review trigger. |
+| UNSUPPORTED | Not a supported Entry interaction. Retain the rationale and evidence. |
+
+The normal path is PROPOSED → APPROVED → ACTIVE → DEPRECATED → RETIRED. APPROVED may move to DEFERRED. Do not silently reactivate a retired contract. Require a new version or replacement decision. Do not infer lifecycle from a handler, registry row, test or specification.
+
+### 9.3 Versioning and compatibility
+
+1. Keep contract identity, payload schema, transport/API, module/database and release versions distinct. Link each relevant version.
+2. A patch MUST preserve the accepted message set and business meaning.
+3. A minor change may add optional information. All supported consumers MUST remain compatible.
+4. A major change is required for incompatible fields, types, meaning, authority, scope or lifecycle behaviour.
+5. Treat additions as potentially breaking. Test strict receivers, enums, unknown fields and consumer assumptions.
+6. Do not emit a new required field until every supported receiver accepts it.
+7. Check compatibility across declared producer and receiver version ranges. A successful schema parse is not enough.
+
+For a breaking change, use this rollout order:
+
+1. Publish the new contract version.
+2. Deploy receiver support.
+3. Deploy producers that use the new version.
+4. Prove that old-version traffic has stopped.
+5. Remove old-version acceptance.
+
+Do not change a live wire format in place. Do not silently reinterpret an existing version. #1131 owns the machine-readable version representation. This policy does not authorise changes to Books `eventVersion` or existing event names.
+
+### 9.4 Deprecation and retirement
+
+A deprecation decision MUST record:
+
+- Accountable owner and reason.
+- Replacement contract, if one exists.
+- Affected producers and receivers.
+- Migration steps and effective date.
+- Sunset date or release gate.
+- Observable completion criteria.
+
+During the transition:
+
+- Receivers MAY accept both versions only for the approved period.
+- New producers MUST use the replacement after its activation gate.
+- Measure old-version use by producer, receiver and version.
+- The owner MUST review progress and resolve migration blockers.
+- Do not allow indefinite dual acceptance or silent fallback.
+
+Retirement requires proof that producers and receivers have migrated. Resolve replay and recovery obligations. Remove old runtime acceptance and current documentation. Retain the historical contract identity and migration evidence.
+
+### 9.5 Conformance obligations and release gates
+
+Do not merge or release a new interaction as ACTIVE until its required evidence exists.
+
+- **Catalogue and registry:** Record one canonical ID, one business owner, producer and receiver, lifecycle state and schema version. Map every supported interaction or record an explicit disposition.
+- **Producer:** Validate business facts and schema before publication. Commit business state and durable delivery intent atomically where applicable. Preserve stable identity and idempotency.
+- **Receiver:** Authenticate the caller and check delegated authority and scope. Validate schema and business rules before mutation. Record the result.
+- **Behaviour:** Test valid and invalid messages, duplicates, idempotency, ordering and acknowledgements. Test retries, replay, dead-letter and recovery where applicable.
+- **Security and lineage:** Link #1104, #1102 and #1103. Do not copy or weaken their authority.
+- **Publication:** Keep OpenAPI, module specifications, compatibility manifests and conformance documents aligned.
+- **Evidence:** Record exact test commands, results, CI run, source and commit. Record known limits. An isolated validator test is not runtime conformance.
+
+Conformance is an evidence result, not a lifecycle state. Keep implementation classifications separate. Use IMPLEMENTED, PARTIAL, TEST-ONLY, DECLARED ONLY, DUPLICATED/FRAGMENTED, DEFERRED, RETIRED and CONFIRMED NO INTERACTION as defined in this catalogue.
+
+VERIFIED requires source-backed producer and receiver evidence. It also requires lifecycle, security and test evidence. Every exception MUST have an owner, bounded scope, reason, compensating control, expiry and issue link. An exception is never VERIFIED.
+
+### 9.6 Automated drift detection
+
+The target CI contract gate MUST fail when:
+
+1. A supported catalogue entry has no registry entry.
+2. A registry entry has no catalogue disposition.
+3. An ACTIVE contract lacks an owner, producer, receiver, schema or version.
+4. A production producer or receiver changes without a registry update.
+5. Producer, receiver, compatibility or OpenAPI definitions disagree.
+6. A breaking change reuses an existing version.
+7. A deprecated or retired version is still emitted.
+8. Required runtime validation or boundary tests are absent.
+9. A conformance exception expires or loses its owner.
+
+The current `npm run check:compatibility` runs the contract suite and compatibility drift tests. Those tests check module-role parity and selected contract mechanisms. They do not prove complete interaction coverage or production use of `validateEventEnvelope()`. They do not prove schema parity for every producer and receiver.
+
+#129 owns the existing CI test foundation. #1131 owns the machine-readable registry, schemas, runtime enforcement and automated drift checks. This section defines the target. It does not claim that target is implemented.
+
+### 9.7 Change workflow
+
+Every pull request that adds or changes an interaction MUST:
+
+1. Identify its canonical entry and business owner.
+2. State its business reason, type, producer, receiver and scope.
+3. Record its compatibility and lifecycle impact.
+4. Update the catalogue, registry, schemas and affected specifications.
+5. Add producer, receiver and compatibility tests.
+6. Link #1104, #1102 and #1103 where relevant.
+7. Record release order, migration and recovery steps.
+8. Get owner and architecture approval where required.
+9. Update status only to the level supported by evidence.
+
+The contract owner is accountable for the decision. The registry steward maintains technical consistency. An implementation issue does not replace a missing contract decision.
+
+### 9.8 Consolidation and architecture decisions
+
+Create separate issues for distinct and independently actionable consolidation work. Search for duplicates first. Apply the canonical issue standard. Record material architecture decisions as ADRs.
+
+## 10. Remaining decisions and conformance work
+
+AC-01.1 inventory completion is verified; it is not a remaining decision. The remaining work is to:
+
+- Close identified contract/implementation mismatches and producer/receiver gaps under their existing owning issues.
+- Enforce canonical event, command and query schemas at production boundaries. Test-only validators do not establish production conformance.
+- Complete security, initiating-principal provenance and shared audit requirements under #1104, #1102 and #1103.
+- Identify and remediate genuine duplicate or fragmented capabilities through their separately assigned issues.
+- Implement the catalogue/registry drift checks and lifecycle gates defined in §9.6. #1131 owns this work.
+
+This document is the canonical, source-backed business interaction inventory and reconciliation baseline. It must not be read as a claim that every inventoried interaction is implemented, secure, tested or conformant.
 
 
-## 11. Source-backed inventory pass — 2026-12-29
+## 11. Source-backed inventory evidence — initial pass 2026-12-29
 
-This section records the first source-reconciled inventory pass for #1109 AC-01.1. It is an evidence-backed partial inventory, not a completion claim. “Current source path” means a producer/receiver or in-process boundary was located in the named source. Referenced tests are existing suites identified during review; they were not executed as part of this documentation pass.
+This section preserves the dated evidence from the initial source-reconciliation pass for #1109 AC-01.1. Its original “partial inventory” wording was a historical status at that point and is superseded by the completed inventory and reconciliation recorded in §§7, 12 and 13. “Current source path” means a producer/receiver or in-process boundary was located in the named source. Referenced tests are existing suites identified during review; they were not necessarily executed as part of the documentation pass.
 
 ### 11.1 Module-to-Books interactions
 
 | Producer | Consumer | Interaction type and current business contract | Current source evidence | Existing test evidence / limitation |
 |---|---|---|---|---|
-| Receivables | Books | Business events: `AR_INVOICE_POSTED`, `AR_CREDIT_MEMO_POSTED`, `AR_DEBIT_MEMO_POSTED`, `AR_LATE_FEE_POSTED`, `AR_CASH_RECEIVED`, `AR_CASH_APPLIED`, `AR_BAD_DEBT_PROVISION`, `AR_WRITE_OFF`. Each is a distinct Receivables fact; Books owns journal derivation. | `apps/receivables/service.js` writes `ar_events_outbox`; `dispatchReceivablesOutbox` uses `packages/shared-outbox`. See also `docs/specs/accounting-posting-rules-register.md` §3. | `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js`; `test/integration/modules/receivables/receivables-http.test.js`. Full event-by-event producer/receiver mapping remains to be completed. |
+| Receivables | Books | Business events: `AR_INVOICE_POSTED`, `AR_CREDIT_MEMO_POSTED`, `AR_DEBIT_MEMO_POSTED`, `AR_LATE_FEE_POSTED`, `AR_CASH_RECEIVED`, `AR_CASH_APPLIED`, `AR_BAD_DEBT_PROVISION`, `AR_WRITE_OFF`. Each is a distinct Receivables fact; Books owns journal derivation. | `apps/receivables/service.js` writes `ar_events_outbox`; `dispatchReceivablesOutbox` uses `packages/shared-outbox`. See also `docs/specs/accounting-posting-rules-register.md` §3. | `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js`; `test/integration/modules/receivables/receivables-http.test.js`. The initial pass did not yet contain the later full crosswalk; see §13 for the subsequent contract/implementation reconciliation. (This does not imply production conformance.) |
 | Payables | Books | Business event: `PAYABLES_INVOICE_POSTED` for matched supplier invoices. Books acknowledgement returns its event and journal identities. | `apps/payables/service.js` writes `payables_events_outbox`; `dispatchPayablesOutbox` uses the shared Books adapter. | `test/contracts/events/cross-module-conformance.test.js` exercises the Payables adapter lifecycle and Books acknowledgement. Legacy Books payment-dispatch handler is not evidence of a current Payables producer. |
 | Assets | Books | Business events: `ASSET_CAPITALIZED`, `ASSET_DEPRECIATION_POSTED`, `ASSET_DISPOSED`. | `apps/assets/service.js::disposeAsset` emits cost, accumulated depreciation, proceeds and disposal-cost cents; Books' `ASSET_DISPOSED` handler builds the full multi-line derecognition when `costCents` is present. | `test/integration/cross-module/wave3-assets-stock-lifecycle.test.js` covers gain, loss, disposal costs, zero proceeds and idempotent replay. Source/test exists; execution evidence remains outstanding. |
 | Investments | Books | Business events: `investment.trade_buy` and `investment.trade_sell`. Do not infer active dividend/corporate-action producers from Books handlers alone. | `apps/investments/service.js` writes `investment_events_outbox`; `dispatchInvestmentsOutbox` uses the shared outbox. | `test/integration/cross-module/investments-posting.test.js`; `test/integration/cross-module/tieout-and-investments-accounting.test.js`. |
@@ -230,17 +351,18 @@ This section records the first source-reconciled inventory pass for #1109 AC-01.
 - Cross-module tests: `test/integration/cross-module/payables-treasury-books-settlement-return.test.js`; `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`; `test/integration/cross-module/layer3-commercial-payroll-stock-tax-integration.test.js`; `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js`; `test/integration/modules/leasing/employee-vehicle-payroll-events.test.js`; `test/integration/modules/treasury/statement-import-reconciliation.test.js`; `test/integration/modules/leasing/outbox-recovery.test.js`.
 - Canonical comparison docs: `docs/specs/cross-module-contract-conformance.md`; `docs/specs/trusted-module-posting-authority.md`; `docs/specs/accounting-posting-rules-register.md`; module specifications for Pay, Treasury and Lease.
 
-### 11.5 Remaining AC-01.1 inventory work
+### 11.5 Initial-pass follow-ups (historical; superseded)
 
-- Enumerate every current event type emitted by each module and map it to the exact Books handler/posting rule or non-Books receiver.
-- Trace all direct service calls, module API reads, commands, callbacks and acknowledgements beyond the confirmed examples above.
-- Inspect module routes, route composition and background/scheduled invocations to establish which source functions are actually reachable in production, not merely test-callable.
-- Resolve the Stock and Leasing registry mismatches against the owning #1045/#129 work and record the canonical mapping without changing implementation prematurely.
-- Reconcile current Treasury-to-Leasing implementation with stale Leasing domain/ownership documentation.
-- Establish the actual production status of Payables-to-Treasury hand-off and Loan-to-Tax summary delivery.
-- Identify and issue-link any independently actionable business-contract or module-boundary remediation after duplicate search and canonical issue-standard review.
+The following bullets recorded work still outstanding at the end of the initial 2026-12-29 pass. They are retained as historical review notes, not as the current AC-01.1 checklist. Subsequent source tracing and reconciliation are recorded in §§12–13 and the pairwise matrix. Any remaining implementation, conformance or documentation defect is tracked under its owning issue; it does not make the inventory incomplete.
 
-**AC-01.1 status:** IN PROGRESS — partial source-backed inventory recorded; completeness and full route-to-receiver reachability are not yet demonstrated. No tests were executed in this documentation pass.
+- Enumerate current event types and map them to Books handlers/posting rules or other receivers; the later reconciliation in §13 records the verified producer/receiver evidence and explicit gaps.
+- Trace direct service calls, module API reads, commands, callbacks, acknowledgements and production-reachable scheduled/background paths; the completed inventory and pairwise matrix record the resulting classifications.
+- Record Stock and Leasing registry mismatches against their owning work without prematurely changing implementation; discrepancies remain visible in the reconciliation.
+- Reconcile Treasury-to-Leasing implementation with domain/ownership documentation; retain any remaining doc defect with its owning issue.
+- Establish Payables-to-Treasury hand-off and Loan-to-Tax summary delivery status; classify unverified or absent paths explicitly rather than infer implementation.
+- Identify and issue-link independently actionable business-contract or module-boundary remediation after duplicate search and canonical issue-standard review.
+
+**Historical status at the end of the initial pass:** IN PROGRESS. Superseded by AC-01.1 completion recorded in #1109 and §7. This initial pass did not execute tests.
 
 
 ## 11.6 Books-to-subledger control-balance queries
@@ -296,7 +418,7 @@ Receivables emits AR_CASH_RECEIVED to Books when the customer receipt is recorde
 - **Registry metadata:** the Stock and Leasing table/dispatcher names do not match inspected source. #1045 owns registry/posting-rules reconciliation; #1109 records the business-interaction mapping and must not independently rewrite the technical registry.
 - **Books reconciliation queries:** the control-balance query coverage and transport differences above are recorded for #1041's reconciliation assurance. No new query-consolidation issue is created at this stage because the current transport variation may be deployment-driven rather than duplicated business functionality.
 
-**AC-01.1 status:** IN PROGRESS — the inventory now includes current Books event/command paths, selected non-Books interactions, and Books-to-subledger read queries. Remaining source and route coverage is still required before the interaction set can be called complete.
+**Historical status at the time of this note:** IN PROGRESS. Superseded by the completed AC-01.1 inventory and verification recorded in #1109 and §7 of this document.
 
 
 ## 11.8 Specification-declared interactions not verified as current runtime paths
@@ -364,7 +486,7 @@ The bridge returns null for module keys without one of those branches. The follo
 
 The difference between a module exposing a reconciliation endpoint and Books actually invoking it must remain explicit. #1041 AC-05 owns the contract, coverage and reconciliation decision; #1045 owns registry and posting-rule status reconciliation. The focused implementation follow-up is [#1119](https://github.com/chrissherlock/entry/issues/1119); #1041 AC-05 retains the parent-level reconciliation gate.
 
-**AC-01.1 status:** IN PROGRESS — source-backed inventory distinguishes current runtime paths, service/test-only paths, declared-but-unimplemented interactions, legacy compatibility surfaces and Books reconciliation queries. Ten focused follow-ups (#1110–#1119) track independently actionable gaps. The complete all-module emitter/route/worker/recovery inventory remains open; no tests were executed in this review.
+**Historical status at the time of this note:** IN PROGRESS. Superseded by AC-01.1 completion. The source-backed inventory now distinguishes current runtime paths, service/test-only paths, declared-but-unimplemented interactions, legacy compatibility surfaces and Books reconciliation queries. Follow-up issues track implementation and conformance gaps; their existence does not mean the inventory itself is incomplete. No tests were executed in this historical review.
 
 
 ## Expanded inventory boundary — three connected architecture layers
@@ -1231,19 +1353,17 @@ This closes the first repository-source/configuration pass, but does not inspect
 
 The shared SQLite migration runner is consumed by both Books database setup and the diagnostic trace store, but its current source dependency points back into Books:
 
-- `src/models/shared/migrations.js` imports `utcNowIso` from `src/models/ledger/db.js`.
-- `src/models/ledger/db.js` imports `runMigrations` from `src/models/shared/migrations.js` and itself imports the neutral `utcNowIso` primitive from `packages/shared-runtime/index.js`.
-- `src/models/core/db.js` and `src/models/diagnostics/trace-store.js` also import `runMigrations` directly. Core database migration and diagnostic trace-store construction therefore load the Books database module merely to obtain a generic timestamp helper.
+- `src/models/shared/migrations.js` imports `utcNowIso` directly from `packages/shared-runtime/index.js`; the shared runner no longer imports Books database internals.
+- `src/models/ledger/db.js` imports `runMigrations` from `src/models/shared/migrations.js` and imports `utcNowIso` from shared-runtime for Books-owned database operations.
+- `src/models/core/db.js` and `src/models/diagnostics/trace-store.js` also import `runMigrations` directly. These consumers no longer load the Books database module through the migration runner.
 
-This establishes a source-level circular dependency:
+The previous source-level circular dependency (`src/models/ledger/db.js → src/models/shared/migrations.js → src/models/ledger/db.js`) is removed by the neutral shared-runtime import.
 
-`src/models/ledger/db.js → src/models/shared/migrations.js → src/models/ledger/db.js`
+The intended dependency direction is that the migration runner consumes neutral platform/runtime primitives and is then consumed by database-owning components such as Books, Core and diagnostics. It must not depend on one of those consumers. `src/models/shared/migrations.js` now imports the existing `packages/shared-runtime` `utcNowIso` export directly; no new timestamp utility or migration framework is required.
 
-The intended dependency direction is that the migration runner consumes neutral platform/runtime primitives and is then consumed by database-owning components such as Books, Core and diagnostics. It must not depend on one of those consumers. The existing `packages/shared-runtime` `utcNowIso` export is the appropriate neutral dependency; no new timestamp utility or migration framework is required.
+**Ownership and remediation:** [#1134](https://github.com/chrissherlock/entry/issues/1134) owns replacing the Books import with the existing shared-runtime primitive, preserving migration behaviour, and adding focused dependency/regression verification. The code change and static dependency regression are implemented on `work/1134-neutral-migration-runner`; final acceptance follows CI. #1109 records the dependency and its consumers; it does not absorb the code change.
 
-**Ownership and remediation:** [#1134](https://github.com/chrissherlock/entry/issues/1134) owns replacing the Books import with the existing shared-runtime primitive, preserving migration behaviour, and adding focused dependency/regression verification. #1109 records the dependency and its consumers; it does not absorb the code change.
-
-**Status:** CONFIRMED SOURCE-LEVEL DEPENDENCY DEFECT; runtime impact and regression behaviour remain to be verified. Source inspection only; no tests executed in this catalogue pass.
+**Status:** IMPLEMENTED — awaiting focused/full CI verification. The source dependency now points only to shared-runtime; no migration policy, schema version or database ownership change is made.
 
 ### 11.24.14 Shared CSV and UI package consumer boundaries
 
@@ -1288,7 +1408,7 @@ The repository contains background execution primitives, but no common scheduler
 **Diagnostic trace-store worker**
 
 - `src/models/diagnostics/trace-store.js` optionally starts a Node worker thread to batch-write trace events to the SQLite trace store. It uses a bounded queue, worker lifecycle/error handling and explicit close/terminate behaviour; the worker is unref'd while idle and ref'd while work/close is in flight.
-- This is diagnostic persistence, not a business scheduler or durable audit writer. Queue/worker failure may drop diagnostic events; the authoritative audit/business records remain separately owned. Worker failure/restart and Catalog/single-DB deployment coverage are documented in §11.26.13 and remain to be tested.
+- This is diagnostic persistence, not a business scheduler or durable audit writer. Queue/worker failure may drop diagnostic events; the authoritative audit/business records remain separately owned. Deterministic worker-failure and Catalog/single-DB deployment tests are now being added under #1139 / PR #1140; execution and CI evidence remain pending.
 
 **Other timers and delivery timeouts**
 
@@ -1301,38 +1421,42 @@ The repository contains background execution primitives, but no common scheduler
 
 ### 11.24.16 Platform-service-to-Books generic helper dependency boundary
 
-The platform-owned Core, Catalog, ERP identity and shared middleware domains currently import generic transaction/time/money helpers from the Books ledger database module. This is distinct from the shared migration-runner cycle in §11.24.13 and is not covered by the completed satellite import migration in #1121.
+The original fifteen Core/Catalog/ERP/shared-middleware consumers and the additional 34 `src/models` consumers plus five satellite migration/legacy scripts now obtain generic transaction/time primitives directly from `packages/shared-runtime/index.js`. The Books DB module imports these primitives internally for its own implementation but no longer re-exports them. The separate shared migration-runner import was corrected under #1134.
 
-**Confirmed direct consumers**
+**Migrated consumers**
 
-| Core service | Current Books import |
-|---|---|
-| `src/models/core/audit.js` | `utcNowIso`, `withTransaction` |
-| `src/models/core/governance.js` | `utcNowIso` |
-| `src/models/core/idempotency.js` | `utcNowIso`, `withTransaction` |
-| `src/models/core/membership-provisioning.js` | `utcNowIso`, `withTransaction` |
-| `src/models/core/onboarding.js` | `utcNowIso` |
-| `src/models/core/parties.js` | `utcNowIso`, `withTransaction` |
-| `src/models/core/reference-data.js` | `utcNowIso` |
-| `src/models/core/system-currency.js` | `utcNowIso`, `withTransaction` |
-| `src/controllers/core.js` | `withTransaction`; `formatCentsToDecimal` from Books accounting helpers (neutral equivalent: `formatMinorUnits(cents, 2)`) |
-| `src/middleware/logger.js` | `utcNowIso` |
-| `src/middleware/idempotency.js` | `utcNowIso` |
-| `src/models/catalog/deidentify.js` | `utcNowIso` |
-| `src/models/erp/identity-verification-schema.js` | `withTransaction` |
-| `src/models/erp/erp-db.js` | `utcNowIso` (also imports Books `LedgerError`; separate error-type dependency is outside #1135) |
-| `src/models/erp/identity-verification.js` | `withTransaction` |
+| Platform area | Consumers | Neutral primitives |
+|---|---|---|
+| Core models | `src/models/core/audit.js`, `governance.js`, `idempotency.js`, `membership-provisioning.js`, `onboarding.js`, `parties.js`, `reference-data.js`, `system-currency.js` | `utcNowIso`, `withTransaction` |
+| Core controller | `src/controllers/core.js` | `withTransaction`, `formatMinorUnits(cents, 2)` |
+| Catalog | `src/models/catalog/deidentify.js` | `utcNowIso` |
+| ERP identity/database | `src/models/erp/identity-verification-schema.js`, `erp-db.js`, `identity-verification.js` | `withTransaction`, `utcNowIso` |
+| Shared middleware | `src/middleware/logger.js`, `idempotency.js` | `utcNowIso` |
 
-The equivalent neutral exports already exist in `packages/shared-runtime/index.js` and `packages/shared-runtime/money.js`. After #1121, the Books database facade delegates generic transaction/time helpers to shared-runtime while retaining its public compatibility API and tracing bridge registration. Core model services/controllers, shared middleware, Catalog de-identification and ERP identity-schema services should consume the neutral primitives directly; they should not load Books ledger persistence/accounting wrappers merely to obtain generic mechanics.
+**Additional direct consumers migrated under #1193**
 
-Core-specific `CoreError`, schema ownership, governance, membership, audit policy, party/reference-data rules and system-currency business behaviour remain Core-owned. The tracing bridge is registered by central application composition through `src/middleware/request-tracing.js`; it is not a reason for Core service modules to import Books DB.
+| Platform/domain area | Consumers | Shared-runtime primitives |
+|---|---|---|
+| Accounting | `src/models/accounting/commands.js`, `dimensions.js`, `ledger-events.js`, `posting-rules.js`, `posting-rule-presets.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
+| Auth | `src/models/auth/auth.js`, `audit.js`, `totp-mfa.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
+| Catalog / Commercial / ERP | `src/models/catalog/catalog.js`, `change-packages.js`, `src/models/commercial/lifecycle.js`, `src/models/erp/legal-entity-admin.js` | `withTransaction`, `utcNowIso` |
+| Finance | `src/models/finance/budgets.js`, `fx.js`, `novated-lease.js`, `tax.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
+| Integrations | `src/models/integrations/modules.js`, `identities.js`, `outbox.js` | `runInTransaction`, `utcNowIso` |
+| Ledger | `src/models/ledger/reconciliation.js`, `periods.js`, `recurring.js`, `control-account-role-mutations.js`, `ledger.js`, `control-account-role-migration.js`, `governance-audit-outbox.js`, `bank-rules.js`, `reporting-extensions.js` | `runInTransaction`, `utcNowIso` |
+| Operations | `src/models/operations/approvals.js`, `assets.js`, `payables.js`, `receivables.js` | `runInTransaction`, `utcNowIso` |
+| Tutorials / shared infrastructure | `src/models/tutorials/tutorial.js`, `src/models/shared/migrations.js` | `utcNowIso` (migration runner corrected under #1134) |
+| Satellite migration/legacy scripts | `apps/loans/migrate.js`, `apps/stock/migrate.js`, `apps/leases/migrate.js`, `apps/payroll/migrate.js`, `apps/receivables/migrate-legacy.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
+| Integration tests | `test/integration/books/transaction-savepoints.test.js`, `test/integration/catalog/migrate-to-catalog-admin-eligibility.test.js`, `test/integration/core/books-admin-no-silent-promotion.test.js`, `test/integration/cross-module/master-plan-unification.test.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
 
-**Error-class dependency:** `src/models/erp/erp-db.js` is one of 18 non-Books consumers of Books `LedgerError`; the broader Leasing/Loans/Payroll/Stock/ERP consumer set and error-handler compatibility are recorded in §11.24.19 and owned by [#1136](https://github.com/chrissherlock/entry/issues/1136). This is distinct from #1135's generic transaction/time/money helper migration.
+The Core controller now formats integer-cent values with the neutral `formatMinorUnits(value, 2)` function. This uses exact minor-unit formatting and does not route through Books accounting helpers. The neutral transaction helper remains the same `runInTransaction` implementation, including nested SAVEPOINT handling and rollback. UTC timestamps retain `Date.prototype.toISOString()` output.
 
-**Ownership and remediation:** [#1135](https://github.com/chrissherlock/entry/issues/1135) owns the fifteen-file generic import correction, semantic-preservation tests and architecture regression invariant. #1109 records the dependency and its consumers; it does not absorb the code change. The separate shared migration-runner cycle is owned by [#1134](https://github.com/chrissherlock/entry/issues/1134).
+Core-specific `CoreError`, schema ownership, governance, membership, audit policy, party/reference-data rules and system-currency business behaviour remain Core-owned. The tracing bridge remains registered centrally by `src/middleware/request-tracing.js`. `src/models/ledger/db.js` retains its Books database/schema/domain exports and tracing hooks, but no longer re-exports generic transaction/time primitives.
 
-**Status:** CONFIRMED SOURCE-LEVEL DEPENDENCY DEFECT; runtime impact and regression behaviour remain to be verified. Source inspection only; no tests executed in this catalogue pass.
+**Separate dependency:** `src/models/erp/erp-db.js` retains its neutral `HttpError` import. Any remaining Books `LedgerError` consumer migration belongs to #1136, not #1135. The shared migration-runner cycle remains owned by #1134.
 
+**Ownership and evidence:** [#1135](https://github.com/chrissherlock/entry/issues/1135) owns this fifteen-consumer migration and its regression invariant. `test/unit/shared/satellite-module-boundaries.test.js` now asserts that the fifteen consumers use shared-runtime and that the Core controller does not import Books accounting formatting helpers. Implementation merged in [PR #1191](https://github.com/chrissherlock/entry/pull/1191), merge commit `222bdc52673c74e993b3737b104a4f777f505df5`. Exact-head PR CI [#52723885525](https://github.com/chrissherlock/entry/actions/runs/52723885525) and post-merge main CI [#52724066163](https://github.com/chrissherlock/entry/actions/runs/52724066163) both passed 20/20 jobs.
+
+**Status:** The original fifteen-consumer phase is IMPLEMENTED, MERGED AND CI-VERIFIED. The Books-side direct-consumer migration and generic facade-export retirement are tracked by #1193; the shared migration-runner dependency is separately completed under #1134.
 
 ### 11.24.17 Catalog Admin change-package promotion into Books
 
@@ -1477,6 +1601,12 @@ The same options also include `resolveAudit`, which resolves shared audit infras
 | Receivables | `resolveEntryLedger` and `resolveEntryTax` | Calls Books `resolveLedger()` for functional currency and Books tax model `getTaxCodeVersion()` for effective-dated tax-code metadata | [#1031 AC-08.1](https://github.com/chrissherlock/entry/issues/1031) |
 | Legacy `apps/leases` compatibility app | Books ledger facade and Books DB handle | Resolves Books ledgers/accounts and directly queries Books journal lines for live account balances | [#159](https://github.com/chrissherlock/entry/issues/159) owns removal of this duplicate legacy app and its adapters |
 
+**Accounting-helper import detail**
+
+- Payroll's `apps/payroll/csv-parser.js` imports `parsePositiveCents` and `parseNonNegativeCents` from `src/models/ledger/accounting-helpers.js`. These are pure monetary parsing wrappers; they do not read Books records. The helper facade is nevertheless Books-owned, and this remains a documented accounting-helper dependency under the explicit exception recorded by #1121. Do not classify it as a module-to-module data query.
+- Payroll's `apps/payroll/accounting-configuration.js` and `apps/payroll/run-lifecycle-service.js`, and Stock's `apps/stock/inventory-service.js`, also import `findActiveAccount` from that facade. `findActiveAccount(db, ledgerId, accountId, label)` directly queries the Books `accounts` table, scoped by account ID and ledger ID. This is part of the prohibited Books database access already assigned to Payroll [#1035 AC-07.1](https://github.com/chrissherlock/entry/issues/1035) and Stock [#1110](https://github.com/chrissherlock/entry/issues/1110); the published Books account-query contract must replace it. The adjacent pure parse/format helper imports must remain distinguished from this DB lookup.
+- `formatCentsToDecimal` is a thin wrapper over the neutral `formatMinorUnits` money primitive. Its use does not itself require a Books database/API call; keep any future extraction or error-contract change within the approved shared-runtime/accounting-helper boundary rather than duplicating the module remediation.
+
 **Migration distinction**
 
 `resolveSourceEntryDb` is also used by some satellite startup migration functions to import legacy Books-owned rows into isolated module databases. That is not permission for a general Books DB handle to remain available to normal module runtime services. Any required one-time migration must be a separately authorised, bounded migration operation with explicit source/target scope, backup, idempotency, audit and exit condition. Runtime account lookups, currency/tax metadata, journal history, balances and posting must use published Books APIs.
@@ -1513,37 +1643,46 @@ The same options also include `resolveAudit`, which resolves shared audit infras
 
 The source review distinguishes three separate controls:
 
-1. **Authentication:** establish the authenticated human/service principal.
+1. **Authentication:** establish the authenticated human/service principal and trusted initiating-principal context.
 2. **Module entitlement:** determine whether the module is enabled and the principal has a grant to access it.
-3. **Action authority:** determine whether that principal may perform this specific operation, with the required role, permission, delegation and scope.
+3. **Action authority:** determine whether that principal may perform this specific operation, with the required capability, domain role, delegation, resource scope and business-state constraints.
 
-These controls are complementary. A successful module-entitlement check is not, by itself, proof of permission to perform every operation in that module.
+A successful module-entitlement check is not proof of permission to perform every operation in that module. A service-level maker/checker or state-transition rule is not proof that the actor holds the role required to initiate that operation.
+
+**Accepted architecture decision — module-owned authorization enforcement (2026-12-29)**
+
+- Each business module MUST own its final server-side authorization decision and enforcement boundary for every operation exposed by its API. The receiving module decides whether the authenticated caller/initiating principal may perform the requested operation against the target resource.
+- Each module-owned boundary independently evaluates the canonical action capability and effective `G_dep` prerequisites, identity-aware `G_sod` constraints, caller/producer/delegation context, tenant/book/entity/ledger/resource scope, module-specific roles, workflow state and business invariants. It fails closed before side effects.
+- There is no shared cross-module `authorizeCapability()` / `requireCapability()` or `requirePermission()` decision point that grants or denies domain actions on behalf of all modules. The historical #133 capability guard and shared permission middleware are migration paths, not the target architecture.
+- Shared authentication and trusted identity-context validation, canonical Permission DAG vocabulary/graph semantics, policy governance/version metadata and distribution, audit/provenance/correlation primitives, denial schemas, fixtures and cross-module conformance tests MAY be reused. They cannot issue a final allow/deny decision that a module treats as a substitute for its own decision.
+- `requireAppAccess()` remains a coarse shared module-entitlement/mutation gate. It is not an action-level authorization decision and must never be cited as proof that a sensitive operation is authorized.
+- Common contracts prevent twelve divergent permission languages; module-owned implementations and tests prevent one central guard becoming a universal authorization authority. A decision or grant for one module must never authorize another module's operation.
 
 **Shared middleware behaviour**
 
 - `src/app.js::requireAppAccess()` is applied to the canonical satellite API routers through app composition.
 - It checks authenticated principal presence, module enablement and the user's module grant.
 - On mutations, it blocks viewer/auditor write access; it requires approver/owner operational roles for paths matching the generic approval-route pattern; it blocks the Payables `ap_clerk` domain role from payment-batch approval; and it blocks the Treasury `bank_reconciler` domain role from initiating a Treasury payment.
-- `src/app.js::requirePermission(permission)` is a separate action-level middleware backed by `actorHasPermission()`. The generic `requireAppAccess()` checks do not evaluate arbitrary named action permissions.
+- `src/app.js::requirePermission(permission)` is a separate shared action-level middleware backed by `actorHasPermission()`. It is evidence of current implementation, not the target module-owned decision boundary.
 
 **Observed route-level adoption**
 
 | Module | Source-backed route controls | Inventory disposition |
 |---|---|---|
-| Books | Core controller routes use `requirePermission()` for named Books permissions. | Explicit action guard exists; complete route-by-route coverage still needs reconciliation. |
-| Leasing | `apps/leasing/app.js` mounts the API behind authentication and `requireAppAccess()`; no per-route `requirePermission()`, `requireDomainRole()` or `requireCapability()` call was found in that app file. | Generic module/mutation guard only at the inspected route boundary; action-specific adoption remains to be reconciled. |
-| Loans | `apps/loans/app.js` uses `requirePermission()` for facility and statement operations and a dedicated outbox privilege check. The interest-cycle route remains a known exception. | PARTIAL; #1033 AC-08.2 owns the specific interest-cycle correction. |
-| Stock | `apps/stock/app.js` uses `requirePermission()` for item and movement operations, in addition to the shared module guard. | Explicit action guards exist for selected routes; complete route coverage remains to be reconciled. |
-| Payroll | `apps/payroll/app.js` uses `requirePermission('payroll.manage')` for run, calculation and dispatch operations, with a separate accounting-configuration guard. | Explicit action guards exist for selected routes; complete route coverage remains to be reconciled. |
-| Payables | `apps/payables/app.js` applies authentication and `requireAppAccess()` to the API; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; payment and approval authority needs explicit module review. |
-| Receivables | `apps/receivables/app.js` combines `requireAppAccess()` with `requireDomainRole()` and `requireCapability()` on selected credit, approval, collections and cash operations. Some read and outbox routes do not carry a route-specific domain guard. | PARTIAL; reconcile every route and distinguish role-appropriate reads from sensitive operations. |
-| Tax | `apps/tax/app.js` applies authentication and `requireAppAccess()`; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; assessment and period-decision authority needs explicit module review. |
-| Treasury | `apps/treasury/app.js` applies authentication and `requireAppAccess()`; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; payment approval, release, reconciliation and recovery authority need explicit module review. |
-| Assets | `apps/assets/app.js` applies authentication and `requireAppAccess()`; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; acquisition, depreciation and disposal authority needs explicit module review. |
-| Projects | `apps/projects/app.js` applies authentication and `requireAppAccess()`; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; CapEx approval and WIP/billing authority need explicit module review. |
-| Investments | `apps/investments/app.js` applies authentication and `requireAppAccess()`; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; trade and future corporate-action authority needs explicit module review. |
+| Books | Core controller routes use shared `requirePermission()` for named Books permissions. | Explicit action checks exist, but the final decision path is shared; migrate to a Books-owned boundary and complete route coverage. |
+| Leasing | `apps/leasing/app.js` mounts the API behind authentication and `requireAppAccess()`. The manual `POST /api/v1/outbox/dispatch` route additionally uses Leasing-specific `LEASE_ACCOUNTANT` / `LEASING_ADMIN` role checks for `OUTBOX_DISPATCH`; no general per-route `requirePermission()`, `requireDomainRole()` or `requireCapability()` adoption was found in the inspected app. | The dispatch role check is explicit, but the route set still needs a complete module-owned action map and migration from shared/coarse gates. |
+| Loans | `apps/loans/app.js` uses shared `requirePermission()` for facility and statement operations and a dedicated outbox privilege check. The interest-cycle route remains a known exception. | PARTIAL; #1033 AC-08.2 owns the specific interest-cycle correction; migrate final decisions to a Loans-owned boundary. |
+| Stock | `apps/stock/app.js` uses shared `requirePermission()` for item and movement operations. The separate `POST /api/v1/outbox/dispatch` route has generic module access but no operation-specific dispatch authority; it accepts module GUID from request header/body. | PARTIAL; #1106 owns consumables dispatch authority and trusted producer identity; #1110 owns the direct Books inventory command boundary. |
+| Payroll | `apps/payroll/app.js` uses shared `requirePermission('payroll.manage')` for run, calculation and dispatch operations, with a separate accounting-configuration guard. Payroll's detached Leasing acknowledgement worker is system-initiated, not a human route action. | Explicit shared permission checks exist for selected routes, but they are not module-owned final decisions; map system-worker authority separately. |
+| Payables | `apps/payables/app.js` applies authentication and `requireAppAccess()` to the API; no per-route named permission/domain-role/capability guard was found in the inspected app. | Generic module/mutation guard only at the inspected route boundary; payment and approval authority needs explicit module-owned decisions. |
+| Receivables | `apps/receivables/app.js` combines `requireAppAccess()` with `requireDomainRole()` and `requireCapability()` on selected credit, approval, collections and cash operations. Some read and outbox routes do not carry a route-specific domain guard. | PARTIAL; migrate the final decision to a Receivables-owned boundary and reconcile every route. |
+| Tax | `apps/tax/app.js` applies authentication and `requireAppAccess()`; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; assessment and period-decision authority needs explicit module-owned decisions. |
+| Treasury | `apps/treasury/app.js` applies authentication and `requireAppAccess()`; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; payment approval, release, reconciliation and recovery authority need explicit module-owned decisions. |
+| Assets | `apps/assets/app.js` applies authentication and `requireAppAccess()`; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; acquisition, depreciation and disposal authority needs explicit module-owned decisions. |
+| Projects | `apps/projects/app.js` applies authentication and `requireAppAccess()`; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; CapEx approval and WIP/billing authority needs explicit module-owned decisions. |
+| Investments | `apps/investments/app.js` applies authentication and `requireAppAccess()`; no per-route named permission/domain-role/capability guard was found. | Generic module/mutation guard only at the inspected route boundary; trade and future corporate-action authority needs explicit module-owned decisions. |
 
-The absence of a route-level middleware call is not by itself proof that every operation is unauthorised: the generic module guard still applies, and services may enforce business-state or segregation-of-duties rules. Those controls must not be confused with a role/permission grant for the action.
+The absence of a route-level middleware call is not by itself proof that every operation is unauthorised: the generic module gate still applies, and services may enforce business-state or segregation-of-duties rules. Those controls must not be confused with a module-owned decision that proves the actor has authority for the specific action and scope.
 
 **Service-level control distinctions observed**
 
@@ -1557,15 +1696,17 @@ The absence of a route-level middleware call is not by itself proof that every o
 
 - `test/integration/cross-module/satellite-roles-and-core-rbac.test.js` exercises the shared middleware's viewer write denial, AP Clerk payment-batch approval denial and Bank Reconciler payment-initiation denial.
 - `test/integration/catalog/wave1-auth-hardening.test.js` exercises a viewer's denied Stock/Leasing configuration write.
-- These tests prove the specific generic module-role rules above. They do not prove that every sensitive module action has a named permission or documented domain-role decision.
+- These tests prove the specific generic module-role rules above. They do not prove that every sensitive module action has a module-owned authorization decision or that one module's allow decision cannot authorize another module's operation.
 
 **Ownership**
 
-- #1104 AC-05 owns the common receiver-authorisation rule and the distinction between module entitlement and action permission.
-- Existing module lifecycle issues own module-specific route adoption and negative tests: #1030 Payables, #1031 Receivables, #1032 Treasury, #1033 Loans, #1034 Leasing, #1035 Payroll, #1036 Stock, #1037 Tax, #1038 Assets, #1039 Projects and #1040 Investments.
-- #1109 records the route/service adoption map and dependency ownership. It does not implement module permission changes.
+- #1104 AC-05 owns the common security contract and module-owned enforcement architecture.
+- #1137 owns complete API-route inventory, explicit authority mapping, drift detection and cross-module allow/deny assurance.
+- #1138 owns transitional containment of the historical shared capability-guard SoD defect and its retirement coordination; it is not a prerequisite for new module-owned boundaries.
+- Existing module lifecycle issues own module-specific implementation and negative tests: #1030 Payables, #1031 Receivables, #1032 Treasury, #1033 Loans, #1034 Leasing, #1035 Payroll, #1036 Stock, #1037 Tax, #1038 Assets, #1039 Projects and #1040 Investments.
+- Outbox dispatch remains separately owned by #1106–#1108. #1109 records the route/service adoption map and dependency ownership; it does not implement module authorization changes.
 
-**Disposition:** PARTIAL. The common module gate and selected action/domain-role controls are source-backed, but action-authorisation adoption is not complete or uniformly evidenced across the 12 modules. Each owning module issue must reconcile its complete route set, document explicit business-authority decisions where a named permission is not appropriate, and add positive/negative tests for sensitive actions. No tests were executed in this source/documentation pass.
+**Disposition:** PARTIAL. The shared module gate and selected shared action/domain-role controls are source-backed, but module-owned action-authorisation adoption is not complete or uniformly evidenced across the 12 modules. Each owning module issue must reconcile its complete route set, implement its own final decision boundary, document explicit business-authority decisions where a named permission is not appropriate, and add positive/negative tests for sensitive actions. No tests were executed in this source/documentation pass.
 ### 11.25.1 External transport distinction and outbound HTTP consumer map
 
 The targeted source scan distinguishes same-origin browser traffic, first-party Entry service calls, generic third-party webhook egress and sample/test clients. They are not interchangeable.
@@ -1962,7 +2103,7 @@ The architecture should standardise reconciliation request/result semantics, sco
 1. Trace actual audit writer call sites and adapters for all 12 modules; distinguish durable audit decisions from operational state, actor columns, logs and outbox payloads.
 2. Trace one representative cross-module business action end-to-end, from initiating request through producer persistence, outbox, receiver validation, Books journal and audit records; include retry/replay and failure paths.
 3. Prove correlation/causation and initiating-principal continuity across synchronous and asynchronous boundaries, including background workers and operator recovery.
-4. Verify durable trace-store configuration and cross-process related-trace traversal in Catalog-managed and single-database deployments; explicitly test queue saturation, worker failure, pruning and store-unavailable behaviour.
+4. **Completed by #1139:** verify durable trace-store configuration/ownership in Catalog-managed and single-database deployments, worker failure, queue accounting, flush/close behaviour, pruning coverage and tenant-safe partial/store-unavailable reads. **Still outstanding:** prove cross-process related-trace traversal and operational availability across workers; do not confuse this with durable audit traversal owned by #1103.
 5. Define a cross-store audit query/traversal interface or equivalent operator workflow, with tenant isolation, access controls, pagination, integrity status and explicit partial/unavailable results.
 6. Inventory reconciliation callers and responses across all modules; verify as-of semantics, completeness, stale/unavailable results, control-account mapping and exception traceability.
 7. Verify trace-header propagation for every outbox adapter and receiving middleware, not only the explicit Books adapter.\n8. Add contract/conformance and failure/replay tests. No tests were executed in this documentation/source-review step.
@@ -2210,31 +2351,50 @@ The source and existing test inventory were reconciled against the outstanding t
 - `close()` waits for queued work where possible and terminates a worker already marked failed. A forced process termination can still lose queued diagnostic events.
 - This is an intentional diagnostics fail-open boundary for business operations, not a durability guarantee for audit evidence. Missing traces must never be interpreted as proof that no business action occurred.
 
-**Existing test evidence — inspected, not executed in this pass**
+**Initial test inventory — inspected on 2026-12-29 before #1139 implementation**
 
 | Test | Existing coverage | Remaining limitation |
 |---|---|---|
-| `test/integration/core/request-trace-store.test.js` | Durable persistence across store instances; tenant filtering; trace-count pruning with cascading event cleanup; per-trace event cap; retention expiry; bounded queue/drop behaviour; downstream lookup by upstream trace ID with tenant filtering; upstream retention after event trimming; v3→v4 migration; batched trimming/recounting; trace-ID case normalization. | The bounded-queue test proves a third event is dropped with a two-event queue. No deterministic worker `error`/unexpected-exit injection test was found. |
+| `test/integration/core/request-trace-store.test.js` | Initial coverage: durable persistence, tenant filtering, pruning, retention, bounded queue, correlation, migration and trace-ID normalization. | Initial gap: no deterministic worker `error`/unexpected-exit injection. Addressed by #1139 tests below. |
 | `test/integration/core/request-tracing-store.test.js` | Worker-backed traces are immediately visible in the in-process cache before durable flush; detached background work creates and persists a trace when no HTTP context exists. | Does not prove every production module worker passes the configured tracer/context. |
 | `test/unit/shared/request-tracing.test.js` | In-memory retention, upstream/W3C correlation, tenant/request search, redaction, asynchronous span restoration, concurrency isolation and fallback when the store's record operation fails. | Exercises request-tracer fallback, not an actual trace-store worker crash or process termination. |
-| `test/integration/catalog/catalog-trace-store-option.test.js` | `disableTraceStore: true` leaves `catalog.traceStore` null and does not create `traces.db`. | Does not prove Catalog's default durable-store construction, failure-to-create fallback, or the full single-database injected/uninjected app wiring. |
-| `test/integration/catalog/request-tracing-auth.test.js` | Catalog-wide versus tenant-scoped trace search/detail/export access and sanitised trace bundles. | Does not test related-trace access when persistence is partial or unavailable; it also does not prove audit-history traversal across module-owned durable records. |
+| `test/integration/catalog/catalog-trace-store-option.test.js` | `disableTraceStore: true` leaves `catalog.traceStore` null and does not create `traces.db`. | Initial gap: default construction, fallback and app ownership. Addressed by #1139 tests below. |
+| `test/integration/catalog/request-tracing-auth.test.js` | Initial coverage: Catalog-wide versus tenant-scoped search/detail/export access and sanitised bundles. | Initial gap: partial/throwing related reads and explicit diagnostic-versus-audit limitation. Addressed by #1139 tests below; audit-history traversal remains owned by #1103. |
 
 **Tenant-scoped related-trace path observed in source**
 
 - The export route passes the authenticated tenant's server-resolved `activeSlug` to `requestTracing.findRelatedTraces()`.
 - It then filters the retrieved related trace details again against that same tenant slug. The selected trace is also rejected as not found if its tenant does not match.
 - When the durable store becomes unavailable, the request tracer falls back to its local in-process trace cache. Related-trace lookup and the export route retain the tenant filter on that local path.
-- This establishes the source-level tenant filter on both durable and local-cache paths. It does **not** prove that related traces from other workers remain available during a partial store failure, or that a cross-tenant result cannot escape under injected store errors; deterministic failure-injection coverage remains outstanding.
+- This establishes the source-level tenant filter on both durable and local-cache paths. #1139 now proves that partial related rows, throwing detail reads and throwing related-query reads preserve the authenticated tenant filter. It does **not** prove that traces held only by other workers remain available during partial store failure; cross-process availability/traversal remains a separate open question.
 
-**Remaining verification**
+**Verification outcomes — #1139**
 
-1. Add deterministic coverage for worker `error` and unexpected exit, including queued/in-flight event accounting, flush/close completion and subsequent record rejection.
-2. Prove Catalog default durable-store creation and fallback when the store cannot be created, plus single-database explicit-injection and in-memory-default behaviour at app level.
-3. Exercise tenant-scoped related-trace access when persistence is partial or the durable store's related-trace/detail reads fail; verify no cross-tenant trace is returned and document that traces from other workers may be unavailable.
-4. Keep durable audit traversal independent: missing, dropped or pruned trace events must not break the durable business-action chain.
+1. **Worker lifecycle — VERIFIED.** The injected Worker-compatible test double exercises worker `error`, unexpected `exit` (including an exit following `error`), in-flight plus queued event accounting, flush settlement, later-record rejection, close/termination and batch `write-error` continuation.
+2. **Catalog and single-database deployment — VERIFIED.** Tests prove default durable-store construction at the Catalog's resolved `traces.db` path, propagation of resolved limits, fail-open fallback when construction throws, Catalog ownership across app shutdown, single-database in-memory default, and app closure of an explicitly injected store without closing the caller-owned Books DB.
+3. **Tenant-safe related trace reads — VERIFIED.** Partial related-row results, a throwing detail read and a throwing related-query read all preserve authenticated tenant filtering. The export explicitly states that missing diagnostic traces are not evidence that a business action did not occur or that durable audit history is absent.
+4. **Audit independence — VERIFIED at the diagnostics boundary.** The API and documentation distinguish best-effort trace storage from authoritative business/audit records. Traversal and durability of those distributed audit records remain owned by #1103; trace propagation remains owned by #1129.
 
-**Disposition:** Existing tests cover normal persistence, queue-capacity, pruning, retention, correlation and ordinary tenant isolation. Source inspection confirms Catalog/single-database ownership and the tenant filter on related-trace export. Worker failure injection, full app deployment wiring and partial-persistence related-trace tests remain unverified. No tests were executed in this source/documentation pass. #1103 retains audit traversal/durability; #1129 retains cross-module propagation; this catalogue records the shared-service evidence and gaps.
+**Executed evidence:** On PR head `89be9e547967b7891be755b825d23922fa392284`, CI's per-file diagnostic command passed both affected files:
+- `node --test --test-skip-pattern="PDF text-layer extraction|Tesseract OCR" --test-reporter=spec test/integration/core/request-trace-store.test.js` — PASS.
+- `node --test --test-skip-pattern="PDF text-layer extraction|Tesseract OCR" --test-reporter=spec test/integration/catalog/request-tracing-auth.test.js` — PASS.
+The exact CI command is executed with a 90-second timeout by `scripts/ci-diagnose-test-files.sh`. ESLint, browser smoke, PDF/OCR and dependency-audit checks also passed.
+
+**Full-suite CI limitation:** [CI run #52530248008](https://github.com/chrissherlock/entry/actions/runs/52530248008) remains red because the four full-suite shards reproduce the same 18 failing test cases found on base `main` at [CI run #52524376153](https://github.com/chrissherlock/entry/actions/runs/52524376153), with no additional failing test names on this branch. Fifteen test files fail in the isolated diagnostic summary on both base and PR. These existing failures are outside #1139 and are not represented as passing CI.
+
+**Disposition:** All eight #1139 acceptance gates are VERIFIED by focused exact-head test evidence. The repository-wide baseline test failures remain visible and are not silently waived or attributed to this PR. #1103 retains audit traversal/durability; #1129 retains cross-module propagation.
+
+### 11.26.13 implementation and verification result — 2026-12-30
+
+The deterministic trace-store verification package was reconciled onto current `main` and merged through [PR #1176](https://github.com/chrissherlock/entry/pull/1176), commit `5646476c46dd8eb6704e214c9409d324b9cfcfd5`. The stale original [PR #1140](https://github.com/chrissherlock/entry/pull/1140) was closed as superseded and was not merged. All eight #1139 acceptance gates are VERIFIED.
+
+- `createTraceStore()` accepts an optional `workerFactory` seam. Production continues to construct the standard Node `Worker`; tests use a controlled Worker-compatible event emitter without global monkey-patching or timing-based failure simulation.
+- `test/integration/core/request-trace-store.test.js` injects worker `error`, unexpected `exit`, and batch `write-error` while work is pending. It asserts exact-once failed-event accounting, queue clearing, flush settlement, worker availability, later-record rejection, close/termination and continued processing after an ordinary batch write error.
+- Catalog construction accepts an optional test-only `traceStoreFactory`, defaulting to the production `createTraceStore`. Integration cases cover default durable-store creation, construction-failure fallback to in-memory diagnostics, Catalog ownership across app shutdown, single-database injected-store closure and single-database in-memory default.
+- Tenant-scoped export cases inject partial related-trace results, throwing detail reads and throwing related-trace reads; the tests assert that only the authenticated tenant's traces appear and that the bundle retains its best-effort storage limitation.
+- `docs/request-tracing.md` records worker crash versus batch-write-error semantics, the absence of automatic restart/replay, deployment-specific ownership and the rule that missing diagnostic traces are not evidence of missing business/audit history. `src/app.js` includes that distinction in trace-export storage-loss limitations.
+
+**Verification status:** Reconciled PR #1176 exact-head CI [run #52698501580](https://github.com/chrissherlock/entry/actions/runs/52698501580) passed all 20 jobs. Companion stress run [#52698501603](https://github.com/chrissherlock/entry/actions/runs/52698501603) passed both 20-repetition jobs. The Catalog integration shard reported 47 passed, 0 failed; Playwright reported 6 passed. Post-merge `main` CI [run #52698616668](https://github.com/chrissherlock/entry/actions/runs/52698616668) passed all 20 jobs. The earlier baseline-failure comparison above is historical evidence from the superseded PR #1140, not the final merge gate.
 
 ### 11.26.14 Treasury → Leasing bank-evidenced provider-remittance walkthrough
 
@@ -2422,3 +2582,442 @@ A control account can be active and have an owner module key while lacking a gov
 
 **Status:** SOURCE-LEVEL ENFORCEMENT GAP CONFIRMED; the governed assignment mechanism exists, but the account lifecycle and tie-out fallback are not proven to enforce it universally. No code changed and no tests executed.
 
+
+
+## AC-01.1 completion — 2026-12-30
+
+**Inventory boundary and method**
+
+This section consolidates the source-backed interaction inventory for the 12 canonical business modules, shared platform services and external-system boundaries. It distinguishes (a) a supported production path, (b) source-level functionality that is not reachable through current application composition, (c) a receiver or declaration without a verified producer, and (d) a future/manual external workflow. It does not promote a partial path to implemented merely because a service function, registry entry, receiver route or test exists.
+
+The 12 canonical business modules are **Books, Leasing, Loans, Stock, Payroll, Treasury, Receivables, Payables, Tax, Assets, Projects and Investments**. This list matches both `MODULE_ROLE_CATALOG` in `src/models/erp/sod-conflict-matrix.js` and `CROSS_MODULE_CONTRACT_REGISTRY` in `src/models/shared/cross-module-contracts.js`. Catalog Admin, ERP/IAM governance, Entry.Core, shared packages and the legacy `apps/leases` compatibility surface are not additional canonical business modules. The legacy app is recorded as a compatibility surface, not a thirteenth module.
+
+### A. Canonical module interaction inventory
+
+| Producer | Receiver | Contract type | Supported business meaning / interaction | Source path and receiver | Lifecycle and reachability classification |
+|---|---|---|---|---|---|
+| Receivables | Books | **Business event** | `AR_INVOICE_POSTED`, `AR_CREDIT_MEMO_POSTED`, `AR_DEBIT_MEMO_POSTED`, `AR_LATE_FEE_POSTED`, `AR_CASH_RECEIVED`, `AR_CASH_APPLIED`, `AR_BAD_DEBT_PROVISION`, `AR_WRITE_OFF`. Receivables states the committed AR fact; Books derives the journal. | `apps/receivables/service.js` → `ar_events_outbox` → `dispatchReceivablesOutbox` → `POST /api/v1/ledger-events` (`src/controllers/ledger-events.js`). | **Implemented producer/delivery path; event-by-event mapping and end-to-end evidence remain partial.** Module transaction/outbox, shared claim/retry/dead-letter lifecycle, Books acknowledgement. |
+| Payables | Books | **Business event** | `PAYABLES_INVOICE_POSTED` for matched supplier invoices. | `apps/payables/service.js` → `payables_events_outbox` → `dispatchPayablesOutbox` → Books ledger-event receiver. | **Implemented** for the current invoice event path. Do not infer an active Payables payment event from legacy Books handlers. |
+| Assets | Books | **Business event** | `ASSET_CAPITALIZED`, `ASSET_DEPRECIATION_POSTED`, `ASSET_DISPOSED`. | `apps/assets/service.js` → `asset_events_outbox` → `dispatchAssetsOutbox` → Books ledger-event receiver. | **Implemented producer/delivery path; lifecycle and event coverage require the module-specific tests.** Disposal payload carries cost, accumulated depreciation, proceeds and disposal costs. |
+| Investments | Books | **Business event** | `investment.trade_buy`, `investment.trade_sell`. Handler-only dividend/corporate-action names are not current producer evidence. | `apps/investments/service.js` → `investment_events_outbox` → `dispatchInvestmentsOutbox` → Books ledger-event receiver. | **Implemented** for the two identified trade events; do not infer other emitters from Books handlers. |
+| Projects | Books | **Business event** | `PROJECT_COST_ALLOCATED`. `PROJECT_WIP_RECOGNIZED` and `PROJECT_ASSET_CAPITALIZED` are not current emitters on reviewed evidence. | `apps/projects/service.js` → `project_events_outbox` → `dispatchProjectsOutbox` → Books ledger-event receiver. | **Implemented** for the identified cost allocation event; other declared/handler-only event names remain excluded. |
+| Loans | Books | **Business event** | `LOAN_OPENING_RECORDED`, `LOAN_REPAYMENT_POSTED`, `LOAN_INTEREST_ACCRUED`, `LOAN_LIABILITY_RECLASSIFIED`, `LOAN_MODIFIED_OR_EXTINGUISHED`. `LOAN_INTEREST_ADJUSTED` is handler-only. | `apps/loans/outbox-dispatcher.js` → `loan_events_outbox` → Books ledger-event receiver and event-specific line builders. | **PARTIAL.** All five producer names are allowlisted, but only opening, repayment and interest accrual have explicit Books line-builder/default mappings in inspected source. Reclassification and modification/extinguishment gaps belong to [#1112](https://github.com/chrissherlock/entry/issues/1112). |
+| Leasing | Books | **Business event** | Generic route names include `lease.accepted`, `lease.commenced`, `lease.modified`, `lease.rate_adjusted`, `lease.casualty_settled`, `lease.terminated_early`, `lease.expired`, `lease.asset_disposed`; enterprise names include `LEASE_MODIFIED_OR_REMEASURED`, `LEASE_LIABILITY_RECLASSIFIED`, `LEASE_CASUALTY_OR_TERMINATED`, `LEASE_NOVATED_OPENING_RECORDED`, `LEASE_NOVATED_OPENING_REVERSED`. | `apps/leasing/app.js` → `transitionAndEmitEvent` → `outbox_events` → `apps/leasing/outbox-dispatcher.js::dispatchLeasingOutbox` → Books ledger-event receiver. | **PARTIAL.** Request-supplied event type/payload lacks producer-side allowlist and event-specific schema validation; #1118 owns that gap. Registry metadata is stale: it names `lease_events_outbox`/`dispatchLeaseOutbox`, while inspected source uses `outbox_events`/`dispatchLeasingOutbox`. |
+| Treasury | Books | **Business event** | `TREASURY_OPENING_RECORDED`, `TREASURY_BANK_FEE_POSTED`, `TREASURY_INTEREST_EARNED`, `TREASURY_TRANSFER_SETTLED`, `TREASURY_AR_RECEIPT_SETTLED`, `TREASURY_AP_PAYMENT_SETTLED`, `TREASURY_AP_PAYMENT_RETURNED`. Deposit handlers without a verified producer are excluded. | `apps/treasury/service.js` → `treasury_events_outbox` → `dispatchTreasuryOutbox` → Books ledger-event receiver. | **Implemented** for the listed current producer events. Settlement contracts retain source-journal and control-account checks; Treasury-to-Leasing remittance is a separate contract below. |
+| Stock | Books | **Command** (core inventory) | Purchase, sale and count operations request Books to create the corresponding journal entry. | `apps/stock/inventory-service.js` → injected Books ledger facade `createJournalEntry`. | **Source-implemented but violates the mandatory API-only module boundary.** This is an in-process command, not an outbox event; #1110 owns Stock remediation and #1104 owns the cross-cutting boundary. |
+| Stock | Books | **Business event** (consumables) | `STOCK_CONSUMABLE_PURCHASED`, `STOCK_CONSUMABLE_CONSUMED`, `STOCK_CONSUMABLE_ADJUSTED`. | `apps/stock/consumables.js` → `stock_outbox`; `apps/stock/app.js` calls `dispatchSharedOutbox` → Books ledger-event receiver. | **Implemented separate path.** Do not merge this with the core inventory command. Registry metadata is stale: it names `stock_events_outbox`/`dispatchStockOutbox`, while inspected source uses `stock_outbox` and the shared dispatcher directly. |
+| Payroll | Books | **Command** | A durable Payroll posting intent invokes Books `journal.post_external` with source `entry.payroll`; it is not a Books ledger-event outbox producer. | `apps/payroll/run-lifecycle-service.js` persists `payroll_posting_operations` before invoking the Books accounting-command path (`src/models/accounting/commands.js`). | **Implemented durable command path; exact command boundary, failure/retry and recovery evidence remain a module-specific verification item.** The Payroll registry's `hybrid` role alone does not describe it. |
+| Payroll | Leasing | **Business event**, followed by **acknowledgement/result** | Signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` reports an actually withheld employee-vehicle deduction and references the Payroll journal. Leasing's response acknowledges the persisted inbox event. | `apps/payroll/run-lifecycle-service.js` → `payroll_acknowledgement_outbox` → `apps/payroll/acknowledgement-dispatcher.js` → `POST /leasing/api/v1/employee-vehicle/payroll-deduction-events`; receiver in `apps/leasing/app.js` / `apps/leasing/enterprise-service.js`. | **Implemented signed, idempotent inbox/outbox path.** Shared claim/retry lifecycle plus Leasing-specific signature, tenant/entity/ledger and domain-linkage validation. Does not move the Leasing packaging pool or create a second Books journal. |
+| Treasury | Leasing | **Business event**, followed by **acknowledgement/result** | `PROVIDER_REMITTANCE_ACKNOWLEDGED` and `PROVIDER_REMITTANCE_REVERSED` report bank-evidenced provider remittance facts. Leasing returns the persisted inbox event identity. | `apps/treasury/service.js` → `treasury_remittance_outbox` → `apps/treasury/remittance-outbox-dispatcher.js` → `POST /leasing/api/v1/employee-vehicle/provider-remittance-events`; receiver in `apps/leasing/app.js` / `apps/leasing/enterprise-service.js`. | **Implemented signed, idempotent path.** Treasury-specific destination/persistence adapter; shared claim/retry lifecycle. Stale Leasing domain/ownership statements denying this current path must be reconciled under AC-03. |
+| Treasury | Loans | **Query** | Loan daily-interest audit reads daily cleared bank balances for a linked offset account. | `apps/loans/app.js` → Treasury context from `apps/treasury/app.js::getTreasuryContextForSlug` → `apps/treasury/service.js::getDailyClearedBalanceFeed`. | **Implemented in-process query, not a published module API.** Tenant/system selection and read authority are required contract fields; this is a confirmed API-boundary violation under #1104. |
+| Payables | Treasury | **Command / hand-off request** | `PAYABLES_PAYMENT_BATCH_HANDED_OFF` carries approved payment item, supplier, amount, currency, payment date/rail and Books invoice provenance; Treasury service returns `treasuryPaymentId`. | `apps/payables/service.js::dispatchPayablesTreasuryHandoffs` → `apps/treasury/service.js::acceptPayablesHandoff`. | **PARTIAL / NOT PRODUCTION-REACHABLE AS AN HTTP FLOW.** Service functions and tests exist, but the reviewed Payables and Treasury app routers expose no production dispatch/receiver route. Do not describe it as an active deployed hand-off. |
+| Loans | Tax | **Command / submission** | `POST /api/v1/loan-interest-summaries/ingest` accepts purpose-apportioned interest summaries. | Receiver in `apps/tax/app.js` and `apps/tax/service.js::ingestLoanInterestSummary`. | **DECLARED/RECEIVER-ONLY.** Tax receiver exists; no current Loans producer/call site was located. It is not a supported end-to-end interaction until a producer is evidenced. |
+| Leasing | Tax | **Proposed business input** | Employee-vehicle agreement and FBT/RFBA/ECM facts are described as Tax workpaper inputs. | Module specifications only; no current producer/receiver runtime path located. | **DECLARED ONLY.** Do not include in supported runtime interactions. |
+| Books | Leasing, Loans, Stock, Payroll, Receivables and legacy Leases | **Query and command dependencies** | Satellites consume Books-owned ledger/account/tax metadata, journal history, or posting operations through injected Books service/database references. | `src/app.js` composition injects `resolveEntryLedger`, `resolveSourceEntryDb`, `resolveAccountingCommands` and `resolveEntryTax`; consumers are detailed in §11.24.21. | **CONFIRMED IN-PROCESS BOUNDARY VIOLATION.** Specific owners: Loans #1033, Stock #1110, Payroll #1035, Receivables #1031, legacy Leases #159. Pure money parsing helpers are not classified as database queries. |
+| Books | Leasing, Receivables, Loans, Treasury, Investments | **Query** | Books control-account tie-out requests module-owned subledger balances; module computes its own evidence and Books owns the comparison/result. | `GET /api/v1/reports/control-account-tie-out` → `computeControlAccountTieOut` → `src/app.js::fetchSubledgerBalances`; currently wired for the five listed modules. | **PARTIAL / API-BOUNDARY AND SCOPE DEFECTS.** Current composition calls private in-process module methods rather than published endpoints. Leasing/Loans/Treasury/Investments response scope defects are recorded in §11.26.11; Receivables has stronger ledger-scoped semantics but still needs end-to-end scope/failure proof. #1119 owns Books bridge/API contract; #1126 owns Investments scope. |
+| Books | Assets, Payables, Payroll, Projects, Stock | **Query contract declared by module endpoint** | Each exposes `GET /api/v1/reconciliation/control-balances`, but Books has no corresponding bridge branch. | Routes in each module app; no matching `fetchSubledgerBalances` branch in `src/app.js`. | **ENDPOINT EXISTS; NO BOOKS CONSUMER PATH.** Five endpoints are not evidence of completed reconciliation. #1119 owns bridge coverage; #1125 owns Payables correctness; #1110 owns Stock path. |
+| Tax | — | **No current module event producer role** | Tax's registry role `none` means no trusted Books ledger-event producer; it does not mean Tax has no receiver, query or workpaper relationships. | `CROSS_MODULE_CONTRACT_REGISTRY.tax`; Tax routes/services above. | **Correctly non-producing to Books on reviewed evidence.** Tax is not automatically a control-account subledger; no Tax control-balance endpoint or canonical control-account role was identified. |
+
+**Books event receiver and acknowledgement semantics**
+
+The first-party event receiver is `POST /api/v1/ledger-events` in `src/controllers/ledger-events.js`, backed by `src/models/accounting/ledger-events.js`. It validates the supported event version, source/namespace, trust proof, idempotency and posting contract. A successful Books response returns distinct ledger-event and journal-entry identities. Those identifiers are the result of the producer's event submission, not a separate business event. The producer's outbox ID, Books inbox/ledger-event ID and journal-entry ID must remain distinct in the catalogue and audit lineage.
+
+For the eight trusted-event Books producers, the common delivery lifecycle is: producer business transaction and module-owned outbox write; dispatcher candidate selection; fenced claim/lease and aggregate ordering; stable idempotency key and trace/request context; authenticated HTTP delivery to Books; receiver validation and posting; validated acknowledgement; transient retry with backoff; permanent rejection/dead-letter; and module-specific recovery/replay. This is the shared `packages/shared-outbox/index.js` lifecycle, not a universal event bus or universal inbox. Module persistence, event meaning, correction policy and receiver inbox remain module/contract-specific. Stock consumables share the delivery engine but use a distinct business path. Payroll and Treasury Leasing adapters use destination-specific acknowledgements rather than the Books ledger/journal acknowledgement schema.
+
+### B. Shared platform-service interaction inventory
+
+Shared services are platform dependencies, not additional business modules and not business events. Their interaction contract type is classified separately:
+
+| Shared service | Contract type | Owner / implementation | Consumer and lifecycle inventory | Status / gap |
+|---|---|---|---|---|
+| Identity and authentication | Authentication/context-establishment security contract | `packages/shared-identity`; central identity composition and middleware in `src/app.js`; `identity.db`; typed `erp2` context tokens | Central composition injects authentication, module-access, tenant and token-verification adapters into satellite apps; Catalog Admin remains a separate security realm. | **PARTIAL / CONVERGENCE DECIDED.** Current runtime still uses `entry_session` and Catalog/tenant-local `sessions`; separately exposed shared identity tables/APIs are not yet the single active login path. #1104 / ADR-0032 owns convergence and security semantics. |
+| Authorisation and policy | Policy decision / authorisation result | `src/models/auth/permissions.js`, permission graph, `CAPABILITY_REGISTRY`, module grants, `requirePermission`, `requireAppAccess` | Central API entry guards are mounted across all 11 canonical non-Books module routers; operation-level enforcement, delegation and receiver checks are separate from module access. | **PARTIAL.** Route-by-route receiver authority and delegation adoption remain under #1104. |
+| Tenant/entity/ledger context | Scope/context propagation | Catalog and single-database tenant resolvers; typed request context | Main composition resolves system/tenant identity and binds request context; downstream receiver must revalidate tenant/entity/ledger scope. | **PARTIAL.** Catalog and single-DB authority sources differ; token propagation and receiver scope enforcement remain #1104/#1102 work. |
+| Shared configuration and secrets | Configuration/secret lookup and service-destination trust | `packages/shared-config` | Leasing, Loans, Stock and Payroll mount standard module endpoints; shared URL/HMAC helpers are consumed by module dispatchers. | **PARTIAL.** Key domains, rotation and trust-source decisions remain #1104; HMAC transport proof is not initiating-human identity. |
+| Shared contract registry and schemas | Contract declaration / schema validation | `src/models/shared/cross-module-contracts.js`, Books event envelope validation and compatibility checks | Registry declares module roles; Books validates incoming ledger-event envelopes. It does not enumerate business interactions. | **PARTIAL / REGISTRY DRIFT.** Leasing and Stock outbox metadata mismatches; Payroll's Books command is omitted from its coarse hybrid row; producer-side validation gaps remain #1045/#1118. |
+| Outbox and delivery | Transport/delivery protocol; business fact remains a separate event contract | `packages/shared-outbox/index.js`, recovery projection and module-specific adapters | Eight Books-facing event producers plus Stock consumables; Payroll and Treasury destination-specific Leasing delivery; Books ledger-event receiver; Leasing module-specific inbox routes. | **PARTIAL AS A SHARED PLATFORM.** No universal shared inbox; dispatch is route/immediate-trigger driven except Payroll's recurring acknowledgement poller; no common scheduler. |
+| Audit and provenance | Append-only evidence write / correlation and causation lineage | Core audit adapter plus module-local authoritative audit records | Audit adapter is injected into satellite options and consumed on selected Leasing, Loans, Stock and Payroll paths; module records remain authoritative in their domains. | **PARTIAL.** No demonstrated universal initiating-principal lineage or end-to-end cross-store traversal. #1102/#1103 own convergence; one physical store is not required. |
+| Tracing and observability | Diagnostic context propagation / trace events | `src/middleware/request-tracing.js`, `packages/shared-runtime` tracing bridge and trace store | Request context crosses selected module/outbox paths; diagnostics trace-store failure and ownership are covered by #1139. | **PARTIAL.** Diagnostic trace is not durable business audit; residual direct imports are tracked under #1121. |
+| Reconciliation | Query/orchestration contract | Books `fetchSubledgerBalances` and `computeControlAccountTieOut`; module-owned `getControlBalances` services | Books queries five module owners; five more module endpoints exist without a Books bridge. Each module remains owner of its calculation and evidence. | **PARTIAL.** No generic shared reconciliation package/service. Query scope, status semantics, response defects and API-only boundary remain #1119/#1125/#1126 and module owners. |
+| Scheduling/background execution | Trigger/scheduling contract | Module-owned route/immediate dispatch; Payroll per-tenant 30-second acknowledgement retry timer | Payroll lazily starts a timer on first authenticated request and dispatches immediately after calculation batch posting; other dispatchers are API/immediate-trigger driven. | **PARTIAL.** No common scheduler or packaged business-job timer unit found. Payroll timer cleanup defect belongs to #1034 AC-06. External host schedulers are outside repository evidence. |
+| Notifications and webhooks | External notification delivery (not a business event and not a human notification service) | Books `src/models/integrations/outbox.js` and `src/controllers/integrations.js` | Books creates webhook delivery rows for committed ledger events; signed HTTP delivery, secret rotation, retry/backoff, dead-letter and audited replay. | **PARTIAL.** Generic external webhook capability exists; destination/egress SSRF hardening #1122 and subscription audit attribution #1103 remain. No shared in-app/email/SMS/push human notification service was found. |
+| Shared runtime primitives | In-process library/function dependency, not a business interaction | `packages/shared-runtime` | SQLite transaction/time helpers, money/fixed-point primitives and tracing bridge consumed by shared packages and selected modules. | **IMPLEMENTED AS A LIBRARY.** Consumer edges are recorded in §11.24.10; pure helper use is not to be misclassified as a cross-module business query. |
+
+### C. External-system boundary inventory
+
+| External party/system | Contract type | Current supported boundary | Status and limitation |
+|---|---|---|---|
+| Independently operated external applications | Authenticated **command** inbound; **notification** webhook outbound; query/reconciliation by external reference | Managed integration identities and `POST /api/v1/accounting/commands`; Books outbound signed event webhooks and external-reference reconciliation. Sample POS client exercises the generic HTTP command workflow. | **GENERIC CAPABILITY IMPLEMENTED; no named provider is configured in current alpha.** External integrations cannot impersonate trusted first-party module events. `X-External-Actor` is caller-supplied attribution metadata, not verified human identity. |
+| Banks / financial institutions | File import / operator-evidenced settlement; no API interaction | Treasury accepts operator-supplied CSV statements and records bank-evidenced settlement facts. | **FILE-BASED / OPERATOR-MEDIATED.** No bank API, credential retrieval or automated bank feed. |
+| ATO | Manual workpaper / export; no API command | Tax workpapers and review packs; Leasing's local ATO residual estimator is a static calculation. | **MANUAL / SPECIFICATION-ONLY.** No ATO API or lodgement client. |
+| Payroll providers (Xero, MYOB, Employment Hero, spreadsheets) | File import; proposed file export | Operator-supplied CSV input is documented; STP Phase 2 export is described in specification only. | **FILE-BASED / PARTIAL.** No provider API/OAuth/webhook connector or current STP transport implementation found. |
+| Super funds / clearing houses | Deferred acknowledgement/result integration | Payroll records liabilities; settlement contract withholds paid status until authoritative fund/clearing-house evidence. | **DEFERRED / NO CONNECTOR.** No SuperStream/clearing-house API adapter. |
+| Payment providers / bank payment rails | None found; internal hand-off command is not payment execution | Payables/Treasury internal payment hand-off source exists but is not production-wired; Treasury settlement is operator/bank-evidence driven. | **NO LIVE EXTERNAL CONNECTOR FOUND.** No payment gateway, bank payment API, provider webhook or credential adapter. |
+| Accounting platforms (Xero, QuickBooks, MYOB) | Manual file import/export; future API synchronisation | CSV workflows and future import-wizard TODOs. | **FILE-BASED / FUTURE.** No live API synchronisation or provider-specific connector. |
+| Brokerage, custodians, market-data providers | Manual data entry; no external query/order command | Investment trades are operator-entered. | **NOT CONNECTED.** No broker/custodian/market-data client or credential configuration found. |
+| External identity providers | None found | Entry-owned identity only. | **NOT FOUND.** No OAuth/OIDC/SAML federation connector identified. |
+| Document/object-storage providers | Local file/SQLite storage | Books attachments and Loan documents use local storage paths in inspected code. | **LOCAL ONLY IN INSPECTED PATHS.** No S3/Azure/GDrive/OneDrive adapter found. |
+| FX/rate providers | Manual CSV/import | Books supports manual FX-rate CRUD/CSV import; Treasury supports FX settlement transaction types. | **FILE-BASED / MANUAL.** No rate-provider API located. |
+| Email/SMS/push providers | Human notification delivery | No shared notification sender/provider or preference store found. | **NOT IMPLEMENTED.** Do not confuse UI status messages or webhook delivery with human notifications. |
+
+The project owner confirms the current alpha is a single local MacBook deployment with no live third-party provider connection, webhook destination, external SSO or reverse proxy. That deployment fact is distinct from source capability: generic external command/webhook capabilities exist, but no provider-specific connection is currently configured. Future external deployments and provider integrations remain deferred until approved.
+
+### D. Pairwise coverage and uncovered-path dispositions
+
+The canonical 12-module pair matrix covers all **66 unordered pairs / 132 directed relationship slots**. Its current first-pass classifications are 29 **CONFIRMED NO INTERACTION**, 21 **PARTIAL / TEST-ONLY / mixed partial**, and 16 **DECLARED / REFERENCE / FUTURE / INDIRECT / NOT CONFIRMED**. These are relationship-presence classifications, not contract types and not proof that a path is fully verified. All 66 have first-pass source classifications; none is promoted to fully VERIFIED solely by this inventory.
+
+The following discovered gaps are retained as explicit dispositions rather than hidden by a positive pair count:
+
+- **Service exists but is not production reachable:** Payables→Treasury payment hand-off.
+- **Receiver exists but producer is unverified:** Loans→Tax interest-summary ingestion.
+- **Specification only:** Leasing→Tax employee-vehicle workpaper inputs; ATO, STP Phase 2, future accounting-platform synchronisation.
+- **Implemented path but prohibited transport boundary:** Stock→Books direct journal command; Treasury→Loans direct in-process query; Books→satellite direct service/database dependencies; Books→subledger private in-process query branches.
+- **Endpoint exists without a Books consumer:** Assets, Payables, Payroll, Projects and Stock reconciliation endpoints.
+- **Implemented path with material contract/receiver gaps:** Loans→Books two unmapped events; Leasing→Books producer-side event validation; Books tie-out response scope/status defects; stale Leasing/Stock technical registry metadata.
+- **No current connector:** bank APIs/feeds, ATO API, payroll-provider API, super clearing-house API, payment-provider rails, accounting-platform API sync, brokerage/custodian/market data, external identity federation, external object storage, FX provider API and human notification providers.
+
+Each gap above is either already owned by the linked module/security/reconciliation issue in the surrounding catalogue or is explicitly classified as declared/future/not connected. This acceptance gate records and classifies the paths; it does not implement those independent remediations. No new issue is created by this inventory section.
+
+### E. Source and lifecycle evidence index
+
+Primary implementation and contract sources reviewed:
+
+- Module inventory: `src/models/erp/sod-conflict-matrix.js::MODULE_ROLE_CATALOG`; `src/models/shared/cross-module-contracts.js::CROSS_MODULE_CONTRACT_REGISTRY`.
+- Application composition and reachability: `src/app.js`; canonical module app entrypoints under `apps/{leasing,loans,stock,payroll,treasury,receivables,payables,tax,assets,projects,investments}/app.js`.
+- Books event receiver and command boundary: `src/controllers/ledger-events.js`; `src/models/accounting/ledger-events.js`; `src/models/accounting/commands.js`.
+- Shared delivery lifecycle: `packages/shared-outbox/index.js`; `packages/shared-outbox/recovery.js`; module dispatchers listed in §11.4.
+- Payroll and Treasury Leasing contracts: `apps/payroll/acknowledgement-dispatcher.js`; `apps/treasury/remittance-outbox-dispatcher.js`; Leasing inbox routes and `apps/leasing/enterprise-service.js`.
+- Reconciliation: `src/models/ledger/control-accounts.js`; `src/app.js::fetchSubledgerBalances`; module `getControlBalances` endpoints and §11.26.11.
+- External commands/webhooks: `src/models/integrations/outbox.js`; `src/controllers/integrations.js`; `src/models/integrations/extensibility.js`; `examples/sample-pos-module.mjs`.
+- Shared services: `packages/shared-identity`; `packages/shared-config`; `packages/shared-runtime`; `src/models/auth/permissions.js`; audit and trace adapters; module background-worker and deployment definitions.
+- Test references are listed in §§11.4, 11.25.4, 11.26.13 and the interaction-specific rows above. Tests were inspected as evidence references; no test suite was executed for this documentation-only acceptance gate.
+
+**AC-01.1 conclusion:** The supported interaction inventory now distinguishes business events, commands, queries, acknowledgements/results, transport/security envelopes, notifications, platform-library dependencies, manual/file interfaces and declarations with no verified runtime path. The 12-module registry, 66-pair matrix, shared-platform dependencies and external-system boundaries are reconciled in one catalogue. Known gaps and non-reachable paths are explicit and retain their existing owners. **AC-01.1 is ready for verification.** This does not mark any individual PARTIAL/DECLARED interaction as implemented or close its remediation issue.
+
+## AC-02.1 contract specification — 2026-12-30
+
+**Purpose and authority**
+
+This section defines the canonical information recorded for each supported interaction and the responsibility split between producer, receiver and shared transport/platform. It is a business-contract specification, not a claim that every field is already represented in a machine-enforced registry or enforced by every current route. Machine-enforced registry and CI drift/conformance work remain assigned to #1131; cross-module authentication, authorisation and delegation remain assigned to #1104; actor/provenance and audit continuity remain assigned to #1102/#1103 and their bounded child work.
+
+The producer owns the meaning and truth of the business fact or request it originates. The receiver owns the authority to accept, reject, interpret, process and persist that interaction within its domain. Neither transport authentication nor a registry declaration transfers business ownership.
+
+### A. Canonical interaction contract record
+
+Every catalogue interaction must have one record with the following fields. Mark a field NOT APPLICABLE only where the interaction type genuinely does not use it; do not silently omit required fields.
+
+| Field | Requirement | Meaning and recording rule |
+|---|---|---|
+| contractId | REQUIRED | Stable unique identifier for the interaction contract; not a display label or event ID. |
+| interactionId | REQUIRED | Stable identifier for this producer-to-receiver relationship/operation. Distinguishes multiple contracts between the same modules. |
+| contractType | REQUIRED | Exactly one primary semantic type: BUSINESS_EVENT, COMMAND, QUERY, ACKNOWLEDGEMENT_RESULT or NOTIFICATION. Transport/security envelopes and platform-library dependencies are supporting mechanisms, not substitutes for business semantics. |
+| contractName | REQUIRED | Human-readable business name, e.g. customer cash received or request current cleared balance. |
+| contractVersion | REQUIRED | Explicit business payload/operation version, independent of API path, transport envelope, module release and registry package versions. |
+| lifecycleStatus | REQUIRED | PROPOSED, ACTIVE, DEPRECATED or RETIRED. ACTIVE means supported production contract, not merely declared or test-only. |
+| producer | REQUIRED | Canonical module/system/principal class originating the fact or request. Identify the business owner, not merely the process sending HTTP. |
+| receiver | REQUIRED | Canonical module/service owning the receiving capability and authoritative state transition or response. |
+| businessOwner | REQUIRED | Accountable domain owner. For a fact, normally the producer; for a command/query capability, receiver owns the operation while producer owns intent/context. |
+| purpose | REQUIRED | Business outcome and reason the interaction exists, stated in domain language rather than implementation steps. |
+| triggerAndPreconditions | REQUIRED | Business trigger, commit boundary, preconditions, and whether synchronous, event-driven, scheduled or operator initiated. |
+| requestSchema | REQUIRED | Typed request/payload shape, field definitions, required/optional/nullability, formats, units, identifier scope, enums and validation constraints. Reference a versioned machine-readable schema where available; otherwise link authoritative field definitions and mark enforcement status. |
+| responseSchema | CONDITIONAL | Required for commands/queries and request-response interactions. Defines successful result and stable identifiers. Fire-and-forget event publication uses the acknowledgement contract. |
+| scope | REQUIRED | System/tenant, entity, ledger, account/resource and module-instance scope. State which scope is authoritative and how it is derived; never trust caller-supplied scope without receiver validation. |
+| authentication | REQUIRED | Accepted caller credential/principal class and receiver verification. Distinguish human session, delegated service principal, first-party module identity and external integration identity. |
+| authorisation | REQUIRED | Exact operation/capability permission, resource scope, delegation limits and receiver-side decision point. Module entitlement alone is not action permission. |
+| provenance | REQUIRED | Separate initiating human/system actor, delegated authority, technical producer/service identity and request/correlation context. Identify independently verified values, propagated assertions and values currently absent. Producer HMAC is not proof of initiating human identity. |
+| idempotency | REQUIRED for state-changing commands/events; otherwise explicit N/A | Key source, uniqueness scope, payload binding, retention/deduplication boundary, concurrent duplicate behaviour and mismatch response. Same key with different semantic payload must not silently be treated as the same operation. |
+| orderingAndConcurrency | REQUIRED | Whether order matters; aggregate/stream key; sequence/version/fencing rules; concurrent request behaviour; and handling of gaps/out-of-order arrivals. |
+| deliveryAndTransaction | REQUIRED | Synchronous/asynchronous transport, producer commit/outbox atomicity, receiver transaction boundary, delivery guarantees and whether acknowledgement follows durable acceptance. |
+| acknowledgement | REQUIRED for asynchronous delivery; otherwise explicit N/A | Receiver-owned acceptance/rejection result, durable inbox/event identity, resulting resource IDs, replay semantics and what producer may conclude. HTTP 2xx alone is not proof of downstream accounting result unless specified. |
+| failureAndRecovery | REQUIRED | Stable error categories/codes, retryable vs permanent outcomes, timeout-after-commit handling, dead-letter/replay/reversal/correction policy and operational ownership. |
+| reconciliation | REQUIRED for financial/state-changing interactions; otherwise explicit N/A | Authoritative source/receiver identifiers, control totals or balance evidence, timing, mismatch detection and resolution owner. |
+| auditAndObservability | REQUIRED | Durable business audit/provenance references, correlation/causation identifiers, trace context, security decision evidence and retention/lookup path. Diagnostic traces do not replace durable business audit. |
+| compatibilityAndChange | REQUIRED | Additive/breaking-change rules, compatibility window, migration/deprecation plan, consumer inventory and approval owners. Alpha-only exceptions must be explicit. |
+| evidenceAndOwnership | REQUIRED | Source paths, tests and deployment/configuration evidence; producer and receiver owners; architecture/security reviewers; owning remediation issues; and known gaps. |
+
+Each distinct business meaning and receiver-owned capability gets its own contract record, even where several records share a transport implementation. Similar payload shapes do not make different domain facts interchangeable.
+
+### B. Contract-type semantics and type-specific fields
+
+| Contract type | Meaning and required content | Producer responsibility | Receiver responsibility |
+|---|---|---|---|
+| BUSINESS_EVENT | Immutable statement that a business fact occurred or a domain transition committed. Required: event name/type, event ID, contract version, occurred/effective dates as distinct concepts, aggregate/resource identity, business payload, producer identity, stable idempotency key, relevant entity/ledger scope, causation/correlation and correction/reversal reference where applicable. | Validate own domain invariants; commit fact and outbox record atomically; publish after commit; use stable identity/retry key; never prescribe receiver internals. | Authenticate producer; validate namespace, schema, scope and business preconditions; deduplicate; apply receiver-owned rules; persist inbox/result atomically with its state change; return durable acknowledgement; define correction/reversal handling. |
+| COMMAND | Request that receiver perform an operation; expresses intent, not proof that outcome occurred. Required: command name/ID/version, requester/initiator, target resource/scope, typed intent/payload, preconditions/expected version where needed, mutation idempotency key and result schema. | Establish authority to request; supply intent/source facts; avoid arbitrary internal mutation instructions; preserve initiating actor/delegation context. | Authenticate and authorise exact operation/resource; validate current state/invariants; decide whether/how to execute; own transaction/persistence; return stable result IDs or defined rejection. |
+| QUERY | Request for receiver-owned information; does not change receiver state. Required: query name/version, resource/filter, tenant/entity/ledger scope, pagination/consistency, caller purpose/permission, response schema and data classification/disclosure limit. | Request only needed information; supply filters/scope without asserting authority; handle pagination, staleness and not-found outcomes. | Authenticate and authorise every read; resolve scope independently; minimise fields; enforce resource isolation; define snapshot/freshness semantics and stable errors. |
+| ACKNOWLEDGEMENT_RESULT | Receiver statement about outcome of a command/delivery, not a new business fact unless separately defined. Required: referenced command/event/key, receiver identity, outcome, durable receiver ID, resulting resource IDs, result version/time, stable error code and retryability when rejected. | Validate acknowledgement against original request and expected receiver; persist outcome; never infer success from malformed, incomplete or mismatched acknowledgement. | Acknowledge only after stated durable boundary; distinguish accepted-for-processing from completed; return stable IDs; make duplicate/replay outcomes deterministic. |
+| NOTIFICATION | Delivery informing a person/system of an already established fact/state; does not own or create that fact. Required: type/template version, recipient/channel, source fact/resource, preference/policy, sensitivity, delivery ID, retry/suppression and delivery-result semantics. | Supply authorised notification intent and source reference; avoid unsupported claims or excessive sensitive data. | Enforce recipient/channel policy, consent/preferences and destination controls; protect content; deduplicate and record delivery outcome. |
+
+**Supporting mechanisms are not business contract types.** HTTP routes, HMAC/signatures, bearer tokens, service URLs, outbox/inbox rows, trace spans, registry roles and shared packages are transport/security/implementation mechanisms. Link them to the business contract; do not treat them as the contract or proof of business ownership. A producer outbox proves a delivery intent/fact was recorded, not receiver acceptance. A receiver inbox proves receipt/processing according to its state, not a resulting journal/payment/settlement unless explicitly linked. Producer event ID, receiver inbox/ledger-event ID, journal-entry ID and request/correlation ID are distinct. An acknowledgement is not a second business event merely because it has a durable identifier.
+
+### C. Producer/receiver responsibility boundary
+
+| Concern | Producer owns | Receiver owns | Shared transport/platform may provide |
+|---|---|---|---|
+| Business meaning | Truth, terminology, source facts and event/command intent. | Interpretation within receiver domain and authoritative result. | No domain interpretation or authority transfer. |
+| Input quality | Validate producer-owned state/source facts before publishing/requesting. | Independently validate received data and current business invariants. | Schema tooling, never a replacement for receiver validation. |
+| Authentication | Present its verified principal/service identity using the approved mechanism. | Verify credential, issuer/audience/identity, integrity, expiry/revocation and trust relationship. | Token/signature transport and key handling under #1104 policy. |
+| Authorisation/delegation | Carry approved delegation/context without broadening it. | Decide exact action/resource scope; enforce least privilege and delegation limits. | Common policy primitives; no blanket module-to-module trust. |
+| Tenant/entity/ledger scope | Supply intended scope and retain source-side ownership. | Resolve/verify scope against authenticated context and owned resource. | Context propagation, not an authority source. |
+| Persistence | Atomically commit own business mutation plus outbox record for asynchronous events. | Atomically commit inbox/deduplication plus receiver-side state transition/result. | Delivery, retry, lease/fencing and queue mechanics. |
+| Idempotency/order | Stable operation/event identity and retry key; preserve aggregate ordering where required. | Enforce deduplication, payload consistency, ordering and concurrency semantics. | Shared algorithms/storage helpers where adopted. |
+| Failure/recovery | Retry per contract; reconcile local projection; request correction/reversal through a new authorised interaction. | Return stable outcomes; make timeout-after-commit safe; own recovery/correction semantics. | Backoff, dead-letter and replay primitives. |
+| Audit/provenance | Record source fact, initiating actor and delegation evidence available at origin. | Record authenticated producer, verified actor/delegation, decision and durable result. | Correlation/trace propagation and common audit interfaces. |
+| Financial posting | Supply business facts and source evidence only. | Books owns account selection, posting rules, tax treatment, period controls and journal construction. | No ability to override Books accounting policy. |
+| Reconciliation | Provide source identifiers and control totals/evidence. | Provide receiver result identifiers and authoritative balances/status. | Correlation/query orchestration without taking domain ownership. |
+
+**Mandatory module boundary:** modules MUST call another module's published API for commands and queries; events MUST enter through the receiver's published ingestion API. Same-process deployment does not permit direct service/router invocation, private imports or cross-module database access. Shared neutral libraries may supply mechanics but cannot exercise another module's business authority.
+
+**Financial authority boundary:** a producer may report customer cash received, supplier invoice approved, asset capitalised or employee deduction withheld. It MUST NOT prescribe Books debit/credit lines, select Books control accounts or mutate Books tables. Books independently validates the fact and derives any journal under Books-owned posting rules. A separately authorised Books command remains a command contract, not a disguised business event.
+
+### D. Required treatment of current Entry interaction families
+
+1. **Books ledger events:** live endpoint fields include eventVersion, eventType, sourceSystem, entityId, ledgerId, effectiveDate, externalRef, description, payload, idempotency key and request context. sourceModuleGuid and signed module-dispatch proof are transport/trust inputs, not caller-authoritative business facts. Contract records additionally specify event/inbox/journal identifier relationships, initiating actor/delegation provenance, event-specific payload schema, scope, correction/reversal and acknowledgement. Do not substitute the generic helper's schemaVersion/uppercase-only grammar for the live Books wire format.
+2. **Books accounting commands:** identify command name, typed payload, required permission, arbitrary-posting-line policy, idempotency, source/initiator, scope, result and errors. ACCOUNTING_COMMAND_CONTRACTS.requiredFields is descriptive metadata, not proof of a complete enforced schema. Domain services remain authoritative validators.
+3. **Module queries:** identify published receiver endpoint, query parameters, caller capability, authenticated principal, tenant/entity/ledger/resource scope, pagination/freshness, response schema, data minimisation and stable errors. An injected service object/direct database query is not a supported API contract.
+4. **Payroll→Leasing and Treasury→Leasing acknowledgements:** record referenced originating event/operation, producer/receiver identities, signature/scope verification, immutable receiver inbox identity, exact outcome and replay/timeout-after-commit semantics. These are not Books ledger-event acknowledgements.
+5. **External commands/webhooks:** distinguish external integration identity from first-party module identity; record managed integration scopes/ledger access, destination trust/egress policy, actor-attribution limitations, signature/key lifecycle and delivery evidence. Caller-supplied actor labels are not verified human identity.
+6. **File/manual interfaces:** record file format/version, operator authority, source/receipt identity, validation, duplicate detection, import result, rejected-row evidence and reconciliation. CSV is not an API integration.
+
+### E. Source reconciliation and known gaps
+
+| Concern | Source-backed current position | Required treatment / owner |
+|---|---|---|
+| Module identity vs role | CANONICAL_MODULE_REGISTRY, MODULE_ROLE_CATALOG and CROSS_MODULE_CONTRACT_REGISTRY are distinct registries. | Reference canonical identity and role separately; #1131 owns machine-enforced reconciliation. |
+| Generic event validator | validateEventEnvelope() is called by its contract test; no production route/dispatcher/receiver call site was found. | Do not claim production enforcement; #1131 owns schema/runtime conformance. |
+| Live Books event format | POST /api/v1/ledger-events uses eventVersion and accepts uppercase/lower-case event names; generic helper schemaVersion/uppercase-only shape differs. | Specify live format separately and reconcile/replace helper deliberately under #1131. |
+| Books receiver authority | Live controller authenticates request, verifies module dispatch proof and canonical source identity for trusted namespace events; model repeats producer checks and applies Books domain/posting validation. | Receiver remains authoritative. Signed producer identity does not establish initiating human identity/delegation; #1104/#1102/#1103 own gap. |
+| Event payload schemas | Validation is distributed across receiver branches; SUPPORTED_LEDGER_EVENT_TYPES is not a complete strict allowlist and not every type has an explicit per-event schema. | Each active event needs typed payload contract and positive/negative conformance evidence; #1131 plus module issues (#1112, #1118 and others) own implementation. |
+| Accounting command schema | ACCOUNTING_COMMAND_CONTRACTS declares descriptions, permissions and required-field lists; the list is descriptive, not a complete centrally enforced schema. | Treat required fields as documentation until command-specific enforcement is evidenced; Books owns command semantics. |
+| Idempotency/acknowledgements | Books requires non-empty idempotency key, binds duplicate detection to stable payload hash and serialises transaction before lookup; successful result includes receiver event and journal IDs. | Specify key scope/payload binding/concurrency; keep event, inbox, journal and request IDs distinct. Adapters validate full acknowledgement before marking outbox delivered. |
+| Actor/delegation | Request actor, technical producer proof and module/source identity are separate inputs; universal cross-module initiating-human/delegation lineage is not established. | Keep actor, delegated authority and technical producer separate; #1102/#1103/#1104 own convergence/enforcement. |
+| API-only interaction | Source review identifies direct in-process service/router and database access. | Require published receiver API; #1104 and module-specific issues own correction. |
+| Reconciliation | Each module owns operational/subledger facts; Books owns GL posting and cross-ledger comparison semantics. | Shared query shape may be common; calculation/evidence remain domain-owned; #1119 and module issues own current gaps. |
+
+### F. Review and acceptance rules
+
+- A contract is not ACTIVE/IMPLEMENTED merely because it appears in a registry, OpenAPI document, specification, test fixture or event-handler list. Evidence must establish producer, production reachability, receiver, runtime validation, scope and durable outcome.
+- A contract is PARTIAL where a production path exists but a required field, schema, security decision, acknowledgement, lifecycle or reconciliation guarantee is absent.
+- DECLARED ONLY means a specification/registry/receiver declaration exists but no production producer-to-receiver path is verified.
+- TEST-ONLY means exercised only through test injection/fixtures, not a production contract.
+- An interaction violating the API-only boundary remains a confirmed source path but is not conformant or an approved supported contract.
+- For each active interaction, producer and receiver owners review and accept business meaning, schema, responsibility split, security/scope, idempotency/order, failure/recovery and reconciliation requirements before it is canonical.
+- This section establishes fields and responsibility boundaries. It does not complete #1131's machine-enforced registry, #1104's security architecture, actor/audit implementation or each module's remediation.
+
+**AC-02.1 conclusion:** The canonical contract record, contract-type semantics, required type-specific fields, producer/receiver responsibilities and current-source reconciliation rules are specified. The mismatch between generic envelope specification and live Books event path is explicit rather than silently normalised. This gate is ready for architecture review; this does not claim the target schema or all responsibility rules are already enforced in production.
+
+### G. Representative completed contract entries
+
+These profiles apply the canonical fields above to the representative paths named by AC-02.1. They document business intent and the current implementation separately. A source-backed gap is not converted into a target guarantee. The profile is complete as a contract definition even where the implementation is PARTIAL or violates the API-only boundary.
+
+#### G.1 Receivables → Books: customer cash receipt recorded
+
+| Contract field | Contract definition |
+|---|---|
+| Contract identity/type/version | AR-CASH-RECEIVED; BUSINESS_EVENT; current Books ledger-event API version 1, with event-specific business schema version to be registered by #1131. |
+| Producer / receiver / owner | Producer and fact owner: Receivables. Receiver and accounting owner: Books. |
+| Business meaning | A customer receipt has been recorded in the Receivables domain. It does not assert that the funds have cleared the bank and does not prescribe a journal. |
+| Trigger / preconditions | Receivables commits the receipt and its outbox event as one producer-side transaction. Receipt identity, customer/party, amount, currency, receipt date and allocation/unapplied state must be valid in Receivables. |
+| Request facts / scope | AR_CASH_RECEIVED; producer event identity and stable idempotency key; sourceSystem entry.books.ar; entityId and ledgerId; effectiveDate; externalRef; request/correlation context; payload contains the Receivables-owned receipt facts needed by Books. Amount/currency and receipt identity must be bound to the same entity/ledger. Exact event payload schema remains to be made machine-readable by #1131. |
+| Producer obligations | Validate and persist the authoritative receipt/allocation state; atomically persist outbox row; publish the fact and stable key; retain the source receipt/event identity for reconciliation. Do not send debit/credit instructions. |
+| Receiver obligations | Books verifies producer trust and ledger/entity scope; validates receipt facts and Books posting policy; derives the AR-owned cash-clearing/unapplied-cash journal; enforces idempotency and commits inbox plus journal atomically. |
+| Acknowledgement / result | Books returns receiver ledger-event ID and journal-entry ID. Receivables marks its outbox item delivered only after validating the acknowledgement against the attempted event/key and required result identifiers. |
+| Failure / recovery / reconciliation | Retry transient/timeout outcomes with the same key; reject mismatched duplicate payload; dead-letter permanent failures; reconcile Receivables receipt/event identity to Books event and journal. Bank clearance is a separate Treasury fact and must not be inferred from receipt capture. |
+| Security / provenance | Receiver authenticates the technical Receivables producer. Initiating actor and any delegated authority must be separate provenance fields; technical producer signature alone does not establish the human initiator (#1102/#1103/#1104). |
+| Current status / evidence | Production outbox-to-Books path exists. Current event is documented and source-backed; per-event machine schema and universal initiating-actor lineage remain gaps (#1131, #1102/#1103/#1104). |
+
+#### G.2 Treasury → Books: bank-evidenced AR receipt settlement
+
+| Contract field | Contract definition |
+|---|---|
+| Contract identity/type/version | TREASURY-AR-RECEIPT-SETTLED; BUSINESS_EVENT; current Books ledger-event API version 1; event-specific schema registration remains #1131 work. |
+| Producer / receiver / owner | Producer and settlement-fact owner: Treasury. Receiver and accounting owner: Books. Receivables remains owner of the original customer receipt and its allocations. |
+| Business meaning | A positive receipt transaction has been matched to imported bank-statement evidence and the already-posted AR receipt. This is bank settlement evidence, not a second customer receipt and not invoice allocation. |
+| Trigger / preconditions | Treasury imports/reconciles a bank statement line, identifies the linked AR receipt event/journal, verifies amount/currency and source references, then commits the settlement fact and outbox row atomically. |
+| Request facts / scope | TREASURY_AR_RECEIPT_SETTLED; stable Treasury event/idempotency identity; sourceSystem entry.treasury; entityId/ledgerId; effectiveDate; source AR event/journal references; bank statement line/reference; amount and currency; Treasury settlement evidence. All references must resolve in the same entity and ledger. |
+| Producer obligations | Own bank-statement evidence and matching decision; never mutate Receivables receipt allocations; atomically persist settlement and outbox; preserve source AR and statement identifiers. |
+| Receiver obligations | Books verifies Treasury producer trust and scope; confirms the referenced AR_CASH_RECEIVED event and journal exist in the same entity/ledger and have the expected AR-owned clearing/unapplied-cash lines; validates amount/currency/control-account ownership; derives the fixed settlement posting under Books rules. |
+| Acknowledgement / result | Books returns ledger-event and journal-entry IDs. Treasury marks the statement line SETTLED only after validating the Books acknowledgement. |
+| Failure / recovery / reconciliation | Same-key retry handles timeout-after-commit without duplicate posting. Reconciliation joins bank statement line → Treasury event → source AR event/journal → Books settlement event/journal. Reversal is a separate evidenced reversal fact, not mutation of the original settlement. |
+| Security / provenance | Treasury technical producer proof and initiating operator/actor are separate. The settlement must preserve bank evidence and operator/approval provenance; human actor/delegation lineage remains #1102/#1103/#1104 work. |
+| Current status / evidence | Production path and Books-side source validation are present; catalogue §11.26.16 records the Books cash-posting lineage. Do not conflate this with AR receipt capture. |
+
+#### G.3 Payroll → Books: payroll journal posting command
+
+| Contract field | Contract definition |
+|---|---|
+| Contract identity/type/version | PAYROLL-JOURNAL-POST; COMMAND; Books accounting command contract version to be explicitly registered; current command is journal.post_external. |
+| Producer / receiver / owner | Requester and payroll-fact owner: Payroll. Receiver and journal/accounting owner: Books. |
+| Business meaning | Payroll requests Books to post the authorised payroll run result. Payroll supplies payroll-derived totals and source references; Books remains responsible for accepting the command and enforcing its accounting controls. |
+| Trigger / preconditions | Payroll calculation batch/run is finalised and its durable posting operation is recorded before the Books command is invoked. The command must be bound to the exact payroll run/calculation batch and must not be reused for a changed payload. |
+| Request facts / scope | Command name journal.post_external; typed payroll journal intent; payroll run and calculation-batch identity/hash; effective date; ledger/entity scope; sourceSystem entry.payroll; idempotency/correlation identity; balanced payroll-derived totals and source references. Raw arbitrary journal lines are not an acceptable general module contract; any explicitly authorised journal-posting capability must be narrowly permissioned and validated. |
+| Producer obligations | Finalise and persist the payroll posting operation; calculate and attest payroll-owned totals; preserve run/batch identity and initiating actor; retry only with stable idempotency identity. |
+| Receiver obligations | Books authenticates and authorises the command; validates ledger/entity, period, accounts, tax and balance rules; applies command-specific validation; owns journal construction/persistence and returns journal identity. |
+| Acknowledgement / result | Durable Books command result and journal-entry ID, linked to payroll run/batch. Payroll updates its posting projection only after validating the result. |
+| Failure / recovery / reconciliation | A timeout must be resolved by querying/retrying the same command identity, not by issuing a new posting. Reconcile payroll run/batch totals to Books journal and payroll liability/control balances. Reversal is an explicit Books operation with source linkage. |
+| Security / provenance | Distinguish initiating payroll officer/system actor, delegated payroll-run authority and technical Payroll service identity. A service credential does not prove the initiating actor. |
+| Current status / evidence | Source contains durable payroll_posting_operations and a Books command path in run-lifecycle-service.js. The generic module-role registry's hybrid label does not describe this command. Exact command schema/enforcement and complete failure/recovery conformance remain verification/remediation work (#1131 and Payroll-specific issues). |
+
+#### G.4 Stock → Books: consumables purchase/consumption event
+
+| Contract field | Contract definition |
+|---|---|
+| Contract identity/type/version | STOCK-CONSUMABLE-FACT; BUSINESS_EVENT; current Books ledger-event API version 1; individual event payload schemas to be registered by #1131. |
+| Producer / receiver / owner | Producer and stock movement fact owner: Stock. Receiver and accounting owner: Books. |
+| Business meaning | A Stock-owned consumables purchase, consumption or adjustment has occurred. It reports the inventory/business fact; it does not prescribe a journal. |
+| Trigger / preconditions | Stock commits the consumables movement and outbox row atomically. The event must identify the underlying movement and distinguish purchase, consumption and adjustment. |
+| Request facts / scope | STOCK_CONSUMABLE_PURCHASED, STOCK_CONSUMABLE_CONSUMED or STOCK_CONSUMABLE_ADJUSTED; movement identity; stable idempotency key; entity/ledger scope; effective date; quantity/unit and monetary valuation facts required for the relevant event; source references and correlation context. |
+| Producer obligations | Validate quantity, unit, movement state and valuation inputs in Stock; atomically persist movement/outbox; preserve source movement identity; never supply GL lines or Books control-account instructions. |
+| Receiver obligations | Books authenticates Stock producer; validates event type/schema/scope and valuation facts; applies Books posting rules, account ownership and period controls; deduplicates and commits its event/journal result. |
+| Acknowledgement / result | Books returns ledger-event and journal-entry identities; Stock records delivery only after matching the acknowledgement to its event/key. |
+| Failure / recovery / reconciliation | Retry safely using the stable key; dead-letter permanent rejection; reconcile Stock movement/valuation totals to Books inventory/consumables accounts. Adjustments and reversals are distinct business facts. |
+| Security / provenance | Stock technical identity is distinct from initiating operator/worker and any delegated authority. Preserve actor and movement approval evidence. |
+| Current status / evidence | Separate consumables outbox path exists through stock_outbox and shared dispatch. This is distinct from Stock core inventory's direct in-process Books command, which violates the API-only boundary and remains owned by #1110/#1104. |
+
+#### G.5 Assets → Books: asset capitalisation event
+
+| Contract field | Contract definition |
+|---|---|
+| Contract identity/type/version | ASSET-CAPITALISED; BUSINESS_EVENT; current Books ledger-event API version 1; per-event payload schema registration remains #1131 work. |
+| Producer / receiver / owner | Producer and fixed-asset fact owner: Assets. Receiver and accounting owner: Books. |
+| Business meaning | An asset record has met Assets' capitalisation criteria and the asset was capitalised in the Assets domain. The event does not instruct Books which accounts or journal lines to use. |
+| Trigger / preconditions | Assets commits the capitalisation transition and outbox event atomically after validating asset identity, acquisition/capitalisation date, cost basis, entity/ledger and supporting evidence. |
+| Request facts / scope | ASSET_CAPITALIZED; asset ID and stable event/idempotency identity; entity/ledger; effective date; cost/currency; source acquisition reference; relevant asset class/useful-life and tax/accounting facts defined by the approved payload schema. |
+| Producer obligations | Own asset register, capitalisation decision, cost basis and supporting evidence; atomically persist event/outbox; preserve asset/source references and actor approval. |
+| Receiver obligations | Books validates producer trust, scope, event schema, currency/period and relevant Books control-account ownership; derives posting using Books-owned accounting policy; deduplicates and persists event/journal result. |
+| Acknowledgement / result | Books returns event and journal IDs; Assets stores the receiver result against the asset/capitalisation event. |
+| Failure / recovery / reconciliation | Retry with same key; dead-letter permanent validation failures; reconcile asset cost/register additions to Books fixed-asset control accounts. Depreciation and disposal are separate event contracts with their own payloads and rules. |
+| Security / provenance | Separate initiating asset officer/approver from Assets technical producer. Preserve evidence and delegation chain; do not infer actor from HMAC. |
+| Current status / evidence | Assets outbox producer and Books receiver path exist for capitalisation/depreciation/disposal events. Per-event schema completeness and universal provenance remain #1131/#1102/#1103/#1104 concerns. |
+
+#### G.6 Leasing → Books: lease lifecycle event
+
+| Contract field | Contract definition |
+|---|---|
+| Contract identity/type/version | LEASE-LIFECYCLE-FACT; BUSINESS_EVENT; live event names include lease.accepted, lease.commenced, lease.modified, lease.rate_adjusted, lease.casualty_settled, lease.terminated_early, lease.expired and lease.asset_disposed; enterprise names include LEASE_MODIFIED_OR_REMEASURED and related uppercase facts. A single versioned schema per event family is required. |
+| Producer / receiver / owner | Producer and lease lifecycle fact owner: Leasing. Receiver and accounting owner: Books. |
+| Business meaning | A lease agreement has undergone a specified lifecycle transition or remeasurement. Leasing reports the contractual fact and supporting lease calculations; Books independently applies accounting policy and posting rules. |
+| Trigger / preconditions | A validated Leasing domain transition commits before its outbox event is dispatched. Contract identity, transition, effective date, calculation inputs and entity/ledger must be internally consistent. |
+| Request facts / scope | Event type; lease/contract identity; stable event/idempotency key; entity/ledger; effective date; source references; versioned lease calculation facts needed for that transition (e.g. liability/ROU remeasurement inputs, rate, term or settlement values as applicable). Exact required fields vary by event and must be defined in event-specific schemas. |
+| Producer obligations | Validate the lease transition and calculations; commit state/outbox atomically; use an explicit event allowlist and event-specific payload schema before persistence; preserve contract/version and actor evidence; never send GL instructions. |
+| Receiver obligations | Books verifies Leasing producer identity and scope; validates event type/schema, source facts, posting rules and control-account ownership; derives the journal and returns durable result. |
+| Acknowledgement / result | Books event and journal IDs are returned and linked to the originating Leasing outbox event. |
+| Failure / recovery / reconciliation | Stable-key retry, permanent rejection/dead-letter and explicit correction/reversal/remeasurement events. Reconcile lease liability and ROU schedules to Books control accounts by entity/ledger and effective date. |
+| Security / provenance | Separate lease officer/approver, delegated authority and Leasing technical producer. Verify receiver-side producer proof; preserve initiating actor separately. |
+| Current status / evidence | Production producer/outbox/dispatcher path exists. The generic Leasing event route currently lacks producer-side allowlist and event-specific schema validation before outbox persistence; #1118 owns that gap. Registry metadata also requires reconciliation by #1131. |
+
+### H. Contract ownership and review RACI
+
+RACI is assigned by role, not by individual name. A is accountable for the decision/result; R performs the work; C is consulted; I is informed. Each contract has one accountable business owner and one accountable receiver owner for its own domain responsibilities; the shared architecture/security reviewers do not take over either module's business ownership.
+
+| Activity | Producer module owner | Receiver module owner | Cross-module architecture (#1109) | Security/provenance architecture (#1104/#1102/#1103) | Registry/conformance (#1131) |
+|---|---|---|---|---|---|
+| Define business fact/intent and source schema | A/R | C | C | C | I |
+| Define receiver operation, validation and result | C | A/R | C | C | I |
+| Approve interaction type and ownership boundary | R | R | A | C | C |
+| Define authentication, authorisation, delegation and scope requirements | R | R | C | A | C |
+| Define initiating actor and audit/causation lineage | R | R | C | A | C |
+| Define idempotency, delivery, acknowledgement and recovery mechanics | R | A/R for receiver outcome | C | C | C |
+| Define financial posting/accounting policy | C | A/R (Books) | I | C | I |
+| Maintain canonical machine-readable schema/registry and CI conformance | R for producer schema | R for receiver schema | C | C | A |
+| Approve breaking change/deprecation affecting both ends | R | R | A for catalogue coordination | C | C |
+| Verify source implementation and update catalogue evidence | R | R | A | C | C |
+
+**Ownership rule:** the producer cannot approve a receiver's internal processing or claim receiver acceptance; the receiver cannot redefine the producer's business fact. Both owners must accept a cross-module contract change. #1109 coordinates the catalogue and boundary; it does not become the implementation owner of every module contract.
+
+**AC-02.1 evidence mapping:** G.1–G.6 provide the completed representative producer/receiver contract profiles for Receivables, Treasury, Payroll, Stock, Assets and Leasing. Section H provides the ownership/RACI matrix. Sections A–F provide the canonical template, type semantics, responsibility boundary, required fields, source reconciliation and review rules.
+
+
+## 13. AC-03.1 — Existing contract and implementation reconciliation (2026-12-30)
+
+**Purpose and method**
+
+This reconciliation compares the catalogue's business interactions and 12-module/66-pair inventory against the current module identity registry, module-role registry, cross-module contract registry, compatibility manifests, Books command/event surfaces, OpenAPI, module specifications, posting-rule register, producer/receiver source paths and contract tests. It records what each artefact actually proves. Registry presence, an accepted event type, a handler, a test fixture or a specification alone is not treated as proof of a production interaction.
+
+The event-by-event producer/Books-handler audit is maintained in `docs/specs/accounting-posting-rules-register.md` §§2–3. The pairwise relationship dispositions and existing remediation crosswalk are recorded earlier in this catalogue (§§11.23–11.26 and §D of the inventory pass). The matrix below is the reconciliation index, not a replacement for those detailed source-backed rows.
+
+### 13.1 Registry and contract artefact crosswalk
+
+| Existing artefact | What it authoritatively represents | Catalogue mapping | Reconciliation result / limitation |
+|---|---|---|---|
+| `src/models/shared/module-registry.js::CANONICAL_MODULE_REGISTRY` | Canonical immutable module identity, aliases, namespaces and governance metadata. | Producer/receiver identity fields on each interaction; all 12 operational modules. | **IDENTITY SOURCE — NOT AN INTERACTION REGISTRY.** Keep identity resolution separate from module role and business contract. Alias resolution does not prove a producer or receiver path. |
+| `src/models/erp/sod-conflict-matrix.js::MODULE_ROLE_CATALOG` | The 12-module RBAC/SoD role catalogue. | Module inventory and ownership participants. | **MODULE SET SOURCE.** It identifies the operational module set, not the set of supported interactions. |
+| `src/models/shared/cross-module-contracts.js::CROSS_MODULE_CONTRACT_REGISTRY` | One coarse producer/consumer role, entrypoint, outbox/dispatcher metadata, idempotency-scope description and reconciliation description per module. | Module-level interaction index and delivery metadata. | **PARTIAL / COARSE.** Its parity validator checks one row per module, not one row per interaction, schema, producer/receiver pair or execution path. It cannot be treated as the canonical business contract catalogue. |
+| `validateCrossModuleContractRegistry()` and `test/contracts/events/cross-module-conformance.test.js` | Module-key/role/required-metadata parity and a 12-row count assertion. | Registry-to-module-set coverage. | **IMPLEMENTED TEST GATE — NARROW.** It proves module registry parity only. It does not prove every event, command, query, acknowledgement, receiver or runtime path is represented. |
+| `validateEventEnvelope()` | Generic helper shape: `schemaVersion`, uppercase `eventType`, `sourceSystem`, `idempotencyKey`, positive `ledgerId`, `effectiveDate`, object `payload`; rejects caller-supplied trust flags. | Intended transport-envelope validation reference. | **TEST-ONLY.** Current source search finds the helper definition and isolated test call, not a production route/producer/dispatcher/receiver call. The conformance document must not imply live enforcement. |
+| `src/models/shared/compatibility.js::MODULE_MANIFESTS` and `SUPPORTED_LEDGER_EVENT_VERSIONS` | Provider/consumer API and DB-schema compatibility metadata; current Books ledger-event version set. | Contract version/lifecycle and compatibility references. | **SEPARATE VERSION DOMAIN.** Manifest semver, DB schema version, live `eventVersion`, generic `schemaVersion` and business contract version are not interchangeable. The live Books event version set is `[1]`. |
+| `src/models/accounting/commands.js::ACCOUNTING_COMMAND_CONTRACTS` | Six Books accounting command descriptors, permission metadata, arbitrary-posting-line policy and descriptive required-field arrays. | Books command interactions and receiver-owned command semantics. | **PARTIAL.** `requiredFields` is descriptive metadata, not a central runtime schema. `executeCommand()` dispatches to domain services for command-specific validation. `journal.post_external` is a distinct explicitly authorised Books command and must not be conflated with ordinary subledger event contracts. |
+| `src/models/accounting/ledger-events.js::SUPPORTED_LEDGER_EVENT_TYPES` | Event-type discovery list and event names used by Books processing/handlers. | Books receiver-side event mapping. | **PARTIAL.** This is not a complete producer inventory or a complete machine-readable per-event payload schema. A listed handler/event name does not prove a current producer exists or that its payload is fully specified. |
+| `POST /api/v1/ledger-events` in `src/controllers/ledger-events.js` and Books ledger-event service | Live Books event ingestion boundary, version check, authenticated producer proof/source namespace checks, ledger scope and Books domain/posting processing. | Receiver endpoint and receiver responsibilities for trusted Books event interactions. | **IMPLEMENTED RECEIVER WITH DISTRIBUTED VALIDATION.** Live wire uses `eventVersion` (currently `1`), and current event names include uppercase and lower-case forms. It is not the generic helper's `schemaVersion`/uppercase-only envelope. |
+| `POST /api/v1/accounting/commands`, `ACCOUNTING_COMMAND_CONTRACTS`, `docs/specs/canonical-accounting-commands.md` | Published Books command boundary and six command types. | Command-type catalogue entries where a module/external client actually invokes this endpoint. | **PARTIAL MACHINE CONTRACT.** OpenAPI exposes generic object payload shape; required-field metadata is not a per-command schema. Keep command producer, caller and command result mapped separately from ledger events. |
+| `docs/openapi/v1.json` / `docs/api/books-v1.md` | Published HTTP API paths, headers, security schemes, request/response documentation. | Synchronous command/query and receiver endpoint references. | **API REFERENCE, NOT FULL CROSS-MODULE CATALOGUE.** It does not enumerate all asynchronous producer events, their source-side outboxes, receiver-specific payload rules or reconciliation lifecycle. |
+| `docs/specs/accounting-posting-rules-register.md` §§2–3 | Source-audited distinction between emitted producer events, Books-supported handlers, direct Books journals and operational-only workflows. | Event-by-event Books producer/receiver mapping. | **BEST EXISTING EVENT CROSS-CHECK.** Its statuses are retained below; accepted handler-only events are not promoted to IMPLEMENTED producer/receiver contracts. |
+| Module specifications under `docs/specs/modules/` and domain posting specifications | Intended domain scope, business workflows, and module-specific contract descriptions. | Business meaning, producer-owned facts and domain responsibilities. | **MIXED FIDELITY.** Some specifications describe target paths or event names not found in current producer/receiver code. Source-audited implementation status in the posting register and catalogue takes precedence until the affected module specification is corrected. |
+| `docs/specs/cross-module-contract-conformance.md` | Existing technical registry, event-envelope, trust and shared delivery conformance statements. | Technical evidence linked to each business contract. | **CORRECTED TO MATCH SOURCE.** It now explicitly distinguishes the test-only generic validator from the live Books endpoint and makes technical conformance subordinate to the business catalogue. |
+| `test/contracts/events/cross-module-conformance.test.js` and `npm run check:compatibility` | Registry parity, generic helper examples, HMAC helper behaviour, atomic outbox and Payables adapter lifecycle/fault cases. | Test evidence for the specific mechanisms exercised. | **PARTIAL TEST COVERAGE.** This suite is not evidence that all module producers, all event payloads, all Books handlers or all non-Books interactions have end-to-end conformance tests. Existing module-specific tests remain separately referenced in the inventory. |
+
+### 13.2 Module-role registry reconciliation
+
+The following is the source-backed mapping of all 12 `MODULE_ROLE_CATALOG` entries to the coarse `CROSS_MODULE_CONTRACT_REGISTRY` role and the actual interaction families. Role parity is verified by the existing contract test; the interaction status is deliberately more granular.
+
+| Canonical module | Registry role | Catalogue interaction families / current source mapping | Reconciliation disposition |
+|---|---|---|---|
+| Books | `consumer` | Receives trusted ledger events at `POST /api/v1/ledger-events`; separately exposes Books accounting commands and queries. | **IMPLEMENTED RECEIVER / PARTIAL CONTRACT SCHEMAS.** Receiver exists; per-event schema and central command-schema enforcement are incomplete. |
+| Receivables | `trusted_events` | `AR_INVOICE_POSTED`, credit/debit memo, late fee, cash received/applied, bad-debt provision and write-off events to Books; separate Treasury bank-settlement fact. | **IMPLEMENTED PATHS / PARTIAL CONFORMANCE.** Domain contract and posting rules are documented; #1108/#1042 and relevant module issues retain producer authority, settlement and lifecycle gaps. |
+| Payables | `trusted_events` | `PAYABLES_INVOICE_POSTED` to Books; approved payment-batch hand-off to Treasury; returned payment outcome linked to Books' Treasury settlement/return events. | **IMPLEMENTED PATHS / PARTIAL END-TO-END CONTRACT.** Invoice posting is distinct from payment dispatch and bank settlement. Legacy `PAYABLES_PAYMENT_DISPATCHED` is Books-handler-only; #1030/#1108/#1111/#1042 retain bounded gaps. |
+| Leases | `trusted_events` | Lease lifecycle/accounting events and Novated opening/reversal events to Books; separate Payroll/Treasury acknowledgement interactions. | **IMPLEMENTED PRODUCER WITH VALIDATION GAP.** Books handlers and producer exist; Leasing producer-side event allowlist/schema validation gap remains #1118. Legacy and uppercase event families must not be conflated. |
+| Loans | `trusted_events` | Opening, interest accrual/adjustment and repayment events to Books; declared liability reclassification/modification events; separate Loans↔Treasury/Tax paths. | **PARTIAL.** Current producer/receiver mappings are not complete for `LOAN_LIABILITY_RECLASSIFIED` and `LOAN_MODIFIED_OR_EXTINGUISHED`; #1112 owns those gaps. `LOAN_INTEREST_ADJUSTED` is handler-only where no current emitter is evidenced. |
+| Stock | `hybrid` | Perpetual inventory purchase/sale/count currently invokes Books journal services in-process; separate consumables outbox emits `STOCK_CONSUMABLE_PURCHASED`, `STOCK_CONSUMABLE_CONSUMED`, `STOCK_CONSUMABLE_ADJUSTED`. | **DUPLICATED/FRAGMENTED AND BOUNDARY-VIOLATING.** The direct Books service path bypasses the required receiver API; consumables outbox is a separate supported path. Registry metadata names `stock_events_outbox`, while source table is `stock_outbox`. The module spec's `stock.received/dispatched/shrinkage` names are target-only, not current Books event contracts. #1110 owns Stock boundary/failure-atomicity remediation. |
+| Payroll | `hybrid` | Durable Books `journal.post_external` command path; separate `PAYROLL_DEDUCTION_ACKNOWLEDGED` outbox to Leasing. | **IMPLEMENTED DISTINCT CONTRACTS / PARTIAL COARSE REGISTRY.** `PAYROLL_RUN_POSTED` is a Books handler, not evidence of a Payroll event producer. The Books command and Leasing acknowledgement must remain separate contracts; #1179/#1182 and #131 retain their respective lifecycle scopes. |
+| Treasury | `trusted_events` | Opening, bank fee, interest, transfer, AR receipt settlement, AP payment settlement/return and separate Leasing remittance delivery. | **IMPLEMENTED CORE / PARTIAL EVENT COVERAGE.** `TREASURY_DEPOSIT_PLACED` and `TREASURY_DEPOSIT_MATURED` have Books handlers but no current producer was verified in the source audit. Settlement events remain distinct from payment instruction and receipt capture; #1133/#1111/#1042 own existing gaps. |
+| Assets | `trusted_events` | Capitalisation, depreciation and disposal events to Books. | **PARTIAL.** Acquisition/depreciation paths exist; current generic `ASSET_DISPOSED` handler does not construct complete cost/accumulated-depreciation/proceeds/gain-loss derecognition. #1180 owns the module interaction remediation. |
+| Projects | `trusted_events` | Project cost allocation; Books also lists WIP recognition and asset capitalisation handlers. | **PARTIAL.** Current producer verified for `PROJECT_COST_ALLOCATED`; `PROJECT_WIP_RECOGNIZED` and `PROJECT_ASSET_CAPITALIZED` were not verified as emitted. #1181 owns the Projects↔Books remediation. |
+| Investments | `trusted_events` | Trade buy/sell producer paths; Books also lists dividend, realised gain and generic settlement handlers. | **PARTIAL.** Current service emitter evidence for dividends/corporate actions was not verified. #1040 AC-07 owns the related interaction decision and remediation. |
+| Tax | `none` | Read-only statutory workpaper and reporting interactions; no Tax-owned Books event producer found. | **CONFIRMED NO TAX→BOOKS EVENT PRODUCER** on reviewed source. Tax's reporting/query dependencies remain separate catalogue interactions; a proposed `tax.bas_settlement` name is not a live event. |
+
+**Role parity conclusion:** the technical registry contains the same 12 operational module keys as `MODULE_ROLE_CATALOG` and the existing test asserts a 12-entry registry. This establishes module-role parity only. It does not establish per-interaction completeness or runtime conformance.
+
+### 13.3 Cross-cutting wire-format and command/event discrepancies
+
+1. **Generic event envelope is test-only.** `validateEventEnvelope()` accepts `schemaVersion` values `1`, `1.0`, `2`, uppercase-only event names and an `entry.*` `sourceSystem`; source search found only its definition and the isolated contract test. Do not describe it as production validation or connect it unchanged to Books.
+2. **Live Books event version differs.** `POST /api/v1/ledger-events` validates `eventVersion` against `SUPPORTED_LEDGER_EVENT_VERSIONS = [1]`; its event vocabulary contains uppercase and lower-case names. The generic helper and live API are separate wire contracts until #1131 deliberately reconciles them.
+3. **Event discovery is not a schema registry.** `SUPPORTED_LEDGER_EVENT_TYPES` is exposed by `GET /api/v1/ledger-events/types` and is used by Books event processing, but it does not define every producer, required payload field, producer-side validation or a strict per-event schema. A handler-only name must remain so classified.
+4. **Command metadata is not a complete executable schema.** `ACCOUNTING_COMMAND_CONTRACTS` lists six Books command types and descriptive `requiredFields`, but that array is not centrally enforced as a schema. Domain services perform command-specific validation; OpenAPI's command payload remains generic. #1131 owns machine-readable schema/runtime reconciliation.
+5. **Version domains must remain distinct.** Canonical module identity, API/DB compatibility manifests, business contract version, live Books event version, generic envelope schema version and release version are separate. The current compatibility manifest reports Books event version `1`; it does not prove that every business event has a versioned payload schema.
+
+### 13.4 Event-family implementation reconciliation and existing ownership
+
+The source-audited producer/handler distinctions in `docs/specs/accounting-posting-rules-register.md` §§2–3 are retained as the detailed event matrix. The material reconciliation outcomes are:
+
+| Family | Verified current state | Explicit gap/disposition | Existing owner |
+|---|---|---|---|
+| Receivables → Books | Eight AR event families have producer/outbox and Books posting paths; cash receipt and application are separate; Treasury settlement is separate. | Producer authority/provenance, settlement lifecycle and module-specific follow-ups remain distinct; no consolidation of receipt capture with bank settlement. | #1108, #1042 AC-03, #1042 AC-05 and Receivables-specific issues |
+| Payables → Books/Treasury | Invoice posting is a Books event; approved payment batches hand off operationally to Treasury; bank settlement/return are separate Treasury events. | Legacy Books payment-dispatched handler has no current producer; do not treat payment-batch handoff as bank settlement. | #1030, #1111, #1042 AC-02/#1042 |
+| Leasing → Books | Producer/outbox and Books event handlers exist, including distinct Novated opening/reversal contracts. | Producer-side event schema/allowlist gap and registry metadata drift. | #1118; #1131 for cross-cutting schema mapping |
+| Loans → Books | Opening, interest accrual and repayment current paths; event list includes additional event types. | Reclassification/modification producer/receiver gaps; handler-only interest adjustment status must remain explicit. | #1112 |
+| Stock → Books | Perpetual inventory uses direct in-process Books journal calls; consumables has a separate outbox. | API-only boundary violation, fragmented paths and registry outbox-table mismatch. | #1110; #1131 for registry/schema reconciliation |
+| Payroll → Books/Leasing | Books posting uses durable command path; Leasing receives a separate deduction acknowledgement. | Do not model `PAYROLL_RUN_POSTED` as current Payroll producer event; coarse hybrid registry must map both distinct contracts. | #1179, #1182, #131 |
+| Treasury → Books/Leasing | Current bank fee/interest/transfer and AR/AP settlement paths; separate Leasing remittance outbox. | Deposit placed/matured Books handlers lack verified current producer; bank settlement requires bank/operator evidence. | #1133, #1042 AC-02/AC-03/AC-05 |
+| Assets → Books | Acquisition and depreciation producer paths exist. | Generic disposal handler does not implement complete multi-line derecognition. | #1180 |
+| Projects → Books | Cost-allocation producer path exists. | WIP recognition and asset capitalisation Books handlers have no verified current producer. | #1181 |
+| Investments → Books | Trade buy/sell paths exist. | Dividend/corporate-action producers not verified; handler-only types remain declarations, not active producer contracts. | #1040 AC-07 |
+| Tax ↔ other modules | Read-only workpaper/reporting/query paths; no Tax Books event producer. | `tax.bas_settlement` in module documentation is recommendation/target only. | #1037 and existing Tax interaction owners |
+
+No new remediation issue is created by this reconciliation. Every material gap above has an existing owner or an explicit no-producer/target-only disposition. If a later source review finds an independently actionable gap not covered by those issues, it must be duplicate-searched and logged under the canonical issue standard before implementation.
+
+### 13.5 Test and evidence boundary
+
+Source and documentation reviewed for this reconciliation include:
+
+- Module identity: `src/models/shared/module-registry.js`.
+- Module role set: `src/models/erp/sod-conflict-matrix.js`.
+- Coarse contract registry and generic validator: `src/models/shared/cross-module-contracts.js`.
+- Compatibility/version metadata: `src/models/shared/compatibility.js`.
+- Books event API and processor: `src/controllers/ledger-events.js`, `src/models/accounting/ledger-events.js`.
+- Books commands: `src/models/accounting/commands.js`, `docs/specs/canonical-accounting-commands.md`, `docs/openapi/v1.json`, `docs/api/books-v1.md`.
+- Producer/receiver status: `docs/specs/accounting-posting-rules-register.md`, `docs/specs/receivables-books-posting-rules.md`, and affected module specifications.
+- Stock source: `apps/stock/db.js`, `apps/stock/consumables.js`, `apps/stock/inventory-service.js`.
+- Contract tests: `test/contracts/events/cross-module-conformance.test.js` and the module-specific tests indexed in §§11.4, 11.25 and 11.26.
+
+The contract test was inspected, not executed in this documentation pass. Its assertions cover module registry parity, generic helper examples, HMAC helper behaviour, atomic outbox rollback and the Payables adapter lifecycle/fault cases; they do not establish exhaustive end-to-end conformance for every catalogue interaction. No test execution or CI result is claimed here.
+
+**AC-03.1 conclusion:** The existing module identity, role, compatibility, command, event, API, module-specification, posting-rule and test artefacts are now mapped to the canonical catalogue. The 12 module roles reconcile to the module set, while per-interaction coverage and source truth remain separately classified. Test-only validators, handler-only events, target-only specification rows, direct in-process Books calls, stale registry metadata and incomplete payload schemas are explicitly recorded with their existing remediation owners. **AC-03.1 is complete as a source/documentation reconciliation; it does not claim the identified implementation gaps are fixed.**

@@ -4,6 +4,12 @@
  */
 
 import crypto from 'node:crypto';
+// Generic transaction/time primitives are owned by shared-runtime.
+import {
+  runInTransaction,
+  withTransaction,
+  utcNowIso,
+} from '../../../packages/shared-runtime/index.js';
 import { recordCurrentTraceEvent } from '../../middleware/request-tracing.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,6 +33,9 @@ import { applyControlAccountMigrationV2 } from './control-accounts.js';
 import { applyPostingRulesMigrationV3 } from '../accounting/posting-rules.js';
 import { ensureAccountAccessTierColumn } from './account-scoping.js';
 
+// Books consumes shared-runtime internally; generic primitives are not part of this DB module's public API.
+// The request-tracing import above registers the shared-runtime tracing bridge.
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', '..', 'data', 'ledger.db');
 export const DEFAULT_ATTACHMENTS_DIR = path.resolve(__dirname, '..', '..', 'data', 'attachments');
@@ -41,55 +50,7 @@ export const DEFAULT_ADMIN_USERNAME = 'admin';
 export const DEFAULT_ADMIN_PASSWORD = 'admin';
 export const DEFAULT_TIMEZONE = 'UTC';
 
-export function runInTransaction(db, fn) {
-  if (!db || typeof db.exec !== 'function') {
-    throw new Error('A valid database connection is required for runInTransaction.');
-  }
-  const depth = Number(db._txDepth || 0);
-  const alreadyInTx = depth > 0 || Boolean(db.isTransaction);
-  const spName = `sp_tx_${depth}_${Math.floor(Math.random() * 1e6)}`;
-  recordCurrentTraceEvent('database.transaction.started', { nested: alreadyInTx, depth });
-  try {
-    if (!alreadyInTx) {
-      db.exec('BEGIN IMMEDIATE;');
-    } else {
-      db.exec(`SAVEPOINT ${spName};`);
-    }
-  } catch (error) {
-    recordCurrentTraceEvent('database.transaction.begin_failed', { code: error?.code || 'DB_TRANSACTION_BEGIN_FAILED' }, 'error');
-    throw error;
-  }
-  db._txDepth = depth + 1;
-  try {
-    const result = fn();
-    db._txDepth = depth;
-    if (!alreadyInTx) {
-      db.exec('COMMIT;');
-    } else {
-      db.exec(`RELEASE SAVEPOINT ${spName};`);
-    }
-    recordCurrentTraceEvent('database.transaction.committed', { nested: alreadyInTx, depth });
-    return result;
-  } catch (err) {
-    db._txDepth = depth;
-    try {
-      if (!alreadyInTx) {
-        db.exec('ROLLBACK;');
-      } else {
-        db.exec(`ROLLBACK TO SAVEPOINT ${spName};`);
-        db.exec(`RELEASE SAVEPOINT ${spName};`);
-      }
-    } catch {
-      // Preserve the original error if rollback/release fails.
-    }
-    recordCurrentTraceEvent('database.transaction.rolled_back', {
-      nested: alreadyInTx, depth, code: err?.code || 'DB_TRANSACTION_FAILED',
-    }, 'error');
-    throw err;
-  }
-}
 
-export const withTransaction = runInTransaction;
 
 export function hashSetupToken(token) {
   return crypto.createHash('sha256').update(String(token || '')).digest('hex');
@@ -397,10 +358,6 @@ function validateInitialAdmin(input) {
     email,
     mustChangePassword: Boolean(input.mustChangePassword),
   };
-}
-
-export function utcNowIso() {
-  return new Date().toISOString();
 }
 
 export function normalizeUtcTimestamp(value) {
@@ -1679,11 +1636,11 @@ export function ensureAuthTables(db, options = {}) {
     // Legacy SQLite table rebuilds toggle PRAGMA foreign_keys = OFF, which SQLite
     // only honors outside an active transaction. Run those rebuilds before opening
     // the batched schema transaction when upgrading a legacy users table.
-    prepareLegacyUsersSchema(db);
+    timing.measure('legacyUsersPreflightMs', () => prepareLegacyUsersSchema(db));
     const runAuthSetup = () => {
       timing.measure('roleSetupMs', () => ensureRolesTable(db));
 
-      db.exec(`
+      timing.measure('authSchemaDdlMs', () => db.exec(`
         CREATE TABLE IF NOT EXISTS users (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           username TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -1795,9 +1752,9 @@ export function ensureAuthTables(db, options = {}) {
         CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
         CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC, id DESC);
         CREATE INDEX IF NOT EXISTS idx_audit_logs_target ON audit_logs(target_type);
-      `);
+      `));
 
-      ensureUsersTableColumns(db);
+      timing.measure('usersColumnEnsureMs', () => ensureUsersTableColumns(db));
 
       const sessionCols = db.prepare('PRAGMA table_info(sessions)').all();
       const sessionColNames = new Set(sessionCols.map((c) => c.name));
@@ -2042,7 +1999,7 @@ export function ensureAuthTables(db, options = {}) {
       }
     };
 
-    runInTransaction(db, runAuthSetup);
+    timing.measure('authSetupTransactionMs', () => runInTransaction(db, runAuthSetup));
 
     if (pendingSetupToken) {
       db._initialSetupToken = pendingSetupToken;
@@ -3248,6 +3205,10 @@ export function rebindBooksSystemCurrencyAnchor(db, {
 }
 
 export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
+  const timing = createSchemaTiming('createDatabase', {
+    dbName: 'books',
+    dbPathKind: dbPath === ':memory:' ? 'memory' : 'file',
+  });
   let attachmentsDir;
   let autoTempAttachmentsDir = null;
 
@@ -3265,7 +3226,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   }
   fs.mkdirSync(attachmentsDir, { recursive: true });
 
-  const db = new DatabaseSync(dbPath);
+  const db = timing.measure('databaseOpenMs', () => new DatabaseSync(dbPath));
   db.attachmentsDir = attachmentsDir;
   if (autoTempAttachmentsDir) {
     const origClose = db.close.bind(db);
@@ -3280,16 +3241,38 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA busy_timeout = 5000;');
   if (dbPath !== ':memory:') {
-    db.exec('PRAGMA journal_mode = WAL;');
+    // Multiple Books workers may open the same already-initialized database at
+    // once. Reissuing journal_mode=WAL is itself a schema-level write and can
+    // return SQLITE_BUSY even when the database is already in WAL mode.
+    let journalMode = '';
+    try {
+      journalMode = String(db.prepare('PRAGMA journal_mode').get()?.journal_mode || '').toLowerCase();
+    } catch {
+      // A concurrent first-time journal-mode transition may briefly hold the
+      // schema lock; the guarded transition below rechecks the final mode.
+    }
+    if (journalMode !== 'wal') {
+      try {
+        db.exec('PRAGMA journal_mode = WAL;');
+      } catch (error) {
+        let retryMode = '';
+        try {
+          retryMode = String(db.prepare('PRAGMA journal_mode').get()?.journal_mode || '').toLowerCase();
+        } catch {
+          // Preserve the original SQLite failure when the mode cannot be read.
+        }
+        if (retryMode !== 'wal') throw error;
+      }
+    }
   }
 
-  const existingAccountsTable = db
+  const existingAccountsTable = timing.measure('accountsTableProbeMs', () => db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'accounts'")
-    .get();
+    .get());
 
   // Capture the actual on-disk alpha database before any ensure-schema helper
   // can make additive changes. The shared runner must not overwrite this copy.
-  const startingSchemaVersion = getSchemaVersion(db);
+  const startingSchemaVersion = timing.measure('startingSchemaVersionReadMs', () => getSchemaVersion(db));
   if (existingAccountsTable && dbPath !== ':memory:' && startingSchemaVersion < 7) {
     db.exec('PRAGMA wal_checkpoint(FULL);');
     const preUpgradeBackup = `${dbPath}.pre-v7.bak`;
@@ -3312,10 +3295,12 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   }
 
   try {
-    ensureBooksCoreSchema(db, { ...options, dbPath, attachmentsDir, existingAccountsTable: Boolean(existingAccountsTable) });
-    ensureAccountAccessTierColumn(db);
+    timing.measure('coreSchemaAndAuthMs', () => {
+      ensureBooksCoreSchema(db, { ...options, dbPath, attachmentsDir, existingAccountsTable: Boolean(existingAccountsTable) });
+      ensureAccountAccessTierColumn(db);
+    });
 
-    runMigrations(db, {
+    timing.measure('versionedMigrationsMs', () => runMigrations(db, {
       dbName: 'books',
       dbPath,
       appVersion: APP_VERSION,
@@ -3512,15 +3497,17 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
           },
         },
       ],
-    });
+    }));
   } catch (error) {
     try {
       db.close();
     } catch {
       // Preserve the original startup error.
     }
+    timing.emit({ outcome: 'error' });
     throw error;
   }
+  timing.emit({ outcome: 'success' });
   return db;
 }
 
