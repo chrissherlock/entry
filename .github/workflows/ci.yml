@@ -424,12 +424,6 @@ jobs:
     name: Playwright Test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix:
-        shardIndex: [1, 2, 3, 4]
-        shardTotal: [4]
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -578,14 +572,14 @@ jobs:
           set -euo pipefail
           export PATH="$PWD/node_modules/.bin:$PATH"
           echo "Runner: $RUNNER_NAME"
-          ./node_modules/.bin/playwright test --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+          ./node_modules/.bin/playwright test
         env:
           CI: true
       - name: Upload Playwright diagnostics
         if: failure()
         uses: actions/upload-artifact@v6
         with:
-          name: playwright-diagnostics-shard-${{ matrix.shardIndex }}
+          name: playwright-diagnostics
           path: |
             test-results/
             playwright-report/
