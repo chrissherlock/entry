@@ -38,6 +38,7 @@ export function createStockApp({
   requireAppAccess,
   getLedgerId,
   inMemory = false,
+  outboxRetryPolicy = null,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -88,6 +89,7 @@ export function createStockApp({
       moduleGuid: req.headers['x-module-guid'] || req.body?.moduleGuid || null,
       limit,
       ledgerId,
+      retryPolicy: outboxRetryPolicy,
       onPosted: (event, _payload, _body, acknowledgement) => {
         stockDb.prepare("UPDATE inventory_movements SET journal_entry_id = ?, posting_status = 'posted' WHERE id = ? AND ledger_id = ?")
           .run(Number(acknowledgement.journalEntryId), Number(event.aggregate_id), Number(ledgerId));
@@ -426,6 +428,21 @@ export function createStockApp({
         return res.status(err.status).json({ error: err.message, code: err.code, details: err.details });
       }
       return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_OUTBOX_REPLAY_FAILED' });
+    }
+  });
+
+  router.post('/api/v1/inventory-outbox/dispatch', requireAuth, requirePermission('journal.create'), async (req, res) => {
+    try {
+      const ctx = getStockContext(req);
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const out = await dispatchInventoryOutbox(req, ctx.stockDb, ledgerId, req.body?.limit || 25);
+      return res.json(out);
+    } catch (err) {
+      return res.status(Number(err?.status) || 500).json({
+        error: err.message,
+        code: err.code || 'STOCK_INVENTORY_OUTBOX_DISPATCH_FAILED',
+        details: err.details || undefined,
+      });
     }
   });
 
