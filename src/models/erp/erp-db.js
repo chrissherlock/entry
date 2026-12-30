@@ -1043,7 +1043,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     // Reuse the exact proposal and SoD evaluation used above. The prior path
     // called setUserGrants(), repeating the grant read, proposal build and
     // SoD evaluation for an identical synchronisation operation.
-    return persistUserGrants(uid, proposed, ts, [], actor || 'system', sodEvaluation);
+    persistUserGrants(uid, proposed, ts, [], actor || 'system', sodEvaluation);
   }
 
   function listErpAuditLogs(limit = 50) {
