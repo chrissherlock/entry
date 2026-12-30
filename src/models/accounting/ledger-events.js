@@ -702,7 +702,7 @@ export function createLedgerEventsService(db, ledger) {
     };
   }
 
-  function buildStockMovementReversal({ resolvedLedger, sourceModuleGuid, entityId, payload = {} } = {}) {
+  function buildStockMovementReversal({ resolvedLedger, sourceModuleGuid, entityId, effectiveDate, externalRef, payload = {} } = {}) {
     const originalMovementId = Number(payload.originalMovementId);
     const originalEventId = Number(payload.originalBooksEventId);
     const originalJournalEntryId = Number(payload.originalJournalEntryId);
@@ -710,6 +710,9 @@ export function createLedgerEventsService(db, ledger) {
     const originalEventType = String(payload.originalEventType || '').trim();
     const reason = String(payload.reason || '').trim();
     const reversalDate = validateDate(payload.reversalDate).slice(0, 10);
+    if (reversalDate !== validateDate(effectiveDate).slice(0, 10) || String(externalRef || '') !== `stock-inventory-movement:${compensatingMovementId}`) {
+      throw new LedgerError('Stock compensation effective date and external reference must match its signed payload.', 400, 'STOCK_MOVEMENT_REVERSAL_ENVELOPE_MISMATCH', { nonRetryable: true });
+    }
     const ids = [originalMovementId, originalEventId, originalJournalEntryId, compensatingMovementId];
     if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0) || !sourceModuleGuid) {
       throw new LedgerError('Stock movement reversal requires positive original movement, Books event/journal and compensating movement IDs plus a verified module instance.', 400, 'STOCK_MOVEMENT_REVERSAL_PAYLOAD_INVALID', { nonRetryable: true });
@@ -2308,7 +2311,7 @@ export function createLedgerEventsService(db, ledger) {
           if (matchedRule) {
             throw new LedgerError('STOCK_INVENTORY_MOVEMENT_REVERSED has a fixed Books-owned reversal contract and cannot be overridden by a posting rule.', 422, 'STOCK_MOVEMENT_REVERSAL_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
           }
-          stockMovementReversalData = buildStockMovementReversal({ resolvedLedger, sourceModuleGuid, entityId: cleanEntity, payload });
+          stockMovementReversalData = buildStockMovementReversal({ resolvedLedger, sourceModuleGuid, entityId: cleanEntity, effectiveDate: validDate, externalRef: cleanRef, payload });
           lines = [];
         } else         if (cleanType === 'LEASE_NOVATED_OPENING_RECORDED') {
           if (cleanSource !== 'entry.lease' || !verifiedModuleProducer) {
