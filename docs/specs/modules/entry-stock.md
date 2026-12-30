@@ -226,6 +226,7 @@ erDiagram
 - **Core perpetual inventory (`stock_inventory_outbox` → `Entry.Books`):** Purchase, sale/COGS and count-adjustment operations commit the Stock movement, quantity/value projection and immutable Books event intent in one Stock transaction. The shared dispatcher sends `STOCK_INVENTORY_PURCHASED`, `STOCK_INVENTORY_SOLD` or `STOCK_INVENTORY_COUNT_ADJUSTED` through signed `POST /api/v1/ledger-events`. Stock requires an `Idempotency-Key` for each operation; command idempotency is separate from the stable outbox delivery key. Books validates account IDs/types and control-account ownership and returns both `eventId` and `journalEntryId`.
 - **Consumables (`stock_outbox` → `Entry.Books`):** The separate consumables workflow continues to use the shared resilient dispatcher, idempotency keys, dead-letter recovery (`#496`) and Books journal acknowledgement storage. Its event names remain `STOCK_CONSUMABLE_PURCHASED`, `STOCK_CONSUMABLE_CONSUMED` and `STOCK_CONSUMABLE_ADJUSTED`.
 - **Recovery semantics:** A Stock operation returns `201` only when Books posting and the local acknowledgement are durably recorded; it returns `202` while delivery remains pending/failed/dead-lettered. Retry must reuse the same immutable payload and delivery key. This is recoverable eventual consistency, not a distributed ACID transaction. Initiating-principal provenance and retry-actor semantics remain subject to #1102/#1103/#1104.
+- **Dead-letter recovery:** An authorised operator can replay a dead-lettered core inventory event through `POST /stock/api/v1/inventory-outbox/:id/replay`. Replay is ledger-scoped, requires a 10–1000 character reason and a verified human/integration principal, resets only delivery state/attempt counters, and records the prior rejection and replay actor in `stock_inventory_outbox_replays`. The immutable event payload, source identity and Books idempotency key are preserved. A rejection indicating a locked period additionally requires explicit confirmation that Books' period was reopened; the event date is never silently changed. `GET /stock/api/v1/inventory-outbox/:id/replays` exposes the replay history.
 
 **Perpetual inventory — API/outbox posting boundary:**
 ```mermaid
@@ -327,7 +328,9 @@ Base path: `/stock/api/v1`.
 | `POST /warehouses` · `POST /transfers` | Manage warehouses and value-neutral transfers | `stock:item:manage` / `stock:movement:create` |
 | `POST /consumables` · `POST /consumables/:id/{purchase,consume}` | Manage expiry-tracked consumables (FEFO) | `stock:movement:create` |
 | `GET /consumables/alerts` | Low-stock and approaching-expiry alert feed | `stock:item:read` |
-| `GET /outbox` · `POST /outbox/dispatch` | Inspect and recover outbox events (`#496`) | `stock:movement:approve` |
+| `GET /outbox` · `POST /outbox/dispatch` | Inspect outbox events and dispatch ready/failed deliveries (`#496`, `#1110`) | `stock:movement:approve` |
+| `POST /inventory-outbox/:id/replay` | Requeue one dead-lettered core inventory event without changing its payload or Books idempotency key; requires a reason and explicit period-reopen confirmation when applicable | `journal.create` |
+| `GET /inventory-outbox/:id/replays` | Inspect append-only replay history, including the authenticated principal, reason and prior rejection | `ledger.view` |
 | `GET /reconciliation/control-balances?asOf=YYYY-MM-DD` | Tie out total stock valuation to `1300` Inventory Asset | `stock:item:read` |
 
 ---
