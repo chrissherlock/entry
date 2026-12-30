@@ -178,3 +178,17 @@ npm run lint:ste && npm run lint:ai-directives
 
 Fix new findings in the changed content. Report existing findings as baseline findings. Do not mass-rewrite unrelated historical files.
 <!-- ste-writing:end -->
+
+## 11. Cross-Module Contract Change Governance
+
+Follow [`docs/specs/cross-module-interaction-catalogue.md` §9](docs/specs/cross-module-interaction-catalogue.md#9-contract-lifecycle-ownership-and-change-control) and [`docs/specs/cross-module-contract-conformance.md`](docs/specs/cross-module-contract-conformance.md) for every new or changed module-to-module interaction.
+
+- Do not add or change a producer, receiver, command, query, event, acknowledgement or delivery path without an approved canonical catalogue entry and accountable business contract owner.
+- Name the producer and receiver owners. Keep business ownership, module identity, SoD roles, transport, payload schema, compatibility metadata, security authority and Books posting policy as separate linked concerns.
+- Record lifecycle state, contract/schema version, supported producer/consumer ranges, idempotency, ordering, failure/recovery behaviour and deprecation or replacement details.
+- Treat incompatible business meaning, required fields, authority/scope or lifecycle semantics as a breaking contract change. Do not change an existing wire format or reuse its version without an approved migration.
+- Update the catalogue, machine-readable registry/schema, compatibility metadata, OpenAPI and affected module specifications together. Add producer and receiver boundary tests, including negative cases and lifecycle behaviour.
+- Validate independently at the producer and receiver boundaries. A producer signature, isolated validator test or schema parse does not replace receiver authorisation, scope checks or business validation.
+- Run `npm run check:compatibility` and the focused contract tests for the change. Report the exact result. Do not claim full interaction-level drift enforcement until the #1131 requirements are implemented.
+- Keep security and identity decisions linked to #1104, initiating-principal provenance to #1102, and shared audit/provenance to #1103. Do not redefine those authorities in an interaction schema.
+- Require an owner, reason, compensating control, issue link and expiry/review trigger for every temporary conformance exception. Never mark an exception as VERIFIED.
