@@ -686,9 +686,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
                   if (!lockedGroups.has(gKey)) lockedGroups.set(gKey, { names: [], prereqs: missingExt });
                   lockedGroups.get(gKey).names.push(sr.name);
                 }
-                const optLabel = isLocked
-                  ? `${sr.name} — requires ${missingExt.map((p) => formatPrereqSubroleLabel(p, mod.module, moduleLabelMap)).join(' + ')}`
-                  : sr.name;
+                const optLabel = isLocked ? `${sr.name} (locked)` : sr.name;
                 return `<option value="${esc(sr.id)}" ${isSelected ? 'selected' : ''} ${isLocked ? 'disabled' : ''}>${esc(optLabel)}</option>`;
               })
               .join('');
@@ -730,14 +728,14 @@ export async function renderV2RolesManager(container, capPayload = {}) {
             const borderTop = idx > 0 ? 'border-top:1px solid var(--ux-border);' : '';
             const selectBorder = rowConflicts.length > 0 ? 'border-color:var(--ux-warning,#d97706);' : '';
             return `<tr>
-              <td style="${borderTop}padding:8px 14px 8px 0;font-weight:600;font-size:var(--text-xs);color:var(--ux-text-secondary);white-space:nowrap;width:165px;vertical-align:top;">${esc(formatResourceLabel(resource, mod.module))}</td>
-              <td style="${borderTop}padding:6px 0 8px;vertical-align:top;">
-                <div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;">
-                  <select class="v2-input" data-subrole-select="${esc(rowKey)}" aria-label="${esc(`${mod.label} ${formatResourceLabel(resource, mod.module)} subrole`)}" style="width:auto;min-width:250px;max-width:100%;padding:5px 10px;font-size:var(--text-sm);${selectBorder}">
-                    ${optionsHtml}
-                  </select>
-                  ${permsSummaryHtml}
-                </div>
+              <td style="${borderTop}padding:8px 14px 8px 0;font-weight:600;font-size:var(--text-xs);color:var(--ux-text-secondary);white-space:nowrap;width:175px;vertical-align:top;">${esc(formatResourceLabel(resource, mod.module))}</td>
+              <td style="${borderTop}padding:6px 16px 8px 0;width:280px;vertical-align:top;">
+                <select class="v2-input" data-subrole-select="${esc(rowKey)}" aria-label="${esc(`${mod.label} ${formatResourceLabel(resource, mod.module)} subrole`)}" style="width:100%;padding:5px 10px;font-size:var(--text-sm);${selectBorder}">
+                  ${optionsHtml}
+                </select>
+              </td>
+              <td style="${borderTop}padding:10px 0 8px;vertical-align:top;">
+                <div>${permsSummaryHtml}</div>
                 ${lockedHintHtml}
                 ${rowConflictHtml}
               </td>
@@ -746,7 +744,12 @@ export async function renderV2RolesManager(container, capPayload = {}) {
           .join('');
         return `<fieldset style="border:1px solid var(--ux-border);border-radius:8px;padding:8px 14px;margin:0;">
           <legend style="font-weight:600;font-size:var(--text-xs);padding:0 6px;">${esc(mod.label)}</legend>
-          <table style="width:100%;border-collapse:collapse;">
+          <table style="width:100%;border-collapse:collapse;table-layout:fixed;">
+            <colgroup>
+              <col style="width:175px;" />
+              <col style="width:280px;" />
+              <col />
+            </colgroup>
             <tbody>${resourceRowsHtml}</tbody>
           </table>
         </fieldset>`;
@@ -876,7 +879,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
           <td>${esc((role.capabilities || []).length)} capabilities</td>
           <td>${sodBadge(role.sodConflicts)}</td>
           <td class="v2-action-cell">
-            <button type="button" class="v2-btn v2-btn--ghost" data-expand-role="builtin:${esc(role.key)}">${isExpanded ? 'Hide' : 'Inspect'}</button>
+            <button type="button" class="v2-btn v2-btn--secondary" data-expand-role="builtin:${esc(role.key)}">${isExpanded ? 'Hide' : 'Inspect'}</button>
           </td>
         </tr>${detailRow}`;
       })
@@ -897,7 +900,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
           <td>${esc((dr.capabilities || []).length)} capabilities</td>
           <td>${sodBadge(dr.sodConflicts)}</td>
           <td class="v2-action-cell">
-            <button type="button" class="v2-btn v2-btn--ghost" data-expand-role="${esc(key)}">${isExpanded ? 'Hide' : 'Inspect'}</button>
+            <button type="button" class="v2-btn v2-btn--secondary" data-expand-role="${esc(key)}">${isExpanded ? 'Hide' : 'Inspect'}</button>
           </td>
         </tr>${detailRow}`;
       })
