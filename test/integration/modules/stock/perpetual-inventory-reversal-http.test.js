@@ -171,6 +171,14 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   assert.equal(reversal.item.totalValueCents, 0);
   assert.ok(reversal.compensatingMovementId);
 
+  const blockedReplacement = await fetch(`${baseUrl}/items/${item.id}/purchase`, {
+    method: 'POST',
+    headers: { ...headers, 'Idempotency-Key': 'stock-e2e-replacement-before-ack-1202' },
+    body: JSON.stringify({ movementDate: '2026-12-31', quantity: 2, unitCostCents: 1800, offsetAccountId: offsetAccount.id }),
+  });
+  assert.equal(blockedReplacement.status, 409);
+  assert.equal((await blockedReplacement.json()).code, 'STOCK_MOVEMENT_CORRECTION_PENDING');
+
   const beforeCommitRetry = await fetch(`${baseUrl}/inventory-outbox/dispatch`, {
     method: 'POST', headers,
   });
@@ -185,6 +193,13 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   const lostAckResult = await lostAckRetry.json();
   assert.equal(lostAckResult.posted, 1);
   globalThis.fetch = originalFetch;
+
+  const allowedReplacement = await fetch(`${baseUrl}/items/${item.id}/purchase`, {
+    method: 'POST',
+    headers: { ...headers, 'Idempotency-Key': 'stock-e2e-replacement-after-ack-1202' },
+    body: JSON.stringify({ movementDate: '2026-12-31', quantity: 2, unitCostCents: 1800, offsetAccountId: offsetAccount.id }),
+  });
+  assert.equal(allowedReplacement.status, 201, JSON.stringify(await allowedReplacement.clone().json()));
 
   const reversalEvent = booksDb.prepare(`
     SELECT id, journal_entry_id AS journalEntryId
