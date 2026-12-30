@@ -126,22 +126,22 @@ test('#1193 AC-03.1: Books DB facade no longer exports generic shared-runtime pr
 
   assert.doesNotMatch(
     db,
-    /export\\s*\\{[^}]*\\b(runInTransaction|withTransaction|utcNowIso)\\b[^}]*\\}/s,
+    /export\s*\{[^}]*\b(runInTransaction|withTransaction|utcNowIso)\b[^}]*\}/s,
     'Books DB facade must not re-export generic transaction/time primitives'
   );
   assert.doesNotMatch(
     db,
-    /export\\s+(?:const|function|class)\\s+(runInTransaction|withTransaction|utcNowIso)\\b/,
+    /export\s+(?:const|function|class)\s+(runInTransaction|withTransaction|utcNowIso)\b/,
     'Books DB facade must not define or export generic transaction/time primitives'
   );
   assert.match(
     sharedRuntime,
-    /export\\s*\\{[^}]*\\butcNowIso\\b[^}]*\\brunInTransaction\\b[^}]*\\bwithTransaction\\b[^}]*\\}/s,
+    /export\s*\{[^}]*\butcNowIso\b[^}]*\brunInTransaction\b[^}]*\bwithTransaction\b[^}]*\}/s,
     'shared-runtime remains the public owner of all three generic primitives'
   );
   assert.match(
     db,
-    /import\\s*\\{[^}]*\\b(runInTransaction|withTransaction|utcNowIso)\\b[^}]*\\}\\s*from\\s*['"][^'"]*packages\\/shared-runtime\\/index\\.js['"]/s,
+    /import\s*\{[^}]*\b(runInTransaction|withTransaction|utcNowIso)\b[^}]*\}\s*from\s*['"][^'"]*packages\/shared-runtime\/index\.js['"]/s,
     'Books DB may consume shared-runtime internally for its own database operations'
   );
 });
@@ -158,7 +158,7 @@ test('#1193 AC-04.1: no repository consumer imports generic primitives through t
       const relativePath = path.join(relativeDirectory, entry.name);
       if (entry.isDirectory()) {
         if (!['node_modules', '.git', 'coverage'].includes(entry.name)) visit(relativePath);
-      } else if (/\\.(?:c|m)?js$/.test(entry.name)) {
+      } else if (/\.(?:c|m)?js$/.test(entry.name)) {
         files.push(relativePath);
       }
     }
@@ -170,13 +170,13 @@ test('#1193 AC-04.1: no repository consumer imports generic primitives through t
   for (const relativePath of files) {
     const source = readRepoFile(relativePath);
     const absolutePath = path.join(REPO_ROOT, relativePath);
-    const declarations = /(?:import|export)\\s*\\{([^}]*)\\}\\s*from\\s*(['"])([^'"]+)\\2\\s*;/g;
+    const declarations = /(?:import|export)\s*\{([^}]*)\}\s*from\s*(['"])([^'"]+)\2\s*;/g;
     for (const match of source.matchAll(declarations)) {
       const resolved = path.resolve(path.dirname(absolutePath), match[3]);
       if (resolved !== booksDbPath) continue;
       const imported = match[1]
         .split(',')
-        .map((name) => name.trim().replace(/\\s+as\\s+\\w+$/, ''))
+        .map((name) => name.trim().replace(/\s+as\s+\w+$/, ''))
         .filter(Boolean);
       const forbidden = imported.filter((name) => generic.has(name));
       if (forbidden.length) violations.push({ file: relativePath, names: forbidden });
@@ -240,13 +240,13 @@ test('#1193 AC-02.1: remaining runtime and migration consumers import generic pr
     const source = readRepoFile(relativePath);
     assert.match(
       source,
-      /from\\s*['"][^'"]*packages\\/shared-runtime\\/index\\.js['"]/,
+      /from\s*['"][^'"]*packages\/shared-runtime\/index\.js['"]/,
       `${relativePath} must import generic primitives from shared-runtime`
     );
     const facadeImports = [...source.matchAll(
-      /import\\s*\\{([^}]*)\\}\\s*from\\s*['"][^'"]*ledger\\/db\\.js['"]/g
+      /import\s*\{([^}]*)\}\s*from\s*['"][^'"]*ledger\/db\.js['"]/g
     )].flatMap((match) =>
-      match[1].split(',').map((name) => name.trim().replace(/\\s+as\\s+\\w+$/, ''))
+      match[1].split(',').map((name) => name.trim().replace(/\s+as\s+\w+$/, ''))
     );
     assert.deepEqual(
       facadeImports.filter((name) => ['runInTransaction', 'withTransaction', 'utcNowIso'].includes(name)),
