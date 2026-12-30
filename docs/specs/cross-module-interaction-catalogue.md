@@ -2569,3 +2569,102 @@ Primary implementation and contract sources reviewed:
 - Test references are listed in §§11.4, 11.25.4, 11.26.13 and the interaction-specific rows above. Tests were inspected as evidence references; no test suite was executed for this documentation-only acceptance gate.
 
 **AC-01.1 conclusion:** The supported interaction inventory now distinguishes business events, commands, queries, acknowledgements/results, transport/security envelopes, notifications, platform-library dependencies, manual/file interfaces and declarations with no verified runtime path. The 12-module registry, 66-pair matrix, shared-platform dependencies and external-system boundaries are reconciled in one catalogue. Known gaps and non-reachable paths are explicit and retain their existing owners. **AC-01.1 is ready for verification.** This does not mark any individual PARTIAL/DECLARED interaction as implemented or close its remediation issue.
+
+
+## 12. Normative contract field model and responsibility boundaries
+
+This section makes the entry outline in §4 actionable. Every catalogue entry MUST contain the common fields below. A field may be marked **not applicable** only with a short reason; it must not be silently omitted. Interaction-specific extensions are permitted, but they MUST NOT weaken the common ownership, scope, authority, validation or outcome requirements.
+
+### 12.1 Canonical entry fields
+
+| Field | Required content | Contract owner |
+|---|---|---|
+| `interactionId` | Stable, unique identifier; immutable once published. Renames retain an alias/deprecation record. | Catalogue steward with producer and receiver owners |
+| `name` | Human-readable business name, not a transport or implementation name. | Contract owner |
+| `type` | Exactly one primary semantic type: business event, command, query, acknowledgement/result, notification or justified alternative. | Contract owner |
+| `businessMeaning` | Plain-language statement of the fact, requested action, information sought or outcome. State whether it reports a committed fact or requests a future action. | Producer for facts/requests; receiver for its result; jointly reviewed |
+| `producer` / `receiver` | Canonical module/service/system identifiers and accountable owner roles. List multiple consumers explicitly; do not imply all modules are consumers. | Each party for its own identity; contract owner for the relationship |
+| `contractOwner` | One accountable domain owner for semantics, schema publication, change control and deprecation. Producer and receiver remain accountable for their respective obligations. | Named owning domain |
+| `trigger` / `preconditions` | Business event/command trigger, required prior state, permitted state, effective date rules and conditions that prohibit publication or acceptance. | Producer defines emission preconditions; receiver defines acceptance preconditions |
+| `businessFacts` | Required and optional fields with type, meaning, units/currency, nullability, identifier namespace, cardinality, permitted values and semantic invariants. Include only facts needed to express the business meaning. | Producer owns factual correctness; receiver owns independent validation |
+| `scope` | Tenant, entity, book/ledger, counterparty and business-object scope as applicable; define how each identifier is resolved and cross-checked. | Producer supplies scope; receiver validates its own boundary |
+| `references` | Stable source object ID, related object IDs, source interaction ID and causation/correlation references; distinguish source, delivery, receiver and resulting-resource identifiers. | Producer supplies source references; receiver supplies receiver/result references |
+| `schemaVersion` | Explicit contract version, schema location/registry key, compatibility rules and version negotiation/default policy. Transport-envelope version is separate. | Contract owner |
+| `producerObligations` | Preconditions, source validation, durable business commit, atomic outbox capture where asynchronous, truthful facts, stable identity/idempotency, and no publication before the represented fact exists. | Producer |
+| `receiverObligations` | Authenticate caller; authorise exact operation and scope; validate schema and business invariants independently; enforce idempotency; apply receiver-owned policy; commit only receiver-owned state; return defined outcome. | Receiver |
+| `authorityReference` | Link to the applicable #1104 security contract for principal, service identity, delegation, operation/resource scope and receiver enforcement; identify whether human-initiated, service-initiated or system-originated. Do not embed a second security design here. | Security owner #1104; parties apply it |
+| `delivery` | Sync/async transport, published receiver endpoint, timeout, delivery guarantee, ordering/aggregate key, duplicate delivery expectations, retry schedule/classification, replay and recovery authority. | Producer owns dispatch; receiver owns ingestion; transport owner owns shared mechanics |
+| `idempotency` | Key scope, derivation/stability, uniqueness lifetime, payload-conflict behaviour, concurrent duplicate behaviour and receiver-side atomic enforcement. Reuse with a different semantic payload MUST be rejected as a conflict, not treated as a duplicate success. | Producer generates stable key; receiver enforces |
+| `acknowledgement` | Whether an acknowledgement exists, its correlation key, status vocabulary (accepted/committed/rejected/pending), receiver resource IDs, and the exact business effect it confirms. Delivery receipt is not business acceptance; acceptance is not settlement. | Receiver |
+| `errors` | Stable machine-readable code/category, safe diagnostic detail, correlation, permanence/retryability and whether the receiver may already have committed. Do not expose private internals or secrets. | Receiver defines; producer interprets |
+| `reconciliation` | How sender and receiver detect missing, duplicate, delayed or divergent outcomes; authoritative records, query/reconciliation endpoint, responsible operator/domain and correction path. | Each party owns its record; contract owner defines cross-party procedure |
+| `correction` / `reversal` | Whether the original fact is immutable; compensating event/command semantics, links to original interaction and prohibition on silently rewriting history. | Producer owns correction of its fact; receiver owns reversal of its effect |
+| `lifecycle` | Draft/active/deprecated/retired state, effective date, compatibility window, replacement and retirement authority. | Contract owner |
+| `implementationEvidence` | Producer and receiver entrypoints, schema/registry references, tests, status classification and evidence revision/commit. Separate implementation status from verification status. | Each implementation owner; catalogue steward records |
+| `relatedWork` | Issues that own security, provenance, delivery, module-specific adoption and remediation; distinguish dependencies from evidence-only references. | Catalogue steward with workstream owners |
+
+**Separation of versions:** business-contract version, transport-envelope version, security-token/credential version and implementation release version are distinct. A change to one does not silently imply a change to another.
+
+**No receiver-private fields:** table names, database columns, journal line/account identifiers, internal service names, private state-machine labels and UI workflow steps are not business facts. A stable business identifier may be included where it is part of the published domain vocabulary; its storage representation remains private.
+
+### 12.2 Producer / receiver responsibility matrix
+
+| Concern | Producer MUST | Receiver MUST | Shared / other owner |
+|---|---|---|---|
+| Meaning and source truth | Publish only facts it owns or requests it is entitled to make; ensure source workflow is valid. | Interpret only the published meaning; never infer uncontracted facts. | Contract owner approves semantics. |
+| Schema and payload | Emit the published version and required fields; preserve units and identifiers. | Validate version, types, required fields, allowed values and semantic consistency; fail closed on unsupported input. | Contract owner governs schema and compatibility. |
+| Preconditions | Check conditions required before it emits a fact/request. | Recheck receiver-owned state and all acceptance preconditions at processing time. | Preconditions are documented separately by each side. |
+| Authority and scope | Carry authenticated context and requested scope without self-asserted privilege. | Authenticate and authorise the exact operation, principal/delegation and tenant/entity/ledger/resource scope. | #1104 owns security semantics; #1102/#1103 own initiating-principal and audit lineage. |
+| Persistence and delivery | Commit its business fact and durable outbox atomically when using asynchronous delivery; retry without changing interaction identity. | Ingest through its published API; persist inbox/idempotency decision and business effect atomically where applicable. | Shared transport may provide delivery mechanics but not domain authority. |
+| Idempotency and ordering | Supply stable key and aggregate/sequence context; preserve order where promised. | Enforce uniqueness, detect key/payload conflicts and apply ordering policy. | Contract defines guarantees and retention. |
+| Business processing | Do not prescribe receiver policy or internal mutations. | Apply its own domain rules, accounting/policy decisions and state transitions. | Each module owns its business rules. |
+| Outcomes | Treat delivery receipt separately from business acceptance; retain correlation and act on defined statuses. | Return a correlated, stable acknowledgement/result and truthful commit status. | Contract defines observable status vocabulary. |
+| Errors and recovery | Classify retryable/permanent outcomes; avoid unsafe blind retries; initiate replay only through authorised process. | Return safe error categories; make retry/replay safe under contract; expose recovery/reconciliation capability. | Transport owner handles mechanics; domain owners decide business recovery. |
+| Reconciliation/correction | Reconcile its source facts against receiver outcomes; issue explicit correction/reversal facts. | Reconcile received facts against receiver effects; perform receiver-owned compensating action. | Contract owner defines cross-party escalation and evidence. |
+| Audit | Preserve source interaction and initiating context; do not forge receiver outcomes. | Record its own decision/effect and link source, actor, service and correlation identifiers. | #1102/#1103 own shared provenance/audit design. |
+
+A producer's successful HTTP request, queue write or transport delivery MUST NOT be represented as proof that the receiver accepted or committed the business effect. A receiver acknowledgement MUST identify the precise stage it confirms.
+
+### 12.3 Contract ownership and decision rights
+
+- The **contract owner** is the domain accountable for the business meaning and lifecycle. For a producer-originated fact, this is normally the producer's domain; for a receiver-defined command capability or query disclosure, it is normally the receiver's domain. The catalogue MUST state the owner rather than infer it from transport.
+- The **producer** is accountable for truthful source facts, source preconditions, durable publication and stable interaction identity. It cannot authorise itself to invoke a receiver capability.
+- The **receiver** is accountable for the published endpoint, authentication/authorisation enforcement, independent validation, receiver-owned policy, persistence, result semantics and reconciliation evidence for its effect.
+- The **shared transport/platform owner** is accountable only for its published delivery mechanics, availability and operational evidence. It does not own business meaning, delegated authority or the receiver's decision.
+- Where one interaction has multiple legitimate consumers, each consumer owns its own acceptance, processing and acknowledgement. One consumer's success does not imply another consumer's success.
+- Disputes about business meaning require the contract owner and affected domain owners to resolve them before a schema is changed. Security disputes are referred to #1104; initiating-principal and audit lineage decisions to #1102/#1103.
+- The catalogue steward maintains discoverability and cross-reference integrity; it does not take over domain ownership.
+
+### 12.4 Representative business-contract patterns
+
+These are reviewed contract patterns, not claims that every named path is complete or conformant. The inventory's implementation/status evidence remains authoritative for current reachability.
+
+| Interaction family | Contract meaning and producer-owned facts | Receiver-owned decision/effect | Explicit boundary and observable outcome |
+|---|---|---|---|
+| Receivables → Books: cash received / applied | Receivables reports that a customer receipt was recorded, then separately that an amount was applied to identified debt. It supplies receipt/application/debt identities, amount, currency, effective date and ledger/entity scope. | Books validates source and scope, applies Books-owned accounting policy and constructs/posts its own journal. | No GL account, journal-line or Books table instructions from Receivables. A Books result identifies its ledger-event/journal resources and processing status; receipt settlement remains a separate Treasury fact. |
+| Treasury → Books: settlement | Treasury reports a settlement/reconciliation fact supported by its bank/operator evidence, with settlement identity, related source payment/receipt reference, amount, currency, value/effective date and scope. | Books validates the referenced source effect and applies its own settlement accounting treatment. | A payment instruction, dispatch or operator-entered status is not proof of bank settlement. The outcome identifies the Books effect; Treasury retains settlement evidence and reconciliation ownership. |
+| Payroll → Books / Leasing | Payroll publishes the defined payroll accounting request/fact and, separately, any Leasing acknowledgement/result relationship using the published destination contract. It supplies payroll batch/period identity, employee or liability references only where contractually required, totals by defined business category, currency and scope. | Books determines ledger mapping and posting; Leasing independently validates and decides its own acknowledgement/obligation outcome. | Payroll does not choose Books accounts or mutate Leasing state. Each receiver has a separate contract and result; one receiver's acknowledgement cannot stand in for the other. |
+| Stock → Books | Stock reports a defined inventory/consumables business event or requests a published Books capability, with item/business-object identity, quantity/unit, valuation facts where the contract requires them, effective date and scope. | Books validates its own accounting preconditions and applies its own inventory accounting policy; Stock owns stock quantities and movements. | No arbitrary journal lines or direct Books persistence. Direct-command and outbox paths are separate contract entries until their semantics and transport are reconciled. |
+| Assets → Books | Assets reports an acquisition, depreciation, disposal or other asset accounting fact with asset identity, event type, amount/currency where applicable, effective date, relevant source document/reference and scope. | Books determines accounts, period eligibility and journal construction; Assets retains the asset register and depreciation/disposal policy. | Asset facts do not expose Books journal internals. Corrections/reversals link to the original asset event and Books result. |
+| Leasing → Books | Leasing reports a lease commencement, remeasurement or periodic accounting fact with lease identity, event/effective date, currency, measured business amounts and entity/ledger scope. | Books independently applies accounting policy, period controls and posting rules. | Leasing does not prescribe Books account numbers or journal structure; a successful dispatch is not proof of a posted journal. |
+
+For each live interaction, the catalogue entry MUST replace any illustrative field with the exact source-backed schema, requiredness, units and identifiers. Where a source path is partial, test-only or declared-only, retain that status and record the missing leg; do not promote it because the pattern above is complete.
+
+### 12.5 Required conformance review before publication
+
+A contract is ready for publication only when reviewers can answer yes to all of the following:
+
+1. Can a domain user understand what business fact or action the contract represents without knowing the receiver's code or database?
+2. Is there exactly one accountable contract owner and an identified producer and receiver for each direction?
+3. Are required facts, units, identifiers, scope and version explicit?
+4. Does the producer validate and durably capture only facts it owns?
+5. Does the receiver independently authenticate, authorise, validate and enforce its own preconditions?
+6. Are idempotency, duplicate/conflicting-payload behaviour, ordering, retry, replay and recovery explicit?
+7. Does the acknowledgement state exactly what was accepted or committed, with correlation and receiver resource identifiers?
+8. Are permanent/transient errors and post-commit timeout ambiguity safe to handle?
+9. Are reconciliation, correction and reversal responsibilities assigned?
+10. Are security/provenance references linked to #1104/#1102/#1103 without duplicating their designs?
+11. Are producer and receiver evidence, implementation status and verification status distinguished?
+12. Does the contract avoid receiver-private schema, arbitrary GL instructions and cross-module direct mutation?
+
+Failure on any applicable item leaves the entry **NOT READY** and the gap must be recorded against its owning issue.
