@@ -16,6 +16,15 @@ test('HttpError exposes the neutral HTTP response contract without Books depende
   assert.equal(error.validationErrors, validationErrors);
 });
 
+test('HttpError preserves every supported HTTP status and supplies a deterministic fallback code', () => {
+  for (const status of [400, 401, 403, 404, 409, 422, 500]) {
+    const error = new HttpError('Boundary error.', status);
+    assert.equal(error.status, status);
+    assert.equal(error.code, undefined);
+    assert.equal(error.code || `HTTP_${error.status}`, `HTTP_${status}`);
+  }
+});
+
 test('shared validateDate preserves calendar and ISO timestamp normalisation', () => {
   assert.equal(validateDate('2026-12-30'), '2026-12-30T00:00:00.000Z');
   assert.equal(validateDate('2026-12-30T10:30:00+11:00'), '2026-12-29T23:30:00.000Z');
@@ -67,7 +76,11 @@ test('main and standalone Leasing handlers preserve structured error fields stru
 
   assert.match(mainApp, /Array\.isArray\(err\.validationErrors\)/);
   assert.match(mainApp, /err\.details !== undefined/);
+  assert.match(mainApp, /const message = sanitizeMessage\(err\.message\)/);
+  assert.match(mainApp, /stripFilePathsFromText\(String\(msg\)\)/);
+  assert.match(mainApp, /err\.code \|\| `HTTP_\$\{err\.status\}`/);
   assert.match(leasingApp, /Number\.isInteger\(err\?\.status\)/);
   assert.match(leasingApp, /Array\.isArray\(err\?\.validationErrors\)/);
+  assert.match(leasingApp, /err\?\.code \|\| `HTTP_\$\{status\}`/);
   assert.doesNotMatch(leasingApp, /instanceof\s+HttpError/);
 });
