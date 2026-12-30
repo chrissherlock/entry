@@ -5,6 +5,8 @@ import { createStockApp } from '../../../../apps/stock/app.js';
 import { createDatabase } from '../../../../src/models/ledger/db.js';
 import { createLedger } from '../../../../src/models/ledger/ledger.js';
 import { createLedgerEventsRouter } from '../../../../src/controllers/ledger-events.js';
+import { createRequireSubroleMiddleware } from '../../../../src/middleware/require-subrole.js';
+import { resolveActorCapabilities } from '../../../../src/models/auth/permission-graph.js';
 
 test('#1202: Stock HTTP reversal creates one compensating movement and Books reversing journal over the signed HTTP boundary', async (t) => {
   const originalBooksUrl = process.env.ENTRY_BOOKS_BASE_URL;
@@ -46,6 +48,7 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
     id: 2,
     username: 'stock.initiator',
     permissions: ['journal.create'],
+    capabilities: [],
   };
   const stockApp = express();
   stockApp.use(express.json());
@@ -61,6 +64,7 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
       next();
     },
     requirePermission: () => (_req, _res, next) => next(),
+    requireSubrole: createRequireSubroleMiddleware((req) => resolveActorCapabilities({ customCapabilities: req.user?.capabilities || [], activeDuty: 'operational' })),
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => 1,
     inMemory: true,
@@ -122,6 +126,16 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   const originalMovementId = Number(String(originalEvent.externalRef).split(':').at(-1));
   assert.ok(originalMovementId > 0);
   assert.equal(Number(originalEvent.journalEntryId), Number(purchase.posting.journalEntryId));
+
+  // Legacy Books journal permission alone must not authorise a Stock correction.
+  const deniedResponse = await fetch(`${baseUrl}/inventory-movements/${originalMovementId}/reverse`, {
+    method: 'POST',
+    headers: { ...headers, 'Idempotency-Key': 'stock-e2e-reversal-denied-1202' },
+    body: JSON.stringify({ reversalDate: '2026-12-31', reason: 'Books journal access is not Stock reversal authority.' }),
+  });
+  assert.equal(deniedResponse.status, 403);
+  assert.equal((await deniedResponse.json()).code, 'MISSING_SUBROLE');
+  stockActor.capabilities = ['stock:movement:void', 'stock:movement:release'];
 
   let failBeforeBooksCommit = true;
   let loseBooksAcknowledgement = true;
