@@ -1,6 +1,6 @@
 # ADR-0029: Stock Perpetual Inventory Posting Through the Books API
 
-- **Status:** Accepted — implementation merged under [#1110](https://github.com/chrissherlock/entry/issues/1110); end-to-end integrity/reconciliation acceptance remains open
+- **Status:** Accepted design — implementation in PR [#1199](https://github.com/chrissherlock/entry/pull/1199); end-to-end integrity/reconciliation acceptance remains open
 - **Date:** 2026-12-30
 - **Tracking issue:** [#1110 — Make Stock core inventory posting failure-atomic across module and Books databases](https://github.com/chrissherlock/entry/issues/1110)
 - **Related ADRs:** ADR-0006 (Control Account Enforcement), ADR-0008 (Cross-Module Domain Ownership), ADR-0010 (Transactional Outbox), ADR-0018 (Shared Outbox Delivery)
