@@ -8,6 +8,7 @@
 
 import crypto from 'node:crypto';
 import { HttpError, withTransaction, utcNowIso  } from '../../packages/shared-runtime/index.js';
+import { attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 /**
  * Create the standalone `erp.leasing` domain service bound to a leasing SQLite database.
  *
@@ -416,6 +417,7 @@ export function createLeasingService(db) {
     payload = {},
     idempotencyKey = '',
     requestId = '',
+    actor = null,
   }) {
     const effDate = effectiveDate || utcNowIso().slice(0, 10);
     const fullPayload = {
@@ -452,7 +454,14 @@ export function createLeasingService(db) {
         String(requestId || ''),
         utcNowIso()
       );
-    return Number(info.lastInsertRowid);
+    const outboxId = Number(info.lastInsertRowid);
+    attachOutboxProvenance(db, 'outbox_events', outboxId, actor, {
+      sourceActionRef: `leasing.${String(eventType || 'event').toLowerCase()}`,
+      sourceRecordRef: `lease_contracts:${contract.id}`,
+      sourceEventRef: `outbox_events:${outboxId}`,
+      fallbackSystemActorId: 'system:leasing.internal',
+    });
+    return outboxId;
   }
 
   function transitionAndEmitEvent(contractId, {
@@ -466,6 +475,7 @@ export function createLeasingService(db) {
     extraPayload = {},
     idempotencyKey = '',
     requestId = '',
+    actor = null,
   } = {}) {
     const contract = getContract(contractId);
     if (!Number.isInteger(Number(amountCents)) || Number(amountCents) <= 0) {
@@ -485,6 +495,7 @@ export function createLeasingService(db) {
         description,
         idempotencyKey,
         requestId,
+        actor,
         payload: {
           ...extraPayload,
           amountCents: Number(amountCents),

@@ -39,14 +39,14 @@ Entry is an **API-first accounting platform and authoritative financial system o
 
 1. **Synchronous Commands & Queries:** Versioned HTTP/JSON endpoints under `/api/v1/` (specifically the Canonical Accounting Command & Posting Boundary defined in `#18` and specified in OpenAPI `#19`), authenticated with scoped service tokens (`#20`) and protected by `Idempotency-Key`.
 2. **Asynchronous Events (Planned Phase 2, `#21`):** Transactional outbox + reliable webhook delivery (`invoice.posted`, `payment.received`, `bill.approved`, `journal.posted`, `period.closed`) for downstream consumers.
-3. **Direct External Database Access is Strictly Unsupported:** External applications and scripts **must never** open, read, or write Entry's SQLite files (`catalog.db` or `systems/*.db`) directly. Internal SQLite schemas are private implementation details and may evolve across migrations without notice.
+3. **Direct Cross-Module Database Access is Strictly Unsupported:** External applications, first-party modules and scripts **must never** open, read, or write another module's SQLite files or tables directly as part of normal operation. Each module owns its database and publishes API endpoints for authorised reads and commands. Internal SQLite schemas are private implementation details and may evolve across migrations without notice. Separately authorised, bounded migration/provisioning/backup/restore/disaster-recovery operations are not routine module communication and require their own authority, audit, backup and recovery controls.
 
 ---
 
 ## 5. First-Party Modules vs. Independently Deployed Applications (Hybrid Model)
 
 Entry adopts a **Hybrid Module Architecture (`#23`)**:
-- **First-party modules** (bundled in-process) and **independently deployed external applications** must invoke the **same canonical accounting domain services / API command contracts** (`#18`) rather than maintaining duplicate posting logic.
+- **First-party modules** (which may be bundled in one process) and **independently deployed external applications** must invoke the **same published versioned HTTP API endpoints** and API command/query contracts (`#18`), even when first-party modules are co-resident. Direct in-process invocation of another module's service/router object, private implementation imports, and routine direct access to another module's database are prohibited. A shared process is a deployment optimisation only; it does not collapse module ownership or API trust boundaries.
 - Specialist verticals (e.g., aquatic livestock, retail POS, agriculture, manufacturing) should be built as modular extensions or external apps on top of Entry's industry-neutral commercial and inventory primitives.
 
 ---

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CAPABILITY_REGISTRY,
+  computeTransitiveClosure,
+  evaluateCapabilitySod,
   validatePermissionGraph,
 } from '../../../src/models/auth/permission-graph.js';
 import { MODULE_ROLE_CATALOG } from '../../../src/models/erp/sod-conflict-matrix.js';
@@ -175,4 +177,116 @@ test('#133 AC-01.1: requireCapability Express middleware returns structured 403 
   assert.equal(allowed.calledNext, true);
   assert.equal(allowedReq.capabilityDecision.allowed, true);
   assert.equal(allowedReq.capabilityDecision.producer.actorId, '3');
+});
+
+test('#1138 AC-04.1: G_dep closure, BLOCKING SoD denial in DUAL_DUTY_MAKER_CHECKER, permissive overlap modes, and fail-closed unknown governanceMode', () => {
+  // G_dep transitive closure includes all declared prerequisites for a directly granted node
+  const closure = computeTransitiveClosure(['payables:bill:create']);
+  assert.ok(closure.includes('payables:bill:create'));
+  assert.ok(closure.includes('payables:bill:read'));
+  assert.ok(closure.includes('payables:supplier:lookup'));
+  assert.ok(closure.includes('books:tax_code:lookup'));
+  assert.ok(closure.includes('projects:project:lookup'));
+
+  const conflictedGrants = { payables: { operationalRole: 'owner', domainRole: '' } };
+  const conflictedActor = { id: 99, username: 'conflicted-owner', role: 'owner', activeDuty: 'operational' };
+
+  // Evaluator emits BLOCKING conflicts under DUAL_DUTY_MAKER_CHECKER
+  const evalDual = evaluateCapabilitySod(['payables:bill:create', 'payables:bill:approve'], {
+    governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+  });
+  assert.equal(evalDual.isValid, false);
+  assert.ok(evalDual.conflicts.some((c) => c.severity === 'BLOCKING'));
+
+  // authorizeCapability MUST deny BLOCKING conflict under DUAL_DUTY_MAKER_CHECKER
+  assert.throws(
+    () => authorizeCapability({
+      actor: conflictedActor,
+      capability: 'payables:bill:approve',
+      moduleGrants: conflictedGrants,
+      governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+    }),
+    (err) => err instanceof CapabilityAuthorizationError && err.status === 403 && err.code === 'SOD_CONFLICT_BLOCKED'
+  );
+
+  // Approved permissive governance modes emit INFORMATIONAL overlap and remain allowed
+  for (const mode of ['SINGLE_OWNER', 'TWO_PARTY_FOUR_EYES']) {
+    const evalMode = evaluateCapabilitySod(['payables:bill:create', 'payables:bill:approve'], {
+      governanceMode: mode,
+    });
+    assert.equal(evalMode.isValid, true);
+    assert.ok(evalMode.conflicts.some((c) => c.severity === 'INFORMATIONAL'));
+
+    const decision = authorizeCapability({
+      actor: conflictedActor,
+      capability: 'payables:bill:approve',
+      moduleGrants: conflictedGrants,
+      governanceMode: mode,
+    });
+    assert.equal(decision.allowed, true);
+  }
+
+  // Unknown or malformed governanceMode fails closed
+  assert.throws(
+    () => authorizeCapability({
+      actor: conflictedActor,
+      capability: 'payables:bill:approve',
+      moduleGrants: conflictedGrants,
+      governanceMode: 'UNKNOWN_MODE',
+    }),
+    (err) => err instanceof CapabilityAuthorizationError && err.status === 403 && err.code === 'GOVERNANCE_MODE_INVALID'
+  );
+
+  // Non-conflicting authorised capability (specialist ap_approver) proceeds under DUAL_DUTY_MAKER_CHECKER
+  const cleanDecision = authorizeCapability({
+    actor: { id: 100, username: 'ap-approver', role: 'controller', activeDuty: 'operational' },
+    capability: 'payables:bill:approve',
+    moduleGrants: { payables: { operationalRole: 'approver', domainRole: 'ap_approver' } },
+    governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+  });
+  assert.equal(cleanDecision.allowed, true);
+});
+
+test('#1138 AC-04.2: requireCapability Express middleware returns structured 403 and prevents handler side effects on blocking SoD conflict', () => {
+  const mw = requireCapability('payables:bill:approve');
+  let handlerExecuted = false;
+  let persistedWrites = 0;
+
+  const invokeRoute = (req) => {
+    let calledNext = false;
+    const out = { statusCode: 200, body: null };
+    const res = {
+      status(code) { out.statusCode = code; return this; },
+      json(payload) { out.body = payload; return this; },
+    };
+    mw(req, res, () => {
+      calledNext = true;
+      handlerExecuted = true;
+      persistedWrites += 1;
+    });
+    return { calledNext, ...out };
+  };
+
+  // Conflicted actor under DUAL_DUTY_MAKER_CHECKER is blocked before next() and causes zero side effects
+  const blocked = invokeRoute({
+    user: { id: 99, username: 'conflicted-owner', role: 'owner', activeDuty: 'operational' },
+    moduleGrants: { payables: { operationalRole: 'owner', domainRole: '' } },
+    governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+  });
+  assert.equal(blocked.calledNext, false);
+  assert.equal(blocked.statusCode, 403);
+  assert.equal(blocked.body.code, 'SOD_CONFLICT_BLOCKED');
+  assert.equal(handlerExecuted, false);
+  assert.equal(persistedWrites, 0);
+
+  // Non-conflicting specialist approver proceeds and executes handler once
+  const allowed = invokeRoute({
+    user: { id: 100, username: 'ap-approver', role: 'controller', activeDuty: 'operational' },
+    moduleGrants: { payables: { operationalRole: 'approver', domainRole: 'ap_approver' } },
+    governanceMode: 'DUAL_DUTY_MAKER_CHECKER',
+  });
+  assert.equal(allowed.calledNext, true);
+  assert.equal(allowed.statusCode, 200);
+  assert.equal(handlerExecuted, true);
+  assert.equal(persistedWrites, 1);
 });

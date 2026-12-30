@@ -373,3 +373,11 @@ For CI, distinguish end-to-end workflow time, critical path, individual job/step
 ### CPU and browser performance profiling
 
 For measured application-workflow latency that request traces and timings do not explain, follow the [Application Performance Profiling Guide](testing/performance-profiling.md). It defines separate Node.js server and Chromium CPU flamegraphs, a browser performance timeline, a correlated network waterfall, raw-profile retention and CI artifact/privacy requirements. Implementation is tracked in [#310](https://github.com/chrissherlock/entry/issues/310); this is separate from the CI wall-clock objective in [#290](https://github.com/chrissherlock/entry/issues/290).
+
+### Design-time DAG-First UI-DSL verification (`#1047`, `#1048`)
+
+Entry's design-time UI projection toolchain lives strictly in `devdocs/ui-dsl/` and `tools/` (zero browser runtime footprint):
+
+- `node tools/export-dag.js` — deterministically exports `src/models/auth/permission-graph.js` and `src/models/erp/sod-conflict-matrix.js` to `devdocs/ui-dsl/policy/entry.dag` and updates `devdocs/ui-dsl/registry.json`.
+- `tools/project-role-ui.js` — runs `projectRoleUi(dag, roleInput, screenSpec)` to materialize closed-world `<role>.ui` blueprints and `@omitted-proof` audit blocks.
+- `npm run lint:ui-dsl` (`node tools/check-ui-dsl.js`) — runs the 17-function formal verifier covering downward closure, landing coverage, identity-aware SoD disjointness (no `SINGLE_OWNER` bypass), natural-person independence, conflict dispositions, compensating controls, risk acceptance / sole-operator acknowledgement, external reviewers, all 6 operating arrangements, all 10 workflow baselines, lookup vs. read boundary, plane isolation, `access_tier` data-scope states, SHA-256 provenance, and static banned-pattern scans.

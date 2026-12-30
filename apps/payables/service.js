@@ -8,7 +8,7 @@
  */
 
 import crypto from 'node:crypto';
-import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
+import { dispatchSharedOutbox, attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 
 export class PayablesError extends Error {
@@ -208,6 +208,7 @@ export function createPayablesService(db) {
     requireThreeWayMatch = false,
     emitOutboxOnMatch = true,
     ledgerId = 1,
+    actor = null,
   } = {}) {
     const normInv = normalizeInvoiceNumber(invoiceNumber);
     const existing = db
@@ -351,6 +352,12 @@ export function createPayablesService(db) {
             JSON.stringify({ invoiceId: invId, supplierId: Number(supplierId), subtotalCents: sub, taxCents: tax, taxTreatment: treatment, amountCents: total })
           );
         outboxEvent = { outboxEventId: Number(oInfo.lastInsertRowid), idempotencyKey: idem, status: 'pending' };
+        attachOutboxProvenance(db, 'payables_events_outbox', outboxEvent.outboxEventId, actor, {
+          sourceActionRef: 'payables.invoice.capture_and_match',
+          sourceRecordRef: `payables_invoices:${invId}`,
+          sourceEventRef: `payables_events_outbox:${outboxEvent.outboxEventId}`,
+          fallbackSystemActorId: 'system:payables.internal',
+        });
       }
 
       return {

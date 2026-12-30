@@ -629,6 +629,7 @@ export function resolveActorCapabilities({
     controlRoles,
     capabilities: sod.closure,
     sodConflicts: sod.conflicts,
+    isSodValid: sod.isValid,
     modules: resolvedModules,
     ui,
   };

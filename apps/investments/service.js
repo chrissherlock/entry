@@ -10,7 +10,7 @@
  */
 
 import crypto from 'node:crypto';
-import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
+import { dispatchSharedOutbox, attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 import {
   PRECISION_SCALES,
@@ -75,6 +75,7 @@ export function createInvestmentsService(db) {
     settlementDate = null,
     emitOutbox = true,
     ledgerId = 1,
+    actor = null,
   } = {}) {
     const sec = db.prepare('SELECT id, ticker FROM investment_securities WHERE id = ?').get(Number(securityId));
     if (!sec) throw new InvestmentsError(`Security #${securityId} not found.`, 404, 'SECURITY_NOT_FOUND');
@@ -159,6 +160,12 @@ export function createInvestmentsService(db) {
             })
           );
         outboxEvent = { outboxEventId: Number(oInfo.lastInsertRowid), idempotencyKey: idem };
+        attachOutboxProvenance(db, 'investment_events_outbox', outboxEvent.outboxEventId, actor, {
+          sourceActionRef: 'investments.trade.buy',
+          sourceRecordRef: `investment_trades:${tradeId}`,
+          sourceEventRef: `investment_events_outbox:${outboxEvent.outboxEventId}`,
+          fallbackSystemActorId: 'system:investments.internal',
+        });
       }
 
       return { tradeId, taxLotId: lotId, settlement: settle, outboxEvent };
@@ -179,6 +186,7 @@ export function createInvestmentsService(db) {
     settlementDate = null,
     emitOutbox = true,
     ledgerId = 1,
+    actor = null,
   } = {}) {
     const sec = db.prepare('SELECT id, ticker FROM investment_securities WHERE id = ?').get(Number(securityId));
     if (!sec) throw new InvestmentsError(`Security #${securityId} not found.`, 404, 'SECURITY_NOT_FOUND');
@@ -343,6 +351,12 @@ export function createInvestmentsService(db) {
             })
           );
         outboxEvent = { outboxEventId: Number(oInfo.lastInsertRowid), idempotencyKey: idem };
+        attachOutboxProvenance(db, 'investment_events_outbox', outboxEvent.outboxEventId, actor, {
+          sourceActionRef: 'investments.trade.sell',
+          sourceRecordRef: `investment_trades:${tradeId}`,
+          sourceEventRef: `investment_events_outbox:${outboxEvent.outboxEventId}`,
+          fallbackSystemActorId: 'system:investments.internal',
+        });
       }
 
       return {

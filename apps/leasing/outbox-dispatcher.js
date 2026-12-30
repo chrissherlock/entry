@@ -15,7 +15,7 @@
  */
 
 import crypto from 'node:crypto';
-import { createBooksOutboxAdapter, dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
+import { createBooksOutboxAdapter, dispatchSharedOutbox, attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import {
   withTransaction,
   utcNowIso,
@@ -425,6 +425,20 @@ export function createCorrectedOutboxEvent(
       );
 
     const createdId = Number(info.lastInsertRowid);
+    attachOutboxProvenance(
+      db,
+      'outbox_events',
+      createdId,
+      actorId ? { id: String(actorId), type: 'human', label: String(actorId) } : null,
+      {
+        sourceActionRef: 'leasing.outbox.correct',
+        sourceRecordRef: `outbox_events:${id}`,
+        sourceEventRef: `outbox_events:${createdId}`,
+        parentEventRef: orig.idempotencyKey,
+        reason: cleanReason,
+        fallbackSystemActorId: 'system:leasing.correction',
+      }
+    );
     db.prepare(`
       UPDATE outbox_events
       SET status = 'corrected', superseded_by_event_id = ?,

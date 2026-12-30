@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://entry.erp/schemas/registry.schema.json",
+  "title": "Entry UI-DSL Registry Index",
+  "type": "object",
+  "required": ["dslVersion", "dagFile", "dagSha256", "screens"],
+  "properties": {
+    "dslVersion": { "const": "2.0.0" },
+    "dagFile": { "type": "string", "minLength": 1 },
+    "dagSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "screens": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "specFile", "version", "status", "specSha256", "outputFiles"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "specFile": { "type": "string", "minLength": 1 },
+          "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+          "status": { "enum": ["draft", "review", "approved", "implemented", "verified", "superseded", "retired"] },
+          "specSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "snapshotFile": { "type": ["string", "null"] },
+          "outputFiles": { "type": "array", "items": { "type": "string" } },
+          "lastVerifiedAt": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

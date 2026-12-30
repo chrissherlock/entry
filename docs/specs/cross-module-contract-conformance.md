@@ -8,10 +8,14 @@ This specification defines Entry's cross-module contract registry, versioned eve
 
 - **`consumer`:** `books` (`POST /api/v1/ledger-events` and `src/models/accounting/commands.js`).
 - **`trusted_events`:** `receivables`, `payables`, `leases`, `loans`, `treasury`, `assets`, `projects`, `investments`, and Stock core perpetual inventory — each writes business state and its event-queue row atomically inside one SQLite transaction and dispatches through `packages/shared-outbox/index.js`. Stock consumables use their separate event table; they are not merged with perpetual-inventory events.
-- **`hybrid`:** `payroll` (durable Books posting command + Leasing acknowledgement queue). Stock's core perpetual inventory and consumables now use distinct Books API outboxes; their domain contracts remain separate.
+- **`hybrid`:** `payroll` (durable posting intent currently invokes the injected Books accounting-command service in-process while Leasing acknowledgements use an API-backed outbox; tracked by #1035). Stock's core perpetual inventory and consumables now use distinct Books API outboxes; their domain contracts remain separate.
 - **`none`:** `tax` (read-only statutory workpaper analytics).
 
 `validateCrossModuleContractRegistry()` enforces 100% parity with `MODULE_ROLE_CATALOG` in CI so no module can be added without declaring its contract.
+
+### 1.1 Module API boundary
+
+The contract registry classifies business interaction types and delivery state; it does not permit direct in-process module calls. Every module-to-module query, command or event ingestion MUST cross the receiver's published API endpoint regardless of whether the caller and receiver share a process. Direct service/router injection, private business implementation imports and routine cross-module database access are prohibited. See ADR-0001, ADR-0003, ADR-0008 and the normative API-only rule in #1104 AC-08 / catalogue §2.2.
 
 ## 2. Versioned Event Envelope and Producer Trust
 
@@ -35,6 +39,14 @@ Module-specific gaps remain owned by their dedicated issues and are tracked in `
 
 - `#131` (Payroll full accounting lifecycle), `#141` (Stock), `#183` (Receivables negative posting roles), `#232`/`#233` (Projects/Investments deterministic keys), and `#248` (Loan HTTP endpoint permission).
 
+
+## 5. Business interaction catalogue
+
+The technical module-role registry and event-envelope validator do not, by themselves, define the business meaning or ownership of every cross-module interaction. The canonical business-facing source of truth is in [`docs/specs/cross-module-interaction-catalogue.md`](cross-module-interaction-catalogue.md), tracked by [#1109](https://github.com/chrissherlock/entry/issues/1109).
+
+The catalogue distinguishes business events, commands, queries, acknowledgements/results and transport/security envelopes. Each interaction must identify its business meaning, producer, consumer, contract owner, required facts, preconditions, producer and receiver responsibilities, authority requirements, idempotency/delivery semantics, outcome and lifecycle.
+
+This technical specification remains authoritative for the technical envelope and conformance behaviour. The catalogue is authoritative for business meaning and interaction ownership. The two must map to one another; neither substitutes for the other.
 
 ## 6. AC-03.1 reconciliation status
 
@@ -120,4 +132,3 @@ The existing `npm run check:compatibility` runs the cross-module contract suite 
 ### 7.5 Exception control
 
 Record an owner, interaction/version, reason and risk for every temporary exception. Record its compensating control, approver, expiry and tracking issue. CI exceptions must be explicit and time-bounded. An exception cannot convert PARTIAL, TEST-ONLY or DECLARED ONLY into IMPLEMENTED or VERIFIED.
-

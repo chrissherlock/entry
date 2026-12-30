@@ -114,7 +114,7 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
 
   router.post('/api/v1/projects/:id/costs', authMw, (req, res) => {
     try {
-      res.status(201).json(getContext(req).service.recordCostEntry({ projectId: req.params.id, ...(req.body ?? {}) }));
+      res.status(201).json(getContext(req).service.recordCostEntry({ ...(req.body ?? {}), projectId: req.params.id, actor: req.user }));
     } catch (err) {
       handleError(res, req, err);
     }

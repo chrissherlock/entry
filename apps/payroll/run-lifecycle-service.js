@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { parsePayrollCsv } from './csv-parser.js';
 import { normalizeUtcTimestamp } from '../../src/models/ledger/db.js';
 import { HttpError, validateDate, utcNowIso, runInTransaction } from '../../packages/shared-runtime/index.js';
+import { attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import {
   findActiveAccount,
   formatCentsToDecimal,
@@ -760,9 +761,15 @@ export function createPayrollRunLifecycleService({
               evidence: acknowledgement.evidence,
             },
           };
-          db.prepare(
+          const ackInfo = db.prepare(
             "INSERT INTO payroll_acknowledgement_outbox (event_id, idempotency_key, entity_id, ledger_id, event_type, payload_json, status, created_at) VALUES (?, ?, ?, ?, 'PAYROLL_DEDUCTION_ACKNOWLEDGED', ?, 'pending', ?)"
           ).run(eventId, acknowledgementKey, postingPayload.entityId, activeLedger.id, JSON.stringify(envelope), utcNowIso());
+          attachOutboxProvenance(db, 'payroll_acknowledgement_outbox', Number(ackInfo.lastInsertRowid), actor, {
+            sourceActionRef: 'payroll.run.post_and_acknowledge',
+            sourceRecordRef: `payroll_runs:${runId}`,
+            sourceEventRef: `payroll_acknowledgement_outbox:${Number(ackInfo.lastInsertRowid)}`,
+            fallbackSystemActorId: 'system:payroll.internal',
+          });
         }
       }
       const obligations = correlateAndPersistObligations(db, {

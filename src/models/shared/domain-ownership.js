@@ -107,7 +107,7 @@ export const DOMAIN_OWNERSHIP_MATRIX = Object.freeze({
     ]),
     readConsumers: Object.freeze(['entry.lease', 'entry.tax', 'entry.books']),
     consumedReadModels: Object.freeze(['entry.lease:novated_deduction_schedules']),
-    // Operational deduction acknowledgement only (#980, #619); PROVIDER_REMITTANCE_ACKNOWLEDGED is contract-only with no producer.
+    // Payroll emits only its operational deduction acknowledgement; Treasury provider remittance is a separate Treasury-owned workflow.
     emittedEvents: Object.freeze(['PAYROLL_DEDUCTION_ACKNOWLEDGED']),
     correctionAuthority: 'entry.pay',
   }),
@@ -239,7 +239,7 @@ export const ERP_MODULE_OWNERSHIP_MATRIX = Object.freeze({
     operationalOwner: 'entry.treasury',
     accountingOwner: 'entry.books',
     controlAccountRelation: 'Cash at Bank GL accounts reconciled against authoritative imported bank statement lines',
-    commandsAndEvents: Object.freeze(['treasury.statement_imported', 'treasury.transaction_cleared', 'books.bank_reconciliation_finalized']),
+    commandsAndEvents: Object.freeze(['treasury.statement_imported', 'treasury.transaction_cleared', 'books.bank_reconciliation_finalized', 'PROVIDER_REMITTANCE_ACKNOWLEDGED', 'PROVIDER_REMITTANCE_REVERSED']),
     reconciliation: Object.freeze({
       owner: 'entry.books',
       cadence: 'daily_or_monthly_statement',

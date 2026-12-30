@@ -15,6 +15,7 @@ import {
 import { renderPermissionDagExplorer } from '/erp-shared/permission-dag-explorer.js';
 import { updatePreAuthEnvStrip } from '/erp-shared/auth-shell.js';
 import { initPalette } from '/erp-shared/palettes.js';
+import { mountCommandPalette } from '/erp-shared/v2-shell-primitives.js';
 import { initTheme } from '/theme.js';
 import { renderBooksWorkbench } from './workbenches/books-workbench.js';
 import { openRecordTransactionDrawer } from './workbenches/record-transaction-drawer.js';
@@ -672,6 +673,23 @@ async function boot() {
     };
 
     window.addEventListener('hashchange', renderRoute);
+    mountCommandPalette({
+      getEntries: () =>
+        Object.entries(MODULE_UI_MANIFESTS || {}).map(([key, mod]) => ({
+          label: getModuleDisplayLabel(key, mod),
+          module: key,
+          category: 'Workbench',
+          href: `#${key}`,
+          requiredCapability: mod?.entryCapability || null,
+          accessTier: mod?.accessTier || 'general',
+          keywords: [key, getModuleDescription(key, mod)],
+        })),
+      getCapabilities: () => capPayload.effectiveCapabilities || capPayload.capabilities || [],
+      getAccessTiers: () => capPayload.accessTiers || ['general'],
+      onNavigate: (href) => {
+        window.location.hash = href;
+      },
+    });
     renderRoute();
   } catch (err) {
     if (root) {

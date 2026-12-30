@@ -41,6 +41,8 @@ Implementation: [`packages/shared-config/trusted-url.js`](../../packages/shared-
 
 The proof binds the producer key, GUID (including the empty string when no GUID is used), and immutable idempotency key. It does **not** bind the event payload, actor, entity, ledger, event type, or request ID. Those values are independently validated by the Books request and domain pipeline. The event namespace check binds the event type to the canonical producer after HMAC verification; idempotency and payload-hash checks protect replay consistency.
 
+The same limitation applies to the initiating action timestamp and source-action/source-record/source-audit references required by the canonical provenance contract: this HMAC does not protect them. They must be carried in the versioned, receiver-verifiable security context and linked to durable source, inbox and journal identifiers under #1102/#1103/#1104. Do not treat `X-Request-Id` or `X-Trace-Id` as substitutes for those durable references; trace IDs remain diagnostic only.
+
 ### Secret configuration and process boundaries
 
 The signer/verifier selects its key in this order:
@@ -64,6 +66,7 @@ The current implementation uses a shared internal secret across first-party disp
 | `Idempotency-Key` | Immutable outbox event key; sent as request header | Deduplication identity and one of the HMAC inputs. |
 | `X-Entity-Id`, `X-Ledger-Id` | Explicit event/dispatcher context | Target scope, independently resolved and authorised for the initiating principal by Books. |
 | `X-Request-Id`, `X-Trace-Id` | Request/trace correlation | Diagnostics only; neither grants authority nor changes accounting decisions. |
+| `initiatedAt`, `sourceActionRef`, `sourceRecordRef`, `sourceAuditRef` | Required target fields in the canonical security/provenance context defined by #1102/#1104; source values are created by the owning module and validated at the receiver. | Original business-action time and stable source action/record/audit references. These are not currently bound by the dispatch HMAC. |
 | `sourceSystem`, `eventType` | Event body | Claims that Books checks against canonical module identity and the event namespace. They are not trusted merely because they are present. |
 
 The Books controller resolves the GUID from `X-Module-Guid` first, then `body.sourceModuleGuid`. The dispatchers send the same `moduleGuid` in both places when one is present and sign that value. **The GUID is not itself proof of producer authority.** In particular, the current Stock and Loans HTTP dispatch routes accept a GUID from the request header/body and pass it to their server-side dispatcher; Books binds that supplied value into the HMAC and separately enforces GUID ownership through control-account ownership rules where applicable. Do not treat a caller-supplied GUID as trusted configuration or use it as a substitute for the HMAC. A missing GUID is represented by the empty string in the HMAC inputs; single-database deployments may legitimately have no module GUID.
@@ -197,3 +200,22 @@ The following first-party module outbox APIs expose the three identities separat
 | Stock | `GET /api/v1/outbox`, `POST /api/v1/outbox/dispatch`, `POST /api/v1/inventory-outbox/:id/replay`, `GET /api/v1/inventory-outbox/:id/replays` | Core perpetual inventory uses ledger-scoped `stock_inventory_outbox` rows with Books acknowledgement IDs and append-only, principal-attributed dead-letter replay history. Consumables remain on the separate `stock_outbox` contract. |
 
 The recovery projection field names are `sourceOutboxId`, `ledgerEventId`, and `journalEntryId`. `sourceOutboxId` identifies the module-owned outbox row; `ledgerEventId` maps to Books' response field `eventId` and identifies the Books inbox row; `journalEntryId` maps to Books' response field `journalEntryId`. These are never interchangeable. Before Books acknowledges an event, both Books identifiers are `null`; they are not fabricated from the source outbox ID. The `ledgerEventId` and `journalEntryId` values must be persisted together with the source's posted transition in one local transaction.
+
+## Initiating-Principal Provenance Contract (Issue #1102)
+
+Every trusted cross-module ledger event and privileged platform-to-Books mutation MUST preserve three independent identities:
+
+1. **Initiating principal (`initiatingActorId`, `initiatingActorType`, `initiatingActorLabel`, `initiatedAt`):** the authenticated human, `catalog_admin`, `integration`, `service_account`, `platform_service`, or explicit `system` principal that originated the business action. Never inferred from a later dispatcher session.
+2. **Technical producer (`sourceSystem`, `X-Module-Guid`):** the authenticated first-party module dispatcher verified by `X-Entry-Module-Auth` (`v1.<hmac>`).
+3. **Posting authority (`entry.books.trusted_ledger_event` / `entry.books.migration_apply`):** the narrow internal Books capability that authorised journal or migration creation.
+
+### Atomic capture & wire authentication (`v2.`)
+
+- Satellite modules capture the authenticated server-side principal (`req.user` or an explicit `system:*` principal for scheduled jobs) and bind it atomically in the same local transaction as the business write via `attachOutboxProvenance()` (`packages/shared-outbox/index.js`) into the write-once `initiating_provenance_json` column.
+- `createBooksOutboxAdapter()` signs `X-Entry-Provenance-Auth: v2.<hmac>` via `signModuleProvenanceHeader()` (`packages/shared-config/trusted-url.js`), binding `moduleKey | moduleGuid | idempotencyKey | sha256(canonicalProvenance)`.
+- `src/controllers/ledger-events.js` fails closed with HTTP `403 UNTRUSTED_PROVENANCE_ENVELOPE` whenever a provenance envelope or `X-Entry-Provenance-Auth` header is unsigned, malformed, or tampered.
+- `src/models/accounting/ledger-events.js` includes `provenanceDigest` in the idempotency payload hash (`409 IDEMPOTENCY_KEY_PAYLOAD_CONFLICT` on replay with altered provenance) and persists distinct `initiating_actor_*`, `initiated_at`, `source_*_ref`, `dispatcher_actor_id`, `provenance_verified`, and `provenance_digest` columns on `ledger_events_inbox`.
+- Bidirectional journal-to-source and source-to-journal lookup is served by `GET /api/v1/ledger-events/provenance` (authenticated, `ledger.view`).
+- Correction/reversal events retain their own initiating principal and link to the superseded event via `parentEventRef` without overwriting the original event's provenance.
+- Catalog Admin → Books change-package promotion records `provenance` (`initiatingActorType: 'catalog_admin'`, `initiatingActorId`, `catalogRequestId`, `promotionCorrelationId`) in both Books `audit_logs.details_json` and Catalog `promotion_history.diff_summary_json` so repeated promotions of the same package have a unique cross-store correlation key.
+

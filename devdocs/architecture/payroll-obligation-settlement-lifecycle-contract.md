@@ -10,7 +10,7 @@
 
 Settlement is an evidenced reduction of a committed Payroll liability obligation. It is never an intention, approval, or operational notification.
 
-- **Operational notifications are not settlement:** `PAYROLL_DEDUCTION_ACKNOWLEDGED` sets `createsBooksJournal: false` and records a Leasing operational fact only. `PROVIDER_REMITTANCE_ACKNOWLEDGED` has no producer. `EXTERNAL_SETTLEMENT_FACT_RECORDED` is self-recorded with `createsBooksJournal: false`.
+- **Operational notifications are not settlement:** `PAYROLL_DEDUCTION_ACKNOWLEDGED` sets `createsBooksJournal: false` and records a Leasing operational fact only. The signed Treasury `PROVIDER_REMITTANCE_ACKNOWLEDGED` / `PROVIDER_REMITTANCE_REVERSED` producer/outbox and Leasing receiver are implemented as operational evidence, not as a Books posting. Treasury's event requires separate Books event/journal identifiers for its cash posting; however, the current supported Treasury `PAYMENT` transaction path does not yet produce those identifiers. The downstream remittance hand-off is implemented, but the complete payment-to-Books-to-Leasing chain remains PARTIAL. `EXTERNAL_SETTLEMENT_FACT_RECORDED` is self-recorded with `createsBooksJournal: false`.
 - **Workflow progress is not clearance:** Payment initiation, dual approval, file creation, dispatch, and pay date never reduce a liability balance.
 - **AR settlement is separate:** `TREASURY_AR_RECEIPT_SETTLED` applies only to Accounts Receivable receipts under ADR-0016 and must not be reused for Payroll liabilities.
 

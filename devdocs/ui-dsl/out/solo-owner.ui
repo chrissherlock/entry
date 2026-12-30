@@ -1,0 +1,19 @@
+@ui solo-owner
+  source-dag:  entry.dag@sha256:runtime
+  source-ui:   payables.workbench@1.0.0
+  plane:       tenant
+  governance:  SINGLE_OWNER
+  arrangement: SINGLE_OPERATOR
+  access-tier: [general, payroll, banking, executive]
+  @resolved-closure
+    explicit:  [payables:bill:create, payables:bill:approve, payables:batch:draft, payables:batch:release, payables:supplier:manage]
+    inferred:  [books:tax_code:lookup, payables:batch:lookup, payables:batch:read, payables:bill:lookup, payables:bill:read, payables:supplier:lookup, payables:supplier:read, projects:project:lookup, treasury:account:lookup]
+    conflicts: 6 (payables:bill:approve<->payables:bill:create:UNCONTROLLED; payables:batch:release<->payables:bill:create:UNCONTROLLED; payables:batch:draft<->payables:bill:approve:UNCONTROLLED; payables:batch:release<->payables:bill:approve:UNCONTROLLED; payables:batch:draft<->payables:batch:release:MITIGATED; payables:batch:release<->payables:supplier:manage:UNCONTROLLED)
+  @nav
+    landing:   /payables/#tab=bills
+  @screen payables.workbench
+    action-bar:  [+ New Bill, + Draft Payment Batch, + Manage Supplier]
+    queue-strip: [Drafts, Awaiting Approval, Ready to Release, Posted to Books]
+    tabs:        [bills, batches, suppliers]
+  @omitted-proof  # design-time audit only; never rendered in production UI
+

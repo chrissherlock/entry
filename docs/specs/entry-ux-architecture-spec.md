@@ -103,9 +103,9 @@ Account visibility stays outside feature RBAC (`permission-graph.js`) to prevent
 ## 3. Jurisdictional & Legal Compliance Rules
 
 ### 3.1 Accessibility, Security & Auditability Compliance
-- **WCAG 2.2 Level AA Baseline + Entry Level AAA Targets:** All 16 Canonical Screens and utility surfaces must satisfy WCAG 2.2 Level AA with zero critical/serious automated violations while preserving Entry's AAA targets (`>= 7:1` contrast in both Light and Dark themes across all palettes, `>= 44×44 px` primary interactive hit targets, skip links, and `prefers-reduced-motion`).
+- **WCAG 2.2 Level AA Baseline + Entry Level AAA Targets:** All 16 Canonical Screens and utility surfaces must satisfy WCAG 2.2 Level AA with zero critical/serious automated violations while preserving Entry's AAA/AA contrast split (`>= 7:1` AAA primary copy/numerals/controls and `>= 4.5:1` AA tertiary metadata/amber tints in Light and Dark themes, `>= 44×44 px` primary interactive hit targets, skip links, and `prefers-reduced-motion`). The persistent left sidebar defaults to fixed `240 px` (bounded resize `200–320 px`, collapsible), and Queue Strips render as segmented metric tabs (never pills).
 - **Content Security Policy (CSP) & XSS Compliance ([csp-policy.md](csp-policy.md)):** External ES modules only (`type="module"`), zero inline event handlers, zero `eval`/`new Function`, and strict escaping of all user and ledger strings.
-- **Statutory Auditability of Solo Actions (`SINGLE_OWNER`):** Even when `governanceMode = 'SINGLE_OWNER'` allows single-step posting without a second approver, consequential actions still display the Review-Before-Commit journal preview and write immutable records to `audit_logs` for external accountants and tax authorities.
+- **Statutory Auditability of Solo Actions (`SINGLE_OWNER`):** `SINGLE_OWNER` identifies a single-operator arrangement and never suppresses SoD conflict detection or waives critical/non-waivable conflicts (per [entry-ux-dag-projection-dsl-spec.md](entry-ux-dag-projection-dsl-spec.md) §5.3.4). Self-review is never represented as independent review; consequential actions still display the Review-Before-Commit journal preview and write immutable records to `audit_logs` for external accountants and tax authorities.
 
 ### 3.2 Regional & Jurisdictional UI Localization Matrix
 | Region | Date & Currency Formatting | Tax & Statutory UI Labels | Fiscal Year Context Display |
@@ -480,8 +480,9 @@ Whenever a developer adds or modifies a v2 screen, tab, CTA, KPI card, or permis
 - **No Catalog Admin bleed into tenant sessions:** Never mount `systems.html` links inside the tenant sidebar.
 - **No decorative pill sprawl or bare KPI cards:** Never use pills for tabs/filters/matrices and never ship bare label + number summary cards.
 
-### 15.2 Future Extension Points
-- **Keyboard Command Palette (`⌘K` / `Ctrl+K`):** Capability-filtered quick jump across permitted workbenches, tabs, and recent records.
+### 15.2 Verified Shell Primitives & Future Extension Points
+- **Keyboard Command Palette (`⌘K` / `Ctrl+K`, implemented in `packages/shared-ui/v2-shell-primitives.js` & `apps/shell/public/v2/v2-shell.js`, #1051):** Capability- and `access_tier`-filtered quick jump across permitted workbenches and actions; never leaks unauthorised modules or restricted tiers.
+- **High-Volume Bulk-Action Bar & 8-State Ergonomics (`packages/shared-ui/v2-shell-primitives.js`, `packages/shared-ui/drawer.js`, #1051):** Soft-SoD bulk selection evaluator with explicit skip counts (`N eligible · M skipped (self-authored)`), dirty-form navigation guard, `>250ms` CLS=0 loading / submit-lock / stale-409 conflict banner controller, RFC 4180 CSV export, `@media print` rules, and fail-closed `openLiveReviewBeforeCommitDrawer` balanced `Dr / Cr` preview verification.
 - **Saved Filter Views:** Per-user URL-backed filter presets stored in `user_preferences`.
 - **Pluggable `ext.*` Workbench Slots:** Extension-registered detail tabs and actions gated through the same `G_dep` / `G_sod` capability contract.
 - **Jurisdiction UI Packs:** Pluggable regional label, date, and tax-field adapters extending the §3.2 matrix without duplicating workbench templates.

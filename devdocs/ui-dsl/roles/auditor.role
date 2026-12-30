@@ -1,0 +1,18 @@
+{
+  "id": "auditor",
+  "plane": "tenant",
+  "governance": "DUAL_DUTY_MAKER_CHECKER",
+  "operatingArrangement": "EXTERNAL_REVIEW_SUPPORTED",
+  "tiers": [
+    "general",
+    "payroll",
+    "banking",
+    "executive"
+  ],
+  "grants": [
+    "payables:bill:read",
+    "payables:batch:read",
+    "payables:supplier:read",
+    "books:journal:read"
+  ]
+}

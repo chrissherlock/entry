@@ -1,0 +1,14 @@
+{
+  "id": "observer",
+  "plane": "tenant",
+  "governance": "DUAL_DUTY_MAKER_CHECKER",
+  "operatingArrangement": "STRUCTURED_TEAM",
+  "tiers": [
+    "general"
+  ],
+  "grants": [
+    "payables:bill:read",
+    "payables:batch:read",
+    "payables:supplier:read"
+  ]
+}

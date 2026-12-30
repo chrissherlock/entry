@@ -36,6 +36,7 @@
     "lint": "eslint src packages apps",
     "lint:ste": "node scripts/check-ste.js",
     "lint:ai-directives": "node scripts/check-ai-directives.js",
+    "lint:ui-dsl": "node tools/check-ui-dsl.js",
     "identity:bootstrap-local": "node scripts/bootstrap-local-erp-identity.mjs"
   },
   "keywords": [],

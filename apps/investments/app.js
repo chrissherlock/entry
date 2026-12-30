@@ -83,7 +83,7 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
 
   router.post('/api/v1/trades/buy', authMw, (req, res) => {
     try {
-      res.status(201).json(getContext(req).service.recordBuyTrade(req.body ?? {}));
+      res.status(201).json(getContext(req).service.recordBuyTrade({ ...(req.body ?? {}), actor: req.user }));
     } catch (err) {
       handleError(res, req, err);
     }
@@ -91,7 +91,7 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
 
   router.post('/api/v1/trades/sell', authMw, (req, res) => {
     try {
-      res.status(201).json(getContext(req).service.recordSellTrade(req.body ?? {}));
+      res.status(201).json(getContext(req).service.recordSellTrade({ ...(req.body ?? {}), actor: req.user }));
     } catch (err) {
       handleError(res, req, err);
     }

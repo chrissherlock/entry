@@ -1,0 +1,15 @@
+{
+  "id": "multi-hat",
+  "plane": "tenant",
+  "governance": "DUAL_DUTY_MAKER_CHECKER",
+  "operatingArrangement": "TWO_PERSON",
+  "tiers": [
+    "general",
+    "banking"
+  ],
+  "grants": [
+    "payables:bill:create",
+    "receivables:invoice:read",
+    "books:journal:read"
+  ]
+}

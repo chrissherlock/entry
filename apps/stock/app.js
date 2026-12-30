@@ -226,14 +226,14 @@ export function createStockApp({
   router.post('/api/v1/consumables/:id/purchase', requireAuth, (req, res) => {
     const ctx = getStockContext(req);
     const svc = createConsumablesService(ctx.stockDb);
-    const result = svc.recordPackPurchase({ itemId: req.params.id, ...(req.body ?? {}) });
+    const result = svc.recordPackPurchase({ ...(req.body ?? {}), itemId: req.params.id, actor: req.user });
     res.status(201).json(result);
   });
 
   router.post('/api/v1/consumables/:id/consume', requireAuth, (req, res) => {
     const ctx = getStockContext(req);
     const svc = createConsumablesService(ctx.stockDb);
-    const result = svc.recordConsumptionOrWaste({ itemId: req.params.id, ...(req.body ?? {}) });
+    const result = svc.recordConsumptionOrWaste({ ...(req.body ?? {}), itemId: req.params.id, actor: req.user });
     res.status(201).json(result);
   });
 

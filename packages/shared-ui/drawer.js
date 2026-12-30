@@ -24,6 +24,74 @@ function fmtMoney(cents, currency = 'AUD') {
   return `${currency} ${num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+export function validateBalancedJournalPreview(journalLines = []) {
+  if (!Array.isArray(journalLines) || journalLines.length === 0) {
+    return { valid: false, totalDebitCents: 0, totalCreditCents: 0, reason: 'EMPTY_JOURNAL_PREVIEW' };
+  }
+  let totalDebitCents = 0;
+  let totalCreditCents = 0;
+  for (const line of journalLines) {
+    const dr = Number(line?.debitCents || 0);
+    const cr = Number(line?.creditCents || 0);
+    if (!Number.isSafeInteger(dr) || dr < 0 || !Number.isSafeInteger(cr) || cr < 0) {
+      return { valid: false, totalDebitCents, totalCreditCents, reason: 'INVALID_LINE_AMOUNT' };
+    }
+    totalDebitCents += dr;
+    totalCreditCents += cr;
+  }
+  if (totalDebitCents <= 0 || totalDebitCents !== totalCreditCents) {
+    return { valid: false, totalDebitCents, totalCreditCents, reason: 'UNBALANCED_JOURNAL_PREVIEW' };
+  }
+  return { valid: true, totalDebitCents, totalCreditCents, reason: null };
+}
+
+export async function openLiveReviewBeforeCommitDrawer({
+  fetchPreview,
+  title = 'Review Before Commit',
+  subtitle = '',
+  currency = 'AUD',
+  reversibility = '',
+  confirmLabel = 'Confirm & Post',
+  confirmDestructive = false,
+  onConfirm = null,
+  onRequestReview = null,
+} = {}) {
+  if (typeof fetchPreview !== 'function') {
+    throw new Error('fetchPreview function is required for live Review-Before-Commit drawer.');
+  }
+  const preview = await fetchPreview();
+  const journalLines = Array.isArray(preview?.journalLines) ? preview.journalLines : [];
+  const validation = validateBalancedJournalPreview(journalLines);
+  const evidence = Array.isArray(preview?.controlEvidence) ? [...preview.controlEvidence] : [];
+  if (!validation.valid) {
+    evidence.unshift({
+      severity: 'warning',
+      text: `Live accounting preview is not balanced (${validation.reason}); commit is blocked until resolved.`,
+    });
+  }
+  return {
+    validation,
+    preview,
+    drawer:
+      typeof document !== 'undefined'
+        ? openDrawer({
+            title,
+            subtitle,
+            controlEvidence: evidence,
+            bodyHtml: preview?.summaryHtml || '',
+            journalLines,
+            currency: preview?.currency || currency,
+            reversibility: preview?.reversibility || reversibility,
+            softSodNotice: preview?.softSodNotice || null,
+            confirmLabel: validation.valid ? confirmLabel : '',
+            confirmDestructive,
+            onConfirm: validation.valid ? onConfirm : null,
+            onRequestReview,
+          })
+        : null,
+  };
+}
+
 export function buildJournalPreviewHtml(journalLines = [], currency = 'AUD') {
   if (!Array.isArray(journalLines) || journalLines.length === 0) {
     return '<p class="v2-muted">No accounting lines previewed.</p>';

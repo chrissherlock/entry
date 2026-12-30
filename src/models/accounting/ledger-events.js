@@ -15,6 +15,7 @@
 
 import crypto from 'node:crypto';
 import { withTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
+import { normalizeProvenanceEnvelope, computeProvenanceDigest } from '../../../packages/shared-config/index.js';
 import { LedgerError, validateDate } from '../ledger/ledger.js';
 import { formatCentsToDecimal, parsePositiveCents } from '../ledger/accounting-helpers.js';
 import {
@@ -424,8 +425,22 @@ export function ensureLedgerEventsSchema(db) {
     if (!allocationColumns.has(column)) db.exec(`ALTER TABLE ar_invoice_tax_allocations ADD COLUMN ${column} ${declaration};`);
   }
   const inboxColumns = new Set(db.prepare('PRAGMA table_info(ledger_events_inbox)').all().map((column) => column.name));
-  if (!inboxColumns.has('result_json')) {
-    db.exec("ALTER TABLE ledger_events_inbox ADD COLUMN result_json TEXT NOT NULL DEFAULT '{}';");
+  for (const [column, declaration] of [
+    ['result_json', "TEXT NOT NULL DEFAULT '{}'"],
+    ['initiating_actor_id', "TEXT NOT NULL DEFAULT ''"],
+    ['initiating_actor_type', "TEXT NOT NULL DEFAULT ''"],
+    ['initiating_actor_label', "TEXT NOT NULL DEFAULT ''"],
+    ['initiated_at', "TEXT NOT NULL DEFAULT ''"],
+    ['source_action_ref', "TEXT NOT NULL DEFAULT ''"],
+    ['source_record_ref', "TEXT NOT NULL DEFAULT ''"],
+    ['source_audit_ref', "TEXT NOT NULL DEFAULT ''"],
+    ['source_event_ref', "TEXT NOT NULL DEFAULT ''"],
+    ['dispatcher_actor_id', "TEXT NOT NULL DEFAULT ''"],
+    ['provenance_verified', 'INTEGER NOT NULL DEFAULT 0'],
+  ]) {
+    if (!inboxColumns.has(column)) {
+      db.exec(`ALTER TABLE ledger_events_inbox ADD COLUMN ${column} ${declaration};`);
+    }
   }
 }
 
@@ -1752,6 +1767,9 @@ export function createLedgerEventsService(db, ledger) {
     payload = {},
     strictPostingRules = false,
     verifiedModuleProducer = false,
+    verifiedProvenance = false,
+    provenance = null,
+    dispatcherActor = null,
     requestId = '',
     actor = null,
   } = {}) {
@@ -1802,9 +1820,46 @@ export function createLedgerEventsService(db, ledger) {
     try {
       assertTrustedEventProducer({ sourceSystem: cleanSource, eventType: rawType, verifiedModuleProducer });
       assertNoArbitraryEventLines(rawType, payload);
+      if (provenance !== null && provenance !== undefined && !verifiedProvenance) {
+        throw new LedgerError(
+          'Unverified initiating-principal provenance envelope rejected.',
+          403,
+          'UNTRUSTED_PROVENANCE_ENVELOPE',
+          { nonRetryable: true }
+        );
+      }
     } catch (err) {
       recordRejection(err);
       throw err;
+    }
+
+    const normalizedProvenance = verifiedProvenance ? normalizeProvenanceEnvelope(provenance) : null;
+    if (verifiedProvenance && !normalizedProvenance) {
+      const err = new LedgerError(
+        'Malformed initiating-principal provenance envelope rejected.',
+        403,
+        'UNTRUSTED_PROVENANCE_ENVELOPE',
+        { nonRetryable: true }
+      );
+      recordRejection(err);
+      throw err;
+    }
+    const provenanceDigest = normalizedProvenance ? computeProvenanceDigest(normalizedProvenance) : null;
+    const effectiveDispatcherActor = dispatcherActor || actor || null;
+    const dispatcherActorId = String(effectiveDispatcherActor?.id ?? effectiveDispatcherActor?.userId ?? effectiveDispatcherActor?.username ?? '').trim();
+    let effectiveJournalActor = actor;
+    if (normalizedProvenance) {
+      const numericInitiatorId = Number(normalizedProvenance.initiatingActorId);
+      const localInitiator = Number.isSafeInteger(numericInitiatorId) && numericInitiatorId > 0
+        ? db.prepare('SELECT id, username FROM users WHERE id = ?').get(numericInitiatorId)
+        : null;
+      if (localInitiator) {
+        effectiveJournalActor = {
+          id: Number(localInitiator.id),
+          username: normalizedProvenance.initiatingActorLabel || localInitiator.username,
+          principalType: normalizedProvenance.initiatingActorType,
+        };
+      }
     }
 
     // Acquire the Books transaction before the idempotency lookup. At the outer
@@ -1822,13 +1877,24 @@ export function createLedgerEventsService(db, ledger) {
           effectiveDate: validDate,
           externalRef: cleanRef,
           payload,
+          ...(provenanceDigest ? { provenanceDigest } : {}),
         });
 
         const existing = db
           .prepare(`
             SELECT id, payload_hash AS payloadHash, journal_entry_id AS journalEntryId,
                    event_type AS eventType, request_id AS requestId, created_at AS createdAt,
-                   result_json AS resultJson
+                   result_json AS resultJson,
+                   initiating_actor_id AS initiatingActorId,
+                   initiating_actor_type AS initiatingActorType,
+                   initiating_actor_label AS initiatingActorLabel,
+                   initiated_at AS initiatedAt,
+                   source_action_ref AS sourceActionRef,
+                   source_record_ref AS sourceRecordRef,
+                   source_audit_ref AS sourceAuditRef,
+                   source_event_ref AS sourceEventRef,
+                   dispatcher_actor_id AS dispatcherActorId,
+                   provenance_verified AS provenanceVerified
             FROM ledger_events_inbox
             WHERE idempotency_key = ?
           `)
@@ -1853,6 +1919,18 @@ export function createLedgerEventsService(db, ledger) {
             idempotentReplay: true,
             requestId: requestId || existing.requestId,
             createdAt: existing.createdAt,
+            provenance: {
+              verified: Boolean(existing.provenanceVerified),
+              initiatingActorId: existing.initiatingActorId || '',
+              initiatingActorType: existing.initiatingActorType || '',
+              initiatingActorLabel: existing.initiatingActorLabel || '',
+              initiatedAt: existing.initiatedAt || '',
+              sourceActionRef: existing.sourceActionRef || '',
+              sourceRecordRef: existing.sourceRecordRef || '',
+              sourceAuditRef: existing.sourceAuditRef || '',
+              sourceEventRef: existing.sourceEventRef || '',
+              dispatcherActorId: existing.dispatcherActorId || '',
+            },
             lineTaxAllocations: parsedResult.lineTaxAllocations || [],
             settlementId: parsedResult.settlementId || null,
             ...(parsedResult.settlementRegisterId ? { settlementRegisterId: parsedResult.settlementRegisterId } : {}),
@@ -2619,7 +2697,7 @@ export function createLedgerEventsService(db, ledger) {
             lines,
           },
           resolvedLedger.id,
-          actor,
+          effectiveJournalActor,
           {
             trustedModuleProducer: Boolean(
               verifiedModuleProducer &&
@@ -2691,12 +2769,24 @@ export function createLedgerEventsService(db, ledger) {
           );
           settlementId = Number(settlementInfo.lastInsertRowid);
         }
+        const storedInitiatingActorId = normalizedProvenance?.initiatingActorId || dispatcherActorId;
+        const storedInitiatingActorType = normalizedProvenance?.initiatingActorType || String(effectiveDispatcherActor?.principalType || (dispatcherActorId ? 'human' : ''));
+        const storedInitiatingActorLabel = normalizedProvenance?.initiatingActorLabel || String(effectiveDispatcherActor?.username || effectiveDispatcherActor?.displayName || storedInitiatingActorId);
+        const storedInitiatedAt = normalizedProvenance?.initiatedAt || now;
+        const storedSourceActionRef = normalizedProvenance?.sourceActionRef || '';
+        const storedSourceRecordRef = normalizedProvenance?.sourceRecordRef || '';
+        const storedSourceAuditRef = normalizedProvenance?.sourceAuditRef || '';
+        const storedSourceEventRef = normalizedProvenance?.sourceEventRef || '';
+
         const info = db
           .prepare(`
             INSERT INTO ledger_events_inbox (
               idempotency_key, event_type, source_system, entity_id, ledger_id,
-              external_ref, request_id, payload_hash, journal_entry_id, created_at, result_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              external_ref, request_id, payload_hash, journal_entry_id, created_at, result_json,
+              initiating_actor_id, initiating_actor_type, initiating_actor_label, initiated_at,
+              source_action_ref, source_record_ref, source_audit_ref, source_event_ref,
+              dispatcher_actor_id, provenance_verified
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `)
           .run(
             cleanKey,
@@ -2713,7 +2803,17 @@ export function createLedgerEventsService(db, ledger) {
               postingRuleId: matchedRule ? matchedRule.id : null,
               lineTaxAllocations,
               ...(settlementId ? { settlementId } : {}),
-            })
+            }),
+            storedInitiatingActorId,
+            storedInitiatingActorType,
+            storedInitiatingActorLabel,
+            storedInitiatedAt,
+            storedSourceActionRef,
+            storedSourceRecordRef,
+            storedSourceAuditRef,
+            storedSourceEventRef,
+            dispatcherActorId,
+            normalizedProvenance ? 1 : 0
           );
 
         const booksEventId = Number(info.lastInsertRowid);
@@ -2842,6 +2942,18 @@ export function createLedgerEventsService(db, ledger) {
           idempotentReplay: false,
           requestId: String(requestId || ''),
           createdAt: now,
+          provenance: {
+            verified: Boolean(normalizedProvenance),
+            initiatingActorId: storedInitiatingActorId,
+            initiatingActorType: storedInitiatingActorType,
+            initiatingActorLabel: storedInitiatingActorLabel,
+            initiatedAt: storedInitiatedAt,
+            sourceActionRef: storedSourceActionRef,
+            sourceRecordRef: storedSourceRecordRef,
+            sourceAuditRef: storedSourceAuditRef,
+            sourceEventRef: storedSourceEventRef,
+            dispatcherActorId,
+          },
           lineTaxAllocations,
           ...(settlementId ? { settlementId } : {}),
           ...(settlementRegisterId ? { settlementRegisterId } : {}),
@@ -2909,7 +3021,17 @@ export function createLedgerEventsService(db, ledger) {
         SELECT id AS eventId, idempotency_key AS idempotencyKey, event_type AS eventType,
                source_system AS sourceSystem, entity_id AS entityId, ledger_id AS ledgerId,
                external_ref AS externalRef, request_id AS requestId,
-               journal_entry_id AS journalEntryId, created_at AS createdAt
+               journal_entry_id AS journalEntryId, created_at AS createdAt,
+               initiating_actor_id AS initiatingActorId,
+               initiating_actor_type AS initiatingActorType,
+               initiating_actor_label AS initiatingActorLabel,
+               initiated_at AS initiatedAt,
+               source_action_ref AS sourceActionRef,
+               source_record_ref AS sourceRecordRef,
+               source_audit_ref AS sourceAuditRef,
+               source_event_ref AS sourceEventRef,
+               dispatcher_actor_id AS dispatcherActorId,
+               provenance_verified AS provenanceVerified
         FROM ledger_events_inbox
         WHERE ${clauses.join(' AND ')}
         ORDER BY id DESC
@@ -2918,9 +3040,131 @@ export function createLedgerEventsService(db, ledger) {
       .all(...params);
   }
 
+  function getLedgerEventProvenanceTrace({
+    ledgerId = null,
+    journalEntryId = null,
+    eventId = null,
+    idempotencyKey = '',
+    sourceEventRef = '',
+    sourceRecordRef = '',
+  } = {}) {
+    const resolvedLedger = ledger.resolveLedger(ledgerId);
+    const clauses = ['ledger_id = ?'];
+    const params = [resolvedLedger.id];
+    if (journalEntryId !== null && journalEntryId !== undefined && String(journalEntryId).trim() !== '') {
+      clauses.push('journal_entry_id = ?');
+      params.push(Number(journalEntryId));
+    }
+    if (eventId !== null && eventId !== undefined && String(eventId).trim() !== '') {
+      clauses.push('id = ?');
+      params.push(Number(eventId));
+    }
+    if (String(idempotencyKey || '').trim()) {
+      clauses.push('idempotency_key = ?');
+      params.push(String(idempotencyKey).trim());
+    }
+    if (String(sourceEventRef || '').trim()) {
+      clauses.push('source_event_ref = ?');
+      params.push(String(sourceEventRef).trim());
+    }
+    if (String(sourceRecordRef || '').trim()) {
+      clauses.push('source_record_ref = ?');
+      params.push(String(sourceRecordRef).trim());
+    }
+    if (clauses.length === 1) {
+      throw new LedgerError(
+        'At least one lookup key (journalEntryId, eventId, idempotencyKey, sourceEventRef, or sourceRecordRef) is required.',
+        400,
+        'PROVENANCE_LOOKUP_KEY_REQUIRED'
+      );
+    }
+
+    const event = db
+      .prepare(`
+        SELECT id AS eventId, idempotency_key AS idempotencyKey, event_type AS eventType,
+               source_system AS sourceSystem, entity_id AS entityId, ledger_id AS ledgerId,
+               external_ref AS externalRef, request_id AS requestId,
+               journal_entry_id AS journalEntryId, created_at AS createdAt,
+               initiating_actor_id AS initiatingActorId,
+               initiating_actor_type AS initiatingActorType,
+               initiating_actor_label AS initiatingActorLabel,
+               initiated_at AS initiatedAt,
+               source_action_ref AS sourceActionRef,
+               source_record_ref AS sourceRecordRef,
+               source_audit_ref AS sourceAuditRef,
+               source_event_ref AS sourceEventRef,
+               dispatcher_actor_id AS dispatcherActorId,
+               provenance_verified AS provenanceVerified
+        FROM ledger_events_inbox
+        WHERE ${clauses.join(' AND ')}
+        ORDER BY id DESC
+        LIMIT 1
+      `)
+      .get(...params);
+
+    if (!event) return null;
+
+    const journalEntry = event.journalEntryId
+      ? db
+          .prepare(`
+            SELECT id, ledger_id AS ledgerId, entry_date AS entryDate,
+                   description, entry_type AS entryType, source_channel AS sourceChannel,
+                   reverses_entry_id AS reversesEntryId, voided_by_entry_id AS voidedByEntryId,
+                   created_at AS createdAt
+            FROM journal_entries
+            WHERE id = ? AND ledger_id = ?
+          `)
+          .get(Number(event.journalEntryId), resolvedLedger.id) || null
+      : null;
+
+    let auditLogs = [];
+    try {
+      auditLogs = db
+        .prepare(`
+          SELECT id, actor_user_id AS actorUserId, actor_username AS actorUsername,
+                 actor_role AS actorRole, action, target_type AS targetType,
+                 target_id AS targetId, target_label AS targetLabel,
+                 details_json AS detailsJson, created_at AS createdAt
+          FROM audit_logs
+          WHERE (target_type = 'journal' AND target_id = ?)
+             OR (target_type = 'ledger_event' AND target_id = ?)
+          ORDER BY id ASC
+        `)
+        .all(String(event.journalEntryId || ''), String(event.eventId));
+    } catch {
+      auditLogs = [];
+    }
+
+    return {
+      event,
+      journalEntry,
+      auditLogs,
+      identities: {
+        initiatingPrincipal: {
+          id: event.initiatingActorId || null,
+          type: event.initiatingActorType || null,
+          label: event.initiatingActorLabel || null,
+          initiatedAt: event.initiatedAt || null,
+        },
+        technicalProducer: event.sourceSystem,
+        dispatcherActorId: event.dispatcherActorId || null,
+        postingAuthority: 'entry.books.trusted_ledger_event',
+      },
+      links: {
+        sourceActionRef: event.sourceActionRef || null,
+        sourceRecordRef: event.sourceRecordRef || null,
+        sourceAuditRef: event.sourceAuditRef || null,
+        sourceEventRef: event.sourceEventRef || null,
+        booksEventId: event.eventId,
+        booksJournalEntryId: event.journalEntryId,
+      },
+    };
+  }
+
   return {
     processLedgerEvent,
     listLedgerEvents,
     listLedgerEventRejections,
+    getLedgerEventProvenanceTrace,
   };
 }

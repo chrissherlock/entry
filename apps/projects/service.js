@@ -11,7 +11,7 @@
  */
 
 import crypto from 'node:crypto';
-import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
+import { dispatchSharedOutbox, attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 
 export class ProjectsError extends Error {
@@ -218,6 +218,7 @@ export function createProjectsService(db) {
     description = '',
     emitOutbox = true,
     ledgerId = 1,
+    actor = null,
   } = {}) {
     const project = getProject(projectId);
     if (!project) throw new ProjectsError(`Project #${projectId} not found.`, 404, 'PROJECT_NOT_FOUND');
@@ -280,6 +281,12 @@ export function createProjectsService(db) {
             })
           );
         outboxEvent = { outboxEventId: Number(oInfo.lastInsertRowid), idempotencyKey: idem };
+        attachOutboxProvenance(db, 'project_events_outbox', outboxEvent.outboxEventId, actor, {
+          sourceActionRef: 'projects.cost_entry.record',
+          sourceRecordRef: `project_cost_entries:${entryId}`,
+          sourceEventRef: `project_events_outbox:${outboxEvent.outboxEventId}`,
+          fallbackSystemActorId: 'system:projects.internal',
+        });
       }
 
       return {

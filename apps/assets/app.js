@@ -104,7 +104,7 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
 
   router.post('/api/v1/assets', authMw, (req, res) => {
     try {
-      res.status(201).json(getContext(req).service.capitalizeAsset(req.body ?? {}));
+      res.status(201).json(getContext(req).service.capitalizeAsset({ ...(req.body ?? {}), actor: req.user }));
     } catch (err) {
       handleError(res, req, err);
     }
@@ -112,7 +112,7 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
 
   router.post('/api/v1/assets/:id/depreciate', authMw, (req, res) => {
     try {
-      res.status(201).json(getContext(req).service.runMonthlyDepreciation({ assetId: req.params.id, ...(req.body ?? {}) }));
+      res.status(201).json(getContext(req).service.runMonthlyDepreciation({ ...(req.body ?? {}), assetId: req.params.id, actor: req.user }));
     } catch (err) {
       handleError(res, req, err);
     }
@@ -120,7 +120,7 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
 
   router.post('/api/v1/assets/:id/dispose', authMw, (req, res) => {
     try {
-      res.json(getContext(req).service.disposeAsset({ assetId: req.params.id, ...(req.body ?? {}) }));
+      res.json(getContext(req).service.disposeAsset({ ...(req.body ?? {}), assetId: req.params.id, actor: req.user }));
     } catch (err) {
       handleError(res, req, err);
     }
