@@ -867,3 +867,11 @@ Because Entry.ERP's backend and satellite modules are AI-assisted, the UI DSL mu
 | `2026-12-31` | `2.0.3` | Added §5.5 Resource Subroles (28 resource groups, 149 named DAG-closed subroles, governance-mode-aware SoD filtering, locked prerequisite subrole UX, and inline per-row SoD conflict disclosure) backed by [`docs/specs/resource-subroles-catalog.md`](resource-subroles-catalog.md) and [ADR-0033](../adr/0033-custom-role-dag-prerequisite-enforcement.md). |
 | `2026-12-31` | `2.1.0` | **Adopted Option 2 — Server-Side Workbench Projection & Configurable `access_tier` Contract ([ADR-0034](../adr/0034-server-side-workbench-projection-and-access-tier-contract.md)):** Updated specification status; added §5.6 specifying configurable role/user `access_tier` (`general`, `payroll`, `banking`, `executive`), operating-arrangement hard-caps, and 4-channel fail-closed server enforcement; updated §6.1 to adopt backend-driven workbench projection from canonical Module Workflow Specs with named escape-hatch slots for bespoke accounting tools and shared CI verification. Architecture decision accepted; implementation staged. |
 | `2026-12-31` | `2.1.1` | Added explicit ill-advised `SOD_DISABLED` governance mode with forensic audit rationale (`erp.governance.sod_disabled`): exists specifically so an administrator who deliberately turns off SoD is permanently flagged in audit logs and diagnostics, distinct from a genuine sole operator under `SINGLE_OWNER` mode. Admin Duty isolation (`ADR-0005`) remains strictly enforced. |
+
+
+## Stock movement permission dependencies and UI projection
+
+- `stock:movement:void` requires `stock:movement:read`, which requires `stock:movement:lookup`. It projects `stock.action.reverse_movement` and is represented by `stock:movement:reverser`.
+- `stock:movement:release` requires `stock:movement:read`, which requires `stock:movement:lookup`. It projects `stock.action.dispatch_outbox` and `stock.action.replay_outbox` and is represented by `stock:movement:releaser`.
+
+Neither dependency path crosses into Books. The Stock UI reads the effective `/api/v1/me/capabilities` response to project controls; the Stock API independently enforces the matching subrole. A hidden button is never the security boundary. Books remains the receiver-side authority for verifying and posting the compensating journal.
