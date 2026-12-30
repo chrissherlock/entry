@@ -575,7 +575,7 @@ jobs:
           export PATH="$PWD/node_modules/.bin:$PATH"
           echo "Runner: $RUNNER_NAME"
           echo "Playwright shard: $PLAYWRIGHT_SHARD/6"
-          ./node_modules/.bin/playwright test --shard="$PLAYWRIGHT_SHARD/6" --workers=2
+          npm run test:e2e -- --shard="$PLAYWRIGHT_SHARD/6" --workers=2
         env:
           CI: true
           PLAYWRIGHT_SHARD: ${{ matrix.shard }}
