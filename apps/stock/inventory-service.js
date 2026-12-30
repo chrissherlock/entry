@@ -176,6 +176,42 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     return rows.map(mapInventoryItemRow);
   }
 
+  function listInventoryMovements(itemId, ledgerId = null) {
+    const activeLedger = resolveActiveLedger(ledgerId);
+    const resolvedItemId = requirePositiveId(itemId, 'Inventory Item');
+    const rows = db.prepare(`
+      SELECT
+        m.id, m.movement_date AS movementDate, m.movement_type AS movementType,
+        m.quantity_delta AS quantityDelta, m.unit_cost_cents AS unitCostCents,
+        m.total_cost_cents AS totalCostCents, m.journal_entry_id AS journalEntryId,
+        m.posting_status AS postingStatus, m.notes,
+        m.created_by_username AS createdByUsername, m.created_at AS createdAt,
+        CASE WHEN originalCorrection.id IS NOT NULL THEN originalCorrection.status
+             ELSE compensationCorrection.status END AS correctionStatus,
+        compensationCorrection.original_movement_id AS originalMovementId
+      FROM inventory_movements m
+      LEFT JOIN stock_inventory_movement_corrections originalCorrection
+        ON originalCorrection.ledger_id = m.ledger_id
+       AND originalCorrection.original_movement_id = m.id
+      LEFT JOIN stock_inventory_movement_corrections compensationCorrection
+        ON compensationCorrection.ledger_id = m.ledger_id
+       AND compensationCorrection.compensating_movement_id = m.id
+      WHERE m.item_id = ? AND m.ledger_id = ?
+      ORDER BY m.id DESC
+      LIMIT 100
+    `).all(resolvedItemId, activeLedger.id);
+    return rows.map((row) => ({
+      ...row,
+      id: Number(row.id),
+      quantityDelta: Number(row.quantityDelta),
+      unitCostCents: Number(row.unitCostCents),
+      totalCostCents: Number(row.totalCostCents),
+      journalEntryId: row.journalEntryId == null ? null : Number(row.journalEntryId),
+      postingStatus: row.postingStatus || 'posted',
+      originalMovementId: row.originalMovementId == null ? null : Number(row.originalMovementId),
+    }));
+  }
+
   function getInventoryItem(itemId, ledgerId = null) {
     const found = listInventoryItems(ledgerId).find((i) => i.id === Number(itemId));
     if (!found) throw new HttpError('Inventory item not found.', 404);
@@ -657,6 +693,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
 
   return {
     listInventoryItems,
+    listInventoryMovements,
     getInventoryItem,
     createInventoryItem,
     recordInventoryPurchase,
