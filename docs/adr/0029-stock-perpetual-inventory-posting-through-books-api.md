@@ -154,6 +154,10 @@ This section governs a correction to a Stock perpetual-inventory movement after 
 11. **Pending/failed compensation.** Until Books acknowledges the reversal, Stock must expose the correction as pending or failed and must not present the original as reversed or release a replacement movement. After acknowledgement, Stock records the Books event/journal IDs and atomically finalises the reversal state. If Books commits but the response is lost, idempotent retry returns the original IDs.
 12. **Reconciliation lineage.** Stock-to-Books reconciliation must report the original and compensating movements separately and pair them through durable source/Books references. The net balance must be computed from the immutable movement chain; missing, duplicate, mismatched or unacknowledged compensation is an exception, never an in-balance zero.
 
+### Accounting-framework alignment
+
+The costing policy implements the permitted inventory cost formulas in **IAS 2 / AASB 102**: FIFO and weighted average for ordinarily interchangeable inventory. Entry's weighted-average implementation is the **perpetual moving-average** form, recalculated as receipts enter the inventory sequence; it is not a periodic end-of-period average. IAS 2 / AASB 102 defines the cost formula, while the replay and compensating-event mechanics below define how Entry preserves immutable posted history when a source movement is corrected. Any material prior-period error or reporting adjustment remains subject to **IAS 8 / AASB 108** and the entity's authorised accounting policy; the Stock costing engine cannot override that treatment.
+
 ### Costing-method rules for posted movement correction
 
 A full reversal is not permission to subtract the original movement's stored amount from the current item balance. The costing method must be replayed from the original movement's position in the item's effective movement sequence, and all resulting effects must remain append-only. The replay is a deterministic calculation over immutable source movements; it does not rewrite an already posted movement, outbox event, Books event or journal.
