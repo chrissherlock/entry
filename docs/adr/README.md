@@ -58,6 +58,7 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0026](0026-sqlite-persistence-profile-and-boundary.md) | Supported SQLite Persistence Profile, Limits and Import Boundary | Accepted & Implemented |
 | [ADR-0027](0027-supplier-payment-settlement-across-payables-treasury-and-books.md) | Supplier Payment Settlement Across Payables, Treasury and Books | Accepted & Implemented |
 | [ADR-0028](0028-build-integrate-or-defer-manufacturing-crm-hr.md) | Build, Integrate, or Defer Strategy for Manufacturing, CRM, and HR Domains | Accepted |
+| [ADR-0029](0029-stock-perpetual-inventory-posting-through-books-api.md) | Stock Perpetual Inventory Posting Through the Books API | Proposed — implementation and acceptance pending #1110 |
 
 ---
 
