@@ -3,8 +3,13 @@ name: Node.js test profiling
 on:
   workflow_dispatch:
     inputs:
+      test_file:
+        description: 'Optional single test file to profile (path under test/); blank profiles the full suite'
+        required: false
+        type: string
+        default: ''
       deep_diagnostics:
-        description: 'Enable V8 CPU profiles and SQLite WAL lock tracing (slower)'
+        description: 'Enable additional SQLite WAL lock tracing (slower)'
         required: false
         type: boolean
         default: false
@@ -48,10 +53,11 @@ jobs:
             echo "Linked SQLite libraries:"
             ldd "$node_bin" 2>/dev/null | grep -i sqlite || echo 'No dynamically linked SQLite library detected.'
           } | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Run the full suite once and collect per-file timings
+      - name: Run the selected test scope once and collect timings
         env:
-          ENTRY_TEST_PROFILE_CONCURRENCY: "4"
-          ENTRY_TEST_PROFILE_CPU_PROF: ${{ inputs.deep_diagnostics && '1' || '0' }}
+          ENTRY_TEST_PROFILE_TEST_FILE: ${{ inputs.test_file }}
+          ENTRY_TEST_PROFILE_CONCURRENCY: ${{ inputs.test_file != '' && '1' || '4' }}
+          ENTRY_TEST_PROFILE_CPU_PROF: ${{ inputs.test_file != '' && '1' || '0' }}
           LD_PRELOAD: ${{ inputs.deep_diagnostics && format('{0}/.artifacts/libsqlite-fcntl-lock-trace.so', github.workspace) || '' }}
           ENTRY_SQLITE_FCNTL_LOG: ${{ github.workspace }}/.artifacts/sqlite-fcntl-trace/locks.log
           ENTRY_SQLITE_FCNTL_PATH_FILTER: entry-delete-concurrent-replay-
