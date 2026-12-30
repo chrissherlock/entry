@@ -68,12 +68,12 @@ jobs:
         run: node --test test/unit/shared/eslint-baseline.test.js
 
   test:
-    name: Node.js test suite (shard ${{ matrix.shard }}/8)
+    name: Node.js test suite (shard ${{ matrix.shard }}/7)
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -133,7 +133,7 @@ jobs:
           ENTRY_TEST_CONCURRENCY: 4
         run: |
           set -euo pipefail
-          node scripts/run-ci-test-shard.mjs --shard=${{ matrix.shard }}/8
+          node scripts/run-ci-test-shard.mjs --suite=main --shard=${{ matrix.shard }}/7
       # Keep the named release gates explicit in CI, once per matrix run.
       # They are also included in the complete suite; these isolated commands
       # provide direct evidence for the accounting and compatibility gates.
@@ -161,9 +161,13 @@ jobs:
           retention-days: 14
 
   erp-tenant-identity:
-    name: ERP tenant identity regression suite
+    name: ERP tenant identity regression suite (shard ${{ matrix.shard }}/2)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -196,9 +200,11 @@ jobs:
           test ! -d node_modules/@playwright/test
           "$node_bin/node" --version
 
-      - name: Run ERP tenant identity regression suite
+      - name: Run ERP tenant identity regression suite shard
         timeout-minutes: 10
-        run: npm run test:erp-identity
+        env:
+          ENTRY_TEST_CONCURRENCY: 4
+        run: node scripts/run-ci-test-shard.mjs --suite=erp-identity --shard=${{ matrix.shard }}/2
 
   pdf-text:
     name: PDF receipt text extraction integration
