@@ -208,6 +208,28 @@ The Books receiver contract will add a dedicated event type, `STOCK_INVENTORY_MO
 
 The authenticated Books receiver must load the original trusted event/journal and validate all original facts; it must not trust Stock-supplied account IDs or journal lines as proof of the original posting. If the Books inbox does not retain enough immutable original event facts to validate the reversal, that receiver-side persistence must be added before the event is enabled.
 
+
+
+### Costing replay adjustment event
+
+Where replay changes the carrying cost of a downstream issue that has already been posted, Stock emits a separate typed `STOCK_INVENTORY_COST_REVALUED` event for that affected source movement. This is distinct from reversing the original movement: it records the delta between the immutable posted cost and the recalculated cost. The original sale/issue event and journal remain unchanged.
+
+The minimum payload is:
+
+| Field | Requirement |
+|---|---|
+| `sourceMovementId` | The immutable Stock issue movement whose cost effect is being adjusted. |
+| `originalBooksEventId` | Books event ID for that movement's original posted cost. |
+| `originalJournalEntryId` | Books journal ID for that original posting. |
+| `costingMethod` | `fifo` `weighted_average`; must match the item's method at the affected movement. |
+| `previousAmountCents` | Positive integer-cent amount in the immutable original event. |
+| `recalculatedAmountCents` | Positive integer-cent amount produced by deterministic replay. |
+| `deltaAmountCents` | Signed integer-cent difference (`recalculatedAmountCents - previousAmountCents`); must equal the server-verified difference. |
+| `parentEventRef` | Durable link to the correction/reversal command and original movement chain. |
+| `reason` | Required correction reason and replay explanation. |
+
+Books must load the original trusted event/journal, verify the Stock source identity, entity/ledger, costing method, original amount and exact signed delta, and construct the balanced compensating journal using the original event's validated account roles. Stock must not provide journal lines or choose a different account mapping. Duplicate adjustment events are idempotent; the same source movement and correction lineage cannot be adjusted twice for the same recalculation version. Reconciliation must pair the original posting and every adjustment separately.
+
 ### State and sequencing
 
 - Original Stock movement: `posted` → remains `posted` and immutable.
