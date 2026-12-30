@@ -1,5 +1,5 @@
 {
-  "defaultDurationMs": 400,
+  "defaultDurationMs": 500,
   "profileRun": 2427,
   "durationsMs": {
     "test/integration/api/workbench-capabilities.test.js": 1111,
@@ -97,5 +97,5 @@
     "test/integration/catalog/catalog-environment-cloning-recovery-part2.test.js": 5095,
     "test/integration/catalog/catalog-environment-cloning-part2.test.js": 4192
   },
-  "updatedFromCiRun": 5041
+  "updatedFromCiRun": 5046
 }
