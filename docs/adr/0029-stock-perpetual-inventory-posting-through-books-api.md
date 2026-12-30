@@ -37,6 +37,14 @@ The Stock producer emits only structured event facts:
 
 Each event carries the positive integer-cent amount, relevant account IDs, source movement identity and operation facts. Raw journal lines are forbidden. Books' fixed event handlers validate the account types and let the existing journal service enforce control-account ownership.
 
+| Event | Required payload fields |
+|---|---|
+| `STOCK_INVENTORY_PURCHASED` | `movementId`, `itemId`, `sku`, `quantity`, `unitCostCents`, `amountCents`, `inventoryAccountId`, `offsetAccountId` |
+| `STOCK_INVENTORY_SOLD` | `movementId`, `itemId`, `sku`, `quantity`, `amountCents`, `costingMethod`, `cogsAccountId`, `inventoryAccountId` |
+| `STOCK_INVENTORY_COUNT_ADJUSTED` | `movementId`, `itemId`, `sku`, `quantityDelta`, `adjustmentDirection` (`increase` or `decrease`), `amountCents`, `shrinkageAccountId`, `inventoryAccountId` |
+
+The Books receiver must reject malformed or non-positive amounts, invalid direction values, missing/inactive/wrong-type accounts, wrong ledger/entity scope, and any account ownership violation. It must not accept caller-supplied journal lines or substitute an unrelated account silently.
+
 ## Failure and recovery semantics
 
 | Failure point | Required outcome |
