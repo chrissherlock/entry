@@ -535,6 +535,10 @@ test('#1202: posted Stock movement reversal restores only the exact latest costi
     assert.equal(compensation.status, 'pending');
     assert.throws(() => db.prepare('UPDATE inventory_movements SET costing_after_json = ? WHERE id = ?').run('{}', originalMovementId),
       /Stock movement costing snapshots are immutable/);
+    assert.throws(() => db.prepare('UPDATE inventory_movements SET quantity_delta = 999 WHERE id = ?').run(originalMovementId),
+      /Stock movement business facts are immutable/);
+    assert.throws(() => db.prepare('DELETE FROM inventory_movements WHERE id = ?').run(originalMovementId),
+      /Stock movement history is append-only/);
     assert.throws(() => db.prepare('UPDATE stock_inventory_movement_corrections SET reason = ? WHERE original_movement_id = ?').run('rewrite', originalMovementId),
       /Stock movement correction identity is immutable/);
     assert.throws(() => db.prepare('DELETE FROM stock_inventory_movement_corrections WHERE original_movement_id = ?').run(originalMovementId),
