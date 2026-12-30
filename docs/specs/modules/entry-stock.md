@@ -7,8 +7,8 @@
 | **Canonical Module Key** | `entry.stock` (`stock`) |
 | **Codebase Path** | `apps/stock/` |
 | **Canonical UI / API Mount** | `/stock` (v2 workbench `/v2/#stock`) and `/stock/api/v1/*` |
-| **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0029](../../adr/0029-stock-perpetual-inventory-posting-through-books-api.md) |
-| **Last Source Audit** | 2026-12-22 |
+| **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0029](../../adr/0029-stock-perpetual-inventory-posting-through-books-api.md), [ADR-0034](../../adr/0034-server-side-workbench-projection-and-access-tier-contract.md), [ADR-0035](../../adr/0035-subrole-first-permission-architecture.md) |
+| **Last Source Audit** | 2026-12-31 |
 
 ---
 
