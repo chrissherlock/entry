@@ -133,3 +133,53 @@ sequenceDiagram
 ## Implementation and acceptance
 
 Implementation is tracked by #1110. This ADR is not accepted as implemented until the source boundary, transactional outbox, Books handlers, API delivery, retry/replay, fault injection, reconciliation and initiating-principal evidence have all been verified and the dependent specifications updated.
+
+
+## Posted movement correction and reversal contract
+
+This section governs a correction to a Stock perpetual-inventory movement after Books has acknowledged and posted its original event. It is distinct from dead-letter replay and from correction of a request that Books has not posted.
+
+### Non-negotiable invariants
+
+1. **Append-only history.** A posted Stock movement, its outbox event, Books inbox event and Books journal are immutable. No correction may edit/delete the original payload, movement quantity/value, provenance, delivery key, acknowledgement IDs or journal.
+2. **Replay is not correction.** Replay is permitted only for an unchanged immutable event that has not been acknowledged as posted. A posted event cannot be replayed, re-keyed or resent as a new posting.
+3. **Linked compensation.** A correction begins with a new Stock compensating movement that exactly reverses the original movement's quantity and carrying-value effect. The compensation is a new movement and a new Books event, linked to the original Stock movement and original Books event/journal. The original remains visible and posted.
+4. **Correction means reverse then replace.** Where the business intent is to replace the original with different facts, the workflow consists of (a) the exact linked reversal and (b) a separately authorised replacement movement with its own identity, idempotency key, payload, provenance and Books acknowledgement. The replacement must not be emitted until the reversal has been durably acknowledged by Books. There is no in-place edit or combined opaque mutation.
+5. **Single reversal.** An original posted movement may have at most one successful full reversal. Enforce this with a database uniqueness invariant scoped to entity, ledger and original movement, plus a transactional state check. Partial reversal is not part of this contract; it requires a separately specified allocation model.
+6. **Books owns journal compensation.** Stock sends a typed business reversal fact referencing the original source movement and Books event/journal identifiers. It does not send journal lines. Books verifies that the original is a Stock-owned posted event, is in the same entity/ledger, is not already reversed, and that the reversing event's amount, currency and account-role mapping are consistent with the original posting. Books constructs the immutable reversing journal under the existing control-account and period-lock rules.
+7. **No generic journal void bypass.** Stock must not call a generic journal void endpoint or use a privileged manual override to reverse a subledger-owned control-account posting. The reversal is a typed Stock domain event handled by Books' trusted module event receiver.
+8. **Independent identity and audit.** The reversal has its own initiating principal, action timestamp, source action/record/event references and delivery idempotency key. It also carries a durable parent reference to the original event. The original initiating actor is not copied as the reversal initiator; the dispatcher/replayer is not substituted for either business actor.
+9. **Idempotency and concurrency.** Repeated requests with the same command key and payload return the same reversal result. Reuse of a key with a different payload conflicts. Concurrent attempts to reverse the same original movement must yield exactly one accepted reversal; all others receive a stable already-reversed conflict. A lost Books acknowledgement is recovered by retrying the exact same immutable reversal event and delivery key.
+10. **Period controls.** Books applies the effective date and period-lock policy to the reversal. A locked/closed period rejection remains a visible dead-lettered outcome. The system must not silently change the date, reopen a period, use an override or post into a later period. Any permitted period adjustment requires an explicit separately authorised Books control workflow and a newly linked immutable correction event with reason and provenance.
+11. **Pending/failed compensation.** Until Books acknowledges the reversal, Stock must expose the correction as pending or failed and must not present the original as reversed or release a replacement movement. After acknowledgement, Stock records the Books event/journal IDs and atomically finalises the reversal state. If Books commits but the response is lost, idempotent retry returns the original IDs.
+12. **Reconciliation lineage.** Stock-to-Books reconciliation must report the original and compensating movements separately and pair them through durable source/Books references. The net balance must be computed from the immutable movement chain; missing, duplicate, mismatched or unacknowledged compensation is an exception, never an in-balance zero.
+
+### Canonical reversal event
+
+The Books receiver contract will add a dedicated event type, `STOCK_INVENTORY_MOVEMENT_REVERSED`. Its minimum business payload is:
+
+| Field | Requirement |
+|---|---|
+| `originalMovementId` | Positive Stock movement ID being fully reversed. |
+| `originalBooksEventId` | Books event ID acknowledged for the original movement. |
+| `originalJournalEntryId` | Books journal ID acknowledged for the original movement. |
+| `reversalMovementId` | New Stock movement ID representing the exact inverse. |
+| `originalEventType` | One of the three supported original Stock perpetual-inventory event types. |
+| `amountCents` | Exact positive integer-cent carrying value reversed. |
+| `quantity` | Exact original quantity magnitude; direction is derived from and validated against the original event. |
+| `parentEventRef` | Durable link to the original source/Books event; not a trace ID. |
+| `reason` | Required human-readable business reason, 10–1000 characters. |
+
+The authenticated Books receiver must load the original trusted event/journal and validate all original facts; it must not trust Stock-supplied account IDs or journal lines as proof of the original posting. If the Books inbox does not retain enough immutable original event facts to validate the reversal, that receiver-side persistence must be added before the event is enabled.
+
+### State and sequencing
+
+- Original Stock movement: `posted` → remains `posted` and immutable.
+- Reversal Stock movement: new row, `pending` → `posted` only after Books acknowledgement; permanent rejection remains visibly `dead_letter`.
+- Original reversal marker: append-only linked status/reference, set only in the same Stock transaction that persists the acknowledged reversal identifiers; uniqueness prevents a second accepted reversal.
+- Replacement movement: may be created only after the reversal is acknowledged. It has a new movement ID, command idempotency key, outbox delivery key and initiating-principal envelope.
+- A pending/dead-lettered reversal blocks the replacement. Recovery of a reversal reuses its original immutable payload/key; it never creates a second reversal event.
+
+### Explicitly unsupported in this version
+
+Partial reversals, netted corrections, multiple reversals of one original, cross-ledger/entity corrections, changing the original effective date in place, retroactive bypass of closed periods, and corrections that cannot reproduce the exact original quantity/value effect are rejected and require a separately approved contract.
