@@ -193,6 +193,14 @@
 
 <p><em>(Open <strong>Entry.Stock</strong> from <strong>&#8862; Entry.ERP</strong> or visit <code>/stock</code>.)</em> In fast food, you buy stock in bulk (boxes of frozen patties, cartons of cups) and use it up as you sell burgers.</p>
 
+<p>Entry.Stock supports FIFO and moving weighted average under <strong>IAS 2 / AASB 102</strong>. The costing method determines how inventory cost is assigned between the inventory asset and COGS; it does not change the physical stock count.</p>
+
+<p><strong>FIFO:</strong> The oldest eligible receipt layers are expensed first. For example, 10 units at AUD 10 plus 10 units at AUD 20, followed by an issue of 12 units, produces COGS of AUD 140 (10 × AUD 10 + 2 × AUD 20), leaving 8 units at AUD 20 each.</p>
+
+<p><strong>Moving weighted average:</strong> Entry recalculates the average after each receipt using the carrying value and quantity then on hand plus the new receipt. Later issues use the average immediately before each issue. With the same two receipts, the average is AUD 15; an issue of 12 units produces COGS of AUD 180 and leaves 8 units valued at AUD 120. This is a perpetual moving average, not a periodic month-end average.</p>
+
+<p><strong>Correcting a posted movement:</strong> Posted movements and Books journals remain immutable. The approved design requires replaying the affected item history from the correction point and recording linked compensating adjustments. FIFO replay follows exact receipt-layer allocations and recalculates issues consuming affected layers. Moving-average replay recalculates each subsequent average and issue cost. Neither method may simply subtract an old cost from today's balance, rewrite historical journals, or create negative stock to force a correction. Reversal and downstream cost-revaluation events must be acknowledged by Books before a replacement proceeds. Closed-period controls and prior-period correction policy still apply. This workflow is specified but is not yet implemented in the current application; see the <a href="mod-stock.html">Entry.Stock chapter</a> for full rules.</p>
+
 <ul>
   <li><strong>Purchase (<code>+ Stock</code>):</strong> Buying 100 patties at <code>AUD 2.00</code> each does <strong>not</strong> immediately hit Expenses — value flows into an <strong>Asset</strong> (<code>Dr Merchandise Inventory AUD 200 / Cr Checking AUD 200</code>).</li>
   <li><strong>Sale (<code>Sell (COGS)</code>):</strong> When you sell 40 burgers, value flows <strong>out</strong> of Inventory and <strong>into</strong> Cost of Goods Sold (<code>Dr COGS AUD 80 / Cr Merchandise Inventory AUD 80</code>).</li>
