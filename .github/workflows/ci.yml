@@ -423,27 +423,33 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 6
       matrix:
         include:
-          - id: smoke
-            name: two browser smoke tests
+          - id: smoke-startup
+            name: application startup
             file: tests/browser/entry-smoke.spec.js
-            workers: 1
-            grep: ''
-            grep-invert: ''
-          - id: main-workflows
-            name: main browser workflows (parallel)
+            title: starts an isolated Entry instance and serves the browser application
+          - id: smoke-skip-link
+            name: ERP portal skip link
+            file: tests/browser/entry-smoke.spec.js
+            title: ERP portal skip link moves keyboard focus to the main landmark
+          - id: receivables-authentication
+            name: Receivables principal authentication
             file: tests/browser/entry-fixtures.spec.js
-            workers: 2
-            grep: ''
-            grep-invert: 'canonical Novated workbench loads Books account selectors and opening lifecycle controls'
+            title: provisions an isolated ERP and authenticates distinct Receivables principals
+          - id: catalog-admin-inventory
+            name: Catalog Admin inventory and bearer authorization
+            file: tests/browser/entry-fixtures.spec.js
+            title: Catalog Admin inventory UI and read-only bearer authorization are enforced in the browser
+          - id: receivables-debit-memo
+            name: Receivables debit memo and late fee workflows
+            file: tests/browser/entry-fixtures.spec.js
+            title: Receivables debit-memo and late-fee workbench enforces browser workflows and maker/checker controls
           - id: novated-workbench
-            name: Novated workbench (isolated)
+            name: Novated workbench
             file: tests/browser/entry-fixtures.spec.js
-            workers: 1
-            grep: 'canonical Novated workbench loads Books account selectors and opening lifecycle controls'
-            grep-invert: ''
+            title: canonical Novated workbench loads Books account selectors and opening lifecycle controls
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -587,25 +593,18 @@ jobs:
           ls -lah ~/.cache/ms-playwright/ffmpeg-1011/ || true
 
       # Keep smoke tests together, parallelize the main workflows, and isolate Novated.
-      - name: Run browser acceptance tests
+      - name: Run single browser acceptance test
         timeout-minutes: 4
         run: |
           set -euo pipefail
           export PATH="$PWD/node_modules/.bin:$PATH"
           echo "Runner: $RUNNER_NAME"
-          echo "Selected suite: $PLAYWRIGHT_SUITE"
-          args=("$PLAYWRIGHT_TEST_FILE" "--workers=$PLAYWRIGHT_WORKERS")
-          if [ -n "$PLAYWRIGHT_GREP" ]; then args+=(--grep "$PLAYWRIGHT_GREP"); fi
-          if [ -n "$PLAYWRIGHT_GREP_INVERT" ]; then args+=(--grep-invert "$PLAYWRIGHT_GREP_INVERT"); fi
-          ./node_modules/.bin/playwright test "${args[@]}"
+          echo "Selected test: $PLAYWRIGHT_TEST_TITLE"
+          ./node_modules/.bin/playwright test "$PLAYWRIGHT_TEST_FILE" --grep "$PLAYWRIGHT_TEST_TITLE" --workers=1
         env:
           CI: true
-          PLAYWRIGHT_SUITE: ${{ matrix.name }}
           PLAYWRIGHT_TEST_FILE: ${{ matrix.file }}
-          PLAYWRIGHT_WORKERS: ${{ matrix.workers }}
-          PLAYWRIGHT_GREP: ${{ matrix.grep }}
-          PLAYWRIGHT_GREP_INVERT: ${{ matrix.grep-invert }}
-
+          PLAYWRIGHT_TEST_TITLE: ${{ matrix.title }}
       - name: Upload Playwright diagnostics
         if: always()
         uses: actions/upload-artifact@v6
