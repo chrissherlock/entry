@@ -678,6 +678,8 @@ export async function renderV2RolesManager(container, capPayload = {}) {
   let draftName = '';
   let draftDesc = '';
   let draftSelected = new Set();
+  let draftAccessTiers = new Set(['general']);
+  let draftFieldScopes = new Set();
   let showConflictingSubroles = false;
   let busy = false;
 
@@ -724,6 +726,8 @@ export async function renderV2RolesManager(container, capPayload = {}) {
     draftName = '';
     draftDesc = '';
     draftSelected = new Set();
+    draftAccessTiers = new Set(['general']);
+    draftFieldScopes = new Set();
     showConflictingSubroles = payload?.governanceMode === 'SINGLE_OWNER';
     statusMsg = '';
     statusIsErr = false;
@@ -736,6 +740,8 @@ export async function renderV2RolesManager(container, capPayload = {}) {
     draftName = role.name || '';
     draftDesc = role.description || '';
     draftSelected = new Set(role.effectiveCapabilities || role.capabilities || []);
+    draftAccessTiers = new Set(['general', ...(role.accessTiers || [])]);
+    draftFieldScopes = new Set(role.fieldScopes || []);
     const existingConflicts = computeClientSodConflicts([...draftSelected], payload?.sodEdges || []);
     showConflictingSubroles = payload?.governanceMode === 'SINGLE_OWNER' || existingConflicts.length > 0;
     statusMsg = '';
@@ -747,6 +753,8 @@ export async function renderV2RolesManager(container, capPayload = {}) {
     editorMode = null;
     editingRoleId = null;
     draftSelected = new Set();
+    draftAccessTiers = new Set(['general']);
+    draftFieldScopes = new Set();
     render();
   }
 
@@ -892,6 +900,59 @@ export async function renderV2RolesManager(container, capPayload = {}) {
         ? `Showing all ${hiddenSodSubroleCount} combined subroles with SoD conflicts. Only use with documented compensating controls or small-organisation waivers.`
         : `Hiding ${hiddenSodSubroleCount} subroles that combine conflicting duties within a resource. Enable for sole-trader or documented-waiver roles.`;
 
+    const accountTiersCatalog = payload?.accountAccessTiers || [];
+    const fieldGroupsCatalog = payload?.sensitiveFieldGroups || [];
+
+    const accountTierChecksHtml = accountTiersCatalog
+      .map((t) => {
+        const isDefault = Boolean(t.isDefault || t.key === 'general');
+        const isChecked = isDefault || draftAccessTiers.has(t.key);
+        return `<label title="${esc(t.description || '')}" style="display:inline-flex;align-items:center;gap:6px;padding:4px 14px 4px 0;cursor:${isDefault ? 'default' : 'pointer'};font-size:var(--text-sm);white-space:nowrap;">
+          <input type="checkbox" data-access-tier-toggle="${esc(t.key)}" ${isChecked ? 'checked' : ''} ${isDefault ? 'disabled' : ''} />
+          <span>${esc(t.label)}${isDefault ? ' (default)' : ''}</span>
+        </label>`;
+      })
+      .join('');
+
+    const fieldScopeRowsHtml = fieldGroupsCatalog
+      .map((fg, idx) => {
+        const isChecked = draftFieldScopes.has(fg.key);
+        const borderTop = idx > 0 ? 'border-top:1px solid var(--ux-border);' : '';
+        return `<tr>
+          <td style="${borderTop}padding:6px 14px 6px 0;width:240px;vertical-align:top;">
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:var(--text-sm);font-weight:500;">
+              <input type="checkbox" data-field-scope-toggle="${esc(fg.key)}" ${isChecked ? 'checked' : ''} />
+              <span>${esc(fg.label)}</span>
+            </label>
+          </td>
+          <td style="${borderTop}padding:7px 0;font-size:var(--text-xs);color:var(--ux-text-secondary);vertical-align:top;">${esc(fg.description)}</td>
+        </tr>`;
+      })
+      .join('');
+
+    const dataAccessSectionHtml = (accountTiersCatalog.length > 0 || fieldGroupsCatalog.length > 0)
+      ? `<fieldset style="border:1px solid var(--ux-border);border-radius:8px;padding:10px 16px 8px;margin:12px 0;">
+          <legend style="font-weight:700;font-size:var(--text-sm);color:var(--ux-text-primary);padding:0 8px;">Data Access &amp; Sensitive Field Groups</legend>
+          <p class="v2-muted" style="margin:0 0 8px;font-size:var(--text-xs);">Controls which confidential GL accounts and sensitive fields this role may view (independent of module actions; restricted lines appear as balanced masked contra lines).</p>
+          <table style="width:100%;border-collapse:collapse;">
+            <tbody>
+              <tr>
+                <td style="padding:6px 16px 10px 0;font-weight:600;font-size:var(--text-sm);color:var(--ux-text-primary);white-space:nowrap;width:185px;vertical-align:top;">Account Tiers</td>
+                <td style="padding:4px 0 10px;vertical-align:top;">
+                  <div style="display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center;">${accountTierChecksHtml}</div>
+                </td>
+              </tr>
+              <tr>
+                <td style="border-top:1px solid var(--ux-border);padding:8px 16px 6px 0;font-weight:600;font-size:var(--text-sm);color:var(--ux-text-primary);white-space:nowrap;width:185px;vertical-align:top;">Sensitive Fields</td>
+                <td style="border-top:1px solid var(--ux-border);padding:2px 0 4px;vertical-align:top;">
+                  <table style="width:100%;border-collapse:collapse;"><tbody>${fieldScopeRowsHtml}</tbody></table>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </fieldset>`
+      : '';
+
     return `<form id="v2-custom-role-form" class="v2-card" style="border-color:var(--ux-accent);margin-bottom:16px;">
       <div class="v2-card-header" style="margin-bottom:12px;">
         <div>
@@ -922,6 +983,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
         <div style="flex-basis:100%;font-size:12px;color:var(--ux-text-secondary);">${esc(sodFilterNote)}</div>
       </div>
       ${sodPreviewHtml}
+      ${dataAccessSectionHtml}
       <div class="v2-stack" style="gap:10px;margin:12px 0 16px;">
         ${modulePickersHtml}
       </div>
@@ -975,13 +1037,23 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       (payload.capabilityCatalog || []).map((m) => [m.module, m.label])
     );
 
+    const tierLabelMap = new Map((payload.accountAccessTiers || []).map((t) => [t.key, t.label]));
+    const scopeLabelMap = new Map((payload.sensitiveFieldGroups || []).map((g) => [g.key, g.label]));
+
     const customRowsHtml = customRoles.length === 0
       ? '<tr><td colspan="5" class="v2-muted">No custom roles created yet. Click <strong>+ New Custom Role</strong> to compose one from the Permission DAG.</td></tr>'
       : customRoles
           .map((role) => {
             const isExpanded = expandedRoleKey === `custom:${role.id}`;
+            const tierLabels = (role.accessTiers || ['general']).map((k) => tierLabelMap.get(k) || titleCase(k)).join(', ');
+            const scopeLabels = (role.fieldScopes || []).length > 0
+              ? (role.fieldScopes || []).map((k) => scopeLabelMap.get(k) || k).join(', ')
+              : 'None';
+            const dataScopeSummary = `<div style="margin-bottom:10px;font-size:var(--text-xs);color:var(--ux-text-secondary);">
+              <strong>Account Tiers:</strong> ${esc(tierLabels)} · <strong>Sensitive Field Groups:</strong> ${esc(scopeLabels)}
+            </div>`;
             const detailRow = isExpanded
-              ? `<tr><td colspan="5" style="background:var(--ux-bg-subtle,transparent);padding:12px 14px;">${renderGroupedCapabilitiesPanel(role.effectiveCapabilities, moduleLabelMap, role.sodConflicts, prereqMap)}</td></tr>`
+              ? `<tr><td colspan="5" style="background:var(--ux-bg-subtle,transparent);padding:12px 14px;">${dataScopeSummary}${renderGroupedCapabilitiesPanel(role.effectiveCapabilities, moduleLabelMap, role.sodConflicts, prereqMap)}</td></tr>`
               : '';
             return `<tr>
               <td>
@@ -1110,6 +1182,8 @@ export async function renderV2RolesManager(container, capPayload = {}) {
     container.querySelector('#v2-role-cancel-btn')?.addEventListener('click', closeEditor);
     container.querySelector('#v2-role-clear-btn')?.addEventListener('click', () => {
       draftSelected = new Set();
+      draftAccessTiers = new Set(['general']);
+      draftFieldScopes = new Set();
       render();
     });
 
@@ -1195,6 +1269,24 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       });
     }
 
+    container.querySelectorAll('[data-access-tier-toggle]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const tierKey = cb.getAttribute('data-access-tier-toggle');
+        if (!tierKey || tierKey === 'general') return;
+        if (cb.checked) draftAccessTiers.add(tierKey);
+        else draftAccessTiers.delete(tierKey);
+      });
+    });
+
+    container.querySelectorAll('[data-field-scope-toggle]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const scopeKey = cb.getAttribute('data-field-scope-toggle');
+        if (!scopeKey) return;
+        if (cb.checked) draftFieldScopes.add(scopeKey);
+        else draftFieldScopes.delete(scopeKey);
+      });
+    });
+
     container.querySelectorAll('[data-grant-prereq]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const prereqKey = btn.getAttribute('data-grant-prereq');
@@ -1268,6 +1360,8 @@ export async function renderV2RolesManager(container, capPayload = {}) {
             name: draftName.trim(),
             description: draftDesc.trim(),
             capabilities: [...draftSelected],
+            accessTiers: [...draftAccessTiers],
+            fieldScopes: [...draftFieldScopes],
           }),
         });
         const data = await res.json().catch(() => ({}));

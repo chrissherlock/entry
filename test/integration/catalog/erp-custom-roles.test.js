@@ -51,7 +51,33 @@ test('#1209 AC-01.1: erp_custom_roles CRUD, DAG transitive closure, SoD evaluati
       (err) => err.status === 400 && err.code === 'MISSING_CAPABILITY_PREREQUISITES',
     );
 
-    // Create a clean DAG-closed custom role: supplier management + read-only bill inspection
+    // Reject unknown account access tier fail-closed (ADR-0034)
+    assert.throws(
+      () => store.createCustomRole(
+        {
+          name: 'Bad Tier Role',
+          capabilities: ['payables:bill:lookup', 'payables:bill:read'],
+          accessTiers: ['general', 'top_secret'],
+        },
+        admin,
+      ),
+      (err) => err.status === 400 && err.code === 'INVALID_ACCESS_TIER',
+    );
+
+    // Reject unknown sensitive field group fail-closed (ADR-0034)
+    assert.throws(
+      () => store.createCustomRole(
+        {
+          name: 'Bad Field Scope Role',
+          capabilities: ['payables:bill:lookup', 'payables:bill:read'],
+          fieldScopes: ['made_up.scope'],
+        },
+        admin,
+      ),
+      (err) => err.status === 400 && err.code === 'INVALID_FIELD_SCOPE',
+    );
+
+    // Create a clean DAG-closed custom role: supplier management + read-only bill inspection + banking/counterparty data access
     const created = store.createCustomRole(
       {
         name: 'Supplier Coordinator',
@@ -63,6 +89,8 @@ test('#1209 AC-01.1: erp_custom_roles CRUD, DAG transitive closure, SoD evaluati
           'payables:bill:lookup',
           'payables:bill:read',
         ],
+        accessTiers: ['general', 'banking'],
+        fieldScopes: ['counterparty.bank_details'],
       },
       admin,
     );
@@ -70,6 +98,8 @@ test('#1209 AC-01.1: erp_custom_roles CRUD, DAG transitive closure, SoD evaluati
     assert.equal(created.slug, 'supplier-coordinator');
     assert.equal(created.isSodValid, true);
     assert.deepEqual(created.sodConflicts, []);
+    assert.deepEqual(created.accessTiers, ['general', 'banking']);
+    assert.deepEqual(created.fieldScopes, ['counterparty.bank_details']);
     // Transitive DAG closure automatically adds read & lookup prerequisites
     assert.ok(created.effectiveCapabilities.includes('payables:supplier:manage'));
     assert.ok(created.effectiveCapabilities.includes('payables:supplier:read'));

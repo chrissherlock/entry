@@ -1,6 +1,6 @@
 # ADR-0034: Server-Side Workbench Projection & Configurable `access_tier` Data-Scoping Contract
 
-- **Status:** Accepted — architecture only (not implemented)
+- **Status:** Accepted & Implementing
 - **Date:** 2026-12-31
 - **Extends:** [ADR-0004](0004-entry-erp-shell-and-app-extraction.md), [ADR-0005](0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0012](0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0033](0033-custom-role-dag-prerequisite-enforcement.md)
 - **Tracks:** EPIC `#1046`, `#1050`
@@ -42,23 +42,40 @@ $$\text{ProjectedWorkbench} = \text{project}(\text{ModuleWorkflowSpec},\; \text{
 - **Instant Custom Role adaptation:** Any custom role composed in **Administration → People & Access → Roles & Permissions** immediately renders an exact, valid workbench with zero rebuild or redeploy.
 - **Same engine in CI (Zero Drift):** CI runs the exact same projection engine across the finite `Resource Subroles × access_tier × SoD` matrix to prove zero dead doors, zero missing lookup pickers, zero `access_tier` leaks, and to emit golden Playwright expectations.
 
-### 3. Normative `access_tier` Configuration & Enforcement Contract
+### 3. Normative Two-Layer Data-Scoping Contract (`access_tier` + `field_scopes`)
 
-Account and data confidentiality (`access_tier`) remains **strictly orthogonal** to feature RBAC (Resource Subroles):
+Account and sensitive-field confidentiality remains **strictly orthogonal** to feature RBAC (Resource Subroles), structured into two clean, finite layers:
+
+#### Layer 1 — Account Confidentiality Tiers (`access_tiers`: GL accounts, journals, financial statements)
 
 | Tier | Default | Covers |
 | :--- | :--- | :--- |
 | `general` | Always included for operational roles | Standard operational accounts, customers, suppliers, bills, invoices, stock, projects, non-confidential ledger lines. |
-| `payroll` | Explicit grant required | Employee remuneration, superannuation, pay-run gross/net breakdowns, payroll clearing detail, and payroll-tagged GL accounts. |
-| `banking` | Explicit grant required | Live bank account balances, bank statements, bank-feed lines, BSB/account numbers, and treasury cash-position KPIs. |
-| `executive` | Explicit grant required | Director loan accounts, equity/dividends, executive remuneration, confidential management adjustments, and full consolidated totals touching restricted tiers. |
+| `payroll` | Explicit grant required | Payroll-tagged GL accounts, wages/super expense accounts, payroll clearing detail. |
+| `banking` | Explicit grant required | Bank/cash GL accounts, treasury cash-position totals, bank-feed ledger accounts. |
+| `executive` | Explicit grant required | Director loan accounts, equity/dividends, executive adjustments, consolidated totals touching restricted tiers. |
 
-1. **Role-Level Configuration (`erp_custom_roles` & Built-in Templates):** Every custom role and built-in template declares an explicit `access_tiers` array (default `['general']`), configurable in **Administration → People & Access → Roles & Permissions** alongside Resource Subroles.
-2. **User-Level Effective Resolution & Operating-Arrangement Caps:**
-   - Effective `access_tiers` = union of the user's assigned role tiers **intersected** with any explicit user cap or operating-arrangement restriction.
-   - Under `OWNER_MANAGED_RESTRICTED_STAFF`, restricted employees are **hard-capped to `['general']`** regardless of operational subroles granted.
-   - Admin Duty sessions (`ADR-0005`) have **zero** operational `access_tiers` (`[]`).
-3. **Four-Channel Server-Side Enforcement (Fail-Closed):**
+#### Layer 2 — Sensitive Field Groups (`field_scopes`: non-GL sensitive fields & fieldsets across modules)
+
+Rather than hundreds of per-column toggles, sensitive non-GL fields across all modules map to **7 named Sensitive Field Groups**:
+
+| Field Scope Key | Label | Sensitive Fields Covered |
+| :--- | :--- | :--- |
+| `employee.personal_pii` | Employee Personal PII | TFN, date of birth, residential address, personal phone/email, emergency contacts. |
+| `employee.remuneration` | Employee Pay & Super | Base salary, hourly rate, allowances, superannuation, payslip gross/net breakdowns. |
+| `banking.account_details` | Organisation Bank Details | Live bank balances, BSB/account numbers, bank-feed credentials, ABA headers. |
+| `counterparty.bank_details` | Supplier & Customer Bank Details | Supplier/customer BSB, account numbers, payment remittance bank details. |
+| `commercial.cost_and_margin` | Commercial Cost & Margin | Inventory unit cost, COGS, gross margin, supplier cost pricing, investment cost base. |
+| `tax.identifiers_and_filings` | Tax Identifiers & Statutory Filings | TFN/ABN filing credentials, BAS/IAS working papers, ATO/STP lodgement payloads. |
+| `executive.equity_and_loans` | Executive Equity & Director Loans | Director loan terms, dividend schedules, confidential management adjustments. |
+
+1. **Role-Level Configuration (`erp_custom_roles` & Built-in Templates):** Every custom role persists explicit `access_tiers_json` (default `["general"]`) and `field_scopes_json` (default `[]`), configurable in **Administration → People & Access → Roles & Permissions** alongside Resource Subroles.
+2. **Account-Level Configuration (`accounts.access_tier`):** Administrators and Chart of Accounts managers (`books:account:manage`) configure each GL account's confidentiality tier (`PATCH /api/v1/accounts/:id/access-tier`) directly in **Entry.Books → Chart of Accounts**.
+3. **User-Level Effective Resolution & Operating-Arrangement Caps:**
+   - Effective `access_tiers` and `field_scopes` = union of the user's assigned role grants **intersected** with any explicit user cap or operating-arrangement restriction.
+   - Under `OWNER_MANAGED_RESTRICTED_STAFF`, restricted employees are **hard-capped to `access_tiers: ['general']` and `field_scopes: []`** regardless of operational subroles granted.
+   - Admin Duty sessions (`ADR-0005`) hold **zero** operational `access_tiers` (`[]`) and **zero** operational `field_scopes` (`[]`).
+4. **Four-Channel Server-Side Enforcement (Fail-Closed):**
    - **Projected UI & API Payloads:** Columns, form fields, and KPI cards whose `access_tier` is absent from the caller's effective tiers are omitted on the server before response serialization.
    - **Balanced Contra Masking (Journals & Review-Before-Commit):** Any journal or posting preview touching an account outside the caller's `access_tiers` replaces restricted lines on the server with an explicitly labelled balanced contra line (e.g., `[Restricted — Payroll] · Dr $63,200`) so visible `Dr == Cr` holds without disclosing restricted account names, employee names, or individual balances.
    - **Anonymized Summary Rollups (Reports & Home KPIs):** Statutory/management reports and dashboard totals either require full tier coverage or roll restricted accounts into a single anonymized summary line (`Restricted accounts (N)`) accompanied by a calm header notice (`Scoped view — some accounts restricted`).

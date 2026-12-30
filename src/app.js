@@ -31,7 +31,9 @@ import {
   mapLegacyGlobalRoleToModuleGrants,
 } from './models/erp/sod-conflict-matrix.js';
 import {
+  ACCOUNT_ACCESS_TIER_CATALOG,
   CAPABILITY_REGISTRY,
+  SENSITIVE_FIELD_GROUPS,
   buildSodEdges,
   evaluateCapabilitySod,
   getDirectPrerequisites,
@@ -1900,6 +1902,8 @@ export function createApp(dbOrCatalog, options = {}) {
       domainRoles,
       customRoles,
       capabilityCatalog,
+      accountAccessTiers: ACCOUNT_ACCESS_TIER_CATALOG,
+      sensitiveFieldGroups: SENSITIVE_FIELD_GROUPS,
       sodEdges: buildSodEdges(),
       supportsCustomRoles: Boolean(erpStore),
     });
@@ -1913,7 +1917,13 @@ export function createApp(dbOrCatalog, options = {}) {
     try {
       const body = req.body ?? {};
       const role = erpStore.createCustomRole(
-        { name: body.name, description: body.description, capabilities: body.capabilities },
+        {
+          name: body.name,
+          description: body.description,
+          capabilities: body.capabilities,
+          accessTiers: body.accessTiers,
+          fieldScopes: body.fieldScopes,
+        },
         req.user
       );
       return res.status(201).json({ role });
@@ -1934,7 +1944,13 @@ export function createApp(dbOrCatalog, options = {}) {
       const body = req.body ?? {};
       const role = erpStore.updateCustomRole(
         Number(req.params.id),
-        { name: body.name, description: body.description, capabilities: body.capabilities },
+        {
+          name: body.name,
+          description: body.description,
+          capabilities: body.capabilities,
+          accessTiers: body.accessTiers,
+          fieldScopes: body.fieldScopes,
+        },
         req.user
       );
       return res.json({ role });

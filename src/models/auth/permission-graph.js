@@ -15,6 +15,80 @@ export const CAPABILITY_KINDS = Object.freeze(['lookup', 'read', 'write', 'appro
 export const CONTROL_ROLES = Object.freeze(['maker', 'checker', 'releaser', 'custodian', 'observer', 'reconciler', 'admin']);
 export const ACCOUNT_ACCESS_TIERS = Object.freeze(['general', 'payroll', 'banking', 'executive']);
 
+export const ACCOUNT_ACCESS_TIER_CATALOG = Object.freeze([
+  Object.freeze({
+    key: 'general',
+    label: 'General Operational',
+    description: 'Standard operational GL accounts, customers, suppliers, bills, invoices, stock, and projects.',
+    isDefault: true,
+  }),
+  Object.freeze({
+    key: 'payroll',
+    label: 'Payroll Accounts',
+    description: 'Wages, superannuation, payroll clearing, and payroll-tagged GL accounts.',
+    isDefault: false,
+  }),
+  Object.freeze({
+    key: 'banking',
+    label: 'Banking & Cash Accounts',
+    description: 'Bank and cash GL accounts, treasury cash-position totals, and bank-feed ledger accounts.',
+    isDefault: false,
+  }),
+  Object.freeze({
+    key: 'executive',
+    label: 'Executive & Equity Accounts',
+    description: 'Director loan accounts, equity/dividends, executive adjustments, and full consolidated totals.',
+    isDefault: false,
+  }),
+]);
+
+export const SENSITIVE_FIELD_GROUPS = Object.freeze([
+  Object.freeze({
+    key: 'employee.personal_pii',
+    label: 'Employee Personal PII',
+    description: 'TFN, date of birth, residential address, personal contact details, and emergency contacts.',
+    modules: Object.freeze(['payroll']),
+  }),
+  Object.freeze({
+    key: 'employee.remuneration',
+    label: 'Employee Pay & Super',
+    description: 'Base salary, hourly rates, allowances, superannuation, and payslip gross/net breakdowns.',
+    modules: Object.freeze(['payroll']),
+  }),
+  Object.freeze({
+    key: 'banking.account_details',
+    label: 'Organisation Bank Details',
+    description: 'Live bank balances, BSB/account numbers, bank-feed credentials, and ABA headers.',
+    modules: Object.freeze(['treasury', 'payables', 'receivables', 'payroll']),
+  }),
+  Object.freeze({
+    key: 'counterparty.bank_details',
+    label: 'Supplier & Customer Bank Details',
+    description: 'Supplier and customer BSB, account numbers, and payment remittance bank details.',
+    modules: Object.freeze(['payables', 'receivables']),
+  }),
+  Object.freeze({
+    key: 'commercial.cost_and_margin',
+    label: 'Commercial Cost & Margin',
+    description: 'Inventory unit cost, COGS, gross margin, supplier cost pricing, and investment cost base.',
+    modules: Object.freeze(['stock', 'projects', 'receivables', 'investments']),
+  }),
+  Object.freeze({
+    key: 'tax.identifiers_and_filings',
+    label: 'Tax Identifiers & Statutory Filings',
+    description: 'TFN/ABN filing credentials, BAS/IAS working papers, and ATO/STP lodgement payloads.',
+    modules: Object.freeze(['tax', 'payroll', 'books']),
+  }),
+  Object.freeze({
+    key: 'executive.equity_and_loans',
+    label: 'Executive Equity & Director Loans',
+    description: 'Director loan terms, dividend schedules, and confidential management adjustments.',
+    modules: Object.freeze(['books', 'loans', 'investments']),
+  }),
+]);
+
+export const VALID_FIELD_SCOPES = Object.freeze(SENSITIVE_FIELD_GROUPS.map((g) => g.key));
+
 /**
  * Grammar-inferred intra-resource prerequisite map (`module:resource:action`).
  */

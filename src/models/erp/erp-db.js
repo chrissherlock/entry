@@ -34,7 +34,9 @@ import { ensureLegalEntityAdminSchemaV1 } from './legal-entity-admin-schema.js';
 import { createLegalEntityAdministrationService } from './legal-entity-admin.js';
 import { createIdentityVerificationService } from './identity-verification.js';
 import {
+  ACCOUNT_ACCESS_TIERS,
   CAPABILITY_REGISTRY,
+  VALID_FIELD_SCOPES,
   evaluateCapabilitySod,
   getDirectPrerequisites,
 } from '../auth/permission-graph.js';
@@ -441,6 +443,8 @@ export function openErpDatabase(
         name TEXT NOT NULL UNIQUE,
         description TEXT NOT NULL DEFAULT '',
         capabilities_json TEXT NOT NULL DEFAULT '[]',
+        access_tiers_json TEXT NOT NULL DEFAULT '["general"]',
+        field_scopes_json TEXT NOT NULL DEFAULT '[]',
         created_by TEXT NOT NULL DEFAULT 'admin',
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
         updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
@@ -454,6 +458,15 @@ export function openErpDatabase(
         PRIMARY KEY (user_id, role_id)
       );
     `);
+
+    // Backward-compatible access_tiers_json & field_scopes_json columns on erp_custom_roles (ADR-0034)
+    const customRoleCols = new Set(db.prepare('PRAGMA table_info(erp_custom_roles)').all().map((c) => c.name));
+    if (!customRoleCols.has('access_tiers_json')) {
+      db.exec('ALTER TABLE erp_custom_roles ADD COLUMN access_tiers_json TEXT NOT NULL DEFAULT \'["general"]\';');
+    }
+    if (!customRoleCols.has('field_scopes_json')) {
+      db.exec("ALTER TABLE erp_custom_roles ADD COLUMN field_scopes_json TEXT NOT NULL DEFAULT '[]';");
+    }
 
     // Backward-compatible domain_role column on user_module_grants (ADR-0012)
     const grantCols = new Set(db.prepare('PRAGMA table_info(user_module_grants)').all().map((c) => c.name));
@@ -1554,6 +1567,46 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
       .slice(0, 64);
   }
 
+  function normalizeCustomRoleAccessTiers(tiers = ['general']) {
+    if (tiers === undefined || tiers === null) return ['general'];
+    if (!Array.isArray(tiers)) {
+      throw new HttpError('accessTiers must be an array of account access tier keys.', 400, 'INVALID_ACCESS_TIER');
+    }
+    const clean = new Set(['general']);
+    for (const raw of tiers) {
+      const key = String(raw || '').trim().toLowerCase();
+      if (!ACCOUNT_ACCESS_TIERS.includes(key)) {
+        throw new HttpError(
+          `Unknown account access tier "${raw}". Valid tiers: ${ACCOUNT_ACCESS_TIERS.join(', ')}.`,
+          400,
+          'INVALID_ACCESS_TIER'
+        );
+      }
+      clean.add(key);
+    }
+    return ACCOUNT_ACCESS_TIERS.filter((t) => clean.has(t));
+  }
+
+  function normalizeCustomRoleFieldScopes(scopes = []) {
+    if (scopes === undefined || scopes === null) return [];
+    if (!Array.isArray(scopes)) {
+      throw new HttpError('fieldScopes must be an array of sensitive field group keys.', 400, 'INVALID_FIELD_SCOPE');
+    }
+    const clean = new Set();
+    for (const raw of scopes) {
+      const key = String(raw || '').trim().toLowerCase();
+      if (!VALID_FIELD_SCOPES.includes(key)) {
+        throw new HttpError(
+          `Unknown sensitive field group "${raw}". Valid field groups: ${VALID_FIELD_SCOPES.join(', ')}.`,
+          400,
+          'INVALID_FIELD_SCOPE'
+        );
+      }
+      clean.add(key);
+    }
+    return VALID_FIELD_SCOPES.filter((s) => clean.has(s));
+  }
+
   function hydrateCustomRoleRow(row, governanceMode = 'DUAL_DUTY_MAKER_CHECKER') {
     let explicitCaps = [];
     try {
@@ -1561,6 +1614,26 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
       if (Array.isArray(parsed)) explicitCaps = parsed.filter((k) => Boolean(CAPABILITY_REGISTRY[k]));
     } catch {
       explicitCaps = [];
+    }
+    let accessTiers = ['general'];
+    try {
+      const parsed = JSON.parse(row.access_tiers_json || '["general"]');
+      if (Array.isArray(parsed)) {
+        const valid = new Set(['general', ...parsed.filter((t) => ACCOUNT_ACCESS_TIERS.includes(t))]);
+        accessTiers = ACCOUNT_ACCESS_TIERS.filter((t) => valid.has(t));
+      }
+    } catch {
+      accessTiers = ['general'];
+    }
+    let fieldScopes = [];
+    try {
+      const parsed = JSON.parse(row.field_scopes_json || '[]');
+      if (Array.isArray(parsed)) {
+        const valid = new Set(parsed.filter((s) => VALID_FIELD_SCOPES.includes(s)));
+        fieldScopes = VALID_FIELD_SCOPES.filter((s) => valid.has(s));
+      }
+    } catch {
+      fieldScopes = [];
     }
     const sod = evaluateCapabilitySod(explicitCaps, { governanceMode });
     const modules = [...new Set(sod.closure.map((k) => CAPABILITY_REGISTRY[k]?.module).filter(Boolean))].sort();
@@ -1571,6 +1644,8 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
       description: row.description || '',
       capabilities: explicitCaps,
       effectiveCapabilities: sod.closure,
+      accessTiers,
+      fieldScopes,
       modules,
       sodConflicts: sod.conflicts,
       isSodValid: sod.isValid,
@@ -1585,6 +1660,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     const governanceMode = getEntityContext().governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
     const rows = erpDb.prepare(`
       SELECT r.id, r.slug, r.name, r.description, r.capabilities_json,
+             r.access_tiers_json, r.field_scopes_json,
              r.created_by, r.created_at, r.updated_at,
              COUNT(u.user_id) AS assigned_user_count
       FROM erp_custom_roles r
@@ -1595,7 +1671,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     return rows.map((row) => hydrateCustomRoleRow(row, governanceMode));
   }
 
-  function createCustomRole({ name, description = '', capabilities = [] } = {}, actor = null) {
+  function createCustomRole({ name, description = '', capabilities = [], accessTiers = ['general'], fieldScopes = [] } = {}, actor = null) {
     const cleanName = String(name || '').trim();
     if (!cleanName || cleanName.length > 80) {
       throw new HttpError('Role name is required (1–80 characters).', 400, 'INVALID_ROLE_NAME');
@@ -1606,6 +1682,8 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     }
     const cleanDesc = String(description || '').trim().slice(0, 300);
     const cleanCaps = normalizeCustomRoleCapabilities(capabilities);
+    const cleanTiers = normalizeCustomRoleAccessTiers(accessTiers);
+    const cleanScopes = normalizeCustomRoleFieldScopes(fieldScopes);
     const existing = erpDb
       .prepare('SELECT id FROM erp_custom_roles WHERE lower(name) = lower(?) OR slug = ?')
       .get(cleanName, slug);
@@ -1615,20 +1693,32 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     const now = utcNowIso();
     const actorUsername = actor?.username || 'admin';
     const info = erpDb.prepare(`
-      INSERT INTO erp_custom_roles (slug, name, description, capabilities_json, created_by, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(slug, cleanName, cleanDesc, JSON.stringify(cleanCaps), actorUsername, now, now);
+      INSERT INTO erp_custom_roles (slug, name, description, capabilities_json, access_tiers_json, field_scopes_json, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      slug,
+      cleanName,
+      cleanDesc,
+      JSON.stringify(cleanCaps),
+      JSON.stringify(cleanTiers),
+      JSON.stringify(cleanScopes),
+      actorUsername,
+      now,
+      now
+    );
     const roleId = Number(info.lastInsertRowid);
     recordErpAudit(actor, 'erp.custom_role.create', 'custom_role', String(roleId), {
       slug,
       name: cleanName,
       capabilities: cleanCaps,
+      accessTiers: cleanTiers,
+      fieldScopes: cleanScopes,
     });
     const row = erpDb.prepare('SELECT *, 0 AS assigned_user_count FROM erp_custom_roles WHERE id = ?').get(roleId);
     return hydrateCustomRoleRow(row, getEntityContext().governanceMode || 'DUAL_DUTY_MAKER_CHECKER');
   }
 
-  function updateCustomRole(roleId, { name, description, capabilities } = {}, actor = null) {
+  function updateCustomRole(roleId, { name, description, capabilities, accessTiers, fieldScopes } = {}, actor = null) {
     const id = Number(roleId);
     if (!Number.isSafeInteger(id) || id <= 0) {
       throw new HttpError('Valid custom role ID is required.', 400, 'INVALID_ROLE_ID');
@@ -1655,16 +1745,24 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     const nextCaps = capabilities !== undefined
       ? normalizeCustomRoleCapabilities(capabilities)
       : JSON.parse(existing.capabilities_json || '[]');
+    const nextTiers = accessTiers !== undefined
+      ? normalizeCustomRoleAccessTiers(accessTiers)
+      : normalizeCustomRoleAccessTiers(JSON.parse(existing.access_tiers_json || '["general"]'));
+    const nextScopes = fieldScopes !== undefined
+      ? normalizeCustomRoleFieldScopes(fieldScopes)
+      : normalizeCustomRoleFieldScopes(JSON.parse(existing.field_scopes_json || '[]'));
     const now = utcNowIso();
     erpDb.prepare(`
       UPDATE erp_custom_roles
-      SET slug = ?, name = ?, description = ?, capabilities_json = ?, updated_at = ?
+      SET slug = ?, name = ?, description = ?, capabilities_json = ?, access_tiers_json = ?, field_scopes_json = ?, updated_at = ?
       WHERE id = ?
-    `).run(nextSlug, nextName, nextDesc, JSON.stringify(nextCaps), now, id);
+    `).run(nextSlug, nextName, nextDesc, JSON.stringify(nextCaps), JSON.stringify(nextTiers), JSON.stringify(nextScopes), now, id);
     recordErpAudit(actor, 'erp.custom_role.update', 'custom_role', String(id), {
       slug: nextSlug,
       name: nextName,
       capabilities: nextCaps,
+      accessTiers: nextTiers,
+      fieldScopes: nextScopes,
     });
     const row = erpDb.prepare(`
       SELECT r.*, (SELECT COUNT(*) FROM user_custom_roles u WHERE u.role_id = r.id) AS assigned_user_count
@@ -1706,13 +1804,19 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     `).all(uid);
     const roles = rows.map((row) => hydrateCustomRoleRow(row, governanceMode));
     const capSet = new Set();
+    const tierSet = new Set(['general']);
+    const scopeSet = new Set();
     for (const r of roles) {
       for (const c of r.capabilities) capSet.add(c);
+      for (const t of r.accessTiers || []) tierSet.add(t);
+      for (const s of r.fieldScopes || []) scopeSet.add(s);
     }
     return {
       roleIds: roles.map((r) => r.id),
       roles,
       capabilities: [...capSet].sort(),
+      accessTiers: ACCOUNT_ACCESS_TIERS.filter((t) => tierSet.has(t)),
+      fieldScopes: VALID_FIELD_SCOPES.filter((s) => scopeSet.has(s)),
     };
   }
 

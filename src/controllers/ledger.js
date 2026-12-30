@@ -227,6 +227,19 @@ export function createLedgerRouter(deps) {
     });
   });
 
+  router.patch('/accounts/:id/access-tier', requireAuth, requireAccountsManageOrAdminDuty, (req, res) => {
+    const rawTier = req.body?.accessTier ?? req.body?.access_tier;
+    const account = ledger.setAccountAccessTier(req.params.id, rawTier);
+    if (req.ctx?.erpStore?.recordErpAudit) {
+      req.ctx.erpStore.recordErpAudit(req.user, 'books.account.access_tier.update', 'account', String(account.id), {
+        code: account.code,
+        name: account.name,
+        accessTier: account.accessTier,
+      });
+    }
+    res.json({ account });
+  });
+
   router.delete('/accounts/:id', requireAuth, requirePermission('accounts.manage'), (req, res) => {
     const ledgerId = getLedgerId(req);
     const result = ledger.deleteAccount(req.params.id, ledgerId);

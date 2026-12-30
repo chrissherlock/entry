@@ -15,6 +15,10 @@ import {
 } from '../../../packages/shared-runtime/index.js';
 import { utcNowIso, runInTransaction } from '../../../packages/shared-runtime/index.js';
 import {
+  ensureAccountAccessTierColumn,
+  setAccountAccessTier as setScopedAccountAccessTier,
+} from './account-scoping.js';
+import {
   ACCOUNT_SUBTYPE_LABELS,
   ACCOUNT_SUBTYPES_BY_TYPE,
   CASH_FLOW_BUCKETS,
@@ -4630,6 +4634,10 @@ export function createLedger(db, options = {}) {
     listAccounts,
     createAccount,
     updateAccount,
+    setAccountAccessTier: (accountId, tier) => {
+      ensureAccountAccessTierColumn(db);
+      return setScopedAccountAccessTier(db, accountId, tier);
+    },
     deleteAccount,
     listDepartments,
     createDepartment,

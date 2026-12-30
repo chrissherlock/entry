@@ -53,6 +53,11 @@ export async function renderBooksWorkbench(root, capPayload) {
   const currency = capPayload.system?.currency || 'AUD';
   const isPersonalBook = capPayload.bookType === 'PERSONAL';
   const isSimplifiedView = capPayload.uiProfile === 'SIMPLIFIED_PERSONAL';
+  const canManageAccounts =
+    Array.isArray(capPayload.capabilities) &&
+    (capPayload.capabilities.includes('books:account:manage') || capPayload.capabilities.includes('settings:iam:manage'));
+  let tierStatusMsg = '';
+  let tierStatusIsErr = false;
   const title = isPersonalBook ? 'Everyday Ledger' : 'Entry.Books';
 
   root.innerHTML = `<section class="v2-card"><p class="v2-muted">Loading ${esc(title)}&hellip;</p></section>`;
@@ -180,12 +185,30 @@ export async function renderBooksWorkbench(root, capPayload) {
         })
         .join('');
 
+      const currentTier = String(selectedAcc?.accessTier || selectedAcc?.access_tier || 'general').toLowerCase();
+      const tierLabels = {
+        general: 'General Operational',
+        payroll: 'Payroll Accounts',
+        banking: 'Banking & Cash Accounts',
+        executive: 'Executive & Equity Accounts',
+      };
+      const tierControlHtml = canManageAccounts
+        ? `<label style="display:inline-flex;align-items:center;gap:6px;margin-left:8px;">
+            <span>Access Tier:</span>
+            <select id="v2-coa-access-tier-select" class="v2-input" aria-label="Account confidentiality access tier" style="width:auto;height:28px;min-height:28px;padding:2px 8px;font-size:var(--text-xs);">
+              ${Object.entries(tierLabels)
+                .map(([k, lbl]) => `<option value="${esc(k)}" ${currentTier === k ? 'selected' : ''}>${esc(lbl)}</option>`)
+                .join('')}
+            </select>
+          </label>${tierStatusMsg ? `<span role="status" style="margin-left:8px;font-size:var(--text-xs);color:${tierStatusIsErr ? 'var(--ux-danger,#b91c1c)' : 'var(--ux-text-secondary)'};">${esc(tierStatusMsg)}</span>` : ''}`
+        : ` · Access Tier: <strong>${esc(tierLabels[currentTier] || currentTier)}</strong>`;
+
       const detailHtml = selectedAcc
         ? `<div class="v2-card v2-coa-detail">
             <div class="v2-card-header">
               <div>
                 <h3>${esc(selectedAcc.code ? `${selectedAcc.code} · ` : '')}${esc(selectedAcc.name)}</h3>
-                <p class="v2-muted">Type: ${esc(selectedAcc.type)} · Access Tier: <strong>${esc(selectedAcc.accessTier || selectedAcc.access_tier || 'general')}</strong></p>
+                <p class="v2-muted">Type: ${esc(selectedAcc.type)}${tierControlHtml}</p>
               </div>
               <div class="v2-metric-value">${esc(fmtMoney(selectedAcc.balanceCents ?? selectedAcc.balance_cents ?? 0, currency))}</div>
             </div>
@@ -315,9 +338,48 @@ export async function renderBooksWorkbench(root, capPayload) {
     root.querySelectorAll('[data-coa-account-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         selectedAccountId = btn.getAttribute('data-coa-account-id');
+        tierStatusMsg = '';
+        tierStatusIsErr = false;
         render();
       });
     });
+
+    const tierSelect = document.getElementById('v2-coa-access-tier-select');
+    if (tierSelect && selectedAccountId) {
+      tierSelect.addEventListener('change', async (e) => {
+        const nextTier = e.target.value;
+        tierStatusMsg = 'Saving…';
+        tierStatusIsErr = false;
+        try {
+          const res = await fetch(`/api/v1/accounts/${encodeURIComponent(selectedAccountId)}/access-tier`, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'fetch',
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({ accessTier: nextTier }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            tierStatusMsg = data.error || `Failed (HTTP ${res.status})`;
+            tierStatusIsErr = true;
+          } else {
+            const targetAcc = accounts.find((a) => String(a.id) === String(selectedAccountId));
+            if (targetAcc) {
+              targetAcc.accessTier = data.account?.accessTier || nextTier;
+              targetAcc.access_tier = targetAcc.accessTier;
+            }
+            tierStatusMsg = 'Saved';
+            tierStatusIsErr = false;
+          }
+        } catch (err) {
+          tierStatusMsg = err.message || 'Network error';
+          tierStatusIsErr = true;
+        }
+        render();
+      });
+    }
 
     if (activeTab === 'coa' && selectedAccountId) {
       const ledgerBox = document.getElementById('v2-coa-ledger-lines');
