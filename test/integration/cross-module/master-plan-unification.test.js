@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { createApp } from '../../../src/app.js';
 import { withTransaction } from '../../../packages/shared-runtime/index.js';
+import { signModuleDispatchHeader, signModuleProvenanceHeader } from '../../../packages/shared-config/index.js';
 import { openIdentityDatabase, createSharedIdentity } from '../../../packages/shared-identity/index.js';
 import { createStandaloneLeasingApp } from '../../../apps/leasing/app.js';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
@@ -562,9 +563,35 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     assert.ok(jeId1 > 0);
 
     // Verify idempotent replay directly against erp.books does NOT create a duplicate journal entry
+    const provTraceRes = await fetch(
+      `${erpBooksBase}/api/v1/ledger-events/provenance?idempotencyKey=${encodeURIComponent(idemCommence)}`,
+      { headers: { Cookie: cookie } }
+    );
+    assert.equal(provTraceRes.status, 200);
+    const provTrace = await provTraceRes.json();
+    const replayProvenance = {
+      contractVersion: 1,
+      initiatingActorId: provTrace.identities.initiatingPrincipal.id,
+      initiatingActorType: provTrace.identities.initiatingPrincipal.type,
+      initiatingActorLabel: provTrace.identities.initiatingPrincipal.label,
+      initiatedAt: provTrace.identities.initiatingPrincipal.initiatedAt,
+      sourceActionRef: provTrace.links.sourceActionRef,
+      sourceRecordRef: provTrace.links.sourceRecordRef || '',
+      sourceAuditRef: provTrace.links.sourceAuditRef || '',
+      sourceEventRef: provTrace.links.sourceEventRef || '',
+      reason: '',
+      parentEventRef: '',
+    };
     const replayRes = await fetch(`${erpBooksBase}/api/v1/ledger-events`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie, 'Idempotency-Key': idemCommence },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'fetch',
+        Cookie: cookie,
+        'Idempotency-Key': idemCommence,
+        'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: 'erp.leasing', moduleGuid: '', idempotencyKey: idemCommence }),
+        'X-Entry-Provenance-Auth': signModuleProvenanceHeader({ moduleKey: 'erp.leasing', moduleGuid: '', idempotencyKey: idemCommence, provenance: replayProvenance }),
+      },
       body: JSON.stringify({
         eventType: 'lease.commenced',
         sourceSystem: 'erp.leasing',
@@ -573,6 +600,7 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
         effectiveDate: '2026-01-01',
         externalRef: 'ML-2026-01',
         description: 'Master Equipment Lease 2026 · lease.commenced',
+        provenance: replayProvenance,
         payload: {
           role: 'LESSEE',
           leaseType: 'finance',
@@ -582,8 +610,8 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
         },
       }),
     });
-    assert.ok(replayRes.status === 200 || replayRes.status === 201, `Expected 200/201 replay, got ${replayRes.status}`);
     const replayBody = await replayRes.json();
+    assert.ok(replayRes.status === 200 || replayRes.status === 201, `Expected 200/201 replay, got ${replayRes.status}: ${JSON.stringify(replayBody)}`);
     assert.equal(replayBody.journalEntryId, jeId1);
 
     // Verify journal entries exist in erp.books authoritative ledger
