@@ -1,5 +1,5 @@
 import { actorHasPermission } from '../auth/permissions.js';
-import { withTransaction } from '../ledger/db.js';
+import { withTransaction } from '../../../packages/shared-runtime/index.js';
 import { ensureLegalEntityAdminSchemaV1 } from './legal-entity-admin-schema.js';
 
 function cleanText(value, field, max, { required = false } = {}) {
