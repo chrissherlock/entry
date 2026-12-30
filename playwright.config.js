@@ -12,7 +12,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  workers: 4,
+  workers: 2,
   timeout: 30_000,
   expect: { timeout: 5_000 },
   outputDir: 'test-results',
