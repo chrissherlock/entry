@@ -135,7 +135,7 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   });
   assert.equal(deniedResponse.status, 403);
   assert.equal((await deniedResponse.json()).code, 'MISSING_SUBROLE');
-  stockActor.capabilities = ['stock:movement:void', 'stock:movement:release'];
+  stockActor.capabilities = ['stock:movement:void', 'stock:outbox:release'];
 
   let failBeforeBooksCommit = true;
   let loseBooksAcknowledgement = true;
