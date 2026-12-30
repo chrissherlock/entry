@@ -37,7 +37,7 @@ Under modern accounting standards (**AASB 16** in Australia, **IFRS 16** interna
 
 ### 1.2 Where `Entry.Lease` Fits in Entry.ERP
 
-`Entry.Lease` is the **authoritative leasing and employee-vehicle subledger**. It owns contracts, assets, contractual payment schedules, evidence-backed accounting classifications, AASB 16/IFRS 16/ASC 842 measurement schedules, and novated packaging profiles/deeds. It never writes directly to `Entry.Books` tables; instead, it emits signed, idempotent financial events through its transactional outbox (`lease_events_outbox`) and consumes signed deduction acknowledgements from `Entry.Pay` via its durable inbox.
+`Entry.Lease` is the **authoritative leasing and employee-vehicle subledger**. It owns contracts, assets, contractual payment schedules, evidence-backed accounting classifications, AASB 16/IFRS 16/ASC 842 measurement schedules, and novated packaging profiles/deeds. It never writes directly to `Entry.Books` tables; instead, it emits signed, idempotent financial events through its transactional outbox (`outbox_events`) and consumes signed deduction acknowledgements from `Entry.Pay` via its durable inbox.
 
 ```mermaid
 flowchart LR
@@ -55,7 +55,7 @@ flowchart LR
     end
 
     PAY -->|"Signed PAYROLL_DEDUCTION_ACKNOWLEDGED"| LEASE
-    TREAS -.->|"PROVIDER_REMITTANCE_ACKNOWLEDGED<br/>(contract only; no producer/receiver)"| LEASE
+    TREAS -->|"Signed PROVIDER_REMITTANCE_ACKNOWLEDGED / REVERSED<br/>(bank evidence + Books acknowledgement)"| LEASE
     LEASE -->|"Transactional Outbox<br/>(lease.* events)"| BOOKS
     BOOKS -->|"Ledger Event ID &<br/>Journal Entry ID Ack"| LEASE
     LEASE -->|"FBT / RFBA / ECM<br/>operational facts"| TAX
@@ -125,7 +125,7 @@ flowchart LR
 ### 4.1 Core Inputs & Outputs
 
 - **Inputs:** Lease contract terms (commencement date, term, payment frequency, fixed/variable/CPI escalation, purchase/extension options, IBR/implicit rate), legal party records, asset descriptors, classification evidence packets, novated deed & ATO residual inputs, signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` messages, and modification/termination instructions.
-- **Outputs:** Discounted present-value measurement schedules (exact integer cents), monthly interest & ROU amortisation accruals, CPI remeasurement deltas, novated deduction instructions for `Entry.Pay`, packaging-pool statements, FBT/RFBA/ECM workpaper extracts, and idempotent `lease.*` outbox events.
+- **Outputs:** Discounted present-value measurement schedules (exact integer cents), monthly interest & ROU amortisation accruals, CPI remeasurement deltas, declared future novated deduction instructions for `Entry.Pay` (not currently wired), packaging-pool statements, FBT/RFBA/ECM workpaper extracts, and idempotent `lease.*` outbox events.
 
 ### 4.2 Precision, Rounding & Period Lock
 
@@ -202,7 +202,7 @@ stateDiagram-v2
 | `LEASE_NOVATED_OPENING_RECORDED` | Approved profile-scoped opening balance migration | `NOVATED_PACKAGING_POOL` asset plus each approved deed-specific `NOVATED_RESIDUAL_ASSET` | `Opening Balance Equity` (explicit account ID; credit for total opening assets) | `NONE` |
 | `LEASE_NOVATED_OPENING_REVERSED` | Approved reversal linked to the original opening event | `Opening Balance Equity` (exact inverse of original credit) | `NOVATED_PACKAGING_POOL` and original deed-specific `NOVATED_RESIDUAL_ASSET` lines (exact inverse) | `NONE` |
 
-**Novated event boundary:** `PAYROLL_DEDUCTION_ACKNOWLEDGED` is not a Books posting event and does not move the operational profile pool. `PROVIDER_REMITTANCE_ACKNOWLEDGED` remains a declared contract without a producer/receiver; no current provider-remittance posting rule exists. `PACKAGING_POOL_MOVEMENT_RECORDED` and `EXTERNAL_SETTLEMENT_FACT_RECORDED` are operational/non-posting facts, not substitutes for a Books settlement contract.
+**Novated event boundary:** `PAYROLL_DEDUCTION_ACKNOWLEDGED` is not a Books posting event and does not move the operational profile pool. The signed schema-v1 `PROVIDER_REMITTANCE_ACKNOWLEDGED` / `PROVIDER_REMITTANCE_REVERSED` Treasury→Leasing delivery and receiver are implemented. However, Treasury emits these events only after the payment has a matched bank-statement line, a cleared Treasury `PAYMENT` transaction and persisted Books event/journal IDs. The current supported statement-line transaction path does not yet produce the Books posting acknowledgement for `PAYMENT`; the integration test seeds those IDs directly. Therefore the downstream receiver is implemented but the complete provider-payment chain remains PARTIAL. The Books IDs refer to Treasury's cash posting; Leasing creates no duplicate journal or packaging-pool movement. `PACKAGING_POOL_MOVEMENT_RECORDED` and `EXTERNAL_SETTLEMENT_FACT_RECORDED` remain operational/non-posting facts, not substitutes for a Books settlement contract.
 
 ---
 
@@ -300,14 +300,14 @@ erDiagram
 
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
-- **Outbound (`lease_events_outbox` → `Entry.Books`):** Uses the shared destination-neutral delivery lifecycle (`PENDING → LEASED → ACKNOWLEDGED | RETRY_WAIT | DEAD_LETTER`). Each row stores `outbox_id`, `idempotency_key`, `books_event_id`, and `books_journal_entry_id` separately.
+- **Outbound (`outbox_events` → `Entry.Books`):** Uses the shared destination-neutral delivery lifecycle (`PENDING → LEASED → ACKNOWLEDGED | RETRY_WAIT | DEAD_LETTER`). Each row stores `outbox_id`, `idempotency_key`, `books_event_id`, and `books_journal_entry_id` separately.
 - **Inbound (`Entry.Pay` → `Entry.Lease`):** Signed HTTP inbox (`POST /leasing/api/v1/inbox/payroll-deduction-acknowledgements`) verifies HMAC signature, entity/ledger scope and idempotency key, then persists an immutable operational deduction acknowledgement. It does not credit a novated packaging profile's pool balance or create a Books journal (`#541`).
 
 ```mermaid
 sequenceDiagram
     participant Pay as Entry.Pay
     participant Lease as Entry.Lease
-    participant Outbox as lease_events_outbox
+    participant Outbox as outbox_events
     participant Books as Entry.Books
 
     Pay->>Lease: POST /inbox/payroll-deduction-acknowledgements<br/>(Signed PAYROLL_DEDUCTION_ACKNOWLEDGED)
@@ -324,6 +324,15 @@ sequenceDiagram
         Outbox->>Outbox: Mark ACKNOWLEDGED & store both Books IDs
     end
 ```
+
+
+### Current cross-module implementation status (source review 2026-12-29)
+
+- **Books outbox:** Current Leasing source persists Books events in the shared `outbox_events` table and dispatches them with `dispatchLeasingOutbox`; the older `lease_events_outbox` name in this specification was stale.
+- **Treasury provider remittance:** The signed Treasury outbox/Leasing receiver, acknowledgement and reversal delivery are implemented. Treasury's settlement gate requires a Books cash-posting event and journal acknowledgement, but the supported `PAYMENT` transaction path does not yet produce them. The integration fixture seeds those identifiers; it does not prove end-to-end payment-to-Books posting. Treat the full chain as PARTIAL. See `docs/specs/leasing-domain-model.md`, ADR-0018 and #1109.
+- **ROU asset register:** Leasing persists `lease_asset_sync_events` and exposes `syncPendingRouAssetsToAssetsService(assetsService)`, but the mounted Leasing app/main composition does not currently wire or invoke the Assets service. Production adapter/recovery is tracked by [#1113](https://github.com/chrissherlock/entry/issues/1113).
+- **Generic event route:** `POST /api/v1/contracts/:id/events` accepts request-supplied eventType/payload and does not enforce a canonical producer-side allowlist/schema before outbox persistence. Books receiver validation remains independent. Producer conformance is tracked by [#1118](https://github.com/chrissherlock/entry/issues/1118).
+- **Cross-module business catalogue:** [#1109](https://github.com/chrissherlock/entry/issues/1109) owns the canonical business interaction inventory; this module specification owns Leasing business semantics and lifecycle.
 
 ---
 
@@ -505,3 +514,18 @@ Follows Entry v2 Daintree standards: 3 concise headline KPIs (no clutter cards),
 | `0.3` | `2026-12-22` | Consolidated leasing domain/tax companion specs and assigned employee-vehicle event contracts to #512. | `303a4f5e`, `7bba3f07`, `#512` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+
+
+## Current cross-module boundary reconciliation — 2026-12-29
+
+The canonical Leasing module has no direct current module interface with **Loans, Stock, Receivables, Projects or Investments**. Main application composition constructs these module apps independently; the Loan app receives Treasury as its offset-balance dependency, while the canonical Leasing router receives the common application options but no peer-module service. The Leasing app/service contain no peer-module client, route, query, event or dispatcher for these five modules.
+
+| Module | Current boundary | Important distinction |
+|---|---|---|
+| Loans | No direct Leasing↔Loans contract. | Both modules post their own financial facts to Books. Loan offset-balance reads are Treasury-facing. |
+| Stock | No direct Leasing↔Stock contract. | Lease-owned vehicles/equipment are not Stock inventory/warehouse movements. |
+| Receivables | No direct Leasing↔Receivables contract. | Treasury provider-remittance acknowledgements are not customer AR receipts or invoice settlement. |
+| Projects | No direct Leasing↔Projects contract. | Projects CIP commissioning to Assets (#1114) is a separate boundary; no WBS/lease acquisition adapter is wired. |
+| Investments | No direct Leasing↔Investments contract. | Lease contracts/ROU schedules and securities/trades/tax lots remain separate domains; Books is their shared accounting receiver. |
+
+These are source-backed **CONFIRMED NO INTERACTION** classifications for the current supported module interfaces, not assertions that no manual, external or future business process could connect the domains. The complete source paths, counter-evidence checks, and classification rationale are maintained in [the cross-module interaction catalogue](../cross-module-interaction-catalogue.md). No tests were executed for this documentation review. The legacy `/leases` compatibility surface remains separately governed by ADR-0011 and must not be confused with the canonical `/leasing` module.

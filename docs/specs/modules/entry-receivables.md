@@ -31,6 +31,10 @@
 - **In Scope:** Customer master & parent-child hierarchies (with contacts & billing/postal addresses for letters), credit limits & holds, invoices, credit memos, debit memos, versioned late-fee policies & assessments, receipts & applications, disputes, collections queues, payment plans, bad-debt provisions & write-offs, durable operational audit, and AR outbox posting.
 - **Out of Scope:** Bank account balances and bank statement reconciliation (`Entry.Treasury`), authoritative GL journals and tax-code catalogue (`Entry.Books`), CRM lead pipelines / quotes.
 
+**Books metadata boundary (current implementation; transport non-conforming):** Receivables service construction currently receives Books `ledger` and Books tax-model proxies through `resolveEntryLedger` / `resolveEntryTax`. It calls `ledger.resolveLedger()` to obtain functional currency and `tax.getTaxCodeVersion()` to resolve effective-dated Books tax-code metadata directly in-process. These are Books-owned business queries, not neutral shared primitives. The target is to call published, authenticated Books API endpoints with explicit tenant/book/ledger/entity scope; remove the injected Books model resolvers under #1031 AC-08.1.
+
+**Projects billing boundary (current implementation):** `Entry.Receivables` remains the authoritative customer-invoice owner. Projects' `billUnbilledWip()` currently updates local project time/expense rows to `BILLED` and stores an `invoiceRef`; it does not call the Receivables `createInvoice()` service, receive an AR invoice ID or persist a Receivables acknowledgement. The Projects→Receivables billing hand-off is a target contract, not a current production integration. [#1117](https://github.com/chrissherlock/entry/issues/1117) owns the durable request/acknowledgement contract and production wiring.
+
 ### 1.4 Component / System Context Diagram (UML Component)
 
 ```mermaid

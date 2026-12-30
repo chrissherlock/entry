@@ -32,7 +32,7 @@ A **project** (or **job**) is a time-bounded piece of work with a defined budget
 
 ### 1.2 Where `Entry.Projects` Fits in Entry.ERP
 
-`Entry.Projects` is the **authoritative job-costing, WBS, CapEx-gate, and project-profitability subledger**. It receives direct cost attributions from `Entry.Payables` (contractor bills) and `Entry.Stock` (consumed materials), hands completed capital projects to `Entry.Assets` (CIP commissioning), passes billable milestones to `Entry.Receivables`, and emits cost-allocation and PoC revenue-recognition events via `project_events_outbox` to `Entry.Books`.
+`Entry.Projects` is the **authoritative job-costing, WBS, CapEx-gate, and project-profitability subledger**. It records project costs and emits cost-allocation and PoC revenue-recognition events via `project_events_outbox` to `Entry.Books`. The specification declares target workflows with Payables (contractor-bill attribution), Stock (consumed materials), Assets (CIP commissioning) and Receivables (billing hand-off); each must be distinguished from current production adapters in the implementation-status notes below.
 
 ```mermaid
 flowchart LR
@@ -47,9 +47,17 @@ flowchart LR
     STOCK -.->|"Material cost allocations"| PROJ
     PROJ -->|"Transactional Outbox<br/>(PROJECT_COST_ALLOCATED,<br/>revenue_recognized)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| PROJ
-    PROJ -->|"Commission Completed CIP"| ASSETS
+    PROJ -.->|"Target CIP commissioning<br/>(not production-wired; #1114)"| ASSETS
     PROJ -.->|"Billable WIP / Milestones"| RECV
 ```
+
+### Current implementation status — Assets commissioning
+
+Projects has a `linked_asset_id` field, and Assets can persist a `sourceProjectId` reference, but the current Projects service does not call Assets to create/capitalise an asset, transfer approved CIP balances or persist the resulting asset identity. The existing direct-API test path is not a mounted producer/receiver workflow. [#1114](https://github.com/chrissherlock/entry/issues/1114) owns the commissioning contract, adapter, acknowledgement and recovery.
+
+### Current implementation status — Receivables hand-off
+
+`billUnbilledWip()` in `apps/projects/job-costing.js` updates local project time/expense rows to `BILLED` and stores an `invoiceRef`. The mounted Projects route returns that local result; it does not invoke the Receivables `createInvoice()` service, receive an AR invoice ID or persist an AR acknowledgement. The arrow to Receivables is a target contract, not a current production integration. [#1117](https://github.com/chrissherlock/entry/issues/1117) owns the bounded request/acknowledgement contract and production wiring.
 
 ### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
 
@@ -109,7 +117,7 @@ flowchart LR
 ### 4.1 Core Inputs & Outputs
 
 - **Inputs:** Project headers (client/internal type, contract value, estimated total cost, start/target dates), WBS tree nodes, CapEx Gate evidence & approvals, time/material/subcontractor cost entries, and PoC/EVM period evaluation triggers.
-- **Outputs:** Budget-vs-actual WBS rollups, EVM metrics (CPI, SPI, EAC, PoC %), CIP commissioning packets for `Entry.Assets`, and idempotent `project.*` outbox events.
+- **Outputs:** Budget-vs-actual WBS rollups, EVM metrics (CPI, SPI, EAC, PoC %), Books-facing idempotent `project.*` outbox events, and source-cost/CIP data that can support a future Assets commissioning packet. An automated CIP commissioning packet/hand-off to `Entry.Assets` is not currently emitted; see [#1114](https://github.com/chrissherlock/entry/issues/1114).
 
 ### 4.2 Precision, Rounding & Period Lock
 
@@ -134,7 +142,7 @@ flowchart TD
     OUT1 --> EVAL{Client Contract<br/>EVM / PoC Run?}
     EVAL -->|Yes| POC[Calculate Cumulative PoC &<br/>Incremental Earned Revenue]
     POC --> OUT2[Enqueue project.revenue_recognized]
-    EVAL -->|CIP Complete| COMM[Commission CIP Total<br/>into Entry.Assets]
+    EVAL -.->|CIP Complete (target only;<br/>production hand-off not wired)| COMM[Future Assets Commissioning<br/>via #1114]
 ```
 
 ### 4.4 Project Lifecycle State Machine (UML State Machine)

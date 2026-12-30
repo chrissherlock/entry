@@ -16,15 +16,15 @@
 
 ### 1.1 Plain-English Domain Primer (Zero Prior Knowledge Assumed)
 
-**Payroll** is the process of paying employees for their work while calculating, withholding, and remitting statutory taxes and retirement contributions to government agencies and super funds on their behalf.
+**Payroll** calculates employee pay, statutory withholdings and employer retirement contributions, and manages the resulting pay-run and liability records. Actual employee bank disbursement and remittance to tax authorities or super funds are separate settlement activities; this module does not itself prove that cash was transferred.
 
-Every pay cycle (weekly, fortnightly, or monthly), a **Gross-to-Net calculation** transforms an employee's **Gross Pay** (what they earned before tax) into **Net Pay** (the cash actually deposited into their bank account). In Australia, this follows a strict **7-step sequence**:
+Every pay cycle (weekly, fortnightly, or monthly), a **Gross-to-Net calculation** transforms an employee's **Gross Pay** (what they earned before tax) into **Net Pay** (the amount due to the employee before external payment). In Australia, this follows a strict **7-step sequence**:
 1. **Ordinary Time Earnings (OTE) & Gross Earnings:** Base salary, hourly wages, overtime, and allowances.
 2. **Pre-Tax Deductions (Salary Sacrifice):** Approved pre-tax amounts such as extra super or a **pre-tax novated lease deduction**, which reduce taxable income.
 3. **Taxable Gross:** Gross earnings minus pre-tax deductions.
-4. **PAYG Withholding (Pay As You Go):** Income tax withheld by the employer using Australian Taxation Office (ATO) tax tables (including HELP/HECS study-loan repayments where applicable) and remitted to the ATO.
+4. **PAYG Withholding (Pay As You Go):** Income tax withheld by the employer using Australian Taxation Office (ATO) tax tables (including HELP/HECS study-loan repayments where applicable) and recorded as a liability pending separate ATO remittance.
 5. **Post-Tax Deductions:** Deductions taken *after* income tax, such as union fees or **Employee Contribution Method (ECM)** post-tax novated lease contributions.
-6. **Superannuation Guarantee (SG):** Mandatory employer retirement contribution (e.g. 11.5%–12% of OTE) paid *on top of* wages into the employee's super fund.
+6. **Superannuation Guarantee (SG):** Mandatory employer retirement contribution (e.g. 11.5%–12% of OTE) calculated *on top of* wages and recorded as a liability pending separate fund settlement.
 7. **Net Pay:** Taxable Gross minus PAYG Withholding minus Post-Tax Deductions.
 
 Because payroll is one of the highest-fraud areas in any business (for example, creating a "ghost employee" and paying wages to a personal bank account), **Segregation of Duties (SoD)** is critical: the person who maintains employee master records must not approve pay runs, and the person who processes payroll must not reconcile the company bank account.
@@ -48,11 +48,23 @@ flowchart LR
     TREAS["Entry.Treasury<br/>(Generic Bank Payment &<br/>Statement Evidence)"]
     LEASE_OUT["Entry.Lease<br/>(Signed Deduction<br/>Acknowledgement Inbox)"]
 
-    LEASE_IN -.->|"Pre-tax / Post-tax ECM<br/>deduction instructions"| PAY
+    LEASE_IN -.->|"Declared Leasing→Payroll instructions<br/>(not wired in current app composition)"| PAY
     PAY -->|"Balanced Payroll Journals<br/>(effective-dated account roles)"| BOOKS
     PAY -->|"Signed PAYROLL_DEDUCTION_ACKNOWLEDGED<br/>(durable retry outbox)"| LEASE_OUT
     PAY -.->|"Future Payroll payment interface<br/>(not implemented; no batch link)"| TREAS
 ```
+
+The dashed Leasing→Payroll instruction edge above is a declared target contract, not a current runtime integration. The mounted Payroll application uses its own agreement-linked deduction records; no Leasing schedule-read client or Payroll instruction receiver was located. The implemented direction is Payroll→Leasing: signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` after actual withholding.
+
+### Current implementation status — cross-module edges
+
+- **Payroll→Books:** Implemented through the durable posting operation and Books accounting command. Books remains the sole journal authority.
+- **Payroll→Leasing:** Implemented through the signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` outbox. This confirms actual employee-vehicle withholding only; it is not a payment instruction or provider-remittance confirmation.
+- **Payroll↔Treasury:** No Payroll payment-batch or net-pay/super instruction adapter is implemented. Treasury's `PAYROLL_DEDICATED` account type and Payroll-related SoD rules are account/governance metadata, not a Payroll service contract. Bank evidence and settlement must remain authoritative and separately recorded.
+- **Payroll→Tax:** No direct Payroll producer, Tax receiver or Payroll-specific workpaper ingestion path is declared or implemented. Tax's workpapers read authoritative Books trial-balance/tax-code summaries; the PAYG-withholding liability role may appear in BAS settlement accounting, but that is a Books-mediated account/balance reference, not a Payroll→Tax module feed. Payroll calculates PAYG/HELP and employer payroll tax locally; ATO/STP submission is an external-system workflow. See #1037 AC-06.
+- **Payroll↔Projects:** Projects references the Books account role `payroll.wages_expense` in its posting specification, but no Payroll actual-labour feed, Projects ingestion route or shared pay-line/WBS identity exists. This is a Books account-role reference only.
+- **Receivables, Payables, Assets and Investments:** No direct Payroll module client, route, event, query or service injection was found in current supported app/service source. Supplier invoices, employee asset allocation and super fund investments remain separately owned workflows unless a future contract is approved.
+- **External systems:** Payroll-provider CSVs are operator-imported; ATO/STP transport and superannuation clearing-house connectors are not implemented in the inspected source. These remain external-system relationships, not internal module pairs.
 
 ### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
 
@@ -127,7 +139,7 @@ The legacy labels `payroll.novated_deduction_clearing` and hard-coded chart code
 ### 4.1 Core Inputs & Outputs
 
 - **Inputs:** Employee master profiles, pay period dates, timesheet/salary hours, allowances, pre-tax & post-tax deduction instructions (including `agreement_id` for novated leases), effective-dated statutory rule IDs, or imported CSV payslips.
-- **Outputs:** Immutable per-worker gross-to-net calculation snapshots, payslip documents, balanced `Entry.Books` payroll journals, signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` messages to `Entry.Lease`, and net-pay/super disbursement batches for `Entry.Treasury`.
+- **Outputs:** Immutable per-worker gross-to-net calculation snapshots, payslip documents, balanced `Entry.Books` payroll journals, signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` messages to `Entry.Lease`, and Payroll-owned obligation/settlement-evidence records. Entry.Pay does **not** currently generate net-pay/super payment batches or send payment instructions to `Entry.Treasury`.
 
 ### 4.2 Precision, Rounding & Period Lock
 
@@ -148,7 +160,8 @@ flowchart TD
     APPROVE -->|Approved| POST[Post Balanced Payroll Journal<br/>to Entry.Books]
     POST --> ACK[Snapshot Agreement-Linked Deductions<br/>into Durable Ack Outbox]
     ACK --> DISPATCH[Background Dispatcher Sends Signed<br/>PAYROLL_DEDUCTION_ACKNOWLEDGED to Entry.Lease]
-    POST --> PAYOUT[Generate Net Pay & Super<br/>Disbursement Batch for Entry.Treasury]
+    POST --> OBLIGATIONS[Retain Payroll Obligations<br/>& Settlement Evidence Requirements]
+    OBLIGATIONS -.-> TREAS[Future payment interface<br/>(not implemented; no batch link)]
 ```
 
 ### 4.4 Pay Run Lifecycle State Machine (UML State Machine)
@@ -172,7 +185,7 @@ stateDiagram-v2
 
 > **Source-Verified Live Audit:** See [Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md) for current direct-journal vs. outbox producer status.
 
-**Current posting path (source-verified):** Payroll resolves the effective-dated mapping keys, synthesizes journal lines from the calculated role/side/amount components, and submits them to Books through the accounting command path (with a legacy direct `createJournalEntry()` fallback). The persisted run stores the Books journal-entry reference; the calculation/posting intent retains its source and mapping context.
+**Current posting path (source-verified; transport non-conforming):** Payroll resolves the effective-dated mapping keys, synthesizes journal lines from the calculated role/side/amount components, persists a durable posting intent, then calls the injected Books `accountingCommands.executeCommand()` service directly in-process. A legacy direct `ledger.createJournalEntry()` fallback also remains in the ordinary posting path. Payroll receives Books ledger/database/accounting-command objects through application composition and uses the Books DB for account lookups. These are prohibited cross-module in-process dependencies. The target is the published, authenticated Books `POST /api/v1/accounting/commands` endpoint for posting and published Books query endpoints for ledger/account metadata; remove all injected Books service/database references and the direct fallback under #1035 AC-07.1. The persisted run must continue to store the Books journal-entry reference, and the calculation/posting intent must retain its source and mapping context.
 
 The names `payroll.run_posted`, `payroll.super_accrued`, `payroll.payroll_tax_accrued` and `payroll.net_disbursed` are present in the default posting-rule preset catalogue, but repository source has no current Payroll producer for them. They are not the live Payroll posting path. The `novated.deduction` preset is likewise not a current Payroll/Leasing event. Do not enable or use these preset event names as a substitute for the current Payroll command path or for settlement evidence; their separate code disposition is tracked under the role/ownership work.
 
@@ -260,7 +273,7 @@ erDiagram
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
 - **Payroll → Books:** Posts balanced multi-line payroll journals using effective-dated clearing roles and stores `books_journal_entry_id` on the pay run.
-- **Payroll → Leasing (`acknowledgement-dispatcher.js`):** Durable leased outbox worker with automatic restart recovery and dead-lettering for exhausted retries; delivers signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` events carrying exact worker, agreement ID, tax treatment (pre-tax vs. post-tax ECM), currency, and minor-unit amount.
+- **Payroll → Leasing (`acknowledgement-dispatcher.js`):** Durable leased outbox with a tenant-specific, lazy-start 30-second retry poller, immediate post-run dispatch, a protected manual dispatch route and dead-lettering after exhausted retries. After process restart the poller is reattached on the first authenticated Payroll API request for that tenant; this is not a process-start scheduler. The tenant timer cleanup/recreation lifecycle gap is tracked in #1034 AC-06. The dispatcher delivers signed `PAYROLL_DEDUCTION_ACKNOWLEDGED` events carrying exact worker, agreement ID, tax treatment (pre-tax vs. post-tax ECM), currency, and minor-unit amount.
 
 ```mermaid
 sequenceDiagram
@@ -353,7 +366,7 @@ Base path: `/payroll/api/v1`.
 ## 11. Common Platform Functionality & Shared Infrastructure
 
 - Enforces tenant, entity, and ledger scoping on every request and outbox payload.
-- Uses the shared destination-neutral outbox retry/lease/dead-letter lifecycle for Leasing acknowledgements with automatic background worker re-attachment on restart.
+- Uses the shared destination-neutral outbox retry/lease/dead-letter lifecycle for Leasing acknowledgements. A tenant-specific 30-second poller is reattached lazily on the first authenticated Payroll API request after restart; worker lifecycle on tenant deletion/recreation remains an open #1034 AC-06 correction.
 - Integrates with Start Discovery (`personal_au_household_v1`) via `primary_net_income`.
 
 ---
@@ -440,3 +453,16 @@ Base path: `/payroll/api/v1`.
 | `0.3` | `2026-12-22` | Clarified Payroll source-of-truth, evidence-backed calculation snapshots, and Novated deduction acknowledgement contract. | `#529`, `#530`, `#541` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+
+
+## Background acknowledgement worker and tenant lifecycle — 2026-12-29
+
+The Payroll→Leasing acknowledgement outbox has a module-owned recurring poller; it is not managed by a shared scheduler.
+
+- `ensureAcknowledgementWorker(ctx, leasingBaseUrl)` in `apps/payroll/app.js` creates one unref'd 30-second interval per tenant slug. The timer calls `dispatchPayrollAcknowledgementOutbox`; `getPayrollContext` attaches it lazily on the first authenticated Payroll API request after process restart. Posting a calculation batch also attempts immediate delivery. The protected `POST /api/v1/acknowledgement-outbox/dispatch` endpoint allows manual dispatch.
+- The destination is `ENTRY_LEASING_BASE_URL` when configured, otherwise the local listener port. The worker does not trust Host or forwarded-host headers.
+- **Current lifecycle defect:** `router.closeAll` closes cached Payroll databases and clears the DB cache, but does not clear `acknowledgementWorkerTimers` or remove tenant entries. Catalog system deletion invokes satellite `closeAll` handlers; the stale timer continues against the closed DB (with errors swallowed). Recreating the same tenant slug in the same process cannot attach a new worker because the stale map entry still exists. This can suppress automatic retry delivery for that recreated tenant.
+- #1034 AC-06 owns the fix and verification: clear the timer and map entry when the tenant/module context closes; prevent callbacks after DB closure; and prove a recreated tenant slug receives a fresh worker. Add deterministic tests for close, delete/recreate, and shutdown. Do not expand this into a generic scheduler replacement.
+- The packaged launchd/systemd services start and supervise the Entry web application only. No separate packaged timer/worker unit or production scheduler dependency is present in repository configuration. Host-level cron or external orchestration remains unknown.
+
+No tests were executed for this documentation/source review.

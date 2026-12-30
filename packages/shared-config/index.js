@@ -2,10 +2,10 @@
  * Per-System Local Configuration & Standardized Health Helper
  * (`packages/shared-config/index.js`).
  *
- * Each satellite module owns and validates its own local configuration inside
- * its isolated SQLite database (`app_config` table) and exposes standardized
- * `/health` and `/api/v1/config` endpoints for the Entry.ERP sidebar hub and
- * central diagnostics view.
+ * Satellite modules that require local settings may own and validate them in
+ * an isolated SQLite `app_config` table and opt into standardized `/health` and
+ * `/api/v1/config` endpoints. Adoption is optional; modules without a local
+ * configuration surface may expose their own health route without this helper.
  */
 
 import { withTransaction, utcNowIso } from '../shared-runtime/index.js';

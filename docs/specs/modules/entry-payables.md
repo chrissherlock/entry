@@ -17,7 +17,7 @@
 ## 1. Domain Primer, Module Overview, Scope & Where It Fits in Entry.ERP
 
 ### 1.1 Module Overview & Role in Entry.ERP
-**`Entry.Payables`** is the **Accounts Payable (AP) / Procure-to-Pay (P2P)** module in Layer 3 of Entry.ERP. It manages everything a business owes to external vendors — from onboarding suppliers and issuing Purchase Orders (POs), to confirming goods arrived (Goods Received Notes / Service Sign-Offs), matching supplier bills against POs and receipts (**3-Way Match**), and preparing dual-controlled **Payment Batches** for release by `Entry.Treasury`.
+**`Entry.Payables`** is the **Accounts Payable (AP) / Procure-to-Pay (P2P)** module in Layer 3 of Entry.ERP. It manages everything a business owes to external vendors — from onboarding suppliers and issuing Purchase Orders (POs), to confirming goods arrived (Goods Received Notes / Service Sign-Offs), matching supplier bills against POs and receipts (**3-Way Match**), and preparing dual-controlled **Payment Batches** intended for Treasury release. The service-level hand-off exists, but production delivery to Treasury is not currently wired (#1111).
 - **Who uses it:** Business bookkeepers, AP clerks (Makers), Finance Managers / Approvers (Checkers), and Treasurers (Releasers). Personal household users typically do not need POs or payment batches and use `Entry.Books` directly for everyday bills.
 
 ### 1.2 Plain-English Domain Glossary
@@ -26,7 +26,7 @@
 - **Goods Received Note (GRN) / Service Sign-Off:** Proof that physical goods were delivered (or a service was actually performed) and passed inspection.
 - **3-Way Match:** An automated fraud/error control that compares three independent documents — **PO amount ↔ Receipt amount ↔ Supplier Bill amount** — within a small tolerance (e.g., `$1.00`). If the supplier bills more than was ordered or received, the bill is placed on **Exception Hold**.
 - **Duplicate Invoice Blocking:** Normalising invoice numbers (stripping spaces, punctuation, and case) per supplier so `"INV-001"` and `"inv 001"` cannot be paid twice.
-- **Payment Batch / Run:** Grouping approved bills into a single payment file (e.g., Australian ABA/EFT, NPP/Osko, BPAY, Wire) that requires an independent Approver before `Entry.Treasury` executes the cash transfer.
+- **Payment Batch / Run:** Grouping approved bills into a payment batch for intended Treasury execution. Independent approval is required; the production Payables→Treasury hand-off is not currently wired (#1111), so an approved batch is not proof that a bank payment was initiated or settled.
 
 ### 1.3 Module Scope, Ownership & Boundaries (`ADR-0008`)
 - **In Scope:** Supplier master records (tax ID, bank details with verification controls, payment terms), Purchase Orders (`STANDARD`, `BLANKET`, `SERVICE_SOW`), Goods/Service Receipts, Supplier Bills with duplicate-invoice blocking & 3-Way Match, AP Aging, Payment Batch preparation & 4-eyes approval, and transactional outbox posting to `Entry.Books`.
@@ -39,9 +39,19 @@ flowchart LR
     APUI["v2 Entry.Payables Workbench\n(Bills, POs, Receipts, Suppliers, Batches)"] --> AP["Entry.Payables Service\n(apps/payables/)"]
     AP --> APDB[("payables/<slug>.db\n(Suppliers, POs, GRNs,\nBills, Batches, Outbox)")]
     AP -->|"Signed HMAC Outbox\nPAYABLES_INVOICE_POSTED"| Books["Entry.Books\n(GL Control: Accounts Payable)"]
-    AP -->|"Approved Payment Batch\nHand-Off"| Treasury["Entry.Treasury\n(Cash Execution & Bank Rec)"]
+    AP -.->|"Target approved-batch hand-off\n(service contract; production route not wired)"| Treasury["Entry.Treasury\n(Cash Execution & Bank Rec)"]
     Stock["Entry.Stock\n(Warehouse Receipts)"] -. "Optional Goods Receipt\nAlignment" .-> AP
 ```
+
+### Current implementation status — module edges
+
+- **Payables→Books:** Implemented through the matched supplier-invoice outbox; Books validates tax treatment, account ownership and AP control semantics and returns event/journal provenance.
+- **Payables↔Treasury:** Payables has a durable service-level hand-off payload and Treasury has an acceptance method, but no concrete production `deliverFn`, mounted receiver route or caller is wired. The dashed diagram arrow is a target/service contract only. [#1111](https://github.com/chrissherlock/entry/issues/1111) owns production reachability; [#1042](https://github.com/chrissherlock/entry/issues/1042) owns settlement/return acknowledgement state propagation.
+- **Payables↔Stock:** Payables' own receipt records do not carry Stock SKU, item, quantity, UoM, warehouse or movement identity; no Stock adapter exists. [#1120](https://github.com/chrissherlock/entry/issues/1120) owns the PO/expected-receipt and actual physical-receipt contract.
+- **Payables↔Projects:** Supplier invoice headers/receipt allocations have no invoice-line WBS/project attribution or Projects hand-off. [#1115](https://github.com/chrissherlock/entry/issues/1115) owns this gap.
+- **Payables↔Assets:** Assets' specification declares a capital-purchase reference, but Payables invoices currently contain no asset ID, asset class or capitalisation request and Assets has no Payables receiver. This is a declared/manual-or-planned boundary under [#1030](https://github.com/chrissherlock/entry/issues/1030) and [#1045](https://github.com/chrissherlock/entry/issues/1045), not a live integration.
+- **Payables↔Tax:** Supplier tax identifiers, tax treatment and GST amounts are validated/posted through Books posting rules. No Tax-module client, receiver or AP tax workpaper feed exists. ATO/TPAR and withholding submissions are external-system workflows.
+- **Payables↔Investments:** No direct client, route, event, query or adapter exists; brokerage/custody invoices remain supplier bills unless a dedicated contract is approved.
 
 ---
 
@@ -52,7 +62,7 @@ flowchart LR
   - **Server-Derived Actor Attribution (`#71`):** Payment batch creation and approval strip any client-supplied `preparedBy`/`approvedBy` fields and derive actor identity strictly from authenticated `req.user`.
   - **Books Posting-Rule & AP Control Validation (`#562`, `1d4b71af`, `d158bed5`):** Every `PAYABLES_INVOICE_POSTED` event carries explicit `subtotalCents`, `taxCents`, `totalCents`, and tax treatment; Books validates the AP control account ownership (`entry.books.ap`) and retains full 3-ID provenance (`sourceOutboxId`, `ledgerEventId`, `journalEntryId`).
   - **Invoice-Backed Payment Items (`34aae121`):** Payment batches track itemised `payables_payment_items` linked to approved invoices and append-only `payables_payment_batch_events`.
-  - **Authoritative Treasury Handoff & Bank-Evidenced Return Lifecycle (`ADR-0027`, `#588`, `#597`):** Approved payment batches hand off operationally to `Entry.Treasury` via the shared destination-neutral outbox while retaining immutable Payables batch/item IDs. AP is cleared only by bank-evidenced `TREASURY_AP_PAYMENT_SETTLED` in Books. A post-settlement full bank return transitions the original payment item to terminal `RETURNED` only after Books acknowledges `TREASURY_AP_PAYMENT_RETURNED`, releasing the allocation once so a replacement payment requires a new item ID and fresh maker-checker approval.
+  - **Treasury Handoff Contract & Bank-Evidenced Return Lifecycle (`ADR-0027`, `#588`, `#597`):** Payables contains durable payment-handoff payload and dispatch service methods, and Treasury contains the matching service-level acceptance contract. However, Payables dispatch requires an injected `deliverFn`; no production delivery adapter or mounted Treasury hand-off route is currently wired ([#1111](https://github.com/chrissherlock/entry/issues/1111)). The intended lifecycle retains immutable Payables batch/item IDs; AP is cleared only by bank-evidenced `TREASURY_AP_PAYMENT_SETTLED` in Books. Treasury's bank-return event and Payables' return-state method exist, but the production Treasury→Payables status callback remains unverified/unwired under [#1042](https://github.com/chrissherlock/entry/issues/1042).
 - **Account Decisions:** Owns the `ACCOUNTS_PAYABLE` liability control account (`owner_module_key = 'entry.books.ap'`, `is_control_account = 1`) in `Entry.Books`. Expense/asset debit accounts and Input Tax Credit (`GST Paid`) accounts are resolved via Books Posting Rules.
 - **Domain Decisions:** Normalized supplier names prevent duplicate vendor master records (`409 DUPLICATE_SUPPLIER`); normalized invoice numbers prevent double-billing (`409 DUPLICATE_INVOICE`); off-cycle rush payment batches require an explicit `rushReason` (`>= 5` chars).
 
@@ -166,7 +176,7 @@ sequenceDiagram
     Out->>Books: Shared dispatcher POST /api/v1/ledger-events (HMAC + Idempotency-Key)
     Books-->>Out: 201 { eventId, journalEntryId }
     Out->>AP: Atomic update posting_status='POSTED', ledger_event_id, journal_entry_id
-    AP->>Tr: Approved Payment Batch hand-off for cash settlement
+    AP-->>Tr: Target service-level hand-off contract (production adapter/route not wired; #1111)
 ```
 
 ---

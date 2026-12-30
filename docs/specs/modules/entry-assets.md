@@ -32,7 +32,7 @@ Unlike everyday expenses (such as electricity or stationery), you do not expense
 
 ### 1.2 Where `Entry.Assets` Fits in Entry.ERP
 
-`Entry.Assets` is the **authoritative fixed-asset register and depreciation subledger**. It receives commissioned capital projects from `Entry.Projects`, coordinates with `Entry.Payables` on capital purchases, remains cleanly separated from leased Right-of-Use assets owned by `Entry.Lease`, and emits capitalisation, periodic depreciation, and full disposal derecognition events via `asset_events_outbox` to `Entry.Books`.
+`Entry.Assets` is the **authoritative fixed-asset register and depreciation subledger**. It records an optional `sourceProjectId` reference for planned CIP commissioning, coordinates with `Entry.Payables` on capital purchases, remains cleanly separated from leased Right-of-Use assets owned by `Entry.Lease`, and emits capitalisation, periodic depreciation, and full disposal derecognition events via `asset_events_outbox` to `Entry.Books`. The Projects→Assets commissioning hand-off is not production-wired; see #1114.
 
 ```mermaid
 flowchart LR
@@ -42,12 +42,22 @@ flowchart LR
     BOOKS["Entry.Books<br/>(1500 PPE, 1550 Accum Dep,<br/>5400 Dep Expense &<br/>Disposal Gain/Loss)"]
     TAX["Entry.Tax<br/>(Tax Depreciation &<br/>Balancing Adjustments)"]
 
-    PROJ -->|"Commission Completed CIP"| ASSETS
+    PROJ -.->|"Target CIP commissioning<br/>(no production adapter; #1114)"| ASSETS
     PAY -.->|"Capital purchase reference"| ASSETS
     ASSETS -->|"Transactional Outbox<br/>(ASSET_CAPITALIZED, DEPRECIATION,<br/>DISPOSAL)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| ASSETS
     ASSETS -.->|"Depreciation & disposal<br/>schedules"| TAX
 ```
+
+### Current implementation status — Treasury and Tax boundaries
+
+- **Projects↔Assets:** Assets stores an optional `source_project_id` and Projects stores `linked_asset_id`, but the current Projects service does not call Assets to create/capitalise an asset, transfer the approved CIP balance or persist the resulting asset ID. A test that directly creates an Asset with `sourceProjectId` is not a production hand-off. [#1114](https://github.com/chrissherlock/entry/issues/1114) owns the contract, adapter, acknowledgement and recovery.
+- **Assets↔Investments:** No direct interface exists; fixed PPE/intangibles and marketable securities/tax lots remain distinct asset domains.
+- **Assets→Books:** Implemented through the durable `asset_events_outbox` and Books-owned journal derivation.
+- **Payables↔Assets:** The diagram's capital-purchase reference is a declared/manual-or-planned relationship. Payables invoice records do not currently carry an asset ID, asset class or capitalisation request; Assets exposes no Payables receiver or adapter. Reconcile under #1030/#1045 before describing this as a live integration.
+- **Assets↔Treasury:** No Assets/Treasury client, service injection, event, query or settlement callback is implemented. Asset disposal/acquisition accounting may use the Books account role `treasury.cash_at_bank`; this is a ledger-account reference, not a Treasury transaction or bank-evidence link. Treasury bank-statement reconciliation remains separate.
+- **Assets→Tax:** Tax depreciation/balancing-adjustment schedules are a declared target relationship. No Assets producer or Tax receiver/feed was located in current source; reconcile under #1037.
+- **External cash evidence:** A sale proceeds amount on an Assets disposal is an operational fact used to derive the Books journal. It is not, by itself, proof that the bank received funds or that Treasury matched a bank statement line.
 
 ### 1.3 Module Scope (In-Scope vs. Out-of-Scope)
 

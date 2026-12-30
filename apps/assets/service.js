@@ -1,7 +1,7 @@
 /**
  * Entry.Assets Core Service (`apps/assets/service.js`).
  *
- * Implements asset capitalization (including CIP commissioning from Entry.Projects),
+ * Implements asset capitalization and persists an optional sourceProjectId reference for manual/target Projects CIP commissioning. The automatic Projects-to-Assets producer/receiver hand-off is not wired (#1114).
  * exact integer-cent Straight-Line & Diminishing Value depreciation, disposals,
  * `control-reconciliation 1.1` NBV tie-out, and transactional outbox dispatch.
  */
