@@ -65,8 +65,8 @@ export function createInventory(db, { entityId = 'default' } = {}) {
 
   function replayOperation(ledgerId, idempotencyKey, payloadHash) {
     const prior = db.prepare(`
-      SELECT request_payload_hash AS payloadHash, operation_response_json AS responseJson
-      FROM stock_inventory_outbox WHERE ledger_id = ? AND request_key = ?
+      SELECT request_payload_hash AS payloadHash, response_json AS responseJson
+      FROM stock_inventory_commands WHERE ledger_id = ? AND request_key = ?
     `).get(Number(ledgerId), idempotencyKey);
     if (!prior) return null;
     if (prior.payloadHash !== payloadHash) {
@@ -78,9 +78,16 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     return { ...JSON.parse(prior.responseJson), idempotentReplay: true };
   }
 
-  function persistOperationResponse(outboxEventId, response) {
-    db.prepare('UPDATE stock_inventory_outbox SET operation_response_json = ? WHERE id = ?')
-      .run(JSON.stringify(response), Number(outboxEventId));
+  function persistOperationResponse({ outboxEventId = null, ledgerId, idempotencyKey, payloadHash, response }) {
+    const responseJson = JSON.stringify(response);
+    if (outboxEventId) {
+      db.prepare('UPDATE stock_inventory_outbox SET operation_response_json = ? WHERE id = ?')
+        .run(responseJson, Number(outboxEventId));
+    }
+    db.prepare(`
+      INSERT INTO stock_inventory_commands (ledger_id, request_key, request_payload_hash, response_json)
+      VALUES (?, ?, ?, ?)
+    `).run(Number(ledgerId), idempotencyKey, payloadHash, responseJson);
   }
 
   function mapInventoryItemRow(r) {
@@ -261,7 +268,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       });
 
       const response = { item: getInventoryItem(item.id, item.ledgerId), journalEntry: null, posting, totalCostCents };
-      persistOperationResponse(posting.outboxEventId, response);
+      persistOperationResponse({ outboxEventId: posting.outboxEventId, ledgerId: item.ledgerId, idempotencyKey: operationKey, payloadHash, response });
       return response;
     });
   }
@@ -405,7 +412,9 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const item = getInventoryItem(itemId, ledgerId);
       const delta = counted - item.quantityOnHand;
       if (Math.abs(delta) < 1e-9) {
-        return { item, journalEntry: null, posting: null, adjustmentCents: 0, quantityDelta: 0 };
+        const response = { item, journalEntry: null, posting: null, adjustmentCents: 0, quantityDelta: 0 };
+        persistOperationResponse({ ledgerId: item.ledgerId, idempotencyKey: operationKey, payloadHash, response });
+        return response;
       }
 
       const shrinkAccId = item.shrinkageAccountId || item.cogsAccountId;
