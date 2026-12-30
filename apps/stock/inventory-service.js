@@ -35,7 +35,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
   }
 
   function enqueueBooksEvent({ ledgerId, movementId, eventType, effectiveDate, description, payload, idempotencyKey, payloadHash }) {
-    const idempotencyKey = `stock-inventory:${ledgerId}:${movementId}`;
+    const deliveryKey = `stock-inventory:${ledgerId}:${movementId}`;
     const externalRef = `stock-inventory-movement:${movementId}`;
     const info = db.prepare(`
       INSERT INTO stock_inventory_outbox (
@@ -43,16 +43,16 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         ledger_id, aggregate_id, effective_date, external_ref, description, payload_json
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      `stock-inventory:${ledgerId}:${movementId}`, idempotencyKey, payloadHash,
+      deliveryKey, idempotencyKey, payloadHash,
       eventType, cleanEntityId, Number(ledgerId), Number(movementId),
       effectiveDate, externalRef, description, JSON.stringify(payload)
     );
-    return { outboxEventId: Number(info.lastInsertRowid), idempotencyKey, status: 'pending' };
+    return { outboxEventId: Number(info.lastInsertRowid), idempotencyKey: deliveryKey, requestKey: idempotencyKey, status: 'pending' };
   }
 
   function requireIdempotencyKey(value) {
     const key = String(value || '').trim();
-    if (!key || key.length > 255 || !/^[\\x21-\\x7E]+$/.test(key)) {
+    if (!key || key.length > 255 || !/^[\x21-\x7E]+$/.test(key)) {
       throw new HttpError('A printable Idempotency-Key header of 1–255 characters is required.', 400, 'IDEMPOTENCY_KEY_REQUIRED');
     }
     return key;
