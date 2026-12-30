@@ -79,6 +79,46 @@ jobs:
           else
             echo "No SQLite WAL shared-memory lock trace was produced." >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Capture isolated CPU profiles for slow Catalog migration and provisioning tests
+        if: always()
+        run: |
+          set -euo pipefail
+          profile_root=".artifacts/unit-test-profile/targeted-cpu"
+          mkdir -p "$profile_root/catalog-migration" "$profile_root/books-provisioning"
+
+          NODE_OPTIONS="--cpu-prof --cpu-prof-dir=$profile_root/catalog-migration" \
+            node --test --test-concurrency=1 \
+            --test-name-pattern='^Catalog migration failures at injected checkpoints        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: node-unit-test-profile-${{ github.run_number }}
+          path: |
+            .artifacts/unit-test-profile/
+            .artifacts/sqlite-fcntl-trace/
+          if-no-files-found: error
+          retention-days: 14
+ \
+            test/integration/catalog/catalog-lifecycle-isolation-migration.test.js
+
+          NODE_OPTIONS="--cpu-prof --cpu-prof-dir=$profile_root/books-provisioning" \
+            node --test --test-concurrency=1 \
+            --test-name-pattern='^Books-to-ERP provisioning grants only explicitly mapped module authority        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: node-unit-test-profile-${{ github.run_number }}
+          path: |
+            .artifacts/unit-test-profile/
+            .artifacts/sqlite-fcntl-trace/
+          if-no-files-found: error
+          retention-days: 14
+ \
+            test/integration/core/legacy-role-provisioning.test.js
+
+          for target in catalog-migration books-provisioning; do
+            printf '%s\\n' "$target" > "$profile_root/$target/target.txt"
+            printf 'CPU profiles for %s: %s\\n' "$target" \
+              "$(find "$profile_root/$target" -maxdepth 1 -name '*.cpuprofile' | wc -l | tr -d ' ')"
+          done
       - name: Upload test profile and SQLite WAL lock trace
         if: always()
         uses: actions/upload-artifact@v6
