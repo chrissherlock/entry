@@ -42,7 +42,7 @@ export function replayStockInventoryOutbox(
   }
 
   const row = db.prepare(`
-    SELECT id, ledger_id AS ledgerId, status, effective_date AS effectiveDate,
+    SELECT id, ledger_id AS ledgerId, aggregate_id AS aggregateId, status, effective_date AS effectiveDate,
            last_error AS lastError, idempotency_key AS idempotencyKey,
            payload_json AS payloadJson, replay_count AS replayCount
     FROM stock_inventory_outbox
@@ -88,6 +88,8 @@ export function replayStockInventoryOutbox(
           last_replayed_by = ?
       WHERE id = ? AND ledger_id = ? AND status = 'dead_letter'
     `).run(replayedAt, replayedBy, id, ledger);
+    db.prepare("UPDATE inventory_movements SET posting_status = 'pending' WHERE id = ? AND ledger_id = ?")
+      .run(Number(row.aggregateId), ledger);
     db.prepare(`
       INSERT INTO stock_inventory_outbox_replays (
         outbox_event_id, ledger_id, principal_type, principal_id,
