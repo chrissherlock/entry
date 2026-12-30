@@ -313,7 +313,7 @@ sequenceDiagram
 
 The Stock Movement Reverser subrole (`stock:movement:reverser`) authorises a user to request a Stock-owned correction of an eligible posted movement. It does **not** grant Books journal creation, approval or void permissions. Stock emits a signed, typed compensation event. Books independently validates the original Books-owned event/journal, entity and ledger scope, module identity, duplicate-reversal state, accounting period and completed-reconciliation controls, then constructs the inverse journal from its own persisted evidence. The Stock user cannot supply journal lines, account IDs or debit/credit directions. A Books rejection leaves the Stock correction unresolved; the UI must not describe it as posted.
 
-The Stock Outbox Releaser subrole (`stock:outbox:releaser`) authorises dispatch/replay of eligible immutable outbox events only. It reuses the original payload and idempotency identity; it cannot edit an event, create a new movement, or reverse an already-posted event. Reversal and delivery recovery are separate capabilities and must not be bundled with `books:journal:create`.
+The Stock Outbox Reader subrole (`stock:outbox:reader`) authorises inspection of outbox events and replay history. The Stock Outbox Releaser subrole (`stock:outbox:releaser`) authorises dispatch/replay of eligible immutable outbox events only; it includes the reader prerequisites. It reuses the original payload and idempotency identity; it cannot edit an event, create a new movement, or reverse an already-posted event. Reversal and delivery recovery are separate capabilities and must not be bundled with `books:journal:create`.
 
 ### 8.2 Actor & Use-Case Diagram (UML Use-Case)
 
