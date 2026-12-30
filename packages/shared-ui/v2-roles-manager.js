@@ -973,12 +973,12 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       : '';
 
     return `<form id="v2-custom-role-form" class="v2-card" style="border-color:var(--ux-accent);margin-bottom:16px;">
-      <div class="v2-card-header" style="margin-bottom:12px;">
-        <div>
-          <h3>${editorMode === 'edit' ? 'Edit Custom Role' : 'Create Custom Role'}</h3>
-          <p class="v2-muted">Choose a named subrole for each resource. Subroles that depend on other resources or modules stay locked until their prerequisite subroles are selected.</p>
+      <div class="v2-card-header" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:nowrap;">
+        <div style="flex:1;min-width:0;">
+          <h3 style="margin:0 0 4px;">${editorMode === 'edit' ? 'Edit Custom Role' : 'Create Custom Role'}</h3>
+          <p class="v2-muted" style="margin:0;">Choose a named subrole for each resource. Subroles that depend on other resources or modules stay locked until their prerequisite subroles are selected.</p>
         </div>
-        <button type="button" class="v2-btn v2-btn--ghost" id="v2-role-cancel-btn">Cancel</button>
+        <button type="button" class="v2-btn v2-btn--ghost" id="v2-role-cancel-btn" style="flex-shrink:0;">Cancel</button>
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:12px;">
         <label class="v2-stack" style="gap:4px;">
@@ -1009,6 +1009,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       <div class="v2-wb-actions">
         <button type="submit" class="v2-btn v2-btn--primary" id="v2-role-save-btn" ${busy ? 'disabled' : ''}>${busy ? 'Saving…' : editorMode === 'edit' ? 'Save Changes' : 'Create Role'}</button>
         <button type="button" class="v2-btn v2-btn--secondary" id="v2-role-clear-btn">Clear Selection</button>
+        <button type="button" class="v2-btn v2-btn--ghost" id="v2-role-cancel-bottom-btn">Cancel</button>
       </div>
     </form>`;
   }
@@ -1199,6 +1200,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
 
     container.querySelector('#v2-new-custom-role-btn')?.addEventListener('click', openCreateEditor);
     container.querySelector('#v2-role-cancel-btn')?.addEventListener('click', closeEditor);
+    container.querySelector('#v2-role-cancel-bottom-btn')?.addEventListener('click', closeEditor);
     container.querySelector('#v2-role-clear-btn')?.addEventListener('click', () => {
       draftSelected = new Set();
       draftAccessTiers = new Set(['general']);
