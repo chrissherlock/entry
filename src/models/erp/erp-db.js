@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { utcNowIso } from '../ledger/db.js';
-import { HttpError } from '../ledger/ledger.js';
+import { HttpError } from '../../../packages/shared-runtime/index.js';
 import {
   ensureGovernanceAuditReceiptSchema,
   receiveGovernanceAuditEnvelope,
