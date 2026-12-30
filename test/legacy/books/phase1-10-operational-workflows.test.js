@@ -2231,7 +2231,7 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
         active.id,
         bookkeeper
       ),
-    (err) => err instanceof LedgerError && err.status === 403
+    (err) => err instanceof HttpError && err.status === 403
   );
   assert.equal(payroll.listPayrollRuns(active.id, owner).length, 1);
   assert.equal(payroll.listPayrollRuns(active.id, controller).length, 1);
