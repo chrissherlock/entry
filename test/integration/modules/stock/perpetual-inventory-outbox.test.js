@@ -472,3 +472,115 @@ test('#1200: Stock purchase, sale, and count bind original operator provenance a
     db.close();
   }
 });
+
+
+test('#1202: posted Stock movement reversal restores only the exact latest costing snapshot and emits a linked immutable compensation event', () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventory = createInventory(db, { entityId: 'entity-stock-reversal-test' });
+    const item = inventory.createInventoryItem({
+      sku: 'REVERSAL-01',
+      name: 'Reversal Test Item',
+      costingMethod: 'fifo',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+      shrinkageAccountId: 5150,
+    }, 1);
+    const purchase = inventory.recordInventoryPurchase(item.id, {
+      movementDate: '2026-12-30',
+      quantity: 3,
+      unitCostCents: 1250,
+      offsetAccountId: 1100,
+    }, 1, null, 'stock-reversal-original-001');
+    const originalMovementId = db.prepare('SELECT id FROM inventory_movements WHERE item_id = ?').get(item.id).id;
+    db.prepare(`
+      UPDATE stock_inventory_outbox
+      SET status = 'posted', ledger_event_id = 701, journal_entry_id = 901
+      WHERE id = ?
+    `).run(purchase.posting.outboxEventId);
+    db.prepare(`
+      UPDATE inventory_movements
+      SET posting_status = 'posted', journal_entry_id = 901
+      WHERE id = ?
+    `).run(originalMovementId);
+
+    const reversed = inventory.reverseInventoryMovement(originalMovementId, {
+      reversalDate: '2026-12-31',
+      reason: 'Supplier purchase entered against the wrong stock item.',
+    }, 1, null, 'stock-reversal-command-001');
+
+    assert.equal(reversed.originalMovementId, originalMovementId);
+    assert.ok(reversed.compensatingMovementId > originalMovementId);
+    assert.equal(reversed.item.quantityOnHand, 0);
+    assert.equal(reversed.item.totalValueCents, 0);
+    assert.equal(reversed.posting.status, 'pending');
+
+    const original = db.prepare('SELECT posting_status, journal_entry_id FROM inventory_movements WHERE id = ?').get(originalMovementId);
+    assert.equal(original.posting_status, 'posted');
+    assert.equal(original.journal_entry_id, 901);
+
+    const compensation = db.prepare(`
+      SELECT original_movement_id AS originalMovementId,
+             original_ledger_event_id AS originalEventId,
+             original_journal_entry_id AS originalJournalEntryId,
+             compensating_movement_id AS compensatingMovementId,
+             compensating_outbox_event_id AS compensatingOutboxEventId,
+             status
+      FROM stock_inventory_movement_corrections WHERE original_movement_id = ?
+    `).get(originalMovementId);
+    assert.equal(compensation.originalMovementId, originalMovementId);
+    assert.equal(compensation.originalEventId, 701);
+    assert.equal(compensation.originalJournalEntryId, 901);
+    assert.equal(compensation.compensatingMovementId, reversed.compensatingMovementId);
+    assert.equal(compensation.status, 'pending');
+
+    const event = db.prepare('SELECT event_type, payload_json FROM stock_inventory_outbox WHERE id = ?')
+      .get(compensation.compensatingOutboxEventId);
+    assert.equal(event.event_type, 'STOCK_INVENTORY_MOVEMENT_REVERSED');
+    const payload = JSON.parse(event.payload_json);
+    assert.equal(payload.originalMovementId, originalMovementId);
+    assert.equal(payload.originalBooksEventId, 701);
+    assert.equal(payload.originalJournalEntryId, 901);
+    assert.equal(payload.compensatingMovementId, reversed.compensatingMovementId);
+    assert.equal(payload.originalEventType, 'STOCK_INVENTORY_PURCHASED');
+
+    const replay = inventory.reverseInventoryMovement(originalMovementId, {
+      reversalDate: '2026-12-31',
+      reason: 'Supplier purchase entered against the wrong stock item.',
+    }, 1, null, 'stock-reversal-command-001');
+    assert.equal(replay.idempotentReplay, true);
+    assert.equal(replay.compensatingMovementId, reversed.compensatingMovementId);
+    assert.throws(() => inventory.reverseInventoryMovement(originalMovementId, {
+      reversalDate: '2026-12-31',
+      reason: 'A second reversal must not be allowed.',
+    }, 1, null, 'stock-reversal-command-002'), (error) => error.code === 'STOCK_MOVEMENT_ALREADY_REVERSED');
+  } finally {
+    db.close();
+  }
+});
+
+test('#1202: Stock refuses automatic reversal when later movements or missing costing evidence make the inverse unsafe', () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventory = createInventory(db, { entityId: 'entity-stock-reversal-safety-test' });
+    const item = inventory.createInventoryItem({
+      sku: 'REVERSAL-UNSAFE',
+      name: 'Unsafe Reversal Item',
+      costingMethod: 'weighted_average',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 1);
+    const first = inventory.recordInventoryPurchase(item.id, {
+      movementDate: '2026-12-30', quantity: 5, unitCostCents: 1000, offsetAccountId: 1100,
+    }, 1, null, 'stock-reversal-unsafe-001');
+    const firstMovement = db.prepare('SELECT id FROM inventory_movements WHERE item_id = ? ORDER BY id ASC LIMIT 1').get(item.id);
+    db.prepare("UPDATE stock_inventory_outbox SET status = 'posted', ledger_event_id = 702, journal_entry_id = 902 WHERE id = ?").run(first.posting.outboxEventId);
+    db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 902 WHERE id = ?").run(firstMovement.id);
+    inventory.recordInventorySale(item.id, { movementDate: '2026-12-31', quantity: 1 }, 1, null, 'stock-reversal-unsafe-sale-001');
+    assert.throws(() => inventory.reverseInventoryMovement(firstMovement.id, {
+      reversalDate: '2026-12-31', reason: 'The original purchase must not overwrite later stock sales.',
+    }, 1, null, 'stock-reversal-unsafe-command-001'), (error) => error.code === 'STOCK_MOVEMENT_NOT_LATEST');
+  } finally {
+    db.close();
+  }
+});
