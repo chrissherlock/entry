@@ -10,7 +10,7 @@
 
 import crypto from 'node:crypto';
 import { CoreError } from './db.js';
-import { utcNowIso } from '../ledger/db.js';
+import { utcNowIso } from '../../../packages/shared-runtime/index.js';
 
 export const ONBOARDING_STATES = Object.freeze([
   'DISCOVERY',

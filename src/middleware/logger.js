@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import { utcNowIso } from '../models/ledger/db.js';
+import { utcNowIso } from '../../packages/shared-runtime/index.js';
 
 const REDACTED_KEY_RE =
   /(password|passphrase|secret|token|cookie|authorization|api[_-]?key|private[_-]?key|hmac|credential)/i;

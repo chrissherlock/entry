@@ -1360,3 +1360,9 @@ The route guard uses `createCoreMembershipLookup()` on each request. Read routes
 The production app wiring regression asserts that Catalog-backed `createApp()` passes its verified data directory into the API's Core router. The router persistence test proves a book/membership remains available after closing and reopening a router against the same configured directory. Both use isolated temporary directories and do not access or migrate a user's real DATA_DIR.
 
 Exact-head verification: PR #973 tested head `cd727e6bfd1c28a23da9ce0cb16bdd523b0c18d3`, merged as `e7cfcebaef11f3b69a98223ae9130a44646cd31b`; [CI run 51967146586](https://github.com/chrissherlock/entry/actions/runs/51967146586) passed all nine jobs. Four Node shards reported 1,384 tests (1,377 passed, 7 skipped, 0 failed); the accounting, compatibility and ERP tenant identity release-gate steps, Playwright, PDF extraction, Tesseract OCR, dependency security and directive governance also passed.
+
+## #1135 platform dependency boundary regression
+
+| Test path | Layer | Invariant / scope | Enforcement points | Evidence boundary |
+|---|---|---|---|---|
+| `test/unit/shared/satellite-module-boundaries.test.js` | Pure unit / architecture | Fifteen Core, Catalog, ERP identity and shared middleware consumers import generic transaction/time/money primitives from shared-runtime; Core controller does not import Books accounting formatting. | Source imports in the fifteen consumers; `packages/shared-runtime/index.js`; Core controller formatter call sites. | Static source-boundary regression only. It does not replace transaction/savepoint, timestamp or monetary formatter behaviour tests. Run with `node --test test/unit/shared/satellite-module-boundaries.test.js`. |

@@ -143,3 +143,51 @@ test('#1121 AC-03.1: Books ledger DB compatibility facade delegates generic prim
     'Books DB module must preserve request-tracing bridge registration and core audit trace hooks'
   );
 });
+
+
+test('#1135 AC-03.1: platform Core/Catalog/ERP and middleware consumers use neutral shared-runtime primitives', () => {
+  const consumers = [
+    'src/models/core/audit.js',
+    'src/models/core/governance.js',
+    'src/models/core/idempotency.js',
+    'src/models/core/membership-provisioning.js',
+    'src/models/core/onboarding.js',
+    'src/models/core/parties.js',
+    'src/models/core/reference-data.js',
+    'src/models/core/system-currency.js',
+    'src/controllers/core.js',
+    'src/models/catalog/deidentify.js',
+    'src/models/erp/identity-verification-schema.js',
+    'src/models/erp/erp-db.js',
+    'src/models/erp/identity-verification.js',
+    'src/middleware/logger.js',
+    'src/middleware/idempotency.js',
+  ];
+
+  for (const relPath of consumers) {
+    const src = readRepoFile(relPath);
+    assert.doesNotMatch(
+      src,
+      /import\s*\{[^}]*\b(utcNowIso|withTransaction|runInTransaction)\b[^}]*\}\s*from\s*['"][^'"]*models\/ledger\/db\.js['"]/,
+      `${relPath} must not obtain generic transaction/time primitives from the Books DB facade`
+    );
+    assert.match(
+      src,
+      /from\s*['"][^'"]*packages\/shared-runtime\/index\.js['"]/,
+      `${relPath} must import neutral platform primitives from shared-runtime`
+    );
+  }
+
+  const controller = readRepoFile('src/controllers/core.js');
+  assert.doesNotMatch(
+    controller,
+    /import\s*\{[^}]*\bformatCentsToDecimal\b[^}]*\}\s*from\s*['"][^'"]*accounting-helpers\.js['"]/,
+    'Core controller must not import the Books accounting formatter'
+  );
+  assert.match(
+    controller,
+    /import\s*\{[^}]*\bformatMinorUnits\b[^}]*\}\s*from\s*['"][^'"]*packages\/shared-runtime\/index\.js['"]/,
+    'Core controller must use the neutral minor-unit formatter'
+  );
+  assert.doesNotMatch(controller, /formatCentsToDecimal\s*\(/);
+});

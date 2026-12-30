@@ -1,5 +1,5 @@
 import { CoreError } from './db.js';
-import { utcNowIso, withTransaction } from '../ledger/db.js';
+import { utcNowIso, withTransaction } from '../../../packages/shared-runtime/index.js';
 
 const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 

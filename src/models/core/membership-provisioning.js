@@ -8,7 +8,7 @@
  */
 import crypto from 'node:crypto';
 import { isTrustedIdentityContext } from '../../../packages/shared-identity/index.js';
-import { utcNowIso, withTransaction } from '../ledger/db.js';
+import { utcNowIso, withTransaction } from '../../../packages/shared-runtime/index.js';
 import { CoreError } from './db.js';
 import { createCoreAuditService } from './audit.js';
 import { createCoreIdempotencyService } from './idempotency.js';

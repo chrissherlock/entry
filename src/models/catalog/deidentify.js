@@ -4,7 +4,7 @@
  * and preserving ledger invariants. Copied user credentials are discarded.
  */
 
-import { utcNowIso } from '../ledger/db.js';
+import { utcNowIso } from '../../../packages/shared-runtime/index.js';
 
 function escapeRegExp(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

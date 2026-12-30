@@ -4,7 +4,7 @@
  */
 
 import crypto from 'node:crypto';
-import { utcNowIso } from '../ledger/db.js';
+import { utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { CoreError } from './db.js';
 
 export const DOC_CATEGORIES = Object.freeze([
