@@ -2652,7 +2652,17 @@ export function createApp(dbOrCatalog, options = {}) {
           code,
         });
       }
-      res.status(err.status).json({ error: message, code, requestId, traceId, errorDetails: { code, message, requestId, traceId } });
+      const details = err.details !== undefined && err.details !== null ? { details: err.details } : {};
+      const validationErrors = Array.isArray(err.validationErrors) ? { validationErrors: err.validationErrors } : {};
+      res.status(err.status).json({
+        error: message,
+        code,
+        requestId,
+        traceId,
+        ...details,
+        errorDetails: { code, message, requestId, traceId, ...details },
+        ...validationErrors,
+      });
       return;
     }
     const code = err?.code || 'INTERNAL_SERVER_ERROR';
