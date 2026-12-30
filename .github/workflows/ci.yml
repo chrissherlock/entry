@@ -77,14 +77,28 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          clean: false
+          persist-credentials: false
 
       # Cache exact production node_modules (pure JS, zero native addons or
       # install scripts) keyed strictly on OS, arch, .nvmrc, and package-lock.json
       # with no restore-keys fallback so any dependency or Node change runs a
       # fresh `npm ci --omit=dev`. Live dependency security auditing runs in the
       # parallel `dependency-audit` job on every push and pull request.
+      # Only main shard 1 writes the immutable cache. Other shards restore it
+      # without registering a post-job save action.
+      - name: Restore production node_modules
+        if: ${{ matrix.shard != 1 }}
+        id: node-modules-cache-restore
+        uses: actions/cache/restore@v6
+        with:
+          path: node_modules
+          key: node-modules-prod-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}-v1
+
       - name: Cache production node_modules
-        id: node-modules-cache
+        if: ${{ matrix.shard == 1 }}
+        id: node-modules-cache-save
         uses: actions/cache@v6
         with:
           path: node_modules
@@ -95,7 +109,7 @@ jobs:
       # assert that Playwright devDependencies remain excluded.
       - name: Select pinned Node.js and prepare dependencies
         env:
-          NODE_MODULES_CACHE_HIT: ${{ steps.node-modules-cache.outputs.cache-hit }}
+          NODE_MODULES_CACHE_HIT: ${{ steps.node-modules-cache-restore.outputs.cache-hit || steps.node-modules-cache-save.outputs.cache-hit }}
         run: |
           set -euo pipefail
           node_version="$(tr -d '[:space:]' < .nvmrc)"
@@ -160,17 +174,20 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          clean: false
+          persist-credentials: false
 
-      - name: Cache production node_modules
-        id: node-modules-cache
-        uses: actions/cache@v6
+      - name: Restore production node_modules
+        id: node-modules-cache-restore
+        uses: actions/cache/restore@v6
         with:
           path: node_modules
           key: node-modules-prod-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}-v1
 
       - name: Select pinned Node.js and prepare dependencies
         env:
-          NODE_MODULES_CACHE_HIT: ${{ steps.node-modules-cache.outputs.cache-hit }}
+          NODE_MODULES_CACHE_HIT: ${{ steps.node-modules-cache-restore.outputs.cache-hit }}
         run: |
           set -euo pipefail
           node_version="$(tr -d '[:space:]' < .nvmrc)"
