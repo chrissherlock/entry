@@ -252,10 +252,25 @@ export function ensureStockAppSchema(db) {
     BEGIN
       SELECT RAISE(ABORT, 'Stock movement correction history is append-only.');
     END;
-    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_outbox_facts_immutable
+    DROP TRIGGER IF EXISTS trg_stock_inventory_outbox_facts_immutable;
+    CREATE TRIGGER trg_stock_inventory_outbox_facts_immutable
     BEFORE UPDATE OF idempotency_key, request_key, request_payload_hash, event_type,
       entity_id, ledger_id, aggregate_id, effective_date, external_ref, description,
       payload_json, initiating_provenance_json, created_at ON stock_inventory_outbox
+    WHEN NEW.idempotency_key IS NOT OLD.idempotency_key
+      OR NEW.request_key IS NOT OLD.request_key
+      OR NEW.request_payload_hash IS NOT OLD.request_payload_hash
+      OR NEW.event_type IS NOT OLD.event_type
+      OR NEW.entity_id IS NOT OLD.entity_id
+      OR NEW.ledger_id IS NOT OLD.ledger_id
+      OR NEW.aggregate_id IS NOT OLD.aggregate_id
+      OR NEW.effective_date IS NOT OLD.effective_date
+      OR NEW.external_ref IS NOT OLD.external_ref
+      OR NEW.description IS NOT OLD.description
+      OR NEW.payload_json IS NOT OLD.payload_json
+      OR (OLD.initiating_provenance_json IS NOT NULL
+        AND NEW.initiating_provenance_json IS NOT OLD.initiating_provenance_json)
+      OR NEW.created_at IS NOT OLD.created_at
     BEGIN
       SELECT RAISE(ABORT, 'Stock inventory outbox facts and initiating provenance are immutable.');
     END;
