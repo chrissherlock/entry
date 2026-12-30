@@ -424,6 +424,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          clean: false
+          persist-credentials: false
 
       # Cache Playwright 1.57's pinned chromium-headless-shell (r1200),
       # ffmpeg (r1011), and exact node_modules (pure JS, zero native addons or
@@ -575,7 +578,7 @@ jobs:
           CI: true
 
       - name: Upload Playwright diagnostics
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v6
         with:
           name: playwright-diagnostics
