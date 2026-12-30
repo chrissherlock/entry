@@ -10,6 +10,7 @@ import {
   buildPermissionTree,
   hasFullDagPermission,
 } from '../../../src/models/auth/permission-graph.js';
+import { SUBROLE_REGISTRY } from '../../../src/models/auth/subrole-registry.js';
 
 test('Permission Graph G_dep / G_sod passes schema, dangling-ref, and Kahn acyclicity checks', () => {
   const result = validatePermissionGraph();
@@ -255,7 +256,13 @@ test('Stock correction and delivery recovery are separate capabilities without B
   const reverser = resolveActorCapabilities({ moduleGrants: {}, customCapabilities: ['stock:movement:void'], activeDuty: 'operational' });
   const releaser = resolveActorCapabilities({ moduleGrants: {}, customCapabilities: ['stock:movement:release'], activeDuty: 'operational' });
   assert.ok(reverser.capabilities.includes('stock:movement:void'));
+  assert.ok(SUBROLE_REGISTRY['stock:movement:reverser']);
+  assert.ok(SUBROLE_REGISTRY['stock:movement:reverser'].capabilities.includes('stock:movement:void'));
+  assert.ok(SUBROLE_REGISTRY['stock:movement:reverser'].capabilities.every((key) => !key.startsWith('books:journal:')));
   assert.ok(releaser.capabilities.includes('stock:movement:release'));
+  assert.ok(SUBROLE_REGISTRY['stock:movement:releaser']);
+  assert.ok(SUBROLE_REGISTRY['stock:movement:releaser'].capabilities.includes('stock:movement:release'));
+  assert.ok(SUBROLE_REGISTRY['stock:movement:releaser'].capabilities.every((key) => !key.startsWith('books:journal:')));
   for (const capabilities of [reverser.capabilities, releaser.capabilities]) {
     assert.ok(!capabilities.includes('books:journal:create'));
     assert.ok(!capabilities.includes('books:journal:void'));
