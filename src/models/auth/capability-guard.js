@@ -18,6 +18,15 @@ import {
 } from '../erp/sod-conflict-matrix.js';
 
 export const SENSITIVE_CAPABILITY_KINDS = Object.freeze(['write', 'approve', 'admin']);
+export const SUPPORTED_GOVERNANCE_MODES = Object.freeze([
+  'DUAL_DUTY_MAKER_CHECKER',
+  'SINGLE_OWNER',
+  'TWO_PARTY_FOUR_EYES',
+]);
+export const PERMISSIVE_OVERLAP_GOVERNANCE_MODES = Object.freeze([
+  'SINGLE_OWNER',
+  'TWO_PARTY_FOUR_EYES',
+]);
 
 export class CapabilityAuthorizationError extends Error {
   /**
@@ -179,6 +188,15 @@ export function authorizeCapability({
     );
   }
 
+  if (!SUPPORTED_GOVERNANCE_MODES.includes(governanceMode)) {
+    throw new CapabilityAuthorizationError(
+      `Unsupported or malformed governance mode "${String(governanceMode)}".`,
+      403,
+      'GOVERNANCE_MODE_INVALID',
+      { capability: capKey, governanceMode }
+    );
+  }
+
   const resolved = resolveActorCapabilities({
     moduleGrants,
     isErpAdmin: Boolean(isErpAdmin || actor.isErpAdmin),
@@ -195,17 +213,31 @@ export function authorizeCapability({
     );
   }
 
-  if (
-    blockOnCriticalSod &&
-    governanceMode === 'DUAL_DUTY_MAKER_CHECKER' &&
-    resolved.sodConflicts.some((c) => c.severity === 'CRITICAL')
-  ) {
-    throw new CapabilityAuthorizationError(
-      `Operation "${capKey}" blocked by critical Segregation of Duties conflict.`,
-      403,
-      'SOD_CONFLICT_BLOCKED',
-      { capability: capKey }
-    );
+  if (blockOnCriticalSod) {
+    const conflicts = resolved.sodConflicts;
+    const allowsInformationalOverlap = PERMISSIVE_OVERLAP_GOVERNANCE_MODES.includes(governanceMode);
+    const hasMalformedSodState =
+      !Array.isArray(conflicts) ||
+      typeof resolved.isSodValid !== 'boolean' ||
+      conflicts.some((c) => !c || (c.severity !== 'BLOCKING' && c.severity !== 'INFORMATIONAL'));
+    const hasBlockingConflict =
+      !hasMalformedSodState &&
+      (resolved.isSodValid === false ||
+        conflicts.some((c) => c.severity === 'BLOCKING') ||
+        (!allowsInformationalOverlap && conflicts.length > 0));
+
+    if (hasMalformedSodState || hasBlockingConflict) {
+      throw new CapabilityAuthorizationError(
+        `Operation "${capKey}" blocked by Segregation of Duties conflict.`,
+        403,
+        'SOD_CONFLICT_BLOCKED',
+        {
+          capability: capKey,
+          governanceMode,
+          conflictCount: Array.isArray(conflicts) ? conflicts.length : null,
+        }
+      );
+    }
   }
 
   if (requiredScopeDimensions.length > 0) {

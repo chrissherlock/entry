@@ -14,14 +14,24 @@ Every registered capability uses canonical 3-part naming (`<module>:<resource>:<
 
 Module access alone (`viewer` or `operator`) never grants `approve` or `admin` capabilities.
 
-## 2. Server-Side Enforcement Boundary
+## 2. Server-Side Enforcement Boundary (Transitional Shared Guard vs. Module-Owned PEPs)
 
-`src/models/auth/capability-guard.js` enforces authorization deny-by-default at the API and service boundary:
+Under `#1104`, each module owns its target receiver-side authorization boundary (PEP). `src/models/auth/capability-guard.js` is a transitional shared guard retained for containment and matrix generation until route-level adoption (`#1137`) completes. Current source audit (`#1138`) confirms zero production routes import `src/models/auth/capability-guard.js` directly (`apps/receivables/app.js` uses a module-owned guard).
 
 - `generateCapabilityMatrix()` — generates the complete matrix across all 12 modules in `MODULE_ROLE_CATALOG` and `PLATFORM_GOVERNANCE_CATALOG`.
-- `authorizeCapability()` / `requireCapability()` — verifies authenticated actor identity, checks `CAPABILITY_REGISTRY` registration, enforces Three-Tier SoD duty separation (`admin` vs. `operational`), evaluates effective capabilities via `resolveActorCapabilities()`, and blocks on critical SoD conflicts in `DUAL_DUTY_MAKER_CHECKER` mode.
+- `authorizeCapability()` / `requireCapability()` — verifies authenticated actor identity, checks `CAPABILITY_REGISTRY` registration, validates `governanceMode` fail-closed (`403 GOVERNANCE_MODE_INVALID`), enforces Three-Tier SoD duty separation (`admin` vs. `operational`), evaluates effective capabilities via `resolveActorCapabilities()`, and enforces the Permission DAG SoD decision table below before `next()` executes.
 - `assertObjectScope()` — fails closed (`403 SCOPE_MISMATCH`) when active server context (`tenantId`, `bookId`, `ledgerId`, `entityId`) does not match target record ownership.
 - `deriveTrustedProducerIdentity()` — derives actor attribution strictly from the authenticated server session, ignoring caller-supplied `actorId`, `createdBy`, or `approvedBy` body fields.
+
+### Transitional SoD Decision Truth Table (`#1138`)
+
+| Governance mode | Evaluator conflict severity | `isSodValid` | Guard outcome |
+| :--- | :--- | :--- | :--- |
+| `DUAL_DUTY_MAKER_CHECKER` | None | `true` | Allow |
+| `DUAL_DUTY_MAKER_CHECKER` | `BLOCKING` | `false` | Deny (`403 SOD_CONFLICT_BLOCKED`, no `next()`) |
+| `SINGLE_OWNER` | `INFORMATIONAL` | `true` | Allow (conflicts stay visible; not independent separation) |
+| `TWO_PARTY_FOUR_EYES` | `INFORMATIONAL` | `true` | Allow static overlap (runtime four-eyes blocks self-approval) |
+| Unknown or malformed mode / conflict state | Any | Any | Deny fail-closed (`403 GOVERNANCE_MODE_INVALID` or `403 SOD_CONFLICT_BLOCKED`) |
 
 ## 3. Object-Level Scoping Across Satellite Modules
 
