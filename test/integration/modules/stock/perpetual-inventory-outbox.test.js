@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { openStockDatabase } from '../../../../apps/stock/db.js';
 import { createInventory } from '../../../../apps/stock/inventory-service.js';
 import { replayStockInventoryOutbox, StockOutboxRecoveryError } from '../../../../apps/stock/outbox-recovery.js';
@@ -316,5 +319,67 @@ test('#1110: dead-letter replay is scoped, reasoned, actor-attributed and preser
     );
   } finally {
     db.close();
+  }
+});
+
+
+test('#1110: committed Stock command and outbox recover after the Stock database is closed and reopened', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-stock-outbox-restart-'));
+  const databasePath = path.join(tempDir, 'stock.db');
+  let db = openStockDatabase(databasePath);
+  try {
+    const inventory = createInventory(db, { entityId: 'entity-stock-restart-test' });
+    const item = inventory.createInventoryItem({
+      sku: 'RESTART-01',
+      name: 'Restart Recovery Item',
+      costingMethod: 'fifo',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 9);
+    const operation = {
+      movementDate: '2026-12-30',
+      quantity: 4,
+      unitCost: '7.50',
+      offsetAccountId: 1100,
+    };
+    const original = inventory.recordInventoryPurchase(item.id, operation, 9, null, 'stock-command-restart-001');
+    const originalOutbox = db.prepare('SELECT idempotency_key, payload_json, aggregate_id FROM stock_inventory_outbox WHERE id = ?')
+      .get(original.posting.outboxEventId);
+    db.close();
+
+    db = openStockDatabase(databasePath);
+    const restartedInventory = createInventory(db, { entityId: 'entity-stock-restart-test' });
+    const commandReplay = restartedInventory.recordInventoryPurchase(item.id, operation, 9, null, 'stock-command-restart-001');
+    assert.equal(commandReplay.idempotentReplay, true);
+    assert.equal(commandReplay.posting.outboxEventId, original.posting.outboxEventId);
+
+    const sent = [];
+    const delivery = await dispatchSharedOutbox(db, {
+      tableName: 'stock_inventory_outbox',
+      sourceSystem: 'entry.stock',
+      requestPrefix: 'req_stk_restart',
+      erpBooksBaseUrl: 'https://books.example.test',
+      moduleGuid: null,
+      fetchImpl: async (_url, options) => {
+        sent.push({
+          idempotencyKey: options.headers['Idempotency-Key'],
+          payload: JSON.parse(options.body),
+        });
+        return { ok: true, status: 201, json: async () => ({ eventId: 901, journalEntryId: 902 }) };
+      },
+      ledgerId: 9,
+      onPosted: (event, _payload, _body, acknowledgement) => {
+        db.prepare("UPDATE inventory_movements SET journal_entry_id = ?, posting_status = 'posted' WHERE id = ? AND ledger_id = ?")
+          .run(Number(acknowledgement.journalEntryId), Number(event.aggregate_id), 9);
+      },
+    });
+    assert.equal(delivery.posted, 1);
+    assert.equal(sent[0].idempotencyKey, originalOutbox.idempotency_key);
+    assert.equal(sent[0].payload.movementId, Number(originalOutbox.aggregate_id));
+    assert.equal(db.prepare('SELECT status FROM stock_inventory_outbox WHERE id = ?').get(original.posting.outboxEventId).status, 'posted');
+    assert.equal(db.prepare('SELECT posting_status FROM inventory_movements WHERE id = ?').get(Number(originalOutbox.aggregate_id)).posting_status, 'posted');
+  } finally {
+    db.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
