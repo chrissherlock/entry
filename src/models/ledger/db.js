@@ -33,9 +33,8 @@ import { applyControlAccountMigrationV2 } from './control-accounts.js';
 import { applyPostingRulesMigrationV3 } from '../accounting/posting-rules.js';
 import { ensureAccountAccessTierColumn } from './account-scoping.js';
 
-// Preserve the public Books DB facade while keeping one shared implementation.
+// Books consumes shared-runtime internally; generic primitives are not part of this DB module's public API.
 // The request-tracing import above registers the shared-runtime tracing bridge.
-export { runInTransaction, withTransaction, utcNowIso };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_DB_PATH = path.resolve(__dirname, '..', '..', 'data', 'ledger.db');
