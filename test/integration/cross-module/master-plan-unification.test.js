@@ -7,14 +7,10 @@ import path from 'node:path';
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { createApp } from '../../../src/app.js';
 import { withTransaction } from '../../../packages/shared-runtime/index.js';
+import { normalizeProvenanceEnvelope, signModuleDispatchHeader, signModuleProvenanceHeader } from '../../../packages/shared-config/index.js';
 import { openIdentityDatabase, createSharedIdentity } from '../../../packages/shared-identity/index.js';
 import { createStandaloneLeasingApp } from '../../../apps/leasing/app.js';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
-import {
-  normalizeProvenanceEnvelope,
-  signModuleDispatchHeader,
-  signModuleProvenanceHeader,
-} from '../../../packages/shared-config/index.js';
 test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Config/Provisioning/Diagnostics, and Standalone erp.leasing -> erp.books API Outbox', async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-master-plan-'));
   const identitySecret = 'test-shared-identity-secret-2026';
@@ -567,9 +563,15 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     assert.ok(jeId1 > 0);
 
     // Verify idempotent replay directly against erp.books does NOT create a duplicate journal entry.
-    // Reconstruct the exact immutable request from Leasing's persisted outbox row;
-    // hand-authoring a similar payload can omit domain fields or provenance and
-    // correctly trigger Books' same-key/different-payload rejection.
+    // Check the Books provenance query, then replay the exact immutable event stored
+    // by Leasing. A hand-authored approximation can omit fields and must be rejected.
+    const provTraceRes = await fetch(
+      `${erpBooksBase}/api/v1/ledger-events/provenance?idempotencyKey=${encodeURIComponent(idemCommence)}`,
+      { headers: { Cookie: cookie } }
+    );
+    assert.equal(provTraceRes.status, 200);
+    const provTrace = await provTraceRes.json();
+
     const replayDb = openLeasingDatabase(standaloneLeasingDbPath);
     let originalOutboxEvent;
     try {
@@ -586,8 +588,14 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     const originalProvenance = originalOutboxEvent.initiating_provenance_json
       ? normalizeProvenanceEnvelope(JSON.parse(originalOutboxEvent.initiating_provenance_json))
       : null;
+    assert.ok(originalProvenance, 'The original Leasing event must carry initiating provenance');
+    assert.equal(String(originalProvenance.initiatingActorId), String(provTrace.identities.initiatingPrincipal.id));
+    assert.equal(originalProvenance.initiatingActorType, provTrace.identities.initiatingPrincipal.type);
+    assert.equal(originalProvenance.initiatingActorLabel, provTrace.identities.initiatingPrincipal.label);
+
     const replayHeaders = {
       'Content-Type': 'application/json',
+      'X-Requested-With': 'fetch',
       Cookie: cookie,
       'Idempotency-Key': idemCommence,
       'X-Entity-Id': originalOutboxEvent.entity_id,
@@ -597,14 +605,12 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
         moduleGuid: '',
         idempotencyKey: idemCommence,
       }),
-      ...(originalProvenance ? {
-        'X-Entry-Provenance-Auth': signModuleProvenanceHeader({
-          moduleKey: 'erp.leasing',
-          moduleGuid: '',
-          idempotencyKey: idemCommence,
-          provenance: originalProvenance,
-        }),
-      } : {}),
+      'X-Entry-Provenance-Auth': signModuleProvenanceHeader({
+        moduleKey: 'erp.leasing',
+        moduleGuid: '',
+        idempotencyKey: idemCommence,
+        provenance: originalProvenance,
+      }),
     };
     const replayRes = await fetch(`${erpBooksBase}/api/v1/ledger-events`, {
       method: 'POST',
@@ -618,11 +624,11 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
         externalRef: originalOutboxEvent.external_ref,
         description: originalOutboxEvent.description,
         payload: JSON.parse(originalOutboxEvent.payload_json),
-        ...(originalProvenance ? { provenance: originalProvenance } : {}),
+        provenance: originalProvenance,
       }),
     });
-    assert.ok(replayRes.status === 200 || replayRes.status === 201, `Expected 200/201 replay, got ${replayRes.status}`);
     const replayBody = await replayRes.json();
+    assert.ok(replayRes.status === 200 || replayRes.status === 201, `Expected 200/201 replay, got ${replayRes.status}: ${JSON.stringify(replayBody)}`);
     assert.equal(replayBody.journalEntryId, jeId1);
 
     // Verify journal entries exist in erp.books authoritative ledger
