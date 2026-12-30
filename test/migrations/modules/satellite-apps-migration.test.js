@@ -210,7 +210,7 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
     assert.ok(stockLedgerEvent.dispatcher_actor_id, 'Books must separately persist the authenticated dispatcher actor');
     assert.equal(Number(stockLedgerEvent.provenance_verified), 1);
     assert.equal(stockLedgerEvent.source_action_ref, 'stock.inventory.purchase');
-    assert.match(stockLedgerEvent.source_record_ref, /^inventory_movements:\\d+$/);
+    assert.match(stockLedgerEvent.source_record_ref, /^inventory_movements:\d+$/);
 
     // Dead-letter replay must reuse the original Books event identity and must not duplicate the journal.
     const journalCountBeforeReplay = ctx.db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count;
