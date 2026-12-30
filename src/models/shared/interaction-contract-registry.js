@@ -28,10 +28,10 @@ const commandRecords = Object.values(ACCOUNTING_COMMAND_CONTRACTS).map((contract
   declaredRequiredFields: freeze([...contract.requiredFields]),
 }));
 
-const eventRecords = SUPPORTED_LEDGER_EVENT_TYPES.map((eventType) => {
+const eventRecords = SUPPORTED_LEDGER_EVENT_TYPES.map((eventType, index) => {
   const producer = resolveEventNamespaceOwner(eventType);
   return freeze({
-    contractId: `books.event.${eventType.toLowerCase().replace(/[^a-z0-9]+/g, '.')}`,
+    contractId: `books.event.${String(index + 1).padStart(3, '0')}.${eventType.toLowerCase().replace(/[^a-z0-9]+/g, '.')}`,
     interactionType: 'event',
     name: eventType,
     version: '1',
