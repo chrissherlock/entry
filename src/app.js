@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createSystemLogger, generateRequestId, stripFilePathsFromText } from './middleware/logger.js';
+import { normalizeHttpError } from '../packages/shared-runtime/index.js';
 import { createRequestTracing } from './middleware/request-tracing.js';
 import {
   EXTERNAL_SUPPORT_REDACTION_PROFILE,
@@ -2641,27 +2642,27 @@ export function createApp(dbOrCatalog, options = {}) {
       return;
     }
     if (Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 && err.message) {
-      const code = err.code || `HTTP_${err.status}`;
-      const message = sanitizeMessage(err.message);
-      if (err.status >= 500) {
+      const normalized = normalizeHttpError(err, { sanitizeMessage });
+      const { status, code, message, details, validationErrors } = normalized;
+      if (status >= 500) {
         systemLogger.recordSystemError('http.error', err, {
           requestId,
           method: req.method,
           path: req.originalUrl || req.url,
-          statusCode: err.status,
+          statusCode: status,
           code,
         });
       }
-      const details = err.details !== undefined && err.details !== null ? { details: err.details } : {};
-      const validationErrors = Array.isArray(err.validationErrors) ? { validationErrors: err.validationErrors } : {};
-      res.status(err.status).json({
+      const detailsField = details !== undefined ? { details } : {};
+      const validationErrorsField = validationErrors !== undefined ? { validationErrors } : {};
+      res.status(status).json({
         error: message,
         code,
         requestId,
         traceId,
-        ...details,
-        errorDetails: { code, message, requestId, traceId, ...details },
-        ...validationErrors,
+        ...detailsField,
+        errorDetails: { code, message, requestId, traceId, ...detailsField },
+        ...validationErrorsField,
       });
       return;
     }
