@@ -222,17 +222,18 @@ This section preserves the dated evidence from the initial source-reconciliation
 - Cross-module tests: `test/integration/cross-module/payables-treasury-books-settlement-return.test.js`; `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`; `test/integration/cross-module/layer3-commercial-payroll-stock-tax-integration.test.js`; `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js`; `test/integration/modules/leasing/employee-vehicle-payroll-events.test.js`; `test/integration/modules/treasury/statement-import-reconciliation.test.js`; `test/integration/modules/leasing/outbox-recovery.test.js`.
 - Canonical comparison docs: `docs/specs/cross-module-contract-conformance.md`; `docs/specs/trusted-module-posting-authority.md`; `docs/specs/accounting-posting-rules-register.md`; module specifications for Pay, Treasury and Lease.
 
-### 11.5 Remaining AC-01.1 inventory work
+### 11.5 Initial-pass follow-ups (historical; superseded)
 
-- Enumerate every current event type emitted by each module and map it to the exact Books handler/posting rule or non-Books receiver.
-- Trace all direct service calls, module API reads, commands, callbacks and acknowledgements beyond the confirmed examples above.
-- Inspect module routes, route composition and background/scheduled invocations to establish which source functions are actually reachable in production, not merely test-callable.
-- Resolve the Stock and Leasing registry mismatches against the owning #1045/#129 work and record the canonical mapping without changing implementation prematurely.
-- Reconcile current Treasury-to-Leasing implementation with stale Leasing domain/ownership documentation.
-- Establish the actual production status of Payables-to-Treasury hand-off and Loan-to-Tax summary delivery.
-- Identify and issue-link any independently actionable business-contract or module-boundary remediation after duplicate search and canonical issue-standard review.
+The following bullets recorded work still outstanding at the end of the initial 2026-12-29 pass. They are retained as historical review notes, not as the current AC-01.1 checklist. Subsequent source tracing and reconciliation are recorded in §§12–13 and the pairwise matrix. Any remaining implementation, conformance or documentation defect is tracked under its owning issue; it does not make the inventory incomplete.
 
-**AC-01.1 status:** IN PROGRESS — partial source-backed inventory recorded; completeness and full route-to-receiver reachability are not yet demonstrated. No tests were executed in this documentation pass.
+- Enumerate current event types and map them to Books handlers/posting rules or other receivers; the later reconciliation in §13 records the verified producer/receiver evidence and explicit gaps.
+- Trace direct service calls, module API reads, commands, callbacks, acknowledgements and production-reachable scheduled/background paths; the completed inventory and pairwise matrix record the resulting classifications.
+- Record Stock and Leasing registry mismatches against their owning work without prematurely changing implementation; discrepancies remain visible in the reconciliation.
+- Reconcile Treasury-to-Leasing implementation with domain/ownership documentation; retain any remaining doc defect with its owning issue.
+- Establish Payables-to-Treasury hand-off and Loan-to-Tax summary delivery status; classify unverified or absent paths explicitly rather than infer implementation.
+- Identify and issue-link independently actionable business-contract or module-boundary remediation after duplicate search and canonical issue-standard review.
+
+**Historical status at the end of the initial pass:** IN PROGRESS. Superseded by AC-01.1 completion recorded in #1109 and §7. This initial pass did not execute tests.
 
 
 ## 11.6 Books-to-subledger control-balance queries
