@@ -348,7 +348,7 @@ export function buildLedgerEventPayloadSchema(eventType) {
         originalJournalEntryId: { type: 'integer', minimum: 1 },
         compensatingMovementId: { type: 'integer', minimum: 1 },
         originalEventType: { type: 'string', enum: ['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'] },
-        reason: { type: 'string', minLength: 10, maxLength: 1000 },
+        reason: { type: 'string', minLength: 10, maxLength: 200 },
         reversalDate: { type: 'string', format: 'date' },
       },
     });
