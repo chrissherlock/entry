@@ -35,6 +35,7 @@ export function createStockApp({
   resolveAudit,
   requireAuth,
   requirePermission,
+  requireSubrole,
   requireAppAccess,
   getLedgerId,
   inMemory = false,
@@ -42,6 +43,12 @@ export function createStockApp({
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
+  const requireStockReverser = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:movement:reverser')
+    : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
+  const requireStockReleaser = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:movement:releaser')
+    : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
   const checkAppAccess = requireAppAccess
     ? requireAppAccess('stock', 'Entry.Stock')
     : (_req, _res, next) => next();
@@ -220,7 +227,7 @@ export function createStockApp({
     }
   });
 
-  router.post('/api/v1/inventory-movements/:id/reverse', requireAuth, requirePermission('journal.create'), async (req, res) => {
+  router.post('/api/v1/inventory-movements/:id/reverse', requireAuth, requireStockReverser, async (req, res) => {
     const ctx = getStockContext(req);
     try {
       const ledgerId = requireAuthorizedLedgerId(req);
@@ -393,7 +400,7 @@ export function createStockApp({
     }
   });
 
-  router.post('/api/v1/inventory-outbox/:id/replay', requireAuth, requirePermission('journal.create'), async (req, res) => {
+  router.post('/api/v1/inventory-outbox/:id/replay', requireAuth, requireStockReleaser, async (req, res) => {
     try {
       const { stockDb } = getStockContext(req);
       const ledgerId = requireAuthorizedLedgerId(req);
@@ -431,7 +438,7 @@ export function createStockApp({
     }
   });
 
-  router.post('/api/v1/inventory-outbox/dispatch', requireAuth, requirePermission('journal.create'), async (req, res) => {
+  router.post('/api/v1/inventory-outbox/dispatch', requireAuth, requireStockReleaser, async (req, res) => {
     try {
       const ctx = getStockContext(req);
       const ledgerId = requireAuthorizedLedgerId(req);
@@ -446,7 +453,7 @@ export function createStockApp({
     }
   });
 
-  router.post('/api/v1/outbox/dispatch', requireAuth, async (req, res) => {
+  router.post('/api/v1/outbox/dispatch', requireAuth, requireStockReleaser, async (req, res) => {
     try {
       const { stockDb } = getStockContext(req);
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
