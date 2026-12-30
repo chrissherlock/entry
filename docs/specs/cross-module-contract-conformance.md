@@ -8,7 +8,7 @@ This specification defines Entry's cross-module contract registry, versioned eve
 
 - **`consumer`:** `books` (`POST /api/v1/ledger-events` and `src/models/accounting/commands.js`).
 - **`trusted_events`:** `receivables`, `payables`, `leases`, `loans`, `treasury`, `assets`, `projects`, `investments` — each writes business state and its event-queue row atomically inside one SQLite transaction and dispatches through `packages/shared-outbox/index.js`.
-- **`hybrid`:** `stock` (direct Books inventory command + consumables queue) and `payroll` (durable Books posting command + Leasing acknowledgement queue).
+- **`hybrid`:** `payroll` (durable Books posting command + Leasing acknowledgement queue). Stock's core perpetual inventory and consumables now use distinct Books API outboxes; their domain contracts remain separate.
 - **`none`:** `tax` (read-only statutory workpaper analytics).
 
 `validateCrossModuleContractRegistry()` enforces 100% parity with `MODULE_ROLE_CATALOG` in CI so no module can be added without declaring its contract.
@@ -48,7 +48,7 @@ The following are explicit conformance limitations, not implied successes:
 - `SUPPORTED_LEDGER_EVENT_TYPES` is not a per-event payload-schema registry.
 - `ACCOUNTING_COMMAND_CONTRACTS.requiredFields` is descriptive metadata; it is not a centrally enforced schema.
 - A Books handler without a verified producer remains handler-only; a module-specification target without a runtime path remains declared/target-only.
-- Stock's in-process Books journal path and consumables outbox are separate interactions; the former violates the API-only boundary and the registry's declared outbox table differs from the actual source table.
+- Stock's core perpetual-inventory path is implemented on the #1110 branch through a dedicated ledger-scoped `stock_inventory_outbox` and signed Books API events (`STOCK_INVENTORY_PURCHASED`, `STOCK_INVENTORY_SOLD`, `STOCK_INVENTORY_COUNT_ADJUSTED`). Consumables remain on the separate `stock_outbox`. Full fault-injection, retry/replay and actor-provenance acceptance remains pending.
 
 #1131 owns cross-cutting machine-readable schema/registry/runtime reconciliation; #1118 owns Leasing producer validation; #1110 owns Stock boundary/path remediation. Module-specific event gaps remain with the existing issues named in catalogue §13.4. Technical conformance must not be promoted beyond the evidence for each individual interaction.
 
