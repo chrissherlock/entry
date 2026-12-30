@@ -2467,7 +2467,9 @@ export function createApp(dbOrCatalog, options = {}) {
   const leaseApp = createLeaseApp(erpAppOpts);
   const treasuryApp = createTreasuryApp(erpAppOpts);
   const loanApp = createLoanApp({ ...erpAppOpts, treasuryApp });
-  const stockApp = createStockApp(erpAppOpts);
+  const stockAppOpts = { ...erpAppOpts };
+  delete stockAppOpts.resolveEntryLedger;
+  const stockApp = createStockApp(stockAppOpts);
   const payrollApp = createPayrollApp(erpAppOpts);
   const payablesApp = createPayablesApp(erpAppOpts);
   const receivablesApp = createReceivablesApp(erpAppOpts);
