@@ -44,16 +44,39 @@ if (!Number.isFinite(defaultDurationMs) || defaultDurationMs <= 0) {
 }
 const durationFor = (file) => Number(durationsMs[file] ?? defaultDurationMs);
 
+const suiteArgument = process.argv.slice(2).find((argument) => argument.startsWith('--suite='));
+const suite = suiteArgument?.slice('--suite='.length) ?? 'main';
+if (!['main', 'erp-identity'].includes(suite)) {
+  throw new Error('Suite must be main or erp-identity');
+}
+const identityCommand = packageJson.scripts['test:erp-identity'];
+if (typeof identityCommand !== 'string') {
+  throw new Error('package.json must define scripts.test:erp-identity');
+}
+const identityFiles = [...identityCommand.matchAll(/(?:^|\s)(test\/[^\s]+\.test\.js)(?=\s|$)/g)]
+  .map((match) => match[1]);
+if (identityFiles.length === 0) {
+  throw new Error('scripts.test:erp-identity must list its test files');
+}
 const trackedFiles = execFileSync('git', ['ls-files', '-z', '--', 'test'], {
   cwd: repositoryRoot,
   encoding: 'utf8',
 });
-const testFiles = trackedFiles
+const trackedTestFiles = trackedFiles
   .split('\0')
   .filter((file) => file.endsWith('.test.js'))
   .sort();
+const trackedSet = new Set(trackedTestFiles);
+const missingIdentityFiles = identityFiles.filter((file) => !trackedSet.has(file));
+if (missingIdentityFiles.length > 0) {
+  throw new Error('ERP identity suite references untracked test files: ' + missingIdentityFiles.join(', '));
+}
+const identitySet = new Set(identityFiles);
+const testFiles = suite === 'erp-identity'
+  ? [...identitySet].sort()
+  : trackedTestFiles.filter((file) => !identitySet.has(file));
 if (testFiles.length === 0) {
-  throw new Error('No tracked .test.js files were found under test/');
+  throw new Error('No test files were selected for suite ' + suite);
 }
 
 const shards = Array.from({ length: shardCount }, () => ({
@@ -106,7 +129,7 @@ const selected = shards[shardIndex - 1];
 const estimatedWallMs = Math.max(...selected.lanes.map((lane) => lane.durationMs));
 const unprofiledFiles = testFiles.filter((file) => !Object.hasOwn(durationsMs, file));
 console.log(
-  '[ci-test-shard] ' + shardIndex + '/' + shardCount + ': '
+  '[ci-test-shard] ' + suite + ' ' + shardIndex + '/' + shardCount + ': '
   + selected.files.length + '/' + testFiles.length + ' files; estimated '
   + (estimatedWallMs / 1000).toFixed(2) + 's at concurrency ' + concurrency + '; '
   + unprofiledFiles.length + ' files use the ' + defaultDurationMs + 'ms fallback weight.',
