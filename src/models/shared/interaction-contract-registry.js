@@ -105,7 +105,7 @@ const COMMAND_CALLER_TRACE = Object.freeze({
 });
 
 /**
- * Verified source-level producer trace for all 63 SUPPORTED_LEDGER_EVENT_TYPES (#1197 AC-01.1a, AC-02.1).
+ * Verified source-level producer trace for all 64 SUPPORTED_LEDGER_EVENT_TYPES (#1197 AC-01.1a, AC-02.1).
  * Entries with sourcePath: null are receiver-side handler/vocabulary declarations with NO verified
  * production producer in apps/ (never counted as active producers).
  */
