@@ -251,7 +251,7 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   'stock:movement:create': node('stock:movement:create', { kind: 'write', controlRole: 'maker', uiSlots: ['stock.action.record_movement'] }),
   'stock:movement:approve': node('stock:movement:approve', { kind: 'approve', controlRole: 'checker', uiSlots: ['stock.action.approve_stocktake'] }),
   // Stock-only business correction authority; deliberately unrelated to Books journal creation.
-  'stock:movement:void': node('stock:movement:void', { kind: 'write', controlRole: 'checker', uiSlots: ['stock.action.reverse_movement'] }),
+  'stock:movement:void': node('stock:movement:void', { kind: 'write', controlRole: 'checker', requires: ['stock:item:read'], uiSlots: ['stock.action.reverse_movement'] }),
   // Outbox delivery recovery is separate from movement creation and correction.
   'stock:outbox:lookup': node('stock:outbox:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
   'stock:outbox:read': node('stock:outbox:read', { kind: 'read', controlRole: 'observer', backendOnly: true }),
