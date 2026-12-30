@@ -10,6 +10,11 @@ import { withTransaction } from '../../../packages/shared-runtime/index.js';
 import { openIdentityDatabase, createSharedIdentity } from '../../../packages/shared-identity/index.js';
 import { createStandaloneLeasingApp } from '../../../apps/leasing/app.js';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
+import {
+  normalizeProvenanceEnvelope,
+  signModuleDispatchHeader,
+  signModuleProvenanceHeader,
+} from '../../../packages/shared-config/index.js';
 test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Config/Provisioning/Diagnostics, and Standalone erp.leasing -> erp.books API Outbox', async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-master-plan-'));
   const identitySecret = 'test-shared-identity-secret-2026';
@@ -561,25 +566,59 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     const jeId1 = dispatchBody.results[0].journalEntryId;
     assert.ok(jeId1 > 0);
 
-    // Verify idempotent replay directly against erp.books does NOT create a duplicate journal entry
+    // Verify idempotent replay directly against erp.books does NOT create a duplicate journal entry.
+    // Reconstruct the exact immutable request from Leasing's persisted outbox row;
+    // hand-authoring a similar payload can omit domain fields or provenance and
+    // correctly trigger Books' same-key/different-payload rejection.
+    const replayDb = openLeasingDatabase(standaloneLeasingDbPath);
+    let originalOutboxEvent;
+    try {
+      originalOutboxEvent = replayDb.prepare(`
+        SELECT event_type, entity_id, ledger_id, effective_date, external_ref,
+               description, payload_json, initiating_provenance_json
+        FROM outbox_events
+        WHERE idempotency_key = ?
+      `).get(idemCommence);
+    } finally {
+      replayDb.close();
+    }
+    assert.ok(originalOutboxEvent, 'Expected the original Leasing outbox event to remain durable');
+    const originalProvenance = originalOutboxEvent.initiating_provenance_json
+      ? normalizeProvenanceEnvelope(JSON.parse(originalOutboxEvent.initiating_provenance_json))
+      : null;
+    const replayHeaders = {
+      'Content-Type': 'application/json',
+      Cookie: cookie,
+      'Idempotency-Key': idemCommence,
+      'X-Entity-Id': originalOutboxEvent.entity_id,
+      'X-Ledger-Id': String(originalOutboxEvent.ledger_id),
+      'X-Entry-Module-Auth': signModuleDispatchHeader({
+        moduleKey: 'erp.leasing',
+        moduleGuid: '',
+        idempotencyKey: idemCommence,
+      }),
+      ...(originalProvenance ? {
+        'X-Entry-Provenance-Auth': signModuleProvenanceHeader({
+          moduleKey: 'erp.leasing',
+          moduleGuid: '',
+          idempotencyKey: idemCommence,
+          provenance: originalProvenance,
+        }),
+      } : {}),
+    };
     const replayRes = await fetch(`${erpBooksBase}/api/v1/ledger-events`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie, 'Idempotency-Key': idemCommence },
+      headers: replayHeaders,
       body: JSON.stringify({
-        eventType: 'lease.commenced',
+        eventType: originalOutboxEvent.event_type,
         sourceSystem: 'erp.leasing',
-        entityId: 'entity-au-hq',
-        ledgerId: 1,
-        effectiveDate: '2026-01-01',
-        externalRef: 'ML-2026-01',
-        description: 'Master Equipment Lease 2026 · lease.commenced',
-        payload: {
-          role: 'LESSEE',
-          leaseType: 'finance',
-          contractId: contract.id,
-          contractNumber: 'ML-2026-01',
-          amountCents: 1650000,
-        },
+        entityId: originalOutboxEvent.entity_id,
+        ledgerId: Number(originalOutboxEvent.ledger_id),
+        effectiveDate: originalOutboxEvent.effective_date,
+        externalRef: originalOutboxEvent.external_ref,
+        description: originalOutboxEvent.description,
+        payload: JSON.parse(originalOutboxEvent.payload_json),
+        ...(originalProvenance ? { provenance: originalProvenance } : {}),
       }),
     });
     assert.ok(replayRes.status === 200 || replayRes.status === 201, `Expected 200/201 replay, got ${replayRes.status}`);
