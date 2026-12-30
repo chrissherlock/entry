@@ -301,6 +301,14 @@ sequenceDiagram
 | `stock:movement:lookup` / `:read` | `lookup` / `read` | Observer | `stock.tab.movements` |
 | `stock:movement:create` | `write` | Maker | `stock.action.record_movement` |
 | `stock:movement:approve` | `approve` | Checker | `stock.action.approve_stocktake` |
+| `stock:movement:void` | `write` | Checker | `stock.action.reverse_movement` — Stock-only business correction |
+| `stock:movement:release` | `approve` | Releaser | `stock.action.dispatch_outbox`, `stock.action.replay_outbox` — immutable delivery recovery only |
+
+### 8.1.1 Stock correction and delivery-recovery authority
+
+The Stock Movement Reverser subrole (`stock:movement:reverser`) authorises a user to request a Stock-owned correction of an eligible posted movement. It does **not** grant Books journal creation, approval or void permissions. Stock emits a signed, typed compensation event. Books independently validates the original Books-owned event/journal, entity and ledger scope, module identity, duplicate-reversal state, accounting period and completed-reconciliation controls, then constructs the inverse journal from its own persisted evidence. The Stock user cannot supply journal lines, account IDs or debit/credit directions. A Books rejection leaves the Stock correction unresolved; the UI must not describe it as posted.
+
+The Stock Movement Releaser subrole (`stock:movement:releaser`) authorises dispatch/replay of eligible immutable outbox events only. It reuses the original payload and idempotency identity; it cannot edit an event, create a new movement, or reverse an already-posted event. Reversal and delivery recovery are separate capabilities and must not be bundled with `books:journal:create`.
 
 ### 8.2 Actor & Use-Case Diagram (UML Use-Case)
 
@@ -351,8 +359,8 @@ Base path: `/stock/api/v1`.
 | `POST /warehouses` · `POST /transfers` | Manage warehouses and value-neutral transfers | `stock:item:manage` / `stock:movement:create` |
 | `POST /consumables` · `POST /consumables/:id/{purchase,consume}` | Manage expiry-tracked consumables (FEFO) | `stock:movement:create` |
 | `GET /consumables/alerts` | Low-stock and approaching-expiry alert feed | `stock:item:read` |
-| `GET /outbox` · `POST /outbox/dispatch` | Inspect outbox events and dispatch ready/failed deliveries (`#496`, `#1110`) | `stock:movement:approve` |
-| `POST /inventory-outbox/:id/replay` | Requeue one dead-lettered core inventory event without changing its payload or Books idempotency key; requires a reason and explicit period-reopen confirmation when applicable | `journal.create` |
+| `GET /outbox` · `POST /outbox/dispatch` | Inspect outbox events and dispatch ready/failed deliveries (`#496`, `#1110`) | `stock:movement:release` |
+| `POST /inventory-outbox/:id/replay` | Requeue one dead-lettered core inventory event without changing its payload or Books idempotency key; requires a reason and explicit period-reopen confirmation when applicable | `stock:movement:release` |
 | `GET /inventory-outbox/:id/replays` | Inspect append-only replay history, including the authenticated principal, reason and prior rejection | `ledger.view` |
 | `GET /reconciliation/control-balances?asOf=YYYY-MM-DD` | Tie out total stock valuation to `1300` Inventory Asset | `stock:item:read` |
 
@@ -444,3 +452,10 @@ Base path: `/stock/api/v1`.
 | `0.2` | `2026-12-20` | Audited cross-module inventory and COGS posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+
+
+### Stock correction permission boundary
+
+The Stock Movement Reverser may request a Stock business correction only. This authority does not grant `books:journal:create`, `books:journal:approve` or `books:journal:void`. Books independently validates the signed typed event and creates the inverse journal from Books-owned original posting evidence. The Stock user cannot supply journal lines or account directions.
+
+The Stock Movement Releaser may dispatch/replay eligible immutable outbox events only. Replay preserves the original event payload and idempotency key and cannot alter a posted event or initiate a correction. The two roles are independent and must be separately selectable in the role editor and separately enforced by the Stock API.
