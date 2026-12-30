@@ -68,12 +68,12 @@ jobs:
         run: node --test test/unit/shared/eslint-baseline.test.js
 
   test:
-    name: Node.js test suite (shard ${{ matrix.shard }}/4)
+    name: Node.js test suite (shard ${{ matrix.shard }}/7)
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -124,8 +124,8 @@ jobs:
             node --test test/request-tracing-auth.test.js
           done
 
-      # Execute package.json's exact `scripts.test` command directly with Node so
-      # warm-cache runs do not boot the npm CLI (~4.5s cold EBS stall on AWS).
+      # Assign files by measured historical duration, then run the heaviest files first.
+      # The planner keeps four Node test workers per runner and avoids Node's count-only sharding.
       - name: Run complete test suite shard
         id: full-test
         timeout-minutes: 20
@@ -133,9 +133,7 @@ jobs:
           ENTRY_TEST_CONCURRENCY: 4
         run: |
           set -euo pipefail
-          test_cmd="$(node -p 'require("./package.json").scripts.test')"
-          eval "$test_cmd --test-shard=${{ matrix.shard }}/4"
-
+          node scripts/run-ci-test-shard.mjs --suite=main --shard=${{ matrix.shard }}/7
       # Keep the named release gates explicit in CI, once per matrix run.
       # They are also included in the complete suite; these isolated commands
       # provide direct evidence for the accounting and compatibility gates.
@@ -163,9 +161,13 @@ jobs:
           retention-days: 14
 
   erp-tenant-identity:
-    name: ERP tenant identity regression suite
+    name: ERP tenant identity regression suite (shard ${{ matrix.shard }}/2)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -198,9 +200,11 @@ jobs:
           test ! -d node_modules/@playwright/test
           "$node_bin/node" --version
 
-      - name: Run ERP tenant identity regression suite
+      - name: Run ERP tenant identity regression suite shard
         timeout-minutes: 10
-        run: npm run test:erp-identity
+        env:
+          ENTRY_TEST_CONCURRENCY: 4
+        run: node scripts/run-ci-test-shard.mjs --suite=erp-identity --shard=${{ matrix.shard }}/2
 
   pdf-text:
     name: PDF receipt text extraction integration
