@@ -579,7 +579,7 @@ jobs:
         env:
           CI: true
       - name: Upload Playwright diagnostics
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v6
         with:
           name: playwright-diagnostics-shard-${{ matrix.shardIndex }}
