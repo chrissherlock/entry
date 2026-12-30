@@ -418,9 +418,38 @@ jobs:
           npm audit --package-lock-only
 
   browser-e2e:
-    name: Playwright browser acceptance smoke tests
+    name: Playwright — ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - id: smoke-startup
+            name: application startup
+            file: tests/browser/entry-smoke.spec.js
+            title: starts an isolated Entry instance and serves the browser application
+          - id: smoke-skip-link
+            name: ERP portal skip link
+            file: tests/browser/entry-smoke.spec.js
+            title: ERP portal skip link moves keyboard focus to the main landmark
+          - id: receivables-authentication
+            name: Receivables principal authentication
+            file: tests/browser/entry-fixtures.spec.js
+            title: provisions an isolated ERP and authenticates distinct Receivables principals
+          - id: catalog-admin-inventory
+            name: Catalog Admin inventory and bearer authorization
+            file: tests/browser/entry-fixtures.spec.js
+            title: Catalog Admin inventory UI and read-only bearer authorization are enforced in the browser
+          - id: receivables-debit-memo
+            name: Receivables debit memo and late fee workflows
+            file: tests/browser/entry-fixtures.spec.js
+            title: Receivables debit-memo and late-fee workbench enforces browser workflows and maker/checker controls
+          - id: novated-workbench
+            name: Novated workbench
+            file: tests/browser/entry-fixtures.spec.js
+            title: canonical Novated workbench loads Books account selectors and opening lifecycle controls
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -563,22 +592,25 @@ jobs:
           echo "FFmpeg executable:"
           ls -lah ~/.cache/ms-playwright/ffmpeg-1011/ || true
 
-      # Execute package.json's exact `scripts["test:e2e"]` command directly
-      # without booting the npm CLI on warm-cache runners.
-      - name: Run browser acceptance tests
+      # One matrix entry runs one existing test case on one fresh hosted runner.
+      - name: Run single browser acceptance test
         timeout-minutes: 4
         run: |
           set -euo pipefail
           export PATH="$PWD/node_modules/.bin:$PATH"
-          eval "$(node -p 'require("./package.json").scripts["test:e2e"]')"
+          echo "Runner: $RUNNER_NAME"
+          echo "Selected test: $PLAYWRIGHT_TEST_TITLE"
+          ./node_modules/.bin/playwright test "$PLAYWRIGHT_TEST_FILE" --grep "$PLAYWRIGHT_TEST_TITLE" --workers=1
         env:
           CI: true
+          PLAYWRIGHT_TEST_FILE: ${{ matrix.file }}
+          PLAYWRIGHT_TEST_TITLE: ${{ matrix.title }}
 
       - name: Upload Playwright diagnostics
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: playwright-diagnostics
+          name: playwright-diagnostics-${{ matrix.id }}
           path: |
             test-results/
             playwright-report/
