@@ -324,11 +324,22 @@ function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflic
         .map(([res, actions], resIdx) => {
           const isFirst = resIdx === 0;
           const borderTop = isFirst && modIdx > 0 ? 'border-top:1px solid var(--ux-border-strong);' : 'border-top:1px solid var(--ux-border);';
-          const actionText = sortActions(actions).map(formatActionLabel).join(' · ');
+          const sortedActs = sortActions(actions);
+          const actionText = sortedActs.map(formatActionLabel).join(' · ');
+          const hasIntraSod = (sodConflicts || []).some((c) => {
+            const [mA, rA] = String(c.a || '').split(':');
+            const [mB, rB] = String(c.b || '').split(':');
+            return mA === modKey && rA === res && mB === modKey && rB === res;
+          });
+          const subroleName = nameResourceSubrole(modKey, res, sortedActs, hasIntraSod);
+          const subroleStyle = hasIntraSod
+            ? 'color:var(--ux-warning-text,#92400e);font-weight:600;'
+            : 'color:var(--ux-text-primary);font-weight:500;';
           return `<tr>
-            <td style="${borderTop}padding:6px 12px 6px 0;font-weight:600;white-space:nowrap;width:190px;vertical-align:top;">${isFirst ? esc(modLabel) : ''}</td>
-            <td style="${borderTop}padding:6px 12px;color:var(--ux-text-secondary);white-space:nowrap;width:165px;vertical-align:top;">${esc(formatResourceLabel(res, modKey))}</td>
-            <td style="${borderTop}padding:6px 0 6px 12px;font-size:var(--text-sm);vertical-align:top;">${esc(actionText)}</td>
+            <td style="${borderTop}padding:6px 12px 6px 0;font-weight:600;white-space:nowrap;width:170px;vertical-align:top;">${isFirst ? esc(modLabel) : ''}</td>
+            <td style="${borderTop}padding:6px 12px;color:var(--ux-text-secondary);white-space:nowrap;width:155px;vertical-align:top;">${esc(formatResourceLabel(res, modKey))}</td>
+            <td style="${borderTop}padding:6px 12px;${subroleStyle}vertical-align:top;">${esc(subroleName)}</td>
+            <td style="${borderTop}padding:6px 0 6px 12px;color:var(--ux-text-secondary);vertical-align:top;">${esc(actionText)}</td>
           </tr>`;
         })
         .join('');
@@ -345,6 +356,7 @@ function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflic
               <tr>
                 <th scope="col" style="text-align:left;padding:4px 12px 6px 0;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Module</th>
                 <th scope="col" style="text-align:left;padding:4px 12px 6px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Resource</th>
+                <th scope="col" style="text-align:left;padding:4px 12px 6px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Subrole</th>
                 <th scope="col" style="text-align:left;padding:4px 0 6px 12px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Permissions</th>
               </tr>
             </thead>
