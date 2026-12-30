@@ -16,6 +16,7 @@ export function createTraceStore({
   maxEventsPerTrace = DEFAULT_MAX_EVENTS_PER_TRACE,
   maxQueuedEvents = DEFAULT_MAX_QUEUED_EVENTS,
   database = null,
+  workerFactory = (url, options) => new Worker(url, options),
 } = {}) {
   for (const [name, value] of Object.entries({ maxTraces, retentionDays, maxEventsPerTrace, maxQueuedEvents })) {
     if (!Number.isSafeInteger(value) || value < 1) {
@@ -205,7 +206,7 @@ export function createTraceStore({
   prune();
 
   if (asynchronousWriter) {
-    worker = new Worker(new URL('./trace-store-worker.js', import.meta.url), {
+    worker = workerFactory(new URL('./trace-store-worker.js', import.meta.url), {
       workerData: {
         dbPath: path.resolve(dbPath),
         maxTraces,
@@ -213,6 +214,9 @@ export function createTraceStore({
         maxEventsPerTrace,
       },
     });
+    if (!worker || typeof worker.on !== 'function' || typeof worker.postMessage !== 'function') {
+      throw new TypeError('workerFactory must return a Worker-compatible instance.');
+    }
     worker.on('message', (message) => {
       if (message.type === 'written' || message.type === 'write-error') {
         inFlight = false;
