@@ -728,9 +728,9 @@ export async function renderV2RolesManager(container, capPayload = {}) {
             const borderTop = idx > 0 ? 'border-top:1px solid var(--ux-border);' : '';
             const selectBorder = rowConflicts.length > 0 ? 'border-color:var(--ux-warning,#d97706);' : '';
             return `<tr>
-              <td style="${borderTop}padding:10px 14px 8px 0;font-weight:600;font-size:var(--text-xs);color:var(--ux-text-secondary);white-space:nowrap;width:175px;vertical-align:top;">${esc(formatResourceLabel(resource, mod.module))}</td>
-              <td style="${borderTop}padding:6px 0 10px;vertical-align:top;">
-                <select class="v2-input" data-subrole-select="${esc(rowKey)}" aria-label="${esc(`${mod.label} ${formatResourceLabel(resource, mod.module)} subrole`)}" style="display:block;width:320px;max-width:100%;padding:5px 10px;font-size:var(--text-sm);${selectBorder}">
+              <td style="${borderTop}padding:13px 16px 10px 0;font-weight:600;font-size:var(--text-sm);color:var(--ux-text-primary);white-space:nowrap;width:185px;vertical-align:top;line-height:1.3;">${esc(formatResourceLabel(resource, mod.module))}</td>
+              <td style="${borderTop}padding:8px 0 10px;vertical-align:top;">
+                <select class="v2-input" data-subrole-select="${esc(rowKey)}" aria-label="${esc(`${mod.label} ${formatResourceLabel(resource, mod.module)} subrole`)}" style="display:block;width:320px;max-width:100%;height:34px;min-height:34px;padding:4px 10px;font-size:var(--text-sm);${selectBorder}">
                   ${optionsHtml}
                 </select>
                 <div style="margin-top:4px;">${permsSummaryHtml}</div>
@@ -740,11 +740,11 @@ export async function renderV2RolesManager(container, capPayload = {}) {
             </tr>`;
           })
           .join('');
-        return `<fieldset style="border:1px solid var(--ux-border);border-radius:8px;padding:8px 14px;margin:0;">
-          <legend style="font-weight:600;font-size:var(--text-xs);padding:0 6px;">${esc(mod.label)}</legend>
+        return `<fieldset style="border:1px solid var(--ux-border);border-radius:8px;padding:10px 16px 8px;margin:0;">
+          <legend style="font-weight:700;font-size:var(--text-sm);color:var(--ux-text-primary);padding:0 8px;">${esc(mod.label)}</legend>
           <table style="width:100%;border-collapse:collapse;table-layout:fixed;">
             <colgroup>
-              <col style="width:175px;" />
+              <col style="width:185px;" />
               <col />
             </colgroup>
             <tbody>${resourceRowsHtml}</tbody>
