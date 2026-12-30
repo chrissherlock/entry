@@ -2114,19 +2114,22 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
     fifoItem.id,
     { movementDate: '2026-06-02', quantity: 10, unitCost: '10.00', offsetAccountId: cash.id },
     active.id,
-    admin
+    admin,
+    'stock-test:fifo-purchase-1'
   );
   inventory.recordInventoryPurchase(
     fifoItem.id,
     { movementDate: '2026-06-03', quantity: 10, unitCost: '20.00', offsetAccountId: cash.id },
     active.id,
-    admin
+    admin,
+    'stock-test:fifo-purchase-2'
   );
   const fifoSale = inventory.recordInventorySale(
     fifoItem.id,
     { movementDate: '2026-06-04', quantity: 12 },
     active.id,
-    admin
+    admin,
+    'stock-test:fifo-sale-1'
   );
   assert.equal(fifoSale.cogsCents, 14000); // $140.00
   assert.equal(fifoSale.item.quantityOnHand, 8);
@@ -2149,26 +2152,30 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
     avgItem.id,
     { movementDate: '2026-06-02', quantity: 10, unitCost: '10.00', offsetAccountId: cash.id },
     active.id,
-    admin
+    admin,
+    'stock-test:avg-purchase-1'
   );
   inventory.recordInventoryPurchase(
     avgItem.id,
     { movementDate: '2026-06-03', quantity: 10, unitCost: '20.00', offsetAccountId: cash.id },
     active.id,
-    admin
+    admin,
+    'stock-test:avg-purchase-2'
   );
   const avgSale = inventory.recordInventorySale(
     avgItem.id,
     { movementDate: '2026-06-04', quantity: 4 },
     active.id,
-    admin
+    admin,
+    'stock-test:avg-sale-1'
   );
   assert.equal(avgSale.cogsCents, 6000); // 4 * $15 = $60.00
   const countAdj = inventory.recordPhysicalCount(
     avgItem.id,
     { movementDate: '2026-06-30', countedQuantity: 14 },
     active.id,
-    admin
+    admin,
+    'stock-test:avg-count-1'
   );
   assert.equal(countAdj.quantityDelta, -2);
   assert.equal(countAdj.adjustmentCents, 3000); // 2 * $15 = $30.00 shrinkage
