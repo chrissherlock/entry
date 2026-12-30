@@ -1353,19 +1353,17 @@ This closes the first repository-source/configuration pass, but does not inspect
 
 The shared SQLite migration runner is consumed by both Books database setup and the diagnostic trace store, but its current source dependency points back into Books:
 
-- `src/models/shared/migrations.js` imports `utcNowIso` from `src/models/ledger/db.js`.
-- `src/models/ledger/db.js` imports `runMigrations` from `src/models/shared/migrations.js` and itself imports the neutral `utcNowIso` primitive from `packages/shared-runtime/index.js`.
-- `src/models/core/db.js` and `src/models/diagnostics/trace-store.js` also import `runMigrations` directly. Core database migration and diagnostic trace-store construction therefore load the Books database module merely to obtain a generic timestamp helper.
+- `src/models/shared/migrations.js` imports `utcNowIso` directly from `packages/shared-runtime/index.js`; the shared runner no longer imports Books database internals.
+- `src/models/ledger/db.js` imports `runMigrations` from `src/models/shared/migrations.js` and imports `utcNowIso` from shared-runtime for Books-owned database operations.
+- `src/models/core/db.js` and `src/models/diagnostics/trace-store.js` also import `runMigrations` directly. These consumers no longer load the Books database module through the migration runner.
 
-This establishes a source-level circular dependency:
+The previous source-level circular dependency (`src/models/ledger/db.js → src/models/shared/migrations.js → src/models/ledger/db.js`) is removed by the neutral shared-runtime import.
 
-`src/models/ledger/db.js → src/models/shared/migrations.js → src/models/ledger/db.js`
+The intended dependency direction is that the migration runner consumes neutral platform/runtime primitives and is then consumed by database-owning components such as Books, Core and diagnostics. It must not depend on one of those consumers. `src/models/shared/migrations.js` now imports the existing `packages/shared-runtime` `utcNowIso` export directly; no new timestamp utility or migration framework is required.
 
-The intended dependency direction is that the migration runner consumes neutral platform/runtime primitives and is then consumed by database-owning components such as Books, Core and diagnostics. It must not depend on one of those consumers. The existing `packages/shared-runtime` `utcNowIso` export is the appropriate neutral dependency; no new timestamp utility or migration framework is required.
+**Ownership and remediation:** [#1134](https://github.com/chrissherlock/entry/issues/1134) owns replacing the Books import with the existing shared-runtime primitive, preserving migration behaviour, and adding focused dependency/regression verification. The code change and static dependency regression are implemented on `work/1134-neutral-migration-runner`; final acceptance follows CI. #1109 records the dependency and its consumers; it does not absorb the code change.
 
-**Ownership and remediation:** [#1134](https://github.com/chrissherlock/entry/issues/1134) owns replacing the Books import with the existing shared-runtime primitive, preserving migration behaviour, and adding focused dependency/regression verification. #1109 records the dependency and its consumers; it does not absorb the code change.
-
-**Status:** CONFIRMED SOURCE-LEVEL DEPENDENCY DEFECT; runtime impact and regression behaviour remain to be verified. Source inspection only; no tests executed in this catalogue pass.
+**Status:** IMPLEMENTED — awaiting focused/full CI verification. The source dependency now points only to shared-runtime; no migration policy, schema version or database ownership change is made.
 
 ### 11.24.14 Shared CSV and UI package consumer boundaries
 
