@@ -79,6 +79,8 @@ Boundary compliance is verified by `test/unit/shared/satellite-module-boundaries
 
 ## Platform Core, Catalog, ERP and shared middleware dependencies
 
+The shared schema migration runner (`src/models/shared/migrations.js`) must import generic timestamp primitives directly from `packages/shared-runtime/index.js`; it must not import the Books ledger database. Books, Core and diagnostics consume the shared migration runner, not vice versa.
+
 Core, Catalog and ERP platform services, controllers and shared middleware must import generic transaction and timestamp primitives from `packages/shared-runtime/index.js`. They must not import `utcNowIso` or `withTransaction` from the Books-owned `src/models/ledger/db.js` facade.
 
 The Core controller must use `formatMinorUnits(cents, 2)` from shared-runtime for fixed two-decimal integer-cent output. It must not import `formatCentsToDecimal` from Books accounting helpers.

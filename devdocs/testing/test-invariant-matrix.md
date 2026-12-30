@@ -550,6 +550,8 @@ The executable route suite is `test/integration/core/core-route-authorization.te
 
 | Satellite runtime modules import generic transaction/time/tracing primitives from `packages/shared-runtime`; the Books DB compatibility facade delegates those primitives to the shared package; only documented `normalizeUtcTimestamp` domain exceptions remain. | Shared runtime and satellite dependency boundary | `test/unit/shared/satellite-module-boundaries.test.js` (#1121 AC-03.1 / AC-04.1) | Pure unit/architecture | Static assertions cover 23 runtime consumers, the Books compatibility exports and the two approved domain-specific timestamp imports; five migration/legacy scripts remain separately dispositioned. Tests are added but not yet executed. |
 
+| The shared schema migration runner imports `utcNowIso` from shared-runtime and has no dependency on the Books ledger database; Books, Core and diagnostics consume the runner. | `src/models/shared/migrations.js`, `src/models/ledger/db.js`, `src/models/core/db.js`, `src/models/diagnostics/trace-store.js` | `test/unit/shared/migration-runner-boundary.test.js` (#1134 AC-03.1) and `test/migrations/shared/schema-versioning.test.js` | Static dependency-direction regression plus shared migration behaviour tests; focused Core and trace-store tests remain part of full verification. |
+
 ## Platform dependency boundary — #1135
 
 | Invariant | Enforcement boundary | Executable regression coverage | Expected result |

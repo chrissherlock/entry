@@ -1361,6 +1361,8 @@ The production app wiring regression asserts that Catalog-backed `createApp()` p
 
 Exact-head verification: PR #973 tested head `cd727e6bfd1c28a23da9ce0cb16bdd523b0c18d3`, merged as `e7cfcebaef11f3b69a98223ae9130a44646cd31b`; [CI run 51967146586](https://github.com/chrissherlock/entry/actions/runs/51967146586) passed all nine jobs. Four Node shards reported 1,384 tests (1,377 passed, 7 skipped, 0 failed); the accounting, compatibility and ERP tenant identity release-gate steps, Playwright, PDF extraction, Tesseract OCR, dependency security and directive governance also passed.
 
+| `test/unit/shared/migration-runner-boundary.test.js` | Pure unit / architecture | Shared migration runner has no dependency on Books ledger DB; Books, Core and diagnostics consume the shared runner. | `src/models/shared/migrations.js`, `src/models/ledger/db.js`, `src/models/core/db.js`, `src/models/diagnostics/trace-store.js`. | Run via `node --test test/unit/shared/migration-runner-boundary.test.js`; pairs with `test/migrations/shared/schema-versioning.test.js` and Core/trace-store integration tests. |
+
 ## #1135 platform dependency boundary regression
 
 | Test path | Layer | Invariant / scope | Enforcement points | Evidence boundary |
