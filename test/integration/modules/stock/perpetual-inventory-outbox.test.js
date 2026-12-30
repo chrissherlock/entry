@@ -763,3 +763,99 @@ test('#1202: Stock reverses posted sale, count-shrinkage and count-overage movem
     }
   }
 });
+
+
+test('#1202: concurrent requests with the same correction key converge on one compensating movement', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventoryA = createInventory(db, { entityId: 'entity-stock-reversal-same-key' });
+    const inventoryB = createInventory(db, { entityId: 'entity-stock-reversal-same-key' });
+    const item = inventoryA.createInventoryItem({
+      sku: 'REVERSAL-SAME-KEY', name: 'Same Key Reversal Item', costingMethod: 'fifo',
+      inventoryAccountId: 1300, cogsAccountId: 5100,
+    }, 1);
+    const purchase = inventoryA.recordInventoryPurchase(item.id, {
+      movementDate: '2026-12-30', quantity: 1, unitCostCents: 2000, offsetAccountId: 1100,
+    }, 1, null, 'stock-reversal-same-key-purchase');
+    const originalMovementId = db.prepare('SELECT id FROM inventory_movements WHERE item_id = ?').get(item.id).id;
+    db.prepare("UPDATE stock_inventory_outbox SET status = 'posted', ledger_event_id = 741, journal_entry_id = 941 WHERE id = ?").run(purchase.posting.outboxEventId);
+    db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 941 WHERE id = ?").run(originalMovementId);
+    const command = () => ({
+      reversalDate: '2026-12-31',
+      reason: 'Concurrent identical correction requests must converge safely.',
+    });
+    const outcomes = await Promise.all([
+      Promise.resolve().then(() => inventoryA.reverseInventoryMovement(originalMovementId, command(), 1, null, 'stock-reversal-same-key-command')),
+      Promise.resolve().then(() => inventoryB.reverseInventoryMovement(originalMovementId, command(), 1, null, 'stock-reversal-same-key-command')),
+    ]);
+    assert.equal(outcomes[0].compensatingMovementId, outcomes[1].compensatingMovementId);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_movement_corrections WHERE original_movement_id = ?').get(originalMovementId).count, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM stock_inventory_outbox WHERE event_type = 'STOCK_INVENTORY_MOVEMENT_REVERSED'").get().count, 1);
+  } finally {
+    db.close();
+  }
+});
+
+test('#1202: pending Stock compensation survives database restart and dispatches the same durable outbox intent', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-stock-reversal-restart-'));
+  const dbPath = path.join(dir, 'stock.db');
+  let db = openStockDatabase(dbPath);
+  try {
+    let inventory = createInventory(db, { entityId: 'entity-stock-reversal-restart' });
+    const item = inventory.createInventoryItem({
+      sku: 'REVERSAL-RESTART', name: 'Restart Reversal Item', costingMethod: 'fifo',
+      inventoryAccountId: 1300, cogsAccountId: 5100,
+    }, 1);
+    const purchase = inventory.recordInventoryPurchase(item.id, {
+      movementDate: '2026-12-30', quantity: 2, unitCostCents: 2250, offsetAccountId: 1100,
+    }, 1, null, 'stock-reversal-restart-purchase');
+    const originalMovementId = db.prepare('SELECT id FROM inventory_movements WHERE item_id = ?').get(item.id).id;
+    db.prepare("UPDATE stock_inventory_outbox SET status = 'posted', ledger_event_id = 751, journal_entry_id = 951 WHERE id = ?").run(purchase.posting.outboxEventId);
+    db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 951 WHERE id = ?").run(originalMovementId);
+    const reversal = inventory.reverseInventoryMovement(originalMovementId, {
+      reversalDate: '2026-12-31',
+      reason: 'Persist the compensating intent before restarting the Stock process.',
+    }, 1, null, 'stock-reversal-restart-command');
+    const compensatingMovementId = reversal.compensatingMovementId;
+    const outboxEventId = reversal.posting.outboxEventId;
+    db.close();
+
+    db = openStockDatabase(dbPath);
+    inventory = createInventory(db, { entityId: 'entity-stock-reversal-restart' });
+    assert.equal(inventory.getInventoryItem(item.id, 1).quantityOnHand, 0);
+    const correction = db.prepare(`
+      SELECT status, compensating_movement_id AS movementId, compensating_outbox_event_id AS outboxEventId
+      FROM stock_inventory_movement_corrections WHERE original_movement_id = ?
+    `).get(originalMovementId);
+    assert.equal(correction.status, 'pending');
+    assert.equal(correction.movementId, compensatingMovementId);
+    assert.equal(correction.outboxEventId, outboxEventId);
+
+    const dispatched = await dispatchSharedOutbox(db, {
+      tableName: 'stock_inventory_outbox',
+      sourceSystem: 'entry.stock',
+      requestPrefix: 'req_stock_reversal_restart',
+      erpBooksBaseUrl: 'http://127.0.0.1:3000',
+      moduleGuid: '7f8a2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d',
+      ledgerId: 1,
+      fetchImpl: async () => new Response(JSON.stringify({ eventId: 752, journalEntryId: 952 }), {
+        status: 201, headers: { 'content-type': 'application/json' },
+      }),
+      onPosted: (event, _payload, _body, acknowledgement) => {
+        db.prepare("UPDATE inventory_movements SET journal_entry_id = ?, posting_status = 'posted' WHERE id = ?")
+          .run(Number(acknowledgement.journalEntryId), Number(event.aggregate_id));
+        db.prepare(`
+          UPDATE stock_inventory_movement_corrections
+          SET status = 'posted', compensating_ledger_event_id = ?, compensating_journal_entry_id = ?
+          WHERE compensating_movement_id = ?
+        `).run(Number(acknowledgement.eventId), Number(acknowledgement.journalEntryId), Number(event.aggregate_id));
+      },
+    });
+    assert.equal(dispatched.posted, 1);
+    assert.equal(db.prepare('SELECT status FROM stock_inventory_movement_corrections WHERE original_movement_id = ?').get(originalMovementId).status, 'posted');
+    assert.equal(db.prepare('SELECT status FROM stock_inventory_outbox WHERE id = ?').get(outboxEventId).status, 'posted');
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
