@@ -16,9 +16,9 @@ export default defineConfig({
   timeout: 30_000,
   expect: { timeout: 5_000 },
   outputDir: 'test-results',
-  // CI shards emit mergeable blob reports; local runs retain the list and HTML reporters.
+  // CI writes test results directly to each shard's log; local runs also retain HTML.
   reporter: process.env.CI
-    ? [['blob', { outputDir: 'blob-report' }]]
+    ? [['list']]
     : [['list'], ['html', { outputFolder: 'playwright-report', open: 'never' }]],
   use: {
     browserName: 'chromium',
