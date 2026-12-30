@@ -733,6 +733,17 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   await expect(duplicateButton).toBeEnabled();
   const duplicateRequestPromise = page.waitForRequest((request) =>
     isLateFeeAssessment(request.url()) && request.method() === 'POST', { timeout: 10_000 });
+  // Register the response waiter before submission as well: a fast response can
+  // arrive between awaiting the request and installing a later response waiter.
+  const duplicateResponsePromise = page.waitForResponse((response) => {
+    const request = response.request();
+    return isLateFeeAssessment(response.url()) &&
+      request.method() === 'POST' &&
+      request.postDataJSON()?.documentNumber === 'PW-AR-187-LF-DUPLICATE';
+  }, { timeout: 10_000 }).then(
+    (response) => ({ response }),
+    (error) => ({ error }),
+  );
   await duplicateButton.click();
   let duplicateRequest;
   try {
@@ -747,9 +758,12 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   }
   let duplicateResponse;
   try {
-    duplicateResponse = await page.waitForResponse((response) => response.request() === duplicateRequest, {
-      timeout: 10_000,
-    });
+    const responseResult = await duplicateResponsePromise;
+    if (responseResult.error) throw responseResult.error;
+    duplicateResponse = responseResult.response;
+    if (duplicateResponse.request() !== duplicateRequest) {
+      throw new Error('Duplicate late-fee response did not match the submitted request.');
+    }
   } catch (error) {
     throw new Error('Second late-fee request started but no response arrived. ' + JSON.stringify({
       error: error.message,
