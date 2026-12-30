@@ -1637,11 +1637,11 @@ export function ensureAuthTables(db, options = {}) {
     // Legacy SQLite table rebuilds toggle PRAGMA foreign_keys = OFF, which SQLite
     // only honors outside an active transaction. Run those rebuilds before opening
     // the batched schema transaction when upgrading a legacy users table.
-    prepareLegacyUsersSchema(db);
+    timing.measure('legacyUsersPreflightMs', () => prepareLegacyUsersSchema(db));
     const runAuthSetup = () => {
       timing.measure('roleSetupMs', () => ensureRolesTable(db));
 
-      db.exec(`
+      timing.measure('authSchemaDdlMs', () => db.exec(`
         CREATE TABLE IF NOT EXISTS users (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           username TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -1753,9 +1753,9 @@ export function ensureAuthTables(db, options = {}) {
         CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
         CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC, id DESC);
         CREATE INDEX IF NOT EXISTS idx_audit_logs_target ON audit_logs(target_type);
-      `);
+      `));
 
-      ensureUsersTableColumns(db);
+      timing.measure('usersColumnEnsureMs', () => ensureUsersTableColumns(db));
 
       const sessionCols = db.prepare('PRAGMA table_info(sessions)').all();
       const sessionColNames = new Set(sessionCols.map((c) => c.name));
@@ -2000,7 +2000,7 @@ export function ensureAuthTables(db, options = {}) {
       }
     };
 
-    runInTransaction(db, runAuthSetup);
+    timing.measure('authSetupTransactionMs', () => runInTransaction(db, runAuthSetup));
 
     if (pendingSetupToken) {
       db._initialSetupToken = pendingSetupToken;
@@ -3206,6 +3206,10 @@ export function rebindBooksSystemCurrencyAnchor(db, {
 }
 
 export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
+  const timing = createSchemaTiming('createDatabase', {
+    dbName: 'books',
+    dbPathKind: dbPath === ':memory:' ? 'memory' : 'file',
+  });
   let attachmentsDir;
   let autoTempAttachmentsDir = null;
 
@@ -3223,7 +3227,7 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   }
   fs.mkdirSync(attachmentsDir, { recursive: true });
 
-  const db = new DatabaseSync(dbPath);
+  const db = timing.measure('databaseOpenMs', () => new DatabaseSync(dbPath));
   db.attachmentsDir = attachmentsDir;
   if (autoTempAttachmentsDir) {
     const origClose = db.close.bind(db);
@@ -3263,13 +3267,13 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
     }
   }
 
-  const existingAccountsTable = db
+  const existingAccountsTable = timing.measure('accountsTableProbeMs', () => db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'accounts'")
-    .get();
+    .get());
 
   // Capture the actual on-disk alpha database before any ensure-schema helper
   // can make additive changes. The shared runner must not overwrite this copy.
-  const startingSchemaVersion = getSchemaVersion(db);
+  const startingSchemaVersion = timing.measure('startingSchemaVersionReadMs', () => getSchemaVersion(db));
   if (existingAccountsTable && dbPath !== ':memory:' && startingSchemaVersion < 7) {
     db.exec('PRAGMA wal_checkpoint(FULL);');
     const preUpgradeBackup = `${dbPath}.pre-v7.bak`;
@@ -3292,10 +3296,12 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
   }
 
   try {
-    ensureBooksCoreSchema(db, { ...options, dbPath, attachmentsDir, existingAccountsTable: Boolean(existingAccountsTable) });
-    ensureAccountAccessTierColumn(db);
+    timing.measure('coreSchemaAndAuthMs', () => {
+      ensureBooksCoreSchema(db, { ...options, dbPath, attachmentsDir, existingAccountsTable: Boolean(existingAccountsTable) });
+      ensureAccountAccessTierColumn(db);
+    });
 
-    runMigrations(db, {
+    timing.measure('versionedMigrationsMs', () => runMigrations(db, {
       dbName: 'books',
       dbPath,
       appVersion: APP_VERSION,
@@ -3492,15 +3498,17 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
           },
         },
       ],
-    });
+    }));
   } catch (error) {
     try {
       db.close();
     } catch {
       // Preserve the original startup error.
     }
+    timing.emit({ outcome: 'error' });
     throw error;
   }
+  timing.emit({ outcome: 'success' });
   return db;
 }
 

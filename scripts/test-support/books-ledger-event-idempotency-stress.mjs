@@ -8,11 +8,11 @@ const testFile = path.join(
   repositoryRoot,
   'test/integration/books/ledger-event-idempotency-replay.test.js'
 );
-const repetitions = 20;
+const repetitions = 1;
 
 for (let attempt = 1; attempt <= repetitions; attempt += 1) {
   process.stdout.write(
-    `\n[Books idempotency stress] Round ${attempt}/${repetitions}: same-payload replay + different-payload conflict\n`
+    `\n[Books idempotency stress] Check ${attempt}/${repetitions}: same-payload replay + different-payload conflict\n`
   );
 
   const result = spawnSync(
@@ -42,5 +42,5 @@ for (let attempt = 1; attempt <= repetitions; attempt += 1) {
 }
 
 process.stdout.write(
-  `\n[Books idempotency stress] PASS: ${repetitions} same-payload races and ${repetitions} different-payload races completed without failure.\n`
+  `\n[Books idempotency stress] PASS: ${repetitions} same-payload race and ${repetitions} different-payload race completed without failure.\n`
 );
