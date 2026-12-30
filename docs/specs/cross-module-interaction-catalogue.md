@@ -2680,3 +2680,124 @@ Each distinct business meaning and receiver-owned capability gets its own contra
 - This section establishes fields and responsibility boundaries. It does not complete #1131's machine-enforced registry, #1104's security architecture, actor/audit implementation or each module's remediation.
 
 **AC-02.1 conclusion:** The canonical contract record, contract-type semantics, required type-specific fields, producer/receiver responsibilities and current-source reconciliation rules are specified. The mismatch between generic envelope specification and live Books event path is explicit rather than silently normalised. This gate is ready for architecture review; this does not claim the target schema or all responsibility rules are already enforced in production.
+
+### G. Representative completed contract entries
+
+These profiles apply the canonical fields above to the representative paths named by AC-02.1. They document business intent and the current implementation separately. A source-backed gap is not converted into a target guarantee. The profile is complete as a contract definition even where the implementation is PARTIAL or violates the API-only boundary.
+
+#### G.1 Receivables → Books: customer cash receipt recorded
+
+| Contract field | Contract definition |
+|---|---|
+| Contract identity/type/version | AR-CASH-RECEIVED; BUSINESS_EVENT; current Books ledger-event API version 1, with event-specific business schema version to be registered by #1131. |
+| Producer / receiver / owner | Producer and fact owner: Receivables. Receiver and accounting owner: Books. |
+| Business meaning | A customer receipt has been recorded in the Receivables domain. It does not assert that the funds have cleared the bank and does not prescribe a journal. |
+| Trigger / preconditions | Receivables commits the receipt and its outbox event as one producer-side transaction. Receipt identity, customer/party, amount, currency, receipt date and allocation/unapplied state must be valid in Receivables. |
+| Request facts / scope | AR_CASH_RECEIVED; producer event identity and stable idempotency key; sourceSystem entry.books.ar; entityId and ledgerId; effectiveDate; externalRef; request/correlation context; payload contains the Receivables-owned receipt facts needed by Books. Amount/currency and receipt identity must be bound to the same entity/ledger. Exact event payload schema remains to be made machine-readable by #1131. |
+| Producer obligations | Validate and persist the authoritative receipt/allocation state; atomically persist outbox row; publish the fact and stable key; retain the source receipt/event identity for reconciliation. Do not send debit/credit instructions. |
+| Receiver obligations | Books verifies producer trust and ledger/entity scope; validates receipt facts and Books posting policy; derives the AR-owned cash-clearing/unapplied-cash journal; enforces idempotency and commits inbox plus journal atomically. |
+| Acknowledgement / result | Books returns receiver ledger-event ID and journal-entry ID. Receivables marks its outbox item delivered only after validating the acknowledgement against the attempted event/key and required result identifiers. |
+| Failure / recovery / reconciliation | Retry transient/timeout outcomes with the same key; reject mismatched duplicate payload; dead-letter permanent failures; reconcile Receivables receipt/event identity to Books event and journal. Bank clearance is a separate Treasury fact and must not be inferred from receipt capture. |
+| Security / provenance | Receiver authenticates the technical Receivables producer. Initiating actor and any delegated authority must be separate provenance fields; technical producer signature alone does not establish the human initiator (#1102/#1103/#1104). |
+| Current status / evidence | Production outbox-to-Books path exists. Current event is documented and source-backed; per-event machine schema and universal initiating-actor lineage remain gaps (#1131, #1102/#1103/#1104). |
+
+#### G.2 Treasury → Books: bank-evidenced AR receipt settlement
+
+| Contract field | Contract definition |
+|---|---|
+| Contract identity/type/version | TREASURY-AR-RECEIPT-SETTLED; BUSINESS_EVENT; current Books ledger-event API version 1; event-specific schema registration remains #1131 work. |
+| Producer / receiver / owner | Producer and settlement-fact owner: Treasury. Receiver and accounting owner: Books. Receivables remains owner of the original customer receipt and its allocations. |
+| Business meaning | A positive receipt transaction has been matched to imported bank-statement evidence and the already-posted AR receipt. This is bank settlement evidence, not a second customer receipt and not invoice allocation. |
+| Trigger / preconditions | Treasury imports/reconciles a bank statement line, identifies the linked AR receipt event/journal, verifies amount/currency and source references, then commits the settlement fact and outbox row atomically. |
+| Request facts / scope | TREASURY_AR_RECEIPT_SETTLED; stable Treasury event/idempotency identity; sourceSystem entry.treasury; entityId/ledgerId; effectiveDate; source AR event/journal references; bank statement line/reference; amount and currency; Treasury settlement evidence. All references must resolve in the same entity and ledger. |
+| Producer obligations | Own bank-statement evidence and matching decision; never mutate Receivables receipt allocations; atomically persist settlement and outbox; preserve source AR and statement identifiers. |
+| Receiver obligations | Books verifies Treasury producer trust and scope; confirms the referenced AR_CASH_RECEIVED event and journal exist in the same entity/ledger and have the expected AR-owned clearing/unapplied-cash lines; validates amount/currency/control-account ownership; derives the fixed settlement posting under Books rules. |
+| Acknowledgement / result | Books returns ledger-event and journal-entry IDs. Treasury marks the statement line SETTLED only after validating the Books acknowledgement. |
+| Failure / recovery / reconciliation | Same-key retry handles timeout-after-commit without duplicate posting. Reconciliation joins bank statement line → Treasury event → source AR event/journal → Books settlement event/journal. Reversal is a separate evidenced reversal fact, not mutation of the original settlement. |
+| Security / provenance | Treasury technical producer proof and initiating operator/actor are separate. The settlement must preserve bank evidence and operator/approval provenance; human actor/delegation lineage remains #1102/#1103/#1104 work. |
+| Current status / evidence | Production path and Books-side source validation are present; catalogue §11.26.16 records the Books cash-posting lineage. Do not conflate this with AR receipt capture. |
+
+#### G.3 Payroll → Books: payroll journal posting command
+
+| Contract field | Contract definition |
+|---|---|
+| Contract identity/type/version | PAYROLL-JOURNAL-POST; COMMAND; Books accounting command contract version to be explicitly registered; current command is journal.post_external. |
+| Producer / receiver / owner | Requester and payroll-fact owner: Payroll. Receiver and journal/accounting owner: Books. |
+| Business meaning | Payroll requests Books to post the authorised payroll run result. Payroll supplies payroll-derived totals and source references; Books remains responsible for accepting the command and enforcing its accounting controls. |
+| Trigger / preconditions | Payroll calculation batch/run is finalised and its durable posting operation is recorded before the Books command is invoked. The command must be bound to the exact payroll run/calculation batch and must not be reused for a changed payload. |
+| Request facts / scope | Command name journal.post_external; typed payroll journal intent; payroll run and calculation-batch identity/hash; effective date; ledger/entity scope; sourceSystem entry.payroll; idempotency/correlation identity; balanced payroll-derived totals and source references. Raw arbitrary journal lines are not an acceptable general module contract; any explicitly authorised journal-posting capability must be narrowly permissioned and validated. |
+| Producer obligations | Finalise and persist the payroll posting operation; calculate and attest payroll-owned totals; preserve run/batch identity and initiating actor; retry only with stable idempotency identity. |
+| Receiver obligations | Books authenticates and authorises the command; validates ledger/entity, period, accounts, tax and balance rules; applies command-specific validation; owns journal construction/persistence and returns journal identity. |
+| Acknowledgement / result | Durable Books command result and journal-entry ID, linked to payroll run/batch. Payroll updates its posting projection only after validating the result. |
+| Failure / recovery / reconciliation | A timeout must be resolved by querying/retrying the same command identity, not by issuing a new posting. Reconcile payroll run/batch totals to Books journal and payroll liability/control balances. Reversal is an explicit Books operation with source linkage. |
+| Security / provenance | Distinguish initiating payroll officer/system actor, delegated payroll-run authority and technical Payroll service identity. A service credential does not prove the initiating actor. |
+| Current status / evidence | Source contains durable payroll_posting_operations and a Books command path in run-lifecycle-service.js. The generic module-role registry's hybrid label does not describe this command. Exact command schema/enforcement and complete failure/recovery conformance remain verification/remediation work (#1131 and Payroll-specific issues). |
+
+#### G.4 Stock → Books: consumables purchase/consumption event
+
+| Contract field | Contract definition |
+|---|---|
+| Contract identity/type/version | STOCK-CONSUMABLE-FACT; BUSINESS_EVENT; current Books ledger-event API version 1; individual event payload schemas to be registered by #1131. |
+| Producer / receiver / owner | Producer and stock movement fact owner: Stock. Receiver and accounting owner: Books. |
+| Business meaning | A Stock-owned consumables purchase, consumption or adjustment has occurred. It reports the inventory/business fact; it does not prescribe a journal. |
+| Trigger / preconditions | Stock commits the consumables movement and outbox row atomically. The event must identify the underlying movement and distinguish purchase, consumption and adjustment. |
+| Request facts / scope | STOCK_CONSUMABLE_PURCHASED, STOCK_CONSUMABLE_CONSUMED or STOCK_CONSUMABLE_ADJUSTED; movement identity; stable idempotency key; entity/ledger scope; effective date; quantity/unit and monetary valuation facts required for the relevant event; source references and correlation context. |
+| Producer obligations | Validate quantity, unit, movement state and valuation inputs in Stock; atomically persist movement/outbox; preserve source movement identity; never supply GL lines or Books control-account instructions. |
+| Receiver obligations | Books authenticates Stock producer; validates event type/schema/scope and valuation facts; applies Books posting rules, account ownership and period controls; deduplicates and commits its event/journal result. |
+| Acknowledgement / result | Books returns ledger-event and journal-entry identities; Stock records delivery only after matching the acknowledgement to its event/key. |
+| Failure / recovery / reconciliation | Retry safely using the stable key; dead-letter permanent rejection; reconcile Stock movement/valuation totals to Books inventory/consumables accounts. Adjustments and reversals are distinct business facts. |
+| Security / provenance | Stock technical identity is distinct from initiating operator/worker and any delegated authority. Preserve actor and movement approval evidence. |
+| Current status / evidence | Separate consumables outbox path exists through stock_outbox and shared dispatch. This is distinct from Stock core inventory's direct in-process Books command, which violates the API-only boundary and remains owned by #1110/#1104. |
+
+#### G.5 Assets → Books: asset capitalisation event
+
+| Contract field | Contract definition |
+|---|---|
+| Contract identity/type/version | ASSET-CAPITALISED; BUSINESS_EVENT; current Books ledger-event API version 1; per-event payload schema registration remains #1131 work. |
+| Producer / receiver / owner | Producer and fixed-asset fact owner: Assets. Receiver and accounting owner: Books. |
+| Business meaning | An asset record has met Assets' capitalisation criteria and the asset was capitalised in the Assets domain. The event does not instruct Books which accounts or journal lines to use. |
+| Trigger / preconditions | Assets commits the capitalisation transition and outbox event atomically after validating asset identity, acquisition/capitalisation date, cost basis, entity/ledger and supporting evidence. |
+| Request facts / scope | ASSET_CAPITALIZED; asset ID and stable event/idempotency identity; entity/ledger; effective date; cost/currency; source acquisition reference; relevant asset class/useful-life and tax/accounting facts defined by the approved payload schema. |
+| Producer obligations | Own asset register, capitalisation decision, cost basis and supporting evidence; atomically persist event/outbox; preserve asset/source references and actor approval. |
+| Receiver obligations | Books validates producer trust, scope, event schema, currency/period and relevant Books control-account ownership; derives posting using Books-owned accounting policy; deduplicates and persists event/journal result. |
+| Acknowledgement / result | Books returns event and journal IDs; Assets stores the receiver result against the asset/capitalisation event. |
+| Failure / recovery / reconciliation | Retry with same key; dead-letter permanent validation failures; reconcile asset cost/register additions to Books fixed-asset control accounts. Depreciation and disposal are separate event contracts with their own payloads and rules. |
+| Security / provenance | Separate initiating asset officer/approver from Assets technical producer. Preserve evidence and delegation chain; do not infer actor from HMAC. |
+| Current status / evidence | Assets outbox producer and Books receiver path exist for capitalisation/depreciation/disposal events. Per-event schema completeness and universal provenance remain #1131/#1102/#1103/#1104 concerns. |
+
+#### G.6 Leasing → Books: lease lifecycle event
+
+| Contract field | Contract definition |
+|---|---|
+| Contract identity/type/version | LEASE-LIFECYCLE-FACT; BUSINESS_EVENT; live event names include lease.accepted, lease.commenced, lease.modified, lease.rate_adjusted, lease.casualty_settled, lease.terminated_early, lease.expired and lease.asset_disposed; enterprise names include LEASE_MODIFIED_OR_REMEASURED and related uppercase facts. A single versioned schema per event family is required. |
+| Producer / receiver / owner | Producer and lease lifecycle fact owner: Leasing. Receiver and accounting owner: Books. |
+| Business meaning | A lease agreement has undergone a specified lifecycle transition or remeasurement. Leasing reports the contractual fact and supporting lease calculations; Books independently applies accounting policy and posting rules. |
+| Trigger / preconditions | A validated Leasing domain transition commits before its outbox event is dispatched. Contract identity, transition, effective date, calculation inputs and entity/ledger must be internally consistent. |
+| Request facts / scope | Event type; lease/contract identity; stable event/idempotency key; entity/ledger; effective date; source references; versioned lease calculation facts needed for that transition (e.g. liability/ROU remeasurement inputs, rate, term or settlement values as applicable). Exact required fields vary by event and must be defined in event-specific schemas. |
+| Producer obligations | Validate the lease transition and calculations; commit state/outbox atomically; use an explicit event allowlist and event-specific payload schema before persistence; preserve contract/version and actor evidence; never send GL instructions. |
+| Receiver obligations | Books verifies Leasing producer identity and scope; validates event type/schema, source facts, posting rules and control-account ownership; derives the journal and returns durable result. |
+| Acknowledgement / result | Books event and journal IDs are returned and linked to the originating Leasing outbox event. |
+| Failure / recovery / reconciliation | Stable-key retry, permanent rejection/dead-letter and explicit correction/reversal/remeasurement events. Reconcile lease liability and ROU schedules to Books control accounts by entity/ledger and effective date. |
+| Security / provenance | Separate lease officer/approver, delegated authority and Leasing technical producer. Verify receiver-side producer proof; preserve initiating actor separately. |
+| Current status / evidence | Production producer/outbox/dispatcher path exists. The generic Leasing event route currently lacks producer-side allowlist and event-specific schema validation before outbox persistence; #1118 owns that gap. Registry metadata also requires reconciliation by #1131. |
+
+### H. Contract ownership and review RACI
+
+RACI is assigned by role, not by individual name. A is accountable for the decision/result; R performs the work; C is consulted; I is informed. Each contract has one accountable business owner and one accountable receiver owner for its own domain responsibilities; the shared architecture/security reviewers do not take over either module's business ownership.
+
+| Activity | Producer module owner | Receiver module owner | Cross-module architecture (#1109) | Security/provenance architecture (#1104/#1102/#1103) | Registry/conformance (#1131) |
+|---|---|---|---|---|---|
+| Define business fact/intent and source schema | A/R | C | C | C | I |
+| Define receiver operation, validation and result | C | A/R | C | C | I |
+| Approve interaction type and ownership boundary | R | R | A | C | C |
+| Define authentication, authorisation, delegation and scope requirements | R | R | C | A | C |
+| Define initiating actor and audit/causation lineage | R | R | C | A | C |
+| Define idempotency, delivery, acknowledgement and recovery mechanics | R | A/R for receiver outcome | C | C | C |
+| Define financial posting/accounting policy | C | A/R (Books) | I | C | I |
+| Maintain canonical machine-readable schema/registry and CI conformance | R for producer schema | R for receiver schema | C | C | A |
+| Approve breaking change/deprecation affecting both ends | R | R | A for catalogue coordination | C | C |
+| Verify source implementation and update catalogue evidence | R | R | A | C | C |
+
+**Ownership rule:** the producer cannot approve a receiver's internal processing or claim receiver acceptance; the receiver cannot redefine the producer's business fact. Both owners must accept a cross-module contract change. #1109 coordinates the catalogue and boundary; it does not become the implementation owner of every module contract.
+
+**AC-02.1 evidence mapping:** G.1–G.6 provide the completed representative producer/receiver contract profiles for Receivables, Treasury, Payroll, Stock, Assets and Leasing. Section H provides the ownership/RACI matrix. Sections A–F provide the canonical template, type semantics, responsibility boundary, required fields, source reconciliation and review rules.
