@@ -6,6 +6,7 @@
 
 import crypto from 'node:crypto';
 import { HttpError, validateDate, utcNowIso, runInTransaction } from '../../packages/shared-runtime/index.js';
+import { normalizeUtcTimestamp } from '../../src/models/ledger/db.js';
 import { parsePositiveCents } from '../../src/models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 
@@ -101,7 +102,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       unitCostCents: Number(r.unitCostCents),
       fifoLayers: JSON.parse(r.fifoLayersJson || '[]'),
       isActive: Boolean(r.isActive),
-      createdAt: r.createdAt,
+      createdAt: normalizeUtcTimestamp(r.createdAt),
     };
   }
 
