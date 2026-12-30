@@ -188,22 +188,79 @@ function parseSodConflictSummary(conflict, moduleLabelMap) {
   return { scope, conflictType };
 }
 
-function renderSodConflictsPanel(sodConflicts, moduleLabelMap, { defaultOpen = false } = {}) {
+function buildActiveSubroleMap(capabilities, sodConflicts) {
+  const byModRes = new Map();
+  for (const capKey of capabilities || []) {
+    const [mod = '', res = '', act = ''] = String(capKey || '').split(':');
+    if (!mod || !res || !act) continue;
+    const k = `${mod}:${res}`;
+    if (!byModRes.has(k)) byModRes.set(k, { mod, res, actions: [] });
+    byModRes.get(k).actions.push(act);
+  }
+  const result = new Map();
+  for (const [k, { mod, res, actions }] of byModRes.entries()) {
+    const sortedActs = sortActions(actions);
+    const hasIntraSod = (sodConflicts || []).some((c) => {
+      const [mA, rA] = String(c.a || '').split(':');
+      const [mB, rB] = String(c.b || '').split(':');
+      return mA === mod && rA === res && mB === mod && rB === res;
+    });
+    result.set(k, nameResourceSubrole(mod, res, sortedActs, hasIntraSod));
+  }
+  return result;
+}
+
+function formatConflictSubroleLabel(conflict, activeSubroleMap, moduleLabelMap, currentModKey = '') {
+  const [mA = '', rA = ''] = String(conflict.a || '').split(':');
+  const [mB = '', rB = ''] = String(conflict.b || '').split(':');
+  const keyA = `${mA}:${rA}`;
+  const keyB = `${mB}:${rB}`;
+  const rawNameA = activeSubroleMap.get(keyA) || formatResourceLabel(rA, mA);
+  const rawNameB = activeSubroleMap.get(keyB) || formatResourceLabel(rB, mB);
+  const isCrossModule = Boolean(mA && mB && mA !== mB);
+
+  const labelA = (isCrossModule || (currentModKey && mA !== currentModKey))
+    ? `${moduleLabelMap.get(mA) || titleCase(mA)}: ${rawNameA}`
+    : rawNameA;
+  const labelB = (isCrossModule || (currentModKey && mB !== currentModKey))
+    ? `${moduleLabelMap.get(mB) || titleCase(mB)}: ${rawNameB}`
+    : rawNameB;
+
+  if (keyA === keyB) {
+    return { pairKey: keyA, label: labelA, sameSubrole: true };
+  }
+  const sorted = [
+    { key: keyA, label: labelA },
+    { key: keyB, label: labelB },
+  ].sort((x, y) => x.label.localeCompare(y.label));
+  return {
+    pairKey: `${sorted[0].key}|${sorted[1].key}`,
+    label: `${sorted[0].label} ↔ ${sorted[1].label}`,
+    sameSubrole: false,
+  };
+}
+
+function renderSodConflictsPanel(sodConflicts, moduleLabelMap, { defaultOpen = false, capabilities = [] } = {}) {
   if (!Array.isArray(sodConflicts) || sodConflicts.length === 0) return '';
 
-  // Group by scope -> conflictType -> unique human-readable pairs
+  const activeSubroleMap = buildActiveSubroleMap(capabilities, sodConflicts);
+
+  // Group by scope -> conflicting subrole (or subrole pair) -> { reasons, permissionPairs }
   const byScope = new Map();
-  let uniqueConflictCount = 0;
+  let uniqueSubroleConflictCount = 0;
   for (const c of sodConflicts) {
     const { scope, conflictType } = parseSodConflictSummary(c, moduleLabelMap);
+    const { pairKey, label, sameSubrole } = formatConflictSubroleLabel(c, activeSubroleMap, moduleLabelMap);
     if (!byScope.has(scope)) byScope.set(scope, new Map());
-    const typeMap = byScope.get(scope);
-    if (!typeMap.has(conflictType)) {
-      typeMap.set(conflictType, new Set());
-      uniqueConflictCount += 1;
+    const subroleMap = byScope.get(scope);
+    if (!subroleMap.has(pairKey)) {
+      subroleMap.set(pairKey, { label, sameSubrole, reasons: new Set(), permPairs: new Set() });
+      uniqueSubroleConflictCount += 1;
     }
+    const entry = subroleMap.get(pairKey);
+    entry.reasons.add(conflictType);
     if (c.a && c.b) {
-      typeMap.get(conflictType).add(`${formatCapabilityLabel(c.a)} ↔ ${formatCapabilityLabel(c.b)}`);
+      entry.permPairs.add(`${formatCapabilityLabel(c.a)} ↔ ${formatCapabilityLabel(c.b)}`);
     }
   }
 
@@ -214,21 +271,31 @@ function renderSodConflictsPanel(sodConflicts, moduleLabelMap, { defaultOpen = f
   });
 
   const rowsHtml = sortedScopes
-    .map(([scope, typeMap], scopeIdx) => {
-      const entries = [...typeMap.entries()];
+    .map(([scope, subroleMap], scopeIdx) => {
+      const entries = [...subroleMap.values()];
       return entries
-        .map(([conflictType, pairs], idx) => {
+        .map((entry, idx) => {
           const isFirst = idx === 0;
           const borderTop = isFirst && scopeIdx > 0
             ? 'border-top:1px solid var(--ux-border-strong);'
             : 'border-top:1px solid var(--ux-border);';
-          const pairsHtml = [...pairs]
-            .map((p) => `<div style="padding:1px 0;">${esc(p)}</div>`)
-            .join('');
+          const reasonText = [...entry.reasons].join(' · ');
+          const pairs = [...entry.permPairs];
+          const detailHtml = pairs.length > 0
+            ? `<details style="margin-top:4px;">
+                <summary style="cursor:pointer;font-size:11px;color:var(--ux-text-secondary);user-select:none;">Permission details (${esc(pairs.length)})</summary>
+                <div style="margin-top:3px;padding-left:10px;border-left:2px solid var(--ux-border);color:var(--ux-text-secondary);font-size:11px;">
+                  ${pairs.map((p) => `<div style="padding:1px 0;">${esc(p)}</div>`).join('')}
+                </div>
+              </details>`
+            : '';
           return `<tr>
-            <td style="${borderTop}padding:6px 12px 6px 0;font-weight:600;white-space:nowrap;width:170px;vertical-align:top;">${isFirst ? esc(scope) : ''}</td>
-            <td style="${borderTop}padding:6px 12px;color:var(--ux-text-secondary);width:200px;vertical-align:top;">${esc(conflictType)}</td>
-            <td style="${borderTop}padding:6px 0 6px 12px;vertical-align:top;">${pairsHtml}</td>
+            <td style="${borderTop}padding:7px 12px 7px 0;font-weight:600;white-space:nowrap;width:155px;vertical-align:top;">${isFirst ? esc(scope) : ''}</td>
+            <td style="${borderTop}padding:7px 12px;font-weight:500;color:var(--ux-text-primary);vertical-align:top;">${esc(entry.label)}</td>
+            <td style="${borderTop}padding:7px 0 7px 12px;color:var(--ux-text-secondary);vertical-align:top;">
+              <div>${esc(reasonText)}</div>
+              ${detailHtml}
+            </td>
           </tr>`;
         })
         .join('');
@@ -237,15 +304,15 @@ function renderSodConflictsPanel(sodConflicts, moduleLabelMap, { defaultOpen = f
 
   return `<details ${defaultOpen ? 'open' : ''} style="margin-top:12px;border:1px solid var(--ux-border);border-left:3px solid var(--ux-warning,#d97706);border-radius:8px;background:var(--ux-surface);padding:10px 14px;">
     <summary style="cursor:pointer;font-weight:600;font-size:var(--text-xs);">
-      ${esc(uniqueConflictCount)} Separation of Duties conflict${uniqueConflictCount === 1 ? '' : 's'} (${esc(sodConflicts.length)} permission pair${sodConflicts.length === 1 ? '' : 's'})${defaultOpen ? '' : ' — click to review'}
+      ${esc(uniqueSubroleConflictCount)} Separation of Duties conflict${uniqueSubroleConflictCount === 1 ? '' : 's'}${defaultOpen ? '' : ' — click to review'}
     </summary>
     <div style="margin-top:10px;overflow-x:auto;">
       <table style="width:100%;border-collapse:collapse;font-size:var(--text-xs);">
         <thead>
           <tr>
             <th scope="col" style="text-align:left;padding:4px 12px 6px 0;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Scope</th>
-            <th scope="col" style="text-align:left;padding:4px 12px 6px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Conflict</th>
-            <th scope="col" style="text-align:left;padding:4px 0 6px 12px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Conflicting Permissions</th>
+            <th scope="col" style="text-align:left;padding:4px 12px 6px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Conflicting Subrole(s)</th>
+            <th scope="col" style="text-align:left;padding:4px 0 6px 12px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Why It Conflicts</th>
           </tr>
         </thead>
         <tbody>${rowsHtml}</tbody>
@@ -346,7 +413,7 @@ function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflic
     })
     .join('');
 
-  const sodNote = renderSodConflictsPanel(sodConflicts, moduleLabelMap);
+  const sodNote = renderSodConflictsPanel(sodConflicts, moduleLabelMap, { capabilities });
 
   return `<div style="padding:4px 0 6px;">
     ${
@@ -653,11 +720,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
     );
     const effective = computeClientClosure([...draftSelected], prereqMap);
     const conflicts = computeClientSodConflicts(effective, payload?.sodEdges || []);
-    const conflictingCapKeys = new Set();
-    for (const c of conflicts) {
-      if (c.a) conflictingCapKeys.add(c.a);
-      if (c.b) conflictingCapKeys.add(c.b);
-    }
+    const activeSubroleMap = buildActiveSubroleMap(effective, conflicts);
 
     const isSingleOwner = payload?.governanceMode === 'SINGLE_OWNER';
     const hiddenSodSubroleCount = [...resourceSubroleIndex.values()]
@@ -726,13 +789,27 @@ export async function renderV2RolesManager(container, capPayload = {}) {
               const grouped = new Map();
               for (const c of rowConflicts) {
                 const { conflictType } = parseSodConflictSummary(c, moduleLabelMap);
-                if (!grouped.has(conflictType)) grouped.set(conflictType, new Set());
-                grouped.get(conflictType).add(
+                const { pairKey, label } = formatConflictSubroleLabel(c, activeSubroleMap, moduleLabelMap, mod.module);
+                if (!grouped.has(pairKey)) grouped.set(pairKey, { label, reasons: new Set(), permPairs: new Set() });
+                const entry = grouped.get(pairKey);
+                entry.reasons.add(conflictType);
+                entry.permPairs.add(
                   `${formatCapabilityLabel(c.a, mod.module, moduleLabelMap)} ↔ ${formatCapabilityLabel(c.b, mod.module, moduleLabelMap)}`
                 );
               }
-              const itemsHtml = [...grouped.entries()]
-                .map(([type, pairs]) => `<div><strong>SoD conflict (${esc(type)}):</strong> ${esc([...pairs].join(', '))}</div>`)
+              const itemsHtml = [...grouped.values()]
+                .map(({ label, reasons, permPairs }) => {
+                  const pairs = [...permPairs];
+                  return `<div>
+                    <strong>SoD conflict:</strong> ${esc(label)} — ${esc([...reasons].join(' · '))}
+                    <details style="margin-top:2px;">
+                      <summary style="cursor:pointer;font-size:11px;color:var(--ux-text-secondary);user-select:none;">Permission details (${esc(pairs.length)})</summary>
+                      <div style="margin-top:2px;padding-left:8px;border-left:2px solid var(--ux-border);color:var(--ux-text-secondary);font-size:11px;">
+                        ${pairs.map((p) => `<div>${esc(p)}</div>`).join('')}
+                      </div>
+                    </details>
+                  </div>`;
+                })
                 .join('');
               rowConflictHtml = `<div data-row-sod-conflict="true" style="margin-top:4px;padding:2px 0 2px 8px;border-left:2px solid var(--ux-warning,#d97706);font-size:12px;color:var(--ux-warning-text,#92400e);line-height:1.45;">${itemsHtml}</div>`;
             }
@@ -766,7 +843,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       .join('');
 
     const sodPreviewHtml = conflicts.length > 0
-      ? renderSodConflictsPanel(conflicts, moduleLabelMap, { defaultOpen: true })
+      ? renderSodConflictsPanel(conflicts, moduleLabelMap, { defaultOpen: true, capabilities: effective })
       : effective.length > 0
         ? '<div class="entry-control-evidence" role="status"><strong>SoD Clean:</strong> No separation-of-duties conflicts detected in this permission set.</div>'
         : '';
