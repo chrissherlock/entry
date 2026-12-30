@@ -243,7 +243,6 @@ test('legacy pre-v6 Catalog migration removes its private schema-upgrade backup 
   }
 });
 
-
 test('legacy Catalog migration rejects a dangling symlink at a private working artifact path', async () => {
   const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-migrate-dangling-symlink-test-'));
   const legacyPath = path.join(migDir, 'ledger.db');
@@ -293,7 +292,6 @@ test('legacy Catalog migration rejects a dangling symlink at a private working a
     fs.rmSync(migDir, { recursive: true, force: true });
   }
 });
-
 
 test('Catalog migration failures at injected checkpoints remain incomplete after restart', async () => {
   const failureCases = [
@@ -354,7 +352,7 @@ test('Catalog migration failures at injected checkpoints remain incomplete after
             }
           },
         });
-  
+
         await assert.rejects(
           openWithInjectedFailure(migDir),
           new RegExp(`injected migration failure at ${failureCase.checkpoint}`)
@@ -365,19 +363,19 @@ test('Catalog migration failures at injected checkpoints remain incomplete after
           failureCase.checkpoint === 'after-backup-publication' ? 0 : 1,
           'a Catalog created by a failed migration must be closed exactly once'
         );
-  
+
         const statePath = path.join(migDir, '.legacy-catalog-migration.json');
         const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
         assert.equal(state.version, 1);
         assert.equal(state.status, 'in_progress');
         assert.equal(typeof state.migrationId, 'string');
         assert.ok(state.migrationId.length > 0);
-  
+
         await assert.rejects(
           openOrMigrateCatalog(migDir),
           /Legacy Catalog migration is incomplete or invalid; recovery is required before startup/
         );
-  
+
       } finally {
         fs.rmSync(migDir, { recursive: true, force: true });
       }
