@@ -60,7 +60,7 @@ export function createStockApp({
       dbCache.set(slug, entry);
     }
 
-    const entityId = req.headers['x-entity-id'] || req.identityContext?.tenantErpGuid || req.system?.erpGuid || 'default';
+    const entityId = req.identityContext?.tenantErpGuid || req.system?.erpGuid || slug || 'default';
     const service = createInventory(entry.stockDb, { entityId });
     return { ...entry, service };
   }
