@@ -280,7 +280,7 @@ Every pull request that adds or changes an interaction MUST:
 5. Add producer, receiver and compatibility tests.
 6. Link #1104, #1102 and #1103 where relevant.
 7. Record release order, migration and recovery steps.
-8. Obtain owner and architecture approval where required.
+8. Get owner and architecture approval where required.
 9. Update status only to the level supported by evidence.
 
 The contract owner is accountable for the decision. The registry steward maintains technical consistency. An implementation issue does not replace a missing contract decision.
@@ -294,10 +294,10 @@ Create separate issues for distinct and independently actionable consolidation w
 AC-01.1 inventory completion is verified; it is not a remaining decision. The remaining work is to:
 
 - Close identified contract/implementation mismatches and producer/receiver gaps under their existing owning issues.
-- Confirm and enforce canonical event/command/query schemas at production boundaries; test-only validators do not establish production conformance.
+- Enforce canonical event, command and query schemas at production boundaries. Test-only validators do not establish production conformance.
 - Complete security, initiating-principal provenance and shared audit requirements under #1104, #1102 and #1103.
 - Identify and remediate genuine duplicate or fragmented capabilities through their separately assigned issues.
-- Implement and enforce the automated catalogue/registry drift checks and lifecycle gates defined in §9.6, under #1131.
+- Implement the catalogue/registry drift checks and lifecycle gates defined in §9.6. #1131 owns this work.
 
 This document is the canonical, source-backed business interaction inventory and reconciliation baseline. It must not be read as a claim that every inventoried interaction is implemented, secure, tested or conformant.
 
