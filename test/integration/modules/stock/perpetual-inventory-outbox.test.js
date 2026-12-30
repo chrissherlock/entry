@@ -504,6 +504,12 @@ test('#1202: posted Stock movement reversal restores only the exact latest costi
       WHERE id = ?
     `).run(originalMovementId);
 
+    assert.throws(() => inventory.reverseInventoryMovement(originalMovementId, {
+      reversalDate: '2026-12-31',
+      reason: 'An unauthorised operator must not reverse this movement.',
+    }, 1, { username: 'unauthorised', permissions: [] }, 'stock-reversal-unauthorised'),
+    (error) => error.status === 403);
+
     const reversed = inventory.reverseInventoryMovement(originalMovementId, {
       reversalDate: '2026-12-31',
       reason: 'Supplier purchase entered against the wrong stock item.',
@@ -561,6 +567,10 @@ test('#1202: posted Stock movement reversal restores only the exact latest costi
     }, 1, null, 'stock-reversal-command-001');
     assert.equal(replay.idempotentReplay, true);
     assert.equal(replay.compensatingMovementId, reversed.compensatingMovementId);
+    assert.throws(() => inventory.reverseInventoryMovement(originalMovementId, {
+      reversalDate: '2026-12-31',
+      reason: 'The same idempotency key cannot carry a different correction payload.',
+    }, 1, null, 'stock-reversal-command-001'), (error) => error.status === 409);
     assert.throws(() => inventory.reverseInventoryMovement(originalMovementId, {
       reversalDate: '2026-12-31',
       reason: 'A second reversal must not be allowed.',
@@ -643,6 +653,44 @@ test('#1202: Stock compensation rolls back atomically when the compensating outb
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM inventory_movements WHERE item_id = ?').get(item.id).count, 1);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_movement_corrections WHERE original_movement_id = ?').get(originalMovementId).count, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_outbox WHERE event_type = ?').get('STOCK_INVENTORY_MOVEMENT_REVERSED').count, 0);
+  } finally {
+    db.close();
+  }
+});
+
+
+test('#1202: separate Stock service instances cannot compensate one original movement twice with competing keys', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventoryA = createInventory(db, { entityId: 'entity-stock-reversal-concurrency' });
+    const inventoryB = createInventory(db, { entityId: 'entity-stock-reversal-concurrency' });
+    const item = inventoryA.createInventoryItem({
+      sku: 'REVERSAL-CONCURRENT', name: 'Concurrent Reversal Item', costingMethod: 'weighted_average',
+      inventoryAccountId: 1300, cogsAccountId: 5100,
+    }, 1);
+    const purchase = inventoryA.recordInventoryPurchase(item.id, {
+      movementDate: '2026-12-30', quantity: 2, unitCostCents: 1500, offsetAccountId: 1100,
+    }, 1, null, 'stock-reversal-concurrent-purchase');
+    const originalMovementId = db.prepare('SELECT id FROM inventory_movements WHERE item_id = ?').get(item.id).id;
+    db.prepare("UPDATE stock_inventory_outbox SET status = 'posted', ledger_event_id = 721, journal_entry_id = 921 WHERE id = ?")
+      .run(purchase.posting.outboxEventId);
+    db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 921 WHERE id = ?")
+      .run(originalMovementId);
+
+    const outcomes = await Promise.allSettled([
+      Promise.resolve().then(() => inventoryA.reverseInventoryMovement(originalMovementId, {
+        reversalDate: '2026-12-31', reason: 'First competing correction request is valid.',
+      }, 1, null, 'stock-reversal-concurrent-a')),
+      Promise.resolve().then(() => inventoryB.reverseInventoryMovement(originalMovementId, {
+        reversalDate: '2026-12-31', reason: 'Second competing correction request is also valid.',
+      }, 1, null, 'stock-reversal-concurrent-b')),
+    ]);
+    assert.equal(outcomes.filter((outcome) => outcome.status === 'fulfilled').length, 1);
+    assert.equal(outcomes.filter((outcome) => outcome.status === 'rejected').length, 1);
+    const rejected = outcomes.find((outcome) => outcome.status === 'rejected');
+    assert.equal(rejected.reason.status, 409);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_movement_corrections WHERE original_movement_id = ?').get(originalMovementId).count, 1);
+    assert.equal(inventoryA.getInventoryItem(item.id, 1).quantityOnHand, 0);
   } finally {
     db.close();
   }
