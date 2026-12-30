@@ -1,0 +1,180 @@
+# AUTO-GENERATED READ-ONLY POLICY SNAPSHOT — DO NOT EDIT MANUALLY
+# Regenerate via: node tools/export-dag.js
+# Sources: src/models/auth/permission-graph.js, src/models/erp/sod-conflict-matrix.js
+@dag entry v1
+  planes: [pre-auth, tenant, catalog]
+  access-tiers: [general, payroll, banking, executive]
+  governance-modes: [DUAL_DUTY_MAKER_CHECKER, SINGLE_OWNER, TWO_PARTY_FOUR_EYES]
+  operating-arrangements: [SINGLE_OPERATOR, TWO_PERSON, PARTNERSHIP, OWNER_MANAGED_RESTRICTED_STAFF, EXTERNAL_REVIEW_SUPPORTED, STRUCTURED_TEAM]
+  conflict-dispositions: [PREVENTED, MITIGATED, ACCEPTED, UNCONTROLLED]
+  action-implies:
+    approve: [read]
+    create: [read]
+    draft: [read]
+    edit: [create]
+    lookup: []
+    manage: [read]
+    read: [lookup]
+    release: [read]
+    void: [read]
+  resources:
+    resource assets:asset refs=[]
+    resource books:journal refs=[]
+    resource investments:trade refs=[]
+    resource leases:contract refs=[]
+    resource loans:facility refs=[]
+    resource payables:batch refs=[]
+    resource payables:bill refs=[]
+    resource payroll:run refs=[]
+    resource projects:entry refs=[]
+    resource receivables:invoice refs=[]
+    resource receivables:receipt refs=[]
+    resource stock:movement refs=[]
+    resource tax:return refs=[]
+    resource treasury:statement refs=[]
+    resource treasury:transfer refs=[]
+  nodes:
+    node assets:asset:approve { module: assets, kind: approve, role: checker, requires: [], slots: [assets.action.dispose_or_run_dep] }
+    node assets:asset:create { module: assets, kind: write, role: maker, requires: [], slots: [assets.action.capitalize] }
+    node assets:asset:lookup { module: assets, kind: lookup, role: observer, requires: [], slots: [] }
+    node assets:asset:read { module: assets, kind: read, role: observer, requires: [], slots: [assets.tab.register] }
+    node books:account:lookup { module: books, kind: lookup, role: observer, requires: [], slots: [] }
+    node books:account:manage { module: books, kind: admin, role: custodian, requires: [], slots: [books.action.manage_coa] }
+    node books:account:read { module: books, kind: read, role: observer, requires: [], slots: [books.tab.accounts] }
+    node books:journal:approve { module: books, kind: approve, role: checker, requires: [], slots: [books.action.approve_journal] }
+    node books:journal:create { module: books, kind: write, role: maker, requires: [], slots: [books.action.new_transaction] }
+    node books:journal:lookup { module: books, kind: lookup, role: observer, requires: [], slots: [] }
+    node books:journal:read { module: books, kind: read, role: observer, requires: [], slots: [books.tab.reports, books.tab.transactions] }
+    node books:journal:void { module: books, kind: write, role: checker, requires: [], slots: [books.action.void_journal] }
+    node books:period:manage { module: books, kind: admin, role: checker, requires: [books:journal:read], slots: [books.tab.period_close] }
+    node books:tax_code:lookup { module: books, kind: lookup, role: observer, requires: [], slots: [] }
+    node investments:security:lookup { module: investments, kind: lookup, role: observer, requires: [], slots: [] }
+    node investments:security:read { module: investments, kind: read, role: observer, requires: [], slots: [investments.tab.holdings] }
+    node investments:trade:approve { module: investments, kind: approve, role: checker, requires: [], slots: [investments.action.approve_corporate_action] }
+    node investments:trade:create { module: investments, kind: write, role: maker, requires: [], slots: [investments.action.record_trade] }
+    node investments:trade:lookup { module: investments, kind: lookup, role: observer, requires: [], slots: [] }
+    node investments:trade:read { module: investments, kind: read, role: observer, requires: [], slots: [investments.tab.trades] }
+    node leases:contract:approve { module: leases, kind: approve, role: checker, requires: [], slots: [leases.action.approve_modification] }
+    node leases:contract:create { module: leases, kind: write, role: maker, requires: [], slots: [leases.action.new_contract] }
+    node leases:contract:lookup { module: leases, kind: lookup, role: observer, requires: [], slots: [] }
+    node leases:contract:read { module: leases, kind: read, role: observer, requires: [], slots: [leases.tab.contracts] }
+    node loans:facility:approve { module: loans, kind: approve, role: checker, requires: [], slots: [loans.action.approve_reconcile] }
+    node loans:facility:create { module: loans, kind: write, role: maker, requires: [], slots: [loans.action.record_event] }
+    node loans:facility:lookup { module: loans, kind: lookup, role: observer, requires: [], slots: [] }
+    node loans:facility:read { module: loans, kind: read, role: observer, requires: [], slots: [loans.tab.facilities] }
+    node payables:batch:draft { module: payables, kind: write, role: maker, requires: [], slots: [payables.action.draft_batch] }
+    node payables:batch:lookup { module: payables, kind: lookup, role: observer, requires: [], slots: [] }
+    node payables:batch:read { module: payables, kind: read, role: observer, requires: [], slots: [payables.tab.batches] }
+    node payables:batch:release { module: payables, kind: approve, role: releaser, requires: [], slots: [payables.action.release_batch] }
+    node payables:bill:approve { module: payables, kind: approve, role: checker, requires: [], slots: [payables.action.approve_bill] }
+    node payables:bill:create { module: payables, kind: write, role: maker, requires: [], slots: [payables.action.new_bill] }
+    node payables:bill:edit { module: payables, kind: write, role: maker, requires: [], slots: [payables.action.edit_bill] }
+    node payables:bill:lookup { module: payables, kind: lookup, role: observer, requires: [], slots: [] }
+    node payables:bill:read { module: payables, kind: read, role: observer, requires: [], slots: [payables.tab.bills] }
+    node payables:supplier:lookup { module: payables, kind: lookup, role: observer, requires: [], slots: [] }
+    node payables:supplier:manage { module: payables, kind: write, role: custodian, requires: [], slots: [payables.action.manage_supplier] }
+    node payables:supplier:read { module: payables, kind: read, role: observer, requires: [], slots: [payables.tab.suppliers] }
+    node payroll:employee:lookup { module: payroll, kind: lookup, role: observer, requires: [], slots: [] }
+    node payroll:employee:manage { module: payroll, kind: write, role: custodian, requires: [], slots: [payroll.action.manage_employee] }
+    node payroll:employee:read { module: payroll, kind: read, role: observer, requires: [], slots: [payroll.tab.employees] }
+    node payroll:run:approve { module: payroll, kind: approve, role: checker, requires: [], slots: [payroll.action.approve_run] }
+    node payroll:run:create { module: payroll, kind: write, role: maker, requires: [], slots: [payroll.action.prepare_run] }
+    node payroll:run:lookup { module: payroll, kind: lookup, role: observer, requires: [], slots: [] }
+    node payroll:run:read { module: payroll, kind: read, role: observer, requires: [], slots: [payroll.tab.runs] }
+    node projects:entry:approve { module: projects, kind: approve, role: checker, requires: [], slots: [projects.action.approve_milestone] }
+    node projects:entry:create { module: projects, kind: write, role: maker, requires: [], slots: [projects.action.log_time_materials] }
+    node projects:entry:lookup { module: projects, kind: lookup, role: observer, requires: [], slots: [] }
+    node projects:entry:read { module: projects, kind: read, role: observer, requires: [], slots: [projects.tab.entries] }
+    node projects:project:lookup { module: projects, kind: lookup, role: observer, requires: [], slots: [] }
+    node projects:project:read { module: projects, kind: read, role: observer, requires: [], slots: [projects.tab.projects] }
+    node receivables:credit_limit:acknowledge_warning { module: receivables, kind: write, role: maker, requires: [receivables:credit_limit:read_policy, receivables:invoice:create], slots: [] }
+    node receivables:credit_limit:approve_override { module: receivables, kind: approve, role: checker, requires: [receivables:credit_limit:read_policy, receivables:invoice:read], slots: [] }
+    node receivables:credit_limit:manage_policy { module: receivables, kind: admin, role: custodian, requires: [receivables:credit_limit:read_policy], slots: [] }
+    node receivables:credit_limit:prepare_exception { module: receivables, kind: write, role: maker, requires: [receivables:credit_limit:read_policy, receivables:invoice:create], slots: [] }
+    node receivables:credit_limit:read_policy { module: receivables, kind: read, role: observer, requires: [], slots: [] }
+    node receivables:customer:lookup { module: receivables, kind: lookup, role: observer, requires: [], slots: [] }
+    node receivables:customer:manage { module: receivables, kind: write, role: custodian, requires: [], slots: [receivables.action.manage_customer] }
+    node receivables:customer:read { module: receivables, kind: read, role: observer, requires: [], slots: [receivables.tab.customers] }
+    node receivables:invoice:approve { module: receivables, kind: approve, role: checker, requires: [], slots: [receivables.action.approve_credit] }
+    node receivables:invoice:create { module: receivables, kind: write, role: maker, requires: [], slots: [receivables.action.new_invoice] }
+    node receivables:invoice:lookup { module: receivables, kind: lookup, role: observer, requires: [], slots: [] }
+    node receivables:invoice:read { module: receivables, kind: read, role: observer, requires: [], slots: [receivables.tab.invoices] }
+    node receivables:receipt:create { module: receivables, kind: write, role: releaser, requires: [], slots: [receivables.action.record_receipt] }
+    node receivables:receipt:lookup { module: receivables, kind: lookup, role: observer, requires: [], slots: [] }
+    node receivables:receipt:read { module: receivables, kind: read, role: observer, requires: [], slots: [receivables.tab.receipts] }
+    node settings:dag:read { module: settings, kind: read, role: observer, requires: [settings:iam:read], slots: [settings.tab.full_dag] }
+    node settings:iam:manage { module: settings, kind: admin, role: admin, requires: [settings:iam:read], slots: [settings.action.manage_grants] }
+    node settings:iam:read { module: settings, kind: admin, role: admin, requires: [], slots: [settings.tab.people_access] }
+    node stock:item:lookup { module: stock, kind: lookup, role: observer, requires: [], slots: [] }
+    node stock:item:manage { module: stock, kind: write, role: custodian, requires: [], slots: [stock.action.new_item] }
+    node stock:item:read { module: stock, kind: read, role: observer, requires: [], slots: [stock.tab.items] }
+    node stock:location:lookup { module: stock, kind: lookup, role: observer, requires: [], slots: [] }
+    node stock:movement:approve { module: stock, kind: approve, role: checker, requires: [], slots: [stock.action.approve_stocktake] }
+    node stock:movement:create { module: stock, kind: write, role: maker, requires: [], slots: [stock.action.record_movement] }
+    node stock:movement:lookup { module: stock, kind: lookup, role: observer, requires: [], slots: [] }
+    node stock:movement:read { module: stock, kind: read, role: observer, requires: [], slots: [stock.tab.movements] }
+    node tax:return:approve { module: tax, kind: approve, role: checker, requires: [], slots: [tax.action.lock_bas] }
+    node tax:return:create { module: tax, kind: write, role: maker, requires: [], slots: [tax.action.prepare_bas] }
+    node tax:return:lookup { module: tax, kind: lookup, role: observer, requires: [], slots: [] }
+    node tax:return:read { module: tax, kind: read, role: observer, requires: [], slots: [tax.tab.returns] }
+    node treasury:account:lookup { module: treasury, kind: lookup, role: observer, requires: [], slots: [] }
+    node treasury:account:read { module: treasury, kind: read, role: observer, requires: [], slots: [treasury.tab.accounts] }
+    node treasury:statement:lookup { module: treasury, kind: lookup, role: observer, requires: [], slots: [] }
+    node treasury:statement:manage { module: treasury, kind: write, role: reconciler, requires: [], slots: [treasury.action.reconcile] }
+    node treasury:statement:read { module: treasury, kind: read, role: observer, requires: [], slots: [treasury.tab.reconcile] }
+    node treasury:transfer:create { module: treasury, kind: write, role: maker, requires: [], slots: [treasury.action.new_transfer] }
+    node treasury:transfer:lookup { module: treasury, kind: lookup, role: observer, requires: [], slots: [] }
+    node treasury:transfer:read { module: treasury, kind: read, role: observer, requires: [], slots: [treasury.tab.transfers] }
+    node treasury:transfer:release { module: treasury, kind: approve, role: releaser, requires: [], slots: [treasury.action.release_transfer] }
+  sod (identity-aware, no SINGLE_OWNER bypass):
+    edge assets:asset:approve != assets:asset:create
+    edge books:journal:approve != books:journal:create
+    edge books:journal:create != books:journal:void
+    edge investments:trade:approve != investments:trade:create
+    edge leases:contract:approve != leases:contract:create
+    edge loans:facility:approve != loans:facility:create
+    edge payables:batch:draft != payables:batch:release
+    edge payables:batch:draft != payables:bill:approve
+    edge payables:batch:release != payables:bill:approve
+    edge payables:batch:release != payables:bill:create
+    edge payables:batch:release != payables:bill:edit
+    edge payables:batch:release != payables:supplier:manage
+    edge payables:bill:approve != payables:bill:create
+    edge payables:bill:approve != payables:bill:edit
+    edge payables:bill:create != treasury:statement:manage
+    edge payroll:employee:manage != payroll:run:approve
+    edge payroll:run:approve != payroll:run:create
+    edge projects:entry:approve != projects:entry:create
+    edge receivables:credit_limit:acknowledge_warning != receivables:credit_limit:approve_override
+    edge receivables:credit_limit:acknowledge_warning != receivables:credit_limit:manage_policy
+    edge receivables:credit_limit:acknowledge_warning != receivables:invoice:approve
+    edge receivables:credit_limit:acknowledge_warning != receivables:receipt:create
+    edge receivables:credit_limit:approve_override != receivables:credit_limit:manage_policy
+    edge receivables:credit_limit:approve_override != receivables:credit_limit:prepare_exception
+    edge receivables:credit_limit:approve_override != receivables:invoice:create
+    edge receivables:credit_limit:approve_override != receivables:receipt:create
+    edge receivables:credit_limit:manage_policy != receivables:credit_limit:prepare_exception
+    edge receivables:credit_limit:prepare_exception != receivables:invoice:approve
+    edge receivables:credit_limit:prepare_exception != receivables:receipt:create
+    edge receivables:customer:manage != receivables:receipt:create
+    edge receivables:invoice:approve != receivables:invoice:create
+    edge receivables:invoice:approve != receivables:receipt:create
+    edge receivables:invoice:create != receivables:receipt:create
+    edge receivables:receipt:create != treasury:statement:manage
+    edge stock:movement:approve != stock:movement:create
+    edge tax:return:approve != tax:return:create
+    edge treasury:statement:manage != treasury:transfer:create
+    edge treasury:transfer:create != treasury:transfer:release
+  sod-matrix-rules:
+    rule SOD-CRIT-01 { severity: CRITICAL, waivable: false, modules: [erp] }
+    rule SOD-CRIT-02 { severity: CRITICAL, waivable: false, modules: [books, leases, loans, stock, payroll, treasury, receivables, payables, tax, assets, projects, investments] }
+    rule SOD-HIGH-01 { severity: HIGH, waivable: true, modules: [payables, treasury] }
+    rule SOD-HIGH-02 { severity: HIGH, waivable: true, modules: [payroll, treasury] }
+    rule SOD-HIGH-03 { severity: HIGH, waivable: true, modules: [books, leases, loans, stock, payroll, payables, receivables, assets, investments, projects] }
+    rule SOD-HIGH-04 { severity: HIGH, waivable: true, modules: [treasury] }
+    rule SOD-HIGH-05 { severity: HIGH, waivable: true, modules: [payables] }
+    rule SOD-HIGH-06 { severity: HIGH, waivable: true, modules: [tax, books] }
+    rule SOD-HIGH-07 { severity: HIGH, waivable: true, modules: [receivables] }
+    rule SOD-MED-01 { severity: MEDIUM, waivable: true, modules: [stock, payables] }
+    rule SOD-MED-02 { severity: MEDIUM, waivable: true, modules: [erp] }
+    rule SOD-MED-03 { severity: MEDIUM, waivable: true, modules: [projects, payables] }

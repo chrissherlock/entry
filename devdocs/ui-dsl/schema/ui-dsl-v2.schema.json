@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://entry.erp/schemas/ui-dsl-v2.schema.json",
+  "title": "Entry UI-DSL v2.0.0 Compiled IR",
+  "type": "object",
+  "required": ["meta", "graphBinding", "roleProjections", "slotBindings", "craftPerProjection", "verify"],
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": ["id", "dsl", "version", "status", "sources", "output"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "dsl": { "const": "2.0.0" },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+        "status": { "enum": ["draft", "review", "approved", "implemented", "verified", "superseded", "retired"] },
+        "owner": { "type": "string" },
+        "updated": { "type": "string" },
+        "sources": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "output": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+      }
+    },
+    "graphBinding": {
+      "type": "object",
+      "required": ["plane", "module", "roots"],
+      "properties": {
+        "plane": { "enum": ["pre-auth", "tenant", "catalog"] },
+        "module": { "type": "string" },
+        "roots": { "type": "array", "items": { "type": "string" } },
+        "dataScope": { "type": "string" }
+      }
+    },
+    "roleProjections": { "type": "object" },
+    "slotBindings": { "type": "object" },
+    "craftPerProjection": { "type": "object" },
+    "customRegion": { "type": "object" },
+    "verify": { "type": "object" }
+  }
+}

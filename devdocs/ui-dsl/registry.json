@@ -1,0 +1,6 @@
+{
+  "dslVersion": "2.0.0",
+  "dagFile": "devdocs/ui-dsl/policy/entry.dag",
+  "dagSha256": "f6ba6705006ab15c32cb8a8eff1f8d2810f5fe47269e98af8be5cc0c5cc87899",
+  "screens": []
+}
