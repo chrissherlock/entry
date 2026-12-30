@@ -252,6 +252,18 @@ export function ensureStockAppSchema(db) {
     BEGIN
       SELECT RAISE(ABORT, 'Stock movement correction history is append-only.');
     END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_outbox_facts_immutable
+    BEFORE UPDATE OF idempotency_key, request_key, request_payload_hash, event_type,
+      entity_id, ledger_id, aggregate_id, effective_date, external_ref, description,
+      payload_json, initiating_provenance_json, created_at ON stock_inventory_outbox
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock inventory outbox facts and initiating provenance are immutable.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_outbox_no_delete
+    BEFORE DELETE ON stock_inventory_outbox
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock inventory outbox history is append-only.');
+    END;
   `);
 }
 
