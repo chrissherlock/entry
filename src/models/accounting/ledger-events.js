@@ -749,7 +749,7 @@ export function createLedgerEventsService(db, ledger) {
         reversalDate < String(originalEvent.effectiveDate || '').slice(0, 10) ||
         Number(originalEvent.provenanceVerified) !== 1 ||
         !String(originalEvent.initiatingActorId || '').trim() ||
-        !['human', 'integration'].includes(String(originalEvent.initiatingActorType || '').toLowerCase()) ||
+        !String(originalEvent.initiatingActorType || '').trim() ||
         !['stock.inventory.purchase', 'stock.inventory.sale', 'stock.inventory.count_adjustment'].includes(originalEvent.sourceActionRef) ||
         originalEvent.sourceRecordRef !== `inventory_movements:${originalMovementId}` ||
         !String(originalEvent.sourceEventRef || '').startsWith('stock_inventory_outbox:')) {
