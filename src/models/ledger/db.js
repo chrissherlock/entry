@@ -3497,6 +3497,44 @@ export function createDatabase(dbPath = DEFAULT_DB_PATH, options = {}) {
             `);
           },
         },
+      {
+        version: 10,
+        name: 'accounting_command_log_schema',
+        up: (d) => {
+          d.exec(`
+            CREATE TABLE IF NOT EXISTS accounting_command_log (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
+              command_type TEXT NOT NULL,
+              correlation_id TEXT NOT NULL DEFAULT '',
+              source_system TEXT NOT NULL DEFAULT '',
+              external_reference TEXT NOT NULL DEFAULT '',
+              resource_type TEXT NOT NULL DEFAULT '',
+              resource_id INTEGER,
+              journal_entry_id INTEGER,
+              actor_username TEXT NOT NULL DEFAULT '',
+              status TEXT NOT NULL DEFAULT 'posted',
+              created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+              request_hash TEXT,
+              response_json TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_acc_cmd_ledger_source
+              ON accounting_command_log(ledger_id, source_system, external_reference);
+          `);
+
+          // Upgrade tables created by older application versions in place.
+          const columns = new Set(d.prepare('PRAGMA table_info(accounting_command_log)').all().map((column) => column.name));
+          if (!columns.has('correlation_id')) {
+            d.exec("ALTER TABLE accounting_command_log ADD COLUMN correlation_id TEXT NOT NULL DEFAULT '';");
+          }
+          if (!columns.has('request_hash')) {
+            d.exec('ALTER TABLE accounting_command_log ADD COLUMN request_hash TEXT;');
+          }
+          if (!columns.has('response_json')) {
+            d.exec('ALTER TABLE accounting_command_log ADD COLUMN response_json TEXT;');
+          }
+        },
+      },
       ],
     }));
   } catch (error) {
