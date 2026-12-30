@@ -223,7 +223,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/shared/core-onboarding-frequency-normalization.test.js`
 - `test/unit/shared/trusted-event-producer-boundary.test.js` — includes Books recognition of the Receivables event namespace and cross-module producer authorization.
 
-### Payroll, Stock and Tax (10)
+### Payroll, Stock and Tax (11)
 
 - `test/unit/modules/payroll/payroll-gross-to-net.test.js` — Wave 0.5 adds exact casual-loading/OTE, PAYG/HELP, priority garnishment, protected-floor, super, payroll-tax, leave and full journal vectors; ATO tax-table and remittance workflows remain outside this calculator. — the gross-to-net worked example now independently asserts accrued leave hours/value and every synthesized GL line (wages, PAYG, packaging, deductions, super and leave liability), not merely the balanced flag.
 - `test/unit/shared/shared-csv.test.js`
