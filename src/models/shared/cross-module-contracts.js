@@ -8,6 +8,11 @@
  */
 
 import { MODULE_ROLE_CATALOG } from '../erp/sod-conflict-matrix.js';
+export {
+  LIVE_LEDGER_EVENT_ENVELOPE_SCHEMA,
+  validateAccountingCommandPayload,
+  validateLiveLedgerEventContract,
+} from './contract-schema-validator.js';
 
 export const CROSS_MODULE_CONTRACT_VERSION = '1.0.0';
 export const SUPPORTED_ENVELOPE_VERSIONS = Object.freeze(['1', '1.0', '2']);

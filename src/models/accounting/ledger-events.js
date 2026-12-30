@@ -26,6 +26,7 @@ import {
   POSTING_RULE_ERROR_CODES,
 } from './posting-rules.js';
 import { resolveCanonicalModuleId } from '../shared/module-registry.js';
+import { validateLiveLedgerEventContract } from '../shared/contract-schema-validator.js';
 import { recordCurrentTraceEvent } from '../../middleware/request-tracing.js';
 import { inferControlAccountRole, verifySubledgerAccountOwnership } from '../ledger/control-accounts.js';
 import { resolveCanonicalTieOutRole } from '../ledger/control-account-role-resolver.js';
@@ -1820,6 +1821,23 @@ export function createLedgerEventsService(db, ledger) {
     try {
       assertTrustedEventProducer({ sourceSystem: cleanSource, eventType: rawType, verifiedModuleProducer });
       assertNoArbitraryEventLines(rawType, payload);
+      const schemaCheck = validateLiveLedgerEventContract({
+        eventVersion: 1,
+        eventType: rawType,
+        sourceSystem: cleanSource,
+        idempotencyKey: cleanKey,
+        ledgerId: Number(resolvedLedger.id),
+        effectiveDate: validDate,
+        payload,
+      });
+      if (!schemaCheck.valid) {
+        throw new LedgerError(
+          `Ledger event "${rawType}" failed schema validation: ${schemaCheck.errors.join('; ')}`,
+          400,
+          'EVENT_SCHEMA_VALIDATION_FAILED',
+          { eventType: rawType, schemaId: schemaCheck.schemaId, validationErrors: schemaCheck.errors, nonRetryable: true }
+        );
+      }
       if (provenance !== null && provenance !== undefined && !verifiedProvenance) {
         throw new LedgerError(
           'Unverified initiating-principal provenance envelope rejected.',

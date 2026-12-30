@@ -13,13 +13,15 @@ import { CROSS_MODULE_CONTRACT_REGISTRY } from '../../../src/models/shared/cross
 test('#1197 & #1131: interaction registry traces every Books command, every supported ledger event, and distinct non-posting interactions with zero drift', () => {
   const result = validateInteractionContractInventory();
   assert.equal(result.valid, true, result.errors.join('\n'));
-  assert.equal(INTERACTION_CONTRACT_REGISTRY_VERSION, '1.0.0');
+  assert.equal(INTERACTION_CONTRACT_REGISTRY_VERSION, '2.0.0');
   assert.equal(result.counts.commands, Object.keys(ACCOUNTING_COMMAND_CONTRACTS).length);
   assert.equal(result.counts.events, SUPPORTED_LEDGER_EVENT_TYPES.length);
-  assert.ok(result.counts.nonPosting >= 9, 'Expected distinct non-posting query/acknowledgement/handoff interactions');
+  assert.ok(result.counts.nonPosting >= 10, 'Expected distinct non-posting query/acknowledgement/handoff/governance interactions');
   assert.equal(result.counts.total, result.counts.commands + result.counts.events + result.counts.nonPosting);
   assert.equal(result.counts.verifiedProducers, 47); // Includes the three verified Stock perpetual-inventory outbox producers (#1110).
   assert.equal(result.counts.handlerOnlyEvents, 19);
+  assert.equal(result.counts.schemaGaps, 0, 'Every registered interaction must have a machine-readable payloadSchema');
+  assert.equal(result.counts.schemaDefined, result.counts.total);
 
   const retiredStockDirect = INTERACTION_CONTRACT_REGISTRY.find((c) => c.contractId === 'stock.direct.perpetual_inventory');
   assert.equal(retiredStockDirect?.disposition, 'RETIRED');
@@ -37,6 +39,7 @@ test('#1197 & #1131: interaction registry traces every Books command, every supp
 
   const events = INTERACTION_CONTRACT_REGISTRY.filter((c) => c.contractId.startsWith('books.event.'));
   assert.deepEqual(events.map((c) => c.name), SUPPORTED_LEDGER_EVENT_TYPES);
+  assert.ok(INTERACTION_CONTRACT_REGISTRY.some((c) => c.contractId === 'books.governance_audit.v2' && c.version === '2'));
 });
 
 test('#1197 AC-03.2 & AC-04.2: every interaction has a valid disposition, accountable owner, receiver boundary, and follow-up issue when not IMPLEMENTED', () => {

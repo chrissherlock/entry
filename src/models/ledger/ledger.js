@@ -42,7 +42,7 @@ import {
   getGovernanceAuditOutboxSummary,
   replayDeadLetterGovernanceAuditIntent,
 } from './governance-audit-outbox.js';
-import { GOVERNANCE_AUDIT_TARGET_KINDS } from '../erp/governance-audit-receiver.js';
+import { GOVERNANCE_AUDIT_TARGET_KINDS } from '../shared/governance-audit-contract.js';
 import { createControlAccountRoleMutationService } from './control-account-role-mutations.js';
 import { resolvePostingControlAccount } from './control-account-role-resolver.js';
 

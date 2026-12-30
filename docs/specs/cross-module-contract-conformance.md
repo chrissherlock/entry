@@ -54,15 +54,14 @@ The business catalogue's AC-03.1 reconciliation (§13) is authoritative for the 
 
 The following are explicit conformance limitations, not implied successes:
 
-- Registry parity covers 12 module declarations, not all individual interaction contracts.
-- `validateEventEnvelope()` remains test-only and is not the live Books event validator.
-- Live Books ingestion uses `eventVersion` and its existing mixed-case event vocabulary; do not substitute the helper's `schemaVersion`/uppercase-only shape without an approved #1131 migration.
-- `SUPPORTED_LEDGER_EVENT_TYPES` is not a per-event payload-schema registry.
-- `ACCOUNTING_COMMAND_CONTRACTS.requiredFields` is descriptive metadata; it is not a centrally enforced schema.
-- A Books handler without a verified producer remains handler-only; a module-specification target without a runtime path remains declared/target-only.
+- `CROSS_MODULE_CONTRACT_REGISTRY` covers 12 module declarations; per-interaction schemas and lifecycle metadata live in `src/models/shared/interaction-contract-registry.js` (`v2.0.0`, 82 interactions, `schemaGaps: 0`) backed by `src/models/shared/contract-schema-validator.js`.
+- `validateEventEnvelope()` remains a legacy generic helper covered by `#129` unit tests; live Books event runtime enforcement uses `validateLiveLedgerEventContract()` (preserving `eventVersion: 1` and the mixed-case `SUPPORTED_LEDGER_EVENT_TYPES` vocabulary) inside `src/models/accounting/ledger-events.js::processLedgerEvent()` and producer-side pre-dispatch validation inside `packages/shared-outbox/index.js::createBooksOutboxAdapter`.
+- Books accounting commands enforce machine-readable per-command payload schemas via `validateAccountingCommandPayload()` inside `src/models/accounting/commands.js::executeCommand()` before opening a mutation transaction (`400 COMMAND_SCHEMA_VALIDATION_FAILED`) and publish `payloadSchema` on `GET /api/v1/accounting/commands/contracts`.
+- Books-to-ERP governance audit v2 contract ownership is extracted into `src/models/shared/governance-audit-contract.js`, consumed independently by Books and the ERP receiver with zero Books-to-ERP-receiver imports.
+- A Books handler without a verified producer remains handler-only (`DECLARED_ONLY`); a module-specification target without a runtime path remains declared/target-only.
 - Stock's core perpetual-inventory path is implemented in main through a dedicated ledger-scoped `stock_inventory_outbox` and signed Books API events (`STOCK_INVENTORY_PURCHASED`, `STOCK_INVENTORY_SOLD`, `STOCK_INVENTORY_COUNT_ADJUSTED`). Consumables remain on the separate `stock_outbox`. Retry/replay, restart recovery and real-HTTP initiating-actor provenance tests pass; AC-04.1 correction/reversal disposition and full control-balance reconciliation remain open under #1110.
 
-#1131 owns cross-cutting machine-readable schema/registry/runtime reconciliation; #1118 owns Leasing producer validation; #1110 owns Stock boundary/path remediation. Module-specific event gaps remain with the existing issues named in catalogue §13.4. Technical conformance must not be promoted beyond the evidence for each individual interaction.
+`#1131` delivers the canonical v2.0.0 schema registry, runtime Books/outbox schema enforcement, shared governance audit contract ownership, and CI drift checks (`npm run check:compatibility`). `#1118` owns Leasing producer validation; `#1110` owns Stock boundary/path remediation. Module-specific event gaps remain with the existing issues named in catalogue §13.4. Technical conformance must not be promoted beyond the evidence for each individual interaction.
 
 ## 7. Contract lifecycle, ownership and change governance
 

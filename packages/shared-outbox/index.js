@@ -28,10 +28,62 @@ const PERMANENT_REJECTION_CODES = new Set([
   'UNMAPPED_EVENT_TYPE',
   'PERIOD_LOCKED',
   'ARBITRARY_POSTING_LINES_FORBIDDEN',
+  'EVENT_SCHEMA_VALIDATION_FAILED',
   'UNTRUSTED_EVENT_PRODUCER',
   'UNTRUSTED_PROVENANCE_ENVELOPE',
   'UNSUPPORTED_EVENT_VERSION',
 ]);
+
+const FORBIDDEN_PRODUCER_PAYLOAD_KEYS = Object.freeze([
+  'journalLines',
+  'postingLines',
+  'glLines',
+  'debits',
+  'credits',
+  'trustedProducer',
+  'verifiedSignature',
+  'bypassAuth',
+]);
+
+/**
+ * Producer-side fail-closed envelope & payload contract guard (#1131 AC-03.1).
+ * Validates outbox events before durable dispatch to Books.
+ */
+export function validateProducerOutboxEvent({
+  eventType,
+  sourceSystem,
+  idempotencyKey,
+  ledgerId,
+  effectiveDate,
+  payload,
+} = {}) {
+  const errors = [];
+  if (typeof eventType !== 'string' || !eventType.trim()) {
+    errors.push('eventType must be a non-empty string.');
+  }
+  if (typeof sourceSystem !== 'string' || !sourceSystem.trim()) {
+    errors.push('sourceSystem must be a non-empty string.');
+  }
+  if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim()) {
+    errors.push('idempotencyKey must be a non-empty string.');
+  }
+  if (!Number.isSafeInteger(Number(ledgerId)) || Number(ledgerId) <= 0) {
+    errors.push('ledgerId must be a positive safe integer.');
+  }
+  if (typeof effectiveDate !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(effectiveDate.trim())) {
+    errors.push('effectiveDate must start with YYYY-MM-DD.');
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    errors.push('payload must be a plain JSON object.');
+  } else {
+    for (const key of FORBIDDEN_PRODUCER_PAYLOAD_KEYS) {
+      if (payload[key] !== undefined) {
+        errors.push(`payload.${key} is forbidden by the Books ledger-event contract.`);
+      }
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
 
 function isPermanentRejection(httpStatus, code, details, additionalCodes = []) {
   if (details?.nonRetryable) return true;
@@ -122,6 +174,25 @@ export function createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCo
     addsBooksColumns: true,
     async deliver(context) {
       const { fetchImpl, authHeaders, idempotencyKey, requestId, traceContext, sourceSystem, moduleGuid, entityId, ledgerId, event, payload, signal } = context;
+      const producerValidation = validateProducerOutboxEvent({
+        eventType: event?.event_type,
+        sourceSystem,
+        idempotencyKey,
+        ledgerId,
+        effectiveDate: event?.effective_date,
+        payload,
+      });
+      if (!producerValidation.valid) {
+        return {
+          ok: false,
+          status: 400,
+          body: {
+            error: `Producer outbox event failed pre-dispatch contract validation: ${producerValidation.errors.join('; ')}`,
+            code: 'EVENT_SCHEMA_VALIDATION_FAILED',
+            details: { validationErrors: producerValidation.errors, nonRetryable: true },
+          },
+        };
+      }
       let provenance = null;
       if (event?.initiating_provenance_json) {
         try {

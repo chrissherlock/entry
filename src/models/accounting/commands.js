@@ -12,6 +12,10 @@ import crypto from 'node:crypto';
 import { runInTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { LedgerError } from '../ledger/ledger.js';
 import { actorHasPermission } from '../auth/permissions.js';
+import {
+  ACCOUNTING_COMMAND_PAYLOAD_SCHEMAS,
+  validateAccountingCommandPayload,
+} from '../shared/contract-schema-validator.js';
 
 const FORBIDDEN_POSTING_OVERRIDE_KEYS = [
   'journalLines',
@@ -148,7 +152,10 @@ export function createAccountingCommands(
   ensureCommandLogTable(db);
 
   function listContracts() {
-    return Object.values(ACCOUNTING_COMMAND_CONTRACTS);
+    return Object.values(ACCOUNTING_COMMAND_CONTRACTS).map((contract) => ({
+      ...contract,
+      payloadSchema: ACCOUNTING_COMMAND_PAYLOAD_SCHEMAS[contract.commandType] || null,
+    }));
   }
 
   function listCommands(ledgerId = null, { sourceSystem = '', externalReference = '', limit = 50 } = {}) {
@@ -239,6 +246,16 @@ export function createAccountingCommands(
 
     if (!contract.allowsArbitraryPostingLines) {
       assertNoArbitraryPostingLines(cleanType, payload);
+    }
+
+    const schemaCheck = validateAccountingCommandPayload(cleanType, payload);
+    if (!schemaCheck.valid) {
+      throw new LedgerError(
+        `Accounting command "${cleanType}" failed schema validation: ${schemaCheck.errors.join('; ')}`,
+        400,
+        'COMMAND_SCHEMA_VALIDATION_FAILED',
+        { commandType: cleanType, schemaId: schemaCheck.schemaId, validationErrors: schemaCheck.errors }
+      );
     }
 
     const requestHash = cleanSource && cleanExtRef ? commandRequestHash(cleanType, payload) : null;

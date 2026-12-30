@@ -20,7 +20,7 @@ import {
   buildGovernanceAuditEnvelope,
   recordGovernanceAuditIntentInTransaction,
 } from './governance-audit-outbox.js';
-import { GOVERNANCE_AUDIT_TARGET_KINDS } from '../erp/governance-audit-receiver.js';
+import { GOVERNANCE_AUDIT_TARGET_KINDS } from '../shared/governance-audit-contract.js';
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 

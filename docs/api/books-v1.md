@@ -94,16 +94,16 @@ Common authorization & control-account codes: `ADMIN_DUTY_REQUIRED`, `ERP_ADMIN_
 Satellite modules (`Entry.Lease`, `Entry.Loan`, `Entry.Stock`, `Entry.Pay`, `erp.leasing`) and external integrations post financial consequences exclusively through these versioned boundaries:
 
 ### Canonical Accounting Commands
-- `GET /api/v1/accounting/commands/contracts` — Discover supported command schemas.
+- `GET /api/v1/accounting/commands/contracts` — Discover supported command contracts and enforced machine-readable `payloadSchema` definitions.
 - `GET /api/v1/accounting/commands` — Inspect submitted accounting commands.
-- `POST /api/v1/accounting/commands` — Execute an idempotent business command (`invoice.issue`, `receipt.record`, `bill.record`, `bill.pay`, `journal.post_external`, `journal.reverse`).
+- `POST /api/v1/accounting/commands` — Execute an idempotent business command (`invoice.issue`, `receipt.record`, `bill.record`, `bill.pay`, `journal.post_external`, `journal.reverse`). Requests are validated fail-closed against the canonical command schema before mutation (`400 COMMAND_SCHEMA_VALIDATION_FAILED`).
 
 ### Authoritative Ledger Events Inbox (`POST /api/v1/ledger-events`) & Posting Rules Engine (`books-api 1.2`)
 
 For the complete HMAC producer-proof lifecycle, initiating-actor separation, internal `trustedModuleProducer` capability and module-by-module dispatcher inventory, see [Trusted First-Party Module-Posting Authority](../specs/trusted-module-posting-authority.md).
 - `GET /api/v1/ledger-events/types` — List legacy built-in event types (in addition to any custom event types configured in Posting Rules).
 - `GET /api/v1/ledger-events` — List processed inbox events (`?sourceSystem=&requestId=&limit=`; `ledger.view`).
-- `POST /api/v1/ledger-events` — Authenticates the initiating principal and resolves its entity/ledger scope. First-party namespaced events additionally require the server-generated HMAC `X-Entry-Module-Auth` proof for the canonical producer key, optional module GUID and idempotency key; this narrow producer authority is independent of the actor's `journal.create` permission. Direct/manual event submissions still require `journal.create`. Books validates the event namespace, posting rules (`(moduleKey, eventType, roleScope, taxTreatment)`), `eventVersion` (currently `[1]`), period locks, control-account ownership (`403 CONTROL_ACCOUNT_OWNER_MISMATCH`), and idempotency before atomically posting a balanced journal. The initiating actor remains recorded on the journal/audit trail. Returns `403 UNTRUSTED_EVENT_PRODUCER` for unsigned or cross-namespace module events and `422 UNMAPPED_EVENT_TYPE` (`details.nonRetryable: true`) for unmapped custom events or when `strictPostingRules: true`.
+- `POST /api/v1/ledger-events` — Authenticates the initiating principal and resolves its entity/ledger scope. First-party namespaced events additionally require the server-generated HMAC `X-Entry-Module-Auth` proof for the canonical producer key, optional module GUID and idempotency key; this narrow producer authority is independent of the actor's `journal.create` permission. Direct/manual event submissions still require `journal.create`. Books validates the event namespace, canonical live envelope and payload schema (`400 EVENT_SCHEMA_VALIDATION_FAILED`, `details.nonRetryable: true`, recorded in `ledger_events_rejections`), posting rules (`(moduleKey, eventType, roleScope, taxTreatment)`), `eventVersion` (currently `[1]`), period locks, control-account ownership (`403 CONTROL_ACCOUNT_OWNER_MISMATCH`), and idempotency before atomically posting a balanced journal. The initiating actor remains recorded on the journal/audit trail. Returns `403 UNTRUSTED_EVENT_PRODUCER` for unsigned or cross-namespace module events and `422 UNMAPPED_EVENT_TYPE` (`details.nonRetryable: true`) for unmapped custom events or when `strictPostingRules: true`.
 
 ### Ledger-event posting acknowledgement
 

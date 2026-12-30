@@ -15,7 +15,7 @@ import {
   GovernanceAuditError,
   computeGovernanceEnvelopeHash,
   validateGovernanceAuditEnvelope,
-} from '../erp/governance-audit-receiver.js';
+} from '../shared/governance-audit-contract.js';
 import {
   createSqliteOutboxPersistenceAdapter,
   dispatchSharedOutbox,

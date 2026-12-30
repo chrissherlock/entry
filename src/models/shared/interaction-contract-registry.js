@@ -18,12 +18,19 @@ import {
   SUPPORTED_LEDGER_EVENT_TYPES,
   resolveEventNamespaceOwner,
 } from '../accounting/ledger-events.js';
+import {
+  ACCOUNTING_COMMAND_PAYLOAD_SCHEMAS,
+  ACCOUNTING_COMMAND_RESPONSE_SCHEMA,
+  LEDGER_EVENT_RESPONSE_SCHEMA,
+  NON_POSTING_INTERACTION_SCHEMAS,
+  buildLedgerEventPayloadSchema,
+} from './contract-schema-validator.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, '../../..');
 
-export const INTERACTION_CONTRACT_REGISTRY_VERSION = '1.0.0';
+export const INTERACTION_CONTRACT_REGISTRY_VERSION = '2.0.0';
 
 export const VALID_INTERACTION_DISPOSITIONS = Object.freeze([
   'IMPLEMENTED',
@@ -195,6 +202,7 @@ const EVENT_PRODUCER_TRACE = Object.freeze({
 
 const commandRecords = Object.values(ACCOUNTING_COMMAND_CONTRACTS).map((contract) => {
   const trace = COMMAND_CALLER_TRACE[contract.commandType];
+  const payloadSchema = ACCOUNTING_COMMAND_PAYLOAD_SCHEMAS[contract.commandType] || null;
   return freeze({
     contractId: `books.command.${contract.commandType}`,
     interactionType: 'command',
@@ -215,10 +223,19 @@ const commandRecords = Object.values(ACCOUNTING_COMMAND_CONTRACTS).map((contract
     disposition: trace?.disposition || 'DECLARED_ONLY',
     accountableOwner: trace?.owner || 'entry.books',
     followUpIssue: trace?.followUpIssue || '#1131',
-    payloadSchema: null,
-    schemaStatus: 'descriptive-only',
-    currentValidation: 'command-specific domain validation; requiredFields metadata is not a JSON Schema',
+    payloadSchema,
+    responseSchema: ACCOUNTING_COMMAND_RESPONSE_SCHEMA,
+    schemaStatus: payloadSchema ? 'schema-defined' : 'descriptive-only',
+    enforcementBoundary: 'src/models/accounting/commands.js::executeCommand',
+    currentValidation: 'Canonical JSON-Schema validation enforced before mutation in executeCommand() plus domain/accounting rules',
     declaredRequiredFields: freeze([...contract.requiredFields]),
+    scope: freeze({ tenantScoped: true, ledgerScoped: true, entityScoped: true }),
+    securityAuthority: freeze({ requiredPermission: contract.requiredPermission, authentication: 'session-or-api-token' }),
+    idempotency: freeze({ keyScope: 'ledger_id + source_system + external_reference', conflictStatus: 409 }),
+    delivery: freeze({ transport: 'http-sync', ordering: 'single-transaction' }),
+    acknowledgement: freeze({ synchronous: true, returnsResourceIds: true }),
+    failureAndRecovery: freeze({ schemaErrorStatus: 400, schemaErrorCode: 'COMMAND_SCHEMA_VALIDATION_FAILED', retryableOn4xx: false }),
+    lifecycle: freeze({ status: 'active', deprecationNotice: null }),
   });
 });
 
@@ -226,6 +243,7 @@ const eventRecords = SUPPORTED_LEDGER_EVENT_TYPES.map((eventType, index) => {
   const owner = resolveEventNamespaceOwner(eventType);
   const trace = EVENT_PRODUCER_TRACE[eventType];
   const hasProducer = Boolean(trace?.sourcePath);
+  const payloadSchema = buildLedgerEventPayloadSchema(eventType);
   return freeze({
     contractId: `books.event.${String(index + 1).padStart(3, '0')}.${eventType.toLowerCase().replace(/[^a-z0-9]+/g, '.')}`,
     interactionType: 'event',
@@ -245,9 +263,26 @@ const eventRecords = SUPPORTED_LEDGER_EVENT_TYPES.map((eventType, index) => {
     disposition: trace?.disposition || 'DECLARED_ONLY',
     accountableOwner: owner || 'entry.books',
     followUpIssue: trace?.followUpIssue || null,
-    payloadSchema: null,
-    schemaStatus: 'domain-validation-only',
-    currentValidation: 'Books receiver/domain posting validation; per-event JSON Schema owned by #1131',
+    payloadSchema,
+    responseSchema: LEDGER_EVENT_RESPONSE_SCHEMA,
+    schemaStatus: 'schema-defined',
+    enforcementBoundary: 'src/models/accounting/ledger-events.js::processLedgerEvent',
+    currentValidation: 'Canonical live envelope & payload schema enforced before posting in processLedgerEvent() plus HMAC producer auth & Books posting rules',
+    scope: freeze({ tenantScoped: true, ledgerScoped: true, entityScoped: true }),
+    securityAuthority: freeze({
+      authentication: owner ? 'signed-module-hmac+provenance' : 'session-or-api-token+journal.create',
+      namespaceOwner: owner || 'entry.books',
+    }),
+    idempotency: freeze({ keyScope: 'ledger_id + source_system + idempotency_key', replayStatus: 200 }),
+    delivery: freeze({ transport: 'transactional-outbox-http', eventVersion: 1 }),
+    acknowledgement: freeze({ synchronous: true, returnsEventAndJournalIds: true }),
+    failureAndRecovery: freeze({
+      schemaErrorStatus: 400,
+      schemaErrorCode: 'EVENT_SCHEMA_VALIDATION_FAILED',
+      durableRejectionTable: 'ledger_events_rejections',
+      retryableOn4xx: false,
+    }),
+    lifecycle: freeze({ status: hasProducer ? 'active' : 'receiver-vocabulary-only', deprecationNotice: null }),
   });
 });
 
@@ -385,7 +420,36 @@ const nonPostingInteractionRecords = Object.freeze([
     schemaStatus: 'domain-validation-only',
     currentValidation: 'Signed change-package SHA-256 verification and atomic target DB apply',
   }),
-]);
+  freeze({
+    contractId: 'books.governance_audit.v2',
+    interactionType: 'event',
+    name: 'books.control_account.configured',
+    version: '2',
+    producer: freeze({ owner: 'entry.books', sourcePath: 'src/models/ledger/governance-audit-outbox.js', outboxTable: 'books_governance_audit_outbox', sourceStatus: 'verified-production-producer' }),
+    receiver: freeze({ owner: 'entry.erp', sourcePath: 'src/models/erp/governance-audit-receiver.js', boundary: 'erpStore.receiveBooksGovernanceAuditIntent (shared contract in src/models/shared/governance-audit-contract.js)' }),
+    disposition: 'IMPLEMENTED',
+    accountableOwner: 'entry.books',
+    followUpIssue: null,
+    payloadSchema: null,
+    schemaStatus: 'schema-defined',
+    currentValidation: 'Shared v2 contract validated independently by Books producer and ERP receiver via src/models/shared/governance-audit-contract.js',
+  }),
+].map((record) => {
+  const schemaEntry = NON_POSTING_INTERACTION_SCHEMAS[record.contractId] || null;
+  return freeze({
+    ...record,
+    payloadSchema: schemaEntry ? schemaEntry.request : null,
+    responseSchema: schemaEntry ? schemaEntry.response : null,
+    schemaStatus: schemaEntry ? 'schema-defined' : record.schemaStatus,
+    scope: freeze({ tenantScoped: true, ledgerScoped: true }),
+    securityAuthority: freeze({ authentication: 'first-party-boundary' }),
+    idempotency: freeze({ keyScope: record.interactionType === 'query' ? 'read-only-idempotent' : 'source_event_or_idempotency_key' }),
+    delivery: freeze({ transport: record.producer.outboxTable ? 'transactional-outbox' : 'direct-or-http' }),
+    acknowledgement: freeze({ synchronous: true }),
+    failureAndRecovery: freeze({ retryableOn4xx: false }),
+    lifecycle: freeze({ status: record.disposition === 'IMPLEMENTED' ? 'active' : 'partial', deprecationNotice: null }),
+  });
+}));
 
 export const INTERACTION_CONTRACT_REGISTRY = freeze([
   ...commandRecords,
@@ -418,6 +482,15 @@ export function validateInteractionContractInventory({ repoRoot = DEFAULT_REPO_R
     }
     if (contract.payloadSchema !== null && contract.schemaStatus !== 'schema-defined') {
       errors.push(`Schema status disagrees with payload schema: ${contract.contractId}`);
+    }
+    if (!contract.payloadSchema || typeof contract.payloadSchema !== 'object') {
+      errors.push(`Missing machine-readable payloadSchema on ${contract.contractId}`);
+    }
+    if (!contract.responseSchema || typeof contract.responseSchema !== 'object') {
+      errors.push(`Missing machine-readable responseSchema on ${contract.contractId}`);
+    }
+    if (!contract.scope || !contract.securityAuthority || !contract.idempotency || !contract.lifecycle) {
+      errors.push(`Missing required contract lifecycle/security metadata on ${contract.contractId}`);
     }
 
     // Executable drift check (#1197 AC-04.2): verify declared producer sourcePath exists on disk

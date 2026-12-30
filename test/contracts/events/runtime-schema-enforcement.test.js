@@ -1,0 +1,197 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { createAccountingCommands } from '../../../src/models/accounting/commands.js';
+import {
+  createLedgerEventsService,
+  SUPPORTED_LEDGER_EVENT_TYPES,
+} from '../../../src/models/accounting/ledger-events.js';
+import {
+  validateAccountingCommandPayload,
+  validateLiveLedgerEventContract,
+} from '../../../src/models/shared/contract-schema-validator.js';
+import {
+  GOVERNANCE_AUDIT_SCHEMA_VERSION,
+  GOVERNANCE_AUDIT_TARGET_KINDS,
+  computeGovernanceEnvelopeHash,
+  validateGovernanceAuditEnvelope,
+} from '../../../src/models/shared/governance-audit-contract.js';
+import { openPayablesDatabase } from '../../../apps/payables/db.js';
+import { createPayablesService } from '../../../apps/payables/service.js';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const OPERATOR_ACTOR = { id: 1, username: 'admin', role: 'admin', permissions: ['journal.create', 'journal.void', 'ledger.view'] };
+
+test('#1131 AC-03.1: Books accounting command boundary enforces canonical payload schema before mutation', () => {
+  const db = createDatabase(':memory:');
+  try {
+    const ledger = createLedger(db);
+    const commands = createAccountingCommands(db, {
+      ledger,
+      receivables: { createInvoice: () => { throw new Error('must not be called on schema failure'); } },
+      payables: {},
+      tax: null,
+      audit: null,
+      outbox: null,
+    });
+
+    // Contract discovery exposes machine-readable payloadSchema for every command
+    const discovered = commands.listContracts();
+    assert.equal(discovered.length, 6);
+    for (const c of discovered) {
+      assert.ok(c.payloadSchema && c.payloadSchema.$id, `command ${c.commandType} must publish payloadSchema`);
+    }
+
+    // Invalid invoice.issue payload (missing required fields + invalid date) fails closed BEFORE mutation
+    assert.throws(
+      () => commands.executeCommand(
+        {
+          commandType: 'invoice.issue',
+          payload: { customerId: 0, invoiceDate: 'not-a-date', lines: [] },
+        },
+        null,
+        OPERATOR_ACTOR,
+      ),
+      (err) => err.status === 400 && err.code === 'COMMAND_SCHEMA_VALIDATION_FAILED' && Array.isArray(err.details?.validationErrors),
+    );
+
+    const logCount = db.prepare('SELECT COUNT(*) AS cnt FROM accounting_command_log').get().cnt;
+    assert.equal(logCount, 0, 'Rejected command must write zero rows to accounting_command_log');
+  } finally {
+    db.close();
+  }
+});
+
+test('#1131 AC-03.1: Books ledger-events boundary enforces live eventVersion v1 & payload schema and records durable rejection', () => {
+  const db = createDatabase(':memory:');
+  try {
+    const ledger = createLedger(db);
+    const svc = createLedgerEventsService(db, ledger);
+
+    // Valid mixed-case v1 envelope passes validator
+    const ok = validateLiveLedgerEventContract(
+      {
+        eventVersion: 1,
+        eventType: 'lease.commenced',
+        sourceSystem: 'entry.lease',
+        idempotencyKey: 'lease:1:commenced',
+        ledgerId: 1,
+        effectiveDate: '2026-07-01',
+        payload: { amountCents: 120000, currency: 'AUD' },
+      },
+      { supportedEventTypes: SUPPORTED_LEDGER_EVENT_TYPES },
+    );
+    assert.equal(ok.valid, true, ok.errors.join('; '));
+
+    // Caller-supplied trust-spoofing key or malformed currency inside payload fails closed before posting
+    assert.throws(
+      () => svc.processLedgerEvent({
+        idempotencyKey: 'op:bad-schema:1',
+        eventType: 'operational.expense',
+        sourceSystem: 'external',
+        ledgerId: 1,
+        effectiveDate: '2026-07-01',
+        payload: { currency: 'INVALID_CCY', trustedProducer: true },
+        actor: OPERATOR_ACTOR,
+      }),
+      (err) => err.status === 400 && err.code === 'EVENT_SCHEMA_VALIDATION_FAILED' && err.details?.nonRetryable === true,
+    );
+
+    const rejections = svc.listLedgerEventRejections({ ledgerId: 1 });
+    assert.equal(rejections.length, 1);
+    assert.equal(rejections[0].errorCode, 'EVENT_SCHEMA_VALIDATION_FAILED');
+
+    const inboxCount = db.prepare('SELECT COUNT(*) AS cnt FROM ledger_events_inbox').get().cnt;
+    assert.equal(inboxCount, 0, 'Schema-rejected event must not enter ledger_events_inbox');
+  } finally {
+    db.close();
+  }
+});
+
+test('#1131 AC-03.1: shared outbox producer adapter rejects forbidden raw posting keys before HTTP dispatch', async () => {
+  const db = openPayablesDatabase(':memory:');
+  try {
+    const svc = createPayablesService(db);
+    db.prepare(`
+      INSERT INTO payables_events_outbox
+        (idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id, effective_date, external_ref, description, payload_json, status)
+      VALUES ('ap:bad-payload:1', 'req_bad_1', 'PAYABLES_INVOICE_POSTED', 99, 'default', 1, '2026-07-15', 'INV-BAD', 'Bad raw lines', ?, 'pending')
+    `).run(JSON.stringify({ journalLines: [{ accountId: 1, debit: 100 }] }));
+
+    let fetchCalled = false;
+    const result = await svc.dispatchPayablesOutbox({
+      erpBooksBaseUrl: 'http://127.0.0.1:3000',
+      ledgerId: 1,
+      fetchImpl: async () => {
+        fetchCalled = true;
+        throw new Error('fetchImpl must not be called when producer schema validation fails');
+      },
+    });
+
+    assert.equal(fetchCalled, false, 'Malformed producer payload must fail closed before HTTP dispatch');
+    assert.equal(result.deadLettered, 1);
+    const row = db.prepare("SELECT status, last_error FROM payables_events_outbox WHERE idempotency_key = 'ap:bad-payload:1'").get();
+    assert.equal(row.status, 'dead_letter');
+    assert.match(row.last_error, /EVENT_SCHEMA_VALIDATION_FAILED|journalLines/);
+  } finally {
+    db.close();
+  }
+});
+
+test('#1131 AC-03.2: Books producer modules do not import from ERP governance-audit-receiver.js and share governance-audit-contract.js', () => {
+  const booksDirs = ['src/models/ledger', 'src/models/accounting'];
+  for (const relDir of booksDirs) {
+    const absDir = path.join(REPO_ROOT, relDir);
+    for (const entry of fs.readdirSync(absDir)) {
+      if (!entry.endsWith('.js')) continue;
+      const content = fs.readFileSync(path.join(absDir, entry), 'utf8');
+      assert.equal(
+        /from\s+['"][^'"]*governance-audit-receiver(?:\.js)?['"]/.test(content),
+        false,
+        `${relDir}/${entry} must import governance audit contract from src/models/shared/governance-audit-contract.js, not ERP receiver`,
+      );
+    }
+  }
+
+  assert.equal(GOVERNANCE_AUDIT_SCHEMA_VERSION, 2);
+  const base = {
+    schemaVersion: 2,
+    targetKind: GOVERNANCE_AUDIT_TARGET_KINDS.ACCOUNT_CONTROL_CONFIGURATION,
+    eventType: 'books.control_account.configured',
+    sourceEventId: 'gov_shared_contract_1',
+    scope: { ledgerRef: 'ldg_1', entityRef: 'ae_1', ownershipAssignmentRef: 'own_1', ownershipVersion: 1 },
+    target: { type: 'account', id: '1200' },
+    actor: { id: 1, username: 'admin' },
+    activeDuty: 'admin',
+    reason: 'Verify shared contract validation',
+    occurredAt: '2026-12-30T00:00:00.000Z',
+    requestId: 'req_gov_1',
+    correlationId: 'corr_gov_1',
+    before: { isControlAccount: false, ownerModuleKey: null, ownerModuleGuid: null, allowManualOverride: true },
+    after: { isControlAccount: true, ownerModuleKey: 'entry.pay', ownerModuleGuid: null, allowManualOverride: false },
+  };
+  const envelope = { ...base, payloadHash: computeGovernanceEnvelopeHash(base) };
+  const verified = validateGovernanceAuditEnvelope(envelope);
+  assert.equal(verified.sourceEventId, 'gov_shared_contract_1');
+});
+
+test('#1131 AC-04.2: drift detection rejects unknown commands and incompatible envelope versions fail-closed', () => {
+  const unknownCmd = validateAccountingCommandPayload('unknown.command', {});
+  assert.equal(unknownCmd.valid, false);
+
+  const badVersion = validateLiveLedgerEventContract({
+    eventVersion: 99,
+    eventType: 'AR_INVOICE_POSTED',
+    sourceSystem: 'entry.books.ar',
+    idempotencyKey: 'ar:1',
+    ledgerId: 1,
+    effectiveDate: '2026-07-01',
+    payload: {},
+  });
+  assert.equal(badVersion.valid, false);
+  assert.ok(badVersion.errors.some((e) => e.includes('eventVersion')));
+});

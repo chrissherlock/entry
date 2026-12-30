@@ -600,7 +600,7 @@
         "responses": {
           "200": { "description": "Idempotent replay of previously posted event" },
           "201": { "description": "Balanced journal entry posted atomically" },
-          "400": { "description": "Missing Idempotency-Key, unsupported eventVersion, invalid payload, or missing/malformed AR tax-line breakdown (INVALID_AR_TAX_LINES / INVALID_AR_TAX_LINE)" },
+          "400": { "description": "Missing Idempotency-Key, unsupported eventVersion, canonical envelope/payload schema failure (EVENT_SCHEMA_VALIDATION_FAILED), or missing/malformed AR tax-line breakdown (INVALID_AR_TAX_LINES / INVALID_AR_TAX_LINE)" },
           "403": { "description": "Unsigned/invalid/cross-namespace first-party producer (UNTRUSTED_EVENT_PRODUCER), missing journal.create for a non-module event (JOURNAL_CREATE_PERMISSION_REQUIRED), or control-account owner mismatch (CONTROL_ACCOUNT_OWNER_MISMATCH)" },
           "409": { "description": "Idempotency-Key reused with a different payload" },
           "422": { "description": "Unmapped event type (UNMAPPED_EVENT_TYPE), invalid AR tax code/rate or tax amount (AR_TAX_CODE_INVALID / AR_TAX_CODE_RATE_MISMATCH / AR_TAX_AMOUNT_MISMATCH), or inactive account (ACCOUNT_INACTIVE)" },
