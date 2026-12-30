@@ -481,6 +481,26 @@ export function createLedgerEventsService(db, ledger) {
   }
 
 
+  function requireStockEventId(value, label) {
+    const id = Number(value);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw new LedgerError(`Stock event requires a positive ${label}.`, 400, 'STOCK_EVENT_ID_INVALID', { nonRetryable: true });
+    }
+    return id;
+  }
+
+  function requireStockEventQuantity(value, label = 'quantity') {
+    const quantity = Number(value);
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      throw new LedgerError(`Stock event requires a positive ${label}.`, 400, 'STOCK_EVENT_QUANTITY_INVALID', { nonRetryable: true });
+    }
+    return quantity;
+  }
+
+  function requireStockEventAccountId(value, label) {
+    return requireStockEventId(value, `${label} account ID`);
+  }
+
   function buildNovatedOpeningBalancePosting({ resolvedLedger, sourceModuleGuid, payload = {} } = {}) {
     const profileId = Number(payload.profileId);
     const openingVersion = Number(payload.openingVersion);
@@ -1585,8 +1605,12 @@ export function createLedgerEventsService(db, ledger) {
 
 
     if (eventType === 'STOCK_INVENTORY_PURCHASED') {
-      const inventory = resolveAccountByIdOrFallback(ledgerId, payload.inventoryAccountId, ['asset'], /inventory|stock/i, 'Stock Inventory Asset Account');
-      const offset = resolveAccountByIdOrFallback(ledgerId, payload.offsetAccountId, ['asset', 'liability'], /cash|bank|payable/i, 'Stock Purchase Offset Account');
+      requireStockEventId(payload.movementId, 'movement ID');
+      requireStockEventId(payload.itemId, 'item ID');
+      requireStockEventQuantity(payload.quantity);
+      requireStockEventId(payload.unitCostCents, 'unit cost in cents');
+      const inventory = resolveAccountByIdOrFallback(ledgerId, requireStockEventAccountId(payload.inventoryAccountId, 'inventory'), ['asset'], /inventory|stock/i, 'Stock Inventory Asset Account');
+      const offset = resolveAccountByIdOrFallback(ledgerId, requireStockEventAccountId(payload.offsetAccountId, 'purchase offset'), ['asset', 'liability'], /cash|bank|payable/i, 'Stock Purchase Offset Account');
       return [
         { accountId: inventory.id, debit: amountDec, credit: '0' },
         { accountId: offset.id, debit: '0', credit: amountDec },
@@ -1594,8 +1618,14 @@ export function createLedgerEventsService(db, ledger) {
     }
 
     if (eventType === 'STOCK_INVENTORY_SOLD') {
-      const cogs = resolveAccountByIdOrFallback(ledgerId, payload.cogsAccountId, ['expense'], /cogs|cost\s+of|inventory/i, 'Stock COGS Expense Account');
-      const inventory = resolveAccountByIdOrFallback(ledgerId, payload.inventoryAccountId, ['asset'], /inventory|stock/i, 'Stock Inventory Asset Account');
+      requireStockEventId(payload.movementId, 'movement ID');
+      requireStockEventId(payload.itemId, 'item ID');
+      requireStockEventQuantity(payload.quantity);
+      if (!['fifo', 'weighted_average'].includes(String(payload.costingMethod || '').trim().toLowerCase())) {
+        throw new LedgerError('Stock sale event requires a supported costingMethod.', 400, 'STOCK_COSTING_METHOD_INVALID', { nonRetryable: true });
+      }
+      const cogs = resolveAccountByIdOrFallback(ledgerId, requireStockEventAccountId(payload.cogsAccountId, 'COGS'), ['expense'], /cogs|cost\s+of|inventory/i, 'Stock COGS Expense Account');
+      const inventory = resolveAccountByIdOrFallback(ledgerId, requireStockEventAccountId(payload.inventoryAccountId, 'inventory'), ['asset'], /inventory|stock/i, 'Stock Inventory Asset Account');
       return [
         { accountId: cogs.id, debit: amountDec, credit: '0' },
         { accountId: inventory.id, debit: '0', credit: amountDec },
@@ -1603,12 +1633,21 @@ export function createLedgerEventsService(db, ledger) {
     }
 
     if (eventType === 'STOCK_INVENTORY_COUNT_ADJUSTED') {
+      requireStockEventId(payload.movementId, 'movement ID');
+      requireStockEventId(payload.itemId, 'item ID');
+      const quantityDelta = Number(payload.quantityDelta);
+      if (!Number.isFinite(quantityDelta) || quantityDelta === 0) {
+        throw new LedgerError('Stock count event requires a non-zero quantityDelta.', 400, 'STOCK_COUNT_DELTA_INVALID', { nonRetryable: true });
+      }
       const direction = String(payload.adjustmentDirection || '').trim().toLowerCase();
       if (direction !== 'decrease' && direction !== 'increase') {
         throw new LedgerError('Stock count adjustment direction must be increase or decrease.', 400, 'STOCK_COUNT_DIRECTION_INVALID', { nonRetryable: true });
       }
-      const expense = resolveAccountByIdOrFallback(ledgerId, payload.shrinkageAccountId, ['expense'], /shrinkage|cogs|inventory|expense/i, 'Stock Shrinkage / COGS Expense Account');
-      const inventory = resolveAccountByIdOrFallback(ledgerId, payload.inventoryAccountId, ['asset'], /inventory|stock/i, 'Stock Inventory Asset Account');
+      if ((direction === 'decrease' && quantityDelta >= 0) || (direction === 'increase' && quantityDelta <= 0)) {
+        throw new LedgerError('Stock count adjustment direction does not match quantityDelta.', 400, 'STOCK_COUNT_DIRECTION_MISMATCH', { nonRetryable: true });
+      }
+      const expense = resolveAccountByIdOrFallback(ledgerId, requireStockEventAccountId(payload.shrinkageAccountId, 'shrinkage'), ['expense'], /shrinkage|cogs|inventory|expense/i, 'Stock Shrinkage / COGS Expense Account');
+      const inventory = resolveAccountByIdOrFallback(ledgerId, requireStockEventAccountId(payload.inventoryAccountId, 'inventory'), ['asset'], /inventory|stock/i, 'Stock Inventory Asset Account');
       return direction === 'decrease'
         ? [
             { accountId: expense.id, debit: amountDec, credit: '0' },
