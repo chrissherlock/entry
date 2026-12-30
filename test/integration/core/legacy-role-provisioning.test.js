@@ -56,6 +56,7 @@ test('Books-to-ERP provisioning grants only explicitly mapped module authority',
         {
           name: `Role Provisioning ${adminRole}`,
           currency: 'AUD',
+          provisionModulesNow: false,
           initialAdmin: {
             username,
             password: 'SystemAdminPassword123!',
@@ -82,6 +83,7 @@ test('Books-to-ERP provisioning grants only explicitly mapped module authority',
       {
         name: 'Role Provisioning Specialist Coverage',
         currency: 'AUD',
+        provisionModulesNow: false,
         initialAdmin: {
           username: 'erp.bootstrap',
           password: 'SystemAdminPassword123!',
