@@ -1441,9 +1441,9 @@ Core-specific `CoreError`, schema ownership, governance, membership, audit polic
 
 **Separate dependency:** `src/models/erp/erp-db.js` retains its neutral `HttpError` import. Any remaining Books `LedgerError` consumer migration belongs to #1136, not #1135. The shared migration-runner cycle remains owned by #1134.
 
-**Ownership and evidence:** [#1135](https://github.com/chrissherlock/entry/issues/1135) owns this fifteen-consumer migration and its regression invariant. `test/unit/shared/satellite-module-boundaries.test.js` now asserts that the fifteen consumers use shared-runtime and that the Core controller does not import Books accounting formatting helpers. Implementation is on branch `fix/1135-neutral-platform-primitives`. Exact-head test and CI results are recorded in #1135 after execution.
+**Ownership and evidence:** [#1135](https://github.com/chrissherlock/entry/issues/1135) owns this fifteen-consumer migration and its regression invariant. `test/unit/shared/satellite-module-boundaries.test.js` now asserts that the fifteen consumers use shared-runtime and that the Core controller does not import Books accounting formatting helpers. Implementation merged in [PR #1191](https://github.com/chrissherlock/entry/pull/1191), merge commit `222bdc52673c74e993b3737b104a4f777f505df5`. Exact-head PR CI [#52723885525](https://github.com/chrissherlock/entry/actions/runs/52723885525) and post-merge main CI [#52724066163](https://github.com/chrissherlock/entry/actions/runs/52724066163) both passed 20/20 jobs.
 
-**Status:** IMPLEMENTED ON PR BRANCH; exact-head test and CI verification pending.
+**Status:** IMPLEMENTED, MERGED AND CI-VERIFIED. The exact-head and post-merge CI runs each passed 20/20 jobs.
 
 ### 11.24.17 Catalog Admin change-package promotion into Books
 
