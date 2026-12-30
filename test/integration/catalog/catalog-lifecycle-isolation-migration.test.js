@@ -332,51 +332,52 @@ test('Catalog migration failures at injected checkpoints remain incomplete after
       try {
         fs.copyFileSync(fixturePath, legacyPath, fs.constants.COPYFILE_EXCL);
 
-      let injected = false;
-      let catalogCloseCount = 0;
-      const openWithInjectedFailure = createCatalogMigrationOpener({
-        createCatalogInstance(...args) {
-          const catalog = createCatalog(...args);
-          const closeAll = catalog.closeAll.bind(catalog);
-          catalog.closeAll = async () => {
-            catalogCloseCount += 1;
-            await closeAll();
-          };
-          return catalog;
-        },
-        onCheckpoint(name, details) {
-          if (
-            name === failureCase.checkpoint &&
-            (!failureCase.firstLedgerOnly || Number(details.ledgerId) === firstLedgerId)
-          ) {
-            injected = true;
-            throw new Error(`injected migration failure at ${name}`);
-          }
-        },
-      });
-
-      await assert.rejects(
-        openWithInjectedFailure(migDir),
-        new RegExp(`injected migration failure at ${failureCase.checkpoint}`)
-      );
-      assert.equal(injected, true, `expected checkpoint ${failureCase.checkpoint} to be reached`);
-      assert.equal(
-        catalogCloseCount,
-        failureCase.checkpoint === 'after-backup-publication' ? 0 : 1,
-        'a Catalog created by a failed migration must be closed exactly once'
-      );
-
-      const statePath = path.join(migDir, '.legacy-catalog-migration.json');
-      const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-      assert.equal(state.version, 1);
-      assert.equal(state.status, 'in_progress');
-      assert.equal(typeof state.migrationId, 'string');
-      assert.ok(state.migrationId.length > 0);
-
-      await assert.rejects(
-        openOrMigrateCatalog(migDir),
-        /Legacy Catalog migration is incomplete or invalid; recovery is required before startup/
-      );
+        let injected = false;
+        let catalogCloseCount = 0;
+        const openWithInjectedFailure = createCatalogMigrationOpener({
+          createCatalogInstance(...args) {
+            const catalog = createCatalog(...args);
+            const closeAll = catalog.closeAll.bind(catalog);
+            catalog.closeAll = async () => {
+              catalogCloseCount += 1;
+              await closeAll();
+            };
+            return catalog;
+          },
+          onCheckpoint(name, details) {
+            if (
+              name === failureCase.checkpoint &&
+              (!failureCase.firstLedgerOnly || Number(details.ledgerId) === firstLedgerId)
+            ) {
+              injected = true;
+              throw new Error(`injected migration failure at ${name}`);
+            }
+          },
+        });
+  
+        await assert.rejects(
+          openWithInjectedFailure(migDir),
+          new RegExp(`injected migration failure at ${failureCase.checkpoint}`)
+        );
+        assert.equal(injected, true, `expected checkpoint ${failureCase.checkpoint} to be reached`);
+        assert.equal(
+          catalogCloseCount,
+          failureCase.checkpoint === 'after-backup-publication' ? 0 : 1,
+          'a Catalog created by a failed migration must be closed exactly once'
+        );
+  
+        const statePath = path.join(migDir, '.legacy-catalog-migration.json');
+        const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+        assert.equal(state.version, 1);
+        assert.equal(state.status, 'in_progress');
+        assert.equal(typeof state.migrationId, 'string');
+        assert.ok(state.migrationId.length > 0);
+  
+        await assert.rejects(
+          openOrMigrateCatalog(migDir),
+          /Legacy Catalog migration is incomplete or invalid; recovery is required before startup/
+        );
+  
       } finally {
         fs.rmSync(migDir, { recursive: true, force: true });
       }
