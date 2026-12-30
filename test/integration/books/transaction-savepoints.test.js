@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDatabase, runInTransaction, withTransaction } from '../../../src/models/ledger/db.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { runInTransaction, withTransaction } from '../../../packages/shared-runtime/index.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createReconciliation } from '../../../src/models/ledger/reconciliation.js';
 import { createRecurring } from '../../../src/models/ledger/recurring.js';
