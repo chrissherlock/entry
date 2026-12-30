@@ -5,7 +5,7 @@
  * canonical versioned schemas for:
  *   - All 6 Books accounting commands (`POST /api/v1/accounting/commands`)
  *   - Live Books ledger-event envelopes (`POST /api/v1/ledger-events`, eventVersion 1)
- *   - All 63 supported Books ledger event payloads
+ *   - All 64 supported Books ledger event payloads
  *   - All distinct non-posting cross-module interactions (queries, acknowledgements,
  *     handoffs, governance audit v2, platform change packages)
  *
