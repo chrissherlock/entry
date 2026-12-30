@@ -199,6 +199,16 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
     const journalCountBeforeReplay = ctx.db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count;
     const stockDb = openStockDatabase(path.join(tmpDir, 'apps', 'stock', `${sys.slug}.db`));
     try {
+      const stockValuation = stockDb.prepare(`
+        SELECT quantity_on_hand AS quantityOnHand, total_value_cents AS totalValueCents
+        FROM inventory_items WHERE id = ? AND ledger_id = ?
+      `).get(legacyItem.id, ledger.id);
+      assert.equal(Number(stockValuation.quantityOnHand), purchaseBody.item.quantityOnHand);
+      assert.equal(Number(stockValuation.totalValueCents), purchaseBody.item.totalValueCents);
+      const booksInventoryBalance = ctx.ledger.listAccounts(ledger.id)
+        .find((account) => Number(account.id) === Number(invAssetAcc.id)).balanceCents;
+      assert.equal(booksInventoryBalance, Number(stockValuation.totalValueCents), 'Stock valuation must reconcile to the authoritative Books inventory control account');
+
       stockDb.prepare("UPDATE stock_inventory_outbox SET status = 'dead_letter', last_error = 'Simulated permanent rejection after Books commit' WHERE id = ?")
         .run(purchaseBody.posting.outboxEventId);
     } finally {
