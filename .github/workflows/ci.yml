@@ -313,7 +313,6 @@ jobs:
             exit 1
           fi
           echo "$node_bin" >> "$GITHUB_PATH"
-          echo "$node_bin" >> "$GITHUB_PATH"
           "$node_bin/node" --version
 
       # Benchmark the direct Ubuntu package-repository path against the previous
