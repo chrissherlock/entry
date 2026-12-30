@@ -1594,7 +1594,7 @@ export function createLedgerEventsService(db, ledger) {
     }
 
     if (eventType === 'STOCK_INVENTORY_SOLD') {
-      const cogs = resolveAccountByIdOrFallback(ledgerId, payload.cogsAccountId, ['expense'], /cogs|cost\\s+of|inventory/i, 'Stock COGS Expense Account');
+      const cogs = resolveAccountByIdOrFallback(ledgerId, payload.cogsAccountId, ['expense'], /cogs|cost\s+of|inventory/i, 'Stock COGS Expense Account');
       const inventory = resolveAccountByIdOrFallback(ledgerId, payload.inventoryAccountId, ['asset'], /inventory|stock/i, 'Stock Inventory Asset Account');
       return [
         { accountId: cogs.id, debit: amountDec, credit: '0' },
