@@ -1,6 +1,6 @@
 # ADR-0029: Stock Perpetual Inventory Posting Through the Books API
 
-- **Status:** Proposed for implementation under [#1110](https://github.com/chrissherlock/entry/issues/1110); acceptance pending verified implementation and fault-injection evidence
+- **Status:** Accepted — implementation merged under [#1110](https://github.com/chrissherlock/entry/issues/1110); end-to-end integrity/reconciliation acceptance remains open
 - **Date:** 2026-12-30
 - **Tracking issue:** [#1110 — Make Stock core inventory posting failure-atomic across module and Books databases](https://github.com/chrissherlock/entry/issues/1110)
 - **Related ADRs:** ADR-0006 (Control Account Enforcement), ADR-0008 (Cross-Module Domain Ownership), ADR-0010 (Transactional Outbox), ADR-0018 (Shared Outbox Delivery)
@@ -44,6 +44,64 @@ Each event carries the positive integer-cent amount, relevant account IDs, sourc
 | `STOCK_INVENTORY_COUNT_ADJUSTED` | `movementId`, `itemId`, `sku`, `quantityDelta`, `adjustmentDirection` (`increase` or `decrease`), `amountCents`, `shrinkageAccountId`, `inventoryAccountId` |
 
 The Books receiver must reject malformed or non-positive amounts, invalid direction values, missing/inactive/wrong-type accounts, wrong ledger/entity scope, and any account ownership violation. It must not accept caller-supplied journal lines or substitute an unrelated account silently.
+
+## Canonical API request and acknowledgement
+
+The dispatcher sends one immutable request to `POST /api/v1/ledger-events`.
+
+| Element | Required content / responsibility |
+|---|---|
+| `Idempotency-Key` | Stable Books delivery key derived from the persisted Stock movement; never regenerated on retry or replay. |
+| `X-Entry-Module-Auth` | Signed producer identity for `entry.stock`; proves the technical producer, not the initiating human. |
+| `X-Entry-Provenance-Auth` | Signed, write-once initiating-principal envelope from the Stock outbox row; Books verifies it independently of producer authentication. |
+| `X-Entity-Id`, `X-Ledger-Id` | Explicit delivery scope; Books independently validates the body scope against authenticated context and ledger ownership. |
+| `eventType` | One of `STOCK_INVENTORY_PURCHASED`, `STOCK_INVENTORY_SOLD`, or `STOCK_INVENTORY_COUNT_ADJUSTED`. |
+| `sourceSystem` | Canonical Stock producer identity. |
+| `entityId`, `ledgerId` | Entity and ledger scope persisted with the Stock movement/outbox event. |
+| `effectiveDate`, `externalRef`, `description` | Immutable posting metadata persisted in the outbox. |
+| `payload` | The event-specific business facts in the event-contract table above; arbitrary journal lines are forbidden. |
+| `provenance` | Normalized initiating actor, source action/record/event references and initiation timestamp, covered by the signed provenance header. |
+
+A successful Books response must contain positive integer `eventId` and `journalEntryId` values. `idempotentReplay` indicates whether Books returned an existing result for the same immutable request. The dispatcher persists both identifiers before marking the Stock movement posted. A response without both identifiers is not an acknowledgement.
+
+Books stores the initiating actor fields separately from `dispatcher_actor_id`. A retry or recovery operator is therefore never substituted for the original business initiator. The Stock outbox retains the original provenance envelope unchanged; replay history separately records the operator, reason and timestamp for each recovery action.
+
+## Posting and recovery sequence
+
+```mermaid
+sequenceDiagram
+    actor Operator
+    participant Stock as Stock API
+    participant SDB as Stock database
+    participant Dispatch as Shared outbox dispatcher
+    participant Books as Books API
+    participant BDB as Books database
+
+    Operator->>Stock: Purchase / sale / count + Idempotency-Key
+    Stock->>SDB: BEGIN; update inventory; insert movement, command result, outbox and provenance
+    SDB-->>Stock: COMMIT
+    Stock->>Dispatch: Deliver pending Stock event
+    Dispatch->>SDB: Claim event lease
+    Dispatch->>Books: POST /api/v1/ledger-events + signed producer and provenance headers
+    Books->>BDB: Verify identity/provenance; validate scope and accounts; deduplicate; post journal and inbox
+    BDB-->>Books: Commit eventId and journalEntryId
+    Books-->>Dispatch: 200/201 acknowledgement
+    Dispatch->>SDB: Persist Books identifiers; mark outbox and movement posted
+
+    alt Books commits but acknowledgement is lost
+        Dispatch->>SDB: Retain retryable event after lease expiry
+        Dispatch->>Books: Retry exact immutable payload and delivery key
+        Books->>BDB: Resolve existing idempotency record
+        BDB-->>Books: Return original eventId and journalEntryId
+        Books-->>Dispatch: Idempotent acknowledgement
+        Dispatch->>SDB: Persist original identifiers; mark posted
+    else Permanent Books rejection
+        Books-->>Dispatch: Permanent 4xx rejection
+        Dispatch->>SDB: Mark event and movement dead-lettered
+        Operator->>Stock: Authorized replay/correction with reason
+        Stock->>SDB: Append replay history; preserve original payload, key and provenance
+    end
+```
 
 ## Failure and recovery semantics
 
