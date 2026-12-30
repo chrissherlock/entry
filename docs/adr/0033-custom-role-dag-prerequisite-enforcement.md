@@ -16,10 +16,13 @@ When administrators compose custom capability sets (`erp_custom_roles`, `/api/v1
 1. **Server-side fail-closed prerequisite enforcement:** `normalizeCustomRoleCapabilities()` in `src/models/erp/erp-db.js` (invoked by `POST /api/v1/erp/roles` and `PATCH /api/v1/erp/roles/:id`) MUST verify that every direct prerequisite returned by `getDirectPrerequisites(capabilityKey)` is explicitly present in the submitted capability set.
    - Incomplete capability sets MUST be rejected with HTTP `400`, error code `MISSING_CAPABILITY_PREREQUISITES`, and a structured `details.missing` list naming each capability and its missing prerequisites.
    - Unknown capability keys and Admin-Duty `settings:*` capabilities remain rejected fail-closed with `400 INVALID_CAPABILITY`.
-2. **Progressive prerequisite gating in the v2 Administration UI:** `packages/shared-ui/v2-roles-manager.js` enforces the same dependency order interactively:
-   - Dependent capability checkboxes remain disabled (with a human-readable tooltip naming the missing prerequisites) until all required prerequisites are checked.
-   - Unchecking a prerequisite automatically cascade-unchecks any selected capability that depends on it, ensuring the UI never submits an invalid DAG state.
-3. **Separation of Duties remains advisory/disposition-governed for non-critical conflicts:** Consistent with the revised small-organisation SoD specification (`docs/specs/entry-ux-dag-projection-dsl-spec.md`), non-critical SoD overlaps in custom roles are surfaced clearly in a grouped conflict table rather than hard-blocking small organisations; Admin-Duty isolation (`ADR-0005`) remains strictly enforced.
+2. **Resource Subroles & progressive prerequisite gating in the v2 Administration UI:** `packages/shared-ui/v2-roles-manager.js` projects each of the 28 resource groups into its finite catalogue of DAG-closed **Resource Subroles** ([Resource Subroles Catalogue](../specs/resource-subroles-catalog.md)), ordered topologically by intra-module prerequisite dependency:
+   - Selecting a subrole displays its exact granted permissions inline and guarantees intra-resource DAG closure.
+   - Subroles whose cross-row or cross-module prerequisites are not yet satisfied remain visibly disabled with their required prerequisite subrole(s) named inline (plus one-click prerequisite inclusion).
+   - Downgrading a prerequisite subrole automatically steps dependent subroles down to their highest still-valid subrole so the UI never submits an invalid DAG state.
+3. **Governance-mode-aware Separation of Duties filtering:** Consistent with the revised small-organisation SoD specification (`docs/specs/entry-ux-dag-projection-dsl-spec.md`):
+   - Subroles with intra-resource SoD conflicts (23 of the 121 active subroles) are hidden by default for structured multi-user organisations (`DUAL_DUTY_MAKER_CHECKER`) via a **"Show subroles with Separation of Duties conflicts"** filter, and enabled with an explicit residual-risk notice for `SINGLE_OWNER` / sole-operator organisations.
+   - Active SoD conflicts (both intra-resource and cross-row/cross-module) are surfaced inline on the affected resource rows as well as in the grouped SoD conflict summary table; Admin-Duty isolation (`ADR-0005`) remains strictly enforced.
 
 ## Consequences
 

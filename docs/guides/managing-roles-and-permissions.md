@@ -23,16 +23,22 @@ Click **Inspect** on any role to expand a full-width, module-by-module permissio
 
 Click **+ New Custom Role** (or **Edit** on an existing custom role) to open the Custom Role builder.
 
-### How Permission Unlocking Works (Prerequisites)
+### Choosing Named Subroles per Resource
 
-Entry enforces a strict **Permission Dependency Graph** in both the user interface and the server API ([ADR-0033](../adr/0033-custom-role-dag-prerequisite-enforcement.md)):
+Instead of toggling raw checkboxes, each module groups its permissions into **resource rows** ordered top-to-bottom by dependency (for example, in **Entry.Receivables**: `Customers` → `Customer Invoices` → `Credit Limits` → `Customer Receipts`). Each row provides a single **Subrole** selector drawn from the [Resource Subroles Catalogue](../specs/resource-subroles-catalog.md):
 
-- **Higher permissions stay locked until their prerequisites are ticked.**
-  - For example, in **Entry.Books**, you must tick **Look up Accounts** before **View Accounts** unlocks, and you must tick **View Accounts** before **Manage Accounts** unlocks.
-  - Some actions also depend on lookups in related resources — for example, **Create Journals** requires **View Journals**, **Look up Accounts**, and **Look up Tax Codes** so that account and tax dropdowns work cleanly.
-- **Hover any greyed-out permission** to see the exact prerequisites it requires (for example: `Requires: View Accounts`).
-- **Unticking a prerequisite clears dependent permissions automatically.** If you untick **View Accounts** while **Manage Accounts** is checked, **Manage Accounts** is automatically cleared so the role can never enter a broken state.
+- **Live permission summary:** Selecting a subrole (such as *Journal Preparer*, *Supplier Bill Approver*, or *Payment Batch Releaser*) immediately displays its exact granted permissions beside the selector (for example, `Permissions: Look up · View · Create`).
+- **Zero broken states:** Every subrole is pre-validated against the Permission Dependency Graph ([ADR-0033](../adr/0033-custom-role-dag-prerequisite-enforcement.md)), so you can never accidentally grant a higher action without its required `Look up` and `View` prerequisites.
+- **Locked subroles & one-click prerequisite inclusion:** If a subrole depends on a subrole in another row or another module (for example, *Journal Preparer* requires *Account Lookup* + *Tax Code Lookup*, or *Lease Contract Preparer* requires *Entry.Books: Tax Code Lookup*), it appears as a disabled option in the dropdown and an inline **Unavailable** hint below the row names the exact prerequisite subrole(s). Click any prerequisite link to automatically select that prerequisite subrole and unlock the option.
+- **Safe cascade on downgrade:** If you later lower a prerequisite row (for example, setting *Tax Codes* back to *No Access*), any dependent subrole automatically steps down to its highest still-valid subrole so the role remains DAG-valid.
 - **Server-side enforcement:** If an API client calls `POST /api/v1/erp/roles` or `PATCH /api/v1/erp/roles/:id` without including every required prerequisite, the server rejects the request with `400 MISSING_CAPABILITY_PREREQUISITES` and lists the missing permissions.
+
+### Filtering Subroles with SoD Conflicts (By Organisation Type)
+
+At the top of the Custom Role builder, the **Show subroles with SoD conflicts** toggle adapts to your organisation's governance mode:
+
+- **Structured Teams (`DUAL_DUTY_MAKER_CHECKER`):** Defaults to **OFF**, hiding the 23 combined subroles that mix incompatible duties within a single resource (such as *Journal Self-Approver (SoD)* or *Credit Limit Full Operator (SoD)* — reducing *Credit Limits* from 17 choices to 7 clean choices). Administrators can still enable the toggle when creating a documented-waiver role.
+- **Sole Operators / Single-Owner Organisations (`SINGLE_OWNER`):** Defaults to **ON** with an explicit residual-risk notice so sole traders can select combined operational subroles while still recording the underlying SoD conflicts for audit and compensating-control review.
 
 ### Admin Duty Boundary
 
@@ -42,16 +48,17 @@ Operational custom roles cannot include **Admin Duty** permissions (`Users & Acc
 
 ## 3. Reviewing Separation of Duties (SoD) Conflicts
 
-As you select permissions, Entry automatically checks for Separation of Duties conflicts (such as holding both **Create Supplier Bills** and **Approve Supplier Bills**, or **Manage Bank Statements** and **Create Bank Transfers**):
+As you select subroles, Entry automatically checks for both intra-resource and cross-row/cross-module Separation of Duties conflicts (such as holding both *Supplier Bill Preparer* and *Payment Batch Releaser*, or *Bank Statement Reconciler* and *Bank Transfer Preparer*):
 
 - If no conflicts exist, the builder displays **SoD Clean**.
-- If conflicts exist, an expandable **Separation of Duties conflicts** panel groups them cleanly by **Scope** (module name or **Cross-Module**), **Conflict** (`Maker + Checker`, `Maker + Releaser`, `Checker + Releaser`, or specific cross-module rule), and **Conflicting Permissions**.
-- For small organisations (such as sole operators or two-person teams), non-critical combinations are **warned rather than blocked** so you can still configure practical roles while documenting compensating controls or accountable-owner acknowledgement.
+- If conflicts exist, each affected resource row highlights its selector and displays an **inline SoD conflict explanation** directly underneath (naming the conflict type and conflicting permission pair), and the **Separation of Duties conflicts** table at the top of the editor opens automatically, grouped by **Scope**, **Conflict**, and **Conflicting Permissions**.
+- For small organisations (such as sole operators or two-person teams), non-critical combinations are **warned rather than blocked** so you can configure practical roles while documenting compensating controls or accountable-owner acknowledgement.
 
 ---
 
 ## 4. Related Technical References
 
+- [Resource Subroles Catalogue Specification](../specs/resource-subroles-catalog.md)
 - [ADR-0033: Explicit DAG Prerequisite Enforcement for Custom Roles](../adr/0033-custom-role-dag-prerequisite-enforcement.md)
 - [Permission Graph & Capability Guide](permission-graph-and-capabilities.md)
 - [Entry UX/UI Architecture & DAG-First Projection DSL Specification](../specs/entry-ux-dag-projection-dsl-spec.md)

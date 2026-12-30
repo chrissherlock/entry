@@ -373,6 +373,182 @@ function sodBadge(conflicts) {
   return `<span class="entry-status-pill entry-status-pill--awaiting">${esc(count)} SoD Conflict${count === 1 ? '' : 's'}</span>`;
 }
 
+const RESOURCE_SINGULAR_LABELS = Object.freeze({
+  account: 'Account',
+  tax_code: 'Tax Code',
+  journal: 'Journal',
+  period: 'Period Close',
+  contract: 'Lease Contract',
+  facility: 'Loan Facility',
+  item: 'Inventory Item',
+  location: 'Location',
+  movement: 'Stock Movement',
+  employee: 'Employee',
+  run: 'Pay Run',
+  transfer: 'Bank Transfer',
+  statement: 'Bank Statement',
+  customer: 'Customer',
+  invoice: 'Customer Invoice',
+  receipt: 'Customer Receipt',
+  credit_limit: 'Credit Limit',
+  supplier: 'Supplier',
+  bill: 'Supplier Bill',
+  batch: 'Payment Batch',
+  return: 'Tax Return',
+  asset: 'Fixed Asset',
+  project: 'Project',
+  entry: 'Project Entry',
+  security: 'Security',
+  trade: 'Investment Trade',
+  iam: 'Access',
+  dag: 'Permission Graph',
+});
+
+function formatSingularResourceLabel(resource, modKey = '') {
+  if (modKey === 'treasury' && resource === 'account') return 'Bank Account';
+  return RESOURCE_SINGULAR_LABELS[resource] || titleCase(resource);
+}
+
+const CREDIT_LIMIT_SUBROLE_NAMES = Object.freeze({
+  '': 'No Access',
+  read_policy: 'Credit Policy Viewer',
+  'read_policy|manage_policy': 'Credit Policy Administrator',
+  'read_policy|acknowledge_warning': 'Credit Warning Acknowledger',
+  'read_policy|prepare_exception': 'Credit Exception Preparer',
+  'read_policy|acknowledge_warning|prepare_exception': 'Credit Warning & Exception Preparer',
+  'read_policy|approve_override': 'Credit Override Approver',
+  'read_policy|acknowledge_warning|manage_policy': 'Credit Policy Admin + Warning Acknowledger (SoD)',
+  'read_policy|prepare_exception|manage_policy': 'Credit Policy Admin + Exception Preparer (SoD)',
+  'read_policy|acknowledge_warning|prepare_exception|manage_policy': 'Credit Policy Admin + Warning & Exception Preparer (SoD)',
+  'read_policy|approve_override|manage_policy': 'Credit Policy Admin + Override Approver (SoD)',
+  'read_policy|acknowledge_warning|approve_override': 'Credit Warning Self-Overrider (SoD)',
+  'read_policy|prepare_exception|approve_override': 'Credit Exception Self-Approver (SoD)',
+  'read_policy|acknowledge_warning|prepare_exception|approve_override': 'Credit Warning, Exception & Override Operator (SoD)',
+  'read_policy|acknowledge_warning|approve_override|manage_policy': 'Credit Policy Admin + Warning Self-Overrider (SoD)',
+  'read_policy|prepare_exception|approve_override|manage_policy': 'Credit Policy Admin + Exception Self-Approver (SoD)',
+  'read_policy|acknowledge_warning|prepare_exception|approve_override|manage_policy': 'Credit Limit Full Operator (SoD)',
+});
+
+function nameResourceSubrole(modKey, resource, sortedActions, hasIntraSod) {
+  const sig = sortedActions.join('|');
+  if (!sig) return 'No Access';
+  if (modKey === 'receivables' && resource === 'credit_limit') {
+    return CREDIT_LIMIT_SUBROLE_NAMES[sig] || `Credit Limit (${sortedActions.map(formatActionLabel).join(', ')})`;
+  }
+  if (modKey === 'books' && resource === 'account' && sig === 'lookup|read|manage') {
+    return 'Chart of Accounts Administrator';
+  }
+  if (modKey === 'books' && resource === 'period' && sig === 'manage') {
+    return 'Period Close Administrator';
+  }
+  if (modKey === 'treasury' && resource === 'statement' && sig === 'lookup|read|manage') {
+    return 'Bank Statement Reconciler';
+  }
+  if (modKey === 'payroll' && resource === 'employee' && sig === 'lookup|read|manage') {
+    return 'Employee Payroll Administrator';
+  }
+  if (modKey === 'settings' && resource === 'dag' && sig === 'read') {
+    return 'Permission Graph Auditor';
+  }
+
+  const singular = formatSingularResourceLabel(resource, modKey);
+  if (sig === 'lookup') return `${singular} Lookup`;
+  if (sig === 'lookup|read' || sig === 'read') return `${singular} Viewer`;
+  if (sig === 'lookup|read|manage' || sig === 'read|manage') return `${singular} Administrator`;
+  if (sig === 'lookup|read|create') {
+    if (resource === 'receipt' || resource === 'movement') return `${singular} Recorder`;
+    return `${singular} Preparer`;
+  }
+  if (sig === 'lookup|read|create|edit') return `${singular} Preparer & Editor`;
+  if (sig === 'lookup|read|draft') return `${singular} Drafter`;
+  if (sig === 'lookup|read|approve') return `${singular} Approver`;
+  if (sig === 'lookup|read|release') return `${singular} Releaser`;
+  if (sig === 'lookup|read|void') return `${singular} Reverser`;
+  if (sig === 'lookup|read|approve|void') return `${singular} Approver & Reverser`;
+  if (sig === 'lookup|read|create|approve') return `${singular} Self-Approver (SoD)`;
+  if (sig === 'lookup|read|create|void') return `${singular} Self-Reverser (SoD)`;
+  if (sig === 'lookup|read|create|release' || sig === 'lookup|read|draft|release') {
+    return `${singular} Self-Releaser (SoD)`;
+  }
+  if (sig === 'lookup|read|create|edit|approve' || sig === 'lookup|read|create|approve|void') {
+    return `${singular} Full Operator (SoD)`;
+  }
+  return `${singular} (${sortedActions.map(formatActionLabel).join(', ')})${hasIntraSod ? ' (SoD)' : ''}`;
+}
+
+function buildResourceSubroles(modKey, resource, caps, prereqMap, sodEdges) {
+  const keyIndex = new Map(caps.map((c, i) => [c.key, i]));
+  const intraMasks = caps.map((c) => {
+    let mask = 0;
+    for (const p of prereqMap.get(c.key) || []) {
+      if (keyIndex.has(p)) mask |= 1 << keyIndex.get(p);
+    }
+    return mask;
+  });
+  const intraSodEdges = (sodEdges || []).filter((e) => keyIndex.has(e.a) && keyIndex.has(e.b));
+  const subroles = [];
+
+  for (let mask = 0; mask < (1 << caps.length); mask += 1) {
+    let ok = true;
+    for (let i = 0; i < caps.length; i += 1) {
+      if ((mask & (1 << i)) !== 0 && (mask & intraMasks[i]) !== intraMasks[i]) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+
+    const selectedCaps = caps.filter((_, i) => (mask & (1 << i)) !== 0);
+    const selectedKeys = selectedCaps.map((c) => c.key).sort();
+    const selectedSet = new Set(selectedKeys);
+    const sortedActions = sortActions(selectedCaps.map((c) => c.action));
+    const extPrereqs = [
+      ...new Set(
+        selectedCaps.flatMap((c) => (prereqMap.get(c.key) || []).filter((p) => !keyIndex.has(p)))
+      ),
+    ].sort();
+    const intraConflicts = intraSodEdges.filter((e) => selectedSet.has(e.a) && selectedSet.has(e.b));
+    const hasIntraSod = intraConflicts.length > 0;
+
+    subroles.push({
+      id: sortedActions.join('|') || 'none',
+      name: nameResourceSubrole(modKey, resource, sortedActions, hasIntraSod),
+      actions: sortedActions,
+      capabilities: selectedKeys,
+      extPrereqs,
+      intraConflicts,
+      hasIntraSod,
+    });
+  }
+
+  // Sort: No Access first, then SoD-clean by capability count + action order, then SoD-flagged
+  subroles.sort((a, b) => {
+    if (a.capabilities.length === 0) return -1;
+    if (b.capabilities.length === 0) return 1;
+    if (a.hasIntraSod !== b.hasIntraSod) return a.hasIntraSod ? 1 : -1;
+    if (a.capabilities.length !== b.capabilities.length) return a.capabilities.length - b.capabilities.length;
+    return a.name.localeCompare(b.name);
+  });
+
+  return subroles;
+}
+
+function formatPrereqSubroleLabel(capKey, currentModKey, moduleLabelMap) {
+  const [pMod = '', pRes = '', pAct = ''] = String(capKey || '').split(':');
+  let subroleName = formatCapabilityLabel(capKey);
+  if (pAct === 'lookup') subroleName = `${formatSingularResourceLabel(pRes, pMod)} Lookup`;
+  else if (pAct === 'read') subroleName = `${formatSingularResourceLabel(pRes, pMod)} Viewer`;
+  else if (pAct === 'create') {
+    const verb = pRes === 'receipt' || pRes === 'movement' ? 'Recorder' : 'Preparer';
+    subroleName = `${formatSingularResourceLabel(pRes, pMod)} ${verb}`;
+  }
+  if (currentModKey && pMod && pMod !== currentModKey) {
+    const modName = moduleLabelMap?.get(pMod) || titleCase(pMod);
+    return `${modName}: ${subroleName}`;
+  }
+  return subroleName;
+}
+
 export async function renderV2RolesManager(container, capPayload = {}) {
   if (!container) return;
 
@@ -387,9 +563,28 @@ export async function renderV2RolesManager(container, capPayload = {}) {
   let draftName = '';
   let draftDesc = '';
   let draftSelected = new Set();
+  let showConflictingSubroles = false;
   let busy = false;
 
   const prereqMap = new Map();
+  const resourceSubroleIndex = new Map(); // `${mod}:${resource}` -> subrole[]
+
+  function rebuildSubroleIndex() {
+    resourceSubroleIndex.clear();
+    for (const mod of payload?.capabilityCatalog || []) {
+      const byRes = new Map();
+      for (const cap of mod.capabilities || []) {
+        if (!byRes.has(cap.resource)) byRes.set(cap.resource, []);
+        byRes.get(cap.resource).push(cap);
+      }
+      for (const [res, caps] of byRes.entries()) {
+        resourceSubroleIndex.set(
+          `${mod.module}:${res}`,
+          buildResourceSubroles(mod.module, res, caps, prereqMap, payload?.sodEdges || [])
+        );
+      }
+    }
+  }
 
   async function loadRoles() {
     loadError = '';
@@ -405,6 +600,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
         prereqMap.set(cap.key, Array.isArray(cap.prerequisites) ? cap.prerequisites : []);
       }
     }
+    rebuildSubroleIndex();
   }
 
   function openCreateEditor() {
@@ -413,6 +609,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
     draftName = '';
     draftDesc = '';
     draftSelected = new Set();
+    showConflictingSubroles = payload?.governanceMode === 'SINGLE_OWNER';
     statusMsg = '';
     statusIsErr = false;
     render();
@@ -424,6 +621,8 @@ export async function renderV2RolesManager(container, capPayload = {}) {
     draftName = role.name || '';
     draftDesc = role.description || '';
     draftSelected = new Set(role.effectiveCapabilities || role.capabilities || []);
+    const existingConflicts = computeClientSodConflicts([...draftSelected], payload?.sodEdges || []);
+    showConflictingSubroles = payload?.governanceMode === 'SINGLE_OWNER' || existingConflicts.length > 0;
     statusMsg = '';
     statusIsErr = false;
     render();
@@ -448,6 +647,11 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       if (c.b) conflictingCapKeys.add(c.b);
     }
 
+    const isSingleOwner = payload?.governanceMode === 'SINGLE_OWNER';
+    const hiddenSodSubroleCount = [...resourceSubroleIndex.values()]
+      .flat()
+      .filter((sr) => sr.hasIntraSod).length;
+
     const modulePickersHtml = (payload?.capabilityCatalog || [])
       .map((mod) => {
         const byResource = new Map();
@@ -459,58 +663,53 @@ export async function renderV2RolesManager(container, capPayload = {}) {
         const resourceRowsHtml = orderedResourceNames
           .map((resource, idx) => {
             const caps = byResource.get(resource);
-            const sortedCaps = [...caps].sort((a, b) => {
-              const ia = ACTION_SORT_ORDER.indexOf(a.action);
-              const ib = ACTION_SORT_ORDER.indexOf(b.action);
-              if (ia !== -1 && ib !== -1) return ia - ib;
-              return a.action.localeCompare(b.action);
-            });
-            const externalReqGroups = new Map();
-            const checkboxesHtml = sortedCaps
-              .map((cap) => {
-                const prereqs = prereqMap.get(cap.key) || [];
-                const missingPrereqs = prereqs.filter((p) => !draftSelected.has(p));
-                const isChecked = draftSelected.has(cap.key);
-                const isLocked = !isChecked && missingPrereqs.length > 0;
-                const tooltip = isLocked
-                  ? `Requires: ${missingPrereqs.map((p) => formatCapabilityLabel(p, mod.module, moduleLabelMap)).join(', ')}`
-                  : formatCapabilityLabel(cap.key);
+            const rowKey = `${mod.module}:${resource}`;
+            const allSubroles = resourceSubroleIndex.get(rowKey) || [];
+            const selectedInRow = caps
+              .filter((c) => draftSelected.has(c.key))
+              .map((c) => c.action);
+            const currentSig = sortActions(selectedInRow).join('|') || 'none';
+            const currentSubrole = allSubroles.find((sr) => sr.id === currentSig) || allSubroles[0];
 
+            const visibleSubroles = allSubroles.filter(
+              (sr) => showConflictingSubroles || !sr.hasIntraSod || sr.id === currentSubrole?.id
+            );
+
+            const lockedGroups = new Map();
+            const optionsHtml = visibleSubroles
+              .map((sr) => {
+                const missingExt = sr.extPrereqs.filter((p) => !draftSelected.has(p));
+                const isSelected = sr.id === currentSubrole?.id;
+                const isLocked = !isSelected && missingExt.length > 0;
                 if (isLocked) {
-                  const externalMissing = missingPrereqs.filter((p) => {
-                    const [pMod, pRes] = String(p).split(':');
-                    return pMod !== mod.module || pRes !== resource;
-                  });
-                  if (externalMissing.length > 0) {
-                    const groupKey = externalMissing.join('|');
-                    if (!externalReqGroups.has(groupKey)) {
-                      externalReqGroups.set(groupKey, { actions: [], prereqs: externalMissing });
-                    }
-                    externalReqGroups.get(groupKey).actions.push(formatActionLabel(cap.action));
-                  }
+                  const gKey = missingExt.join('|');
+                  if (!lockedGroups.has(gKey)) lockedGroups.set(gKey, { names: [], prereqs: missingExt });
+                  lockedGroups.get(gKey).names.push(sr.name);
                 }
-
-                const isInConflict = isChecked && conflictingCapKeys.has(cap.key);
-                return `<label title="${esc(tooltip)}" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 0;cursor:${isLocked ? 'not-allowed' : 'pointer'};opacity:${isLocked ? '0.45' : '1'};font-size:var(--text-sm);white-space:nowrap;${isInConflict ? 'color:var(--ux-warning-text,#92400e);font-weight:600;' : ''}">
-                  <input type="checkbox" data-cap-toggle="${esc(cap.key)}" ${isChecked ? 'checked' : ''} ${isLocked ? 'disabled' : ''} />
-                  <span>${esc(formatActionLabel(cap.action))}</span>
-                </label>`;
+                const optLabel = isLocked
+                  ? `${sr.name} — requires ${missingExt.map((p) => formatPrereqSubroleLabel(p, mod.module, moduleLabelMap)).join(' + ')}`
+                  : sr.name;
+                return `<option value="${esc(sr.id)}" ${isSelected ? 'selected' : ''} ${isLocked ? 'disabled' : ''}>${esc(optLabel)}</option>`;
               })
               .join('');
 
-            const externalHintHtml = externalReqGroups.size > 0
-              ? `<div style="margin-top:2px;font-size:12px;color:var(--ux-text-secondary);line-height:1.45;">${[...externalReqGroups.values()]
-                  .map(({ actions, prereqs }) => {
-                    const verb = actions.length === 1 ? 'requires' : 'require';
+            const permsSummaryHtml = currentSubrole && currentSubrole.actions.length > 0
+              ? `<span style="font-size:12px;color:var(--ux-text-secondary);">Permissions: <strong style="color:var(--ux-text-primary);font-weight:500;">${esc(currentSubrole.actions.map(formatActionLabel).join(' · '))}</strong></span>`
+              : '<span style="font-size:12px;color:var(--ux-text-secondary);opacity:0.75;">No permissions</span>';
+
+            const lockedHintHtml = lockedGroups.size > 0
+              ? `<div data-locked-subrole-hint="true" style="margin-top:4px;font-size:12px;color:var(--ux-text-secondary);line-height:1.45;">${[...lockedGroups.values()]
+                  .map(({ names, prereqs }) => {
+                    const verb = names.length === 1 ? 'requires' : 'require';
                     const linksHtml = prereqs
-                      .map((p) => `<button type="button" data-grant-prereq="${esc(p)}" style="background:none;border:none;padding:0;font:inherit;color:var(--ux-accent,#2563eb);text-decoration:underline;cursor:pointer;">${esc(formatCapabilityLabel(p, mod.module, moduleLabelMap))}</button>`)
+                      .map((p) => `<button type="button" data-grant-prereq="${esc(p)}" style="background:none;border:none;padding:0;font:inherit;color:var(--ux-accent,#2563eb);text-decoration:underline;cursor:pointer;">${esc(formatPrereqSubroleLabel(p, mod.module, moduleLabelMap))}</button>`)
                       .join(' + ');
-                    return `<span>${esc(actions.join(', '))} ${verb} ${linksHtml}</span>`;
+                    return `<span>Unavailable: <em>${esc(names.join(', '))}</em> ${verb} ${linksHtml}</span>`;
                   })
                   .join(' <span style="opacity:0.5;">·</span> ')}</div>`
               : '';
 
-            const rowCapSet = new Set(sortedCaps.map((c) => c.key));
+            const rowCapSet = new Set(caps.map((c) => c.key));
             const rowConflicts = conflicts.filter((c) => rowCapSet.has(c.a) || rowCapSet.has(c.b));
             let rowConflictHtml = '';
             if (rowConflicts.length > 0) {
@@ -529,11 +728,17 @@ export async function renderV2RolesManager(container, capPayload = {}) {
             }
 
             const borderTop = idx > 0 ? 'border-top:1px solid var(--ux-border);' : '';
+            const selectBorder = rowConflicts.length > 0 ? 'border-color:var(--ux-warning,#d97706);' : '';
             return `<tr>
-              <td style="${borderTop}padding:6px 14px 6px 0;font-weight:600;font-size:var(--text-xs);color:var(--ux-text-secondary);white-space:nowrap;width:165px;vertical-align:top;">${esc(formatResourceLabel(resource, mod.module))}</td>
-              <td style="${borderTop}padding:4px 0 6px;vertical-align:top;">
-                <div style="display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;">${checkboxesHtml}</div>
-                ${externalHintHtml}
+              <td style="${borderTop}padding:8px 14px 8px 0;font-weight:600;font-size:var(--text-xs);color:var(--ux-text-secondary);white-space:nowrap;width:165px;vertical-align:top;">${esc(formatResourceLabel(resource, mod.module))}</td>
+              <td style="${borderTop}padding:6px 0 8px;vertical-align:top;">
+                <div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;">
+                  <select class="v2-input" data-subrole-select="${esc(rowKey)}" aria-label="${esc(`${mod.label} ${formatResourceLabel(resource, mod.module)} subrole`)}" style="width:auto;min-width:250px;max-width:100%;padding:5px 10px;font-size:var(--text-sm);${selectBorder}">
+                    ${optionsHtml}
+                  </select>
+                  ${permsSummaryHtml}
+                </div>
+                ${lockedHintHtml}
                 ${rowConflictHtml}
               </td>
             </tr>`;
@@ -554,11 +759,18 @@ export async function renderV2RolesManager(container, capPayload = {}) {
         ? '<div class="entry-control-evidence" role="status"><strong>SoD Clean:</strong> No separation-of-duties conflicts detected in this permission set.</div>'
         : '';
 
+    const govLabel = isSingleOwner ? 'Single-Operator / Sole Trader' : 'Structured Team (Dual-Duty Maker/Checker)';
+    const sodFilterNote = isSingleOwner
+      ? 'Sole-operator organisations may enable combined subroles; conflicts are still recorded with residual-risk warnings.'
+      : showConflictingSubroles
+        ? `Showing all ${hiddenSodSubroleCount} combined subroles with SoD conflicts. Only use with documented compensating controls or small-organisation waivers.`
+        : `Hiding ${hiddenSodSubroleCount} subroles that combine conflicting duties within a resource. Enable for sole-trader or documented-waiver roles.`;
+
     return `<form id="v2-custom-role-form" class="v2-card" style="border-color:var(--ux-accent);margin-bottom:16px;">
       <div class="v2-card-header" style="margin-bottom:12px;">
         <div>
           <h3>${editorMode === 'edit' ? 'Edit Custom Role' : 'Create Custom Role'}</h3>
-          <p class="v2-muted">Tick prerequisite permissions (e.g. Look up → View → Create / Manage) to unlock dependent actions. Unticking a prerequisite automatically clears permissions that depend on it.</p>
+          <p class="v2-muted">Choose a named subrole for each resource. Subroles that depend on other resources or modules stay locked until their prerequisite subroles are selected.</p>
         </div>
         <button type="button" class="v2-btn v2-btn--ghost" id="v2-role-cancel-btn">Cancel</button>
       </div>
@@ -572,8 +784,16 @@ export async function renderV2RolesManager(container, capPayload = {}) {
           <input id="v2-role-desc" class="v2-input" type="text" maxlength="300" placeholder="Optional scope description" value="${esc(draftDesc)}" />
         </label>
       </div>
-      <div class="entry-control-evidence" style="margin-bottom:12px;">
-        <strong>Selected:</strong> ${esc(draftSelected.size)} permission${draftSelected.size === 1 ? '' : 's'}
+      <div class="entry-control-evidence" style="margin-bottom:12px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;">
+        <div>
+          <strong>Selected:</strong> ${esc(draftSelected.size)} permission${draftSelected.size === 1 ? '' : 's'}
+          <span style="margin-left:10px;color:var(--ux-text-secondary);font-size:12px;">Governance: <strong>${esc(govLabel)}</strong></span>
+        </div>
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:var(--text-xs);font-weight:600;">
+          <input type="checkbox" id="v2-role-show-sod" ${showConflictingSubroles ? 'checked' : ''} />
+          <span>Show subroles with SoD conflicts</span>
+        </label>
+        <div style="flex-basis:100%;font-size:12px;color:var(--ux-text-secondary);">${esc(sodFilterNote)}</div>
       </div>
       ${sodPreviewHtml}
       <div class="v2-stack" style="gap:10px;margin:12px 0 16px;">
@@ -809,6 +1029,14 @@ export async function renderV2RolesManager(container, capPayload = {}) {
     const descEl = container.querySelector('#v2-role-desc');
     if (descEl) descEl.addEventListener('input', (e) => { draftDesc = e.target.value; });
 
+    const showSodEl = container.querySelector('#v2-role-show-sod');
+    if (showSodEl) {
+      showSodEl.addEventListener('change', (e) => {
+        showConflictingSubroles = Boolean(e.target.checked);
+        render();
+      });
+    }
+
     container.querySelectorAll('[data-grant-prereq]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const prereqKey = btn.getAttribute('data-grant-prereq');
@@ -820,23 +1048,32 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       });
     });
 
-    container.querySelectorAll('[data-cap-toggle]').forEach((cb) => {
-      cb.addEventListener('change', () => {
-        const capKey = cb.getAttribute('data-cap-toggle');
-        if (cb.checked) {
+    container.querySelectorAll('[data-subrole-select]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const rowKey = sel.getAttribute('data-subrole-select');
+        const subroleId = sel.value;
+        const subroles = resourceSubroleIndex.get(rowKey) || [];
+        const chosen = subroles.find((sr) => sr.id === subroleId);
+        if (!chosen) return;
+
+        // Replace this resource's capabilities with the chosen subrole's capabilities
+        const prefix = `${rowKey}:`;
+        for (const existing of [...draftSelected]) {
+          if (existing.startsWith(prefix)) draftSelected.delete(existing);
+        }
+        for (const capKey of chosen.capabilities) {
           draftSelected.add(capKey);
-        } else {
-          draftSelected.delete(capKey);
-          // Cascade-uncheck any selected permission whose prerequisites are no longer satisfied
-          let removed = true;
-          while (removed) {
-            removed = false;
-            for (const selectedKey of [...draftSelected]) {
-              const deps = prereqMap.get(selectedKey) || [];
-              if (deps.some((d) => !draftSelected.has(d))) {
-                draftSelected.delete(selectedKey);
-                removed = true;
-              }
+        }
+
+        // Cascade-remove any capability in other rows whose prerequisites are no longer met
+        let removed = true;
+        while (removed) {
+          removed = false;
+          for (const selectedKey of [...draftSelected]) {
+            const deps = prereqMap.get(selectedKey) || [];
+            if (deps.some((d) => !draftSelected.has(d))) {
+              draftSelected.delete(selectedKey);
+              removed = true;
             }
           }
         }

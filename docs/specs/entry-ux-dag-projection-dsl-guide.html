@@ -101,6 +101,7 @@
         <li><a href="#planes">Security planes</a></li>
         <li><a href="#graphs">The two maps, explained</a></li>
         <li><a href="#pipeline">How Entry builds a screen</a></li>
+        <li><a href="#subroles">Resource subroles and role composition</a></li>
         <li><a href="#glossary">Plain-language glossary</a></li>
         <li><a href="#arrangements">Operating arrangements and identity</a></li>
         <li><a href="#dispositions">Conflict outcomes</a></li>
@@ -527,6 +528,36 @@
         <li><strong>Exceptions:</strong> who owns escalation and the deadline for remediation.</li><li><strong>Validity:</strong> effective date, expiry/revalidation date and current status.</li></ol>
         <p>A detective control does not prevent the original action; it detects and responds after the event. If a control fails, becomes overdue, expires, loses reviewer independence, changes scope or has missing evidence, Entry must reassess the conflict. Until valid evidence is restored, the disposition reverts to <strong>UNCONTROLLED</strong>.</p>
       </article>
+      <article id="subroles">
+        <p class="section-tag">04B · Composable role building blocks</p>
+        <h2>Resource subroles collapse thousands of checkboxes into named choices</h2>
+        <p>Entry's Permission DAG contains 92 capabilities across 13 modules and 28 resource groups. If those permissions were independent checkboxes, a single module like Entry.Receivables would have 32,768 possible states. Because every action obeys prerequisite edges (<code>lookup → read → create / edit / approve / release / void / manage</code> plus explicit cross-resource dependencies), 90–98% of raw checkbox combinations are invalid.</p>
+        <p>Projecting each resource group's valid DAG-closed states produces a compact, finite catalogue of <strong>149 named Resource Subroles</strong> across all 28 resource groups: <strong>98 SoD-clean</strong> active subroles, <strong>23 SoD-flagged</strong> combined subroles, and 28 <em>No Access</em> states.</p>
+        <table>
+          <thead>
+            <tr><th>Design property</th><th>How it works in Administration → Roles &amp; Permissions</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Named subrole per resource row</strong></td>
+              <td>Each resource row (ordered topologically by dependency, e.g. <em>Customers → Customer Invoices → Credit Limits → Customer Receipts</em>) offers a single subrole selector such as <em>Journal Preparer</em>, <em>Supplier Bill Approver</em>, or <em>Payment Batch Releaser</em>, displaying the exact granted permissions inline.</td>
+            </tr>
+            <tr>
+              <td><strong>Organisation-aware SoD filtering</strong></td>
+              <td>A <em>Show subroles with SoD conflicts</em> toggle defaults to <strong>off</strong> for structured teams (hiding all 23 intra-resource conflicting subroles — shrinking <em>Credit Limits</em> from 17 options to 7 clean options) and defaults to <strong>on</strong> with an explicit residual-risk notice for sole-operator (<code>SINGLE_OWNER</code>) organisations.</td>
+            </tr>
+            <tr>
+              <td><strong>Visible locked prerequisites</strong></td>
+              <td>Subroles that depend on another resource row or another module (for example, <em>Journal Preparer</em> requiring <em>Account Lookup + Tax Code Lookup</em>, or <em>Lease Contract Preparer</em> requiring <em>Entry.Books: Tax Code Lookup</em>) stay visibly disabled in the selector with clickable inline links to include the required prerequisite subrole(s).</td>
+            </tr>
+            <tr>
+              <td><strong>Inline conflict disclosure</strong></td>
+              <td>Any active intra-resource, cross-row, or cross-module SoD conflict is shown directly on the affected resource row (naming the conflict type and clashing permission pair) as well as in the expanded SoD summary table.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>See the complete 28-resource, 149-subrole matrix in <a href="resource-subroles-catalog.md">Resource Subroles Catalogue Specification</a> and server-side fail-closed enforcement in <a href="../adr/0033-custom-role-dag-prerequisite-enforcement.md">ADR-0033</a>.</p>
+      </article>
       <article id="glossary"><p class="section-tag">05 · Plain-language reference</p><h2>Graph and policy terms, explained</h2><table><thead><tr><th>Term</th><th>Meaning in this guide</th></tr></thead><tbody>
         <tr><td>Graph / map</td><td>A set of items and the relationships connecting them.</td></tr><tr><td>Node</td><td>One item, such as a permission or responsibility.</td></tr><tr><td>Edge</td><td>A connection. An arrow is a one-way dependency; a plain line is a conflict.</td></tr><tr><td>Path</td><td>A route through connected items.</td></tr><tr><td>Cycle</td><td>A route that returns to its starting item. Prerequisite rules must not contain cycles.</td></tr><tr><td>DAG</td><td>A map with one-way arrows and no circular dependency routes.</td></tr><tr><td>Closure</td><td>The full set of supporting permissions reached by following prerequisite arrows.</td></tr><tr><td>Natural person</td><td>A real human being, regardless of how many accounts or devices they use.</td></tr><tr><td>SoD</td><td>Separating responsibilities so one person cannot perform incompatible parts of a process without appropriate governance.</td></tr><tr><td>Compensating control</td><td>A defined, evidenced procedure that reduces a risk where full separation is not possible or sufficient.</td></tr><tr><td>Disposition</td><td>The recorded outcome for a detected conflict.</td></tr><tr><td>Projection</td><td>The screen and available actions produced for a particular set of permissions, responsibilities and data limits.</td></tr></tbody></table></article>
       <article id="arrangements"><p class="section-tag">06 · Real organisations</p><h2>Different organisations need different ways to divide the work</h2><p>Governance mode, operating arrangement, headcount, natural-person identity and delegated authority are separate facts. A profile label is never proof that duties are adequately separated.</p>
@@ -678,10 +709,12 @@
         <p class="section-tag">11 · Source documents</p>
         <h2>Normative and programme references</h2>
         <ul class="refs">
-          <li><a href="entry-ux-dag-projection-dsl-spec.md">Entry UX Architecture and Design-Time DAG-First Projection DSL Specification</a> — normative source, DSL 2.0.2.</li>
+          <li><a href="entry-ux-dag-projection-dsl-spec.md">Entry UX Architecture and Design-Time DAG-First Projection DSL Specification</a> — normative source, DSL 2.0.3.</li>
+          <li><a href="resource-subroles-catalog.md">Resource Subroles Catalogue Specification</a> — complete 28-resource, 149-subrole DAG matrix.</li>
           <li><a href="entry-ux-dag-projection-dsl-guide.pdf">Original PDF guide</a> — retained source artefact.</li>
           <li><a href="../adr/0004-entry-erp-shell-and-app-extraction.md">ADR-0004</a> — architecture decision reference.</li>
           <li><a href="../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md">ADR-0012</a> — architecture decision reference.</li>
+          <li><a href="../adr/0033-custom-role-dag-prerequisite-enforcement.md">ADR-0033</a> — custom role DAG prerequisite enforcement &amp; Resource Subroles.</li>
           <li><a href="../architecture/">UX and system architecture documentation</a>.</li>
           <li><a href="../../devdocs/plans/2026-12-16-entry-ux-consolidation-usability-plan.md">UX consolidation and usability plan</a>.</li>
           <li><a href="https://github.com/chrissherlock/entry/issues/1073">DAG-first implementation META #1073</a>.</li>
@@ -692,6 +725,6 @@
     </div>
   </div>
 </main>
-<footer><div class="shell">Entry.ERP · Guide aligned to normative specification revision 2.0.2 · 29 December 2026</div></footer>
+<footer><div class="shell">Entry.ERP · Guide aligned to normative specification revision 2.0.3 · 31 December 2026</div></footer>
 </body>
 </html>
