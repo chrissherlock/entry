@@ -34,7 +34,7 @@ test('v6-to-current upgrade leaves existing Books currency UNBOUND without infer
 
     const upgraded = createDatabase(dbPath);
     try {
-      assert.equal(getSchemaVersion(upgraded), 9);
+      assert.equal(getSchemaVersion(upgraded), 10);
       const anchor = upgraded.prepare(`
         SELECT functional_currency AS currency, provisioning_state AS state,
                first_ledger_created AS firstLedgerCreated
