@@ -367,7 +367,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
     editingRoleId = role.id;
     draftName = role.name || '';
     draftDesc = role.description || '';
-    draftSelected = new Set(role.capabilities || []);
+    draftSelected = new Set(role.effectiveCapabilities || role.capabilities || []);
     statusMsg = '';
     statusIsErr = false;
     render();
@@ -381,20 +381,34 @@ export async function renderV2RolesManager(container, capPayload = {}) {
   }
 
   function renderEditor() {
+    const moduleLabelMap = new Map(
+      (payload?.capabilityCatalog || []).map((m) => [m.module, m.label])
+    );
     const effective = computeClientClosure([...draftSelected], prereqMap);
-    const impliedOnly = effective.filter((k) => !draftSelected.has(k));
     const conflicts = computeClientSodConflicts(effective, payload?.sodEdges || []);
 
     const modulePickersHtml = (payload?.capabilityCatalog || [])
       .map((mod) => {
-        const capRows = (mod.capabilities || [])
+        const sortedCaps = [...(mod.capabilities || [])].sort((a, b) => {
+          const resCmp = a.resource.localeCompare(b.resource);
+          if (resCmp !== 0) return resCmp;
+          const ia = ACTION_SORT_ORDER.indexOf(a.action);
+          const ib = ACTION_SORT_ORDER.indexOf(b.action);
+          if (ia !== -1 && ib !== -1) return ia - ib;
+          return a.action.localeCompare(b.action);
+        });
+        const capRows = sortedCaps
           .map((cap) => {
-            const isDirect = draftSelected.has(cap.key);
-            const isImplied = !isDirect && effective.includes(cap.key);
-            return `<label title="${esc(cap.key)}" style="display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px;cursor:pointer;font-size:var(--text-sm);">
-              <input type="checkbox" data-cap-toggle="${esc(cap.key)}" ${isDirect || isImplied ? 'checked' : ''} ${isImplied ? 'data-cap-implied="true"' : ''} />
+            const prereqs = prereqMap.get(cap.key) || [];
+            const missingPrereqs = prereqs.filter((p) => !draftSelected.has(p));
+            const isChecked = draftSelected.has(cap.key);
+            const isLocked = !isChecked && missingPrereqs.length > 0;
+            const tooltip = isLocked
+              ? `Requires: ${missingPrereqs.map(formatCapabilityLabel).join(', ')}`
+              : cap.key;
+            return `<label title="${esc(tooltip)}" style="display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px;cursor:${isLocked ? 'not-allowed' : 'pointer'};opacity:${isLocked ? '0.48' : '1'};font-size:var(--text-sm);">
+              <input type="checkbox" data-cap-toggle="${esc(cap.key)}" ${isChecked ? 'checked' : ''} ${isLocked ? 'disabled' : ''} />
               <span>${esc(formatCapabilityLabel(cap.key))}</span>
-              ${isImplied ? '<span class="v2-muted" style="font-size:var(--text-xs);">(auto-included)</span>' : ''}
             </label>`;
           })
           .join('');
@@ -408,22 +422,16 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       .join('');
 
     const sodPreviewHtml = conflicts.length > 0
-      ? `<div class="entry-control-evidence entry-control-evidence--warning" role="status">
-          <strong>${esc(conflicts.length)} SoD Conflict${conflicts.length === 1 ? '' : 's'} detected in this custom capability set:</strong>
-          <ul style="margin:6px 0 0 18px;padding:0;">
-            ${conflicts.slice(0, 6).map((c) => `<li>${esc(c.reason || `${c.a} conflicts with ${c.b}`)}</li>`).join('')}
-          </ul>
-          <p class="v2-muted" style="margin:6px 0 0;font-size:var(--text-xs);">Non-critical combinations remain permitted for small organisations with compensating controls or accountable-owner acknowledgement.</p>
-        </div>`
+      ? renderSodConflictsPanel(conflicts, moduleLabelMap)
       : effective.length > 0
-        ? '<div class="entry-control-evidence" role="status"><strong>SoD Clean:</strong> No separation-of-duties conflicts detected in this capability set.</div>'
+        ? '<div class="entry-control-evidence" role="status"><strong>SoD Clean:</strong> No separation-of-duties conflicts detected in this permission set.</div>'
         : '';
 
     return `<form id="v2-custom-role-form" class="v2-card" style="border-color:var(--ux-accent);margin-bottom:16px;">
       <div class="v2-card-header" style="margin-bottom:12px;">
         <div>
           <h3>${editorMode === 'edit' ? 'Edit Custom Role' : 'Create Custom Role'}</h3>
-          <p class="v2-muted">Pick any combination of Permission DAG capabilities. Prerequisites are added automatically via transitive closure.</p>
+          <p class="v2-muted">Tick prerequisite permissions (e.g. Look up → View → Create / Manage) to unlock dependent actions. Unticking a prerequisite automatically clears permissions that depend on it.</p>
         </div>
         <button type="button" class="v2-btn v2-btn--ghost" id="v2-role-cancel-btn">Cancel</button>
       </div>
@@ -438,7 +446,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
         </label>
       </div>
       <div class="entry-control-evidence" style="margin-bottom:12px;">
-        <strong>Selected:</strong> ${esc(draftSelected.size)} explicit · <strong>${esc(impliedOnly.length)}</strong> auto-implied prerequisites · <strong>${esc(effective.length)}</strong> total effective capabilities.
+        <strong>Selected:</strong> ${esc(draftSelected.size)} permission${draftSelected.size === 1 ? '' : 's'}
       </div>
       ${sodPreviewHtml}
       <div class="v2-stack" style="gap:10px;margin:12px 0 16px;">
@@ -681,6 +689,18 @@ export async function renderV2RolesManager(container, capPayload = {}) {
           draftSelected.add(capKey);
         } else {
           draftSelected.delete(capKey);
+          // Cascade-uncheck any selected permission whose prerequisites are no longer satisfied
+          let removed = true;
+          while (removed) {
+            removed = false;
+            for (const selectedKey of [...draftSelected]) {
+              const deps = prereqMap.get(selectedKey) || [];
+              if (deps.some((d) => !draftSelected.has(d))) {
+                draftSelected.delete(selectedKey);
+                removed = true;
+              }
+            }
+          }
         }
         render();
       });
