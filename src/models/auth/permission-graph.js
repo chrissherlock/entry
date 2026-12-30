@@ -92,7 +92,9 @@ export const VALID_FIELD_SCOPES = Object.freeze(SENSITIVE_FIELD_GROUPS.map((g) =
 /** Resolve user and assigned custom-role scopes through canonical catalogs. */
 export function resolveEffectiveCustomRoleScopes({
   userAccessTiers = [], customAccessTiers = [], userFieldScopes = [], customFieldScopes = [],
+  activeDuty = 'operational',
 } = {}) {
+  if (String(activeDuty || '').toLowerCase() === 'admin') return { accessTiers: ['general'], fieldScopes: [] };
   const accessTiers = [...new Set([...(userAccessTiers || []), ...(customAccessTiers || [])])]
     .filter((tier) => ACCOUNT_ACCESS_TIERS.includes(tier));
   if (!accessTiers.includes('general')) accessTiers.unshift('general');
