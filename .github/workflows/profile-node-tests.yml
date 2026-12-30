@@ -16,6 +16,12 @@ on:
       - '.npmrc'
       - 'playwright.config.js'
   workflow_dispatch:
+    inputs:
+      deep_diagnostics:
+        description: 'Enable V8 CPU profiles and SQLite WAL lock tracing (slower)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,6 +42,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Build Linux SQLite WAL lock tracer
+        if: ${{ inputs.deep_diagnostics }}
         run: |
           set -euo pipefail
           mkdir -p .artifacts/sqlite-fcntl-trace
@@ -43,6 +50,7 @@ jobs:
             scripts/test-support/sqlite-fcntl-lock-trace.c \
             -o .artifacts/libsqlite-fcntl-lock-trace.so
       - name: Inspect Node SQLite symbol visibility for deeper runtime tracing
+        if: ${{ inputs.deep_diagnostics }}
         run: |
           set -euo pipefail
           node_bin="$(command -v node)"
@@ -54,22 +62,17 @@ jobs:
             echo "Linked SQLite libraries:"
             ldd "$node_bin" 2>/dev/null | grep -i sqlite || echo 'No dynamically linked SQLite library detected.'
           } | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Measure first full npm test run after dependency installation
-        run: |
-          set -euo pipefail
-          echo "Node: $(node --version)"
-          echo "Available CPUs: $(node -p 'require("node:os").availableParallelism()')"
-          /usr/bin/time -f 'END_TO_END_NPM_TEST_SECONDS=%e' npm test
-      - name: Run full-suite timing without V8 CPU profiler and trace SQLite WAL locks
+      - name: Run the full suite once and collect per-file timings
         env:
-          LD_PRELOAD: ${{ github.workspace }}/.artifacts/libsqlite-fcntl-lock-trace.so
+          ENTRY_TEST_PROFILE_CONCURRENCY: "4"
+          ENTRY_TEST_PROFILE_CPU_PROF: ${{ inputs.deep_diagnostics && '1' || '0' }}
+          LD_PRELOAD: ${{ inputs.deep_diagnostics && format('{0}/.artifacts/libsqlite-fcntl-lock-trace.so', github.workspace) || '' }}
           ENTRY_SQLITE_FCNTL_LOG: ${{ github.workspace }}/.artifacts/sqlite-fcntl-trace/locks.log
           ENTRY_SQLITE_FCNTL_PATH_FILTER: entry-delete-concurrent-replay-
-          ENTRY_TEST_PROFILE_CPU_PROF: "0"
           ENTRY_TEST_FIXTURE_TIMING_FILE: ${{ github.workspace }}/.artifacts/unit-test-profile/fixture-timings.jsonl
         run: npm run test:profile:full
       - name: Summarize SQLite WAL lock trace
-        if: always()
+        if: ${{ always() && inputs.deep_diagnostics }}
         run: |
           if [ -f .artifacts/sqlite-fcntl-trace/locks.log ]; then
             echo "SQLite WAL shared-memory lock records: $(wc -l < .artifacts/sqlite-fcntl-trace/locks.log)" >> "$GITHUB_STEP_SUMMARY"
@@ -79,7 +82,7 @@ jobs:
           else
             echo "No SQLite WAL shared-memory lock trace was produced." >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Upload test profile and SQLite WAL lock trace
+      - name: Upload test profile and optional SQLite WAL lock trace
         if: always()
         uses: actions/upload-artifact@v6
         with:
@@ -87,5 +90,5 @@ jobs:
           path: |
             .artifacts/unit-test-profile/
             .artifacts/sqlite-fcntl-trace/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
