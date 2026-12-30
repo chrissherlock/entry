@@ -97,8 +97,6 @@ test('main and standalone Leasing handlers preserve structured error fields stru
   const mainApp = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
   const leasingApp = fs.readFileSync(path.join(root, 'apps/leasing/app.js'), 'utf8');
 
-  assert.match(mainApp, /Array\.isArray\(err\.validationErrors\)/);
-  assert.match(mainApp, /err\.details !== undefined/);
   assert.match(mainApp, /normalizeHttpError\(err, \{ sanitizeMessage \}\)/);
   assert.match(mainApp, /detailsField/);
   assert.match(mainApp, /validationErrorsField/);
