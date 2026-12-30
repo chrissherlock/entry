@@ -168,12 +168,12 @@ test('#1135 AC-03.1: platform Core/Catalog/ERP and middleware consumers use neut
     const src = readRepoFile(relPath);
     assert.doesNotMatch(
       src,
-      /import\\s*\\{[^}]*\\b(utcNowIso|withTransaction|runInTransaction)\\b[^}]*\\}\\s*from\\s*['"][^'"]*models\\/ledger\\/db\\.js['"]/,
+      /import\s*\{[^}]*\b(utcNowIso|withTransaction|runInTransaction)\b[^}]*\}\s*from\s*['"][^'"]*models\/ledger\/db\.js['"]/,
       `${relPath} must not obtain generic transaction/time primitives from the Books DB facade`
     );
     assert.match(
       src,
-      /from\\s*['"][^'"]*packages\\/shared-runtime\\/index\\.js['"]/,
+      /from\s*['"][^'"]*packages\/shared-runtime\/index\.js['"]/,
       `${relPath} must import neutral platform primitives from shared-runtime`
     );
   }
@@ -181,13 +181,13 @@ test('#1135 AC-03.1: platform Core/Catalog/ERP and middleware consumers use neut
   const controller = readRepoFile('src/controllers/core.js');
   assert.doesNotMatch(
     controller,
-    /import\\s*\\{[^}]*\\bformatCentsToDecimal\\b[^}]*\\}\\s*from\\s*['"][^'"]*accounting-helpers\\.js['"]/,
+    /import\s*\{[^}]*\bformatCentsToDecimal\b[^}]*\}\s*from\s*['"][^'"]*accounting-helpers\.js['"]/,
     'Core controller must not import the Books accounting formatter'
   );
   assert.match(
     controller,
-    /import\\s*\\{[^}]*\\bformatMinorUnits\\b[^}]*\\}\\s*from\\s*['"][^'"]*packages\\/shared-runtime\\/index\\.js['"]/,
+    /import\s*\{[^}]*\bformatMinorUnits\b[^}]*\}\s*from\s*['"][^'"]*packages\/shared-runtime\/index\.js['"]/,
     'Core controller must use the neutral minor-unit formatter'
   );
-  assert.doesNotMatch(controller, /formatCentsToDecimal\\s*\\(/);
+  assert.doesNotMatch(controller, /formatCentsToDecimal\s*\(/);
 });
