@@ -5,7 +5,11 @@
 import { Router } from 'express';
 import { createLedgerEventsService, resolveEventNamespaceOwner, SUPPORTED_LEDGER_EVENT_TYPES } from '../models/accounting/ledger-events.js';
 import { SUPPORTED_LEDGER_EVENT_VERSIONS } from '../models/shared/compatibility.js';
-import { verifyModuleDispatchHeader } from '../../packages/shared-config/index.js';
+import {
+  verifyModuleDispatchHeader,
+  normalizeProvenanceEnvelope,
+  verifyModuleProvenanceHeader,
+} from '../../packages/shared-config/index.js';
 import { createLedger } from '../models/ledger/ledger.js';
 import { actorHasPermission } from '../models/auth/permissions.js';
 import { resolveCanonicalModuleId } from '../models/shared/module-registry.js';
@@ -130,6 +134,31 @@ export function createLedgerEventsRouter({
       });
     }
 
+    const rawProvenanceHeader = req.headers['x-entry-provenance-auth'];
+    const hasProvenanceInput = body.provenance !== undefined && body.provenance !== null;
+    const hasProvenanceHeader = Boolean(String(rawProvenanceHeader || '').trim());
+    let verifiedProvenance = false;
+    let normalizedProvenance = null;
+    if (hasProvenanceInput || hasProvenanceHeader) {
+      normalizedProvenance = normalizeProvenanceEnvelope(body.provenance);
+      verifiedProvenance = Boolean(
+        verifiedModuleProducer &&
+        normalizedProvenance &&
+        verifyModuleProvenanceHeader(rawProvenanceHeader, {
+          moduleKey: sourceSystem,
+          moduleGuid: sourceModuleGuid || '',
+          idempotencyKey,
+          provenance: normalizedProvenance,
+        })
+      );
+      if (!verifiedProvenance) {
+        return res.status(403).json({
+          error: 'Invalid, unsigned, or tampered initiating-principal provenance envelope.',
+          code: 'UNTRUSTED_PROVENANCE_ENVELOPE',
+        });
+      }
+    }
+
     const result = runWithCurrentTraceSpan('ledger_event.post', {
       eventType: body.eventType || '',
       sourceSystem,
@@ -141,6 +170,9 @@ export function createLedgerEventsRouter({
         sourceSystem,
         sourceModuleGuid,
         verifiedModuleProducer,
+        verifiedProvenance,
+        provenance: normalizedProvenance,
+        dispatcherActor: req.user,
         entityId,
         ledgerId: targetLedgerId,
         effectiveDate: body.effectiveDate,
@@ -161,8 +193,15 @@ export function createLedgerEventsRouter({
     });
 
     if (!result.idempotentReplay) {
+      const auditActor = verifiedProvenance && normalizedProvenance
+        ? {
+            id: normalizedProvenance.initiatingActorId,
+            username: normalizedProvenance.initiatingActorLabel || normalizedProvenance.initiatingActorId,
+            principalType: normalizedProvenance.initiatingActorType,
+          }
+        : req.user;
       audit?.record?.({
-        actor: req.user,
+        actor: auditActor,
         action: 'ledger_event.posted',
         targetType: 'journal_entry',
         targetId: result.journalEntryId,
@@ -174,6 +213,15 @@ export function createLedgerEventsRouter({
           producerAuthenticated: authenticatedModuleEvent,
           producerModuleKey: eventProducer || null,
           producerModuleGuid: sourceModuleGuid || null,
+          provenanceVerified: verifiedProvenance,
+          initiatingActorId: normalizedProvenance?.initiatingActorId || String(req.user?.id || req.user?.username || ''),
+          initiatingActorType: normalizedProvenance?.initiatingActorType || String(req.user?.principalType || 'human'),
+          initiatedAt: normalizedProvenance?.initiatedAt || null,
+          sourceActionRef: normalizedProvenance?.sourceActionRef || null,
+          sourceRecordRef: normalizedProvenance?.sourceRecordRef || null,
+          sourceAuditRef: normalizedProvenance?.sourceAuditRef || null,
+          sourceEventRef: normalizedProvenance?.sourceEventRef || null,
+          dispatcherActorId: String(req.user?.id || req.user?.username || ''),
           entityId,
           externalRef: body.externalRef || '',
           requestId: req.requestId || '',

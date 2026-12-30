@@ -14,7 +14,11 @@ import {
   runWithCurrentTraceSpan,
   runWithTraceContext,
 } from '../shared-runtime/index.js';
-import { signModuleDispatchHeader } from '../shared-config/index.js';
+import {
+  signModuleDispatchHeader,
+  normalizeProvenanceEnvelope,
+  signModuleProvenanceHeader,
+} from '../shared-config/index.js';
 
 const PERMANENT_REJECTION_CODES = new Set([
   'CONTROL_ACCOUNT_OWNER_MISMATCH',
@@ -24,6 +28,7 @@ const PERMANENT_REJECTION_CODES = new Set([
   'PERIOD_LOCKED',
   'ARBITRARY_POSTING_LINES_FORBIDDEN',
   'UNTRUSTED_EVENT_PRODUCER',
+  'UNTRUSTED_PROVENANCE_ENVELOPE',
   'UNSUPPORTED_EVENT_VERSION',
 ]);
 
@@ -65,6 +70,11 @@ function ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColum
     columns = getTableColumns(db, tableName);
     if (!columns.has('attempts')) throw new Error(`Unable to add attempts to ${tableName}.`);
   }
+  if (!columns.has('initiating_provenance_json')) {
+    try { db.exec(`ALTER TABLE ${tableName} ADD COLUMN initiating_provenance_json TEXT`); }
+    catch (error) { if (!/duplicate column name/i.test(String(error?.message || error))) throw error; }
+    columns = getTableColumns(db, tableName);
+  }
   return columns;
 }
 
@@ -81,6 +91,28 @@ export function createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCo
     addsBooksColumns: true,
     async deliver(context) {
       const { fetchImpl, authHeaders, idempotencyKey, requestId, traceContext, sourceSystem, moduleGuid, entityId, ledgerId, event, payload, signal } = context;
+      let provenance = null;
+      if (event?.initiating_provenance_json) {
+        try {
+          const parsed = JSON.parse(event.initiating_provenance_json);
+          provenance = normalizeProvenanceEnvelope({
+            ...parsed,
+            sourceEventRef: parsed?.sourceEventRef || `${sourceSystem}:outbox:${event.id}`,
+          });
+        } catch {
+          provenance = null;
+        }
+      }
+      const provenanceAuthHeader = provenance
+        ? {
+            'X-Entry-Provenance-Auth': signModuleProvenanceHeader({
+              moduleKey: sourceSystem,
+              moduleGuid: moduleGuid || '',
+              idempotencyKey,
+              provenance,
+            }),
+          }
+        : {};
       const response = await fetchImpl(endpoint, {
         method: 'POST',
         headers: {
@@ -93,6 +125,7 @@ export function createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCo
           'X-Entity-Id': entityId,
           'X-Ledger-Id': String(ledgerId),
           'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: sourceSystem, moduleGuid: moduleGuid || '', idempotencyKey }),
+          ...provenanceAuthHeader,
           ...(moduleGuid ? { 'X-Module-Guid': String(moduleGuid) } : {}),
         },
         signal,
@@ -101,6 +134,7 @@ export function createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCo
           ...(moduleGuid ? { sourceModuleGuid: moduleGuid } : {}),
           entityId, ledgerId, effectiveDate: event.effective_date,
           externalRef: context.externalRef, description: context.description, payload,
+          ...(provenance ? { provenance } : {}),
         }),
       });
       let body;
@@ -293,7 +327,7 @@ async function dispatchSharedOutboxInContext(
   const hasAttempts = cols.has('attempts');
   const hasAggregateId = cols.has('aggregate_id');
   if (!authHeaders || typeof authHeaders !== 'object' || Array.isArray(authHeaders)) throw new Error('authHeaders must be a plain header object.');
-  const reservedHeaders = new Set(['content-type', 'x-requested-with', 'idempotency-key', 'x-request-id', 'x-trace-id', 'x-entity-id', 'x-ledger-id', 'x-entry-module-auth', 'x-module-guid']);
+  const reservedHeaders = new Set(['content-type', 'x-requested-with', 'idempotency-key', 'x-request-id', 'x-trace-id', 'x-entity-id', 'x-ledger-id', 'x-entry-module-auth', 'x-entry-provenance-auth', 'x-module-guid']);
   for (const name of Object.keys(authHeaders)) if (reservedHeaders.has(String(name).toLowerCase())) throw new Error(`authHeaders cannot override reserved header: ${name}`);
   const leaseMs = Math.max(5000, Number(leaseTtlSeconds || 120) * 1000);
   const timeoutMs = Math.min(120000, Math.max(250, Math.min(Number(requestTimeoutMs) || 30000, leaseMs - 1000)));

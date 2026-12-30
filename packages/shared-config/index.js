@@ -21,6 +21,11 @@ export {
   resolveTrustedErpBooksBaseUrl,
   signModuleDispatchHeader,
   verifyModuleDispatchHeader,
+  SUPPORTED_PROVENANCE_ACTOR_TYPES,
+  normalizeProvenanceEnvelope,
+  computeProvenanceDigest,
+  signModuleProvenanceHeader,
+  verifyModuleProvenanceHeader,
 } from './trusted-url.js';
 
 /**

@@ -54,6 +54,108 @@ export function verifyModuleDispatchHeader(
   return crypto.timingSafeEqual(a, b);
 }
 
+export const SUPPORTED_PROVENANCE_ACTOR_TYPES = Object.freeze([
+  'human',
+  'integration',
+  'service_account',
+  'catalog_admin',
+  'platform_service',
+]);
+
+/**
+ * Normalizes and validates an immutable initiating-principal provenance envelope (#1102).
+ * Returns null if required fields (initiatingActorId, initiatingActorType, initiatedAt,
+ * sourceActionRef) are missing or invalid.
+ */
+export function normalizeProvenanceEnvelope(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const contractVersion = Number(input.contractVersion ?? 1);
+  if (contractVersion !== 1) return null;
+  const initiatingActorId = String(input.initiatingActorId || '').trim();
+  const initiatingActorType = String(input.initiatingActorType || '').trim().toLowerCase();
+  const initiatingActorLabel = String(input.initiatingActorLabel || initiatingActorId).trim();
+  const initiatedAt = String(input.initiatedAt || '').trim();
+  const sourceActionRef = String(input.sourceActionRef || '').trim();
+  if (
+    !initiatingActorId ||
+    !SUPPORTED_PROVENANCE_ACTOR_TYPES.includes(initiatingActorType) ||
+    !initiatedAt ||
+    !Number.isFinite(Date.parse(initiatedAt)) ||
+    !sourceActionRef
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    contractVersion: 1,
+    initiatingActorId,
+    initiatingActorType,
+    initiatingActorLabel,
+    initiatedAt: new Date(Date.parse(initiatedAt)).toISOString(),
+    sourceActionRef,
+    sourceRecordRef: String(input.sourceRecordRef || '').trim(),
+    sourceAuditRef: String(input.sourceAuditRef || '').trim(),
+    sourceEventRef: String(input.sourceEventRef || '').trim(),
+  });
+}
+
+export function computeProvenanceDigest(provenance) {
+  const norm = normalizeProvenanceEnvelope(provenance);
+  if (!norm) return null;
+  const canonical = JSON.stringify([
+    norm.contractVersion,
+    norm.initiatingActorId,
+    norm.initiatingActorType,
+    norm.initiatingActorLabel,
+    norm.initiatedAt,
+    norm.sourceActionRef,
+    norm.sourceRecordRef,
+    norm.sourceAuditRef,
+    norm.sourceEventRef,
+  ]);
+  return crypto.createHash('sha256').update(canonical).digest('hex');
+}
+
+/**
+ * Signs an HMAC-SHA256 provenance header (`X-Entry-Provenance-Auth`, `v2.<hex>`)
+ * cryptographically binding the module key, module GUID, idempotency key, and
+ * immutable initiating-principal provenance digest (#1102).
+ */
+export function signModuleProvenanceHeader({
+  moduleKey = '',
+  moduleGuid = '',
+  idempotencyKey = '',
+  provenance = null,
+  secret = null,
+} = {}) {
+  const digest = computeProvenanceDigest(provenance);
+  if (!digest) {
+    throw new Error('Valid initiating-principal provenance envelope is required to sign X-Entry-Provenance-Auth.');
+  }
+  const key = String(moduleKey || '').trim().toLowerCase();
+  const guid = String(moduleGuid || '').trim();
+  const idem = String(idempotencyKey || '').trim();
+  const mac = crypto
+    .createHmac('sha256', getDispatchSecret(secret))
+    .update(`v2|${key}|${guid}|${idem}|${digest}`)
+    .digest('hex');
+  return `v2.${mac}`;
+}
+
+export function verifyModuleProvenanceHeader(
+  headerValue,
+  { moduleKey = '', moduleGuid = '', idempotencyKey = '', provenance = null, secret = null } = {}
+) {
+  const raw = String(headerValue || '').trim();
+  if (!raw.startsWith('v2.')) return false;
+  const digest = computeProvenanceDigest(provenance);
+  if (!digest) return false;
+  const expected = signModuleProvenanceHeader({ moduleKey, moduleGuid, idempotencyKey, provenance, secret });
+  const a = Buffer.from(raw, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 function parseEnvOrigins() {
   const raw = String(process.env.ENTRY_TRUSTED_SERVICE_ORIGINS || '').trim();
   const origins = new Set();
