@@ -7,10 +7,9 @@
  */
 
 import crypto from 'node:crypto';
-import { parsePayrollCsv } from './csv-parser.js';
+import { HttpError, validateDate, parsePayrollCsv } from './csv-parser.js';
 import { normalizeUtcTimestamp } from '../../src/models/ledger/db.js';
-import { utcNowIso, runInTransaction } from '../../packages/shared-runtime/index.js';
-import { LedgerError, validateDate } from '../../src/models/ledger/ledger.js';
+import { utcNowIso, runInTransaction  } from '../../packages/shared-runtime/index.js';
 import {
   findActiveAccount,
   formatCentsToDecimal,
@@ -38,7 +37,7 @@ export function createPayrollRunLifecycleService({
 }) {
   function listPayrollRuns(ledgerId = null, actor = null) {
     if (actor && !actorHasPermission(actor, 'payroll.manage')) {
-      throw new LedgerError('Permission "payroll.manage" is required to view payroll runs.', 403);
+      throw new HttpError('Permission "payroll.manage" is required to view payroll runs.', 403);
     }
     const activeLedger = resolveActiveLedger(ledgerId);
     const hasRunCalculationLinks = Boolean(db.prepare(
@@ -136,7 +135,7 @@ export function createPayrollRunLifecycleService({
     actor = null
   ) {
     if (actor && !actorHasPermission(actor, 'payroll.manage')) {
-      throw new LedgerError('Permission "payroll.manage" is required to record payroll runs.', 403);
+      throw new HttpError('Permission "payroll.manage" is required to record payroll runs.', 403);
     }
 
     const activeLedger = resolveActiveLedger(ledgerId);
@@ -169,7 +168,7 @@ export function createPayrollRunLifecycleService({
           }));
 
     if (!parsedLines.length) {
-      throw new LedgerError('Provide at least one employee payroll line or a valid CSV.', 400);
+      throw new HttpError('Provide at least one employee payroll line or a valid CSV.', 400);
     }
 
     let totalGrossCents = 0;
@@ -180,10 +179,10 @@ export function createPayrollRunLifecycleService({
 
     const normalizedLines = parsedLines.map((l, idx) => {
       if (!l.employeeName) {
-        throw new LedgerError(`Employee ${idx + 1}: name is required.`, 400);
+        throw new HttpError(`Employee ${idx + 1}: name is required.`, 400);
       }
       if (l.taxWithheldCents > l.grossCents) {
-        throw new LedgerError(
+        throw new HttpError(
           `Employee "${l.employeeName}": tax withheld cannot exceed gross wages.`,
           400
         );
@@ -199,11 +198,11 @@ export function createPayrollRunLifecycleService({
 
     const cashAcc = findActiveAccount(entryDb, activeLedger.id, cashAccountId, 'Cash/Bank Account');
     if (cashAcc.type !== 'asset') {
-      throw new LedgerError('Cash/Bank Account must be an Asset account.', 400);
+      throw new HttpError('Cash/Bank Account must be an Asset account.', 400);
     }
     const wagesAcc = findActiveAccount(entryDb, activeLedger.id, wagesExpenseAccountId, 'Wages & Salaries Expense');
     if (wagesAcc.type !== 'expense') {
-      throw new LedgerError('Wages & Salaries Account must be an Expense account.', 400);
+      throw new HttpError('Wages & Salaries Account must be an Expense account.', 400);
     }
 
     const totalEmployerContribCents = totalEmployerTaxCents + totalSuperBenefitCents;
@@ -221,7 +220,7 @@ export function createPayrollRunLifecycleService({
         ? findActiveAccount(entryDb, activeLedger.id, taxPayableAccountId, 'Payroll Tax Payable Liability')
         : null;
     if (taxPayableAcc && taxPayableAcc.type !== 'liability') {
-      throw new LedgerError('Payroll Tax Payable Account must be a Liability account.', 400);
+      throw new HttpError('Payroll Tax Payable Account must be a Liability account.', 400);
     }
 
     const superPayableAcc =
@@ -231,7 +230,7 @@ export function createPayrollRunLifecycleService({
           : taxPayableAcc
         : null;
     if (superPayableAcc && superPayableAcc.type !== 'liability') {
-      throw new LedgerError('Super / Benefits Payable Account must be a Liability account.', 400);
+      throw new HttpError('Super / Benefits Payable Account must be a Liability account.', 400);
     }
 
     const cleanDesc =
@@ -306,7 +305,7 @@ export function createPayrollRunLifecycleService({
     }
 
     const operationKey = String(idempotencyKey || crypto.randomUUID()).trim();
-    if (!operationKey || operationKey.length > 100) throw new LedgerError('A stable Idempotency-Key of at most 100 characters is required to post a payroll run.', 400);
+    if (!operationKey || operationKey.length > 100) throw new HttpError('A stable Idempotency-Key of at most 100 characters is required to post a payroll run.', 400);
     const postingPayload = {
       payPeriodStart: validStart, payPeriodEnd: validEnd, payDate: validPayDate, description: cleanDesc,
       totalGrossCents, totalEmployerTaxCents, totalTaxWithheldCents, totalSuperBenefitCents, totalNetPayCents,
@@ -321,7 +320,7 @@ export function createPayrollRunLifecycleService({
     const operation = runInTransaction(db, () => {
       const prior = db.prepare('SELECT id, payload_hash AS payloadHash, status, response_json AS responseJson FROM payroll_posting_operations WHERE ledger_id = ? AND idempotency_key = ?').get(activeLedger.id, operationKey);
       if (prior) {
-        if (prior.payloadHash !== payloadHash) throw new LedgerError('Idempotency-Key was already used for a different payroll run payload.', 409);
+        if (prior.payloadHash !== payloadHash) throw new HttpError('Idempotency-Key was already used for a different payroll run payload.', 409);
         if (prior.status === 'COMPLETED' && prior.responseJson) return { completed: JSON.parse(prior.responseJson), replay: true, id: Number(prior.id) };
         return { completed: null, replay: true, id: Number(prior.id) };
       }
@@ -335,7 +334,7 @@ export function createPayrollRunLifecycleService({
       payload: { date: validPayDate, description: cleanDesc, reference: 'entry.payroll:payroll-run:' + operationKey, lines: jeLines },
     }, activeLedger.id, actor);
     const journalEntry = commandResult.result;
-    if (!journalEntry || !journalEntry.id) throw new LedgerError('Books did not return a committed journal entry for the payroll posting operation.', 502);
+    if (!journalEntry || !journalEntry.id) throw new HttpError('Books did not return a committed journal entry for the payroll posting operation.', 502);
     return runInTransaction(db, () => {
       const latest = db.prepare('SELECT status, response_json AS responseJson FROM payroll_posting_operations WHERE id = ?').get(operation.id);
       if (latest?.status === 'COMPLETED' && latest.responseJson) {
@@ -369,35 +368,35 @@ export function createPayrollRunLifecycleService({
     actor = null
   ) {
     if (actor && !actorHasPermission(actor, 'payroll.manage')) {
-      throw new LedgerError('Permission "payroll.manage" is required to post a calculated payroll run.', 403);
+      throw new HttpError('Permission "payroll.manage" is required to post a calculated payroll run.', 403);
     }
     if (!accountingCommands) {
-      throw new LedgerError('Calculated payroll posting requires the canonical Books accounting command service.', 503);
+      throw new HttpError('Calculated payroll posting requires the canonical Books accounting command service.', 503);
     }
     const activeLedger = resolveActiveLedger(ledgerId);
     const batchId = Number(calculationBatchId);
     if (!Number.isSafeInteger(batchId) || batchId <= 0) {
-      throw new LedgerError('A valid payroll calculation batch ID is required.', 400);
+      throw new HttpError('A valid payroll calculation batch ID is required.', 400);
     }
     const operationKey = String(idempotencyKey || '').trim();
     const normalizedEntityId = String(entityId || '').trim();
-    if (!normalizedEntityId || normalizedEntityId.length > 120) throw new LedgerError('A valid Payroll acknowledgement entity scope is required.', 400);
+    if (!normalizedEntityId || normalizedEntityId.length > 120) throw new HttpError('A valid Payroll acknowledgement entity scope is required.', 400);
     if (!operationKey || operationKey.length > 100) {
-      throw new LedgerError('A stable Idempotency-Key of at most 100 characters is required to post a calculated payroll run.', 400);
+      throw new HttpError('A stable Idempotency-Key of at most 100 characters is required to post a calculated payroll run.', 400);
     }
 
     const hasCalculationLinkSchema = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_calculation_batches'").get()) &&
       Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_run_calculation_links'").get()) &&
       Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_run_calculation_line_links'").get());
-    if (!hasCalculationLinkSchema) throw new LedgerError('Payroll calculation posting schema is not available in this legacy database; use the isolated Entry.Pay database.', 503);
+    if (!hasCalculationLinkSchema) throw new HttpError('Payroll calculation posting schema is not available in this legacy database; use the isolated Entry.Pay database.', 503);
     const batch = db.prepare(
       'SELECT * FROM payroll_calculation_batches WHERE id = ? AND ledger_id = ?'
     ).get(batchId, activeLedger.id);
-    if (!batch) throw new LedgerError('Payroll calculation batch not found.', 404);
-    if (batch.status !== 'CALCULATED') throw new LedgerError('Only a completed immutable calculation batch can be posted.', 409);
+    if (!batch) throw new HttpError('Payroll calculation batch not found.', 404);
+    if (batch.status !== 'CALCULATED') throw new HttpError('Only a completed immutable calculation batch can be posted.', 409);
     const batchCurrency = classifyLegacyPayrollCurrency({ currency: batch.currency, currencyVerified: batch.currency_verified });
     if (batchCurrency === 'UNKNOWN') {
-      throw new LedgerError('Calculated Payroll batch has missing or unverified legacy currency; it cannot be posted or promoted automatically.', 422, 'PAYROLL_CURRENCY_UNKNOWN');
+      throw new HttpError('Calculated Payroll batch has missing or unverified legacy currency; it cannot be posted or promoted automatically.', 422, 'PAYROLL_CURRENCY_UNKNOWN');
     }
     const ledgerCurrency = requireLedgerCurrency(activeLedger);
     assertCurrencyMatch(ledgerCurrency, batchCurrency);
@@ -405,7 +404,7 @@ export function createPayrollRunLifecycleService({
     const calculationLines = db.prepare(
       'SELECT * FROM payroll_calculation_lines WHERE batch_id = ? ORDER BY id'
     ).all(batchId);
-    if (!calculationLines.length) throw new LedgerError('Payroll calculation batch has no worker lines.', 409);
+    if (!calculationLines.length) throw new HttpError('Payroll calculation batch has no worker lines.', 409);
 
     const totals = {
       gross: 0,
@@ -427,7 +426,7 @@ export function createPayrollRunLifecycleService({
       const net = Number(line.net_pay_cents);
       if (![gross, payg, help, employerTax, superCents, net].every(Number.isSafeInteger) ||
           gross <= 0 || [payg, help, employerTax, superCents, net].some((value) => value < 0)) {
-        throw new LedgerError('Calculated worker line contains invalid or non-postable integer-cent values.', 422);
+        throw new HttpError('Calculated worker line contains invalid or non-postable integer-cent values.', 422);
       }
       totals.gross += gross;
       totals.employerTax += employerTax;
@@ -439,10 +438,10 @@ export function createPayrollRunLifecycleService({
       try {
         synthesis = JSON.parse(line.journal_synthesis_json);
       } catch {
-        throw new LedgerError('Calculated worker line has malformed journal synthesis evidence.', 422);
+        throw new HttpError('Calculated worker line has malformed journal synthesis evidence.', 422);
       }
       if (!synthesis || synthesis.balanced !== true || !Array.isArray(synthesis.lines)) {
-        throw new LedgerError('Calculated worker line does not contain a balanced journal synthesis.', 422);
+        throw new HttpError('Calculated worker line does not contain a balanced journal synthesis.', 422);
       }
       let debit = 0;
       let credit = 0;
@@ -451,7 +450,7 @@ export function createPayrollRunLifecycleService({
         if (!Object.hasOwn({ DEBIT: true, CREDIT: true }, item.side) ||
             !Number.isSafeInteger(amount) || amount <= 0 ||
             typeof item.role !== 'string' || !item.role.trim()) {
-          throw new LedgerError('Calculated journal synthesis contains an invalid role, side or amount.', 422);
+          throw new HttpError('Calculated journal synthesis contains an invalid role, side or amount.', 422);
         }
         roles.add(item.role);
         if (item.side === 'DEBIT') debit += amount;
@@ -460,7 +459,7 @@ export function createPayrollRunLifecycleService({
       }
       if (!Number.isSafeInteger(debit) || !Number.isSafeInteger(credit) || debit !== credit ||
           debit !== Number(synthesis.totalDebitsCents) || credit !== Number(synthesis.totalCreditsCents)) {
-        throw new LedgerError('Calculated worker journal synthesis fails its exact-cent balance check.', 422);
+        throw new HttpError('Calculated worker journal synthesis fails its exact-cent balance check.', 422);
       }
       workerFacts.push({
         calculationLineId: Number(line.id),
@@ -489,26 +488,26 @@ export function createPayrollRunLifecycleService({
         const requestedCents = Number(deduction.requestedCents);
         const shortfallCents = Number(deduction.shortfallCents);
         if (!Number.isSafeInteger(requestedCents) || requestedCents < 0 || !Number.isSafeInteger(shortfallCents) || shortfallCents < 0 || requestedCents !== appliedCents + shortfallCents) {
-          throw new LedgerError('Novated deduction requested, applied and shortfall amounts do not reconcile.', 422);
+          throw new HttpError('Novated deduction requested, applied and shortfall amounts do not reconcile.', 422);
         }
         if (!Number.isSafeInteger(appliedCents) || appliedCents < 0) {
-          throw new LedgerError('Novated deduction applied amount is not a valid integer-cent value.', 422);
+          throw new HttpError('Novated deduction applied amount is not a valid integer-cent value.', 422);
         }
         if (appliedCents === 0) continue;
         const profileId = Number(deduction.profileId);
         const deedId = Number(deduction.deedId);
         if (!employeeRef || !Number.isSafeInteger(profileId) || profileId <= 0 ||
             !Number.isSafeInteger(deedId) || deedId <= 0 || !String(deduction.agreementId || '').trim()) {
-          throw new LedgerError('An applied Novated deduction requires employeeRef, agreementId, profileId and deedId before Payroll posting.', 422);
+          throw new HttpError('An applied Novated deduction requires employeeRef, agreementId, profileId and deedId before Payroll posting.', 422);
         }
         let evidence;
         try {
           evidence = JSON.parse(deduction.evidenceJson);
         } catch {
-          throw new LedgerError('Applied Novated deduction evidence is unreadable; Payroll posting is blocked.', 422);
+          throw new HttpError('Applied Novated deduction evidence is unreadable; Payroll posting is blocked.', 422);
         }
         if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence) || Object.keys(evidence).length === 0) {
-          throw new LedgerError('Applied Novated deduction requires non-empty structured evidence.', 422);
+          throw new HttpError('Applied Novated deduction requires non-empty structured evidence.', 422);
         }
         acknowledgementFacts.push({
           calculationLineId: Number(line.id),
@@ -535,12 +534,12 @@ export function createPayrollRunLifecycleService({
       net: Number(batch.total_net_pay_cents),
     };
     if (Object.keys(totals).some((key) => !Number.isSafeInteger(totals[key]) || totals[key] !== expectedTotals[key])) {
-      throw new LedgerError('Payroll calculation batch totals do not reconcile to its immutable worker lines.', 422);
+      throw new HttpError('Payroll calculation batch totals do not reconcile to its immutable worker lines.', 422);
     }
     const totalDebits = synthesisLines.filter((line) => line.side === 'DEBIT').reduce((sum, line) => sum + line.amountCents, 0);
     const totalCredits = synthesisLines.filter((line) => line.side === 'CREDIT').reduce((sum, line) => sum + line.amountCents, 0);
     if (!Number.isSafeInteger(totalDebits) || !Number.isSafeInteger(totalCredits) || totalDebits !== totalCredits) {
-      throw new LedgerError('Aggregated calculated payroll journal does not balance in exact cents.', 422);
+      throw new HttpError('Aggregated calculated payroll journal does not balance in exact cents.', 422);
     }
 
     const cleanDesc = String(batch.description || '').trim().slice(0, 200) ||
@@ -553,17 +552,17 @@ export function createPayrollRunLifecycleService({
 
     if (existingByKey) {
       if (Number(existingByKey.calculationBatchId) !== batchId) {
-        throw new LedgerError('Idempotency-Key was already used for a different Payroll posting operation.', 409);
+        throw new HttpError('Idempotency-Key was already used for a different Payroll posting operation.', 409);
       }
       try {
         postingPayload = JSON.parse(existingByKey.payloadJson);
       } catch {
-        throw new LedgerError('Persisted Payroll posting intent is unreadable and requires administrator recovery.', 500);
+        throw new HttpError('Persisted Payroll posting intent is unreadable and requires administrator recovery.', 500);
       }
       if (postingPayload.calculationBatchHash !== batch.payload_hash ||
           postingPayload.calculationBatchId !== batchId || postingPayload.entityId !== normalizedEntityId ||
           postingPayload.currency !== batchCurrency) {
-        throw new LedgerError('Persisted Payroll posting intent no longer matches its immutable calculation batch.', 409);
+        throw new HttpError('Persisted Payroll posting intent no longer matches its immutable calculation batch.', 409);
       }
       operation = {
         id: Number(existingByKey.id),
@@ -577,12 +576,12 @@ export function createPayrollRunLifecycleService({
         'SELECT id, idempotency_key AS idempotencyKey FROM payroll_posting_operations WHERE ledger_id = ? AND calculation_batch_id = ?'
       ).get(activeLedger.id, batchId);
       if (existingForBatch) {
-        throw new LedgerError('This calculation batch already has a posting operation; retry it with the original Idempotency-Key.', 409);
+        throw new HttpError('This calculation batch already has a posting operation; retry it with the original Idempotency-Key.', 409);
       }
       const linked = db.prepare(
         'SELECT id FROM payroll_run_calculation_links WHERE calculation_batch_id = ?'
       ).get(batchId);
-      if (linked) throw new LedgerError('This calculation batch is already linked to a posted Payroll run.', 409);
+      if (linked) throw new HttpError('This calculation batch is already linked to a posted Payroll run.', 409);
 
       const resolvedAccounts = resolvePayrollAccountMappings([...roles], batch.pay_date, activeLedger.id);
       const roleAccountIds = Object.fromEntries(
@@ -597,7 +596,7 @@ export function createPayrollRunLifecycleService({
         sourceCorrelationRef: buildPostingLineCorrelationRef(batchId, idx, line.role),
       }));
       if (journalLines.some((line) => !Number.isSafeInteger(Number(line.accountId)) || Number(line.accountId) <= 0)) {
-        throw new LedgerError('A calculated journal role has no validated Books account mapping.', 409);
+        throw new HttpError('A calculated journal role has no validated Books account mapping.', 409);
       }
       postingPayload = {
         calculationBatchId: batchId,
@@ -625,7 +624,7 @@ export function createPayrollRunLifecycleService({
         ).get(activeLedger.id, operationKey);
         if (sameKey) {
           if (Number(sameKey.calculationBatchId) !== batchId) {
-            throw new LedgerError('Idempotency-Key was already used for a different Payroll posting operation.', 409);
+            throw new HttpError('Idempotency-Key was already used for a different Payroll posting operation.', 409);
           }
           return {
             id: Number(sameKey.id),
@@ -636,7 +635,7 @@ export function createPayrollRunLifecycleService({
         const sameBatch = db.prepare(
           'SELECT id FROM payroll_posting_operations WHERE ledger_id = ? AND calculation_batch_id = ?'
         ).get(activeLedger.id, batchId);
-        if (sameBatch) throw new LedgerError('This calculation batch already has a posting operation; retry it with the original Idempotency-Key.', 409);
+        if (sameBatch) throw new HttpError('This calculation batch already has a posting operation; retry it with the original Idempotency-Key.', 409);
         const info = db.prepare(
           "INSERT INTO payroll_posting_operations (ledger_id, idempotency_key, payload_hash, payload_json, status, calculation_batch_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'PENDING_BOOKS', ?, ?, ?)"
         ).run(activeLedger.id, operationKey, payloadHash, payloadJson, batchId, utcNowIso(), utcNowIso());
@@ -654,19 +653,19 @@ export function createPayrollRunLifecycleService({
       'SELECT payload_hash AS payloadHash, payload_json AS payloadJson FROM payroll_posting_operations WHERE id = ?'
     ).get(operation.id);
     if (!persistedIntent || crypto.createHash('sha256').update(persistedIntent.payloadJson).digest('hex') !== persistedIntent.payloadHash) {
-      throw new LedgerError('Persisted Payroll posting intent failed its integrity check and requires administrator recovery.', 500);
+      throw new HttpError('Persisted Payroll posting intent failed its integrity check and requires administrator recovery.', 500);
     }
     try {
       postingPayload = JSON.parse(persistedIntent.payloadJson);
     } catch {
-      throw new LedgerError('Persisted Payroll posting intent is unreadable and requires administrator recovery.', 500);
+      throw new HttpError('Persisted Payroll posting intent is unreadable and requires administrator recovery.', 500);
     }
     if (postingPayload.calculationBatchId !== batchId || postingPayload.calculationBatchHash !== batch.payload_hash ||
         postingPayload.entityId !== normalizedEntityId || postingPayload.currency !== batchCurrency) {
-      throw new LedgerError('Persisted Payroll posting intent no longer matches its immutable calculation batch.', 409);
+      throw new HttpError('Persisted Payroll posting intent no longer matches its immutable calculation batch.', 409);
     }
     if (!Array.isArray(postingPayload.acknowledgementFacts)) {
-      throw new LedgerError('Persisted Payroll posting intent has no acknowledgement evidence snapshot.', 500);
+      throw new HttpError('Persisted Payroll posting intent has no acknowledgement evidence snapshot.', 500);
     }
     acknowledgementFacts = postingPayload.acknowledgementFacts;
     for (const acknowledgement of acknowledgementFacts) {
@@ -687,7 +686,7 @@ export function createPayrollRunLifecycleService({
     }, activeLedger.id, actor);
     const journalEntry = commandResult?.result;
     if (!journalEntry?.id) {
-      throw new LedgerError('Books did not return a committed journal entry for the calculated Payroll posting.', 502);
+      throw new HttpError('Books did not return a committed journal entry for the calculated Payroll posting.', 502);
     }
 
     return runInTransaction(db, () => {
