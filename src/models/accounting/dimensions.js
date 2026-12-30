@@ -6,7 +6,7 @@
  * while keeping historical posted transactions interpretable after archival.
  */
 
-import { runInTransaction, utcNowIso } from '../ledger/db.js';
+import { runInTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { LedgerError } from '../ledger/ledger.js';
 
 const PROJECT_STATUSES = new Set(['active', 'completed', 'archived']);
