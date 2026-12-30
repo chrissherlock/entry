@@ -63,7 +63,7 @@ Major Entry UI/UX generations carry an Australian landmark/region product name a
 | **Catalog Admin** | `catalog` | `catalog-api 1.0` | — | `v1` |
 | **Entry.ERP Control Plane** | `erp` | `erp-identity 1.0`, `erp-grants 1.0` | — | `v1` |
 | **Entry.Core Foundation** | `entry.core` | `core-api 1.0` | `erp-identity ^1.0` | `v1` |
-| **Entry.Books** | `entry.books` | `books-api 1.2`, `ledger-events 1.1` | `erp-identity ^1.0` | `v5` |
+| **Entry.Books** | `entry.books` | `books-api 1.2`, `ledger-events 1.2` | `erp-identity ^1.0` | `v9` |
 | **Entry.Lease** | `entry.lease` | `leases-api 1.1`, `control-reconciliation 1.1` | `erp-identity ^1.0`, `books-api ^1.0`, `ledger-events ^1.0` | `v1` |
 | **Entry.Loan** | `entry.loan` | `loans-api 1.0` | `erp-identity ^1.0`, `books-api ^1.0` | `v1` |
 | **Entry.Stock** | `entry.stock` | `stock-api 1.0` | `erp-identity ^1.0`, `books-api ^1.0`, `ledger-events ^1.0` | `v1` |
@@ -76,7 +76,7 @@ Major Entry UI/UX generations carry an Australian landmark/region product name a
 
 1. **Upgrade Order:**
    1. Upgrade **Catalog Admin** & **Entry.ERP Control Plane** (`catalog.db`, `erp.db`).
-   2. Upgrade **Entry.Books** (`books.db` forward-only migrations v1 → v2 → v3 → v4 → v5).
+   2. Upgrade **Entry.Books** (`books.db` forward-only migrations v1 → v2 → v3 → v4 → v5 → v6 → v7 → v8 → v9).
    3. Upgrade Tier 3 operational modules (**Entry.Lease**, **Entry.Loan**, **Entry.Stock**, **Entry.Pay**) and external clients.
 2. **Forward-Only Migrations & Automatic Backups:**
    - Every schema bump runs inside a savepoint-safe transaction (`withTransaction`) after writing an automatic pre-migration disk backup (`<db>.pre-v<N>.bak`) and records its SHA-256 checksum in `schema_migrations`.
