@@ -8,7 +8,7 @@
  */
 
 import crypto from 'node:crypto';
-import { runInTransaction, utcNowIso } from '../ledger/db.js';
+import { runInTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { LedgerError } from '../ledger/ledger.js';
 
 export const EVENT_SCHEMA_VERSION = '1.0';

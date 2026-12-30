@@ -6,7 +6,7 @@
 
 import crypto from 'node:crypto';
 import { LedgerError } from '../ledger/ledger.js';
-import { utcNowIso } from '../ledger/db.js';
+import { utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { postValidatedJournalEntry } from '../ledger/journal-posting.js';
 
 export const CHANGE_PACKAGE_SCHEMA_VERSION = 1;

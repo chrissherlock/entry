@@ -1421,7 +1421,7 @@ The repository contains background execution primitives, but no common scheduler
 
 ### 11.24.16 Platform-service-to-Books generic helper dependency boundary
 
-The original fifteen platform-owned consumers have been migrated to the neutral exports in `packages/shared-runtime/index.js`. The Books compatibility facade remains available to Books-owned callers.
+The original fifteen Core/Catalog/ERP/shared-middleware consumers and the additional 34 `src/models` consumers plus five satellite migration/legacy scripts now obtain generic transaction/time primitives directly from `packages/shared-runtime/index.js`. The Books DB module imports these primitives internally for its own implementation but no longer re-exports them. The separate shared migration-runner import was corrected under #1134.
 
 **Migrated consumers**
 
@@ -1433,15 +1433,30 @@ The original fifteen platform-owned consumers have been migrated to the neutral 
 | ERP identity/database | `src/models/erp/identity-verification-schema.js`, `erp-db.js`, `identity-verification.js` | `withTransaction`, `utcNowIso` |
 | Shared middleware | `src/middleware/logger.js`, `idempotency.js` | `utcNowIso` |
 
+**Additional direct consumers migrated under #1193**
+
+| Platform/domain area | Consumers | Shared-runtime primitives |
+|---|---|---|
+| Accounting | `src/models/accounting/commands.js`, `dimensions.js`, `ledger-events.js`, `posting-rules.js`, `posting-rule-presets.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
+| Auth | `src/models/auth/auth.js`, `audit.js`, `totp-mfa.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
+| Catalog / Commercial / ERP | `src/models/catalog/catalog.js`, `change-packages.js`, `src/models/commercial/lifecycle.js`, `src/models/erp/legal-entity-admin.js` | `withTransaction`, `utcNowIso` |
+| Finance | `src/models/finance/budgets.js`, `fx.js`, `novated-lease.js`, `tax.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
+| Integrations | `src/models/integrations/modules.js`, `identities.js`, `outbox.js` | `runInTransaction`, `utcNowIso` |
+| Ledger | `src/models/ledger/reconciliation.js`, `periods.js`, `recurring.js`, `control-account-role-mutations.js`, `ledger.js`, `control-account-role-migration.js`, `governance-audit-outbox.js`, `bank-rules.js`, `reporting-extensions.js` | `runInTransaction`, `utcNowIso` |
+| Operations | `src/models/operations/approvals.js`, `assets.js`, `payables.js`, `receivables.js` | `runInTransaction`, `utcNowIso` |
+| Tutorials / shared infrastructure | `src/models/tutorials/tutorial.js`, `src/models/shared/migrations.js` | `utcNowIso` (migration runner corrected under #1134) |
+| Satellite migration/legacy scripts | `apps/loans/migrate.js`, `apps/stock/migrate.js`, `apps/leases/migrate.js`, `apps/payroll/migrate.js`, `apps/receivables/migrate-legacy.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
+| Integration tests | `test/integration/books/transaction-savepoints.test.js`, `test/integration/catalog/migrate-to-catalog-admin-eligibility.test.js`, `test/integration/core/books-admin-no-silent-promotion.test.js`, `test/integration/cross-module/master-plan-unification.test.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
+
 The Core controller now formats integer-cent values with the neutral `formatMinorUnits(value, 2)` function. This uses exact minor-unit formatting and does not route through Books accounting helpers. The neutral transaction helper remains the same `runInTransaction` implementation, including nested SAVEPOINT handling and rollback. UTC timestamps retain `Date.prototype.toISOString()` output.
 
-Core-specific `CoreError`, schema ownership, governance, membership, audit policy, party/reference-data rules and system-currency business behaviour remain Core-owned. The tracing bridge remains registered centrally by `src/middleware/request-tracing.js`. The Books DB facade retains its public compatibility exports and tracing hooks.
+Core-specific `CoreError`, schema ownership, governance, membership, audit policy, party/reference-data rules and system-currency business behaviour remain Core-owned. The tracing bridge remains registered centrally by `src/middleware/request-tracing.js`. `src/models/ledger/db.js` retains its Books database/schema/domain exports and tracing hooks, but no longer re-exports generic transaction/time primitives.
 
 **Separate dependency:** `src/models/erp/erp-db.js` retains its neutral `HttpError` import. Any remaining Books `LedgerError` consumer migration belongs to #1136, not #1135. The shared migration-runner cycle remains owned by #1134.
 
 **Ownership and evidence:** [#1135](https://github.com/chrissherlock/entry/issues/1135) owns this fifteen-consumer migration and its regression invariant. `test/unit/shared/satellite-module-boundaries.test.js` now asserts that the fifteen consumers use shared-runtime and that the Core controller does not import Books accounting formatting helpers. Implementation merged in [PR #1191](https://github.com/chrissherlock/entry/pull/1191), merge commit `222bdc52673c74e993b3737b104a4f777f505df5`. Exact-head PR CI [#52723885525](https://github.com/chrissherlock/entry/actions/runs/52723885525) and post-merge main CI [#52724066163](https://github.com/chrissherlock/entry/actions/runs/52724066163) both passed 20/20 jobs.
 
-**Status:** IMPLEMENTED, MERGED AND CI-VERIFIED. The exact-head and post-merge CI runs each passed 20/20 jobs.
+**Status:** The original fifteen-consumer phase is IMPLEMENTED, MERGED AND CI-VERIFIED. The Books-side direct-consumer migration and generic facade-export retirement are tracked by #1193; the shared migration-runner dependency is separately completed under #1134.
 
 ### 11.24.17 Catalog Admin change-package promotion into Books
 

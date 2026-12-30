@@ -5,7 +5,7 @@
  * The source Books database is read-only. Existing journal_entry_id references
  * are preserved; historical rows are not re-posted.
  */
-import { withTransaction } from '../../src/models/ledger/db.js';
+import { withTransaction } from '../../packages/shared-runtime/index.js';
 import { createReceivablesService, normalizeCustomerName } from './service.js';
 
 class DryRunRollback extends Error {

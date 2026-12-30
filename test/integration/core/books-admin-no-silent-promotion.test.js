@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { ensureAuthTables, recoverBooksAdministrator, utcNowIso } from '../../../src/models/ledger/db.js';
+import { ensureAuthTables, recoverBooksAdministrator } from '../../../src/models/ledger/db.js';
+import { utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { hashPassword } from '../../../src/models/auth/password.js';
 
 function createBooksDb(dbPath = ':memory:') {

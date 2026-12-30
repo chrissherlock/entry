@@ -85,6 +85,16 @@ Core, Catalog and ERP platform services, controllers and shared middleware must 
 
 The Core controller must use `formatMinorUnits(cents, 2)` from shared-runtime for fixed two-decimal integer-cent output. It must not import `formatCentsToDecimal` from Books accounting helpers.
 
-This rule does not move Core database ownership, CoreError, audit/governance policy, identity policy or business behaviour into Books or shared-runtime. The Books DB facade retains its compatibility exports for Books-owned callers. Central request-tracing composition continues to register the shared-runtime tracing bridge.
+This rule does not move Core database ownership, CoreError, audit/governance policy, identity policy or business behaviour into Books or shared-runtime. The Books DB module retains its database/schema/domain responsibilities and consumes shared-runtime internally, but it no longer re-exports generic transaction/time primitives. Central request-tracing composition continues to register the shared-runtime tracing bridge.
+
+## Books and application shared-runtime adoption — #1193
+
+All remaining generic transaction/time consumers in `src/models/**` and Books-facing satellite migration scripts now import `runInTransaction`, `withTransaction` and/or `utcNowIso` directly from `packages/shared-runtime/index.js`. This includes 34 `src/models` consumers across Accounting, Auth, Catalog, Commercial, ERP, Finance, Integrations, Ledger, Operations, Tutorials and shared infrastructure, plus five satellite migration/legacy scripts under `apps/loans`, `apps/stock`, `apps/leases`, `apps/payroll` and `apps/receivables`, and four integration tests that exercise the generic primitives.
+
+`src/models/ledger/db.js` continues to import shared-runtime primitives for its own Books database implementation, but it no longer exports them. No production source, app, script or test consumer may import or re-export these generic primitives through the Books DB module. The regression scan resolves static import/export specifiers against the actual Books DB path across `src/`, `apps/`, `scripts/` and `test/`.
+
+Books-specific database/domain helpers remain with Books, including `normalizeUtcTimestamp`, `formatLocalTimestampWithOffset`, `defaultNormalBalanceForType`, `inferDefaultAccountTaxonomy`, `resolveBooksSystemCurrency`, Books database construction and schema/migration APIs. The five satellite migration scripts now use shared-runtime only for generic transaction/time mechanics; their Books database/domain migration responsibilities are unchanged. The shared migration runner's import was corrected separately under #1134.
+
+The complete no-facade invariant is enforced by #1193 assertions in `test/unit/shared/satellite-module-boundaries.test.js`; it checks both direct imports for the 43 migrated consumers and the absence of generic imports/exports from the Books DB facade repository-wide.
 
 The fifteen-consumer invariant is enforced by the #1135 assertions in `test/unit/shared/satellite-module-boundaries.test.js`. The separate Books migration-runner cycle is tracked by #1134, and non-Books Books-error compatibility is tracked by #1136.

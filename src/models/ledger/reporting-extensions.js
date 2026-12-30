@@ -8,7 +8,7 @@
  * 3. Named Multi-Scenario Budgets (e.g. Original vs. Reforecast vs. Actual).
  */
 
-import { utcNowIso } from './db.js';
+import { utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { LedgerError } from './ledger.js';
 import { createDimensions } from '../accounting/dimensions.js';
 

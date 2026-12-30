@@ -11,7 +11,7 @@
  */
 
 import crypto from 'node:crypto';
-import { runInTransaction, utcNowIso } from './db.js';
+import { runInTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
 import {
   ControlAccountRoleError,
   createControlAccountRoleRegistry,

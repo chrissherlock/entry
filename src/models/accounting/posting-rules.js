@@ -9,7 +9,7 @@
  * on regex fallbacks.
  */
 
-import { utcNowIso, withTransaction } from '../ledger/db.js';
+import { utcNowIso, withTransaction } from '../../../packages/shared-runtime/index.js';
 import { LedgerError } from '../ledger/ledger.js';
 import { formatCentsToDecimal } from '../ledger/accounting-helpers.js';
 import {

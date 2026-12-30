@@ -4,7 +4,7 @@
  * into Entry.Pay's isolated database.
  */
 
-import { runInTransaction, utcNowIso } from '../../src/models/ledger/db.js';
+import { runInTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 
 const MIGRATION_KEY = 'legacy_entry_payroll_v1';
 
