@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HttpError, validateDate } from '../../../packages/shared-runtime/index.js';
+import { HttpError, normalizeHttpError, validateDate } from '../../../packages/shared-runtime/index.js';
+import { stripFilePathsFromText } from '../../../src/middleware/logger.js';
 
 test('HttpError exposes the neutral HTTP response contract without Books dependencies', () => {
   const details = { field: 'amount' };
@@ -14,15 +15,37 @@ test('HttpError exposes the neutral HTTP response contract without Books depende
   assert.equal(error.code, 'INVALID_AMOUNT');
   assert.equal(error.details, details);
   assert.equal(error.validationErrors, validationErrors);
+  assert.deepEqual(normalizeHttpError(error), {
+    status: 422,
+    code: 'INVALID_AMOUNT',
+    message: 'Invalid amount.',
+    details,
+    validationErrors,
+  });
 });
 
 test('HttpError preserves every supported HTTP status and supplies a deterministic fallback code', () => {
   for (const status of [400, 401, 403, 404, 409, 422, 500]) {
-    const error = new HttpError('Boundary error.', status);
-    assert.equal(error.status, status);
-    assert.equal(error.code, undefined);
-    assert.equal(error.code || `HTTP_${error.status}`, `HTTP_${status}`);
+    const normalized = normalizeHttpError(new HttpError('Boundary error.', status));
+    assert.deepEqual(normalized, {
+      status,
+      code: `HTTP_${status}`,
+      message: 'Boundary error.',
+    });
   }
+});
+
+test('normaliseHttpError sanitises messages while preserving structured detail fields', () => {
+  const details = { field: 'amount' };
+  const validationErrors = [{ path: 'amount', code: 'INVALID' }];
+  const normalized = normalizeHttpError(
+    new HttpError('Invalid input at /Users/example/private/app.js:42', 422, 'INVALID_INPUT', details, validationErrors),
+    { sanitizeMessage: stripFilePathsFromText },
+  );
+
+  assert.equal(normalized.message, 'Invalid input at [redacted-path]:42');
+  assert.equal(normalized.details, details);
+  assert.equal(normalized.validationErrors, validationErrors);
 });
 
 test('shared validateDate preserves calendar and ISO timestamp normalisation', () => {
@@ -76,11 +99,12 @@ test('main and standalone Leasing handlers preserve structured error fields stru
 
   assert.match(mainApp, /Array\.isArray\(err\.validationErrors\)/);
   assert.match(mainApp, /err\.details !== undefined/);
-  assert.match(mainApp, /const message = sanitizeMessage\(err\.message\)/);
+  assert.match(mainApp, /normalizeHttpError\(err, \{ sanitizeMessage \}\)/);
+  assert.match(mainApp, /detailsField/);
+  assert.match(mainApp, /validationErrorsField/);
   assert.match(mainApp, /stripFilePathsFromText\(String\(msg\)\)/);
-  assert.match(mainApp, /err\.code \|\| `HTTP_\$\{err\.status\}`/);
-  assert.match(leasingApp, /Number\.isInteger\(err\?\.status\)/);
-  assert.match(leasingApp, /Array\.isArray\(err\?\.validationErrors\)/);
-  assert.match(leasingApp, /err\?\.code \|\| `HTTP_\$\{status\}`/);
+  assert.match(leasingApp, /normalizeHttpError\(err\)/);
+  assert.match(leasingApp, /detailsField/);
+  assert.match(leasingApp, /validationErrorsField/);
   assert.doesNotMatch(leasingApp, /instanceof\s+HttpError/);
 });
