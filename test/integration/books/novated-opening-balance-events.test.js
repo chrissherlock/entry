@@ -609,3 +609,62 @@ test('#1202: Books accepts linked compensation for Stock sale and physical-count
     }
   }
 });
+
+
+test('#1202: Books Stock compensation remains subject to the original journal period lock', () => {
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  try {
+    const ledger = createLedger(db);
+    const events = createLedgerEventsService(db, ledger);
+    const inventory = ledger.createAccount({ code: 'STK-PERIOD-INV', name: 'Stock Inventory', type: 'asset' }, 1);
+    const offset = ledger.createAccount({ code: 'STK-PERIOD-OFF', name: 'Stock Offset', type: 'liability' }, 1);
+    const moduleGuid = 'stock-module-period-lock-1202';
+    const original = events.processLedgerEvent({
+      idempotencyKey: 'stock-period-original-1202',
+      eventType: 'STOCK_INVENTORY_PURCHASED',
+      sourceSystem: 'entry.stock',
+      sourceModuleGuid: moduleGuid,
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-12-30',
+      externalRef: 'stock-inventory-movement:90',
+      description: 'Stock purchase before period lock',
+      payload: {
+        movementId: 90, itemId: 90, sku: 'STK-PERIOD-90', quantity: 1,
+        unitCostCents: 1000, amountCents: 1000,
+        inventoryAccountId: inventory.id, offsetAccountId: offset.id,
+      },
+      verifiedModuleProducer: true,
+      verifiedProvenance: true,
+      provenance: stockProvenance('stock.inventory.purchase', 90, 1090),
+    });
+    db.prepare('UPDATE ledgers SET lock_through_date = ? WHERE id = ?').run('2026-12-31', 1);
+    assert.throws(() => events.processLedgerEvent({
+      idempotencyKey: 'stock-period-reversal-1202',
+      eventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED',
+      sourceSystem: 'entry.stock',
+      sourceModuleGuid: moduleGuid,
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-12-31',
+      externalRef: 'stock-inventory-movement:91',
+      description: 'Stock reversal blocked by period lock',
+      payload: {
+        originalMovementId: 90, originalBooksEventId: original.eventId,
+        originalJournalEntryId: original.journalEntryId, compensatingMovementId: 91,
+        originalEventType: 'STOCK_INVENTORY_PURCHASED',
+        reason: 'The reversal must respect the locked accounting period.',
+        reversalDate: '2026-12-31',
+      },
+      verifiedModuleProducer: true,
+      verifiedProvenance: true,
+      provenance: stockProvenance('stock.inventory.movement_reverse', 91, 1091),
+    }), (error) => error.status === 423 && error.code === 'PERIOD_LOCKED');
+    const journal = db.prepare('SELECT voided_by_entry_id AS voidedByEntryId FROM journal_entries WHERE id = ?')
+      .get(original.journalEntryId);
+    assert.equal(journal.voidedByEntryId, null);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_event_reversals').get().count, 0);
+  } finally {
+    db.close();
+  }
+});
