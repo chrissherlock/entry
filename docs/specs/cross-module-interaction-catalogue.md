@@ -2569,3 +2569,114 @@ Primary implementation and contract sources reviewed:
 - Test references are listed in §§11.4, 11.25.4, 11.26.13 and the interaction-specific rows above. Tests were inspected as evidence references; no test suite was executed for this documentation-only acceptance gate.
 
 **AC-01.1 conclusion:** The supported interaction inventory now distinguishes business events, commands, queries, acknowledgements/results, transport/security envelopes, notifications, platform-library dependencies, manual/file interfaces and declarations with no verified runtime path. The 12-module registry, 66-pair matrix, shared-platform dependencies and external-system boundaries are reconciled in one catalogue. Known gaps and non-reachable paths are explicit and retain their existing owners. **AC-01.1 is ready for verification.** This does not mark any individual PARTIAL/DECLARED interaction as implemented or close its remediation issue.
+
+## AC-02.1 contract specification — 2026-12-30
+
+**Purpose and authority**
+
+This section defines the canonical information recorded for each supported interaction and the responsibility split between producer, receiver and shared transport/platform. It is a business-contract specification, not a claim that every field is already represented in a machine-enforced registry or enforced by every current route. Machine-enforced registry and CI drift/conformance work remain assigned to #1131; cross-module authentication, authorisation and delegation remain assigned to #1104; actor/provenance and audit continuity remain assigned to #1102/#1103 and their bounded child work.
+
+The producer owns the meaning and truth of the business fact or request it originates. The receiver owns the authority to accept, reject, interpret, process and persist that interaction within its domain. Neither transport authentication nor a registry declaration transfers business ownership.
+
+### A. Canonical interaction contract record
+
+Every catalogue interaction must have one record with the following fields. Mark a field NOT APPLICABLE only where the interaction type genuinely does not use it; do not silently omit required fields.
+
+| Field | Requirement | Meaning and recording rule |
+|---|---|---|
+| contractId | REQUIRED | Stable unique identifier for the interaction contract; not a display label or event ID. |
+| interactionId | REQUIRED | Stable identifier for this producer-to-receiver relationship/operation. Distinguishes multiple contracts between the same modules. |
+| contractType | REQUIRED | Exactly one primary semantic type: BUSINESS_EVENT, COMMAND, QUERY, ACKNOWLEDGEMENT_RESULT or NOTIFICATION. Transport/security envelopes and platform-library dependencies are supporting mechanisms, not substitutes for business semantics. |
+| contractName | REQUIRED | Human-readable business name, e.g. customer cash received or request current cleared balance. |
+| contractVersion | REQUIRED | Explicit business payload/operation version, independent of API path, transport envelope, module release and registry package versions. |
+| lifecycleStatus | REQUIRED | PROPOSED, ACTIVE, DEPRECATED or RETIRED. ACTIVE means supported production contract, not merely declared or test-only. |
+| producer | REQUIRED | Canonical module/system/principal class originating the fact or request. Identify the business owner, not merely the process sending HTTP. |
+| receiver | REQUIRED | Canonical module/service owning the receiving capability and authoritative state transition or response. |
+| businessOwner | REQUIRED | Accountable domain owner. For a fact, normally the producer; for a command/query capability, receiver owns the operation while producer owns intent/context. |
+| purpose | REQUIRED | Business outcome and reason the interaction exists, stated in domain language rather than implementation steps. |
+| triggerAndPreconditions | REQUIRED | Business trigger, commit boundary, preconditions, and whether synchronous, event-driven, scheduled or operator initiated. |
+| requestSchema | REQUIRED | Typed request/payload shape, field definitions, required/optional/nullability, formats, units, identifier scope, enums and validation constraints. Reference a versioned machine-readable schema where available; otherwise link authoritative field definitions and mark enforcement status. |
+| responseSchema | CONDITIONAL | Required for commands/queries and request-response interactions. Defines successful result and stable identifiers. Fire-and-forget event publication uses the acknowledgement contract. |
+| scope | REQUIRED | System/tenant, entity, ledger, account/resource and module-instance scope. State which scope is authoritative and how it is derived; never trust caller-supplied scope without receiver validation. |
+| authentication | REQUIRED | Accepted caller credential/principal class and receiver verification. Distinguish human session, delegated service principal, first-party module identity and external integration identity. |
+| authorisation | REQUIRED | Exact operation/capability permission, resource scope, delegation limits and receiver-side decision point. Module entitlement alone is not action permission. |
+| provenance | REQUIRED | Separate initiating human/system actor, delegated authority, technical producer/service identity and request/correlation context. Identify independently verified values, propagated assertions and values currently absent. Producer HMAC is not proof of initiating human identity. |
+| idempotency | REQUIRED for state-changing commands/events; otherwise explicit N/A | Key source, uniqueness scope, payload binding, retention/deduplication boundary, concurrent duplicate behaviour and mismatch response. Same key with different semantic payload must not silently be treated as the same operation. |
+| orderingAndConcurrency | REQUIRED | Whether order matters; aggregate/stream key; sequence/version/fencing rules; concurrent request behaviour; and handling of gaps/out-of-order arrivals. |
+| deliveryAndTransaction | REQUIRED | Synchronous/asynchronous transport, producer commit/outbox atomicity, receiver transaction boundary, delivery guarantees and whether acknowledgement follows durable acceptance. |
+| acknowledgement | REQUIRED for asynchronous delivery; otherwise explicit N/A | Receiver-owned acceptance/rejection result, durable inbox/event identity, resulting resource IDs, replay semantics and what producer may conclude. HTTP 2xx alone is not proof of downstream accounting result unless specified. |
+| failureAndRecovery | REQUIRED | Stable error categories/codes, retryable vs permanent outcomes, timeout-after-commit handling, dead-letter/replay/reversal/correction policy and operational ownership. |
+| reconciliation | REQUIRED for financial/state-changing interactions; otherwise explicit N/A | Authoritative source/receiver identifiers, control totals or balance evidence, timing, mismatch detection and resolution owner. |
+| auditAndObservability | REQUIRED | Durable business audit/provenance references, correlation/causation identifiers, trace context, security decision evidence and retention/lookup path. Diagnostic traces do not replace durable business audit. |
+| compatibilityAndChange | REQUIRED | Additive/breaking-change rules, compatibility window, migration/deprecation plan, consumer inventory and approval owners. Alpha-only exceptions must be explicit. |
+| evidenceAndOwnership | REQUIRED | Source paths, tests and deployment/configuration evidence; producer and receiver owners; architecture/security reviewers; owning remediation issues; and known gaps. |
+
+Each distinct business meaning and receiver-owned capability gets its own contract record, even where several records share a transport implementation. Similar payload shapes do not make different domain facts interchangeable.
+
+### B. Contract-type semantics and type-specific fields
+
+| Contract type | Meaning and required content | Producer responsibility | Receiver responsibility |
+|---|---|---|---|
+| BUSINESS_EVENT | Immutable statement that a business fact occurred or a domain transition committed. Required: event name/type, event ID, contract version, occurred/effective dates as distinct concepts, aggregate/resource identity, business payload, producer identity, stable idempotency key, relevant entity/ledger scope, causation/correlation and correction/reversal reference where applicable. | Validate own domain invariants; commit fact and outbox record atomically; publish after commit; use stable identity/retry key; never prescribe receiver internals. | Authenticate producer; validate namespace, schema, scope and business preconditions; deduplicate; apply receiver-owned rules; persist inbox/result atomically with its state change; return durable acknowledgement; define correction/reversal handling. |
+| COMMAND | Request that receiver perform an operation; expresses intent, not proof that outcome occurred. Required: command name/ID/version, requester/initiator, target resource/scope, typed intent/payload, preconditions/expected version where needed, mutation idempotency key and result schema. | Establish authority to request; supply intent/source facts; avoid arbitrary internal mutation instructions; preserve initiating actor/delegation context. | Authenticate and authorise exact operation/resource; validate current state/invariants; decide whether/how to execute; own transaction/persistence; return stable result IDs or defined rejection. |
+| QUERY | Request for receiver-owned information; does not change receiver state. Required: query name/version, resource/filter, tenant/entity/ledger scope, pagination/consistency, caller purpose/permission, response schema and data classification/disclosure limit. | Request only needed information; supply filters/scope without asserting authority; handle pagination, staleness and not-found outcomes. | Authenticate and authorise every read; resolve scope independently; minimise fields; enforce resource isolation; define snapshot/freshness semantics and stable errors. |
+| ACKNOWLEDGEMENT_RESULT | Receiver statement about outcome of a command/delivery, not a new business fact unless separately defined. Required: referenced command/event/key, receiver identity, outcome, durable receiver ID, resulting resource IDs, result version/time, stable error code and retryability when rejected. | Validate acknowledgement against original request and expected receiver; persist outcome; never infer success from malformed, incomplete or mismatched acknowledgement. | Acknowledge only after stated durable boundary; distinguish accepted-for-processing from completed; return stable IDs; make duplicate/replay outcomes deterministic. |
+| NOTIFICATION | Delivery informing a person/system of an already established fact/state; does not own or create that fact. Required: type/template version, recipient/channel, source fact/resource, preference/policy, sensitivity, delivery ID, retry/suppression and delivery-result semantics. | Supply authorised notification intent and source reference; avoid unsupported claims or excessive sensitive data. | Enforce recipient/channel policy, consent/preferences and destination controls; protect content; deduplicate and record delivery outcome. |
+
+**Supporting mechanisms are not business contract types.** HTTP routes, HMAC/signatures, bearer tokens, service URLs, outbox/inbox rows, trace spans, registry roles and shared packages are transport/security/implementation mechanisms. Link them to the business contract; do not treat them as the contract or proof of business ownership. A producer outbox proves a delivery intent/fact was recorded, not receiver acceptance. A receiver inbox proves receipt/processing according to its state, not a resulting journal/payment/settlement unless explicitly linked. Producer event ID, receiver inbox/ledger-event ID, journal-entry ID and request/correlation ID are distinct. An acknowledgement is not a second business event merely because it has a durable identifier.
+
+### C. Producer/receiver responsibility boundary
+
+| Concern | Producer owns | Receiver owns | Shared transport/platform may provide |
+|---|---|---|---|
+| Business meaning | Truth, terminology, source facts and event/command intent. | Interpretation within receiver domain and authoritative result. | No domain interpretation or authority transfer. |
+| Input quality | Validate producer-owned state/source facts before publishing/requesting. | Independently validate received data and current business invariants. | Schema tooling, never a replacement for receiver validation. |
+| Authentication | Present its verified principal/service identity using the approved mechanism. | Verify credential, issuer/audience/identity, integrity, expiry/revocation and trust relationship. | Token/signature transport and key handling under #1104 policy. |
+| Authorisation/delegation | Carry approved delegation/context without broadening it. | Decide exact action/resource scope; enforce least privilege and delegation limits. | Common policy primitives; no blanket module-to-module trust. |
+| Tenant/entity/ledger scope | Supply intended scope and retain source-side ownership. | Resolve/verify scope against authenticated context and owned resource. | Context propagation, not an authority source. |
+| Persistence | Atomically commit own business mutation plus outbox record for asynchronous events. | Atomically commit inbox/deduplication plus receiver-side state transition/result. | Delivery, retry, lease/fencing and queue mechanics. |
+| Idempotency/order | Stable operation/event identity and retry key; preserve aggregate ordering where required. | Enforce deduplication, payload consistency, ordering and concurrency semantics. | Shared algorithms/storage helpers where adopted. |
+| Failure/recovery | Retry per contract; reconcile local projection; request correction/reversal through a new authorised interaction. | Return stable outcomes; make timeout-after-commit safe; own recovery/correction semantics. | Backoff, dead-letter and replay primitives. |
+| Audit/provenance | Record source fact, initiating actor and delegation evidence available at origin. | Record authenticated producer, verified actor/delegation, decision and durable result. | Correlation/trace propagation and common audit interfaces. |
+| Financial posting | Supply business facts and source evidence only. | Books owns account selection, posting rules, tax treatment, period controls and journal construction. | No ability to override Books accounting policy. |
+| Reconciliation | Provide source identifiers and control totals/evidence. | Provide receiver result identifiers and authoritative balances/status. | Correlation/query orchestration without taking domain ownership. |
+
+**Mandatory module boundary:** modules MUST call another module's published API for commands and queries; events MUST enter through the receiver's published ingestion API. Same-process deployment does not permit direct service/router invocation, private imports or cross-module database access. Shared neutral libraries may supply mechanics but cannot exercise another module's business authority.
+
+**Financial authority boundary:** a producer may report customer cash received, supplier invoice approved, asset capitalised or employee deduction withheld. It MUST NOT prescribe Books debit/credit lines, select Books control accounts or mutate Books tables. Books independently validates the fact and derives any journal under Books-owned posting rules. A separately authorised Books command remains a command contract, not a disguised business event.
+
+### D. Required treatment of current Entry interaction families
+
+1. **Books ledger events:** live endpoint fields include eventVersion, eventType, sourceSystem, entityId, ledgerId, effectiveDate, externalRef, description, payload, idempotency key and request context. sourceModuleGuid and signed module-dispatch proof are transport/trust inputs, not caller-authoritative business facts. Contract records additionally specify event/inbox/journal identifier relationships, initiating actor/delegation provenance, event-specific payload schema, scope, correction/reversal and acknowledgement. Do not substitute the generic helper's schemaVersion/uppercase-only grammar for the live Books wire format.
+2. **Books accounting commands:** identify command name, typed payload, required permission, arbitrary-posting-line policy, idempotency, source/initiator, scope, result and errors. ACCOUNTING_COMMAND_CONTRACTS.requiredFields is descriptive metadata, not proof of a complete enforced schema. Domain services remain authoritative validators.
+3. **Module queries:** identify published receiver endpoint, query parameters, caller capability, authenticated principal, tenant/entity/ledger/resource scope, pagination/freshness, response schema, data minimisation and stable errors. An injected service object/direct database query is not a supported API contract.
+4. **Payroll→Leasing and Treasury→Leasing acknowledgements:** record referenced originating event/operation, producer/receiver identities, signature/scope verification, immutable receiver inbox identity, exact outcome and replay/timeout-after-commit semantics. These are not Books ledger-event acknowledgements.
+5. **External commands/webhooks:** distinguish external integration identity from first-party module identity; record managed integration scopes/ledger access, destination trust/egress policy, actor-attribution limitations, signature/key lifecycle and delivery evidence. Caller-supplied actor labels are not verified human identity.
+6. **File/manual interfaces:** record file format/version, operator authority, source/receipt identity, validation, duplicate detection, import result, rejected-row evidence and reconciliation. CSV is not an API integration.
+
+### E. Source reconciliation and known gaps
+
+| Concern | Source-backed current position | Required treatment / owner |
+|---|---|---|
+| Module identity vs role | CANONICAL_MODULE_REGISTRY, MODULE_ROLE_CATALOG and CROSS_MODULE_CONTRACT_REGISTRY are distinct registries. | Reference canonical identity and role separately; #1131 owns machine-enforced reconciliation. |
+| Generic event validator | validateEventEnvelope() is called by its contract test; no production route/dispatcher/receiver call site was found. | Do not claim production enforcement; #1131 owns schema/runtime conformance. |
+| Live Books event format | POST /api/v1/ledger-events uses eventVersion and accepts uppercase/lower-case event names; generic helper schemaVersion/uppercase-only shape differs. | Specify live format separately and reconcile/replace helper deliberately under #1131. |
+| Books receiver authority | Live controller authenticates request, verifies module dispatch proof and canonical source identity for trusted namespace events; model repeats producer checks and applies Books domain/posting validation. | Receiver remains authoritative. Signed producer identity does not establish initiating human identity/delegation; #1104/#1102/#1103 own gap. |
+| Event payload schemas | Validation is distributed across receiver branches; SUPPORTED_LEDGER_EVENT_TYPES is not a complete strict allowlist and not every type has an explicit per-event schema. | Each active event needs typed payload contract and positive/negative conformance evidence; #1131 plus module issues (#1112, #1118 and others) own implementation. |
+| Accounting command schema | ACCOUNTING_COMMAND_CONTRACTS declares descriptions, permissions and required-field lists; the list is descriptive, not a complete centrally enforced schema. | Treat required fields as documentation until command-specific enforcement is evidenced; Books owns command semantics. |
+| Idempotency/acknowledgements | Books requires non-empty idempotency key, binds duplicate detection to stable payload hash and serialises transaction before lookup; successful result includes receiver event and journal IDs. | Specify key scope/payload binding/concurrency; keep event, inbox, journal and request IDs distinct. Adapters validate full acknowledgement before marking outbox delivered. |
+| Actor/delegation | Request actor, technical producer proof and module/source identity are separate inputs; universal cross-module initiating-human/delegation lineage is not established. | Keep actor, delegated authority and technical producer separate; #1102/#1103/#1104 own convergence/enforcement. |
+| API-only interaction | Source review identifies direct in-process service/router and database access. | Require published receiver API; #1104 and module-specific issues own correction. |
+| Reconciliation | Each module owns operational/subledger facts; Books owns GL posting and cross-ledger comparison semantics. | Shared query shape may be common; calculation/evidence remain domain-owned; #1119 and module issues own current gaps. |
+
+### F. Review and acceptance rules
+
+- A contract is not ACTIVE/IMPLEMENTED merely because it appears in a registry, OpenAPI document, specification, test fixture or event-handler list. Evidence must establish producer, production reachability, receiver, runtime validation, scope and durable outcome.
+- A contract is PARTIAL where a production path exists but a required field, schema, security decision, acknowledgement, lifecycle or reconciliation guarantee is absent.
+- DECLARED ONLY means a specification/registry/receiver declaration exists but no production producer-to-receiver path is verified.
+- TEST-ONLY means exercised only through test injection/fixtures, not a production contract.
+- An interaction violating the API-only boundary remains a confirmed source path but is not conformant or an approved supported contract.
+- For each active interaction, producer and receiver owners review and accept business meaning, schema, responsibility split, security/scope, idempotency/order, failure/recovery and reconciliation requirements before it is canonical.
+- This section establishes fields and responsibility boundaries. It does not complete #1131's machine-enforced registry, #1104's security architecture, actor/audit implementation or each module's remediation.
+
+**AC-02.1 conclusion:** The canonical contract record, contract-type semantics, required type-specific fields, producer/receiver responsibilities and current-source reconciliation rules are specified. The mismatch between generic envelope specification and live Books event path is explicit rather than silently normalised. This gate is ready for architecture review; this does not claim the target schema or all responsibility rules are already enforced in production.
