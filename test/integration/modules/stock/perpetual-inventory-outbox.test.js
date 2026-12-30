@@ -273,6 +273,7 @@ test('#1110: dead-letter replay is scoped, reasoned, actor-attributed and preser
     assert.equal(row.attempts, 0);
     assert.equal(row.replay_count, 1);
     assert.equal(row.last_replayed_by, 'human:42');
+    assert.equal(db.prepare('SELECT posting_status FROM inventory_movements WHERE id = ?').get(result.posting.movementId)?.posting_status, 'pending');
     const audit = db.prepare('SELECT principal_type, principal_id, actor_username, reason, confirmed_period_reopened FROM stock_inventory_outbox_replays WHERE outbox_event_id = ?').get(eventId);
     assert.equal(audit.principal_type, 'human');
     assert.equal(audit.principal_id, '42');
