@@ -3,7 +3,9 @@ set -uo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 output_dir="${ENTRY_TEST_PROFILE_DIR:-.artifacts/unit-test-profile}"
+test_file="${ENTRY_TEST_PROFILE_TEST_FILE:-}"
 concurrency="${ENTRY_TEST_PROFILE_CONCURRENCY:-8}"
+if [[ -n "$test_file" && -z "${ENTRY_TEST_PROFILE_CONCURRENCY:-}" ]]; then concurrency=1; fi
 if ! [[ "$concurrency" =~ ^[1-9][0-9]*$ ]]; then printf "ENTRY_TEST_PROFILE_CONCURRENCY must be a positive integer.\n" >&2; exit 2; fi
 rm -rf "$output_dir"; mkdir -p "$output_dir/cpu"
 process_map="$output_dir/process-map.jsonl"
@@ -19,11 +21,19 @@ fi
 if [[ "$cpu_profile" == "1" ]]; then
   profile_options="$profile_options --cpu-prof --cpu-prof-dir=$output_dir/cpu"
 fi
+if [[ -n "$test_file" ]]; then
+  if [[ ! -f "$test_file" || "$test_file" != test/* ]]; then
+    printf "ENTRY_TEST_PROFILE_TEST_FILE must name an existing test file under test/: %s\\n" "$test_file" >&2
+    exit 2
+  fi
+  test_command=(node --test --test-concurrency="$concurrency" --test-reporter=./scripts/node-test-profile-reporter.js "$test_file")
+else
+  test_command=(node --test --test-skip-pattern='PDF text-layer extraction|Tesseract OCR' --test-concurrency="$concurrency" --test-reporter=./scripts/node-test-profile-reporter.js)
+fi
 ENTRY_SCHEMA_MIGRATION_TIMINGS=1 \
 ENTRY_SCHEMA_MIGRATION_TIMING_FILE="$output_dir/schema-migration-timings.jsonl" \
 ENTRY_TEST_PROFILE_PROCESS_MAP="$process_map" NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }$profile_options" \
-  node --test --test-skip-pattern='PDF text-layer extraction|Tesseract OCR' --test-concurrency="$concurrency" \
-  --test-reporter=./scripts/node-test-profile-reporter.js >"$events_file"
+  "${test_command[@]}" >"$events_file"
 test_status=$?
 end_ns="$(date +%s%N)"
 elapsed_ms=$(((end_ns - start_ns) / 1000000))
