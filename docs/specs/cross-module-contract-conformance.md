@@ -34,3 +34,20 @@ This specification defines Entry's cross-module contract registry, versioned eve
 Module-specific gaps remain owned by their dedicated issues and are tracked in `openFollowUps` inside `CROSS_MODULE_CONTRACT_REGISTRY`:
 
 - `#131` (Payroll full accounting lifecycle), `#141` (Stock), `#183` (Receivables negative posting roles), `#232`/`#233` (Projects/Investments deterministic keys), and `#248` (Loan HTTP endpoint permission).
+
+
+## 6. AC-03.1 reconciliation status
+
+The business catalogue's AC-03.1 reconciliation (§13) is authoritative for the mapping between module identity, module roles, coarse contract registry, compatibility manifests, Books commands/events, OpenAPI, module specifications, producer/receiver source paths and tests.
+
+The following are explicit conformance limitations, not implied successes:
+
+- Registry parity covers 12 module declarations, not all individual interaction contracts.
+- `validateEventEnvelope()` remains test-only and is not the live Books event validator.
+- Live Books ingestion uses `eventVersion` and its existing mixed-case event vocabulary; do not substitute the helper's `schemaVersion`/uppercase-only shape without an approved #1131 migration.
+- `SUPPORTED_LEDGER_EVENT_TYPES` is not a per-event payload-schema registry.
+- `ACCOUNTING_COMMAND_CONTRACTS.requiredFields` is descriptive metadata; it is not a centrally enforced schema.
+- A Books handler without a verified producer remains handler-only; a module-specification target without a runtime path remains declared/target-only.
+- Stock's in-process Books journal path and consumables outbox are separate interactions; the former violates the API-only boundary and the registry's declared outbox table differs from the actual source table.
+
+#1131 owns cross-cutting machine-readable schema/registry/runtime reconciliation; #1118 owns Leasing producer validation; #1110 owns Stock boundary/path remediation. Module-specific event gaps remain with the existing issues named in catalogue §13.4. Technical conformance must not be promoted beyond the evidence for each individual interaction.
