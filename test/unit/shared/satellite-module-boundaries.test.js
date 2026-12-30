@@ -238,10 +238,15 @@ test('#1193 AC-02.1: remaining runtime and migration consumers import generic pr
       /from\\s*['"][^'"]*packages\\/shared-runtime\\/index\\.js['"]/,
       `${relativePath} must import generic primitives from shared-runtime`
     );
-    assert.doesNotMatch(
-      source,
-      /from\\s*['"][^'"]*ledger\\/db\\.js['"]/,
-      `${relativePath} must not import the Books DB facade for generic primitives`
+    const facadeImports = [...source.matchAll(
+      /import\\s*\\{([^}]*)\\}\\s*from\\s*['"][^'"]*ledger\\/db\\.js['"]/g
+    )].flatMap((match) =>
+      match[1].split(',').map((name) => name.trim().replace(/\\s+as\\s+\\w+$/, ''))
+    );
+    assert.deepEqual(
+      facadeImports.filter((name) => ['runInTransaction', 'withTransaction', 'utcNowIso'].includes(name)),
+      [],
+      `${relativePath} must retain only Books-specific imports from the Books DB module`
     );
   }
 });
