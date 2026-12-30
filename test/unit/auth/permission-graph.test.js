@@ -7,7 +7,6 @@ import {
   evaluateCapabilitySod,
   resolveActorCapabilities,
   resolveEffectiveCustomRoleScopes,
-  evaluateCapabilitySod,
   buildPermissionTree,
   hasFullDagPermission,
 } from '../../../src/models/auth/permission-graph.js';
