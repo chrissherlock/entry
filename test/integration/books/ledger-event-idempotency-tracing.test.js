@@ -4,7 +4,7 @@ import express from 'express';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createLedgerEventsRouter } from '../../../src/controllers/ledger-events.js';
-import { signModuleDispatchHeader, signModuleProvenanceHeader } from '../../../packages/shared-config/index.js';
+import { signModuleDispatchHeader, signModuleProvenanceHeader, normalizeProvenanceEnvelope } from '../../../packages/shared-config/index.js';
 import { createRequestTracing } from '../../../src/middleware/request-tracing.js';
 
 test('ledger-event HTTP controller distinguishes an idempotent replay from a payload conflict', async (t) => {
@@ -197,7 +197,7 @@ test('#1202: signed Stock compensation HTTP event reverses the exact original Bo
   const moduleKey = 'entry.stock';
   const moduleGuid = 'stock-module-http-1202';
   const post = async ({ key, eventType, movementId, sourceActionRef, payload, effectiveDate }) => {
-    const provenance = {
+    const provenance = normalizeProvenanceEnvelope({
       initiatingActorId: '1',
       initiatingActorType: 'human',
       initiatingActorLabel: 'admin.stock-reversal',
@@ -206,7 +206,7 @@ test('#1202: signed Stock compensation HTTP event reverses the exact original Bo
       sourceRecordRef: `inventory_movements:${movementId}`,
       sourceAuditRef: `stock_audit:${movementId}`,
       sourceEventRef: `stock_inventory_outbox:${movementId + 1000}`,
-    };
+    });
     const response = await fetch(baseUrl, {
       method: 'POST',
       headers: {
