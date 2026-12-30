@@ -12,7 +12,7 @@
 
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { HttpError, fileURLToPath } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import expressPkg from 'express';
 import { createTrustedIdentityContext, isTrustedIdentityContext } from '../../packages/shared-identity/index.js';
 import { withTransaction  } from '../../packages/shared-runtime/index.js';
