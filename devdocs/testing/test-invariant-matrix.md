@@ -552,7 +552,9 @@ The executable route suite is `test/integration/core/core-route-authorization.te
 
 | The shared schema migration runner imports `utcNowIso` from shared-runtime and has no dependency on the Books ledger database; Books, Core and diagnostics consume the runner. | `src/models/shared/migrations.js`, `src/models/ledger/db.js`, `src/models/core/db.js`, `src/models/diagnostics/trace-store.js` | `test/unit/shared/migration-runner-boundary.test.js` (#1134 AC-03.1) and `test/migrations/shared/schema-versioning.test.js` | Static dependency-direction regression plus shared migration behaviour tests; focused Core and trace-store tests remain part of full verification. |
 
-| Books, shared models and satellite migration scripts import generic transaction/time primitives directly from shared-runtime; `src/models/ledger/db.js` exports none of those primitives. Books-specific database/domain exports remain local. | 32 `src/models` consumers, five `apps/*/migrate*.js` consumers, the Books DB module and `packages/shared-runtime/index.js` | #1193 assertions in `test/unit/shared/satellite-module-boundaries.test.js` | Repository-wide static import/export resolution plus explicit direct-import inventory; existing Books transaction/savepoint and migration tests cover behavioural semantics. |\n\n## Platform dependency boundary — #1135
+| Books, shared models and satellite migration scripts import generic transaction/time primitives directly from shared-runtime; `src/models/ledger/db.js` exports none of those primitives. Books-specific database/domain exports remain local. | 32 `src/models` consumers, five `apps/*/migrate*.js` consumers, the Books DB module and `packages/shared-runtime/index.js` | #1193 assertions in `test/unit/shared/satellite-module-boundaries.test.js` | Repository-wide static import/export resolution plus explicit direct-import inventory; existing Books transaction/savepoint and migration tests cover behavioural semantics. |
+
+## Platform dependency boundary — #1135
 
 | Invariant | Enforcement boundary | Executable regression coverage | Expected result |
 |---|---|---|---|
