@@ -2,7 +2,7 @@
  * Authoritative Ledger Events Inbox (`src/models/accounting/ledger-events.js`).
  *
  * Implements the `Entry.Books` side of the Transactional Outbox -> Financial
- * Posting contract (`ADR-0006`, `ADR-0010`, `ledger-events 1.1`).
+ * Posting contract (`ADR-0006`, `ADR-0010`, `ledger-events 1.2`).
  *
  * Tier 3 operational modules (e.g., `Entry.Lease`) submit business events with
  * mandatory `Idempotency-Key`, `X-Request-Id`, `X-Entity-Id`, `X-Ledger-Id`,
