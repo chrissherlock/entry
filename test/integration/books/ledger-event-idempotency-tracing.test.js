@@ -165,7 +165,7 @@ test('#1202: signed Stock compensation HTTP event reverses the exact original Bo
   const db = createDatabase(':memory:', {
     initialAdmin: { username: 'admin.stock-reversal', password: 'AdminPassword123!' },
   });
-  db.prepare("INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'operator')").run('stock.initiator', 'test-hash');
+  db.prepare("INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'clerk')").run('stock.initiator', 'test-hash');
   const ledger = createLedger(db);
   const inventory = ledger.createAccount({ code: 'STK-HTTP-INV', name: 'Stock Inventory', type: 'asset' }, 1);
   const offset = ledger.createAccount({ code: 'STK-HTTP-OFF', name: 'Stock Purchase Offset', type: 'liability' }, 1);
