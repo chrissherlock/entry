@@ -264,7 +264,7 @@ AC-01.1 inventory completion is verified; it is not a remaining decision. The re
 - Confirm and enforce canonical event/command/query schemas at production boundaries; test-only validators do not establish production conformance.
 - Complete security, initiating-principal provenance and shared audit requirements under #1104, #1102 and #1103.
 - Identify and remediate genuine duplicate or fragmented capabilities through their separately assigned issues.
-- Define and enforce automated catalogue/registry drift checks and lifecycle governance.
+- Implement and enforce the automated catalogue/registry drift checks and lifecycle gates defined in §9.6, under #1131.
 
 This document is the canonical, source-backed business interaction inventory and reconciliation baseline. It must not be read as a claim that every inventoried interaction is implemented, secure, tested or conformant.
 
