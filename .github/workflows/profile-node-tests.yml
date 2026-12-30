@@ -1,20 +1,6 @@
 name: Node.js test profiling
 
 on:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - 'test/**'
-      - 'scripts/**'
-      - 'src/models/**'
-      - 'packages/shared-runtime/**'
-      - '.github/workflows/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.nvmrc'
-      - '.npmrc'
-      - 'playwright.config.js'
   workflow_dispatch:
     inputs:
       deep_diagnostics:
