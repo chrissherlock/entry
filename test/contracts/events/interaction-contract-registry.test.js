@@ -3,33 +3,44 @@ import assert from 'node:assert/strict';
 import {
   INTERACTION_CONTRACT_REGISTRY,
   INTERACTION_CONTRACT_REGISTRY_VERSION,
+  VALID_INTERACTION_DISPOSITIONS,
   validateInteractionContractInventory,
 } from '../../../src/models/shared/interaction-contract-registry.js';
 import { ACCOUNTING_COMMAND_CONTRACTS } from '../../../src/models/accounting/commands.js';
 import { SUPPORTED_LEDGER_EVENT_TYPES } from '../../../src/models/accounting/ledger-events.js';
+import { CROSS_MODULE_CONTRACT_REGISTRY } from '../../../src/models/shared/cross-module-contracts.js';
 
-test('#1131 AC-02.1: interaction inventory maps every Books command and supported ledger event without claiming unverified schemas', () => {
+test('#1197 & #1131: interaction registry traces every Books command, every supported ledger event, and distinct non-posting interactions with zero drift', () => {
   const result = validateInteractionContractInventory();
   assert.equal(result.valid, true, result.errors.join('\n'));
-  assert.equal(INTERACTION_CONTRACT_REGISTRY_VERSION, '0.1.0');
+  assert.equal(INTERACTION_CONTRACT_REGISTRY_VERSION, '1.0.0');
   assert.equal(result.counts.commands, Object.keys(ACCOUNTING_COMMAND_CONTRACTS).length);
   assert.equal(result.counts.events, SUPPORTED_LEDGER_EVENT_TYPES.length);
-  assert.equal(result.counts.total, result.counts.commands + result.counts.events);
-  assert.equal(result.counts.schemaDefined, 0);
-  assert.equal(result.counts.schemaGaps, result.counts.total);
-  const commands = INTERACTION_CONTRACT_REGISTRY.filter((c) => c.interactionType === 'command');
-  const events = INTERACTION_CONTRACT_REGISTRY.filter((c) => c.interactionType === 'event');
-  assert.ok(commands.every((c) => c.version === null && c.versionStatus.includes('unversioned')));
-  assert.ok(events.every((c) => c.version === '1'));
+  assert.ok(result.counts.nonPosting >= 9, 'Expected distinct non-posting query/acknowledgement/handoff interactions');
+  assert.equal(result.counts.total, result.counts.commands + result.counts.events + result.counts.nonPosting);
+  assert.equal(result.counts.verifiedProducers, 44);
+  assert.equal(result.counts.handlerOnlyEvents, 19);
+
+  const events = INTERACTION_CONTRACT_REGISTRY.filter((c) => c.contractId.startsWith('books.event.'));
   assert.deepEqual(events.map((c) => c.name), SUPPORTED_LEDGER_EVENT_TYPES);
 });
 
-test('#1131 AC-02.1: every inventory record identifies the live Books receiver boundary and existing schema disposition', () => {
+test('#1197 AC-03.2 & AC-04.2: every interaction has a valid disposition, accountable owner, receiver boundary, and follow-up issue when not IMPLEMENTED', () => {
   for (const contract of INTERACTION_CONTRACT_REGISTRY) {
-    assert.equal(contract.receiver.owner, 'entry.books');
-    assert.ok(contract.receiver.sourcePath);
-    assert.ok(contract.receiver.boundary);
-    assert.equal(contract.payloadSchema, null);
-    assert.ok(['descriptive-only', 'domain-validation-only'].includes(contract.schemaStatus));
+    assert.ok(VALID_INTERACTION_DISPOSITIONS.includes(contract.disposition), `Invalid disposition on ${contract.contractId}`);
+    assert.ok(contract.accountableOwner, `Missing accountableOwner on ${contract.contractId}`);
+    assert.ok(contract.receiver.owner && contract.receiver.sourcePath && contract.receiver.boundary);
+    if (contract.disposition !== 'IMPLEMENTED') {
+      assert.ok(contract.followUpIssue, `Non-IMPLEMENTED ${contract.contractId} must specify followUpIssue`);
+    }
   }
+
+  // AC-01.1(c): Leasing and Stock outbox table metadata matches actual SQLite tables
+  assert.equal(CROSS_MODULE_CONTRACT_REGISTRY.leases.outboxTable, 'outbox_events');
+  assert.equal(CROSS_MODULE_CONTRACT_REGISTRY.stock.outboxTable, 'stock_outbox');
+
+  // AC-01.1(d) & (e): Tax read-only workpapers and operational acknowledgements are separate entries
+  assert.ok(INTERACTION_CONTRACT_REGISTRY.some((c) => c.contractId === 'tax.query.books_workpapers' && c.interactionType === 'query'));
+  assert.ok(INTERACTION_CONTRACT_REGISTRY.some((c) => c.contractId === 'payroll.ack.deduction_acknowledged' && c.interactionType === 'acknowledgement'));
+  assert.ok(INTERACTION_CONTRACT_REGISTRY.some((c) => c.contractId === 'treasury.ack.provider_remittance' && c.interactionType === 'acknowledgement'));
 });

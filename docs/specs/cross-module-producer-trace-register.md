@@ -1,0 +1,27 @@
+# Cross-Module Producer-to-Receiver Traceability Register
+
+**Status:** Verified source-backed baseline for [#1197](https://github.com/chrissherlock/entry/issues/1197), unblocking canonical schema authoring in [#1131](https://github.com/chrissherlock/entry/issues/1131).  
+**Executable source of truth:** `src/models/shared/interaction-contract-registry.js` (version `1.0.0`), enforced in CI via `npm run check:compatibility` (`test/contracts/events/interaction-contract-registry.test.js`).
+
+## 1. Summary Counts (Verified Against `main`)
+
+| Interaction Class | Total | Verified Production Producer/Caller | Handler-Only / No First-Party Caller |
+|---|---:|---:|---:|
+| Books commands (`POST /api/v1/accounting/commands`) | 6 | 1 (`journal.post_external` via Payroll) | 5 (external API commands) |
+| Books supported ledger events (`POST /api/v1/ledger-events`) | 63 | 44 | 19 (receiver vocabulary only) |
+| Distinct non-posting interactions (queries, acknowledgements, handoffs, Tax read-only, Stock direct, Catalog promotion) | 9 | 8 | 1 (`ingestLoanInterestSummary`) |
+| **Total tracked interactions** | **78** | **53** | **25** |
+
+## 2. Reconciled Registry Discrepancies
+
+- **Leasing outbox table:** Reconciled `CROSS_MODULE_CONTRACT_REGISTRY.leases.outboxTable` from stale `lease_events_outbox` to live `outbox_events`.
+- **Stock outbox table:** Reconciled `CROSS_MODULE_CONTRACT_REGISTRY.stock.outboxTable` from stale `stock_events_outbox` to live `stock_outbox` (consumables). Core perpetual-inventory direct `ledger.createJournalEntry` is recorded separately as `stock.direct.perpetual_inventory`, with outbox & provenance migration tracked by `#1110` / `#1200` / PR `#1199`.
+- **Tax boundary:** Separated Tax posting (0 verified Tax-to-Books posting producers) from read-only statutory workpaper queries (`tax.query.books_workpapers`, `#1037`) and the declared-only Loan→Tax interest summary receiver (`loan.ingest.tax_interest_summary`, `#1037`).
+- **Operational acknowledgements & queries:** Assigned distinct contract IDs (`payroll.ack.deduction_acknowledged`, `treasury.ack.provider_remittance`, `books.query.control_balances`, `loans.query.treasury_cleared_balance`, `payables.handoff.treasury_batch`) rather than folding them into Books posting events.
+
+## 3. CI Drift Gate
+
+`validateInteractionContractInventory()` in `src/models/shared/interaction-contract-registry.js` runs on every `npm run check:compatibility` execution and fails CI if:
+- Any `ACCOUNTING_COMMAND_CONTRACTS` or `SUPPORTED_LEDGER_EVENT_TYPES` entry is omitted from `INTERACTION_CONTRACT_REGISTRY`.
+- Any declared producer `sourcePath` is missing from disk or no longer references the declared event/acknowledgement name.
+- Any entry lacks a valid disposition (`IMPLEMENTED`, `PARTIAL`, `DECLARED_ONLY`, `TEST_ONLY`, `DUPLICATED_FRAGMENTED`, `DEFERRED`, `RETIRED`), an `accountableOwner`, or a `followUpIssue` when not `IMPLEMENTED`.
