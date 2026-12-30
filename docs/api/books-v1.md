@@ -105,6 +105,20 @@ For the complete HMAC producer-proof lifecycle, initiating-actor separation, int
 - `GET /api/v1/ledger-events` — List processed inbox events (`?sourceSystem=&requestId=&limit=`; `ledger.view`).
 - `POST /api/v1/ledger-events` — Authenticates the initiating principal and resolves its entity/ledger scope. First-party namespaced events additionally require the server-generated HMAC `X-Entry-Module-Auth` proof for the canonical producer key, optional module GUID and idempotency key; this narrow producer authority is independent of the actor's `journal.create` permission. Direct/manual event submissions still require `journal.create`. Books validates the event namespace, canonical live envelope and payload schema (`400 EVENT_SCHEMA_VALIDATION_FAILED`, `details.nonRetryable: true`, recorded in `ledger_events_rejections`), posting rules (`(moduleKey, eventType, roleScope, taxTreatment)`), `eventVersion` (currently `[1]`), period locks, control-account ownership (`403 CONTROL_ACCOUNT_OWNER_MISMATCH`), and idempotency before atomically posting a balanced journal. The initiating actor remains recorded on the journal/audit trail. Returns `403 UNTRUSTED_EVENT_PRODUCER` for unsigned or cross-namespace module events and `422 UNMAPPED_EVENT_TYPE` (`details.nonRetryable: true`) for unmapped custom events or when `strictPostingRules: true`.
 
+### Stock posted-movement correction events (planned; not yet supported)
+
+The following typed event contracts are specified by [ADR-0029](../adr/0029-stock-perpetual-inventory-posting-through-books-api.md) for implementation under [#1205](https://github.com/chrissherlock/entry/issues/1205). Their presence in this design documentation does **not** mean the current Books receiver accepts them.
+
+- `STOCK_INVENTORY_MOVEMENT_REVERSED` — a full reversal of one acknowledged Stock movement. Books loads the original trusted inbox event and journal, verifies Stock ownership, original event identity, entity/ledger, quantity, amount, currency, account-role mapping, unreversed state and period controls, then constructs the reversing journal. Stock supplies business facts and original references, never journal lines.
+- `STOCK_INVENTORY_COST_REVALUED` — a replay-derived cost delta for a downstream issue whose recalculated cost differs from its immutable posted cost. The payload references the original Stock movement, Books event and journal, identifies FIFO or moving weighted average, carries the original and recalculated cent amounts plus the signed difference, and links to the correction lineage. Books independently verifies the original event and the exact delta, then constructs the compensating journal using the original validated account roles.
+
+The Stock costing engine determines the operational valuation:
+- **FIFO:** replay immutable receipt layers and exact issue-to-layer allocations. Re-cost only issues consuming affected layers and update remaining layer valuation.
+- **Moving weighted average:** replay the item's complete subsequent movement sequence, recomputing the moving average after receipts and issue costs at each issue. Reconcile both affected cost-of-sales amounts and ending on-hand valuation.
+- Both methods retain original movements and journals, use deterministic integer-cent rounding, fail closed if replay creates an unfulfillable issue, and expose each compensating effect separately for reconciliation.
+
+The correction workflow is not complete until every required reversal and downstream cost-revaluation acknowledgement is durable. These event types remain design-only until their receiver schemas, registry entries, handlers, persistence and contract tests are implemented and merged.
+
 ### Ledger-event posting acknowledgement
 
 A successful journal-producing `POST /api/v1/ledger-events` returns both authoritative Books identifiers:
