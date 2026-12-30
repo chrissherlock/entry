@@ -7,7 +7,7 @@
  */
 
 import crypto from 'node:crypto';
-import { withTransaction, utcNowIso } from '../ledger/db.js';
+import { withTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 export const TOTP_PERIOD_SECONDS = 30;
