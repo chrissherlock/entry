@@ -82,12 +82,12 @@ Both endpoints require authentication (`requireAuth`) and emit `Cache-Control: n
 
 ---
 
-## 7. Custom Capability-Composed Roles & Administration UI (`#1209`)
+## 7. Custom Capability-Composed Roles & Administration UI (`#1209`, `ADR-0033`)
 
-Organisations can compose custom roles from any valid subset of operational Permission DAG capabilities without being restricted to coarse `(tier, domainRole)` presets:
+Organisations can compose custom roles from any valid DAG-closed subset of operational Permission DAG capabilities without being restricted to coarse `(tier, domainRole)` presets. See [ADR-0033](../adr/0033-custom-role-dag-prerequisite-enforcement.md) and the administrator user guide [Managing Roles and Permissions](managing-roles-and-permissions.md).
 
-- **Persistence (`src/models/erp/erp-db.js`):** `erp_custom_roles` stores tenant-scoped custom roles (`slug`, `name`, `description`, `capabilities_json`) and `user_custom_roles` binds custom roles to users. Unknown or `settings:*` admin capabilities fail closed (`400 INVALID_CAPABILITY`), duplicate names/slugs fail closed (`409 DUPLICATE_ROLE`), and all mutations write to `erp_audit_logs`.
-- **Live capability projection:** `resolveActorCapabilities()` unions assigned `customCapabilities` on operational sessions (never on Admin Duty sessions per ADR-0005), applies `computeTransitiveClosure()` so prerequisites are always satisfied, and evaluates live SoD conflicts.
-- **Admin-Duty REST API (`src/app.js`):** `GET /api/v1/erp/roles` (built-in role templates, specialized module domain roles, custom roles, grouped capability catalog, and SoD edges), `POST /api/v1/erp/roles`, `PATCH /api/v1/erp/roles/:id`, `DELETE /api/v1/erp/roles/:id`, and `GET`/`PUT /api/v1/erp/users/:id/custom-roles`.
-- **v2 Administration UI (`packages/shared-ui/v2-roles-manager.js`):** Mounted as **Administration → People & Access → Roles & Permissions** (`#settings:people`) with built-in role inspection, custom role CRUD, live DAG prerequisite auto-selection, and live SoD conflict preview.
+- **Persistence & server-side prerequisite enforcement (`src/models/erp/erp-db.js`):** `erp_custom_roles` stores tenant-scoped custom roles (`slug`, `name`, `description`, `capabilities_json`) and `user_custom_roles` binds custom roles to users. Unknown or `settings:*` admin capabilities fail closed (`400 INVALID_CAPABILITY`), capability sets missing any required DAG prerequisite fail closed (`400 MISSING_CAPABILITY_PREREQUISITES`, no silent privilege auto-expansion), duplicate names/slugs fail closed (`409 DUPLICATE_ROLE`), and all mutations write to `erp_audit_logs`.
+- **Live capability projection:** `resolveActorCapabilities()` unions assigned `customCapabilities` on operational sessions (never on Admin Duty sessions per ADR-0005), applies `computeTransitiveClosure()`, and evaluates live SoD conflicts.
+- **Admin-Duty REST API (`src/app.js`):** `GET /api/v1/erp/roles` (built-in role templates, specialized module domain roles, custom roles, grouped capability catalog with prerequisites, and SoD edges), `POST /api/v1/erp/roles`, `PATCH /api/v1/erp/roles/:id`, `DELETE /api/v1/erp/roles/:id`, and `GET`/`PUT /api/v1/erp/users/:id/custom-roles`.
+- **v2 Administration UI (`packages/shared-ui/v2-roles-manager.js`):** Mounted as **Administration → People & Access → Roles & Permissions** (`#settings:people`) with row-based built-in/domain role inspection, human-readable permission labels, progressive prerequisite-gated checkboxes with cascade-uncheck, and a grouped 3-column SoD conflict table.
 

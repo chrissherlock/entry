@@ -36,6 +36,7 @@ import { createIdentityVerificationService } from './identity-verification.js';
 import {
   CAPABILITY_REGISTRY,
   evaluateCapabilitySod,
+  getDirectPrerequisites,
 } from '../auth/permission-graph.js';
 import {
   evaluateSodConflicts,
@@ -1518,6 +1519,28 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     }
     if (clean.length === 0) {
       throw new HttpError('A custom role must grant at least one capability.', 400, 'EMPTY_ROLE_CAPABILITIES');
+    }
+    // Enforce DAG prerequisite closure server-side (ADR-0033): callers must
+    // explicitly include every required prerequisite capability rather than
+    // relying on silent privilege auto-expansion.
+    const missing = [];
+    for (const key of clean) {
+      const prereqs = getDirectPrerequisites(key);
+      const missingForKey = prereqs.filter((p) => !seen.has(p));
+      if (missingForKey.length > 0) {
+        missing.push({ capability: key, missingPrerequisites: missingForKey });
+      }
+    }
+    if (missing.length > 0) {
+      const summary = missing
+        .map((m) => `${m.capability} requires [${m.missingPrerequisites.join(', ')}]`)
+        .join('; ');
+      throw new HttpError(
+        `Custom role is missing required prerequisite capabilities: ${summary}.`,
+        400,
+        'MISSING_CAPABILITY_PREREQUISITES',
+        { missing }
+      );
     }
     return clean.sort();
   }

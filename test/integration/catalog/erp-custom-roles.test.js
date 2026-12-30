@@ -39,12 +39,30 @@ test('#1209 AC-01.1: erp_custom_roles CRUD, DAG transitive closure, SoD evaluati
       (err) => err.status === 400 && err.code === 'EMPTY_ROLE_CAPABILITIES',
     );
 
-    // Create a clean custom role: supplier management + read-only bill inspection
+    // Reject incomplete capability sets missing required DAG prerequisites (ADR-0033)
+    assert.throws(
+      () => store.createCustomRole({ name: 'Missing Prereqs', capabilities: ['books:account:manage'] }, admin),
+      (err) => err.status === 400 && err.code === 'MISSING_CAPABILITY_PREREQUISITES',
+    );
+
+    // Reject create without view/lookup prerequisites
+    assert.throws(
+      () => store.createCustomRole({ name: 'Missing Bill Prereqs', capabilities: ['payables:bill:create'] }, admin),
+      (err) => err.status === 400 && err.code === 'MISSING_CAPABILITY_PREREQUISITES',
+    );
+
+    // Create a clean DAG-closed custom role: supplier management + read-only bill inspection
     const created = store.createCustomRole(
       {
         name: 'Supplier Coordinator',
         description: 'Manages supplier master records and reviews bills without creating or approving payments.',
-        capabilities: ['payables:supplier:manage', 'payables:bill:read'],
+        capabilities: [
+          'payables:supplier:lookup',
+          'payables:supplier:read',
+          'payables:supplier:manage',
+          'payables:bill:lookup',
+          'payables:bill:read',
+        ],
       },
       admin,
     );
@@ -62,14 +80,28 @@ test('#1209 AC-01.1: erp_custom_roles CRUD, DAG transitive closure, SoD evaluati
 
     // Reject duplicate name fail-closed (409)
     assert.throws(
-      () => store.createCustomRole({ name: 'Supplier Coordinator', capabilities: ['payables:bill:read'] }, admin),
+      () => store.createCustomRole(
+        { name: 'Supplier Coordinator', capabilities: ['payables:bill:lookup', 'payables:bill:read'] },
+        admin,
+      ),
       (err) => err.status === 409 && err.code === 'DUPLICATE_ROLE',
     );
 
-    // Update role to add a conflicting pair -> permitted with visible SoD conflicts
+    // Update role to add a conflicting pair (with full DAG prerequisites) -> permitted with visible SoD conflicts
     const updated = store.updateCustomRole(
       created.id,
-      { capabilities: ['payables:bill:create', 'payables:bill:approve'] },
+      {
+        capabilities: [
+          'books:account:lookup',
+          'books:tax_code:lookup',
+          'projects:project:lookup',
+          'payables:supplier:lookup',
+          'payables:bill:lookup',
+          'payables:bill:read',
+          'payables:bill:create',
+          'payables:bill:approve',
+        ],
+      },
       admin,
     );
     assert.equal(updated.isSodValid, false);
