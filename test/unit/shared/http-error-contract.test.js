@@ -26,3 +26,49 @@ test('shared validateDate preserves calendar and ISO timestamp normalisation', (
     error instanceof HttpError && error.status === 400
   ));
 });
+
+test('all non-Books consumers in #1136 are independent of Books LedgerError', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = path.resolve(import.meta.dirname, '../../..');
+  const consumers = [
+    'apps/leasing/app.js',
+    'apps/leasing/service.js',
+    'apps/leasing/enterprise-service.js',
+    'apps/leasing/novated-opening.js',
+    'apps/leasing/operational-tools.js',
+    'apps/loans/covenant-engine.js',
+    'apps/loans/hedge-and-collateral.js',
+    'apps/loans/valuation-and-tax-tools.js',
+    'apps/loans/facility-document-vault.js',
+    'apps/loans/benchmark-and-period-batch.js',
+    'apps/loans/loan-audit-service.js',
+    'apps/payroll/payroll-service.js',
+    'apps/payroll/accounting-configuration.js',
+    'apps/payroll/calculation-batch-service.js',
+    'apps/payroll/obligation-subledger.js',
+    'apps/payroll/run-lifecycle-service.js',
+    'apps/stock/inventory-service.js',
+    'src/models/erp/erp-db.js',
+  ];
+
+  for (const relPath of consumers) {
+    const source = fs.readFileSync(path.join(root, relPath), 'utf8');
+    assert.doesNotMatch(source, /\\bLedgerError\\b/, `${relPath} must not depend on Books LedgerError`);
+    assert.match(source, /\\bHttpError\\b/, `${relPath} must use the neutral HTTP error contract`);
+  }
+});
+
+test('main and standalone Leasing handlers preserve structured error fields structurally', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = path.resolve(import.meta.dirname, '../../..');
+  const mainApp = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+  const leasingApp = fs.readFileSync(path.join(root, 'apps/leasing/app.js'), 'utf8');
+
+  assert.match(mainApp, /Array\\.isArray\\(err\\.validationErrors\\)/);
+  assert.match(mainApp, /err\\.details !== undefined/);
+  assert.match(leasingApp, /Number\\.isInteger\\(err\\?\\.status\\)/);
+  assert.match(leasingApp, /Array\\.isArray\\(err\\?\\.validationErrors\\)/);
+  assert.doesNotMatch(leasingApp, /instanceof\\s+HttpError/);
+});
