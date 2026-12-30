@@ -260,13 +260,13 @@ test('Stock correction and delivery recovery are separate capabilities without B
   assert.ok(SUBROLE_REGISTRY['stock:movement:reverser']);
   assert.ok(SUBROLE_REGISTRY['stock:movement:reverser'].capabilities.includes('stock:movement:void'));
   assert.ok(SUBROLE_REGISTRY['stock:movement:reverser'].capabilities.includes('stock:item:read'));
-  assert.ok(SUBROLE_REGISTRY['stock:item:reader']);
-  assert.ok(SUBROLE_REGISTRY['stock:movement:reader']);
+  assert.ok(SUBROLE_REGISTRY['stock:item:viewer']);
+  assert.ok(SUBROLE_REGISTRY['stock:movement:viewer']);
   assert.ok(SUBROLE_REGISTRY['stock:movement:reverser'].capabilities.every((key) => !key.startsWith('books:journal:')));
   assert.ok(releaser.capabilities.includes('stock:outbox:release'));
-  assert.ok(SUBROLE_REGISTRY['stock:outbox:reader']);
-  assert.ok(SUBROLE_REGISTRY['stock:outbox:reader'].capabilities.includes('stock:outbox:read'));
-  assert.ok(SUBROLE_REGISTRY['stock:outbox:reader'].capabilities.every((key) => !key.startsWith('books:journal:')));
+  assert.ok(SUBROLE_REGISTRY['stock:outbox:viewer']);
+  assert.ok(SUBROLE_REGISTRY['stock:outbox:viewer'].capabilities.includes('stock:outbox:read'));
+  assert.ok(SUBROLE_REGISTRY['stock:outbox:viewer'].capabilities.every((key) => !key.startsWith('books:journal:')));
   assert.ok(SUBROLE_REGISTRY['stock:outbox:releaser']);
   assert.ok(SUBROLE_REGISTRY['stock:outbox:releaser'].capabilities.includes('stock:outbox:release'));
   assert.ok(SUBROLE_REGISTRY['stock:outbox:releaser'].capabilities.every((key) => !key.startsWith('books:journal:')));
