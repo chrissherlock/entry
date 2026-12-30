@@ -50,6 +50,16 @@ test('#1110: Stock core inventory mutation and Books intent commit together, ded
     }, 1, null, 'stock-command-noop-001');
     assert.equal(noOpReplay.idempotentReplay, true);
 
+    const otherLedgerItem = inventory.createInventoryItem({
+      sku: 'OUTBOX-OTHER-LEDGER',
+      name: 'Other Ledger Item',
+      costingMethod: 'fifo',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 2);
+    inventory.recordInventoryPurchase(otherLedgerItem.id, operation, 2, null, 'other-ledger-command-001');
+    assert.equal(db.prepare("SELECT status FROM stock_inventory_outbox WHERE ledger_id = 2").get().status, 'pending');
+
     const movementId = db.prepare('SELECT id FROM inventory_movements WHERE item_id = ?').get(item.id).id;
     const remoteBooksInbox = new Map();
     const sent = [];
@@ -114,6 +124,7 @@ test('#1110: Stock core inventory mutation and Books intent commit together, ded
     const movement = db.prepare('SELECT journal_entry_id AS journalEntryId, posting_status AS postingStatus FROM inventory_movements WHERE id = ?').get(movementId);
     assert.equal(movement.journalEntryId, 901);
     assert.equal(movement.postingStatus, 'posted');
+    assert.equal(db.prepare('SELECT status FROM stock_inventory_outbox WHERE ledger_id = 2').get().status, 'pending', 'dispatch for ledger 1 must not deliver ledger 2 events');
   } finally {
     db.close();
   }
