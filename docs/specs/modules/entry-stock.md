@@ -322,7 +322,7 @@ Base path: `/stock/api/v1`.
 | `GET /status` | Module health, schema version, outbox backlog | Authenticated |
 | `GET /items` · `POST /items` | List or create perpetual inventory SKUs | `stock:item:read` / `:manage` |
 | `POST /items/:id/purchase` · `POST /items/:id/sale` | Record stock receipt (with landed cost) or COGS dispatch; require `Idempotency-Key`; response is `201` when posted or `202` while delivery is unresolved | `stock:movement:create` |
-| `POST /items/:id/count` | Submit or approve physical stocktake variance; require `Idempotency-Key` when a value adjustment is created | `stock:movement:create` / `:approve` |
+| `POST /items/:id/count` | Submit or approve physical stocktake variance; require `Idempotency-Key` for every submission | `stock:movement:create` / `:approve` |
 | `GET /items/:id/movements` | Inspect immutable movement & cost-layer ledger | `stock:movement:read` |
 | `POST /warehouses` · `POST /transfers` | Manage warehouses and value-neutral transfers | `stock:item:manage` / `stock:movement:create` |
 | `POST /consumables` · `POST /consumables/:id/{purchase,consume}` | Manage expiry-tracked consumables (FEFO) | `stock:movement:create` |
