@@ -43,6 +43,12 @@ export function createStockApp({
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
+  const requireStockItemReader = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:item:reader')
+    : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
+  const requireStockMovementReader = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:movement:reader')
+    : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
   const requireStockReverser = typeof requireSubrole === 'function'
     ? requireSubrole('stock:movement:reverser')
     : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
@@ -171,7 +177,7 @@ export function createStockApp({
     });
   });
 
-  router.get('/api/v1/items', requireAuth, requirePermission('ledger.view'), (req, res) => {
+  router.get('/api/v1/items', requireAuth, requireStockItemReader, (req, res) => {
     const ctx = getStockContext(req);
     const ledgerId = requireAuthorizedLedgerId(req);
     res.json({
@@ -261,7 +267,7 @@ export function createStockApp({
     }
   });
 
-  router.get('/api/v1/items/:id/movements', requireAuth, requirePermission('ledger.view'), (req, res) => {
+  router.get('/api/v1/items/:id/movements', requireAuth, requireStockMovementReader, (req, res) => {
     const ctx = getStockContext(req);
     const ledgerId = requireAuthorizedLedgerId(req);
     res.json({ movements: ctx.service.listInventoryMovements(req.params.id, ledgerId) });
