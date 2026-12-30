@@ -1,88 +1,465 @@
 /**
- * Interaction-level inventory for #1131.
+ * Canonical Cross-Module Interaction Traceability & Contract Registry (#1197 / #1131).
  *
- * This is deliberately an inventory, not a claim that payload schemas are complete.
- * Existing Books domain validators remain authoritative until each interaction's
- * producer payload is traced and a versioned JSON Schema is added.
+ * Maps every declared Books command (6), every Books supported ledger event (63),
+ * and every distinct non-posting cross-module interaction (queries, operational
+ * acknowledgements, handoffs, Tax read-only workpapers, Stock direct calls, and
+ * Catalog Admin promotion) to its verified production producer, outbox/transport,
+ * receiver boundary, explicit disposition, accountable owner, and follow-up issue.
+ *
+ * Payload JSON Schemas remain owned by #1131 (now unblocked by this trace).
  */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ACCOUNTING_COMMAND_CONTRACTS } from '../accounting/commands.js';
 import {
   SUPPORTED_LEDGER_EVENT_TYPES,
   resolveEventNamespaceOwner,
 } from '../accounting/ledger-events.js';
 
-export const INTERACTION_CONTRACT_REGISTRY_VERSION = '0.1.0';
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DEFAULT_REPO_ROOT = path.resolve(__dirname, '../../..');
+
+export const INTERACTION_CONTRACT_REGISTRY_VERSION = '1.0.0';
+
+export const VALID_INTERACTION_DISPOSITIONS = Object.freeze([
+  'IMPLEMENTED',
+  'PARTIAL',
+  'DECLARED_ONLY',
+  'TEST_ONLY',
+  'DUPLICATED_FRAGMENTED',
+  'DEFERRED',
+  'RETIRED',
+]);
 
 const freeze = (value) => Object.freeze(value);
 
-const commandRecords = Object.values(ACCOUNTING_COMMAND_CONTRACTS).map((contract) => freeze({
-  contractId: `books.command.${contract.commandType}`,
-  interactionType: 'command',
-  name: contract.commandType,
-  version: null,
-  versionStatus: 'unversioned command request; no explicit command version field is accepted by the current route',
-  producer: { owner: 'authenticated-caller', sourcePath: null, sourceStatus: 'variable-by-caller' },
-  receiver: { owner: 'entry.books', sourcePath: 'src/controllers/accounting-commands.js', boundary: 'POST /api/v1/accounting/commands' },
-  payloadSchema: null,
-  schemaStatus: 'descriptive-only',
-  currentValidation: 'command-specific domain validation; requiredFields metadata is not a JSON Schema',
-  declaredRequiredFields: freeze([...contract.requiredFields]),
-}));
+/**
+ * Verified source-level caller trace for all 6 Books command declarations (#1197 AC-01.1b).
+ */
+const COMMAND_CALLER_TRACE = Object.freeze({
+  'invoice.issue': {
+    owner: 'external-or-api-caller',
+    sourcePath: null,
+    symbol: null,
+    sourceStatus: 'no-verified-first-party-module-caller',
+    disposition: 'DECLARED_ONLY',
+    followUpIssue: '#1131',
+    note: 'Published external Books command API; Receivables uses AR_INVOICE_POSTED outbox events rather than this command.',
+  },
+  'receipt.record': {
+    owner: 'external-or-api-caller',
+    sourcePath: null,
+    symbol: null,
+    sourceStatus: 'no-verified-first-party-module-caller',
+    disposition: 'DECLARED_ONLY',
+    followUpIssue: '#1131',
+    note: 'Published external Books command API; Receivables uses AR_CASH_RECEIVED outbox events rather than this command.',
+  },
+  'bill.record': {
+    owner: 'external-or-api-caller',
+    sourcePath: null,
+    symbol: null,
+    sourceStatus: 'no-verified-first-party-module-caller',
+    disposition: 'DECLARED_ONLY',
+    followUpIssue: '#1131',
+    note: 'Published external Books command API; Payables uses PAYABLES_INVOICE_POSTED outbox events rather than this command.',
+  },
+  'bill.pay': {
+    owner: 'external-or-api-caller',
+    sourcePath: null,
+    symbol: null,
+    sourceStatus: 'no-verified-first-party-module-caller',
+    disposition: 'DECLARED_ONLY',
+    followUpIssue: '#1131',
+    note: 'Published external Books command API; Treasury uses TREASURY_AP_PAYMENT_SETTLED outbox events rather than this command.',
+  },
+  'journal.post_external': {
+    owner: 'entry.pay',
+    sourcePath: 'apps/payroll/run-lifecycle-service.js',
+    symbol: 'journal.post_external',
+    sourceStatus: 'verified-production-caller-in-process',
+    disposition: 'PARTIAL',
+    followUpIssue: '#1179',
+    note: 'Invoked by Payroll run lifecycle via durable payroll_posting_operations intent; API-only transport migration tracked by #1179 / #1035.',
+  },
+  'journal.reverse': {
+    owner: 'external-or-api-caller',
+    sourcePath: null,
+    symbol: null,
+    sourceStatus: 'no-verified-first-party-module-caller',
+    disposition: 'DECLARED_ONLY',
+    followUpIssue: '#1131',
+    note: 'Published external Books reversal command API; no first-party satellite HTTP caller verified.',
+  },
+});
+
+/**
+ * Verified source-level producer trace for all 63 SUPPORTED_LEDGER_EVENT_TYPES (#1197 AC-01.1a, AC-02.1).
+ * Entries with sourcePath: null are receiver-side handler/vocabulary declarations with NO verified
+ * production producer in apps/ (never counted as active producers).
+ */
+const EVENT_PRODUCER_TRACE = Object.freeze({
+  // Leasing (14 active producers, 6 handler-only vocabulary entries)
+  'lease.accepted': { sourcePath: 'apps/leasing/enterprise-service.js', outboxTable: 'outbox_events', disposition: 'PARTIAL', followUpIssue: '#1178' },
+  'lease.commenced': { sourcePath: 'apps/leasing/enterprise-service.js', outboxTable: 'outbox_events', disposition: 'PARTIAL', followUpIssue: '#1178' },
+  'lease.schedule_posted': { sourcePath: 'apps/leasing/public/leasing-app.js', outboxTable: 'outbox_events', disposition: 'PARTIAL', followUpIssue: '#1178' },
+  'lease.modified': { sourcePath: 'apps/leasing/enterprise-service.js', outboxTable: 'outbox_events', disposition: 'PARTIAL', followUpIssue: '#1178' },
+  'lease.rate_adjusted': { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'PARTIAL', followUpIssue: '#1178' },
+  'lease.casualty_settled': { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'PARTIAL', followUpIssue: '#1178' },
+  'lease.terminated_early': { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'PARTIAL', followUpIssue: '#1178' },
+  'lease.expired': { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'PARTIAL', followUpIssue: '#1178' },
+  'lease.asset_disposed': { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'PARTIAL', followUpIssue: '#1178' },
+  LEASE_COMMENCED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1178' },
+  LEASE_RENT_BILLED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1178' },
+  LEASE_PERIOD_ACCRUAL: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1178' },
+  LEASE_PAYMENT_SETTLED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1178' },
+  LEASE_MODIFIED_OR_REMEASURED: { sourcePath: 'apps/leasing/enterprise-service.js', outboxTable: 'outbox_events', disposition: 'PARTIAL', followUpIssue: '#1178' },
+  LEASE_LIABILITY_RECLASSIFIED: { sourcePath: 'apps/leasing/enterprise-service.js', outboxTable: 'outbox_events', disposition: 'PARTIAL', followUpIssue: '#1178' },
+  LEASE_CASUALTY_OR_TERMINATED: { sourcePath: 'apps/leasing/enterprise-service.js', outboxTable: 'outbox_events', disposition: 'PARTIAL', followUpIssue: '#1178' },
+  LEASE_RESIDUAL_DISPOSED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1178' },
+  LEASE_CREDIT_ADJUSTMENT: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1178' },
+  LEASE_NOVATED_OPENING_RECORDED: { sourcePath: 'apps/leasing/novated-opening.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
+  LEASE_NOVATED_OPENING_REVERSED: { sourcePath: 'apps/leasing/novated-opening.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
+
+  // Treasury (7 active producers, 2 handler-only vocabulary entries)
+  TREASURY_OPENING_RECORDED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1133' },
+  TREASURY_TRANSFER_SETTLED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  TREASURY_AR_RECEIPT_SETTLED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1042' },
+  TREASURY_AP_PAYMENT_SETTLED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1042' },
+  TREASURY_AP_PAYMENT_RETURNED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1042' },
+  TREASURY_BANK_FEE_POSTED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  TREASURY_INTEREST_EARNED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  TREASURY_DEPOSIT_PLACED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1133' },
+  TREASURY_DEPOSIT_MATURED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1133' },
+
+  // Loans (5 active producers, 1 handler-only vocabulary entry)
+  LOAN_OPENING_RECORDED: { sourcePath: 'apps/loans/corporate-debt-service.js', outboxTable: 'loan_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1112' },
+  LOAN_INTEREST_ACCRUED: { sourcePath: 'apps/loans/corporate-debt-service.js', outboxTable: 'loan_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1112' },
+  LOAN_REPAYMENT_POSTED: { sourcePath: 'apps/loans/corporate-debt-service.js', outboxTable: 'loan_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1112' },
+  LOAN_INTEREST_ADJUSTED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1112' },
+  LOAN_LIABILITY_RECLASSIFIED: { sourcePath: 'apps/loans/corporate-debt-service.js', outboxTable: 'loan_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1112' },
+  LOAN_MODIFIED_OR_EXTINGUISHED: { sourcePath: 'apps/loans/corporate-debt-service.js', outboxTable: 'loan_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1112' },
+
+  // Payables (1 active producer, 1 handler-only vocabulary entry)
+  PAYABLES_INVOICE_POSTED: { sourcePath: 'apps/payables/service.js', outboxTable: 'payables_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  PAYABLES_PAYMENT_DISPATCHED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1030' },
+
+  // Receivables (8 active producers)
+  AR_INVOICE_POSTED: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  AR_CREDIT_MEMO_POSTED: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  AR_DEBIT_MEMO_POSTED: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  AR_LATE_FEE_POSTED: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  AR_CASH_RECEIVED: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  AR_CASH_APPLIED: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  AR_BAD_DEBT_PROVISION: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  AR_WRITE_OFF: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+
+  // Stock consumables (3 active producers; core perpetual inventory is tracked separately under #1110 / #1200)
+  STOCK_CONSUMABLE_PURCHASED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  STOCK_CONSUMABLE_CONSUMED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  STOCK_CONSUMABLE_ADJUSTED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+
+  // Payroll (handler-only; Payroll uses journal.post_external command)
+  PAYROLL_RUN_POSTED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1179' },
+
+  // Projects (1 active producer, 2 handler-only vocabulary entries)
+  PROJECT_COST_ALLOCATED: { sourcePath: 'apps/projects/service.js', outboxTable: 'project_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  PROJECT_WIP_RECOGNIZED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1181' },
+  PROJECT_ASSET_CAPITALIZED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1114' },
+
+  // Investments (2 active producers, 3 handler-only vocabulary entries)
+  INVESTMENT_TRADE_SETTLED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1040' },
+  'investment.trade_buy': { sourcePath: 'apps/investments/service.js', outboxTable: 'investment_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  'investment.trade_sell': { sourcePath: 'apps/investments/service.js', outboxTable: 'investment_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  'investment.dividend_received': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1040' },
+  'investment.realized_gain': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1040' },
+
+  // Assets (3 active producers)
+  ASSET_CAPITALIZED: { sourcePath: 'apps/assets/service.js', outboxTable: 'asset_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  ASSET_DEPRECIATION_POSTED: { sourcePath: 'apps/assets/service.js', outboxTable: 'asset_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  ASSET_DISPOSED: { sourcePath: 'apps/assets/service.js', outboxTable: 'asset_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+
+  // Generic Books operational events (no first-party satellite producer; require journal.create)
+  'operational.expense': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1131' },
+  'operational.revenue': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1131' },
+  'operational.transfer': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1131' },
+});
+
+const commandRecords = Object.values(ACCOUNTING_COMMAND_CONTRACTS).map((contract) => {
+  const trace = COMMAND_CALLER_TRACE[contract.commandType];
+  return freeze({
+    contractId: `books.command.${contract.commandType}`,
+    interactionType: 'command',
+    name: contract.commandType,
+    version: null,
+    versionStatus: 'unversioned command request; no explicit command version field is accepted by the current route',
+    producer: freeze({
+      owner: trace?.owner || 'authenticated-caller',
+      sourcePath: trace?.sourcePath || null,
+      symbol: trace?.symbol || null,
+      sourceStatus: trace?.sourceStatus || 'no-verified-first-party-module-caller',
+    }),
+    receiver: freeze({
+      owner: 'entry.books',
+      sourcePath: 'src/controllers/accounting-commands.js',
+      boundary: 'POST /api/v1/accounting/commands',
+    }),
+    disposition: trace?.disposition || 'DECLARED_ONLY',
+    accountableOwner: trace?.owner || 'entry.books',
+    followUpIssue: trace?.followUpIssue || '#1131',
+    payloadSchema: null,
+    schemaStatus: 'descriptive-only',
+    currentValidation: 'command-specific domain validation; requiredFields metadata is not a JSON Schema',
+    declaredRequiredFields: freeze([...contract.requiredFields]),
+  });
+});
 
 const eventRecords = SUPPORTED_LEDGER_EVENT_TYPES.map((eventType, index) => {
-  const producer = resolveEventNamespaceOwner(eventType);
+  const owner = resolveEventNamespaceOwner(eventType);
+  const trace = EVENT_PRODUCER_TRACE[eventType];
+  const hasProducer = Boolean(trace?.sourcePath);
   return freeze({
     contractId: `books.event.${String(index + 1).padStart(3, '0')}.${eventType.toLowerCase().replace(/[^a-z0-9]+/g, '.')}`,
     interactionType: 'event',
     name: eventType,
     version: '1',
-    producer: {
-      owner: producer || null,
-      sourcePath: null,
-      sourceStatus: producer ? 'namespace-resolved; concrete emitter requires tracing' : 'unresolved',
-    },
-    receiver: { owner: 'entry.books', sourcePath: 'src/controllers/ledger-events.js', boundary: 'POST /api/v1/ledger-events' },
+    producer: freeze({
+      owner: owner || 'external-or-books-internal',
+      sourcePath: trace?.sourcePath || null,
+      outboxTable: trace?.outboxTable || null,
+      sourceStatus: hasProducer ? 'verified-production-producer' : 'receiver-handler-only-no-producer',
+    }),
+    receiver: freeze({
+      owner: 'entry.books',
+      sourcePath: 'src/controllers/ledger-events.js',
+      boundary: 'POST /api/v1/ledger-events',
+    }),
+    disposition: trace?.disposition || 'DECLARED_ONLY',
+    accountableOwner: owner || 'entry.books',
+    followUpIssue: trace?.followUpIssue || null,
     payloadSchema: null,
     schemaStatus: 'domain-validation-only',
-    currentValidation: 'Books receiver/domain posting validation; no registered per-event payload schema',
+    currentValidation: 'Books receiver/domain posting validation; per-event JSON Schema owned by #1131',
   });
 });
+
+/**
+ * Distinct non-posting cross-module interactions (queries, operational acknowledgements,
+ * handoffs, Tax read-only workpapers, Stock direct perpetual inventory, Catalog promotion)
+ * per #1197 AC-01.1(d) & AC-01.1(e).
+ */
+const nonPostingInteractionRecords = Object.freeze([
+  freeze({
+    contractId: 'payroll.ack.deduction_acknowledged',
+    interactionType: 'acknowledgement',
+    name: 'PAYROLL_DEDUCTION_ACKNOWLEDGED',
+    version: '1',
+    producer: freeze({ owner: 'entry.pay', sourcePath: 'apps/payroll/run-lifecycle-service.js', outboxTable: 'payroll_acknowledgement_outbox', sourceStatus: 'verified-production-producer' }),
+    receiver: freeze({ owner: 'entry.lease', sourcePath: 'apps/leasing/app.js', boundary: 'POST /api/v1/novated/payroll-acknowledgements' }),
+    disposition: 'PARTIAL',
+    accountableOwner: 'entry.pay',
+    followUpIssue: '#1182',
+    payloadSchema: null,
+    schemaStatus: 'domain-validation-only',
+    currentValidation: 'Leasing employee-vehicle event validator',
+  }),
+  freeze({
+    contractId: 'treasury.ack.provider_remittance',
+    interactionType: 'acknowledgement',
+    name: 'PROVIDER_REMITTANCE_ACKNOWLEDGED',
+    version: '1',
+    producer: freeze({ owner: 'entry.treasury', sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_remittance_outbox', sourceStatus: 'verified-production-producer' }),
+    receiver: freeze({ owner: 'entry.lease', sourcePath: 'apps/leasing/app.js', boundary: 'POST /api/v1/novated/provider-remittances' }),
+    disposition: 'PARTIAL',
+    accountableOwner: 'entry.treasury',
+    followUpIssue: '#1042',
+    payloadSchema: null,
+    schemaStatus: 'domain-validation-only',
+    currentValidation: 'Leasing employee-vehicle remittance validator',
+  }),
+  freeze({
+    contractId: 'books.query.control_balances',
+    interactionType: 'query',
+    name: 'fetchSubledgerBalances',
+    version: '1.1',
+    producer: freeze({ owner: 'entry.books', sourcePath: 'src/app.js', outboxTable: null, sourceStatus: 'verified-production-caller-mixed-transport' }),
+    receiver: freeze({ owner: 'entry.subledgers', sourcePath: 'src/app.js', boundary: 'control-reconciliation 1.1 (Leasing, Receivables, Loans, Treasury, Investments)' }),
+    disposition: 'PARTIAL',
+    accountableOwner: 'entry.books',
+    followUpIssue: '#1119',
+    payloadSchema: null,
+    schemaStatus: 'domain-validation-only',
+    currentValidation: 'Books reconciliation bridge; 5 remaining subledger branches tracked by #1119',
+  }),
+  freeze({
+    contractId: 'loans.query.treasury_cleared_balance',
+    interactionType: 'query',
+    name: 'getDailyClearedBalanceFeed',
+    version: null,
+    versionStatus: 'in-process service query; HTTP API migration tracked by #1033 / #1042',
+    producer: freeze({ owner: 'entry.loan', sourcePath: 'apps/loans/app.js', outboxTable: null, sourceStatus: 'verified-production-caller-in-process' }),
+    receiver: freeze({ owner: 'entry.treasury', sourcePath: 'apps/treasury/service.js', boundary: 'in-process getDailyClearedBalanceFeed (API boundary violation tracked by #1033)' }),
+    disposition: 'PARTIAL',
+    accountableOwner: 'entry.loan',
+    followUpIssue: '#1033',
+    payloadSchema: null,
+    schemaStatus: 'descriptive-only',
+    currentValidation: 'In-process balance query',
+  }),
+  freeze({
+    contractId: 'payables.handoff.treasury_batch',
+    interactionType: 'command',
+    name: 'dispatchPayablesTreasuryHandoffs',
+    version: '1',
+    producer: freeze({ owner: 'entry.books.ap', sourcePath: 'apps/payables/service.js', outboxTable: null, sourceStatus: 'verified-service-method' }),
+    receiver: freeze({ owner: 'entry.treasury', sourcePath: 'apps/treasury/service.js', boundary: 'acceptPayablesHandoff' }),
+    disposition: 'PARTIAL',
+    accountableOwner: 'entry.books.ap',
+    followUpIssue: '#1111',
+    payloadSchema: null,
+    schemaStatus: 'domain-validation-only',
+    currentValidation: 'Payables-to-Treasury payment batch handoff',
+  }),
+  freeze({
+    contractId: 'tax.query.books_workpapers',
+    interactionType: 'query',
+    name: 'tax.books_workpaper_read',
+    version: '1',
+    producer: freeze({ owner: 'entry.tax', sourcePath: 'apps/tax/service.js', outboxTable: null, sourceStatus: 'verified-read-only-consumer' }),
+    receiver: freeze({ owner: 'entry.books', sourcePath: 'apps/tax/app.js', boundary: 'Read-only GST/BAS/FBT workpaper query (0 Tax posting producers)' }),
+    disposition: 'PARTIAL',
+    accountableOwner: 'entry.tax',
+    followUpIssue: '#1037',
+    payloadSchema: null,
+    schemaStatus: 'descriptive-only',
+    currentValidation: 'Read-only statutory analytics; no Tax-to-Books posting producer exists',
+  }),
+  freeze({
+    contractId: 'loan.ingest.tax_interest_summary',
+    interactionType: 'event',
+    name: 'ingestLoanInterestSummary',
+    version: '1',
+    producer: freeze({ owner: 'entry.loan', sourcePath: null, outboxTable: null, sourceStatus: 'receiver-handler-only-no-producer' }),
+    receiver: freeze({ owner: 'entry.tax', sourcePath: 'apps/tax/service.js', boundary: 'apps/tax/app.js -> ingestLoanInterestSummary' }),
+    disposition: 'DECLARED_ONLY',
+    accountableOwner: 'entry.tax',
+    followUpIssue: '#1037',
+    payloadSchema: null,
+    schemaStatus: 'domain-validation-only',
+    currentValidation: 'Tax receiver exists; no verified Loan producer call site',
+  }),
+  freeze({
+    contractId: 'stock.direct.perpetual_inventory',
+    interactionType: 'command',
+    name: 'recordInventoryPurchase',
+    version: null,
+    versionStatus: 'in-process ledger.createJournalEntry on main; outbox API migration in flight on PR #1199 / #1110 / #1200',
+    producer: freeze({ owner: 'entry.stock', sourcePath: 'apps/stock/inventory-service.js', outboxTable: null, sourceStatus: 'verified-production-caller-in-process' }),
+    receiver: freeze({ owner: 'entry.books', sourcePath: 'src/models/ledger/ledger.js', boundary: 'Direct ledger.createJournalEntry (tracked for outbox replacement by #1110 / #1200)' }),
+    disposition: 'PARTIAL',
+    accountableOwner: 'entry.stock',
+    followUpIssue: '#1110',
+    payloadSchema: null,
+    schemaStatus: 'descriptive-only',
+    currentValidation: 'Direct Books ledger validation on main; outbox migration on PR #1199',
+  }),
+  freeze({
+    contractId: 'catalog.platform.change_package_promote',
+    interactionType: 'command',
+    name: 'applyConfigPackage',
+    version: '1',
+    producer: freeze({ owner: 'entry.catalog', sourcePath: 'src/models/catalog/catalog.js', outboxTable: null, sourceStatus: 'verified-platform-caller' }),
+    receiver: freeze({ owner: 'entry.books', sourcePath: 'src/models/catalog/change-packages.js', boundary: 'Synchronous Catalog Admin promotion with promotionCorrelationId' }),
+    disposition: 'IMPLEMENTED',
+    accountableOwner: 'entry.catalog',
+    followUpIssue: null,
+    payloadSchema: null,
+    schemaStatus: 'domain-validation-only',
+    currentValidation: 'Signed change-package SHA-256 verification and atomic target DB apply',
+  }),
+]);
 
 export const INTERACTION_CONTRACT_REGISTRY = freeze([
   ...commandRecords,
   ...eventRecords,
+  ...nonPostingInteractionRecords,
 ]);
 
-export function validateInteractionContractInventory() {
+export function validateInteractionContractInventory({ repoRoot = DEFAULT_REPO_ROOT } = {}) {
   const errors = [];
   const ids = new Set();
+
   for (const contract of INTERACTION_CONTRACT_REGISTRY) {
     if (ids.has(contract.contractId)) errors.push(`Duplicate contract ID: ${contract.contractId}`);
     ids.add(contract.contractId);
+
     if (!contract.name || (!contract.version && !contract.versionStatus) || !contract.producer || !contract.receiver) {
       errors.push(`Incomplete interaction identity or boundary: ${contract.contractId}`);
     }
-    if (contract.receiver.owner !== 'entry.books' || !contract.receiver.sourcePath || !contract.receiver.boundary) {
-      errors.push(`Missing Books receiver boundary: ${contract.contractId}`);
+    if (!VALID_INTERACTION_DISPOSITIONS.includes(contract.disposition)) {
+      errors.push(`Invalid disposition "${contract.disposition}" on ${contract.contractId}`);
+    }
+    if (!contract.accountableOwner) {
+      errors.push(`Missing accountableOwner on ${contract.contractId}`);
+    }
+    if (contract.disposition !== 'IMPLEMENTED' && !contract.followUpIssue) {
+      errors.push(`Non-IMPLEMENTED interaction ${contract.contractId} (${contract.disposition}) must link a followUpIssue.`);
+    }
+    if (!contract.receiver.owner || !contract.receiver.sourcePath || !contract.receiver.boundary) {
+      errors.push(`Missing receiver boundary: ${contract.contractId}`);
     }
     if (contract.payloadSchema !== null && contract.schemaStatus !== 'schema-defined') {
       errors.push(`Schema status disagrees with payload schema: ${contract.contractId}`);
     }
+
+    // Executable drift check (#1197 AC-04.2): verify declared producer sourcePath exists on disk
+    // and actually references the interaction name (preventing silent stale mappings)
+    if (contract.producer.sourcePath) {
+      const absProducer = path.join(repoRoot, contract.producer.sourcePath);
+      if (!fs.existsSync(absProducer)) {
+        errors.push(`Missing producer sourcePath "${contract.producer.sourcePath}" for ${contract.contractId}`);
+      } else if (contract.interactionType === 'event' || contract.interactionType === 'acknowledgement') {
+        const content = fs.readFileSync(absProducer, 'utf8');
+        if (!content.includes(contract.name)) {
+          errors.push(`Producer "${contract.producer.sourcePath}" does not reference "${contract.name}" (${contract.contractId}).`);
+        }
+      }
+    }
+    if (contract.receiver.sourcePath) {
+      const absReceiver = path.join(repoRoot, contract.receiver.sourcePath);
+      if (!fs.existsSync(absReceiver)) {
+        errors.push(`Missing receiver sourcePath "${contract.receiver.sourcePath}" for ${contract.contractId}`);
+      }
+    }
   }
+
   const expectedCommands = Object.keys(ACCOUNTING_COMMAND_CONTRACTS).length;
-  const actualCommands = commandRecords.length;
-  if (actualCommands !== expectedCommands) errors.push('Command inventory does not match ACCOUNTING_COMMAND_CONTRACTS.');
-  if (eventRecords.length !== SUPPORTED_LEDGER_EVENT_TYPES.length) errors.push('Event inventory does not match SUPPORTED_LEDGER_EVENT_TYPES.');
+  if (commandRecords.length !== expectedCommands) {
+    errors.push('Command inventory does not match ACCOUNTING_COMMAND_CONTRACTS.');
+  }
+  if (eventRecords.length !== SUPPORTED_LEDGER_EVENT_TYPES.length) {
+    errors.push('Event inventory does not match SUPPORTED_LEDGER_EVENT_TYPES.');
+  }
+
   return {
     valid: errors.length === 0,
     errors,
     counts: {
-      commands: actualCommands,
+      commands: commandRecords.length,
       events: eventRecords.length,
+      nonPosting: nonPostingInteractionRecords.length,
       total: INTERACTION_CONTRACT_REGISTRY.length,
+      verifiedProducers: eventRecords.filter((c) => c.producer.sourcePath !== null).length,
+      handlerOnlyEvents: eventRecords.filter((c) => c.producer.sourcePath === null).length,
+      implemented: INTERACTION_CONTRACT_REGISTRY.filter((c) => c.disposition === 'IMPLEMENTED').length,
+      partial: INTERACTION_CONTRACT_REGISTRY.filter((c) => c.disposition === 'PARTIAL').length,
+      declaredOnly: INTERACTION_CONTRACT_REGISTRY.filter((c) => c.disposition === 'DECLARED_ONLY').length,
       schemaDefined: INTERACTION_CONTRACT_REGISTRY.filter((c) => c.schemaStatus === 'schema-defined').length,
       schemaGaps: INTERACTION_CONTRACT_REGISTRY.filter((c) => c.payloadSchema === null).length,
-      unresolvedProducers: eventRecords.filter((c) => !c.producer.owner).length,
     },
   };
 }

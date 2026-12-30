@@ -50,6 +50,16 @@ export function createAuditLog(db) {
     return ADMIN_ROLE_KEYS.has(actor.role) ? 'admin' : 'operator';
   }
 
+  const lookupLocalUserStmt = db.prepare('SELECT id FROM users WHERE id = ?');
+
+  function resolveLocalActorUserId(actor) {
+    const rawId = actor?.id;
+    if (rawId === null || rawId === undefined || rawId === '') return null;
+    const numericId = Number(rawId);
+    if (!Number.isSafeInteger(numericId) || numericId <= 0) return null;
+    return lookupLocalUserStmt.get(numericId) ? numericId : null;
+  }
+
   function record({
     actor = null,
     action,
@@ -58,7 +68,7 @@ export function createAuditLog(db) {
     targetLabel = '',
     details = {},
   }) {
-    const actorUserId = actor?.id ?? null;
+    const actorUserId = resolveLocalActorUserId(actor);
     const actorUsername = actor?.username || 'system';
     const actorDuty = resolveActorDuty(actor);
     const actorRole = actor?.role ? String(actor.role) : '';

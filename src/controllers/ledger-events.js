@@ -218,6 +218,7 @@ export function createLedgerEventsRouter({
         ? {
             id: normalizedProvenance.initiatingActorId,
             username: normalizedProvenance.initiatingActorLabel || normalizedProvenance.initiatingActorId,
+            role: normalizedProvenance.initiatingActorType === 'system' ? 'system' : '',
             principalType: normalizedProvenance.initiatingActorType,
           }
         : req.user;
