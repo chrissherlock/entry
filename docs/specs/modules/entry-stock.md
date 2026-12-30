@@ -86,6 +86,27 @@ flowchart LR
 2. **Immutable Cost Layers:** FIFO cost layers and movement logs are append-only; corrections are recorded as explicit compensating movements.
 3. **Consumables vs. Resale Stock:** Resale SKUs post to `1300` Inventory Asset → `5000` COGS; internal consumables draw down from `stock_batches` by earliest expiry (FEFO) and expense on consumption.
 
+### 2.5 Costing and correction rules (FIFO and moving weighted average)
+
+The costing rules for a posted movement correction are governed by [ADR-0029](../../adr/0029-stock-perpetual-inventory-posting-through-books-api.md), section “Costing-method rules for posted movement correction”. The key rule is that a historical correction replays the affected item's costing sequence; it never subtracts an old amount from today's balance or edits a posted record.
+
+**FIFO**
+- Receipts create source-linked immutable cost layers. Issues must persist exact layer allocations (layer ID, quantity and carrying amount).
+- A correction replays layer availability and consumption from the affected movement forward. Only issues that consumed an affected layer need their cost effects recalculated, plus any remaining on-hand quantity in that layer.
+- If the corrected layer history cannot fulfil a later issue, fail closed until the affected downstream issue(s) are separately corrected. A reversal of an issue restores its exact original layer allocations, not a newly priced receipt.
+- Any changed COGS or inventory value is represented by linked compensating valuation/Books events; historical movements, allocations and journals remain immutable.
+
+**Moving weighted average (perpetual WAC)**
+- Recompute the moving average after each receipt from the quantity and carrying value then on hand plus the receipt's capitalised cost. Cost each issue at the moving average immediately before that issue.
+- A historical correction replays every subsequent movement for the item and recalculates affected issue costs and ending inventory value. It does not use today's average or simply subtract the original receipt amount from the current balance.
+- Keep posted movements and journals immutable. Record each difference in COGS and on-hand inventory valuation as linked compensating adjustments.
+- Apply symmetric half-away-from-zero rounding at each movement boundary; absorb the final-unit remainder when quantity reaches zero so value returns exactly to zero cents.
+
+**Common controls**
+- Replay order and tie-breaking must be deterministic, scoped to the same item/entity/ledger and reproducible in integer minor units.
+- Reject corrections that would create negative stock or make a later issue impossible. Require the affected downstream movement chain to be corrected first.
+- Do not complete the reversal or permit replacement until all required Books compensation acknowledgements are durable. Closed-period treatment remains subject to Books period locks and the authorised accounting correction policy.
+
 ### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
 - **Consumables & Supplies Implementation Plan** ([2026-12-10-consumables_and_supplies_implementation_plan.md](../../../devdocs/plans/completed/2026-12-10-consumables_and_supplies_implementation_plan.md)): Documents why expiry-tracked consumables belong inside `Entry.Stock` (not Fixed Assets or a separate module) with dual Business (retail/workshop/clinic) and Personal (household/pantry/gear) UX profiles and FEFO expiry-alert pipelines.
 
