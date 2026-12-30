@@ -309,12 +309,13 @@ verified. An exception records `failed`. Any later worker attempt—whether the
 first attempt failed, was interrupted, or completed but lost its in-memory
 credentials—fails closed before making another HTTP request. It does not infer
 freshness from `setupRequired`, retry against partial state, or attempt to
-delete live SQLite files. The stateful browser spec runs serially so a failed
-journey does not continue in a replacement worker with lost credentials.
+delete live SQLite files. Tests sharing a worker's provisioned ERP remain sequential on that worker. A
+failed worker is not reused with lost in-memory credentials; Playwright starts
+a replacement with a fresh server and data directory.
 
 The marker contains no passwords, session cookies, bearer tokens or setup
-tokens. The worker fixture stops its own Entry process and removes only that worker's
-disposable data directory after its tests finish. A failed provisioning attempt
+tokens. The worker fixture stops its own Entry process and removes only that
+worker's disposable data directory after its tests finish. A failed provisioning attempt
 therefore fails that worker rather than attempting an unsafe in-process
 rollback; a replacement worker receives a new data directory.
 
