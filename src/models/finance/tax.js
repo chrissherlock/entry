@@ -4,7 +4,8 @@
  * settlement journal entries.
  */
 
-import { defaultNormalBalanceForType, runInTransaction, utcNowIso } from '../ledger/db.js';
+import { runInTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
+import { defaultNormalBalanceForType } from '../ledger/db.js';
 import { LedgerError, parseAmountToCents } from '../ledger/ledger.js';
 
 export const TAX_JURISDICTION_PRESETS = {
