@@ -1,13 +1,13 @@
 # Cross-Module Business Interaction Catalogue
 
-- **Status:** Proposed — initial architecture baseline; inventory incomplete
+- **Status:** Proposed — canonical catalogue and source-reconciliation baseline; implementation conformance remains incomplete
 - **Version:** 0.1.0
-- **Date:** 2026-12-29
+- **Date:** 2026-12-30
 - **Owner:** Entry cross-module integration architecture
 - **Tracks:** [#1109 — Establish the canonical cross-module business interaction catalogue](https://github.com/chrissherlock/entry/issues/1109)
 - **Related:** [#1041](https://github.com/chrissherlock/entry/issues/1041), [#1045](https://github.com/chrissherlock/entry/issues/1045), [#1104](https://github.com/chrissherlock/entry/issues/1104), [#1102](https://github.com/chrissherlock/entry/issues/1102), [#1103](https://github.com/chrissherlock/entry/issues/1103), #129
 
-> This document establishes the proposed canonical model and entry format. It is not yet a complete inventory and does not authorise implementation or migration. AC-01 in #1109 owns evidence-backed inventory completion. Security semantics remain owned by #1104; shared initiating-principal provenance by #1102; shared audit/provenance by #1103.
+> This document establishes the canonical interaction model and source-backed inventory. AC-01.1 completed the 12-module, 66-pair, shared-platform and external-boundary inventory; AC-02.1 specifies canonical contract fields and responsibility boundaries; AC-03.1 reconciles those entries against existing registries, specifications, APIs, producers, receivers and tests. These documentation gates do not claim every interaction is implemented or conformant and do not authorise unrelated implementation or migration. Security semantics remain owned by #1104; initiating-principal provenance by #1102; shared audit/provenance by #1103.
 
 ## 1. Purpose
 
