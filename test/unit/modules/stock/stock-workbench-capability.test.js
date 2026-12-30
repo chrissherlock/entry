@@ -16,6 +16,7 @@ test('Stock reversal action is limited to the latest acknowledged posted movemen
   assert.match(stockWorkbench, /Number\(m\.id\) === latestMovementId/);
   assert.match(stockWorkbench, /m\.postingStatus === 'posted'/);
   assert.match(stockWorkbench, /m\.journalEntryId/);
+  assert.match(stockWorkbench, /!m\.originalMovementId/);
 });
 
 test('Stock workbench loads server-resolved capabilities before projecting controls', () => {
