@@ -732,8 +732,9 @@ export function createLedgerEventsService(db, ledger) {
     }
     const originalEvent = db.prepare(`
       SELECT id, event_type AS eventType, source_system AS sourceSystem,
-             entity_id AS entityId, ledger_id AS ledgerId, external_ref AS externalRef,
-             journal_entry_id AS journalEntryId, initiating_actor_id AS initiatingActorId,
+             entity_id AS entityId, ledger_id AS ledgerId, effective_date AS effectiveDate,
+             external_ref AS externalRef, journal_entry_id AS journalEntryId,
+             initiating_actor_id AS initiatingActorId,
              initiating_actor_type AS initiatingActorType, source_action_ref AS sourceActionRef,
              source_record_ref AS sourceRecordRef, source_event_ref AS sourceEventRef,
              provenance_verified AS provenanceVerified
@@ -745,6 +746,7 @@ export function createLedgerEventsService(db, ledger) {
         Number(originalEvent.ledgerId) !== Number(resolvedLedger.id) ||
         Number(originalEvent.journalEntryId) !== originalJournalEntryId ||
         originalEvent.externalRef !== `stock-inventory-movement:${originalMovementId}` ||
+        reversalDate < String(originalEvent.effectiveDate || '').slice(0, 10) ||
         Number(originalEvent.provenanceVerified) !== 1 ||
         !String(originalEvent.initiatingActorId || '').trim() ||
         !['human', 'integration'].includes(String(originalEvent.initiatingActorType || '').toLowerCase()) ||
