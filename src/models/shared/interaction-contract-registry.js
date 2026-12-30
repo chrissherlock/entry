@@ -30,7 +30,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, '../../..');
 
-export const INTERACTION_CONTRACT_REGISTRY_VERSION = '2.0.0';
+export const INTERACTION_CONTRACT_REGISTRY_VERSION = '2.1.0';
 
 export const VALID_INTERACTION_DISPOSITIONS = Object.freeze([
   'IMPLEMENTED',
