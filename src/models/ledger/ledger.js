@@ -3216,7 +3216,14 @@ export function createLedger(db, options = {}) {
     actor = null,
     callerOptions = {}
   ) {
-    if (actor && !actorHasPermission(actor, 'journal.void')) {
+    const trustedModuleReversal = callerOptions.trustedModuleReversal === true &&
+      callerOptions.channel === 'SUBLEDGER_API' &&
+      callerOptions.moduleKey === 'entry.stock' &&
+      Boolean(String(callerOptions.moduleGuid || '').trim());
+    if (callerOptions.trustedModuleReversal === true && !trustedModuleReversal) {
+      throw new LedgerError('Trusted module reversal requires the verified Stock SUBLEDGER_API context.', 403, 'TRUSTED_MODULE_REVERSAL_CONTEXT_INVALID');
+    }
+    if (actor && !actorHasPermission(actor, 'journal.void') && !trustedModuleReversal) {
       throw new LedgerError('Permission "journal.void" is required to void journal entries.', 403);
     }
     const id = Number(entryId);
