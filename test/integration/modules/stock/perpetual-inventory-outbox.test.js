@@ -323,7 +323,7 @@ test('#1110: dead-letter replay is scoped, reasoned, actor-attributed and preser
 });
 
 
-test('#1110: committed Stock command and outbox recover after the Stock database is closed and reopened', async () => {
+test('#1110: committed Stock command and immutable Books event recover after the Stock database is closed and reopened', async () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-stock-outbox-restart-'));
   const databasePath = path.join(tempDir, 'stock.db');
   let db = openStockDatabase(databasePath);
