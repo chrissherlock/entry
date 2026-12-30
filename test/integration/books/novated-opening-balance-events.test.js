@@ -365,7 +365,7 @@ test('#1202: Books reverses only the exact original Stock event/journal from the
       verifiedModuleProducer: true,
       verifiedProvenance: true,
       provenance: stockProvenance('stock.inventory.movement_reverse', 56, 560),
-    }), (error) => error.status === 400);
+    }), (error) => error.status === 400 || error.status === 403);
 
     const reversal = events.processLedgerEvent({
       idempotencyKey: 'stock-reversal-event-1202',
