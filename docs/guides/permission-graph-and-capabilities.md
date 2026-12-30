@@ -46,6 +46,10 @@ Both endpoints require authentication (`requireAuth`) and emit `Cache-Control: n
 
 ## 4. How to Add a New Permission or Workbench Slot
 
+For the complete end-to-end 8-step developer workflow (Permission DAG → Resource Subroles → `access_tier` & Sensitive Field Groups → Server Enforcement → 4-Slot v2 Workbench → Tests & CI), see **[Process Guide: Adding New Module Functionality, Permissions & UI/UX](adding-module-functionality-and-permissions.md)**.
+
+Quick summary:
+
 1. **Add the node in `src/models/auth/permission-graph.js` (`CAPABILITY_REGISTRY`):**
    - Use canonical 3-part `module:resource:action` naming.
    - Provide `kind` (`'lookup' | 'read' | 'write' | 'approve' | 'admin'`), `controlRole` (`'maker' | 'checker' | 'releaser' | 'custodian' | 'observer' | 'reconciler' | 'admin'`), and either `uiSlots: ['<module>.tab.<name>']` / `['<module>.action.<name>']` or `backendOnly: true`.
