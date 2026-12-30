@@ -86,7 +86,7 @@ flowchart LR
 2. **Immutable Cost Layers:** FIFO cost layers and movement logs are append-only; corrections are recorded as explicit compensating movements.
 3. **Consumables vs. Resale Stock:** Resale SKUs post to `1300` Inventory Asset → `5000` COGS; internal consumables draw down from `stock_batches` by earliest expiry (FEFO) and expense on consumption.
 
-### 2.5 Costing and correction rules (FIFO and moving weighted average)
+### 2.4 Costing and correction rules (FIFO and moving weighted average)
 
 The costing rules for a posted movement correction are governed by [ADR-0029](../../adr/0029-stock-perpetual-inventory-posting-through-books-api.md), section “Costing-method rules for posted movement correction”. The key rule is that a historical correction replays the affected item's costing sequence; it never subtracts an old amount from today's balance or edits a posted record.
 
@@ -107,7 +107,7 @@ The costing rules for a posted movement correction are governed by [ADR-0029](..
 - Reject corrections that would create negative stock or make a later issue impossible. Require the affected downstream movement chain to be corrected first.
 - Do not complete the reversal or permit replacement until all required Books compensation acknowledgements are durable. Closed-period treatment remains subject to Books period locks and the authorised accounting correction policy.
 
-### 2.4 Design Decisions Grounded in Completed & Active Devdocs Plans
+### 2.5 Design Decisions Grounded in Completed & Active Devdocs Plans
 - **Consumables & Supplies Implementation Plan** ([2026-12-10-consumables_and_supplies_implementation_plan.md](../../../devdocs/plans/completed/2026-12-10-consumables_and_supplies_implementation_plan.md)): Documents why expiry-tracked consumables belong inside `Entry.Stock` (not Fixed Assets or a separate module) with dual Business (retail/workshop/clinic) and Personal (household/pantry/gear) UX profiles and FEFO expiry-alert pipelines.
 
 ---
