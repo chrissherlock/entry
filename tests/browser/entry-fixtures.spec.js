@@ -2,7 +2,6 @@ import { expect, test } from './fixtures/test.js';
 import {
   getCurrentPrincipal,
   loginPrincipal,
-  provisionEntryEnvironment,
 } from './fixtures/entry-environment.js';
 
 async function measureUiStage(label, operation) {
