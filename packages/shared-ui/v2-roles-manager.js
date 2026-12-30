@@ -157,6 +157,98 @@ function sortActions(actions) {
   });
 }
 
+function parseSodConflictSummary(conflict, moduleLabelMap) {
+  const rawReason = String(conflict.reason || '').trim();
+  const modA = String(conflict.a || '').split(':')[0];
+  const modB = String(conflict.b || '').split(':')[0];
+  const sameModule = Boolean(modA && modA === modB);
+  const scope = sameModule
+    ? (moduleLabelMap.get(modA) || titleCase(modA))
+    : 'Cross-Module';
+
+  let conflictType = rawReason;
+  if (/create\/submit \(Maker\) and approve \(Checker\)/i.test(rawReason)) {
+    conflictType = 'Maker + Checker';
+  } else if (/create\/submit \(Maker\) and release payments \(Releaser\)/i.test(rawReason)) {
+    conflictType = 'Maker + Releaser';
+  } else if (/approve \(Checker\) and release payments \(Releaser\)/i.test(rawReason)) {
+    conflictType = 'Checker + Releaser';
+  } else {
+    conflictType = rawReason
+      .replace(/^Separation of Duties:\s*/i, '')
+      .replace(/^this account can both\s+/i, 'Can both ')
+      .replace(/\.$/, '');
+  }
+
+  return { scope, conflictType };
+}
+
+function renderSodConflictsPanel(sodConflicts, moduleLabelMap) {
+  if (!Array.isArray(sodConflicts) || sodConflicts.length === 0) return '';
+
+  // Group by scope -> conflictType -> unique human-readable pairs
+  const byScope = new Map();
+  let uniqueConflictCount = 0;
+  for (const c of sodConflicts) {
+    const { scope, conflictType } = parseSodConflictSummary(c, moduleLabelMap);
+    if (!byScope.has(scope)) byScope.set(scope, new Map());
+    const typeMap = byScope.get(scope);
+    if (!typeMap.has(conflictType)) {
+      typeMap.set(conflictType, new Set());
+      uniqueConflictCount += 1;
+    }
+    if (c.a && c.b) {
+      typeMap.get(conflictType).add(`${formatCapabilityLabel(c.a)} ↔ ${formatCapabilityLabel(c.b)}`);
+    }
+  }
+
+  const sortedScopes = [...byScope.entries()].sort((a, b) => {
+    if (a[0] === 'Cross-Module') return 1;
+    if (b[0] === 'Cross-Module') return -1;
+    return a[0].localeCompare(b[0]);
+  });
+
+  const rowsHtml = sortedScopes
+    .map(([scope, typeMap], scopeIdx) => {
+      const entries = [...typeMap.entries()];
+      return entries
+        .map(([conflictType, pairs], idx) => {
+          const isFirst = idx === 0;
+          const borderTop = isFirst && scopeIdx > 0
+            ? 'border-top:1px solid var(--ux-border-strong);'
+            : 'border-top:1px solid var(--ux-border);';
+          const pairsHtml = [...pairs]
+            .map((p) => `<div style="padding:1px 0;">${esc(p)}</div>`)
+            .join('');
+          return `<tr>
+            <td style="${borderTop}padding:6px 12px 6px 0;font-weight:600;white-space:nowrap;width:170px;vertical-align:top;">${isFirst ? esc(scope) : ''}</td>
+            <td style="${borderTop}padding:6px 12px;color:var(--ux-text-secondary);width:200px;vertical-align:top;">${esc(conflictType)}</td>
+            <td style="${borderTop}padding:6px 0 6px 12px;vertical-align:top;">${pairsHtml}</td>
+          </tr>`;
+        })
+        .join('');
+    })
+    .join('');
+
+  return `<details style="margin-top:12px;border:1px solid var(--ux-border);border-left:3px solid var(--ux-warning,#d97706);border-radius:8px;background:var(--ux-surface);padding:10px 14px;">
+    <summary style="cursor:pointer;font-weight:600;font-size:var(--text-xs);">
+      ${esc(uniqueConflictCount)} Separation of Duties conflict${uniqueConflictCount === 1 ? '' : 's'} (${esc(sodConflicts.length)} permission pair${sodConflicts.length === 1 ? '' : 's'}) — click to review
+    </summary>
+    <div style="margin-top:10px;overflow-x:auto;">
+      <table style="width:100%;border-collapse:collapse;font-size:var(--text-xs);">
+        <thead>
+          <tr>
+            <th scope="col" style="text-align:left;padding:4px 12px 6px 0;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Scope</th>
+            <th scope="col" style="text-align:left;padding:4px 12px 6px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Conflict</th>
+            <th scope="col" style="text-align:left;padding:4px 0 6px 12px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Conflicting Permissions</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>
+  </details>`;
+}
+
 function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflicts = []) {
   const byModule = new Map();
   for (const capKey of capabilities || []) {
@@ -187,35 +279,7 @@ function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflic
     })
     .join('');
 
-  let sodNote = '';
-  if (Array.isArray(sodConflicts) && sodConflicts.length > 0) {
-    // Deduplicate identical conflict descriptions and collect their capability pairs
-    const groupedConflicts = new Map();
-    for (const c of sodConflicts) {
-      const reason = String(c.reason || `${formatCapabilityLabel(c.a)} conflicts with ${formatCapabilityLabel(c.b)}`).trim();
-      const pair = c.a && c.b ? `${formatCapabilityLabel(c.a)} ↔ ${formatCapabilityLabel(c.b)}` : '';
-      if (!groupedConflicts.has(reason)) {
-        groupedConflicts.set(reason, new Set());
-      }
-      if (pair) groupedConflicts.get(reason).add(pair);
-    }
-    const itemsHtml = [...groupedConflicts.entries()]
-      .map(([reason, pairs]) => {
-        const pairSummary = pairs.size > 0
-          ? `<div class="v2-muted" style="font-size:11px;margin-top:2px;">${esc([...pairs].join(' · '))}</div>`
-          : '';
-        return `<li style="margin:6px 0;"><div>${esc(reason)}</div>${pairSummary}</li>`;
-      })
-      .join('');
-    sodNote = `<div class="entry-control-evidence entry-control-evidence--warning" style="margin-top:12px;font-size:var(--text-xs);">
-        <details>
-          <summary style="cursor:pointer;font-weight:600;">${esc(groupedConflicts.size)} Separation of Duties conflict${groupedConflicts.size === 1 ? '' : 's'} (${esc(sodConflicts.length)} capability pair${sodConflicts.length === 1 ? '' : 's'}) — click to review</summary>
-          <ul style="margin:8px 0 2px 18px;padding:0;line-height:1.45;">
-            ${itemsHtml}
-          </ul>
-        </details>
-      </div>`;
-  }
+  const sodNote = renderSodConflictsPanel(sodConflicts, moduleLabelMap);
 
   return `<div style="padding:4px 0 6px;">
     ${
