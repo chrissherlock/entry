@@ -117,6 +117,11 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   const purchase = await purchaseResponse.json();
   assert.equal(purchase.posting.status, 'posted');
   assert.ok(purchase.posting.ledgerEventId);
+  // The Stock Movement Reverser includes Stock item/movement read prerequisites and needs no Books ledger.view.
+  stockActor.capabilities = ['stock:movement:void'];
+  stockActor.permissions = [];
+  const itemListResponse = await fetch(`${baseUrl}/items`);
+  assert.equal(itemListResponse.status, 200);
   const movementHistoryResponse = await fetch(`${baseUrl}/items/${item.id}/movements`);
   assert.equal(movementHistoryResponse.status, 200);
   const movementHistory = await movementHistoryResponse.json();
@@ -134,6 +139,8 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   assert.equal(Number(originalEvent.journalEntryId), Number(purchase.posting.journalEntryId));
 
   // Legacy Books journal permission alone must not authorise a Stock correction.
+  stockActor.permissions = ['journal.create'];
+  stockActor.capabilities = [];
   const deniedResponse = await fetch(`${baseUrl}/inventory-movements/${originalMovementId}/reverse`, {
     method: 'POST',
     headers: { ...headers, 'Idempotency-Key': 'stock-e2e-reversal-denied-1202' },
