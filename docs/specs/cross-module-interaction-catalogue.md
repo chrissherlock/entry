@@ -1973,7 +1973,7 @@ The architecture should standardise reconciliation request/result semantics, sco
 1. Trace actual audit writer call sites and adapters for all 12 modules; distinguish durable audit decisions from operational state, actor columns, logs and outbox payloads.
 2. Trace one representative cross-module business action end-to-end, from initiating request through producer persistence, outbox, receiver validation, Books journal and audit records; include retry/replay and failure paths.
 3. Prove correlation/causation and initiating-principal continuity across synchronous and asynchronous boundaries, including background workers and operator recovery.
-4. Verify durable trace-store configuration and cross-process related-trace traversal in Catalog-managed and single-database deployments; explicitly test queue saturation, worker failure, pruning and store-unavailable behaviour.
+4. **Completed by #1139:** verify durable trace-store configuration/ownership in Catalog-managed and single-database deployments, worker failure, queue accounting, flush/close behaviour, pruning coverage and tenant-safe partial/store-unavailable reads. **Still outstanding:** prove cross-process related-trace traversal and operational availability across workers; do not confuse this with durable audit traversal owned by #1103.
 5. Define a cross-store audit query/traversal interface or equivalent operator workflow, with tenant isolation, access controls, pagination, integrity status and explicit partial/unavailable results.
 6. Inventory reconciliation callers and responses across all modules; verify as-of semantics, completeness, stale/unavailable results, control-account mapping and exception traceability.
 7. Verify trace-header propagation for every outbox adapter and receiving middleware, not only the explicit Books adapter.\n8. Add contract/conformance and failure/replay tests. No tests were executed in this documentation/source-review step.
@@ -2236,7 +2236,7 @@ The source and existing test inventory were reconciled against the outstanding t
 - The export route passes the authenticated tenant's server-resolved `activeSlug` to `requestTracing.findRelatedTraces()`.
 - It then filters the retrieved related trace details again against that same tenant slug. The selected trace is also rejected as not found if its tenant does not match.
 - When the durable store becomes unavailable, the request tracer falls back to its local in-process trace cache. Related-trace lookup and the export route retain the tenant filter on that local path.
-- This establishes the source-level tenant filter on both durable and local-cache paths. It does **not** prove that related traces from other workers remain available during a partial store failure, or that a cross-tenant result cannot escape under injected store errors; deterministic failure-injection coverage remains outstanding.
+- This establishes the source-level tenant filter on both durable and local-cache paths. #1139 now proves that partial related rows, throwing detail reads and throwing related-query reads preserve the authenticated tenant filter. It does **not** prove that traces held only by other workers remain available during partial store failure; cross-process availability/traversal remains a separate open question.
 
 **Verification outcomes — #1139**
 
