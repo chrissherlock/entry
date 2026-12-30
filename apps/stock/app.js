@@ -43,17 +43,17 @@ export function createStockApp({
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
-  const requireStockItemReader = typeof requireSubrole === 'function'
-    ? requireSubrole('stock:item:reader')
+  const requireStockItemViewer = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:item:viewer')
     : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
-  const requireStockMovementReader = typeof requireSubrole === 'function'
-    ? requireSubrole('stock:movement:reader')
+  const requireStockMovementViewer = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:movement:viewer')
     : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
   const requireStockReverser = typeof requireSubrole === 'function'
     ? requireSubrole('stock:movement:reverser')
     : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
-  const requireStockOutboxReader = typeof requireSubrole === 'function'
-    ? requireSubrole('stock:outbox:reader')
+  const requireStockOutboxViewer = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:outbox:viewer')
     : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
   const requireStockOutboxReleaser = typeof requireSubrole === 'function'
     ? requireSubrole('stock:outbox:releaser')
@@ -177,7 +177,7 @@ export function createStockApp({
     });
   });
 
-  router.get('/api/v1/items', requireAuth, requireStockItemReader, (req, res) => {
+  router.get('/api/v1/items', requireAuth, requireStockItemViewer, (req, res) => {
     const ctx = getStockContext(req);
     const ledgerId = requireAuthorizedLedgerId(req);
     res.json({
@@ -267,7 +267,7 @@ export function createStockApp({
     }
   });
 
-  router.get('/api/v1/items/:id/movements', requireAuth, requireStockMovementReader, (req, res) => {
+  router.get('/api/v1/items/:id/movements', requireAuth, requireStockMovementViewer, (req, res) => {
     const ctx = getStockContext(req);
     const ledgerId = requireAuthorizedLedgerId(req);
     res.json({ movements: ctx.service.listInventoryMovements(req.params.id, ledgerId) });
@@ -368,7 +368,7 @@ export function createStockApp({
     } catch (err) { handleWhErr(res, err); }
   });
 
-  router.get('/api/v1/outbox', requireAuth, requireStockOutboxReader, (req, res) => {
+  router.get('/api/v1/outbox', requireAuth, requireStockOutboxViewer, (req, res) => {
     const { stockDb } = getStockContext(req);
     const consumables = stockDb.prepare('SELECT * FROM stock_outbox ORDER BY id DESC LIMIT 100').all();
     const perpetualInventory = stockDb.prepare('SELECT * FROM stock_inventory_outbox ORDER BY id DESC LIMIT 100').all();
@@ -383,7 +383,7 @@ export function createStockApp({
     });
   });
 
-  router.get('/api/v1/inventory-outbox/:id/replays', requireAuth, requireStockOutboxReader, (req, res) => {
+  router.get('/api/v1/inventory-outbox/:id/replays', requireAuth, requireStockOutboxViewer, (req, res) => {
     try {
       const { stockDb } = getStockContext(req);
       const ledgerId = requireAuthorizedLedgerId(req);
