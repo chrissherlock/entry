@@ -6,6 +6,7 @@ import {
   computeTransitiveClosure,
   evaluateCapabilitySod,
   resolveActorCapabilities,
+  resolveEffectiveCustomRoleScopes,
   buildPermissionTree,
   hasFullDagPermission,
 } from '../../../src/models/auth/permission-graph.js';
@@ -247,4 +248,35 @@ test('settings:dag:read is automatically enabled for Business Owners and Super A
     activeDuty: 'operational',
   });
   assert.equal(operatorResolved.capabilities.includes('settings:dag:read'), false);
+});
+
+
+test('Stock correction and delivery recovery are separate capabilities without Books journal authority', () => {
+  const reverser = resolveActorCapabilities({ moduleGrants: {}, customCapabilities: ['stock:movement:void'], activeDuty: 'operational' });
+  const releaser = resolveActorCapabilities({ moduleGrants: {}, customCapabilities: ['stock:movement:release'], activeDuty: 'operational' });
+  assert.ok(reverser.capabilities.includes('stock:movement:void'));
+  assert.ok(releaser.capabilities.includes('stock:movement:release'));
+  for (const capabilities of [reverser.capabilities, releaser.capabilities]) {
+    assert.ok(!capabilities.includes('books:journal:create'));
+    assert.ok(!capabilities.includes('books:journal:void'));
+    assert.ok(!capabilities.includes('books:journal:approve'));
+  }
+});
+
+test('custom-role access tiers and field scopes are unioned and normalised', () => {
+  assert.deepEqual(resolveEffectiveCustomRoleScopes({
+    userAccessTiers: ['general', 'payroll'],
+    customAccessTiers: ['general', 'banking'],
+    userFieldScopes: ['employee.personal_pii'],
+    customFieldScopes: ['counterparty.bank_details'],
+  }), {
+    accessTiers: ['general', 'payroll', 'banking'],
+    fieldScopes: ['employee.personal_pii', 'counterparty.bank_details'],
+  });
+  assert.deepEqual(resolveEffectiveCustomRoleScopes({
+    userAccessTiers: ['general'],
+    customAccessTiers: ['unknown'],
+    userFieldScopes: [],
+    customFieldScopes: ['unknown.scope'],
+  }), { accessTiers: ['general'], fieldScopes: [] });
 });
