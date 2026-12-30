@@ -1446,7 +1446,7 @@ The original fifteen Core/Catalog/ERP/shared-middleware consumers and the additi
 | Operations | `src/models/operations/approvals.js`, `assets.js`, `payables.js`, `receivables.js` | `runInTransaction`, `utcNowIso` |
 | Tutorials / shared infrastructure | `src/models/tutorials/tutorial.js`, `src/models/shared/migrations.js` | `utcNowIso` (migration runner corrected under #1134) |
 | Satellite migration/legacy scripts | `apps/loans/migrate.js`, `apps/stock/migrate.js`, `apps/leases/migrate.js`, `apps/payroll/migrate.js`, `apps/receivables/migrate-legacy.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
-| Integration tests | `test/integration/books/transaction-savepoints.test.js`, `test/integration/catalog/migrate-to-catalog-admin-eligibility.test.js`, `test/integration/core/books-admin-no-silent-promotion.test.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
+| Integration tests | `test/integration/books/transaction-savepoints.test.js`, `test/integration/catalog/migrate-to-catalog-admin-eligibility.test.js`, `test/integration/core/books-admin-no-silent-promotion.test.js`, `test/integration/cross-module/master-plan-unification.test.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
 
 The Core controller now formats integer-cent values with the neutral `formatMinorUnits(value, 2)` function. This uses exact minor-unit formatting and does not route through Books accounting helpers. The neutral transaction helper remains the same `runInTransaction` implementation, including nested SAVEPOINT handling and rollback. UTC timestamps retain `Date.prototype.toISOString()` output.
 
