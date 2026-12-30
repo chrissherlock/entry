@@ -46,6 +46,9 @@ export function createStockApp({
   const requireStockReverser = typeof requireSubrole === 'function'
     ? requireSubrole('stock:movement:reverser')
     : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
+  const requireStockOutboxReader = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:outbox:reader')
+    : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
   const requireStockOutboxReleaser = typeof requireSubrole === 'function'
     ? requireSubrole('stock:outbox:releaser')
     : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
@@ -359,7 +362,7 @@ export function createStockApp({
     } catch (err) { handleWhErr(res, err); }
   });
 
-  router.get('/api/v1/outbox', requireAuth, (req, res) => {
+  router.get('/api/v1/outbox', requireAuth, requireStockOutboxReader, (req, res) => {
     const { stockDb } = getStockContext(req);
     const consumables = stockDb.prepare('SELECT * FROM stock_outbox ORDER BY id DESC LIMIT 100').all();
     const perpetualInventory = stockDb.prepare('SELECT * FROM stock_inventory_outbox ORDER BY id DESC LIMIT 100').all();
@@ -374,7 +377,7 @@ export function createStockApp({
     });
   });
 
-  router.get('/api/v1/inventory-outbox/:id/replays', requireAuth, requirePermission('ledger.view'), (req, res) => {
+  router.get('/api/v1/inventory-outbox/:id/replays', requireAuth, requireStockOutboxReader, (req, res) => {
     try {
       const { stockDb } = getStockContext(req);
       const ledgerId = requireAuthorizedLedgerId(req);
