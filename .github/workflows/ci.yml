@@ -315,35 +315,38 @@ jobs:
           echo "$node_bin" >> "$GITHUB_PATH"
           "$node_bin/node" --version
 
-      # Inspect the hosted image first; only use apt when a required executable or
-      # English trained-data file is missing. tesseract-ocr depends on tesseract-ocr-eng.
-      - name: Check and install Tesseract OCR and Poppler utilities when needed
+      # Pin the complete OCR runtime package set resolved on Ubuntu 24.04.
+      # Fail rather than silently drifting when the pinned package versions disappear.
+      - name: Verify or install pinned Tesseract OCR and Poppler packages
         run: |
           set -euo pipefail
 
-          echo "Runner image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
-          echo "Preinstalled OCR tools:"
-          for tool in tesseract pdftoppm; do
-            if command -v "$tool" >/dev/null 2>&1; then
-              printf '%s: %s\n' "$tool" "$(command -v "$tool")"
-            else
-              printf '%s: missing\n' "$tool"
+          declare -A package_versions=(
+            [libgif7]="5.2.2-1ubuntu1.2"
+            [liblept5]="1.82.0-3build4"
+            [libpoppler134]="24.02.0-1ubuntu9.11"
+            [libtesseract5]="5.3.4-1build5"
+            [poppler-utils]="24.02.0-1ubuntu9.11"
+            [tesseract-ocr]="5.3.4-1build5"
+            [tesseract-ocr-eng]="1:4.1.0-2"
+            [tesseract-ocr-osd]="1:4.1.0-2"
+          )
+
+          packages_match=true
+          for package in "${!package_versions[@]}"; do
+            installed_version="$(dpkg-query -W -f='${Version}' "$package" 2>/dev/null || true)"
+            expected_version="${package_versions[$package]}"
+            printf '%s: installed=%s expected=%s\n' "$package" "${installed_version:-missing}" "$expected_version"
+            if [ "$installed_version" != "$expected_version" ]; then
+              packages_match=false
             fi
           done
-          echo "Preinstalled OCR packages:"
-          dpkg-query -W -f='${binary:Package} ${Version}\n' \
-            tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd poppler-utils 2>/dev/null || true
 
-          has_english_data=false
-          if command -v tesseract >/dev/null 2>&1 \
-            && tesseract --list-langs 2>/dev/null | grep -qx eng; then
-            has_english_data=true
-          fi
-
-          if command -v tesseract >/dev/null 2>&1 \
+          if [ "$packages_match" = true ] \
+            && command -v tesseract >/dev/null 2>&1 \
             && command -v pdftoppm >/dev/null 2>&1 \
-            && [ "$has_english_data" = true ]; then
-            echo "All required OCR tools and English trained data are already installed; skipping apt."
+            && tesseract --list-langs 2>/dev/null | grep -qx eng; then
+            echo "Pinned OCR package set is already installed; skipping apt."
           else
             tmp_sources="$(mktemp -d)"
             trap 'rm -rf "$tmp_sources"' EXIT
@@ -363,15 +366,26 @@ jobs:
               "${apt_source_opts[@]}" \
               -o APT::Get::List-Cleanup=0 \
               -o Acquire::Languages=none
+            install_args=()
+            for package in "${!package_versions[@]}"; do
+              install_args+=("$package=${package_versions[$package]}")
+            done
             sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install \
               --yes --no-install-recommends \
               "${apt_source_opts[@]}" \
               -o Dpkg::Options::=--force-unsafe-io \
-              poppler-utils tesseract-ocr
+              "${install_args[@]}"
             install_end="$(date +%s%3N)"
-            echo "Conditional apt update + install elapsed: $((install_end - install_start)) ms"
+            echo "Pinned apt update + install elapsed: $((install_end - install_start)) ms"
           fi
 
+          for package in "${!package_versions[@]}"; do
+            installed_version="$(dpkg-query -W -f='${Version}' "$package")"
+            if [ "$installed_version" != "${package_versions[$package]}" ]; then
+              echo "::error::$package version drifted: $installed_version"
+              exit 1
+            fi
+          done
           tesseract --version | head -n 1
           tesseract --list-langs
           pdftoppm -v
