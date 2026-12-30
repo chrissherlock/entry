@@ -58,6 +58,8 @@ test('Stage 2 API: GET /api/v1/me/capabilities and /api/v1/workbench/summary req
     const capBody = await capRes.json();
     assert.equal(capBody.user.username, 'owner');
     assert.equal(capBody.activeDuty, 'admin');
+    assert.deepEqual(capBody.accessTiers, ['general']);
+    assert.deepEqual(capBody.fieldScopes, [], 'Admin Duty must not inherit operational sensitive-field scopes');
     assert.ok(Array.isArray(capBody.capabilities) && capBody.capabilities.includes('settings:iam:manage'));
     assert.deepEqual(capBody.ui.sidebarGroups, []);
     assert.equal(capBody.ui.zeroPermissionFallback, false);
@@ -91,6 +93,8 @@ test('Stage 2 API: GET /api/v1/me/capabilities and /api/v1/workbench/summary req
     assert.equal(opCapRes.status, 200);
     const opCapBody = await opCapRes.json();
     assert.equal(opCapBody.activeDuty, 'operator');
+    assert.deepEqual(opCapBody.accessTiers, ['general']);
+    assert.deepEqual(opCapBody.fieldScopes, []);
     assert.ok(Array.isArray(opCapBody.ui.sidebarGroups) && opCapBody.ui.sidebarGroups.length > 0);
 
     const sumRes = await fetch(`${baseUrl}/api/v1/workbench/summary`, {
