@@ -116,6 +116,16 @@ export function ensureStockAppSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_stock_inventory_outbox_replays_event
       ON stock_inventory_outbox_replays(ledger_id, outbox_event_id, id);
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_outbox_replays_no_update
+    BEFORE UPDATE ON stock_inventory_outbox_replays
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock inventory outbox replay history is append-only.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_outbox_replays_no_delete
+    BEFORE DELETE ON stock_inventory_outbox_replays
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock inventory outbox replay history is append-only.');
+    END;
 
     -- Layer 3: Consumables & Supplies (BUSINESS & PERSONAL)
     CREATE TABLE IF NOT EXISTS stock_consumable_items (
