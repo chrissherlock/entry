@@ -37,6 +37,7 @@ test('fresh Books database starts directly at the complete current schema', () =
     assert.ok(tables.has('control_account_role_assignments'));
     assert.ok(tables.has('books_governance_audit_events'));
     assert.ok(tables.has('books_governance_audit_outbox'));
+    assert.ok(tables.has('accounting_command_log'));
 
     const objects = new Set(
       db.prepare("SELECT name FROM sqlite_master WHERE type IN ('index', 'trigger')").all().map((row) => row.name)
@@ -49,8 +50,14 @@ test('fresh Books database starts directly at the complete current schema', () =
       'tax_code_versions_no_delete',
     ]) assert.ok(objects.has(name), `fresh Books schema is missing ${name}`);
 
-    assert.equal(getSchemaVersion(db), 9);
-    assert.deepEqual(listAppliedMigrations(db).map((migration) => migration.version), [6, 7, 8, 9]);
+    const commandLogColumns = columns('accounting_command_log');
+    for (const name of ['correlation_id', 'request_hash', 'response_json']) {
+      assert.ok(commandLogColumns.has(name), `accounting_command_log is missing ${name}`);
+    }
+    assert.ok(objects.has('idx_acc_cmd_ledger_source'));
+
+    assert.equal(getSchemaVersion(db), 10);
+    assert.deepEqual(listAppliedMigrations(db).map((migration) => migration.version), [6, 7, 8, 9, 10]);
     const anchor = db.prepare('SELECT functional_currency AS currency, provisioning_state AS state, first_ledger_created AS firstLedgerCreated FROM books_system_currency_anchor WHERE id = 1').get();
     assert.equal(anchor.currency, 'AUD');
     assert.equal(anchor.state, 'ACTIVE');
