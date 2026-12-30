@@ -7,7 +7,7 @@ This specification defines Entry's cross-module contract registry, versioned eve
 `src/models/shared/cross-module-contracts.js` declares one authoritative contract record for every module registered in `MODULE_ROLE_CATALOG`:
 
 - **`consumer`:** `books` (`POST /api/v1/ledger-events` and `src/models/accounting/commands.js`).
-- **`trusted_events`:** `receivables`, `payables`, `leases`, `loans`, `treasury`, `assets`, `projects`, `investments` — each writes business state and its event-queue row atomically inside one SQLite transaction and dispatches through `packages/shared-outbox/index.js`.
+- **`trusted_events`:** `receivables`, `payables`, `leases`, `loans`, `treasury`, `assets`, `projects`, `investments`, and Stock core perpetual inventory — each writes business state and its event-queue row atomically inside one SQLite transaction and dispatches through `packages/shared-outbox/index.js`. Stock consumables use their separate event table; they are not merged with perpetual-inventory events.
 - **`hybrid`:** `payroll` (durable Books posting command + Leasing acknowledgement queue). Stock's core perpetual inventory and consumables now use distinct Books API outboxes; their domain contracts remain separate.
 - **`none`:** `tax` (read-only statutory workpaper analytics).
 
