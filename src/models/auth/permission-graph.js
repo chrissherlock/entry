@@ -89,6 +89,18 @@ export const SENSITIVE_FIELD_GROUPS = Object.freeze([
 
 export const VALID_FIELD_SCOPES = Object.freeze(SENSITIVE_FIELD_GROUPS.map((g) => g.key));
 
+/** Resolve user and assigned custom-role scopes through canonical catalogs. */
+export function resolveEffectiveCustomRoleScopes({
+  userAccessTiers = [], customAccessTiers = [], userFieldScopes = [], customFieldScopes = [],
+} = {}) {
+  const accessTiers = [...new Set([...(userAccessTiers || []), ...(customAccessTiers || [])])]
+    .filter((tier) => ACCOUNT_ACCESS_TIERS.includes(tier));
+  if (!accessTiers.includes('general')) accessTiers.unshift('general');
+  const fieldScopes = [...new Set([...(userFieldScopes || []), ...(customFieldScopes || [])])]
+    .filter((scope) => VALID_FIELD_SCOPES.includes(scope));
+  return { accessTiers, fieldScopes };
+}
+
 /**
  * Grammar-inferred intra-resource prerequisite map (`module:resource:action`).
  */
@@ -235,6 +247,10 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   'stock:movement:read': node('stock:movement:read', { kind: 'read', controlRole: 'observer', uiSlots: ['stock.tab.movements'] }),
   'stock:movement:create': node('stock:movement:create', { kind: 'write', controlRole: 'maker', uiSlots: ['stock.action.record_movement'] }),
   'stock:movement:approve': node('stock:movement:approve', { kind: 'approve', controlRole: 'checker', uiSlots: ['stock.action.approve_stocktake'] }),
+  // Stock-only business correction authority; deliberately unrelated to Books journal creation.
+  'stock:movement:void': node('stock:movement:void', { kind: 'write', controlRole: 'checker', uiSlots: ['stock.action.reverse_movement'] }),
+  // Delivery recovery reuses immutable event facts and never creates a new Stock business fact.
+  'stock:movement:release': node('stock:movement:release', { kind: 'approve', controlRole: 'releaser', uiSlots: ['stock.action.dispatch_outbox', 'stock.action.replay_outbox'] }),
 
   // ── Entry.Pay (Payroll) ──────────────────────────────────────────────────
   'payroll:employee:lookup': node('payroll:employee:lookup', { kind: 'lookup', controlRole: 'observer', dataScope: 'account_tier', backendOnly: true }),
