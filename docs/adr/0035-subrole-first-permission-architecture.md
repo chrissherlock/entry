@@ -54,10 +54,10 @@ Entry.ERP adopts a **Subrole-First Permission Architecture** delivered across th
 Stock operational permissions are not delegated Books permissions. The canonical capabilities `stock:movement:void` and `stock:movement:release` are distinct:
 
 - `stock:movement:void` (Stock Movement Reverser) permits initiation of a Stock-owned posted-movement correction only.
-- `stock:movement:release` (Stock Movement Releaser) permits delivery/replay of eligible immutable Stock outbox events only.
+- `stock:outbox:release` (Stock Outbox Releaser) permits delivery/replay of eligible immutable Stock outbox events only.
 
 Neither capability implies `books:journal:create`, `books:journal:approve` or `books:journal:void`. The Stock route must enforce the matching Stock subrole with `requireSubrole()`; the Books receiver remains responsible for verifying the signed producer event and constructing or rejecting the compensating journal under Books-owned controls. A Stock correction request is not a direct journal command, and the Stock operator never supplies journal lines or account directions.
 
-The generated Resource Subroles are `stock:movement:reverser` and `stock:movement:releaser`. Both include only the relevant Stock movement capability plus its DAG prerequisites. They must remain free of Books journal capabilities in the role editor, API response, permission tree and tests.
+The generated Resource Subroles are `stock:movement:reverser` and `stock:outbox:releaser`. Each includes only its own resource capability plus DAG prerequisites; the outbox role is not a movement reversal role. They must remain free of Books journal capabilities in the role editor, API response, permission tree and tests.
 
 Assigned custom-role `accessTiers` and `fieldScopes` are part of the effective request-time projection. `GET /api/v1/me/capabilities` exposes the union of valid user-level and assigned custom-role scopes; removing a role removes scopes that no longer have another grant. Admin Duty remains isolated from operational module capabilities and scopes.
