@@ -46,6 +46,8 @@ export function ensureStockAppSchema(db) {
       unit_cost_cents INTEGER NOT NULL DEFAULT 0,
       total_cost_cents INTEGER NOT NULL DEFAULT 0,
       journal_entry_id INTEGER,
+      costing_before_json TEXT,
+      costing_after_json TEXT,
       notes TEXT NOT NULL DEFAULT '',
       created_by_username TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
@@ -117,6 +119,28 @@ export function ensureStockAppSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_stock_inventory_outbox_replays_event
       ON stock_inventory_outbox_replays(ledger_id, outbox_event_id, id);
+    CREATE TABLE IF NOT EXISTS stock_inventory_movement_corrections (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL,
+      original_movement_id INTEGER NOT NULL,
+      original_outbox_event_id INTEGER NOT NULL,
+      original_ledger_event_id INTEGER NOT NULL,
+      original_journal_entry_id INTEGER NOT NULL,
+      compensating_movement_id INTEGER NOT NULL UNIQUE,
+      compensating_outbox_event_id INTEGER NOT NULL UNIQUE,
+      request_key TEXT NOT NULL,
+      request_payload_hash TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'dead_letter')),
+      compensating_ledger_event_id INTEGER,
+      compensating_journal_entry_id INTEGER,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      UNIQUE (ledger_id, original_movement_id),
+      UNIQUE (ledger_id, request_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_stock_inventory_corrections_status
+      ON stock_inventory_movement_corrections(ledger_id, status, id);
     CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_outbox_replays_no_update
     BEFORE UPDATE ON stock_inventory_outbox_replays
     BEGIN
@@ -189,6 +213,12 @@ export function ensureStockAppSchema(db) {
   if (!movementColumns.has('posting_status')) {
     // Existing rows already have a committed Books journal on the old path.
     db.exec("ALTER TABLE inventory_movements ADD COLUMN posting_status TEXT NOT NULL DEFAULT 'posted' CHECK (posting_status IN ('pending', 'posted', 'dead_letter'))");
+  }
+  if (!movementColumns.has('costing_before_json')) {
+    db.exec('ALTER TABLE inventory_movements ADD COLUMN costing_before_json TEXT');
+  }
+  if (!movementColumns.has('costing_after_json')) {
+    db.exec('ALTER TABLE inventory_movements ADD COLUMN costing_after_json TEXT');
   }
 }
 
