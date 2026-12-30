@@ -147,7 +147,7 @@ test('#1193 AC-03.1: Books DB facade no longer exports generic shared-runtime pr
 });
 
 test('#1193 AC-04.1: no repository consumer imports generic primitives through the Books DB facade', () => {
-  const roots = ['src', 'apps', 'scripts', 'test'];
+  const roots = ['src', 'apps', 'scripts', 'test', 'packages', 'public'];
   const generic = new Set(['runInTransaction', 'withTransaction', 'utcNowIso']);
   const booksDbPath = path.resolve(REPO_ROOT, 'src/models/ledger/db.js');
   const files = [];
