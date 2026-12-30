@@ -2438,6 +2438,8 @@ export function createApp(dbOrCatalog, options = {}) {
     resolveSourceEntryDb: (req) =>
       req.ctx?.db || ctxStore.getStore()?.db || fallbackCtx?.db || (isMultiDb ? null : dbOrCatalog),
     resolveAccountingCommands: () => accountingCommands,
+    // Stock's factory intentionally ignores this Books service dependency; other modules still use their existing adapter.
+    resolveEntryLedger: () => ledger,
     resolveEntryTax: () => tax,
     resolveAudit: () => audit,
     requireAuth,
