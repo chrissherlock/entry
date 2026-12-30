@@ -46,8 +46,8 @@ export function createStockApp({
   const requireStockReverser = typeof requireSubrole === 'function'
     ? requireSubrole('stock:movement:reverser')
     : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
-  const requireStockReleaser = typeof requireSubrole === 'function'
-    ? requireSubrole('stock:movement:releaser')
+  const requireStockOutboxReleaser = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:outbox:releaser')
     : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
   const checkAppAccess = requireAppAccess
     ? requireAppAccess('stock', 'Entry.Stock')
@@ -400,7 +400,7 @@ export function createStockApp({
     }
   });
 
-  router.post('/api/v1/inventory-outbox/:id/replay', requireAuth, requireStockReleaser, async (req, res) => {
+  router.post('/api/v1/inventory-outbox/:id/replay', requireAuth, requireStockOutboxReleaser, async (req, res) => {
     try {
       const { stockDb } = getStockContext(req);
       const ledgerId = requireAuthorizedLedgerId(req);
@@ -438,7 +438,7 @@ export function createStockApp({
     }
   });
 
-  router.post('/api/v1/inventory-outbox/dispatch', requireAuth, requireStockReleaser, async (req, res) => {
+  router.post('/api/v1/inventory-outbox/dispatch', requireAuth, requireStockOutboxReleaser, async (req, res) => {
     try {
       const ctx = getStockContext(req);
       const ledgerId = requireAuthorizedLedgerId(req);
@@ -453,7 +453,7 @@ export function createStockApp({
     }
   });
 
-  router.post('/api/v1/outbox/dispatch', requireAuth, requireStockReleaser, async (req, res) => {
+  router.post('/api/v1/outbox/dispatch', requireAuth, requireStockOutboxReleaser, async (req, res) => {
     try {
       const { stockDb } = getStockContext(req);
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
