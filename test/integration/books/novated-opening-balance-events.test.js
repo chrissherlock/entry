@@ -513,3 +513,99 @@ test('#1202: Books accepts a same-producer Stock reversal when a single-database
     db.close();
   }
 });
+
+
+test('#1202: Books accepts linked compensation for Stock sale and physical-count event types', () => {
+  const cases = [
+    {
+      name: 'sale',
+      eventType: 'STOCK_INVENTORY_SOLD',
+      sourceActionRef: 'stock.inventory.sale',
+      payload: (movementId, accounts) => ({
+        movementId, itemId: 20, sku: 'STK-SALE-20', quantity: 2,
+        costingMethod: 'fifo', amountCents: 2000,
+        cogsAccountId: accounts.expense.id, inventoryAccountId: accounts.inventory.id,
+      }),
+    },
+    {
+      name: 'count shrinkage',
+      eventType: 'STOCK_INVENTORY_COUNT_ADJUSTED',
+      sourceActionRef: 'stock.inventory.count_adjustment',
+      payload: (movementId, accounts) => ({
+        movementId, itemId: 21, sku: 'STK-COUNT-21', quantityDelta: -2,
+        adjustmentDirection: 'decrease', amountCents: 2000,
+        shrinkageAccountId: accounts.expense.id, inventoryAccountId: accounts.inventory.id,
+      }),
+    },
+    {
+      name: 'count overage',
+      eventType: 'STOCK_INVENTORY_COUNT_ADJUSTED',
+      sourceActionRef: 'stock.inventory.count_adjustment',
+      payload: (movementId, accounts) => ({
+        movementId, itemId: 22, sku: 'STK-COUNT-22', quantityDelta: 2,
+        adjustmentDirection: 'increase', amountCents: 2000,
+        shrinkageAccountId: accounts.expense.id, inventoryAccountId: accounts.inventory.id,
+      }),
+    },
+  ];
+
+  for (const scenario of cases) {
+    const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+    try {
+      const ledger = createLedger(db);
+      const events = createLedgerEventsService(db, ledger);
+      const accounts = {
+        inventory: ledger.createAccount({ code: `STK-${scenario.name.length}-INV`, name: 'Stock Inventory', type: 'asset' }, 1),
+        expense: ledger.createAccount({ code: `STK-${scenario.name.length}-EXP`, name: 'Stock COGS and Shrinkage', type: 'expense' }, 1),
+      };
+      const moduleGuid = `stock-module-${scenario.name.replaceAll(' ', '-')}-1202`;
+      const originalMovementId = scenario.name === 'sale' ? 80 : scenario.name === 'count shrinkage' ? 81 : 82;
+      const compensatingMovementId = originalMovementId + 1;
+      const original = events.processLedgerEvent({
+        idempotencyKey: `stock-${scenario.name}-original-1202`,
+        eventType: scenario.eventType,
+        sourceSystem: 'entry.stock',
+        sourceModuleGuid: moduleGuid,
+        entityId: 'default',
+        ledgerId: 1,
+        effectiveDate: '2026-12-30',
+        externalRef: `stock-inventory-movement:${originalMovementId}`,
+        description: `Original Stock ${scenario.name}`,
+        payload: scenario.payload(originalMovementId, accounts),
+        verifiedModuleProducer: true,
+        verifiedProvenance: true,
+        provenance: stockProvenance(scenario.sourceActionRef, originalMovementId, originalMovementId + 1000),
+      });
+      const reversal = events.processLedgerEvent({
+        idempotencyKey: `stock-${scenario.name}-reversal-1202`,
+        eventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED',
+        sourceSystem: 'entry.stock',
+        sourceModuleGuid: moduleGuid,
+        entityId: 'default',
+        ledgerId: 1,
+        effectiveDate: '2026-12-31',
+        externalRef: `stock-inventory-movement:${compensatingMovementId}`,
+        description: `Reverse Stock ${scenario.name}`,
+        payload: {
+          originalMovementId,
+          originalBooksEventId: original.eventId,
+          originalJournalEntryId: original.journalEntryId,
+          compensatingMovementId,
+          originalEventType: scenario.eventType,
+          reason: `Reverse the posted Stock ${scenario.name} movement.`,
+          reversalDate: '2026-12-31',
+        },
+        verifiedModuleProducer: true,
+        verifiedProvenance: true,
+        provenance: stockProvenance('stock.inventory.movement_reverse', compensatingMovementId, compensatingMovementId + 1000),
+      });
+      assert.equal(reversal.status, 'posted', scenario.name);
+      const originalJournal = db.prepare('SELECT voided_by_entry_id AS voidedByEntryId FROM journal_entries WHERE id = ?')
+        .get(original.journalEntryId);
+      assert.equal(originalJournal.voidedByEntryId, reversal.journalEntryId, scenario.name);
+      assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_event_reversals WHERE original_event_id = ?').get(original.eventId).count, 1);
+    } finally {
+      db.close();
+    }
+  }
+});
