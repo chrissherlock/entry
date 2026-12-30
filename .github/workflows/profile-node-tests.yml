@@ -88,7 +88,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          profile_root=".artifacts/unit-test-profile/targeted-cpu"
+          profile_root='.artifacts/unit-test-profile/targeted-cpu'
           mkdir -p "$profile_root/catalog-migration" "$profile_root/books-provisioning"
 
           NODE_OPTIONS="--cpu-prof --cpu-prof-dir=$profile_root/catalog-migration" \
@@ -120,9 +120,8 @@ jobs:
             test/integration/core/legacy-role-provisioning.test.js
 
           for target in catalog-migration books-provisioning; do
-            printf '%s\\n' "$target" > "$profile_root/$target/target.txt"
-            printf 'CPU profiles for %s: %s\\n' "$target" \
-              "$(find "$profile_root/$target" -maxdepth 1 -name '*.cpuprofile' | wc -l | tr -d ' ')"
+            printf '%s\n' "$target" > "$profile_root/$target/target.txt"
+            printf 'CPU profiles for %s: %s\n' "$target" "$(find "$profile_root/$target" -maxdepth 1 -name '*.cpuprofile' | wc -l | tr -d ' ')"
           done
       - name: Upload test profile and SQLite WAL lock trace
         if: always()
