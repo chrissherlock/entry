@@ -163,7 +163,7 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
 
     const purchaseRes = await fetch(`${base}/stock/api/v1/items/${legacyItem.id}/purchase`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, 'Idempotency-Key': 'satellite-stock-purchase-001' },
       body: JSON.stringify({
         movementDate: '2026-01-20',
         quantity: 10,
