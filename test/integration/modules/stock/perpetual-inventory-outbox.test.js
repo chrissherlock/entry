@@ -97,9 +97,12 @@ test('#1110: Stock core inventory mutation and Books intent commit together, ded
     assert.ok(sent[0].headers['X-Entry-Module-Auth'].startsWith('v1.'));
 
     const outbox = db.prepare('SELECT status, journal_entry_id AS journalEntryId, ledger_event_id AS ledgerEventId FROM stock_inventory_outbox WHERE id = ?').get(first.posting.outboxEventId);
-    assert.deepEqual(outbox, { status: 'posted', journalEntryId: 901, ledgerEventId: 501 });
+    assert.equal(outbox.status, 'posted');
+    assert.equal(outbox.journalEntryId, 901);
+    assert.equal(outbox.ledgerEventId, 501);
     const movement = db.prepare('SELECT journal_entry_id AS journalEntryId, posting_status AS postingStatus FROM inventory_movements WHERE id = ?').get(movementId);
-    assert.deepEqual(movement, { journalEntryId: 901, postingStatus: 'posted' });
+    assert.equal(movement.journalEntryId, 901);
+    assert.equal(movement.postingStatus, 'posted');
   } finally {
     db.close();
   }
