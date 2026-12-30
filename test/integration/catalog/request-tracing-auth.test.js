@@ -7,6 +7,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { EventEmitter } from 'node:events';
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { createApp } from '../../../src/app.js';
+import { createDatabase } from '../../../src/models/ledger/db.js';
+import { bootstrapTestLocalErpIdentity } from '../../helpers/local-erp-identity.js';
 import { SESSION_COOKIE_NAME } from '../../../src/models/auth/auth.js';
 
 async function startServer(app) {
@@ -834,4 +836,236 @@ test('#178: external-support trace export enforces auth, tenant isolation, fail-
   const internalBundle = await internalRes.json();
   assert.equal(internalBundle.redaction, undefined);
   assert.equal(internalBundle.trace?.context?.tenantSlug, f.tenantASlug);
+});
+
+
+test('Catalog creates the durable trace store at its resolved Catalog path by default', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-catalog-default-'));
+  const catalog = createCatalog(dataDir, { skipAutoSeed: true, withCoreCurrencyProvisioner: true });
+  try {
+    assert.ok(catalog.traceStore);
+    assert.equal(catalog.traceStore.dbPath, path.join(dataDir, 'traces.db'));
+    assert.equal(fs.existsSync(path.join(dataDir, 'traces.db')), true);
+    assert.equal(catalog.traceStore.stats.workerAvailable, true);
+  } finally {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('Catalog trace-store construction failure preserves startup and bounded in-memory request tracing', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-catalog-fallback-'));
+  const originalWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args.join(' '));
+  let catalog;
+  let app;
+  try {
+    catalog = createCatalog(dataDir, {
+      skipAutoSeed: true,
+      withCoreCurrencyProvisioner: true,
+      traceStoreFactory: () => { throw new Error('controlled trace database construction failure'); },
+    });
+    assert.equal(catalog.traceStore, null);
+    assert.equal(warnings.some((message) => message.includes('Durable trace storage unavailable')), true);
+
+    app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
+    assert.equal(app.locals.traceStore, null);
+    const traceId = addTrace(app.locals.requestTracing, 'fallback-tenant', 'req-trace-fallback');
+    assert.match(traceId, /^[a-f0-9]{32}$/);
+    assert.equal(
+      app.locals.requestTracing.search({ requestId: 'req-trace-fallback', tenantSlug: 'fallback-tenant' }).length,
+      1,
+    );
+  } finally {
+    console.warn = originalWarn;
+    if (app) await app.closeAll();
+    if (catalog) await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('Catalog retains ownership of its trace store when the application shuts down', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-catalog-ownership-'));
+  let closeCount = 0;
+  const traceStore = {
+    recordEvent() {},
+    search() { return []; },
+    getTrace() { return null; },
+    findRelatedTraces() { return []; },
+    close() { closeCount += 1; },
+  };
+  const catalog = createCatalog(dataDir, {
+    skipAutoSeed: true,
+    withCoreCurrencyProvisioner: true,
+    traceStoreFactory: () => traceStore,
+  });
+  const app = createApp(catalog, { disableRateLimit: true, disableAuthLockout: true });
+  try {
+    await app.closeAll();
+    assert.equal(closeCount, 0, 'Catalog-mode app shutdown must not close a Catalog-owned store');
+    await catalog.closeAll();
+    assert.equal(closeCount, 1, 'Catalog shutdown must close its owned trace store exactly once');
+  } finally {
+    if (closeCount === 0) await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+for (const failureMode of ['partial related-trace results with throwing detail read', 'throwing related-trace read']) {
+  test(`trace export remains tenant-scoped when the durable store has ${failureMode}`, async () => {
+    const f = sharedFixture;
+    let rootTraceId;
+    let tenantATraceId;
+    let tenantBTraceId;
+    const store = {
+      recordEvent() {},
+      search() { return []; },
+      getTrace(traceId) {
+        if (failureMode.startsWith('partial') && traceId === tenantATraceId) {
+          throw new Error('controlled partial detail read failure');
+        }
+        return null;
+      },
+      findRelatedTraces(traceId, { tenantSlug }) {
+        assert.equal(traceId, rootTraceId);
+        assert.equal(tenantSlug, f.tenantBSlug);
+        if (failureMode.startsWith('throwing')) {
+          throw new Error('controlled related-trace query failure');
+        }
+        return [
+          { traceId: tenantATraceId, tenantSlug: f.tenantASlug },
+          { traceId: tenantBTraceId, tenantSlug: f.tenantBSlug },
+        ];
+      },
+    };
+    const app = createApp(f.catalog, {
+      traceStore: store,
+      disableRateLimit: true,
+      disableAuthLockout: true,
+    });
+    let server;
+    try {
+      const { server: listeningServer, baseUrl } = await startServer(app);
+      server = listeningServer;
+      const root = addTrace(app.locals.requestTracing, f.tenantBSlug, `req-root-${failureMode}`);
+      rootTraceId = root;
+      const tenantATrace = addTrace(app.locals.requestTracing, f.tenantASlug, `req-a-${failureMode}`, root);
+      tenantATraceId = tenantATrace;
+      const tenantBTrace = addTrace(app.locals.requestTracing, f.tenantBSlug, `req-b-${failureMode}`, root);
+      tenantBTraceId = tenantBTrace;
+
+      const response = await fetch(
+        `${baseUrl}/api/v1/erp/diagnostics/traces/${root}/export`,
+        { headers: { Cookie: f.tenantBAdminCookie } },
+      );
+      assert.equal(response.status, 200);
+      const bundle = await response.json();
+      assert.deepEqual(bundle.relatedTraces.map((trace) => trace.traceId), [tenantBTraceId]);
+      assert.ok(bundle.relatedTraces.every((trace) => trace.context.tenantSlug === f.tenantBSlug));
+      assert.ok(
+        bundle.limitations.some((item) => item.includes('best-effort')
+          && item.includes('not evidence that a business action did not occur')
+          && item.includes('durable audit history is absent')),
+        'the export must explicitly distinguish missing diagnostic traces from business and durable audit history',
+      );
+    } finally {
+      if (server) await closeServer(server);
+      await app.closeAll();
+    }
+  });
+}
+
+
+test('single-database app closes only an explicitly injected trace store', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-single-db-'));
+  const db = createDatabase(path.join(dataDir, 'books.db'));
+  bootstrapTestLocalErpIdentity(db);
+  let closeCount = 0;
+  const injectedStore = {
+    recordEvent() {},
+    search() { return []; },
+    getTrace() { return null; },
+    findRelatedTraces() { return []; },
+    close() { closeCount += 1; },
+  };
+  const app = createApp(db, {
+    traceStore: injectedStore,
+    disableRateLimit: true,
+    disableAuthLockout: true,
+  });
+  try {
+    assert.equal(app.locals.traceStore, injectedStore);
+    await app.closeAll();
+    assert.equal(closeCount, 1, 'single-database app shutdown owns and closes the explicitly injected store');
+    assert.equal(db.prepare('SELECT 1 AS value').get().value, 1, 'app shutdown must not close the caller-owned Books database');
+  } finally {
+    db.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('single-database app defaults to in-memory tracing without an injected durable store', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-single-db-memory-'));
+  const db = createDatabase(path.join(dataDir, 'books.db'));
+  bootstrapTestLocalErpIdentity(db);
+  const app = createApp(db, {
+    disableRateLimit: true,
+    disableAuthLockout: true,
+  });
+  try {
+    assert.equal(app.locals.traceStore, null);
+    const traceId = addTrace(app.locals.requestTracing, 'single-db-tenant', 'req-single-db-memory');
+    assert.match(traceId, /^[a-f0-9]{32}$/);
+    assert.equal(
+      app.locals.requestTracing.search({ requestId: 'req-single-db-memory', tenantSlug: 'single-db-tenant' }).length,
+      1,
+    );
+    await app.closeAll();
+    assert.equal(db.prepare('SELECT 1 AS value').get().value, 1);
+  } finally {
+    db.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('Catalog passes the resolved trace-store limits and exact Catalog database path to its factory', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-catalog-limits-'));
+  let received;
+  const traceStore = {
+    recordEvent() {},
+    search() { return []; },
+    getTrace() { return null; },
+    findRelatedTraces() { return []; },
+    close() {},
+  };
+  const catalog = createCatalog(dataDir, {
+    skipAutoSeed: true,
+    traceConfig: {
+      maxTraces: 101,
+      maxEventsPerTrace: 202,
+      storeMaxTraces: 303,
+      retentionDays: 404,
+      maxQueuedEvents: 505,
+    },
+    traceStoreFactory: (options) => {
+      received = options;
+      return traceStore;
+    },
+  });
+  try {
+    assert.deepEqual(received, {
+      dbPath: path.join(dataDir, 'traces.db'),
+      maxTraces: 303,
+      retentionDays: 404,
+      maxEventsPerTrace: 202,
+      maxQueuedEvents: 505,
+    });
+    assert.equal(catalog.traceStore, traceStore);
+  } finally {
+    await catalog.closeAll();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
 });
