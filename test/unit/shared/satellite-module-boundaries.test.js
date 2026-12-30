@@ -214,6 +214,7 @@ test('#1193 AC-02.1: remaining runtime and migration consumers import generic pr
     'src/models/operations/payables.js',
     'src/models/tutorials/tutorial.js',
     'src/models/operations/receivables.js',
+    'src/models/catalog/catalog.js',
     'src/models/catalog/change-packages.js',
     'src/models/accounting/posting-rule-presets.js',
     'src/models/ledger/reconciliation.js',
@@ -230,6 +231,9 @@ test('#1193 AC-02.1: remaining runtime and migration consumers import generic pr
     'apps/leases/migrate.js',
     'apps/payroll/migrate.js',
     'apps/receivables/migrate-legacy.js',
+    'test/integration/books/transaction-savepoints.test.js',
+    'test/integration/catalog/migrate-to-catalog-admin-eligibility.test.js',
+    'test/integration/core/books-admin-no-silent-promotion.test.js',
   ];
 
   for (const relativePath of consumers) {
