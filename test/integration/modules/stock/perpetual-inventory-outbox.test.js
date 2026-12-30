@@ -695,3 +695,71 @@ test('#1202: separate Stock service instances cannot compensate one original mov
     db.close();
   }
 });
+
+
+test('#1202: Stock reverses posted sale, count-shrinkage and count-overage movements to exact saved costing states', () => {
+  const cases = [
+    {
+      name: 'sale',
+      eventType: 'STOCK_INVENTORY_SOLD',
+      apply: (inventory, item) => inventory.recordInventorySale(item.id, {
+        movementDate: '2026-12-31', quantity: 2,
+      }, 1, null, 'stock-reversal-sale-apply'),
+    },
+    {
+      name: 'count shrinkage',
+      eventType: 'STOCK_INVENTORY_COUNT_ADJUSTED',
+      apply: (inventory, item) => inventory.recordPhysicalCount(item.id, {
+        movementDate: '2026-12-31', countedQuantity: 3,
+      }, 1, null, 'stock-reversal-count-shrink-apply'),
+    },
+    {
+      name: 'count overage',
+      eventType: 'STOCK_INVENTORY_COUNT_ADJUSTED',
+      apply: (inventory, item) => inventory.recordPhysicalCount(item.id, {
+        movementDate: '2026-12-31', countedQuantity: 7, unitCostCents: 1000,
+      }, 1, null, 'stock-reversal-count-overage-apply'),
+    },
+  ];
+
+  for (const scenario of cases) {
+    const db = openStockDatabase(':memory:');
+    try {
+      const inventory = createInventory(db, { entityId: `entity-stock-reversal-${scenario.name.replaceAll(' ', '-')}` });
+      const item = inventory.createInventoryItem({
+        sku: `REVERSAL-${scenario.name.toUpperCase().replaceAll(' ', '-')}`,
+        name: `Reversal ${scenario.name}`,
+        costingMethod: 'fifo',
+        inventoryAccountId: 1300,
+        cogsAccountId: 5100,
+        shrinkageAccountId: 5150,
+      }, 1);
+      const purchase = inventory.recordInventoryPurchase(item.id, {
+        movementDate: '2026-12-30', quantity: 5, unitCostCents: 1000, offsetAccountId: 1100,
+      }, 1, null, `stock-reversal-${scenario.name}-purchase`);
+      const purchaseMovementId = db.prepare('SELECT id FROM inventory_movements WHERE item_id = ? ORDER BY id ASC LIMIT 1').get(item.id).id;
+      db.prepare("UPDATE stock_inventory_outbox SET status = 'posted', ledger_event_id = 730, journal_entry_id = 930 WHERE id = ?").run(purchase.posting.outboxEventId);
+      db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 930 WHERE id = ?").run(purchaseMovementId);
+
+      const beforeCorrection = inventory.getInventoryItem(item.id, 1);
+      const operation = scenario.apply(inventory, item);
+      const originalMovementId = db.prepare('SELECT id FROM inventory_movements WHERE item_id = ? ORDER BY id DESC LIMIT 1').get(item.id).id;
+      db.prepare("UPDATE stock_inventory_outbox SET status = 'posted', ledger_event_id = 731, journal_entry_id = 931 WHERE id = ?").run(operation.posting.outboxEventId);
+      db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 931 WHERE id = ?").run(originalMovementId);
+
+      const reversed = inventory.reverseInventoryMovement(originalMovementId, {
+        reversalDate: '2026-12-31',
+        reason: `Reverse posted Stock ${scenario.name} movement.`,
+      }, 1, null, `stock-reversal-${scenario.name}-reverse`);
+      assert.equal(reversed.item.quantityOnHand, beforeCorrection.quantityOnHand, scenario.name);
+      assert.equal(reversed.item.totalValueCents, beforeCorrection.totalValueCents, scenario.name);
+      assert.equal(reversed.item.unitCostCents, beforeCorrection.unitCostCents, scenario.name);
+      assert.deepEqual(reversed.item.fifoLayers, beforeCorrection.fifoLayers, scenario.name);
+      const payload = JSON.parse(db.prepare('SELECT payload_json FROM stock_inventory_outbox WHERE id = ?').get(reversed.posting.outboxEventId).payload_json);
+      assert.equal(payload.originalMovementId, originalMovementId, scenario.name);
+      assert.equal(payload.originalEventType, scenario.eventType, scenario.name);
+    } finally {
+      db.close();
+    }
+  }
+});
