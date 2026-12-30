@@ -54,20 +54,18 @@ jobs:
             echo "Linked SQLite libraries:"
             ldd "$node_bin" 2>/dev/null | grep -i sqlite || echo 'No dynamically linked SQLite library detected.'
           } | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Measure first full npm test run after dependency installation
-        run: |
-          set -euo pipefail
-          echo "Node: $(node --version)"
-          echo "Available CPUs: $(node -p 'require("node:os").availableParallelism()')"
-          /usr/bin/time -f 'END_TO_END_NPM_TEST_SECONDS=%e' npm test
-      - name: Run full-suite timing without V8 CPU profiler and trace SQLite WAL locks
+      - name: Run and time full suite with SQLite WAL lock tracing
         env:
           LD_PRELOAD: ${{ github.workspace }}/.artifacts/libsqlite-fcntl-lock-trace.so
           ENTRY_SQLITE_FCNTL_LOG: ${{ github.workspace }}/.artifacts/sqlite-fcntl-trace/locks.log
           ENTRY_SQLITE_FCNTL_PATH_FILTER: entry-delete-concurrent-replay-
           ENTRY_TEST_PROFILE_CPU_PROF: "0"
           ENTRY_TEST_FIXTURE_TIMING_FILE: ${{ github.workspace }}/.artifacts/unit-test-profile/fixture-timings.jsonl
-        run: npm run test:profile:full
+        run: |
+          set -euo pipefail
+          echo "Node: $(node --version)"
+          echo "Available CPUs: $(node -p 'require("node:os").availableParallelism()')"
+          /usr/bin/time -f 'END_TO_END_PROFILE_TEST_SECONDS=%e' npm run test:profile:full
       - name: Summarize SQLite WAL lock trace
         if: always()
         run: |
