@@ -178,7 +178,7 @@ export function createStockApp({
     const ctx = getStockContext(req);
     try {
       const ledgerId = requireAuthorizedLedgerId(req);
-      const result = ctx.service.recordInventoryPurchase(req.params.id, req.body ?? {}, ledgerId, req.user);
+      const result = ctx.service.recordInventoryPurchase(req.params.id, req.body ?? {}, ledgerId, req.user, req.headers['idempotency-key']);
       return await finishInventoryOperation(req, ctx, ledgerId, result, res);
     } catch (err) {
       return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_PURCHASE_FAILED' });
@@ -189,7 +189,7 @@ export function createStockApp({
     const ctx = getStockContext(req);
     try {
       const ledgerId = requireAuthorizedLedgerId(req);
-      const result = ctx.service.recordInventorySale(req.params.id, req.body ?? {}, ledgerId, req.user);
+      const result = ctx.service.recordInventorySale(req.params.id, req.body ?? {}, ledgerId, req.user, req.headers['idempotency-key']);
       return await finishInventoryOperation(req, ctx, ledgerId, result, res);
     } catch (err) {
       return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_SALE_FAILED' });
@@ -200,7 +200,7 @@ export function createStockApp({
     const ctx = getStockContext(req);
     try {
       const ledgerId = requireAuthorizedLedgerId(req);
-      const result = ctx.service.recordPhysicalCount(req.params.id, req.body ?? {}, ledgerId, req.user);
+      const result = ctx.service.recordPhysicalCount(req.params.id, req.body ?? {}, ledgerId, req.user, req.headers['idempotency-key']);
       if (!result.posting) return res.status(200).json(result);
       return await finishInventoryOperation(req, ctx, ledgerId, result, res);
     } catch (err) {
