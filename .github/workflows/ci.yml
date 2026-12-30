@@ -77,6 +77,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          clean: false
+          persist-credentials: false
 
       # Cache exact production node_modules (pure JS, zero native addons or
       # install scripts) keyed strictly on OS, arch, .nvmrc, and package-lock.json
@@ -160,6 +163,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          clean: false
+          persist-credentials: false
 
       - name: Cache production node_modules
         id: node-modules-cache
