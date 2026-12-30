@@ -91,10 +91,19 @@ export function createStockApp({
       onPosted: (event, _payload, _body, acknowledgement) => {
         stockDb.prepare("UPDATE inventory_movements SET journal_entry_id = ?, posting_status = 'posted' WHERE id = ? AND ledger_id = ?")
           .run(Number(acknowledgement.journalEntryId), Number(event.aggregate_id), Number(ledgerId));
+        stockDb.prepare(`
+          UPDATE stock_inventory_movement_corrections
+          SET status = 'posted', compensating_ledger_event_id = ?, compensating_journal_entry_id = ?
+          WHERE ledger_id = ? AND compensating_movement_id = ?
+        `).run(Number(acknowledgement.eventId), Number(acknowledgement.journalEntryId), Number(ledgerId), Number(event.aggregate_id));
       },
       onDeadLetter: (event) => {
         stockDb.prepare("UPDATE inventory_movements SET posting_status = 'dead_letter' WHERE id = ? AND ledger_id = ?")
           .run(Number(event.aggregate_id), Number(ledgerId));
+        stockDb.prepare(`
+          UPDATE stock_inventory_movement_corrections SET status = 'dead_letter'
+          WHERE ledger_id = ? AND compensating_movement_id = ?
+        `).run(Number(ledgerId), Number(event.aggregate_id));
       },
     });
   }
@@ -206,6 +215,37 @@ export function createStockApp({
       return await finishInventoryOperation(req, ctx, ledgerId, result, res);
     } catch (err) {
       return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_COUNT_FAILED' });
+    }
+  });
+
+  router.post('/api/v1/inventory-movements/:id/reverse', requireAuth, requirePermission('journal.create'), async (req, res) => {
+    const ctx = getStockContext(req);
+    try {
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const result = ctx.service.reverseInventoryMovement(
+        req.params.id,
+        { reversalDate: req.body?.reversalDate, reason: req.body?.reason },
+        ledgerId,
+        req.user,
+        req.headers['idempotency-key']
+      );
+      const audit = resolveAudit?.(req);
+      audit?.record?.({
+        actor: req.user,
+        action: 'stock.inventory.movement_reverse',
+        targetType: 'system',
+        targetId: ledgerId,
+        targetLabel: `Stock movement #${Number(req.params.id)}`,
+        details: {
+          originalMovementId: Number(req.params.id),
+          compensatingMovementId: result.compensatingMovementId,
+          outboxEventId: result.posting?.outboxEventId,
+          reason: String(req.body?.reason || '').trim(),
+        },
+      });
+      return await finishInventoryOperation(req, ctx, ledgerId, result, res);
+    } catch (err) {
+      return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_MOVEMENT_REVERSAL_FAILED', details: err.details || undefined });
     }
   });
 
