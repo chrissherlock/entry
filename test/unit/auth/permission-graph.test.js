@@ -254,15 +254,15 @@ test('settings:dag:read is automatically enabled for Business Owners and Super A
 
 test('Stock correction and delivery recovery are separate capabilities without Books journal authority', () => {
   const reverser = resolveActorCapabilities({ moduleGrants: {}, customCapabilities: ['stock:movement:void'], activeDuty: 'operational' });
-  const releaser = resolveActorCapabilities({ moduleGrants: {}, customCapabilities: ['stock:movement:release'], activeDuty: 'operational' });
+  const releaser = resolveActorCapabilities({ moduleGrants: {}, customCapabilities: ['stock:outbox:release'], activeDuty: 'operational' });
   assert.ok(reverser.capabilities.includes('stock:movement:void'));
   assert.ok(SUBROLE_REGISTRY['stock:movement:reverser']);
   assert.ok(SUBROLE_REGISTRY['stock:movement:reverser'].capabilities.includes('stock:movement:void'));
   assert.ok(SUBROLE_REGISTRY['stock:movement:reverser'].capabilities.every((key) => !key.startsWith('books:journal:')));
-  assert.ok(releaser.capabilities.includes('stock:movement:release'));
-  assert.ok(SUBROLE_REGISTRY['stock:movement:releaser']);
-  assert.ok(SUBROLE_REGISTRY['stock:movement:releaser'].capabilities.includes('stock:movement:release'));
-  assert.ok(SUBROLE_REGISTRY['stock:movement:releaser'].capabilities.every((key) => !key.startsWith('books:journal:')));
+  assert.ok(releaser.capabilities.includes('stock:outbox:release'));
+  assert.ok(SUBROLE_REGISTRY['stock:outbox:releaser']);
+  assert.ok(SUBROLE_REGISTRY['stock:outbox:releaser'].capabilities.includes('stock:outbox:release'));
+  assert.ok(SUBROLE_REGISTRY['stock:outbox:releaser'].capabilities.every((key) => !key.startsWith('books:journal:')));
   for (const capabilities of [reverser.capabilities, releaser.capabilities]) {
     assert.ok(!capabilities.includes('books:journal:create'));
     assert.ok(!capabilities.includes('books:journal:void'));
