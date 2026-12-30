@@ -367,6 +367,28 @@ test('#1202: Books reverses only the exact original Stock event/journal from the
       provenance: stockProvenance('stock.inventory.movement_reverse', 56, 560),
     }), (error) => error.status === 400 || error.status === 403);
 
+    assert.throws(() => events.processLedgerEvent({
+      idempotencyKey: 'stock-reversal-wrong-ledger-1202',
+      eventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED',
+      sourceSystem: 'entry.stock',
+      sourceModuleGuid: moduleGuid,
+      entityId: 'default',
+      ledgerId: 999,
+      effectiveDate: '2026-12-31',
+      externalRef: 'stock-inventory-movement:56',
+      description: 'Reject a Stock reversal for another ledger',
+      payload: {
+        originalMovementId: 55, originalBooksEventId: original.eventId,
+        originalJournalEntryId: original.journalEntryId, compensatingMovementId: 56,
+        originalEventType: 'STOCK_INVENTORY_PURCHASED',
+        reason: 'The original event belongs to a different ledger.',
+        reversalDate: '2026-12-31',
+      },
+      verifiedModuleProducer: true,
+      verifiedProvenance: true,
+      provenance: stockProvenance('stock.inventory.movement_reverse', 56, 560),
+    }), (error) => error.status === 404 || error.status === 409);
+
     const reversal = events.processLedgerEvent({
       idempotencyKey: 'stock-reversal-event-1202',
       eventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED',
