@@ -513,6 +513,7 @@ test('#1202: posted Stock movement reversal restores only the exact latest costi
     assert.ok(reversed.compensatingMovementId > originalMovementId);
     assert.equal(reversed.item.quantityOnHand, 0);
     assert.equal(reversed.item.totalValueCents, 0);
+    assert.deepEqual(reversed.item.fifoLayers, []);
     assert.equal(reversed.posting.status, 'pending');
 
     const original = db.prepare('SELECT posting_status, journal_entry_id FROM inventory_movements WHERE id = ?').get(originalMovementId);
@@ -590,6 +591,58 @@ test('#1202: Stock refuses automatic reversal when later movements or missing co
     assert.throws(() => inventory.reverseInventoryMovement(firstMovement.id, {
       reversalDate: '2026-12-31', reason: 'The original purchase must not overwrite later stock sales.',
     }, 1, null, 'stock-reversal-unsafe-command-001'), (error) => error.code === 'STOCK_MOVEMENT_NOT_LATEST');
+  } finally {
+    db.close();
+  }
+});
+
+
+test('#1202: Stock compensation rolls back atomically when the compensating outbox insert fails', () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventory = createInventory(db, { entityId: 'entity-stock-reversal-rollback' });
+    const item = inventory.createInventoryItem({
+      sku: 'REVERSAL-ROLLBACK',
+      name: 'Reversal Rollback Item',
+      costingMethod: 'fifo',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 1);
+    const purchase = inventory.recordInventoryPurchase(item.id, {
+      movementDate: '2026-12-30',
+      quantity: 4,
+      unitCostCents: 875,
+      offsetAccountId: 1100,
+    }, 1, null, 'stock-reversal-rollback-purchase');
+    const originalMovementId = db.prepare('SELECT id FROM inventory_movements WHERE item_id = ?').get(item.id).id;
+    db.prepare(`
+      UPDATE stock_inventory_outbox
+      SET status = 'posted', ledger_event_id = 711, journal_entry_id = 911
+      WHERE id = ?
+    `).run(purchase.posting.outboxEventId);
+    db.prepare(`
+      UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 911 WHERE id = ?
+    `).run(originalMovementId);
+
+    db.exec(`
+      CREATE TRIGGER inject_stock_compensation_outbox_failure
+      BEFORE INSERT ON stock_inventory_outbox
+      WHEN NEW.event_type = 'STOCK_INVENTORY_MOVEMENT_REVERSED'
+      BEGIN
+        SELECT RAISE(ABORT, 'injected Stock compensation outbox failure');
+      END;
+    `);
+    assert.throws(() => inventory.reverseInventoryMovement(originalMovementId, {
+      reversalDate: '2026-12-31',
+      reason: 'The purchase must be reversed but the outbox insert is faulted.',
+    }, 1, null, 'stock-reversal-rollback-command'), /injected Stock compensation outbox failure/);
+
+    const unchanged = inventory.getInventoryItem(item.id, 1);
+    assert.equal(unchanged.quantityOnHand, 4);
+    assert.equal(unchanged.totalValueCents, 3500);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM inventory_movements WHERE item_id = ?').get(item.id).count, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_movement_corrections WHERE original_movement_id = ?').get(originalMovementId).count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_outbox WHERE event_type = ?').get('STOCK_INVENTORY_MOVEMENT_REVERSED').count, 0);
   } finally {
     db.close();
   }
