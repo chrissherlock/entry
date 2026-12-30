@@ -154,6 +154,42 @@ This section governs a correction to a Stock perpetual-inventory movement after 
 11. **Pending/failed compensation.** Until Books acknowledges the reversal, Stock must expose the correction as pending or failed and must not present the original as reversed or release a replacement movement. After acknowledgement, Stock records the Books event/journal IDs and atomically finalises the reversal state. If Books commits but the response is lost, idempotent retry returns the original IDs.
 12. **Reconciliation lineage.** Stock-to-Books reconciliation must report the original and compensating movements separately and pair them through durable source/Books references. The net balance must be computed from the immutable movement chain; missing, duplicate, mismatched or unacknowledged compensation is an exception, never an in-balance zero.
 
+### Costing-method rules for posted movement correction
+
+A full reversal is not permission to subtract the original movement's stored amount from the current item balance. The costing method must be replayed from the original movement's position in the item's effective movement sequence, and all resulting effects must remain append-only. The replay is a deterministic calculation over immutable source movements; it does not rewrite an already posted movement, outbox event, Books event or journal.
+
+#### Common correction rules
+
+1. Corrections are evaluated within the original item's entity, ledger and costing-method history. The effective-date ordering and deterministic tie-breaker for movements must be stable and persisted; a correction must not silently reorder unrelated movements.
+2. Reconstruct the costing state immediately before the original movement, apply the proposed inverse/corrected facts, then replay every subsequent movement for that item in sequence.
+3. Validate every replayed issue/dispatch against available quantity and value. If the corrected history would make any later issue impossible (including negative quantity or an unavailable FIFO layer), reject the correction until the affected downstream movements have been separately reversed/corrected in a valid sequence. Never manufacture negative stock or zero-cost stock to make replay pass.
+4. Compare each replayed movement's recalculated cost effect with the immutable amount already posted. Preserve the original posting and emit linked, append-only valuation/COGS compensation events for each changed downstream financial effect, plus any resulting on-hand inventory valuation delta. Books constructs the compensating journals from typed Stock facts; Stock never sends journal lines.
+5. Do not mark the original reversal complete, or release a replacement transaction, until the complete set of required compensation events is durably accepted by Books. A partial set remains pending/failed and is visible as an exception.
+6. Preserve links among the original movement, reversal/correction command, affected downstream movements, valuation adjustments, Books events and journals. Reconciliation reports the gross immutable entries and their linked net effect.
+7. Use integer minor units and the existing deterministic rounding policy at every movement boundary. Replaying the sequence must be deterministic and reproduce the same cents on repeated execution. Any rounding residual is assigned only by the documented method rule; it must not be silently discarded.
+
+#### FIFO (first-in, first-out)
+
+- Each receipt creates an immutable cost layer identified by its source movement, with original quantity and unit cost/landed-cost basis.
+- Each issue records the exact layer allocations consumed (layer identity, quantity and carrying amount), not merely a blended movement total. Those allocations are required audit data and must be immutable.
+- A receipt reversal removes the unconsumed remainder of its original layer and replays later layer allocations from the correction point. A price/basis correction re-costs only the downstream issues that consumed that layer, together with any remaining quantity in that layer.
+- If the original layer has already been consumed, its reversal/correction is not performed by pretending the layer still exists. Replay must calculate whether later issues can be fulfilled from the remaining eligible layers. If not, reject until the affected issues are reversed/corrected.
+- Recalculated COGS differences for affected issues and the on-hand inventory valuation difference are recorded as separate linked compensating financial effects. The historical allocations and posted journals remain unchanged.
+- A reversal of an issue restores the exact original layer quantities and carrying amounts to their source layers through a new compensating movement; it does not create a new receipt layer at today's cost.
+
+#### Moving weighted-average (perpetual weighted average)
+
+- After each receipt, calculate the moving average from the total carrying value and quantity immediately before the receipt plus the receipt's capitalised cost and quantity. Each subsequent issue is costed at the moving average in force immediately before that issue.
+- A correction to a receipt or issue requires replaying the moving-average calculation from that point through every subsequent movement for the item. Do not reverse an old receipt by subtracting its original cost from today's balance, and do not value the correction using today's average.
+- Recalculate each subsequent issue's cost using the corrected moving average. Compare it with the immutable amount originally posted and emit a separate linked COGS/inventory valuation compensation for the difference. Also record any difference in the ending on-hand inventory valuation.
+- If replay makes a later issue exceed available quantity, reject the correction until the affected issue chain is corrected. If only costs change, keep the original issues and journals immutable and post the calculated delta through compensating events.
+- Apply the existing symmetric half-away-from-zero rounding rule at each movement boundary. When quantity reaches zero, absorb the final-unit rounding remainder so the inventory carrying value returns to exactly zero cents. Replaying the same movement sequence must produce identical results.
+- A reversal of an issue restores the exact quantity and carrying-value effect of that issue into the replayed moving-average sequence; it is not priced at the current average.
+
+#### Period and reporting treatment
+
+The costing replay determines the operational and subledger valuation effects; it does not override Books' accounting-period controls. Books must apply the original and compensating events' effective dates and period-lock rules. A correction affecting a closed/prior reporting period must follow the applicable accounting policy and authorised prior-period correction workflow; it must not silently backdate, shift to the current period or bypass a lock. Material prior-period error treatment is governed by the applicable reporting framework and accounting policy, not by the Stock costing algorithm.
+
 ### Canonical reversal event
 
 The Books receiver contract will add a dedicated event type, `STOCK_INVENTORY_MOVEMENT_REVERSED`. Its minimum business payload is:
