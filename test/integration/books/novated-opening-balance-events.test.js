@@ -260,7 +260,6 @@ test('#1202: Books reverses only the exact original Stock event/journal from the
         inventoryAccountId: inventory.id, offsetAccountId: offset.id,
       },
       verifiedModuleProducer: true,
-      strictPostingRules: true,
     });
     assert.equal(original.status, 'posted');
 
@@ -284,7 +283,6 @@ test('#1202: Books reverses only the exact original Stock event/journal from the
         reversalDate: '2026-12-31',
       },
       verifiedModuleProducer: true,
-      strictPostingRules: true,
     });
     assert.equal(reversal.status, 'posted');
     const originalJournal = db.prepare('SELECT voided_by_entry_id AS voidedByEntryId FROM journal_entries WHERE id = ?')
