@@ -27,7 +27,7 @@ async function waitForReady(url, child, logFile) {
       try {
         log = fs.readFileSync(logFile, 'utf8').slice(-12_000);
       } catch {}
-      throw new Error(`Isolated Entry server exited before readiness (code=${child.exitCode}, signal=${child.signalCode}).\\n${log}`);
+      throw new Error(`Isolated Entry server exited before readiness (code=${child.exitCode}, signal=${child.signalCode}).\n${log}`);
     }
     try {
       const response = await fetch(url);
@@ -44,7 +44,7 @@ async function waitForReady(url, child, logFile) {
   try {
     log = fs.readFileSync(logFile, 'utf8').slice(-12_000);
   } catch {}
-  throw new Error(`Timed out waiting for isolated Entry server at ${url}: ${lastError?.message || 'readiness endpoint did not become ready'}.\\n${log}`);
+  throw new Error(`Timed out waiting for isolated Entry server at ${url}: ${lastError?.message || 'readiness endpoint did not become ready'}.\n${log}`);
 }
 
 async function stopServer(child) {
@@ -75,6 +75,7 @@ const test = base.extend({
     const baseURL = `http://127.0.0.1:${port}`;
 
     fs.mkdirSync(artifactDir, { recursive: true, mode: 0o700 });
+    const logFd = fs.openSync(logFile, 'a');
     const child = spawn('bash', ['scripts/playwright-server.sh'], {
       cwd: rootDir,
       env: {
@@ -86,8 +87,9 @@ const test = base.extend({
         ENTRY_E2E_DATA_DIR: dataDir,
         ENTRY_E2E_ARTIFACT_DIR: artifactDir,
       },
-      stdio: ['ignore', 'ignore', 'ignore'],
+      stdio: ['ignore', logFd, logFd],
     });
+    fs.closeSync(logFd);
 
     try {
       await waitForReady(`${baseURL}/readyz`, child, logFile);
