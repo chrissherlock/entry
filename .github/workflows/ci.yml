@@ -418,7 +418,7 @@ jobs:
           npm audit --package-lock-only
 
   browser-e2e:
-    name: Playwright — ${{ matrix.name }}
+    name: Playwright test shard ${{ matrix.shard }}/6
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
