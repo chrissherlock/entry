@@ -1,4 +1,4 @@
-import { expect, test as base } from '@playwright/test';
+import { expect, test as base } from './fixtures/test.js';
 import {
   getCurrentPrincipal,
   loginPrincipal,
@@ -38,11 +38,12 @@ const test = base.extend({
       pageCount: page.context().pages().length,
     }));
   },
-  entryEnvironment: [async ({}, use, workerInfo) => {
-    const baseURL = workerInfo.project.use.baseURL;
-    const dataDir = workerInfo.project.use.entryDataDir;
+  entryEnvironment: [async ({ entryServer }, use) => {
     const startedAt = performance.now();
-    const environment = await provisionEntryEnvironment({ baseURL, dataDir });
+    const environment = await provisionEntryEnvironment({
+      baseURL: entryServer.baseURL,
+      dataDir: entryServer.dataDir,
+    });
     console.log('[e2e-timing] entryEnvironment fixture ready', JSON.stringify({
       elapsedMs: Math.round(performance.now() - startedAt),
       systemSlug: environment.system.slug,
@@ -51,10 +52,9 @@ const test = base.extend({
   }, { scope: 'worker' }],
 });
 
-// These tests share one worker-scoped, stateful ERP environment. If a test or
-// provisioning step fails, skip the remaining journey rather than starting a
-// replacement worker against a Catalog whose in-memory credentials were lost.
-test.describe.configure({ mode: 'serial' });
+// Tests may share state within a worker, but never across workers. Playwright
+// can therefore schedule independent scenarios concurrently with safe,
+// worker-owned Catalog and ERP databases.
 
 // This file provisions and handles ephemeral credentials. Do not retain
 // browser traces, screenshots or video that could capture sessions or secrets.
