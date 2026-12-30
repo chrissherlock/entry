@@ -278,6 +278,50 @@ test('#1202: Books reverses only the exact original Stock event/journal from the
     });
     assert.equal(original.status, 'posted');
 
+    assert.throws(() => events.processLedgerEvent({
+      idempotencyKey: 'stock-reversal-wrong-guid-1202',
+      eventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED',
+      sourceSystem: 'entry.stock',
+      sourceModuleGuid: 'different-stock-module-instance',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-12-31',
+      externalRef: 'stock-inventory-movement:56',
+      description: 'Reject cross-instance Stock reversal',
+      payload: {
+        originalMovementId: 55, originalBooksEventId: original.eventId,
+        originalJournalEntryId: original.journalEntryId, compensatingMovementId: 56,
+        originalEventType: 'STOCK_INVENTORY_PURCHASED',
+        reason: 'The wrong Stock module instance must be rejected.',
+        reversalDate: '2026-12-31',
+      },
+      verifiedModuleProducer: true,
+      verifiedProvenance: true,
+      provenance: stockProvenance('stock.inventory.movement_reverse', 56, 560),
+    }), (error) => error.status === 409 && error.code === 'STOCK_MOVEMENT_REVERSAL_JOURNAL_INVALID');
+
+    assert.throws(() => events.processLedgerEvent({
+      idempotencyKey: 'stock-reversal-wrong-entity-1202',
+      eventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED',
+      sourceSystem: 'entry.stock',
+      sourceModuleGuid: moduleGuid,
+      entityId: 'different-entity',
+      ledgerId: 1,
+      effectiveDate: '2026-12-31',
+      externalRef: 'stock-inventory-movement:56',
+      description: 'Reject cross-entity Stock reversal',
+      payload: {
+        originalMovementId: 55, originalBooksEventId: original.eventId,
+        originalJournalEntryId: original.journalEntryId, compensatingMovementId: 56,
+        originalEventType: 'STOCK_INVENTORY_PURCHASED',
+        reason: 'The wrong entity must be rejected.',
+        reversalDate: '2026-12-31',
+      },
+      verifiedModuleProducer: true,
+      verifiedProvenance: true,
+      provenance: stockProvenance('stock.inventory.movement_reverse', 56, 560),
+    }), (error) => error.status === 409 && error.code === 'STOCK_MOVEMENT_REVERSAL_ORIGIN_MISMATCH');
+
     const reversal = events.processLedgerEvent({
       idempotencyKey: 'stock-reversal-event-1202',
       eventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED',
