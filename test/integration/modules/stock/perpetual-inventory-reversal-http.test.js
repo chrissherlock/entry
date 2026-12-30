@@ -63,6 +63,7 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => 1,
     inMemory: true,
+    outboxRetryPolicy: { nextRetryAt: () => new Date(0).toISOString() },
   }));
   stockApp.use((error, _req, res, _next) => res.status(error.status || 500).json({
     error: error.message, code: error.code || 'INTERNAL_ERROR', details: error.details || null,
@@ -73,6 +74,7 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
     await new Promise((resolve) => stockServer.close(resolve));
     await new Promise((resolve) => booksServer.close(resolve));
     booksDb.close();
+    globalThis.fetch = originalFetch;
     if (originalBooksUrl === undefined) delete process.env.ENTRY_BOOKS_BASE_URL;
     else process.env.ENTRY_BOOKS_BASE_URL = originalBooksUrl;
   });
@@ -120,6 +122,26 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   assert.ok(originalMovementId > 0);
   assert.equal(Number(originalEvent.journalEntryId), Number(purchase.posting.journalEntryId));
 
+  const originalFetch = globalThis.fetch;
+  let failBeforeBooksCommit = true;
+  let loseBooksAcknowledgement = true;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith(booksUrl) && JSON.parse(init?.body || '{}').eventType === 'STOCK_INVENTORY_MOVEMENT_REVERSED') {
+      if (failBeforeBooksCommit) {
+        failBeforeBooksCommit = false;
+        throw new Error('Injected Stock reversal delivery failure before Books commit.');
+      }
+      const response = await originalFetch(input, init);
+      if (loseBooksAcknowledgement) {
+        loseBooksAcknowledgement = false;
+        throw new Error('Injected Stock reversal response loss after Books commit.');
+      }
+      return response;
+    }
+    return originalFetch(input, init);
+  };
+
   const reversalResponse = await fetch(`${baseUrl}/inventory-movements/${originalMovementId}/reverse`, {
     method: 'POST',
     headers: { ...headers, 'Idempotency-Key': 'stock-e2e-reversal-1202' },
@@ -128,25 +150,47 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
       reason: 'The original stock receipt was assigned to the wrong item.',
     }),
   });
-  assert.equal(reversalResponse.status, 201, JSON.stringify(await reversalResponse.clone().json()));
+  assert.equal(reversalResponse.status, 202, JSON.stringify(await reversalResponse.clone().json()));
   const reversal = await reversalResponse.json();
-  assert.equal(reversal.posting.status, 'posted');
+  assert.equal(reversal.posting.status, 'failed');
   assert.equal(reversal.item.quantityOnHand, 0);
   assert.equal(reversal.item.totalValueCents, 0);
   assert.ok(reversal.compensatingMovementId);
 
+  const beforeCommitRetry = await fetch(`${baseUrl}/inventory-outbox/dispatch`, {
+    method: 'POST', headers,
+  });
+  assert.equal(beforeCommitRetry.status, 200);
+  const beforeCommitResult = await beforeCommitRetry.json();
+  assert.equal(beforeCommitResult.failed, 1);
+
+  const lostAckRetry = await fetch(`${baseUrl}/inventory-outbox/dispatch`, {
+    method: 'POST', headers,
+  });
+  assert.equal(lostAckRetry.status, 200);
+  const lostAckResult = await lostAckRetry.json();
+  assert.equal(lostAckResult.posted, 1);
+  globalThis.fetch = originalFetch;
+
+  const reversalEvent = booksDb.prepare(`
+    SELECT id, journal_entry_id AS journalEntryId
+    FROM ledger_events_inbox WHERE event_type = 'STOCK_INVENTORY_MOVEMENT_REVERSED'
+  `).get();
+  assert.ok(reversalEvent);
+  const reversalJournalEntryId = Number(reversalEvent.journalEntryId);
+
   const originalJournal = booksDb.prepare('SELECT voided_by_entry_id AS voidedByEntryId FROM journal_entries WHERE id = ?')
     .get(purchase.posting.journalEntryId);
-  assert.equal(originalJournal.voidedByEntryId, reversal.posting.journalEntryId);
+  assert.equal(originalJournal.voidedByEntryId, reversalJournalEntryId);
   const reversalJournal = booksDb.prepare('SELECT created_by_user_id AS actorId, source_module_key AS moduleKey FROM journal_entries WHERE id = ?')
-    .get(reversal.posting.journalEntryId);
+    .get(reversalJournalEntryId);
   assert.equal(reversalJournal.actorId, 2);
   assert.equal(reversalJournal.moduleKey, 'entry.stock');
   const reversalInbox = booksDb.prepare(`
     SELECT initiating_actor_id AS initiatingActorId, dispatcher_actor_id AS dispatcherActorId,
            provenance_verified AS provenanceVerified, source_action_ref AS sourceActionRef
     FROM ledger_events_inbox WHERE id = ?
-  `).get(reversal.posting.ledgerEventId);
+  `).get(reversalEvent.id);
   assert.equal(reversalInbox.initiatingActorId, '2');
   assert.equal(reversalInbox.dispatcherActorId, '1');
   assert.equal(reversalInbox.provenanceVerified, 1);
