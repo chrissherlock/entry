@@ -4,6 +4,19 @@ import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createLedgerEventsService } from '../../../src/models/accounting/ledger-events.js';
 
+function stockProvenance(sourceActionRef, movementId, outboxId) {
+  return {
+    initiatingActorId: '1',
+    initiatingActorType: 'human',
+    initiatingActorLabel: 'stock.operator',
+    initiatedAt: '2026-12-31T00:00:00.000Z',
+    sourceActionRef,
+    sourceRecordRef: `inventory_movements:${movementId}`,
+    sourceAuditRef: `stock_audit:${movementId}`,
+    sourceEventRef: `stock_inventory_outbox:${outboxId}`,
+  };
+}
+
 test('Books posts one balanced profile-scoped Novated opening event for multiple vehicle deeds', () => {
   let db = null;
   try {
@@ -238,7 +251,7 @@ test('Books rejects wrong-type and wrong-role Novated opening accounts without c
 test('#1202: Books reverses only the exact original Stock event/journal from the same signed module instance', () => {
   let db = null;
   try {
-    db = createDatabase(':memory:');
+    db = createDatabase(':memory:', { seedDefaultAdmin: true });
     const ledger = createLedger(db);
     const events = createLedgerEventsService(db, ledger);
     const inventory = ledger.createAccount({ code: 'STK-REV-INV', name: 'Stock Inventory Asset', type: 'asset' }, 1);
@@ -260,6 +273,10 @@ test('#1202: Books reverses only the exact original Stock event/journal from the
         inventoryAccountId: inventory.id, offsetAccountId: offset.id,
       },
       verifiedModuleProducer: true,
+      verifiedProvenance: true,
+      provenance: stockProvenance('stock.inventory.purchase', 66, 660),
+      verifiedProvenance: true,
+      provenance: stockProvenance('stock.inventory.purchase', 55, 550),
     });
     assert.equal(original.status, 'posted');
 
@@ -283,6 +300,8 @@ test('#1202: Books reverses only the exact original Stock event/journal from the
         reversalDate: '2026-12-31',
       },
       verifiedModuleProducer: true,
+      verifiedProvenance: true,
+      provenance: stockProvenance('stock.inventory.movement_reverse', 56, 560),
     });
     assert.equal(reversal.status, 'posted');
     const originalJournal = db.prepare('SELECT voided_by_entry_id AS voidedByEntryId FROM journal_entries WHERE id = ?')
@@ -321,6 +340,8 @@ test('#1202: Books reverses only the exact original Stock event/journal from the
         reversalDate: '2026-12-31',
       },
       verifiedModuleProducer: true,
+      verifiedProvenance: true,
+      provenance: stockProvenance('stock.inventory.movement_reverse', 56, 560),
     });
     assert.equal(replay.idempotentReplay, true);
     assert.equal(replay.journalEntryId, reversal.journalEntryId);
@@ -342,6 +363,8 @@ test('#1202: Books reverses only the exact original Stock event/journal from the
         reversalDate: '2026-12-31',
       },
       verifiedModuleProducer: true,
+      verifiedProvenance: true,
+      provenance: stockProvenance('stock.inventory.movement_reverse', 57, 570),
     }), (error) => error.status === 409 && error.code === 'STOCK_MOVEMENT_REVERSAL_JOURNAL_INVALID');
   } finally {
     db?.close();
@@ -389,6 +412,8 @@ test('#1202: Books accepts a same-producer Stock reversal when a single-database
         reversalDate: '2026-12-31',
       },
       verifiedModuleProducer: true,
+      verifiedProvenance: true,
+      provenance: stockProvenance('stock.inventory.movement_reverse', 67, 670),
     });
     assert.equal(reversal.status, 'posted');
     const originalJournal = db.prepare('SELECT voided_by_entry_id AS voidedByEntryId, source_module_guid AS sourceModuleGuid FROM journal_entries WHERE id = ?')
