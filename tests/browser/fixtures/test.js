@@ -4,6 +4,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test as base, expect } from '@playwright/test';
+import { provisionEntryEnvironment } from './entry-environment.js';
 
 async function reservePort() {
   const server = net.createServer();
@@ -74,6 +75,26 @@ async function stopServer(child) {
 }
 
 const test = base.extend({
+  context: async ({ context }, use, testInfo) => {
+    const acquiredAt = performance.now();
+    console.log(`[e2e-timing] browser context acquired: ${testInfo.title}`);
+    await use(context);
+    console.log('[e2e-timing] browser context released', JSON.stringify({
+      title: testInfo.title,
+      contextLifetimeMs: Math.round(performance.now() - acquiredAt),
+      pageCount: context.pages().length,
+    }));
+  },
+  page: async ({ page }, use, testInfo) => {
+    const acquiredAt = performance.now();
+    console.log(`[e2e-timing] page fixture acquired: ${testInfo.title}`);
+    await use(page);
+    console.log('[e2e-timing] page fixture released', JSON.stringify({
+      title: testInfo.title,
+      fixtureLifetimeMs: Math.round(performance.now() - acquiredAt),
+      pageCount: page.context().pages().length,
+    }));
+  },
   entryServer: [async ({}, use, workerInfo) => {
     const rootDir = process.cwd();
     const runId = process.env.ENTRY_E2E_RUN_ID || String(process.pid);
@@ -121,6 +142,18 @@ const test = base.extend({
         shutdownMs: Math.round(performance.now() - shutdownStartedAt),
       }));
     }
+  }, { scope: 'worker' }],
+  entryEnvironment: [async ({ entryServer }, use) => {
+    const startedAt = performance.now();
+    const environment = await provisionEntryEnvironment({
+      baseURL: entryServer.baseURL,
+      dataDir: entryServer.dataDir,
+    });
+    console.log('[e2e-timing] entryEnvironment fixture ready', JSON.stringify({
+      elapsedMs: Math.round(performance.now() - startedAt),
+      systemSlug: environment.system.slug,
+    }));
+    await use(environment);
   }, { scope: 'worker' }],
   baseURL: async ({ entryServer }, use) => {
     await use(entryServer.baseURL);
