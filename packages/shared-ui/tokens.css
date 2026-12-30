@@ -111,6 +111,14 @@
   --ux-env-nonprod-fg: var(--warning-800);
   --ux-env-nonprod-border: hsl(32, 78%, 52%);
 
+  /* Semantic warning & danger surfaces (>= 7:1 AAA contrast in Light & Dark) */
+  --ux-warning: hsl(32, 82%, 44%);
+  --ux-warning-bg: var(--warning-100);
+  --ux-warning-text: var(--warning-800);
+  --ux-danger: var(--danger-700);
+  --ux-danger-bg: var(--danger-100);
+  --ux-danger-text: var(--danger-800);
+
   /* Two-part elevation shadow scale */
   --ux-shadow-sm: 0 1px 2px hsla(222, 47%, 11%, 0.06), 0 1px 1px hsla(222, 47%, 11%, 0.04);
   --ux-shadow-md: 0 6px 18px hsla(222, 47%, 11%, 0.08), 0 2px 4px hsla(222, 47%, 11%, 0.05);
@@ -145,6 +153,13 @@
   --ux-env-nonprod-bg: hsl(28, 66%, 18%);
   --ux-env-nonprod-fg: hsl(44, 96%, 86%);
   --ux-env-nonprod-border: hsl(34, 88%, 58%);
+
+  --ux-warning: hsl(38, 92%, 62%);
+  --ux-warning-bg: hsl(28, 66%, 18%);
+  --ux-warning-text: hsl(44, 96%, 86%);
+  --ux-danger: hsl(0, 84%, 66%);
+  --ux-danger-bg: hsl(0, 56%, 20%);
+  --ux-danger-text: hsl(0, 92%, 88%);
 
   --ux-shadow-sm: 0 1px 2px hsla(222, 60%, 3%, 0.35);
   --ux-shadow-md: 0 8px 24px hsla(222, 60%, 3%, 0.45);
