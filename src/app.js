@@ -1521,12 +1521,14 @@ export function createApp(dbOrCatalog, options = {}) {
     const customRoleAssignment = erpStore ? erpStore.getUserCustomRoles(req.user.id) : null;
     const customCapabilities = customRoleAssignment ? customRoleAssignment.capabilities : [];
     // Custom-role scope metadata is stored separately from capability grants.
-    const effectiveScopes = resolveEffectiveCustomRoleScopes({
-      userAccessTiers: req.user.accessTiers,
-      customAccessTiers: customRoleAssignment?.accessTiers,
-      userFieldScopes: req.user.fieldScopes,
-      customFieldScopes: customRoleAssignment?.fieldScopes,
-    });
+    const effectiveScopes = String(activeDuty || '').toLowerCase() === 'admin'
+      ? { accessTiers: ['general'], fieldScopes: [] }
+      : resolveEffectiveCustomRoleScopes({
+          userAccessTiers: req.user.accessTiers,
+          customAccessTiers: customRoleAssignment?.accessTiers,
+          userFieldScopes: req.user.fieldScopes,
+          customFieldScopes: customRoleAssignment?.fieldScopes,
+        });
     const accessTiers = effectiveScopes.accessTiers;
     const fieldScopes = effectiveScopes.fieldScopes;
 
