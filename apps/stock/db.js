@@ -269,6 +269,7 @@ export function ensureStockAppSchema(db) {
       OR NEW.description IS NOT OLD.description
       OR NEW.payload_json IS NOT OLD.payload_json
       OR (OLD.initiating_provenance_json IS NOT NULL
+        AND OLD.initiating_provenance_json <> ''
         AND NEW.initiating_provenance_json IS NOT OLD.initiating_provenance_json)
       OR NEW.created_at IS NOT OLD.created_at
     BEGIN
