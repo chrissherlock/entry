@@ -195,6 +195,23 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
       .get(purchaseBody.posting.journalEntryId);
     assert.ok(postedInvJe);
 
+    // The real Stock HTTP -> shared outbox -> Books HTTP path must preserve the
+    // initiating human operator in Books, independently of the dispatcher audit.
+    const stockLedgerEvent = ctx.db.prepare(`
+      SELECT initiating_actor_id, initiating_actor_type, initiating_actor_label,
+             dispatcher_actor_id, provenance_verified, source_action_ref, source_record_ref
+      FROM ledger_events_inbox
+      WHERE id = ?
+    `).get(Number(purchaseBody.posting.ledgerEventId));
+    assert.ok(stockLedgerEvent, 'Books must persist the Stock ledger-event inbox record');
+    assert.equal(String(stockLedgerEvent.initiating_actor_id), String(ownerUser.id));
+    assert.equal(stockLedgerEvent.initiating_actor_type, 'human');
+    assert.equal(stockLedgerEvent.initiating_actor_label, 'ops.user');
+    assert.ok(stockLedgerEvent.dispatcher_actor_id, 'Books must separately persist the authenticated dispatcher actor');
+    assert.equal(Number(stockLedgerEvent.provenance_verified), 1);
+    assert.equal(stockLedgerEvent.source_action_ref, 'stock.inventory.purchase');
+    assert.match(stockLedgerEvent.source_record_ref, /^inventory_movements:\\d+$/);
+
     // Dead-letter replay must reuse the original Books event identity and must not duplicate the journal.
     const journalCountBeforeReplay = ctx.db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count;
     const stockDb = openStockDatabase(path.join(tmpDir, 'apps', 'stock', `${sys.slug}.db`));
