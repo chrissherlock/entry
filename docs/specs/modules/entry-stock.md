@@ -313,7 +313,7 @@ sequenceDiagram
 
 The Stock Movement Reverser subrole (`stock:movement:reverser`) authorises a user to request a Stock-owned correction of an eligible posted movement. It does **not** grant Books journal creation, approval or void permissions. Stock emits a signed, typed compensation event. Books independently validates the original Books-owned event/journal, entity and ledger scope, module identity, duplicate-reversal state, accounting period and completed-reconciliation controls, then constructs the inverse journal from its own persisted evidence. The Stock user cannot supply journal lines, account IDs or debit/credit directions. A Books rejection leaves the Stock correction unresolved; the UI must not describe it as posted.
 
-The Stock Outbox Reader subrole (`stock:outbox:reader`) authorises inspection of outbox events and replay history. The Stock Outbox Releaser subrole (`stock:outbox:releaser`) authorises dispatch/replay of eligible immutable outbox events only; it includes the reader prerequisites. It reuses the original payload and idempotency identity; it cannot edit an event, create a new movement, or reverse an already-posted event. Reversal and delivery recovery are separate capabilities and must not be bundled with `books:journal:create`.
+The Stock Outbox Viewer subrole (`stock:outbox:viewer`) authorises inspection of outbox events and replay history. The Stock Outbox Releaser subrole (`stock:outbox:releaser`) authorises dispatch/replay of eligible immutable outbox events only; it includes the reader prerequisites. It reuses the original payload and idempotency identity; it cannot edit an event, create a new movement, or reverse an already-posted event. Reversal and delivery recovery are separate capabilities and must not be bundled with `books:journal:create`.
 
 ### 8.2 Actor & Use-Case Diagram (UML Use-Case)
 
@@ -366,9 +366,9 @@ Base path: `/stock/api/v1`.
 | `POST /warehouses` · `POST /transfers` | Manage warehouses and value-neutral transfers | `stock:item:manage` / `stock:movement:create` |
 | `POST /consumables` · `POST /consumables/:id/{purchase,consume}` | Manage expiry-tracked consumables (FEFO) | `stock:movement:create` |
 | `GET /consumables/alerts` | Low-stock and approaching-expiry alert feed | `stock:item:read` |
-| `GET /outbox` | Inspect Stock outbox events | `stock:outbox:reader` |
+| `GET /outbox` | Inspect Stock outbox events | `stock:outbox:viewer` |
 | `POST /outbox/dispatch` | Dispatch eligible ready/failed deliveries (`#496`, `#1110`) | `stock:outbox:releaser` |
-| `GET /inventory-outbox/:id/replays` | Inspect replay history for one core inventory event | `stock:outbox:reader` |
+| `GET /inventory-outbox/:id/replays` | Inspect replay history for one core inventory event | `stock:outbox:viewer` |
 | `POST /inventory-outbox/:id/replay` | Requeue one dead-lettered core inventory event without changing its payload or Books idempotency key; requires a reason and explicit period-reopen confirmation when applicable | `stock:outbox:releaser` |
 | `GET /inventory-outbox/:id/replays` | Inspect append-only replay history, including the authenticated principal, reason and prior rejection | `ledger.view` |
 | `GET /reconciliation/control-balances?asOf=YYYY-MM-DD` | Tie out total stock valuation to `1300` Inventory Asset | `stock:item:read` |
