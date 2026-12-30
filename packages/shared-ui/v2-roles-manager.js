@@ -864,7 +864,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
             return `<tr>
               <td style="${borderTop}padding:13px 16px 10px 0;font-weight:600;font-size:var(--text-sm);color:var(--ux-text-primary);white-space:nowrap;width:185px;vertical-align:top;line-height:1.3;">${esc(formatResourceLabel(resource, mod.module))}</td>
               <td style="${borderTop}padding:8px 0 10px;vertical-align:top;">
-                <select class="v2-input" data-subrole-select="${esc(rowKey)}" aria-label="${esc(`${mod.label} ${formatResourceLabel(resource, mod.module)} subrole`)}" style="display:block;width:320px;max-width:100%;height:34px;min-height:34px;padding:4px 10px;font-size:var(--text-sm);${selectBorder}">
+                <select class="v2-input" data-subrole-select="${esc(rowKey)}" aria-label="${esc(`${mod.label} ${formatResourceLabel(resource, mod.module)} subrole`)}" style="display:block;width:320px;max-width:100%;min-height:36px;padding:6px 32px 6px 10px;font-size:var(--text-sm);${selectBorder}">
                   ${optionsHtml}
                 </select>
                 <div style="margin-top:4px;">${permsSummaryHtml}</div>
@@ -1163,7 +1163,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
           <h4 style="margin:0;">Specialized Module Domain Roles (${esc(domainRoles.length)})</h4>
           <label style="display:inline-flex;align-items:center;gap:8px;font-size:var(--text-xs);color:var(--ux-text-secondary);">
             <span>Module</span>
-            <select id="v2-domain-module-filter" class="v2-input" aria-label="Filter specialized module domain roles by module" style="width:210px;height:32px;min-height:32px;padding:3px 8px;font-size:var(--text-xs);">
+            <select id="v2-domain-module-filter" class="v2-input" aria-label="Filter specialized module domain roles by module" style="width:210px;min-height:32px;padding:4px 30px 4px 8px;font-size:var(--text-xs);">
               <option value="" ${domainModuleFilter === '' ? 'selected' : ''}>All modules (${esc((payload.domainRoles || []).length)})</option>
               ${domainModuleOptionsHtml}
             </select>

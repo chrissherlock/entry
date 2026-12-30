@@ -195,7 +195,7 @@ export async function renderBooksWorkbench(root, capPayload) {
       const tierControlHtml = canManageAccounts
         ? `<label style="display:inline-flex;align-items:center;gap:6px;margin-left:8px;">
             <span>Access Tier:</span>
-            <select id="v2-coa-access-tier-select" class="v2-input" aria-label="Account confidentiality access tier" style="width:auto;height:28px;min-height:28px;padding:2px 8px;font-size:var(--text-xs);">
+            <select id="v2-coa-access-tier-select" class="v2-input" aria-label="Account confidentiality access tier" style="width:auto;min-height:30px;padding:3px 28px 3px 8px;font-size:var(--text-xs);">
               ${Object.entries(tierLabels)
                 .map(([k, lbl]) => `<option value="${esc(k)}" ${currentTier === k ? 'selected' : ''}>${esc(lbl)}</option>`)
                 .join('')}
