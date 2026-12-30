@@ -68,12 +68,12 @@ jobs:
         run: node --test test/unit/shared/eslint-baseline.test.js
 
   test:
-    name: Node.js test suite (shard ${{ matrix.shard }}/10)
+    name: Node.js test suite (shard ${{ matrix.shard }}/8)
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -124,8 +124,8 @@ jobs:
             node --test test/request-tracing-auth.test.js
           done
 
-      # Execute package.json's exact `scripts.test` command directly with Node so
-      # warm-cache runs do not boot the npm CLI (~4.5s cold EBS stall on AWS).
+      # Assign files by measured historical duration, then run the heaviest files first.
+      # The planner keeps four Node test workers per runner and avoids Node's count-only sharding.
       - name: Run complete test suite shard
         id: full-test
         timeout-minutes: 20
@@ -133,9 +133,7 @@ jobs:
           ENTRY_TEST_CONCURRENCY: 4
         run: |
           set -euo pipefail
-          test_cmd="$(node -p 'require("./package.json").scripts.test')"
-          eval "$test_cmd --test-shard=${{ matrix.shard }}/10"
-
+          node scripts/run-ci-test-shard.mjs --shard=${{ matrix.shard }}/8
       # Keep the named release gates explicit in CI, once per matrix run.
       # They are also included in the complete suite; these isolated commands
       # provide direct evidence for the accounting and compatibility gates.
