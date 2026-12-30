@@ -9,6 +9,7 @@
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HttpError } from '../../packages/shared-runtime/index.js';
 import { createInventory } from './inventory-service.js';
 import { openStockDatabase } from './db.js';
 import { createConsumablesService } from './consumables.js';
@@ -30,7 +31,6 @@ export function createStockApp({
   dataDir,
   resolveSystemSlug,
   resolveSourceEntryDb,
-  resolveEntryLedger,
   resolveAudit,
   requireAuth,
   requirePermission,
@@ -47,8 +47,10 @@ export function createStockApp({
   function getStockContext(req) {
     const slug = String(resolveSystemSlug?.(req) || 'default').trim().toLowerCase();
     let entry = dbCache.get(slug);
-    const sourceEntryDb = resolveSourceEntryDb?.(req) || null;
     if (!entry) {
+      // The only cross-database access retained here is the one-time legacy
+      // migration. Normal Stock requests never receive a Books DB/service handle.
+      const sourceEntryDb = resolveSourceEntryDb?.(req) || null;
       const dbPath = inMemory
         ? ':memory:'
         : path.join(path.resolve(dataDir), 'apps', 'stock', `${slug}.db`);
@@ -58,9 +60,64 @@ export function createStockApp({
       dbCache.set(slug, entry);
     }
 
-    const entryLedger = resolveEntryLedger?.(req);
-    const service = createInventory(entry.stockDb, entryLedger, { entryDb: sourceEntryDb });
-    return { ...entry, service, ledger: entryLedger };
+    const entityId = req.headers['x-entity-id'] || req.identityContext?.tenantErpGuid || req.system?.erpGuid || 'default';
+    const service = createInventory(entry.stockDb, { entityId });
+    return { ...entry, service };
+  }
+
+  function requireAuthorizedLedgerId(req) {
+    const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+    if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+      throw new HttpError('An authorized ledger context is required for Stock accounting operations.', 403);
+    }
+    return ledgerId;
+  }
+
+  async function dispatchInventoryOutbox(req, stockDb, ledgerId, limit = 25) {
+    const baseUrl = resolveTrustedErpBooksBaseUrl(req);
+    const authHeaders = {};
+    if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+    if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+    return dispatchSharedOutbox(stockDb, {
+      tableName: 'stock_inventory_outbox',
+      sourceSystem: 'entry.stock',
+      requestPrefix: 'req_stk_inv',
+      erpBooksBaseUrl: baseUrl,
+      authHeaders,
+      moduleGuid: req.headers['x-module-guid'] || req.body?.moduleGuid || null,
+      limit,
+      ledgerId,
+      onPosted: (event, _payload, _body, acknowledgement) => {
+        stockDb.prepare("UPDATE inventory_movements SET journal_entry_id = ?, posting_status = 'posted' WHERE id = ? AND ledger_id = ?")
+          .run(Number(acknowledgement.journalEntryId), Number(event.aggregate_id), Number(ledgerId));
+      },
+      onDeadLetter: (event) => {
+        stockDb.prepare("UPDATE inventory_movements SET posting_status = 'dead_letter' WHERE id = ? AND ledger_id = ?")
+          .run(Number(event.aggregate_id), Number(ledgerId));
+      },
+    });
+  }
+
+  async function finishInventoryOperation(req, ctx, ledgerId, result, res) {
+    let delivery = null;
+    try {
+      delivery = await dispatchInventoryOutbox(req, ctx.stockDb, ledgerId, 10);
+    } catch (error) {
+      // The local movement and its outbox intent are already committed. Never
+      // report the operation as absent after an uncertain remote outcome.
+      delivery = { processed: 0, posted: 0, failed: 0, error: String(error?.message || error) };
+    }
+    const row = ctx.stockDb.prepare('SELECT status, journal_entry_id AS journalEntryId, ledger_event_id AS ledgerEventId, last_error AS lastError FROM stock_inventory_outbox WHERE id = ?')
+      .get(Number(result.posting?.outboxEventId));
+    const posting = {
+      ...result.posting,
+      status: row?.status || 'pending',
+      journalEntryId: row?.journalEntryId ? Number(row.journalEntryId) : null,
+      ledgerEventId: row?.ledgerEventId ? Number(row.ledgerEventId) : null,
+      lastError: row?.lastError || delivery?.error || null,
+      delivery,
+    };
+    return res.status(posting.status === 'posted' ? 201 : 202).json({ ...result, posting });
   }
 
   router.use(express.static(PUBLIC_DIR));
@@ -94,54 +151,67 @@ export function createStockApp({
 
   router.get('/api/v1/items', requireAuth, requirePermission('ledger.view'), (req, res) => {
     const ctx = getStockContext(req);
-    const active = ctx.ledger.resolveLedger(getLedgerId(req));
+    const ledgerId = requireAuthorizedLedgerId(req);
     res.json({
       app: 'Entry.Stock',
-      items: ctx.service.listInventoryItems(active.id),
+      items: ctx.service.listInventoryItems(ledgerId),
     });
   });
 
   router.post('/api/v1/items', requireAuth, requirePermission('journal.create'), (req, res) => {
     const ctx = getStockContext(req);
-    const active = ctx.ledger.resolveLedger(getLedgerId(req));
-    const item = ctx.service.createInventoryItem(req.body ?? {}, active.id, req.user);
+    const ledgerId = requireAuthorizedLedgerId(req);
+    const item = ctx.service.createInventoryItem(req.body ?? {}, ledgerId, req.user);
     const audit = resolveAudit?.(req);
     audit?.record?.({
       actor: req.user,
       action: 'inventory.item_create',
       targetType: 'system',
-      targetId: active.id,
+      targetId: ledgerId,
       targetLabel: `${item.sku} · ${item.name}`,
       details: { app: 'Entry.Stock', itemId: item.id, costingMethod: item.costingMethod },
     });
     res.status(201).json({ item });
   });
 
-  router.post('/api/v1/items/:id/purchase', requireAuth, requirePermission('journal.create'), (req, res) => {
+  router.post('/api/v1/items/:id/purchase', requireAuth, requirePermission('journal.create'), async (req, res) => {
     const ctx = getStockContext(req);
-    const active = ctx.ledger.resolveLedger(getLedgerId(req));
-    const result = ctx.service.recordInventoryPurchase(req.params.id, req.body ?? {}, active.id, req.user);
-    res.status(201).json(result);
+    try {
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const result = ctx.service.recordInventoryPurchase(req.params.id, req.body ?? {}, ledgerId, req.user);
+      return await finishInventoryOperation(req, ctx, ledgerId, result, res);
+    } catch (err) {
+      return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_PURCHASE_FAILED' });
+    }
   });
 
-  router.post('/api/v1/items/:id/sale', requireAuth, requirePermission('journal.create'), (req, res) => {
+  router.post('/api/v1/items/:id/sale', requireAuth, requirePermission('journal.create'), async (req, res) => {
     const ctx = getStockContext(req);
-    const active = ctx.ledger.resolveLedger(getLedgerId(req));
-    const result = ctx.service.recordInventorySale(req.params.id, req.body ?? {}, active.id, req.user);
-    res.status(201).json(result);
+    try {
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const result = ctx.service.recordInventorySale(req.params.id, req.body ?? {}, ledgerId, req.user);
+      return await finishInventoryOperation(req, ctx, ledgerId, result, res);
+    } catch (err) {
+      return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_SALE_FAILED' });
+    }
   });
 
-  router.post('/api/v1/items/:id/count', requireAuth, requirePermission('journal.create'), (req, res) => {
+  router.post('/api/v1/items/:id/count', requireAuth, requirePermission('journal.create'), async (req, res) => {
     const ctx = getStockContext(req);
-    const active = ctx.ledger.resolveLedger(getLedgerId(req));
-    const result = ctx.service.recordPhysicalCountAdjustment(req.params.id, req.body ?? {}, active.id, req.user);
-    res.status(201).json(result);
+    try {
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const result = ctx.service.recordPhysicalCount(req.params.id, req.body ?? {}, ledgerId, req.user);
+      if (!result.posting) return res.status(200).json(result);
+      return await finishInventoryOperation(req, ctx, ledgerId, result, res);
+    } catch (err) {
+      return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_COUNT_FAILED' });
+    }
   });
 
   router.get('/api/v1/items/:id/movements', requireAuth, requirePermission('ledger.view'), (req, res) => {
     const ctx = getStockContext(req);
-    const active = ctx.ledger.resolveLedger(getLedgerId(req));
-    res.json({ movements: ctx.service.listInventoryMovements(req.params.id, active.id) });
+    const ledgerId = requireAuthorizedLedgerId(req);
+    res.json({ movements: ctx.service.listInventoryMovements(req.params.id, ledgerId) });
   });
 
   // Layer 3: Consumables & Supplies (BUSINESS & PERSONAL)
@@ -249,8 +319,7 @@ export function createStockApp({
     try {
       const { stockDb } = getStockContext(req);
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
-      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
-      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) return res.status(403).json({ error: 'An authorized ledger context is required for Stock accounting events.', code: 'STOCK_LEDGER_CONTEXT_REQUIRED' });
+      const ledgerId = requireAuthorizedLedgerId(req);
       const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
@@ -264,7 +333,8 @@ export function createStockApp({
         limit: req.body?.limit || 25,
         ledgerId,
       });
-      res.json(out);
+      const inventoryOutbox = await dispatchInventoryOutbox(req, stockDb, ledgerId, req.body?.limit || 25);
+      res.json({ consumables: out, perpetualInventory: inventoryOutbox });
     } catch (err) {
       if (err instanceof UntrustedServiceUrlError) {
         return res.status(err.status).json({ error: { code: err.code, message: err.message } });
