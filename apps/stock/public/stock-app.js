@@ -157,7 +157,7 @@ async function openMovements(itemId) {
         <td class="num money">${fmtMoney(m.totalCostCents)}</td>
         <td>${m.journalEntryId ? `<a href="/#journal">Entry #${esc(m.journalEntryId)}</a>` : '—'}</td>
         <td>${esc(m.notes)}</td>
-        <td>${capabilitySet.has('stock:movement:void') && Number(m.id) === latestMovementId && m.journalEntryId ? `<button type="button" class="btn btn-ghost btn-sm" data-reverse-movement="${Number(m.id)}">Reverse</button>` : '—'}</td>
+        <td>${capabilitySet.has('stock:movement:void') && Number(m.id) === latestMovementId && m.postingStatus === 'posted' && m.journalEntryId ? `<button type="button" class="btn btn-ghost btn-sm" data-reverse-movement="${Number(m.id)}">Reverse</button>` : '—'}</td>
       </tr>
     `
     )
@@ -194,7 +194,7 @@ async function reverseMovement(movementId) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Stock movement reversal was rejected.');
-    showMsg(data.status === 'posted' ? 'Stock movement reversed and Books acknowledgement received.' : 'Stock reversal request saved; Books acknowledgement is still pending. Do not enter a replacement until the reversal is acknowledged.');
+    showMsg(data.posting?.status === 'posted' ? 'Stock movement reversed and Books acknowledgement received.' : 'Stock reversal request saved; Books acknowledgement is still pending. Do not enter a replacement until the reversal is acknowledged.');
     await loadItems();
     const itemId = movementsCard.dataset.itemId;
     if (itemId) await openMovements(itemId);
