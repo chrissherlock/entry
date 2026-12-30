@@ -9,7 +9,7 @@
 
 ## 1. Purpose & Architectural Model
 
-Entry's Permission DAG defines **92 capabilities** across **13 modules** (12 ERP modules plus Settings/IAM) grouped into **28 resource rows**. Because every action obeys strict prerequisite edges (`lookup → read → create / edit / approve / release / void / manage`, plus explicit cross-resource `requires` edges), the vast majority of raw checkbox combinations are invalid.
+Entry's Permission DAG defines **95 capabilities** across **13 modules** (12 ERP modules plus Settings/IAM) grouped into **29 resource rows**. Because every action obeys strict prerequisite edges (`lookup → read → create / edit / approve / release / void / manage`, plus explicit cross-resource `requires` edges), the vast majority of raw checkbox combinations are invalid.
 
 Instead of asking administrators to compose roles from raw capability checkboxes, each **resource row** exposes its exact finite set of DAG-closed capability combinations as named **Resource Subroles**:
 
