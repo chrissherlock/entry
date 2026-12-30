@@ -1,11 +1,20 @@
-name: Targeted slow-test CPU profiling
+name: Node.js test profiling
 
 on:
-  push:
+  pull_request:
     branches:
-      - perf/accounting-command-log-migration
+      - main
     paths:
-      - '.github/workflows/profile-node-tests.yml'
+      - 'test/**'
+      - 'scripts/**'
+      - 'src/models/**'
+      - 'packages/shared-runtime/**'
+      - '.github/workflows/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.nvmrc'
+      - '.npmrc'
+      - 'playwright.config.js'
   workflow_dispatch:
 
 permissions:
@@ -13,9 +22,9 @@ permissions:
 
 jobs:
   profile:
-    name: Profile Catalog migration and provisioning tests
+    name: Profile Node.js unit-test timings
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -26,20 +35,57 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Capture isolated CPU profiles
+      - name: Build Linux SQLite WAL lock tracer
         run: |
           set -euo pipefail
-          profile_root='.artifacts/targeted-cpu'
-          mkdir -p "$profile_root/catalog-migration" "$profile_root/books-provisioning"
-          NODE_OPTIONS="--cpu-prof --cpu-prof-dir=$profile_root/catalog-migration" node --test --test-concurrency=1 --test-name-pattern='Catalog migration failures at injected checkpoints' test/integration/catalog/catalog-lifecycle-isolation-migration.test.js
-          NODE_OPTIONS="--cpu-prof --cpu-prof-dir=$profile_root/books-provisioning" node --test --test-concurrency=1 --test-name-pattern='Books-to-ERP provisioning grants only explicitly mapped module authority' test/integration/core/legacy-role-provisioning.test.js
-          echo '## Targeted profile counts'
-          find "$profile_root" -name '*.cpuprofile' -print
-      - name: Upload targeted CPU profiles
+          mkdir -p .artifacts/sqlite-fcntl-trace
+          cc -shared -fPIC -O2 -Wall -Wextra \
+            scripts/test-support/sqlite-fcntl-lock-trace.c \
+            -o .artifacts/libsqlite-fcntl-lock-trace.so
+      - name: Inspect Node SQLite symbol visibility for deeper runtime tracing
+        run: |
+          set -euo pipefail
+          node_bin="$(command -v node)"
+          {
+            echo "## Node SQLite symbol visibility"
+            echo "Node binary: $node_bin"
+            echo "Dynamic SQLite symbols:"
+            nm -D "$node_bin" 2>/dev/null | grep -E 'sqlite3_(busy_timeout|busy_handler|step|prepare_v2|extended_errcode|WalBeginWriteTransaction|BtreeBeginTrans)' || echo 'No matching SQLite symbols exported dynamically.'
+            echo "Linked SQLite libraries:"
+            ldd "$node_bin" 2>/dev/null | grep -i sqlite || echo 'No dynamically linked SQLite library detected.'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Measure first full npm test run after dependency installation
+        run: |
+          set -euo pipefail
+          echo "Node: $(node --version)"
+          echo "Available CPUs: $(node -p 'require("node:os").availableParallelism()')"
+          /usr/bin/time -f 'END_TO_END_NPM_TEST_SECONDS=%e' npm test
+      - name: Run full-suite timing without V8 CPU profiler and trace SQLite WAL locks
+        env:
+          LD_PRELOAD: ${{ github.workspace }}/.artifacts/libsqlite-fcntl-lock-trace.so
+          ENTRY_SQLITE_FCNTL_LOG: ${{ github.workspace }}/.artifacts/sqlite-fcntl-trace/locks.log
+          ENTRY_SQLITE_FCNTL_PATH_FILTER: entry-delete-concurrent-replay-
+          ENTRY_TEST_PROFILE_CPU_PROF: "0"
+          ENTRY_TEST_FIXTURE_TIMING_FILE: ${{ github.workspace }}/.artifacts/unit-test-profile/fixture-timings.jsonl
+        run: npm run test:profile:full
+      - name: Summarize SQLite WAL lock trace
+        if: always()
+        run: |
+          if [ -f .artifacts/sqlite-fcntl-trace/locks.log ]; then
+            echo "SQLite WAL shared-memory lock records: $(wc -l < .artifacts/sqlite-fcntl-trace/locks.log)" >> "$GITHUB_STEP_SUMMARY"
+            echo "Failed lock attempts: $(grep -c 'rc=-1' .artifacts/sqlite-fcntl-trace/locks.log || true)" >> "$GITHUB_STEP_SUMMARY"
+            echo "Recent failed lock attempts:" >> "$GITHUB_STEP_SUMMARY"
+            grep 'rc=-1' .artifacts/sqlite-fcntl-trace/locks.log | tail -20 >> "$GITHUB_STEP_SUMMARY" || true
+          else
+            echo "No SQLite WAL shared-memory lock trace was produced." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload test profile and SQLite WAL lock trace
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: targeted-catalog-provisioning-cpu-profiles-${{ github.run_number }}
-          path: .artifacts/targeted-cpu/
+          name: node-unit-test-profile-${{ github.run_number }}
+          path: |
+            .artifacts/unit-test-profile/
+            .artifacts/sqlite-fcntl-trace/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
