@@ -868,3 +868,34 @@ test('#1202: pending Stock compensation survives database restart and dispatches
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test('#1202: legacy Stock movements without immutable costing snapshots fail closed', () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventory = createInventory(db, { entityId: 'entity-stock-reversal-legacy' });
+    const item = inventory.createInventoryItem({
+      sku: 'REVERSAL-LEGACY', name: 'Legacy Movement Item', costingMethod: 'fifo',
+      inventoryAccountId: 1300, cogsAccountId: 5100,
+    }, 1);
+    const purchase = inventory.recordInventoryPurchase(item.id, {
+      movementDate: '2026-12-30', quantity: 2, unitCostCents: 1200, offsetAccountId: 1100,
+    }, 1, null, 'stock-reversal-legacy-purchase');
+    const originalMovementId = db.prepare('SELECT id FROM inventory_movements WHERE item_id = ?').get(item.id).id;
+    db.prepare("UPDATE stock_inventory_outbox SET status = 'posted', ledger_event_id = 761, journal_entry_id = 961 WHERE id = ?").run(purchase.posting.outboxEventId);
+    db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 961 WHERE id = ?").run(originalMovementId);
+    db.exec('DROP TRIGGER trg_stock_inventory_costing_snapshots_immutable');
+    db.exec('DROP TRIGGER trg_stock_inventory_movements_business_fields_immutable');
+    db.prepare('UPDATE inventory_movements SET costing_before_json = NULL, costing_after_json = NULL WHERE id = ?').run(originalMovementId);
+
+    assert.throws(() => inventory.reverseInventoryMovement(originalMovementId, {
+      reversalDate: '2026-12-31',
+      reason: 'Legacy movement has no immutable costing evidence.',
+    }, 1, null, 'stock-reversal-legacy-command'),
+    (error) => error.status === 409 && error.code === 'STOCK_MOVEMENT_COSTING_EVIDENCE_UNAVAILABLE');
+    assert.equal(inventory.getInventoryItem(item.id, 1).quantityOnHand, 2);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_movement_corrections').get().count, 0);
+  } finally {
+    db.close();
+  }
+});
