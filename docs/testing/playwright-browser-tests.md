@@ -294,10 +294,11 @@ normal first-run setup flow and deleted by Entry. The fixture does not seed
 identity tables directly, mint synthetic sessions, add test-only authentication
 routes, disable authorization, or use a service-token shortcut.
 
-The fixture is worker-scoped and receives the runner's exact
-`entryDataDir` project option; it does not derive a directory from the worker
-process ID. The Entry server and data directory are runner-scoped, so a worker
-replacement would otherwise see the same Catalog state.
+The fixture is worker-scoped. Each worker starts its own Entry server on a
+dynamically allocated loopback port and receives a unique disposable data
+directory derived from the Playwright run ID and worker index. A replacement
+worker receives a new index and therefore cannot reopen the failed worker's
+Catalog or lose access to its in-memory credentials.
 
 Before the first mutating setup request, the fixture atomically creates a
 mode-0600, non-secret `.entry-e2e-provisioning-state.json` marker in that
@@ -312,10 +313,10 @@ delete live SQLite files. The stateful browser spec runs serially so a failed
 journey does not continue in a replacement worker with lost credentials.
 
 The marker contains no passwords, session cookies, bearer tokens or setup
-tokens. The runner's existing global teardown remains responsible for removing
-the disposable runner-owned directory at the end of the run. A failed
-provisioning attempt therefore fails the browser run rather than attempting an
-unsafe in-process rollback; the next run receives a new runner data directory.
+tokens. The worker fixture stops its own Entry process and removes only that worker's
+disposable data directory after its tests finish. A failed provisioning attempt
+therefore fails that worker rather than attempting an unsafe in-process
+rollback; a replacement worker receives a new data directory.
 
 #### Identity provisioning sequence
 
@@ -566,14 +567,15 @@ browser job does not replace or imply a green accounting integration test.
 Review all required jobs and the tested commit SHA before treating CI as
 acceptance evidence.
 
-`playwright.config.js` sets `workers: 2` with `fullyParallel: false`: tests
-within `tests/browser/entry-fixtures.spec.js` remain strictly sequential inside
-one worker (sharing their isolated worker-scoped ERP fixture), while the
-read-only `tests/browser/entry-smoke.spec.js` suite runs concurrently in the
-second worker with its own isolated browser context and full failure trace,
-screenshot and video capture. Retries remain disabled (`retries: 0`) so that an
-intermittent failure is visible rather than silently converted into a green
-result.
+`playwright.config.js` sets `workers: 2` and `fullyParallel: true`.
+Each worker owns a separate Entry process, Catalog, ERP database, port and
+artifact directory. The four independent scenarios in
+`entry-fixtures.spec.js` can therefore be distributed across workers instead
+of being held in a serial describe block; the two read-only smoke tests use the
+same worker-isolation fixture. Tests may reuse their worker's provisioned ERP
+environment sequentially, but no mutable state is shared across workers.
+Retries remain disabled (`retries: 0`) so an intermittent failure remains
+visible rather than silently converted into a green result.
 
 ## 10. Planned Receivables acceptance coverage
 
