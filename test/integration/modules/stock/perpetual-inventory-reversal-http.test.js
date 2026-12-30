@@ -80,7 +80,7 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   const baseUrl = `http://127.0.0.1:${stockServer.address().port}/api/v1`;
   const headers = {
     'Content-Type': 'application/json',
-    'X-Module-Guid': 'stock-module-http-e2e-1202',
+    'X-Module-Guid': '7f8a2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d',
   };
   const itemResponse = await fetch(`${baseUrl}/items`, {
     method: 'POST',
