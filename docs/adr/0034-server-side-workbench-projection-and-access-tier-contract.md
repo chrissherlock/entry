@@ -64,6 +64,17 @@ Account and data confidentiality (`access_tier`) remains **strictly orthogonal**
    - **Anonymized Summary Rollups (Reports & Home KPIs):** Statutory/management reports and dashboard totals either require full tier coverage or roll restricted accounts into a single anonymized summary line (`Restricted accounts (N)`) accompanied by a calm header notice (`Scoped view — some accounts restricted`).
    - **Zero Side-Channel Leakage:** `Cmd+K` global search, Home Needs-Attention counts, CSV/PDF exports, audit/SoD conflict explanations, and lookup pickers enforce the identical server-side `access_tier` filter so restricted figures never leak via search snippets, counts, or error messages.
 
+### 4. Non-Negotiable UI/UX Craft, Accessibility & QA Contract
+
+Server-side projection MUST NEVER degrade visual craft or accessibility into generic "auto-generated CRUD":
+
+1. **Craft & Accessibility Built Into the 5 Shared Primitives:** The 5 v2 renderer primitives (*Register Table*, *Workflow Form*, *Detail Drawer*, *Review-Before-Commit Panel*, *SoD Disposition Banner*) MUST enforce `tokens.css` typography/spacing, Minimal-Pill Discipline, strict CSP (zero inline handlers), zero raw browser dialogs, semantic headings/`<th scope="col">`, `aria-live` announcements, keyboard navigation with `Escape` focus restoration, `prefers-reduced-motion`, WCAG 2.2 AA conformance, and Entry's AAA design targets (`7:1` primary text contrast, `4.5:1` amber/tertiary text, `44×44px` primary hit targets).
+2. **Mandatory Release Gates Apply Equally to Projected Screens:** Every server-projected module workbench MUST pass:
+   - Automated `npm run lint:ui-dsl` (including `scanBannedPatterns` and `verifyModuleWireframes`) and `ui-capability-fuzz.test.js`.
+   - Automated Playwright + axe-core WCAG 2.2 AA and multi-viewport responsive checks (Android, iPhone, iPad, `800×600`, `1024×768`, desktop; `#1204`).
+   - Side-by-side visual QA against the module's `1200×720` SVG wireframe, Krug's 7-point Trunk Test, and Nielsen's 10 Usability Heuristics (zero unresolved severity 3–4 issues).
+3. **Human-Readable Copy Only:** Projected screens MUST NEVER leak internal `snake_case` keys, capability strings, or `UPPER_SNAKE_CASE` enum tokens into user-facing labels.
+
 ## Consequences
 
 - **Positive:** Security by construction — unauthorized controls and confidential `payroll`/`banking`/`executive` data never reach the browser.
