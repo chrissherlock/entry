@@ -383,3 +383,92 @@ test('#1110: committed Stock command and immutable Books event recover after the
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('#1200: Stock purchase, sale, and count bind original operator provenance and preserve it across replay and different dispatcher', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventory = createInventory(db, { entityId: 'entity-stock-prov-test' });
+    const stockOperator = { id: 'stock-op-11', username: 'operator_alice', role: 'operator', permissions: ['journal.create'] };
+
+    const item = inventory.createInventoryItem({
+      sku: 'PROV-01',
+      name: 'Provenance Widget',
+      costingMethod: 'weighted_average',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 7, stockOperator);
+
+    const buy = inventory.recordInventoryPurchase(
+      item.id,
+      { movementDate: '2026-12-30', quantity: 10, unitCost: '10.00', offsetAccountId: 1100 },
+      7,
+      stockOperator,
+      'stock-prov-buy-1'
+    );
+    const sell = inventory.recordInventorySale(
+      item.id,
+      { movementDate: '2026-12-30', quantity: 3 },
+      7,
+      stockOperator,
+      'stock-prov-sell-1'
+    );
+    const count = inventory.recordPhysicalCount(
+      item.id,
+      { movementDate: '2026-12-30', countedQuantity: 6 },
+      7,
+      stockOperator,
+      'stock-prov-count-1'
+    );
+
+    for (const [label, res, expectedAction] of [
+      ['purchase', buy, 'stock.inventory.purchase'],
+      ['sale', sell, 'stock.inventory.sale'],
+      ['count', count, 'stock.inventory.count_adjustment'],
+    ]) {
+      const row = db.prepare('SELECT initiating_provenance_json FROM stock_inventory_outbox WHERE id = ?')
+        .get(res.posting.outboxEventId);
+      assert.ok(row?.initiating_provenance_json, `${label} must persist initiating_provenance_json`);
+      const prov = JSON.parse(row.initiating_provenance_json);
+      assert.equal(prov.initiatingActorId, 'stock-op-11');
+      assert.equal(prov.initiatingActorType, 'human');
+      assert.equal(prov.sourceActionRef, expectedAction);
+      assert.match(prov.sourceRecordRef, /^inventory_movements:\d+$/);
+    }
+
+    // Dead-letter the purchase event, then replay under a DIFFERENT user (replayer_charlie)
+    db.prepare("UPDATE stock_inventory_outbox SET status = 'dead_letter', last_error = 'Temporary failure' WHERE id = ?")
+      .run(buy.posting.outboxEventId);
+    replayStockInventoryOutbox(db, buy.posting.outboxEventId, {
+      ledgerId: 7,
+      identityContext: { principalType: 'human', principalId: '88', username: 'replayer_charlie' },
+      reason: 'Replaying after transient Books rejection.',
+    });
+
+    // Dispatch all 3 events; verify signed X-Entry-Provenance-Auth (v2.) carries original operator_alice ('stock-op-11')
+    const captured = [];
+    const delivery = await dispatchSharedOutbox(db, {
+      tableName: 'stock_inventory_outbox',
+      sourceSystem: 'entry.stock',
+      requestPrefix: 'req_stk_prov',
+      erpBooksBaseUrl: 'https://books.example.test',
+      moduleGuid: null,
+      fetchImpl: async (_url, options) => {
+        captured.push({
+          provenanceAuth: options.headers['X-Entry-Provenance-Auth'],
+          body: JSON.parse(options.body),
+        });
+        return { ok: true, status: 201, json: async () => ({ eventId: 500 + captured.length, journalEntryId: 600 + captured.length }) };
+      },
+      ledgerId: 7,
+    });
+    assert.equal(delivery.posted, 3);
+    assert.equal(captured.length, 3);
+    for (const req of captured) {
+      assert.ok(String(req.provenanceAuth || '').startsWith('v2.'), 'Expected signed v2. X-Entry-Provenance-Auth header');
+      assert.equal(req.body.provenance?.initiatingActorId, 'stock-op-11');
+      assert.equal(req.body.provenance?.initiatingActorType, 'human');
+    }
+  } finally {
+    db.close();
+  }
+});

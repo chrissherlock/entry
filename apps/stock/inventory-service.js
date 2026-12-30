@@ -6,6 +6,7 @@
 
 import crypto from 'node:crypto';
 import { HttpError, validateDate, utcNowIso, runInTransaction } from '../../packages/shared-runtime/index.js';
+import { attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { normalizeUtcTimestamp } from '../../src/models/ledger/db.js';
 import { parsePositiveCents } from '../../src/models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
@@ -35,7 +36,18 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     return id;
   }
 
-  function enqueueBooksEvent({ ledgerId, movementId, eventType, effectiveDate, description, payload, idempotencyKey, payloadHash }) {
+  function enqueueBooksEvent({
+    ledgerId,
+    movementId,
+    eventType,
+    effectiveDate,
+    description,
+    payload,
+    idempotencyKey,
+    payloadHash,
+    actor = null,
+    sourceActionRef = '',
+  }) {
     const deliveryKey = `stock-inventory:${ledgerId}:${movementId}`;
     const externalRef = `stock-inventory-movement:${movementId}`;
     const info = db.prepare(`
@@ -48,7 +60,14 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       eventType, cleanEntityId, Number(ledgerId), Number(movementId),
       effectiveDate, externalRef, description, JSON.stringify(payload)
     );
-    return { outboxEventId: Number(info.lastInsertRowid), idempotencyKey: deliveryKey, requestKey: idempotencyKey, status: 'pending' };
+    const outboxEventId = Number(info.lastInsertRowid);
+    attachOutboxProvenance(db, 'stock_inventory_outbox', outboxEventId, actor, {
+      sourceActionRef: sourceActionRef || `stock.inventory.${String(eventType || 'event').toLowerCase()}`,
+      sourceRecordRef: `inventory_movements:${Number(movementId)}`,
+      sourceEventRef: `stock_inventory_outbox:${outboxEventId}`,
+      fallbackSystemActorId: 'system:stock.inventory',
+    });
+    return { outboxEventId, idempotencyKey: deliveryKey, requestKey: idempotencyKey, status: 'pending' };
   }
 
   function requireIdempotencyKey(value) {
@@ -262,6 +281,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const posting = enqueueBooksEvent({
         ledgerId: item.ledgerId, movementId, eventType: 'STOCK_INVENTORY_PURCHASED',
         effectiveDate: validDate, description: `Inventory Purchase (${item.sku} × ${qty}): ${item.name}`, idempotencyKey: operationKey, payloadHash,
+        actor, sourceActionRef: 'stock.inventory.purchase',
         payload: { movementId, itemId: item.id, sku: item.sku, quantity: qty,
           unitCostCents: resolvedUnitCents, amountCents: totalCostCents,
           inventoryAccountId: item.inventoryAccountId, offsetAccountId: offsetAccId },
@@ -371,6 +391,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const posting = enqueueBooksEvent({
         ledgerId: item.ledgerId, movementId, eventType: 'STOCK_INVENTORY_SOLD',
         effectiveDate: validDate, description: `COGS (${item.sku} × ${qty}, ${item.costingMethod}): ${item.name}`, idempotencyKey: operationKey, payloadHash,
+        actor, sourceActionRef: 'stock.inventory.sale',
         payload: { movementId, itemId: item.id, sku: item.sku, quantity: qty,
           amountCents: cogsCents, costingMethod: item.costingMethod,
           cogsAccountId: item.cogsAccountId, inventoryAccountId: item.inventoryAccountId },
@@ -481,6 +502,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const posting = enqueueBooksEvent({
         ledgerId: item.ledgerId, movementId, eventType: 'STOCK_INVENTORY_COUNT_ADJUSTED',
         effectiveDate: validDate, idempotencyKey: operationKey, payloadHash,
+        actor, sourceActionRef: 'stock.inventory.count_adjustment',
         description: `Physical Inventory Count Adjustment (${item.sku}, Δ${delta > 0 ? '+' : ''}${delta}): ${item.name}`,
         payload: { movementId, itemId: item.id, sku: item.sku, quantityDelta: delta,
           adjustmentDirection: delta < 0 ? 'decrease' : 'increase', amountCents: adjustmentCents,

@@ -69,6 +69,7 @@ export function ensureStockAppSchema(db) {
       external_ref TEXT NOT NULL,
       description TEXT NOT NULL,
       payload_json TEXT NOT NULL,
+      initiating_provenance_json TEXT,
       status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'failed', 'dead_letter')),
       journal_entry_id INTEGER,
       ledger_event_id INTEGER,
