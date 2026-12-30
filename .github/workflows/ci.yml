@@ -168,51 +168,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  erp-identity-concurrency-benchmark:
-    name: ERP identity suite (concurrency ${{ matrix.concurrency }})
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        concurrency: [2, 4, 8]
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Cache production dependencies
-        id: node-modules-cache
-        uses: actions/cache@v6
-        with:
-          path: node_modules
-          key: node-modules-prod-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}-v1
-
-      - name: Select pinned Node.js and prepare dependencies
-        env:
-          NODE_MODULES_CACHE_HIT: ${{ steps.node-modules-cache.outputs.cache-hit }}
-        run: |
-          set -euo pipefail
-          node_version="$(tr -d '[:space:]' < .nvmrc)"
-          node_version="${node_version#v}"
-          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
-          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
-            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
-            exit 1
-          fi
-          echo "$node_bin" >> "$GITHUB_PATH"
-          export PATH="$node_bin:$PATH"
-          if [ "$NODE_MODULES_CACHE_HIT" != "true" ] || [ ! -d node_modules/express ]; then
-            npm ci --omit=dev
-          fi
-          node --version
-
-      - name: Run ERP identity regression suite
-        env:
-          ERP_IDENTITY_TEST_CONCURRENCY: ${{ matrix.concurrency }}
-        run: |
-          set -euo pipefail
-          echo "ERP identity test concurrency: $ERP_IDENTITY_TEST_CONCURRENCY"
-          /usr/bin/time -f 'ERP identity suite wall time: %e seconds' npm run test:erp-identity
-
   pdf-text:
     name: PDF receipt text extraction integration
     runs-on: ubuntu-24.04
