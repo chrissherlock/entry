@@ -124,12 +124,35 @@ function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflic
     })
     .join('');
 
-  const sodNote = Array.isArray(sodConflicts) && sodConflicts.length > 0
-    ? `<div class="entry-control-evidence entry-control-evidence--warning" style="margin-top:10px;font-size:var(--text-xs);">
-        <strong>${esc(sodConflicts.length)} SoD Conflict${sodConflicts.length === 1 ? '' : 's'}:</strong>
-        ${esc(sodConflicts.slice(0, 4).map((c) => c.reason || `${c.a} vs ${c.b}`).join(' · '))}${sodConflicts.length > 4 ? ` (+${sodConflicts.length - 4} more)` : ''}
-      </div>`
-    : '';
+  let sodNote = '';
+  if (Array.isArray(sodConflicts) && sodConflicts.length > 0) {
+    // Deduplicate identical conflict descriptions and collect their capability pairs
+    const groupedConflicts = new Map();
+    for (const c of sodConflicts) {
+      const reason = String(c.reason || `${c.a || ''} conflicts with ${c.b || ''}`).trim();
+      const pair = c.a && c.b ? `${c.a} ↔ ${c.b}` : '';
+      if (!groupedConflicts.has(reason)) {
+        groupedConflicts.set(reason, new Set());
+      }
+      if (pair) groupedConflicts.get(reason).add(pair);
+    }
+    const itemsHtml = [...groupedConflicts.entries()]
+      .map(([reason, pairs]) => {
+        const pairSummary = pairs.size > 0
+          ? `<div class="v2-muted v2-mono" style="font-size:11px;margin-top:2px;">${esc([...pairs].join(', '))}</div>`
+          : '';
+        return `<li style="margin:6px 0;"><div>${esc(reason)}</div>${pairSummary}</li>`;
+      })
+      .join('');
+    sodNote = `<div class="entry-control-evidence entry-control-evidence--warning" style="margin-top:12px;font-size:var(--text-xs);">
+        <details>
+          <summary style="cursor:pointer;font-weight:600;">${esc(groupedConflicts.size)} Separation of Duties conflict${groupedConflicts.size === 1 ? '' : 's'} (${esc(sodConflicts.length)} capability pair${sodConflicts.length === 1 ? '' : 's'}) — click to review</summary>
+          <ul style="margin:8px 0 2px 18px;padding:0;line-height:1.45;">
+            ${itemsHtml}
+          </ul>
+        </details>
+      </div>`;
+  }
 
   return `<div style="padding:4px 0 6px;">
     ${
