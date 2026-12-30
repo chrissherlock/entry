@@ -3,13 +3,8 @@
  * recurring journal entry templates with idempotent execution history.
  */
 
-import {
-  DEFAULT_TIMEZONE,
-  formatLocalTimestampWithOffset,
-  normalizeUtcTimestamp,
-  runInTransaction,
-  utcNowIso,
-} from './db.js';
+import { runInTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
+import { DEFAULT_TIMEZONE, formatLocalTimestampWithOffset, normalizeUtcTimestamp } from './db.js';
 import { LedgerError, parseAmountToCents, validateDate } from './ledger.js';
 import { postValidatedJournalEntry } from './journal-posting.js';
 import { actorHasPermission } from '../auth/permissions.js';
