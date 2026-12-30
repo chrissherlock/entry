@@ -197,7 +197,7 @@ test('#1202: signed Stock compensation HTTP event reverses the exact original Bo
   });
   const baseUrl = `http://127.0.0.1:${server.address().port}/api/v1/ledger-events`;
   const moduleKey = 'entry.stock';
-  const moduleGuid = 'stock-module-http-1202';
+  const moduleGuid = '7f8a2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d';
   const post = async ({ key, eventType, movementId, sourceActionRef, payload, effectiveDate, initiatingActorId = 2, initiatingActorLabel = 'stock.initiator' }) => {
     const provenance = normalizeProvenanceEnvelope({
       initiatingActorId: String(initiatingActorId),
