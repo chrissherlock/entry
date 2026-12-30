@@ -33,6 +33,7 @@ const els = {
 };
 
 let items = [];
+let capabilitySet = new Set();
 
 function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({
@@ -131,6 +132,7 @@ async function loadItems() {
 async function openMovements(itemId) {
   const item = items.find((i) => Number(i.id) === Number(itemId));
   if (!item) return;
+  movementsCard.dataset.itemId = String(itemId);
   movementsTitle.textContent = `Movements · ${item.sku} (${item.name})`;
   movementsTbody.innerHTML = '<tr><td colspan="7" class="muted">Loading movements…</td></tr>';
   movementsCard.classList.remove('hidden');
@@ -138,6 +140,8 @@ async function openMovements(itemId) {
   const res = await fetch(`/stock/api/v1/items/${itemId}/movements`, { credentials: 'same-origin' });
   const data = await res.json();
   const rows = data.movements || [];
+  movementsTbody.dataset.itemId = String(itemId);
+  const latestMovementId = rows.reduce((max, movement) => Math.max(max, Number(movement.id) || 0), 0);
   if (!rows.length) {
     movementsTbody.innerHTML = '<tr><td colspan="7" class="muted">No movements recorded for this item yet.</td></tr>';
     return;
@@ -153,16 +157,57 @@ async function openMovements(itemId) {
         <td class="num money">${fmtMoney(m.totalCostCents)}</td>
         <td>${m.journalEntryId ? `<a href="/#journal">Entry #${esc(m.journalEntryId)}</a>` : '—'}</td>
         <td>${esc(m.notes)}</td>
+        <td>${capabilitySet.has('stock:movement:void') && Number(m.id) === latestMovementId && m.journalEntryId ? `<button type="button" class="btn btn-ghost btn-sm" data-reverse-movement="${Number(m.id)}">Reverse</button>` : '—'}</td>
       </tr>
     `
     )
     .join('');
 }
 
+async function loadCapabilities() {
+  const res = await fetch('/api/v1/me/capabilities', { credentials: 'same-origin' });
+  if (!res.ok) return;
+  const data = await res.json();
+  capabilitySet = new Set(Array.isArray(data.capabilities) ? data.capabilities : []);
+}
+
+async function reverseMovement(movementId) {
+  const reason = window.prompt('Why is this Stock movement being reversed? (Enter at least 10 characters)');
+  if (reason === null) return;
+  if (reason.trim().length < 10) {
+    showMsg('A correction reason of at least 10 characters is required.', true);
+    return;
+  }
+  const reversalDate = window.prompt('Reversal date (YYYY-MM-DD)', new Date().toISOString().slice(0, 10));
+  if (reversalDate === null) return;
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(reversalDate)) {
+    showMsg('Enter the reversal date as YYYY-MM-DD.', true);
+    return;
+  }
+  if (!window.confirm('This creates a new immutable Stock compensation request. Books will independently validate and may reject it. Continue?')) return;
+  try {
+    const res = await fetch(`/stock/api/v1/inventory-movements/${movementId}/reverse`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': crypto.randomUUID() },
+      credentials: 'same-origin',
+      body: JSON.stringify({ reversalDate, reason: reason.trim() }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Stock movement reversal was rejected.');
+    showMsg(data.status === 'posted' ? 'Stock movement reversed and Books acknowledgement received.' : 'Stock reversal request saved; Books acknowledgement is still pending. Do not enter a replacement until the reversal is acknowledged.');
+    await loadItems();
+    const itemId = movementsCard.dataset.itemId;
+    if (itemId) await openMovements(itemId);
+  } catch (err) {
+    showMsg(err.message || 'Unable to reverse Stock movement.', true);
+  }
+}
+
 async function init() {
   els.moveDate.value = new Date().toISOString().slice(0, 10);
   syncMovementFields();
   try {
+    await loadCapabilities();
     const statusRes = await fetch('/stock/api/v1/status', { credentials: 'same-origin' });
     if (statusRes.status === 401) {
       window.location.replace('/');
@@ -204,6 +249,11 @@ document.getElementById('stock-toggle-move-btn')?.addEventListener('click', () =
 document.getElementById('stock-cancel-move-btn')?.addEventListener('click', () => moveForm.classList.add('hidden'));
 document.getElementById('stock-close-movements-btn')?.addEventListener('click', () => movementsCard.classList.add('hidden'));
 els.moveType?.addEventListener('change', syncMovementFields);
+
+movementsTbody?.addEventListener('click', (e) => {
+  const reverseButton = e.target.closest('button[data-reverse-movement]');
+  if (reverseButton) reverseMovement(Number(reverseButton.dataset.reverseMovement));
+});
 
 itemsTbody?.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-view-movements]');
