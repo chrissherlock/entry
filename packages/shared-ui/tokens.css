@@ -154,12 +154,14 @@
   --ux-env-nonprod-fg: hsl(44, 96%, 86%);
   --ux-env-nonprod-border: hsl(34, 88%, 58%);
 
-  --ux-warning: hsl(38, 92%, 62%);
-  --ux-warning-bg: hsl(28, 66%, 18%);
-  --ux-warning-text: hsl(44, 96%, 86%);
-  --ux-danger: hsl(0, 84%, 66%);
-  --ux-danger-bg: hsl(0, 56%, 20%);
-  --ux-danger-text: hsl(0, 92%, 88%);
+  --ux-warning: hsl(38, 95%, 60%);
+  --ux-warning-bg: hsl(222, 30%, 16%);
+  --ux-warning-border: hsla(38, 92%, 60%, 0.38);
+  --ux-warning-text: hsl(210, 40%, 96%);
+  --ux-danger: hsl(0, 84%, 64%);
+  --ux-danger-bg: hsl(222, 30%, 16%);
+  --ux-danger-border: hsla(0, 84%, 64%, 0.42);
+  --ux-danger-text: hsl(210, 40%, 96%);
 
   --ux-shadow-sm: 0 1px 2px hsla(222, 60%, 3%, 0.35);
   --ux-shadow-md: 0 8px 24px hsla(222, 60%, 3%, 0.45);

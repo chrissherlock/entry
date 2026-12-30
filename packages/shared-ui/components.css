@@ -178,25 +178,27 @@
 }
 
 .entry-control-evidence--warning {
-  border-left-color: var(--ux-warning);
+  border: 1px solid var(--ux-warning-border, transparent);
+  border-left: 4px solid var(--ux-warning);
   background: var(--ux-warning-bg);
   color: var(--ux-warning-text);
 }
 
 .entry-control-evidence--warning .v2-muted {
   color: var(--ux-warning-text);
-  opacity: 0.9;
+  opacity: 0.88;
 }
 
 .entry-control-evidence--danger {
-  border-left-color: var(--ux-danger);
+  border: 1px solid var(--ux-danger-border, transparent);
+  border-left: 4px solid var(--ux-danger);
   background: var(--ux-danger-bg);
   color: var(--ux-danger-text);
 }
 
 .entry-control-evidence--danger .v2-muted {
   color: var(--ux-danger-text);
-  opacity: 0.9;
+  opacity: 0.88;
 }
 
 /* ── Global Search Command Palette (Cmd+K / Ctrl+K) & Bulk-Action Bar (#1051) ─ */
