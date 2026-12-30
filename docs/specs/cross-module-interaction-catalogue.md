@@ -1421,7 +1421,7 @@ The repository contains background execution primitives, but no common scheduler
 
 ### 11.24.16 Platform-service-to-Books generic helper dependency boundary
 
-The original fifteen Core/Catalog/ERP/shared-middleware consumers and the additional 33 `src/models` consumers plus five satellite migration/legacy scripts now obtain generic transaction/time primitives directly from `packages/shared-runtime/index.js`. The Books DB module imports these primitives internally for its own implementation but no longer re-exports them. The separate shared migration-runner import was corrected under #1134.
+The original fifteen Core/Catalog/ERP/shared-middleware consumers and the additional 34 `src/models` consumers plus five satellite migration/legacy scripts now obtain generic transaction/time primitives directly from `packages/shared-runtime/index.js`. The Books DB module imports these primitives internally for its own implementation but no longer re-exports them. The separate shared migration-runner import was corrected under #1134.
 
 **Migrated consumers**
 
@@ -1439,13 +1439,14 @@ The original fifteen Core/Catalog/ERP/shared-middleware consumers and the additi
 |---|---|---|
 | Accounting | `src/models/accounting/commands.js`, `dimensions.js`, `ledger-events.js`, `posting-rules.js`, `posting-rule-presets.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
 | Auth | `src/models/auth/auth.js`, `audit.js`, `totp-mfa.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
-| Catalog / Commercial / ERP | `src/models/catalog/change-packages.js`, `src/models/commercial/lifecycle.js`, `src/models/erp/legal-entity-admin.js` | `withTransaction`, `utcNowIso` |
+| Catalog / Commercial / ERP | `src/models/catalog/catalog.js`, `change-packages.js`, `src/models/commercial/lifecycle.js`, `src/models/erp/legal-entity-admin.js` | `withTransaction`, `utcNowIso` |
 | Finance | `src/models/finance/budgets.js`, `fx.js`, `novated-lease.js`, `tax.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
 | Integrations | `src/models/integrations/modules.js`, `identities.js`, `outbox.js` | `runInTransaction`, `utcNowIso` |
 | Ledger | `src/models/ledger/reconciliation.js`, `periods.js`, `recurring.js`, `control-account-role-mutations.js`, `ledger.js`, `control-account-role-migration.js`, `governance-audit-outbox.js`, `bank-rules.js`, `reporting-extensions.js` | `runInTransaction`, `utcNowIso` |
 | Operations | `src/models/operations/approvals.js`, `assets.js`, `payables.js`, `receivables.js` | `runInTransaction`, `utcNowIso` |
 | Tutorials / shared infrastructure | `src/models/tutorials/tutorial.js`, `src/models/shared/migrations.js` | `utcNowIso` (migration runner corrected under #1134) |
 | Satellite migration/legacy scripts | `apps/loans/migrate.js`, `apps/stock/migrate.js`, `apps/leases/migrate.js`, `apps/payroll/migrate.js`, `apps/receivables/migrate-legacy.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
+| Integration tests | `test/integration/books/transaction-savepoints.test.js`, `test/integration/catalog/migrate-to-catalog-admin-eligibility.test.js`, `test/integration/core/books-admin-no-silent-promotion.test.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
 
 The Core controller now formats integer-cent values with the neutral `formatMinorUnits(value, 2)` function. This uses exact minor-unit formatting and does not route through Books accounting helpers. The neutral transaction helper remains the same `runInTransaction` implementation, including nested SAVEPOINT handling and rollback. UTC timestamps retain `Date.prototype.toISOString()` output.
 
