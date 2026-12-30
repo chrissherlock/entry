@@ -186,6 +186,11 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   assert.equal(blockedReplacement.status, 409);
   assert.equal((await blockedReplacement.json()).code, 'STOCK_MOVEMENT_CORRECTION_PENDING');
 
+  const deniedOutboxRead = await fetch(`${baseUrl}/outbox`, { headers });
+  assert.equal(deniedOutboxRead.status, 403);
+  stockActor.capabilities = ['stock:movement:void', 'stock:outbox:read'];
+  const permittedOutboxRead = await fetch(`${baseUrl}/outbox`, { headers });
+  assert.equal(permittedOutboxRead.status, 200);
   const deniedRecovery = await fetch(`${baseUrl}/inventory-outbox/dispatch`, {
     method: 'POST', headers,
   });
