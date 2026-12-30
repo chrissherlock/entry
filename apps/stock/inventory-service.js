@@ -132,6 +132,10 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     };
   }
 
+  function costingSnapshot({ quantityOnHand, totalValueCents, unitCostCents, fifoLayers }) {
+    return { quantityOnHand: Number(quantityOnHand), totalValueCents: Number(totalValueCents), unitCostCents: Number(unitCostCents), fifoLayers: Array.isArray(fifoLayers) ? fifoLayers : [] };
+  }
+
   function listInventoryItems(ledgerId = null) {
     const activeLedger = resolveActiveLedger(ledgerId);
     const rows = db
@@ -271,10 +275,12 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         INSERT INTO inventory_movements (
           item_id, ledger_id, movement_type, movement_date, quantity_delta,
           unit_cost_cents, total_cost_cents, journal_entry_id, posting_status,
-          notes, created_by_username, created_at
-        ) VALUES (?, ?, 'purchase', ?, ?, ?, ?, NULL, 'pending', ?, ?, ?)
+          costing_before_json, costing_after_json, notes, created_by_username, created_at
+        ) VALUES (?, ?, 'purchase', ?, ?, ?, ?, NULL, 'pending', ?, ?, ?, ?, ?)
       `).run(
         item.id, item.ledgerId, validDate, qty, resolvedUnitCents, totalCostCents,
+        JSON.stringify(costingSnapshot(item)),
+        JSON.stringify(costingSnapshot({ quantityOnHand: nextQty, totalValueCents: nextVal, unitCostCents: nextUnit, fifoLayers: layers })),
         String(notes || '').trim().slice(0, 300), actor?.username || 'system', utcNowIso()
       );
       const movementId = Number(movementInfo.lastInsertRowid);
@@ -381,10 +387,12 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         INSERT INTO inventory_movements (
           item_id, ledger_id, movement_type, movement_date, quantity_delta,
           unit_cost_cents, total_cost_cents, journal_entry_id, posting_status,
-          notes, created_by_username, created_at
-        ) VALUES (?, ?, 'sale', ?, ?, ?, ?, NULL, 'pending', ?, ?, ?)
+          costing_before_json, costing_after_json, notes, created_by_username, created_at
+        ) VALUES (?, ?, 'sale', ?, ?, ?, ?, NULL, 'pending', ?, ?, ?, ?, ?)
       `).run(
         item.id, item.ledgerId, validDate, -qty, Math.round(cogsCents / qty), cogsCents,
+        JSON.stringify(costingSnapshot(item)),
+        JSON.stringify(costingSnapshot({ quantityOnHand: nextQty, totalValueCents: nextVal, unitCostCents: nextUnit, fifoLayers: nextLayers })),
         String(notes || '').trim().slice(0, 300), actor?.username || 'system', utcNowIso()
       );
       const movementId = Number(movementInfo.lastInsertRowid);
@@ -491,11 +499,13 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         INSERT INTO inventory_movements (
           item_id, ledger_id, movement_type, movement_date, quantity_delta,
           unit_cost_cents, total_cost_cents, journal_entry_id, posting_status,
-          notes, created_by_username, created_at
-        ) VALUES (?, ?, 'count_adjustment', ?, ?, ?, ?, NULL, 'pending', ?, ?, ?)
+          costing_before_json, costing_after_json, notes, created_by_username, created_at
+        ) VALUES (?, ?, 'count_adjustment', ?, ?, ?, ?, NULL, 'pending', ?, ?, ?, ?, ?)
       `).run(
         item.id, item.ledgerId, validDate, delta,
         Math.round(adjustmentCents / Math.abs(delta)), adjustmentCents,
+        JSON.stringify(costingSnapshot(item)),
+        JSON.stringify(costingSnapshot({ quantityOnHand: nextQty, totalValueCents: nextVal, unitCostCents: nextUnit, fifoLayers: nextLayers })),
         String(notes || '').trim().slice(0, 300), actor?.username || 'system', utcNowIso()
       );
       const movementId = Number(movementInfo.lastInsertRowid);
@@ -521,6 +531,103 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     });
   }
 
+  function reverseInventoryMovement(movementId, { reversalDate, reason = '' } = {}, ledgerId = null, actor = null, idempotencyKey = '') {
+    if (actor && !actorHasPermission(actor, 'journal.create')) throw new HttpError('Permission "journal.create" is required to reverse Stock inventory movements.', 403);
+    const activeLedger = resolveActiveLedger(ledgerId);
+    const originalId = Number(movementId);
+    if (!Number.isSafeInteger(originalId) || originalId <= 0) throw new HttpError('A valid original Stock movement ID is required.', 400, 'STOCK_MOVEMENT_ID_INVALID');
+    const validDate = validateDate(reversalDate).slice(0, 10);
+    const cleanReason = String(reason || '').trim().slice(0, 1000);
+    if (cleanReason.length < 10) throw new HttpError('A correction reason between 10 and 1000 characters is required.', 400, 'STOCK_MOVEMENT_REVERSAL_REASON_REQUIRED');
+    const operationKey = requireIdempotencyKey(idempotencyKey);
+    const payloadHash = hashOperation({ operation: 'reverse_inventory_movement', originalMovementId: originalId, ledgerId: activeLedger.id, reversalDate: validDate, reason: cleanReason });
+
+    return runInTransaction(db, () => {
+      const replay = replayOperation(activeLedger.id, operationKey, payloadHash);
+      if (replay) return replay;
+      const original = db.prepare(`
+        SELECT id, item_id AS itemId, ledger_id AS ledgerId, movement_type AS movementType,
+               movement_date AS movementDate, quantity_delta AS quantityDelta,
+               unit_cost_cents AS unitCostCents, total_cost_cents AS totalCostCents,
+               journal_entry_id AS journalEntryId, posting_status AS postingStatus,
+               costing_before_json AS costingBeforeJson, costing_after_json AS costingAfterJson
+        FROM inventory_movements WHERE id = ? AND ledger_id = ?
+      `).get(originalId, activeLedger.id);
+      if (!original) throw new HttpError('Original Stock inventory movement was not found in this ledger.', 404, 'STOCK_MOVEMENT_NOT_FOUND');
+      if (original.postingStatus !== 'posted' || !Number.isSafeInteger(Number(original.journalEntryId)) || Number(original.journalEntryId) <= 0) {
+        throw new HttpError('Only a movement with a confirmed Books journal can be reversed. Retry or correct an unposted event instead.', 409, 'STOCK_MOVEMENT_NOT_POSTED');
+      }
+      if (!original.costingBeforeJson || !original.costingAfterJson) throw new HttpError('This historical movement has no immutable costing snapshots and cannot be reversed automatically. Use the separately reviewed manual correction process.', 409, 'STOCK_MOVEMENT_COSTING_EVIDENCE_UNAVAILABLE');
+      const originalOutbox = db.prepare(`
+        SELECT id, event_type AS eventType, status, ledger_event_id AS ledgerEventId, journal_entry_id AS journalEntryId
+        FROM stock_inventory_outbox WHERE ledger_id = ? AND aggregate_id = ? AND status = 'posted'
+        ORDER BY id DESC LIMIT 1
+      `).get(activeLedger.id, originalId);
+      if (!originalOutbox || Number(originalOutbox.journalEntryId) !== Number(original.journalEntryId) ||
+          !Number.isSafeInteger(Number(originalOutbox.ledgerEventId)) || Number(originalOutbox.ledgerEventId) <= 0) {
+        throw new HttpError('The original Stock movement does not have a matching, fully acknowledged Books event and journal.', 409, 'STOCK_MOVEMENT_BOOKS_ACKNOWLEDGEMENT_MISMATCH');
+      }
+      if (!['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'].includes(originalOutbox.eventType)) {
+        throw new HttpError('This Stock movement event type is not eligible for automatic reversal.', 409, 'STOCK_MOVEMENT_REVERSAL_UNSUPPORTED');
+      }
+      const prior = db.prepare('SELECT id FROM stock_inventory_movement_corrections WHERE ledger_id = ? AND original_movement_id = ?').get(activeLedger.id, originalId);
+      if (prior) throw new HttpError('This Stock movement already has a compensating movement.', 409, 'STOCK_MOVEMENT_ALREADY_REVERSED', { correctionId: Number(prior.id) });
+      const latest = db.prepare('SELECT id FROM inventory_movements WHERE ledger_id = ? AND item_id = ? ORDER BY id DESC LIMIT 1').get(activeLedger.id, Number(original.itemId));
+      if (!latest || Number(latest.id) !== originalId) throw new HttpError('Automatic reversal is limited to the latest movement for this item. Later movements must be resolved first; no subsequent Stock state will be overwritten.', 409, 'STOCK_MOVEMENT_NOT_LATEST');
+
+      let before; let after;
+      try { before = JSON.parse(original.costingBeforeJson); after = JSON.parse(original.costingAfterJson); }
+      catch { throw new HttpError('The original movement costing evidence is malformed and cannot be reversed automatically.', 409, 'STOCK_MOVEMENT_COSTING_EVIDENCE_INVALID'); }
+      const item = getInventoryItem(original.itemId, activeLedger.id);
+      if (JSON.stringify(costingSnapshot(item)) !== JSON.stringify(after)) throw new HttpError('Current Stock quantity, valuation or FIFO layers no longer match the original movement after-state. Automatic reversal is unsafe.', 409, 'STOCK_MOVEMENT_COSTING_STATE_CHANGED');
+      if (!Number.isFinite(Number(before.quantityOnHand)) || Number(before.quantityOnHand) < 0 ||
+          !Number.isSafeInteger(Number(before.totalValueCents)) || Number(before.totalValueCents) < 0 ||
+          !Number.isSafeInteger(Number(before.unitCostCents)) || Number(before.unitCostCents) < 0 ||
+          !Array.isArray(before.fifoLayers)) throw new HttpError('The original movement before-state is invalid and cannot be restored safely.', 409, 'STOCK_MOVEMENT_COSTING_EVIDENCE_INVALID');
+
+      db.prepare(`
+        UPDATE inventory_items SET quantity_on_hand = ?, total_value_cents = ?, unit_cost_cents = ?, fifo_layers_json = ?
+        WHERE id = ? AND ledger_id = ?
+      `).run(Number(before.quantityOnHand), Number(before.totalValueCents), Number(before.unitCostCents), JSON.stringify(before.fifoLayers), Number(original.itemId), activeLedger.id);
+      const now = utcNowIso();
+      const movementInfo = db.prepare(`
+        INSERT INTO inventory_movements (
+          item_id, ledger_id, movement_type, movement_date, quantity_delta, unit_cost_cents,
+          total_cost_cents, journal_entry_id, posting_status, costing_before_json, costing_after_json,
+          notes, created_by_username, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'pending', ?, ?, ?, ?, ?)
+      `).run(Number(original.itemId), activeLedger.id, original.movementType, validDate,
+        -Number(original.quantityDelta), Number(original.unitCostCents), Number(original.totalCostCents),
+        JSON.stringify(after), JSON.stringify(before), `Reversal of Stock movement #${originalId}: ${cleanReason}`.slice(0, 300),
+        actor?.username || 'system', now);
+      const compensatingMovementId = Number(movementInfo.lastInsertRowid);
+      const posting = enqueueBooksEvent({
+        ledgerId: activeLedger.id, movementId: compensatingMovementId,
+        eventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED', effectiveDate: validDate,
+        description: `Reverse Stock movement #${originalId}: ${item.sku}`,
+        idempotencyKey: operationKey, payloadHash, actor,
+        sourceActionRef: 'stock.inventory.movement_reverse',
+        payload: {
+          originalMovementId: originalId, originalBooksEventId: Number(originalOutbox.ledgerEventId),
+          originalJournalEntryId: Number(original.journalEntryId), compensatingMovementId,
+          originalEventType: originalOutbox.eventType, reason: cleanReason, reversalDate: validDate,
+        },
+      });
+      db.prepare(`
+        INSERT INTO stock_inventory_movement_corrections (
+          ledger_id, original_movement_id, original_outbox_event_id, original_ledger_event_id,
+          original_journal_entry_id, compensating_movement_id, compensating_outbox_event_id,
+          request_key, request_payload_hash, reason, status, created_by_username, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+      `).run(activeLedger.id, originalId, Number(originalOutbox.id), Number(originalOutbox.ledgerEventId),
+        Number(original.journalEntryId), compensatingMovementId, Number(posting.outboxEventId),
+        operationKey, payloadHash, cleanReason, actor?.username || 'system', now);
+      const response = { originalMovementId: originalId, compensatingMovementId, item: getInventoryItem(original.itemId, activeLedger.id), posting, reason: cleanReason, status: 'pending' };
+      persistOperationResponse({ outboxEventId: posting.outboxEventId, ledgerId: activeLedger.id, idempotencyKey: operationKey, payloadHash, response });
+      return response;
+    });
+  }
+
   return {
     listInventoryItems,
     getInventoryItem,
@@ -528,5 +635,6 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     recordInventoryPurchase,
     recordInventorySale,
     recordPhysicalCount,
+    reverseInventoryMovement,
   };
 }
