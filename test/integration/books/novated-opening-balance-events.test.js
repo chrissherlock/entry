@@ -347,3 +347,55 @@ test('#1202: Books reverses only the exact original Stock event/journal from the
     db?.close();
   }
 });
+
+
+test('#1202: Books accepts a same-producer Stock reversal when a single-database deployment has no module GUID', () => {
+  const db = createDatabase(':memory:');
+  try {
+    const ledger = createLedger(db);
+    const events = createLedgerEventsService(db, ledger);
+    const inventory = ledger.createAccount({ code: 'STK-NOGUID-INV', name: 'Stock Inventory Asset', type: 'asset' }, 1);
+    const offset = ledger.createAccount({ code: 'STK-NOGUID-OFF', name: 'Stock Purchase Offset', type: 'liability' }, 1);
+    const original = events.processLedgerEvent({
+      idempotencyKey: 'stock-original-no-guid-1202',
+      eventType: 'STOCK_INVENTORY_PURCHASED',
+      sourceSystem: 'entry.stock',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-12-30',
+      externalRef: 'stock-inventory-movement:66',
+      payload: {
+        movementId: 66, itemId: 10, sku: 'STK-NOGUID', quantity: 1,
+        unitCostCents: 990, amountCents: 990,
+        inventoryAccountId: inventory.id, offsetAccountId: offset.id,
+      },
+      verifiedModuleProducer: true,
+    });
+    const reversal = events.processLedgerEvent({
+      idempotencyKey: 'stock-reversal-no-guid-1202',
+      eventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED',
+      sourceSystem: 'entry.stock',
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-12-31',
+      externalRef: 'stock-inventory-movement:67',
+      payload: {
+        originalMovementId: 66,
+        originalBooksEventId: original.eventId,
+        originalJournalEntryId: original.journalEntryId,
+        compensatingMovementId: 67,
+        originalEventType: 'STOCK_INVENTORY_PURCHASED',
+        reason: 'The stock receipt was entered against the wrong SKU.',
+        reversalDate: '2026-12-31',
+      },
+      verifiedModuleProducer: true,
+    });
+    assert.equal(reversal.status, 'posted');
+    const originalJournal = db.prepare('SELECT voided_by_entry_id AS voidedByEntryId, source_module_guid AS sourceModuleGuid FROM journal_entries WHERE id = ?')
+      .get(original.journalEntryId);
+    assert.equal(originalJournal.voidedByEntryId, reversal.journalEntryId);
+    assert.equal(originalJournal.sourceModuleGuid, null);
+  } finally {
+    db.close();
+  }
+});
