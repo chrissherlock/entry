@@ -7,8 +7,6 @@
  * domain database (`books.db`, `leases.db`, `loans.db`, `stock.db`, `payroll.db`).
  */
 
-import { HttpError } from '../../../packages/shared-runtime/index.js';
-
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
