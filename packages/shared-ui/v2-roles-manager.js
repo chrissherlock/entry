@@ -671,6 +671,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
   let statusMsg = '';
   let statusIsErr = false;
   let filterText = '';
+  let domainModuleFilter = '';
   let expandedRoleKey = null;
   let editorMode = null; // null | 'create' | 'edit'
   let editingRoleId = null;
@@ -950,8 +951,21 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       if (!q) return true;
       return `${r.name} ${r.description} ${(r.capabilities || []).join(' ')}`.toLowerCase().includes(q);
     });
+    const domainRoleModuleCounts = new Map();
+    for (const dr of payload.domainRoles || []) {
+      domainRoleModuleCounts.set(dr.module, (domainRoleModuleCounts.get(dr.module) || 0) + 1);
+    }
+    const domainModuleOptionsHtml = [...domainRoleModuleCounts.entries()]
+      .sort((a, b) => compareModuleKeys(a[0], b[0]))
+      .map(([modKey, count]) => {
+        const label = (payload.capabilityCatalog || []).find((m) => m.module === modKey)?.label || titleCase(modKey);
+        return `<option value="${esc(modKey)}" ${domainModuleFilter === modKey ? 'selected' : ''}>${esc(label)} (${esc(count)})</option>`;
+      })
+      .join('');
+
     const domainRoles = (payload.domainRoles || [])
       .filter((r) => {
+        if (domainModuleFilter && r.module !== domainModuleFilter) return false;
         if (!q) return true;
         return `${r.moduleLabel} ${r.label} ${r.key} ${(r.capabilities || []).join(' ')}`.toLowerCase().includes(q);
       })
@@ -1073,7 +1087,16 @@ export async function renderV2RolesManager(container, capPayload = {}) {
         </div>
       </div>
       <div>
-        <h4 style="margin:8px 0;">Specialized Module Domain Roles (${esc(domainRoles.length)})</h4>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;margin:8px 0;">
+          <h4 style="margin:0;">Specialized Module Domain Roles (${esc(domainRoles.length)})</h4>
+          <label style="display:inline-flex;align-items:center;gap:8px;font-size:var(--text-xs);color:var(--ux-text-secondary);">
+            <span>Module</span>
+            <select id="v2-domain-module-filter" class="v2-input" aria-label="Filter specialized module domain roles by module" style="width:210px;height:32px;min-height:32px;padding:3px 8px;font-size:var(--text-xs);">
+              <option value="" ${domainModuleFilter === '' ? 'selected' : ''}>All modules (${esc((payload.domainRoles || []).length)})</option>
+              ${domainModuleOptionsHtml}
+            </select>
+          </label>
+        </div>
         <div class="v2-table-wrap">
           <table class="v2-table">
             <thead><tr><th scope="col">Domain Role</th><th scope="col">Module</th><th scope="col">Permissions</th><th scope="col">SoD Status</th><th scope="col" class="v2-action-cell">Details</th></tr></thead>
@@ -1100,6 +1123,14 @@ export async function renderV2RolesManager(container, capPayload = {}) {
           next.focus();
           next.setSelectionRange(filterText.length, filterText.length);
         }
+      });
+    }
+
+    const domainModSelect = container.querySelector('#v2-domain-module-filter');
+    if (domainModSelect) {
+      domainModSelect.addEventListener('change', (e) => {
+        domainModuleFilter = e.target.value;
+        render();
       });
     }
 
