@@ -18,7 +18,7 @@ test('#1197 & #1131: interaction registry traces every Books command, every supp
   assert.equal(result.counts.events, SUPPORTED_LEDGER_EVENT_TYPES.length);
   assert.ok(result.counts.nonPosting >= 9, 'Expected distinct non-posting query/acknowledgement/handoff interactions');
   assert.equal(result.counts.total, result.counts.commands + result.counts.events + result.counts.nonPosting);
-  assert.equal(result.counts.verifiedProducers, 44);
+  assert.equal(result.counts.verifiedProducers, 47); // Includes the three verified Stock perpetual-inventory outbox producers (#1110).
   assert.equal(result.counts.handlerOnlyEvents, 19);
 
   const events = INTERACTION_CONTRACT_REGISTRY.filter((c) => c.contractId.startsWith('books.event.'));
