@@ -117,6 +117,12 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   const purchase = await purchaseResponse.json();
   assert.equal(purchase.posting.status, 'posted');
   assert.ok(purchase.posting.ledgerEventId);
+  const movementHistoryResponse = await fetch(`${baseUrl}/items/${item.id}/movements`);
+  assert.equal(movementHistoryResponse.status, 200);
+  const movementHistory = await movementHistoryResponse.json();
+  assert.equal(movementHistory.movements.length, 1);
+  assert.equal(movementHistory.movements[0].postingStatus, 'posted');
+  assert.equal(Number(movementHistory.movements[0].journalEntryId), Number(purchase.posting.journalEntryId));
   assert.ok(purchase.posting.journalEntryId);
 
   const originalEvent = booksDb.prepare(`
