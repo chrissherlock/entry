@@ -17,10 +17,11 @@ test('#1131 AC-02.1: interaction inventory maps every Books command and supporte
   assert.equal(result.counts.total, result.counts.commands + result.counts.events);
   assert.equal(result.counts.schemaDefined, 0);
   assert.equal(result.counts.schemaGaps, result.counts.total);
-  assert.deepEqual(
-    INTERACTION_CONTRACT_REGISTRY.filter((c) => c.interactionType === 'event').map((c) => c.name),
-    SUPPORTED_LEDGER_EVENT_TYPES
-  );
+  const commands = INTERACTION_CONTRACT_REGISTRY.filter((c) => c.interactionType === 'command');
+  const events = INTERACTION_CONTRACT_REGISTRY.filter((c) => c.interactionType === 'event');
+  assert.ok(commands.every((c) => c.version === null && c.versionStatus.includes('unversioned')));
+  assert.ok(events.every((c) => c.version === '1'));
+  assert.deepEqual(events.map((c) => c.name), SUPPORTED_LEDGER_EVENT_TYPES);
 });
 
 test('#1131 AC-02.1: every inventory record identifies the live Books receiver boundary and existing schema disposition', () => {
