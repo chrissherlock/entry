@@ -46,6 +46,8 @@ export function ensureStockAppSchema(db) {
       unit_cost_cents INTEGER NOT NULL DEFAULT 0,
       total_cost_cents INTEGER NOT NULL DEFAULT 0,
       journal_entry_id INTEGER,
+      costing_before_json TEXT,
+      costing_after_json TEXT,
       notes TEXT NOT NULL DEFAULT '',
       created_by_username TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
@@ -117,6 +119,28 @@ export function ensureStockAppSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_stock_inventory_outbox_replays_event
       ON stock_inventory_outbox_replays(ledger_id, outbox_event_id, id);
+    CREATE TABLE IF NOT EXISTS stock_inventory_movement_corrections (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL,
+      original_movement_id INTEGER NOT NULL,
+      original_outbox_event_id INTEGER NOT NULL,
+      original_ledger_event_id INTEGER NOT NULL,
+      original_journal_entry_id INTEGER NOT NULL,
+      compensating_movement_id INTEGER NOT NULL UNIQUE,
+      compensating_outbox_event_id INTEGER NOT NULL UNIQUE,
+      request_key TEXT NOT NULL,
+      request_payload_hash TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'dead_letter')),
+      compensating_ledger_event_id INTEGER,
+      compensating_journal_entry_id INTEGER,
+      created_by_username TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      UNIQUE (ledger_id, original_movement_id),
+      UNIQUE (ledger_id, request_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_stock_inventory_corrections_status
+      ON stock_inventory_movement_corrections(ledger_id, status, id);
     CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_outbox_replays_no_update
     BEFORE UPDATE ON stock_inventory_outbox_replays
     BEGIN
@@ -190,6 +214,57 @@ export function ensureStockAppSchema(db) {
     // Existing rows already have a committed Books journal on the old path.
     db.exec("ALTER TABLE inventory_movements ADD COLUMN posting_status TEXT NOT NULL DEFAULT 'posted' CHECK (posting_status IN ('pending', 'posted', 'dead_letter'))");
   }
+  if (!movementColumns.has('costing_before_json')) {
+    db.exec('ALTER TABLE inventory_movements ADD COLUMN costing_before_json TEXT');
+  }
+  if (!movementColumns.has('costing_after_json')) {
+    db.exec('ALTER TABLE inventory_movements ADD COLUMN costing_after_json TEXT');
+  }
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_costing_snapshots_immutable
+    BEFORE UPDATE OF costing_before_json, costing_after_json ON inventory_movements
+    WHEN OLD.costing_before_json IS NOT NULL OR OLD.costing_after_json IS NOT NULL
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock movement costing snapshots are immutable.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_movements_business_fields_immutable
+    BEFORE UPDATE OF item_id, ledger_id, movement_type, movement_date, quantity_delta,
+      unit_cost_cents, total_cost_cents, costing_before_json, costing_after_json,
+      notes, created_by_username, created_at ON inventory_movements
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock movement business facts are immutable.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_movements_no_delete
+    BEFORE DELETE ON inventory_movements
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock movement history is append-only.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_corrections_identity_immutable
+    BEFORE UPDATE OF ledger_id, original_movement_id, original_outbox_event_id,
+      original_ledger_event_id, original_journal_entry_id, compensating_movement_id,
+      compensating_outbox_event_id, request_key, request_payload_hash, reason,
+      created_by_username, created_at ON stock_inventory_movement_corrections
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock movement correction identity is immutable.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_corrections_no_delete
+    BEFORE DELETE ON stock_inventory_movement_corrections
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock movement correction history is append-only.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_outbox_facts_immutable
+    BEFORE UPDATE OF idempotency_key, request_key, request_payload_hash, event_type,
+      entity_id, ledger_id, aggregate_id, effective_date, external_ref, description,
+      payload_json, initiating_provenance_json, created_at ON stock_inventory_outbox
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock inventory outbox facts and initiating provenance are immutable.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_outbox_no_delete
+    BEFORE DELETE ON stock_inventory_outbox
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock inventory outbox history is append-only.');
+    END;
+  `);
 }
 
 export function openStockDatabase(dbPath) {
