@@ -8,6 +8,7 @@ import { createLedgerEventsRouter } from '../../../../src/controllers/ledger-eve
 
 test('#1202: Stock HTTP reversal creates one compensating movement and Books reversing journal over the signed HTTP boundary', async (t) => {
   const originalBooksUrl = process.env.ENTRY_BOOKS_BASE_URL;
+  const originalFetch = globalThis.fetch;
   const booksDb = createDatabase(':memory:', {
     initialAdmin: { username: 'books.dispatcher', password: 'BooksPassword123!' },
   });
@@ -122,7 +123,6 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   assert.ok(originalMovementId > 0);
   assert.equal(Number(originalEvent.journalEntryId), Number(purchase.posting.journalEntryId));
 
-  const originalFetch = globalThis.fetch;
   let failBeforeBooksCommit = true;
   let loseBooksAcknowledgement = true;
   globalThis.fetch = async (input, init) => {
