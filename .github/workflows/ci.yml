@@ -23,6 +23,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          clean: false
+          persist-credentials: false
       - name: Select pinned Node.js
         run: |
           set -euo pipefail
@@ -575,7 +578,7 @@ jobs:
           set -euo pipefail
           export PATH="$PWD/node_modules/.bin:$PATH"
           echo "Runner: $RUNNER_NAME"
-          npx playwright test --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+          ./node_modules/.bin/playwright test --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
         env:
           CI: true
       - name: Upload Playwright diagnostics
