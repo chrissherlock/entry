@@ -68,3 +68,15 @@ Both endpoints require authentication (`requireAuth`) and emit `Cache-Control: n
 - **Key standardization:** `books.control_account_override` is the canonical dot-separated key; `canonicalizePermissionKey()` and `actorHasPermission()` accept both `books.control_account_override` and legacy `books:control_account_override`.
 - **Parity check:** Run `node --test test/unit/auth/permission-consolidation-parity.test.js` whenever adding or modifying permissions or predefined roles.
 - **Server-side capability enforcement (`#133`):** Use `src/models/auth/capability-guard.js` (`generateCapabilityMatrix()`, `authorizeCapability()`, `requireCapability()`, `assertObjectScope()`, `deriveTrustedProducerIdentity()`) per [docs/specs/capability-authorization-matrix.md](../specs/capability-authorization-matrix.md).
+
+---
+
+## 6. Organisation Operating Arrangements & 13-Activity Responsibility Catalogue (`#1068`)
+
+`src/models/erp/operating-arrangements.js` decouples descriptive organisation size/structure from `governanceMode` and headcount per `docs/specs/entry-ux-dag-projection-dsl-spec.md` §§5.3.1–5.3.2 & §5.3.6:
+
+- **Six descriptive operating arrangements:** `SINGLE_OPERATOR`, `TWO_PERSON`, `PARTNERSHIP`, `OWNER_MANAGED_RESTRICTED_STAFF`, `EXTERNAL_REVIEW_SUPPORTED`, and `STRUCTURED_TEAM`. Arrangement labels never grant implicit permissions or act as role templates, and no universal minimum employee count is enforced.
+- **Assessment metadata:** Every profile records `responsibleNaturalPersons`, `unavailableInternalSeparations`, `assessmentDate`, `assessorId`, and `reviewTrigger` in `erp_operating_arrangements`.
+- **13 canonical responsibilities:** `initiation`, `business_authorisation`, `master_data_maintenance`, `verification`, `transaction_processing`, `posting_commitment`, `payment_preparation`, `payment_release_custody`, `reconciliation`, `register_maintenance`, `privileged_administration`, `security_oversight`, and `independent_review`.
+- **Delegated & joint authority rules (`erp_responsibility_assignments`):** Each assignment records `partyKind` (`natural_person` or `external_party`), `accountablePartyId`, `entityId`, `moduleKey`, `accountScope`, `authorityType` (`individual`, `joint`, `reserved`, `delegated`), `maxValueCents`, `jointThresholdCents`, `effectiveFrom`/`effectiveTo`, `delegatorId`, and `delegationBasis`. Restricted employees are objectively blocked from financial/privileged responsibilities, related-party conflicts disqualify approvers, deadlocks suspend release, and expired delegations or absent partners never auto-fall back to self-approval.
+
