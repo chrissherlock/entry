@@ -50,6 +50,31 @@ test('#1110: Stock core inventory mutation and Books intent commit together, ded
     }, 1, null, 'stock-command-noop-001');
     assert.equal(noOpReplay.idempotentReplay, true);
 
+    const shrinkage = inventory.recordPhysicalCount(item.id, {
+      movementDate: '2026-12-30',
+      countedQuantity: 1,
+    }, 1, null, 'stock-command-count-shrink-001');
+    assert.equal(shrinkage.posting.status, 'pending');
+    const shrinkageEvent = db.prepare('SELECT event_type, payload_json FROM stock_inventory_outbox WHERE id = ?').get(shrinkage.posting.outboxEventId);
+    assert.equal(shrinkageEvent.event_type, 'STOCK_INVENTORY_COUNT_ADJUSTED');
+    assert.equal(JSON.parse(shrinkageEvent.payload_json).adjustmentDirection, 'decrease');
+    const shrinkageReplay = inventory.recordPhysicalCount(item.id, {
+      movementDate: '2026-12-30',
+      countedQuantity: 1,
+    }, 1, null, 'stock-command-count-shrink-001');
+    assert.equal(shrinkageReplay.idempotentReplay, true);
+    assert.equal(shrinkageReplay.posting.outboxEventId, shrinkage.posting.outboxEventId);
+
+    const overage = inventory.recordPhysicalCount(item.id, {
+      movementDate: '2026-12-30',
+      countedQuantity: 3,
+      unitCost: '12.50',
+    }, 1, null, 'stock-command-count-overage-001');
+    assert.equal(overage.posting.status, 'pending');
+    const overageEvent = db.prepare('SELECT event_type, payload_json FROM stock_inventory_outbox WHERE id = ?').get(overage.posting.outboxEventId);
+    assert.equal(overageEvent.event_type, 'STOCK_INVENTORY_COUNT_ADJUSTED');
+    assert.equal(JSON.parse(overageEvent.payload_json).adjustmentDirection, 'increase');
+
     const otherLedgerItem = inventory.createInventoryItem({
       sku: 'OUTBOX-OTHER-LEDGER',
       name: 'Other Ledger Item',
