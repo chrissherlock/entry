@@ -2702,6 +2702,7 @@ export function createApp(dbOrCatalog, options = {}) {
     resolveAudit: () => audit,
     requireAuth,
     requirePermission,
+    requireSubrole,
     requireAppAccess,
     verifyContextToken: (token) => sharedIdentity.verifyContextToken(token),
     resolveTenantErpGuid: (req) => {
