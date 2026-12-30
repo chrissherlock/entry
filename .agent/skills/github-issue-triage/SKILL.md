@@ -69,6 +69,8 @@ When asked to triage issues or generate/refresh waves:
 
 ## Whole-issue readability and structure review (mandatory)
 
+- **Issue/PR reference density:** Limit each sentence to at most **two distinct issue and/or pull-request references**. When three or more are required, use a short introductory sentence and a grouped bulleted or numbered list instead. Preserve all links and explain each item's relationship; do not pack references into comma-, semicolon-, slash- or parenthesis-separated prose.
+
 Before **every** GitHub issue-body update, fetch and review the complete live issue—not just the targeted paragraph or section. Check canonical metadata placement and section order, heading hierarchy, paragraph length, list grouping/indentation, table width and purpose, descriptive links, consistent terminology, and consistency between acceptance criteria, checkboxes, progress, status, dependencies, child issues, PRs and evidence.
 
 If any part is difficult to scan, overly dense, repetitive, malformed or structurally inconsistent, fix it in the same update. Break multi-topic paragraphs into short paragraphs or grouped bullets; replace wide prose-heavy tables with topic headings and lists; separate current status/evidence from historical notes; and remove duplication without losing requirements. Keep compact tables where they genuinely improve comparison. Preserve scope, ownership, acceptance IDs, dependencies, links, decisions and evidence. Do not silently weaken criteria, alter status or perform cosmetic churn on already-readable content.
