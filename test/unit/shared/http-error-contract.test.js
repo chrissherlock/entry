@@ -53,8 +53,8 @@ test('all non-Books consumers in #1136 are independent of Books LedgerError', as
 
   for (const relPath of consumers) {
     const source = fs.readFileSync(path.join(root, relPath), 'utf8');
-    assert.doesNotMatch(source, /\\bLedgerError\\b/, `${relPath} must not depend on Books LedgerError`);
-    assert.match(source, /\\bHttpError\\b/, `${relPath} must use the neutral HTTP error contract`);
+    assert.doesNotMatch(source, /\bLedgerError\b/, relPath + ' must not depend on Books LedgerError');
+    assert.match(source, /\bHttpError\b/, relPath + ' must use the neutral HTTP error contract');
   }
 });
 
@@ -65,9 +65,9 @@ test('main and standalone Leasing handlers preserve structured error fields stru
   const mainApp = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
   const leasingApp = fs.readFileSync(path.join(root, 'apps/leasing/app.js'), 'utf8');
 
-  assert.match(mainApp, /Array\\.isArray\\(err\\.validationErrors\\)/);
-  assert.match(mainApp, /err\\.details !== undefined/);
-  assert.match(leasingApp, /Number\\.isInteger\\(err\\?\.status\\)/);
-  assert.match(leasingApp, /Array\\.isArray\\(err\\?\\.validationErrors\\)/);
-  assert.doesNotMatch(leasingApp, /instanceof\\s+HttpError/);
+  assert.match(mainApp, /Array\.isArray\(err\.validationErrors\)/);
+  assert.match(mainApp, /err\.details !== undefined/);
+  assert.match(leasingApp, /Number\.isInteger\(err\?\.status\)/);
+  assert.match(leasingApp, /Array\.isArray\(err\?\.validationErrors\)/);
+  assert.doesNotMatch(leasingApp, /instanceof\s+HttpError/);
 });
