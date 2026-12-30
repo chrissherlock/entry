@@ -59,7 +59,7 @@ export function validateInteractionContractInventory() {
   for (const contract of INTERACTION_CONTRACT_REGISTRY) {
     if (ids.has(contract.contractId)) errors.push(`Duplicate contract ID: ${contract.contractId}`);
     ids.add(contract.contractId);
-    if (!contract.name || !contract.version || !contract.producer || !contract.receiver) {
+    if (!contract.name || (!contract.version && !contract.versionStatus) || !contract.producer || !contract.receiver) {
       errors.push(`Incomplete interaction identity or boundary: ${contract.contractId}`);
     }
     if (contract.receiver.owner !== 'entry.books' || !contract.receiver.sourcePath || !contract.receiver.boundary) {
