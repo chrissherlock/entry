@@ -274,8 +274,6 @@ test('#1202: Books reverses only the exact original Stock event/journal from the
       },
       verifiedModuleProducer: true,
       verifiedProvenance: true,
-      provenance: stockProvenance('stock.inventory.purchase', 66, 660),
-      verifiedProvenance: true,
       provenance: stockProvenance('stock.inventory.purchase', 55, 550),
     });
     assert.equal(original.status, 'posted');
@@ -373,7 +371,7 @@ test('#1202: Books reverses only the exact original Stock event/journal from the
 
 
 test('#1202: Books accepts a same-producer Stock reversal when a single-database deployment has no module GUID', () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
   try {
     const ledger = createLedger(db);
     const events = createLedgerEventsService(db, ledger);
@@ -393,6 +391,8 @@ test('#1202: Books accepts a same-producer Stock reversal when a single-database
         inventoryAccountId: inventory.id, offsetAccountId: offset.id,
       },
       verifiedModuleProducer: true,
+      verifiedProvenance: true,
+      provenance: stockProvenance('stock.inventory.purchase', 66, 660),
     });
     const reversal = events.processLedgerEvent({
       idempotencyKey: 'stock-reversal-no-guid-1202',
