@@ -157,7 +157,7 @@ async function openMovements(itemId) {
         <td class="num money">${fmtMoney(m.totalCostCents)}</td>
         <td>${m.journalEntryId ? `<a href="/#journal">Entry #${esc(m.journalEntryId)}</a>` : '—'}</td>
         <td>${esc(m.notes)}</td>
-        <td>${capabilitySet.has('stock:movement:void') && Number(m.id) === latestMovementId && m.postingStatus === 'posted' && m.journalEntryId ? `<button type="button" class="btn btn-ghost btn-sm" data-reverse-movement="${Number(m.id)}">Reverse</button>` : '—'}</td>
+        <td>${capabilitySet.has('stock:movement:void') && Number(m.id) === latestMovementId && m.postingStatus === 'posted' && m.journalEntryId && !m.originalMovementId ? `<button type="button" class="btn btn-ghost btn-sm" data-reverse-movement="${Number(m.id)}">Reverse</button>` : '—'}</td>
       </tr>
     `
     )
