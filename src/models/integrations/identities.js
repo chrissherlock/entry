@@ -7,7 +7,7 @@
  * record deletion, and strict self-escalation prevention.
  */
 
-import { runInTransaction, utcNowIso } from '../ledger/db.js';
+import { runInTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { LedgerError } from '../ledger/ledger.js';
 
 const CAPABILITY_TIERS = new Set(['read', 'command', 'approval', 'admin']);
