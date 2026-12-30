@@ -133,6 +133,7 @@ export const RESOURCES = Object.freeze({
   'receivables:invoice': Object.freeze({ references: Object.freeze(['receivables:customer', 'books:tax_code']) }),
   'receivables:receipt': Object.freeze({ references: Object.freeze(['receivables:invoice', 'treasury:account']) }),
   'stock:movement': Object.freeze({ references: Object.freeze(['stock:item', 'stock:location']) }),
+  'stock:outbox': Object.freeze({ references: Object.freeze([]) }),
   'payroll:run': Object.freeze({ references: Object.freeze(['payroll:employee', 'treasury:account']) }),
   'assets:asset': Object.freeze({ references: Object.freeze(['books:tax_code']) }),
   'leases:contract': Object.freeze({ references: Object.freeze(['books:tax_code']) }),
@@ -412,7 +413,7 @@ export function buildSodEdges() {
   const ROLE_PHRASES = {
     maker: 'create/submit (Maker)',
     checker: 'approve (Checker)',
-    releaser: 'release payments (Releaser)',
+    releaser: 'release operational items (Releaser)',
   };
   for (const [mod, caps] of byModule.entries()) {
     const modLabel = MODULE_ROLE_CATALOG[mod]?.label || mod;
