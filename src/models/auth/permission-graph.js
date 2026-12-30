@@ -254,7 +254,7 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   // Outbox delivery recovery is separate from movement creation and correction.
   'stock:outbox:lookup': node('stock:outbox:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
   'stock:outbox:read': node('stock:outbox:read', { kind: 'read', controlRole: 'observer', backendOnly: true }),
-  'stock:outbox:release': node('stock:outbox:release', { kind: 'approve', controlRole: 'releaser', uiSlots: ['stock.action.dispatch_outbox', 'stock.action.replay_outbox'] }),
+  'stock:outbox:release': node('stock:outbox:release', { kind: 'approve', controlRole: 'releaser', backendOnly: true }),
 
   // ── Entry.Pay (Payroll) ──────────────────────────────────────────────────
   'payroll:employee:lookup': node('payroll:employee:lookup', { kind: 'lookup', controlRole: 'observer', dataScope: 'account_tier', backendOnly: true }),
