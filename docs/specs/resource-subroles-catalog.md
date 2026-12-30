@@ -9,7 +9,7 @@
 
 ## 1. Purpose & Architectural Model
 
-Entry's Permission DAG defines **96 capabilities** across **13 modules** (12 ERP modules plus Settings/IAM) grouped into **29 resource rows**. Because every action obeys strict prerequisite edges (`lookup → read → create / edit / approve / release / void / manage`, plus explicit cross-resource `requires` edges), the vast majority of raw checkbox combinations are invalid.
+Entry's Permission DAG defines **96 capabilities** across **13 modules** (12 ERP modules plus Settings/IAM) grouped into **30 resource rows**. Because every action obeys strict prerequisite edges (`lookup → read → create / edit / approve / release / void / manage`, plus explicit cross-resource `requires` edges), the vast majority of raw checkbox combinations are invalid.
 
 Instead of asking administrators to compose roles from raw capability checkboxes, each **resource row** exposes its exact finite set of DAG-closed capability combinations as named **Resource Subroles**:
 
@@ -22,7 +22,7 @@ Instead of asking administrators to compose roles from raw capability checkboxes
 
 ## 2. Summary Index
 
-Across all **13 modules**, the **29 resource groups** yield **157 valid subroles** (**128 active subroles** + 29 `No Access` states): **103 SoD-clean** active subroles and **25 SoD-flagged** combined subroles.
+Across all **13 modules**, the **30 resource groups** yield **157 valid subroles** (**127 active subroles** + 30 `No Access` states): **99 SoD-clean** active subroles and **28 SoD-flagged** combined subroles.
 
 | Module | Resource Group | Total Subroles | Active Subroles | SoD-Clean Active | SoD-Flagged |
 |---|---|---:|---:|---:|---:|
@@ -56,7 +56,7 @@ Across all **13 modules**, the **29 resource groups** yield **157 valid subroles
 | **Entry.Investments** | Investment Trades | 6 | 5 | 4 | 1 |
 | **Settings / IAM** | Users & Access | 3 | 2 | 2 | 0 |
 | **Settings / IAM** | Permission Graph | 2 | 1 | 1 | 0 |
-| **Total** | **29 resource groups** | **157** | **128** | **103** | **25** |
+| **Total** | **30 resource groups** | **157** | **127** | **99** | **28** |
 
 ---
 
