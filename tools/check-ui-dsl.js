@@ -396,16 +396,62 @@ export function scanBannedPatterns(content, filename = 'output.html') {
   return { ok: errors.length === 0, errors };
 }
 
+// 18. verifyModuleWireframes — validates GitHub-safe SVG wireframes under docs/specs/**/wireframes/
+export function verifyModuleWireframes(repoRoot = REPO_ROOT) {
+  const errors = [];
+  const wireframeRoots = [
+    path.join(repoRoot, 'docs', 'specs', 'wireframes'),
+    path.join(repoRoot, 'docs', 'specs', 'modules', 'wireframes'),
+  ];
+  const svgFiles = [];
+
+  function walk(dir) {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && entry.name.endsWith('.svg')) svgFiles.push(full);
+    }
+  }
+  for (const root of wireframeRoots) walk(root);
+
+  for (const svgPath of svgFiles) {
+    const rel = path.relative(repoRoot, svgPath);
+    const src = fs.readFileSync(svgPath, 'utf8');
+    if (!/<svg\b[^>]*viewBox="0 0 1200 720"/.test(src)) {
+      errors.push(`${rel}: missing canonical viewBox="0 0 1200 720".`);
+    }
+    if (!/<title\b[^>]*>[\s\S]*?<\/title>/i.test(src)) {
+      errors.push(`${rel}: missing accessibility <title> element.`);
+    }
+    if (!/<desc\b[^>]*>[\s\S]*?<\/desc>/i.test(src)) {
+      errors.push(`${rel}: missing accessibility <desc> element.`);
+    }
+    if (/<script\b/i.test(src)) {
+      errors.push(`${rel}: forbidden <script> element in SVG wireframe.`);
+    }
+    if (/<foreignObject\b/i.test(src)) {
+      errors.push(`${rel}: forbidden <foreignObject> element in SVG wireframe.`);
+    }
+    if (/@import\s+url\(|https?:\/\/fonts\./i.test(src)) {
+      errors.push(`${rel}: forbidden external font URL in SVG wireframe.`);
+    }
+  }
+  return { ok: errors.length === 0, checked: svgFiles.length, errors };
+}
+
 export function runCliCheck() {
   loadPermissionGraph();
   const prov = verifyProvenance();
-  if (!prov.ok) {
-    for (const err of prov.errors) process.stderr.write(`FAIL: ${err}\n`);
+  const wf = verifyModuleWireframes();
+  const allErrors = [...prov.errors, ...wf.errors];
+  if (allErrors.length > 0) {
+    for (const err of allErrors) process.stderr.write(`FAIL: ${err}\n`);
     process.exitCode = 1;
-    return prov;
+    return { ok: false, errors: allErrors };
   }
-  process.stdout.write('UI-DSL verifier: permission graph and provenance checks passed.\n');
-  return prov;
+  process.stdout.write(`UI-DSL verifier: permission graph, provenance, and ${wf.checked} SVG wireframe checks passed.\n`);
+  return { ok: true, errors: [], wireframesChecked: wf.checked };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {

@@ -3,7 +3,7 @@
 > **Audience:** Developers and AI coding agents adding new capabilities, workflows, or screens to any Entry.ERP module.  
 > **Normative References:** [Entry UX Architecture & Workbench Projection Spec](../specs/entry-ux-dag-projection-dsl-spec.md) · [Resource Subroles Catalogue](../specs/resource-subroles-catalog.md) · [ADR-0033](../adr/0033-custom-role-dag-prerequisite-enforcement.md) · [ADR-0034](../adr/0034-server-side-workbench-projection-and-access-tier-contract.md)
 
-Whenever you add new functionality to an Entry.ERP module that introduces or modifies permissions, **do not start by editing HTML or adding buttons to a workbench**. Entry.ERP is **security-role-driven (DAG-first)**: follow this 8-step process in order so permissions, Resource Subroles, Separation of Duties (SoD), `access_tier` data scoping, server enforcement, and v2 UI stay mathematically in sync.
+Whenever you add new functionality to an Entry.ERP module that introduces or modifies permissions, **do not start by editing HTML or adding buttons to a workbench**. Entry.ERP is **security-role-driven (DAG-first)**: follow this 9-step process in order so permissions, Resource Subroles, Separation of Duties (SoD), `access_tier` data scoping, SVG wireframes, server enforcement, and v2 UI stay mathematically and visually in sync.
 
 ---
 
@@ -89,7 +89,38 @@ Map the new capability into the module's canonical **4-slot workbench layout** (
 
 ---
 
-## Step 6 — Enforce Visual Craft, CSP & Accessibility Guardrails
+## Step 6 — Author / Update the Module SVG Wireframe & Visual QA
+
+**Files:** `docs/specs/modules/wireframes/<module-slug>/workbench.svg` (and additional `<workflow>.svg` files where needed), `docs/specs/modules/<module-slug>.md` (§12), [`tools/check-ui-dsl.js`](../../tools/check-ui-dsl.js)
+
+Every module screen must have a canonical, GitHub-safe SVG wireframe that serves as the visual contract for QA and future changes ([Module Specification Standard §12](../specs/module-specification-standard.md)):
+
+### 6.1 SVG Wireframe Standard
+- **Location:** `docs/specs/modules/wireframes/<module-slug>/<screen>.svg` (embedded in §12 of the module spec via `![...](wireframes/<module-slug>/<screen>.svg)`).
+- **Canvas & dimensions:** `viewBox="0 0 1200 720"`, explicit light canvas (`#F8FAFC` / `#FFFFFF`) so it stays legible in both GitHub Light and Dark modes.
+- **Accessibility & GitHub safety:** Mandatory `<title>` and `<desc>` tags; pure SVG + inline styles only — **zero** `<script>`, **zero** `<foreignObject>`, and **zero** external font URLs.
+- **4-Slot Callout Pins:** Include numbered callout pins (`① ② ③ …`) mapped directly to the §12 callout table showing Slot 1 (Header + CTA), Slot 2 (2–3 Functional Summary KPI cards), Slot 3 (single-row classic underline tabs + register table), and Slot 4 (inline form or right-hand Review-Before-Commit drawer), plus SoD and `access_tier` indicators.
+
+### 6.2 How to Visually QA What Screens Look Like
+1. **Run automated wireframe & UI-DSL checks:**
+   ```bash
+   npm run lint:ui-dsl
+   node --test test/architecture/module-registry/module-spec-standard-contract.test.js
+   ```
+2. **Side-by-side Wireframe vs. Live Screen QA:**
+   - Open the SVG wireframe directly in a browser (or in GitHub) alongside the live v2 screen (`http://localhost:3000/v2/#<module>`).
+   - Seed representative personas (`node scripts/seed-qa-personas.js`) and inspect the live screen across **Maker**, **Checker / Releaser**, **Restricted Staff (`general` tier only)**, and **Sole Operator** accounts.
+   - Verify: every callout pin in the SVG matches the live workbench; unauthorized CTAs/tabs disappear cleanly without dead doors; restricted `access_tier` columns/totals are masked; SoD warnings are non-green and plain-English; responsive layouts hold at `800×600`, `1024×768`, tablet, and mobile viewports.
+
+### 6.3 How to Modify a Screen Safely After QA
+When QA finds a layout, hierarchy, or usability issue (for example, misaligned controls, crowded columns, or missing prerequisite hints):
+1. **Update the SVG wireframe & §12 callout table first** so the visual blueprint remains the single source of truth.
+2. **Update the Module Workflow Spec / v2 workbench implementation** (`apps/shell/public/v2/workbenches/<module>-workbench.js` or `packages/shared-ui/`) to match the revised wireframe.
+3. **Re-verify** with `npm run lint:ui-dsl`, `module-spec-standard-contract.test.js`, `ui-capability-fuzz.test.js`, and a fresh visual pass in the browser across personas.
+
+---
+
+## Step 7 — Enforce Visual Craft, CSP & Accessibility Guardrails
 
 Before considering the UI complete, verify every screen change against Entry's non-negotiable UI standards:
 
@@ -101,7 +132,7 @@ Before considering the UI complete, verify every screen change against Entry's n
 
 ---
 
-## Step 7 — Verify Across Unit, Integration, Fuzz & Browser Suites
+## Step 8 — Verify Across Unit, Integration, Fuzz & Browser Suites
 
 Run and extend the relevant test suites:
 
@@ -122,14 +153,14 @@ Run and extend the relevant test suites:
 
 ---
 
-## Step 8 — Update Documentation & Pass All CI Gates
+## Step 9 — Update Documentation & Pass All CI Gates
 
 1. Update:
    - [`docs/specs/resource-subroles-catalog.md`](../specs/resource-subroles-catalog.md) (new subroles / prerequisites / SoD status)
-   - Relevant module specification in `docs/specs/modules/`
+   - Relevant module specification in `docs/specs/modules/` and its SVG wireframe(s) in `docs/specs/modules/wireframes/`
    - Administrator/user guide in `docs/guides/` if workflows or role configuration changed
 2. Run local verification before committing:
    ```bash
-   npm run lint && npm run lint:ai-directives
+   npm run lint && npm run lint:ai-directives && npm run lint:ui-dsl
    ```
 3. Push and confirm all domain-grouped GitHub Actions CI checks pass 100% green before closing the tracked issue.
