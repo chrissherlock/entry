@@ -234,6 +234,7 @@ test('#1193 AC-02.1: remaining runtime and migration consumers import generic pr
     'test/integration/books/transaction-savepoints.test.js',
     'test/integration/catalog/migrate-to-catalog-admin-eligibility.test.js',
     'test/integration/core/books-admin-no-silent-promotion.test.js',
+    'test/integration/cross-module/master-plan-unification.test.js',
   ];
 
   for (const relativePath of consumers) {
