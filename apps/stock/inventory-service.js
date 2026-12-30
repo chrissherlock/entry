@@ -136,6 +136,26 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     return { quantityOnHand: Number(quantityOnHand), totalValueCents: Number(totalValueCents), unitCostCents: Number(unitCostCents), fifoLayers: Array.isArray(fifoLayers) ? fifoLayers : [] };
   }
 
+  function assertNoUnresolvedMovementCorrection(itemId, ledgerId) {
+    const pending = db.prepare(`
+      SELECT c.id, c.status
+      FROM stock_inventory_movement_corrections c
+      JOIN inventory_movements original
+        ON original.id = c.original_movement_id AND original.ledger_id = c.ledger_id
+      WHERE c.ledger_id = ? AND original.item_id = ?
+        AND c.status IN ('pending', 'dead_letter')
+      ORDER BY c.id DESC LIMIT 1
+    `).get(Number(ledgerId), Number(itemId));
+    if (pending) {
+      throw new HttpError(
+        'This item has an unresolved Stock correction. Wait for Books to acknowledge the compensation before recording another movement or replacement.',
+        409,
+        'STOCK_MOVEMENT_CORRECTION_PENDING',
+        { correctionId: Number(pending.id), status: pending.status }
+      );
+    }
+  }
+
   function listInventoryItems(ledgerId = null) {
     const activeLedger = resolveActiveLedger(ledgerId);
     const rows = db
@@ -256,6 +276,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const replay = replayOperation(ledgerId, operationKey, payloadHash);
       if (replay) return replay;
       const item = getInventoryItem(itemId, ledgerId);
+      assertNoUnresolvedMovementCorrection(item.id, item.ledgerId);
       const offsetAccId = requirePositiveId(offsetAccountId, 'Cash or AP Offset Account');
 
 
@@ -372,6 +393,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const replay = replayOperation(ledgerId, operationKey, payloadHash);
       if (replay) return replay;
       const item = getInventoryItem(itemId, ledgerId);
+      assertNoUnresolvedMovementCorrection(item.id, item.ledgerId);
       const { cogsCents, nextQty, nextVal, nextUnit, nextLayers } = consumeInventoryCost(item, qty);
       if (cogsCents <= 0) {
         throw new HttpError('Computed COGS is $0.00; record inventory purchases first.', 400);
@@ -439,6 +461,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const replay = replayOperation(ledgerId, operationKey, payloadHash);
       if (replay) return replay;
       const item = getInventoryItem(itemId, ledgerId);
+      assertNoUnresolvedMovementCorrection(item.id, item.ledgerId);
       const delta = counted - item.quantityOnHand;
       if (Math.abs(delta) < 1e-9) {
         const response = { item, journalEntry: null, posting: null, adjustmentCents: 0, quantityDelta: 0 };
