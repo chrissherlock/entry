@@ -13,3 +13,25 @@ export class HttpError extends Error {
     if (Array.isArray(validationErrors)) this.validationErrors = validationErrors;
   }
 }
+
+/**
+ * Normalise an arbitrary status-bearing error for an HTTP boundary.
+ * This is transport-only: it does not infer business meaning or require class identity.
+ */
+export function normalizeHttpError(error, { sanitizeMessage } = {}) {
+  const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600
+    ? error.status
+    : 500;
+  const code = error?.code || `HTTP_${status}`;
+  const rawMessage = String(error?.message || 'Unexpected error');
+  const message = typeof sanitizeMessage === 'function' ? sanitizeMessage(rawMessage) : rawMessage;
+  const normalized = { status, code, message };
+
+  if (error?.details !== undefined && error.details !== null) {
+    normalized.details = error.details;
+  }
+  if (Array.isArray(error?.validationErrors)) {
+    normalized.validationErrors = error.validationErrors;
+  }
+  return normalized;
+}
