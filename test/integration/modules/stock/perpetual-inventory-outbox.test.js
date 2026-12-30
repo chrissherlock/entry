@@ -242,6 +242,13 @@ test('#1110: dead-letter replay is scoped, reasoned, actor-attributed and preser
     assert.throws(
       () => replayStockInventoryOutbox(db, eventId, {
         ledgerId: 7,
+        reason: 'Replay without a verified actor context.',
+      }),
+      (error) => error.code === 'STOCK_OUTBOX_REPLAY_PRINCIPAL_REQUIRED'
+    );
+    assert.throws(
+      () => replayStockInventoryOutbox(db, eventId, {
+        ledgerId: 7,
         identityContext: { principalType: 'human', principalId: '42' },
         reason: 'short',
         confirmPeriodReopened: true,
@@ -296,6 +303,14 @@ test('#1110: dead-letter replay is scoped, reasoned, actor-attributed and preser
     assert.equal(delivery.posted, 1);
     assert.equal(sent[0].idempotencyKey, original.idempotency_key);
     assert.equal(db.prepare('SELECT status FROM stock_inventory_outbox WHERE id = ?').get(eventId).status, 'posted');
+    assert.throws(
+      () => replayStockInventoryOutbox(db, eventId, {
+        ledgerId: 7,
+        identityContext: { principalType: 'human', principalId: '42' },
+        reason: 'Attempt to replay a Books-posted event should be rejected.',
+      }),
+      (error) => error.code === 'STOCK_OUTBOX_EVENT_ALREADY_POSTED'
+    );
   } finally {
     db.close();
   }
