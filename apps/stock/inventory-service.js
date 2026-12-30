@@ -4,7 +4,8 @@
  * physical count adjustments.
  */
 
-import { HttpError, validateDate, utcNowIso, runInTransaction  } from '../../packages/shared-runtime/index.js';
+import crypto from 'node:crypto';
+import { HttpError, validateDate, utcNowIso, runInTransaction } from '../../packages/shared-runtime/index.js';
 import { parsePositiveCents } from '../../src/models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 
@@ -33,19 +34,52 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     return id;
   }
 
-  function enqueueBooksEvent({ ledgerId, movementId, eventType, effectiveDate, description, payload }) {
+  function enqueueBooksEvent({ ledgerId, movementId, eventType, effectiveDate, description, payload, idempotencyKey, payloadHash }) {
     const idempotencyKey = `stock-inventory:${ledgerId}:${movementId}`;
     const externalRef = `stock-inventory-movement:${movementId}`;
     const info = db.prepare(`
       INSERT INTO stock_inventory_outbox (
-        idempotency_key, event_type, entity_id, ledger_id, aggregate_id,
-        effective_date, external_ref, description, payload_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        idempotency_key, request_key, request_payload_hash, event_type, entity_id,
+        ledger_id, aggregate_id, effective_date, external_ref, description, payload_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      idempotencyKey, eventType, cleanEntityId, Number(ledgerId), Number(movementId),
+      `stock-inventory:${ledgerId}:${movementId}`, idempotencyKey, payloadHash,
+      eventType, cleanEntityId, Number(ledgerId), Number(movementId),
       effectiveDate, externalRef, description, JSON.stringify(payload)
     );
     return { outboxEventId: Number(info.lastInsertRowid), idempotencyKey, status: 'pending' };
+  }
+
+  function requireIdempotencyKey(value) {
+    const key = String(value || '').trim();
+    if (!key || key.length > 255 || !/^[\\x21-\\x7E]+$/.test(key)) {
+      throw new HttpError('A printable Idempotency-Key header of 1–255 characters is required.', 400, 'IDEMPOTENCY_KEY_REQUIRED');
+    }
+    return key;
+  }
+
+  function hashOperation(value) {
+    return crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  }
+
+  function replayOperation(ledgerId, idempotencyKey, payloadHash) {
+    const prior = db.prepare(`
+      SELECT request_payload_hash AS payloadHash, operation_response_json AS responseJson
+      FROM stock_inventory_outbox WHERE ledger_id = ? AND request_key = ?
+    `).get(Number(ledgerId), idempotencyKey);
+    if (!prior) return null;
+    if (prior.payloadHash !== payloadHash) {
+      throw new HttpError('Idempotency-Key was already used for a different Stock operation payload.', 409, 'IDEMPOTENCY_KEY_CONFLICT');
+    }
+    if (!prior.responseJson) {
+      throw new HttpError('The prior Stock operation has no recoverable response; inspect the durable outbox before retrying.', 409, 'STOCK_OPERATION_RESULT_UNAVAILABLE');
+    }
+    return { ...JSON.parse(prior.responseJson), idempotentReplay: true };
+  }
+
+  function persistOperationResponse(outboxEventId, response) {
+    db.prepare('UPDATE stock_inventory_outbox SET operation_response_json = ? WHERE id = ?')
+      .run(JSON.stringify(response), Number(outboxEventId));
   }
 
   function mapInventoryItemRow(r) {
@@ -163,7 +197,8 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     itemId,
     { movementDate, quantity, unitCost, unitCostCents, offsetAccountId, notes = '' } = {},
     ledgerId = null,
-    actor = null
+    actor = null,
+    idempotencyKey = ''
   ) {
     if (actor && !actorHasPermission(actor, 'journal.create')) {
       throw new HttpError('Permission "journal.create" is required to record inventory purchases.', 403);
@@ -178,8 +213,17 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       'Unit cost'
     );
     const totalCostCents = Math.round(qty * resolvedUnitCents);
+    if (!Number.isSafeInteger(totalCostCents) || totalCostCents <= 0) throw new HttpError('Purchase total must be at least one cent.', 400);
+    const operationKey = requireIdempotencyKey(idempotencyKey);
+    const payloadHash = hashOperation({
+      operation: 'purchase', itemId: Number(itemId), ledgerId: Number(ledgerId),
+      movementDate: validDate, quantity: qty, unitCostCents: resolvedUnitCents,
+      offsetAccountId: Number(offsetAccountId), notes: String(notes || '').trim().slice(0, 300),
+    });
 
     return runInTransaction(db, () => {
+      const replay = replayOperation(ledgerId, operationKey, payloadHash);
+      if (replay) return replay;
       const item = getInventoryItem(itemId, ledgerId);
       const offsetAccId = requirePositiveId(offsetAccountId, 'Cash or AP Offset Account');
 
@@ -209,13 +253,15 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const movementId = Number(movementInfo.lastInsertRowid);
       const posting = enqueueBooksEvent({
         ledgerId: item.ledgerId, movementId, eventType: 'STOCK_INVENTORY_PURCHASED',
-        effectiveDate: validDate, description: `Inventory Purchase (${item.sku} × ${qty}): ${item.name}`,
+        effectiveDate: validDate, description: `Inventory Purchase (${item.sku} × ${qty}): ${item.name}`, idempotencyKey: operationKey, payloadHash,
         payload: { movementId, itemId: item.id, sku: item.sku, quantity: qty,
           unitCostCents: resolvedUnitCents, amountCents: totalCostCents,
           inventoryAccountId: item.inventoryAccountId, offsetAccountId: offsetAccId },
       });
 
-      return { item: getInventoryItem(item.id, item.ledgerId), journalEntry: null, posting, totalCostCents };
+      const response = { item: getInventoryItem(item.id, item.ledgerId), journalEntry: null, posting, totalCostCents };
+      persistOperationResponse(posting.outboxEventId, response);
+      return response;
     });
   }
 
@@ -270,7 +316,8 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     itemId,
     { movementDate, quantity, notes = '' } = {},
     ledgerId = null,
-    actor = null
+    actor = null,
+    idempotencyKey = ''
   ) {
     if (actor && !actorHasPermission(actor, 'journal.create')) {
       throw new HttpError('Permission "journal.create" is required to record inventory sales/COGS.', 403);
@@ -281,14 +328,23 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       throw new HttpError('Sale quantity must be greater than zero.', 400);
     }
 
+    const operationKey = requireIdempotencyKey(idempotencyKey);
+    const payloadHash = hashOperation({
+      operation: 'sale', itemId: Number(itemId), ledgerId: Number(ledgerId),
+      movementDate: validDate, quantity: qty, notes: String(notes || '').trim().slice(0, 300),
+    });
+
     return runInTransaction(db, () => {
+      const replay = replayOperation(ledgerId, operationKey, payloadHash);
+      if (replay) return replay;
       const item = getInventoryItem(itemId, ledgerId);
       const { cogsCents, nextQty, nextVal, nextUnit, nextLayers } = consumeInventoryCost(item, qty);
       if (cogsCents <= 0) {
         throw new HttpError('Computed COGS is $0.00; record inventory purchases first.', 400);
       }
-
-
+      if (!Number.isSafeInteger(adjustmentCents) || adjustmentCents <= 0) {
+        throw new HttpError('Stock count adjustment must produce a positive cent value before it can be posted.', 400);
+      }
 
       db.prepare(`
         UPDATE inventory_items
@@ -309,13 +365,15 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const movementId = Number(movementInfo.lastInsertRowid);
       const posting = enqueueBooksEvent({
         ledgerId: item.ledgerId, movementId, eventType: 'STOCK_INVENTORY_SOLD',
-        effectiveDate: validDate, description: `COGS (${item.sku} × ${qty}, ${item.costingMethod}): ${item.name}`,
+        effectiveDate: validDate, description: `COGS (${item.sku} × ${qty}, ${item.costingMethod}): ${item.name}`, idempotencyKey: operationKey, payloadHash,
         payload: { movementId, itemId: item.id, sku: item.sku, quantity: qty,
           amountCents: cogsCents, costingMethod: item.costingMethod,
           cogsAccountId: item.cogsAccountId, inventoryAccountId: item.inventoryAccountId },
       });
 
-      return { item: getInventoryItem(item.id, item.ledgerId), journalEntry: null, posting, cogsCents };
+      const response = { item: getInventoryItem(item.id, item.ledgerId), journalEntry: null, posting, cogsCents };
+      persistOperationResponse(posting.outboxEventId, response);
+      return response;
     });
   }
 
@@ -323,7 +381,8 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     itemId,
     { movementDate, countedQuantity, unitCost, unitCostCents, notes = '' } = {},
     ledgerId = null,
-    actor = null
+    actor = null,
+    idempotencyKey = ''
   ) {
     if (actor && !actorHasPermission(actor, 'journal.create')) {
       throw new HttpError('Permission "journal.create" is required to record physical counts.', 403);
@@ -334,11 +393,21 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       throw new HttpError('Counted quantity must be zero or greater.', 400);
     }
 
+    const operationKey = requireIdempotencyKey(idempotencyKey);
+    const payloadHash = hashOperation({
+      operation: 'count', itemId: Number(itemId), ledgerId: Number(ledgerId),
+      movementDate: validDate, countedQuantity: counted,
+      unitCostCents: unitCostCents ?? null, unitCost: unitCost ?? null,
+      notes: String(notes || '').trim().slice(0, 300),
+    });
+
     return runInTransaction(db, () => {
+      const replay = replayOperation(ledgerId, operationKey, payloadHash);
+      if (replay) return replay;
       const item = getInventoryItem(itemId, ledgerId);
       const delta = counted - item.quantityOnHand;
       if (Math.abs(delta) < 1e-9) {
-        return { item, journalEntry: null, adjustmentCents: 0, quantityDelta: 0 };
+        return { item, journalEntry: null, posting: null, adjustmentCents: 0, quantityDelta: 0 };
       }
 
       const shrinkAccId = item.shrinkageAccountId || item.cogsAccountId;
@@ -403,20 +472,22 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const movementId = Number(movementInfo.lastInsertRowid);
       const posting = enqueueBooksEvent({
         ledgerId: item.ledgerId, movementId, eventType: 'STOCK_INVENTORY_COUNT_ADJUSTED',
-        effectiveDate: validDate,
+        effectiveDate: validDate, idempotencyKey: operationKey, payloadHash,
         description: `Physical Inventory Count Adjustment (${item.sku}, Δ${delta > 0 ? '+' : ''}${delta}): ${item.name}`,
         payload: { movementId, itemId: item.id, sku: item.sku, quantityDelta: delta,
           adjustmentDirection: delta < 0 ? 'decrease' : 'increase', amountCents: adjustmentCents,
           shrinkageAccountId: shrinkAccId, inventoryAccountId: item.inventoryAccountId },
       });
 
-      return {
+      const response = {
         item: getInventoryItem(item.id, item.ledgerId),
         journalEntry: null,
         posting,
         adjustmentCents,
         quantityDelta: delta,
       };
+      persistOperationResponse(posting.outboxEventId, response);
+      return response;
     });
   }
 
