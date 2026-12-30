@@ -311,8 +311,12 @@ export function createStockApp({
 
   router.get('/api/v1/outbox', requireAuth, (req, res) => {
     const { stockDb } = getStockContext(req);
-    const rows = stockDb.prepare('SELECT * FROM stock_outbox ORDER BY id DESC LIMIT 100').all();
-    res.json({ events: mapOutboxRecoveryRows(rows) });
+    const consumables = stockDb.prepare('SELECT * FROM stock_outbox ORDER BY id DESC LIMIT 100').all();
+    const perpetualInventory = stockDb.prepare('SELECT * FROM stock_inventory_outbox ORDER BY id DESC LIMIT 100').all();
+    res.json({
+      events: mapOutboxRecoveryRows(consumables),
+      perpetualInventoryEvents: mapOutboxRecoveryRows(perpetualInventory),
+    });
   });
 
   router.post('/api/v1/outbox/dispatch', requireAuth, async (req, res) => {
@@ -334,7 +338,15 @@ export function createStockApp({
         ledgerId,
       });
       const inventoryOutbox = await dispatchInventoryOutbox(req, stockDb, ledgerId, req.body?.limit || 25);
-      res.json({ consumables: out, perpetualInventory: inventoryOutbox });
+      res.json({
+        ...out,
+        processed: Number(out.processed || 0) + Number(inventoryOutbox.processed || 0),
+        posted: Number(out.posted || 0) + Number(inventoryOutbox.posted || 0),
+        failed: Number(out.failed || 0) + Number(inventoryOutbox.failed || 0),
+        deadLettered: Number(out.deadLettered || 0) + Number(inventoryOutbox.deadLettered || 0),
+        consumables: out,
+        perpetualInventory: inventoryOutbox,
+      });
     } catch (err) {
       if (err instanceof UntrustedServiceUrlError) {
         return res.status(err.status).json({ error: { code: err.code, message: err.message } });
@@ -349,9 +361,13 @@ export function createStockApp({
       const { stockDb } = getStockContext(req);
       const eng = createWarehouseEngine(stockDb);
       const summary = eng.getTotalValuationSummary();
-      const pendRow = stockDb
-        .prepare("SELECT COUNT(*) AS cnt FROM stock_outbox WHERE status IN ('pending', 'failed') AND effective_date <= ?")
+      const consumablesPending = stockDb
+        .prepare("SELECT COUNT(*) AS cnt FROM stock_outbox WHERE status IN ('pending', 'failed', 'dead_letter') AND effective_date <= ?")
         .get(asOfDate);
+      const perpetualPending = stockDb
+        .prepare("SELECT COUNT(*) AS cnt FROM stock_inventory_outbox WHERE status IN ('pending', 'failed', 'dead_letter') AND effective_date <= ?")
+        .get(asOfDate);
+      const pendingOutboxCount = Number(consumablesPending?.cnt || 0) + Number(perpetualPending?.cnt || 0);
       const valCents = Number(summary?.totalValueCents || 0);
       res.json({
         asOfDate,
@@ -363,7 +379,7 @@ export function createStockApp({
             subledgerBalanceCents: valCents,
             subledgerBalance: Number((valCents / 100).toFixed(2)),
             activeContractCount: Number(summary?.itemCount || 0),
-            pendingOutboxCount: Number(pendRow?.cnt || 0),
+            pendingOutboxCount,
             pendingOutboxNetCents: 0,
             pendingOutboxNetAmount: 0,
           },
