@@ -76,3 +76,13 @@ The five satellite service factories below publish JSDoc contracts with `@param`
 - `createPayroll` (`apps/payroll/payroll-service.js`)
 
 Boundary compliance is verified by `test/unit/shared/satellite-module-boundaries.test.js` and `test/integration/modules/projects-http-boundaries.test.js`.
+
+## Platform Core, Catalog, ERP and shared middleware dependencies
+
+Core, Catalog and ERP platform services, controllers and shared middleware must import generic transaction and timestamp primitives from `packages/shared-runtime/index.js`. They must not import `utcNowIso` or `withTransaction` from the Books-owned `src/models/ledger/db.js` facade.
+
+The Core controller must use `formatMinorUnits(cents, 2)` from shared-runtime for fixed two-decimal integer-cent output. It must not import `formatCentsToDecimal` from Books accounting helpers.
+
+This rule does not move Core database ownership, CoreError, audit/governance policy, identity policy or business behaviour into Books or shared-runtime. The Books DB facade retains its compatibility exports for Books-owned callers. Central request-tracing composition continues to register the shared-runtime tracing bridge.
+
+The fifteen-consumer invariant is enforced by the #1135 assertions in `test/unit/shared/satellite-module-boundaries.test.js`. The separate Books migration-runner cycle is tracked by #1134, and non-Books Books-error compatibility is tracked by #1136.
