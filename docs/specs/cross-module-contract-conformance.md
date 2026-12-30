@@ -31,3 +31,21 @@ This specification defines Entry's cross-module contract registry, versioned eve
 Module-specific gaps remain owned by their dedicated issues and are tracked in `openFollowUps` inside `CROSS_MODULE_CONTRACT_REGISTRY`:
 
 - `#131` (Payroll full accounting lifecycle), `#141` (Stock), `#183` (Receivables negative posting roles), `#232`/`#233` (Projects/Investments deterministic keys), and `#248` (Loan HTTP endpoint permission).
+
+
+## 5. Relationship to the business interaction catalogue
+
+`docs/specs/cross-module-interaction-catalogue.md` is authoritative for business meaning, interaction type, contract ownership, required business facts, producer/receiver obligations and observable business outcomes. This conformance specification is subordinate: it defines technical envelope, trust-proof and delivery checks for catalogue entries; it MUST NOT redefine their business meaning or replace their producer/receiver responsibility matrix.
+
+For every technical registry record and conformance test, maintain a link to the canonical `interactionId` (or an explicit **unmapped** disposition pending catalogue reconciliation). A coarse module role such as `trusted_events`, `hybrid` or `consumer` is not itself a business contract and MUST NOT be used as evidence that all interactions for that module are conformant.
+
+Technical conformance is evaluated in addition to, not instead of, business-contract conformance:
+
+- **Envelope validation** checks transport shape and supported envelope version; it does not prove the business facts are true or complete.
+- **Producer trust proof** authenticates the technical producer under the applicable security architecture; it does not by itself identify the initiating human or prove delegated authority. Refer to #1104 and #1102.
+- **Receiver enforcement** must validate the requested operation and resource scope, independently validate business facts and preconditions, and record its own decision. A shared HMAC or successful dispatch is not a substitute.
+- **Idempotency and delivery** must implement the business contract's key scope, payload-conflict, ordering, acknowledgement and recovery rules. Generic transport defaults cannot silently weaken the catalogue contract.
+- **Acknowledgements** must distinguish transport receipt, business acceptance, committed receiver effect and any later settlement/reconciliation fact.
+- **Registry parity** proves only that module declarations exist. It does not prove that each supported interaction is enumerated, reachable, correctly validated or reconciled.
+
+The registry/conformance suite must therefore report, per catalogue interaction, its producer mapping, receiver mapping, schema/envelope mapping, enforcement tests, lifecycle tests and explicit gap/disposition. Missing mappings fail the relevant conformance gate; a declared interaction without a runtime path remains DECLARED ONLY or DEFERRED as defined by #1109, not IMPLEMENTED.
