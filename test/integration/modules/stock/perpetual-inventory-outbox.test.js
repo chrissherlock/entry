@@ -216,7 +216,7 @@ test('#1110: dead-letter replay is scoped, reasoned, actor-attributed and preser
     };
     const result = inventory.recordInventoryPurchase(item.id, operation, 7, null, 'stock-command-replay-001');
     const eventId = result.posting.outboxEventId;
-    const original = db.prepare('SELECT idempotency_key, payload_json FROM stock_inventory_outbox WHERE id = ?').get(eventId);
+    const original = db.prepare('SELECT idempotency_key, payload_json, aggregate_id AS movementId FROM stock_inventory_outbox WHERE id = ?').get(eventId);
 
     db.prepare("UPDATE stock_inventory_outbox SET status = 'dead_letter', attempts = 5, last_error = 'ACCOUNTING_PERIOD_LOCKED' WHERE id = ?")
       .run(eventId);
@@ -273,7 +273,7 @@ test('#1110: dead-letter replay is scoped, reasoned, actor-attributed and preser
     assert.equal(row.attempts, 0);
     assert.equal(row.replay_count, 1);
     assert.equal(row.last_replayed_by, 'human:42');
-    assert.equal(db.prepare('SELECT posting_status FROM inventory_movements WHERE id = ?').get(result.posting.movementId)?.posting_status, 'pending');
+    assert.equal(db.prepare('SELECT posting_status FROM inventory_movements WHERE id = ?').get(original.movementId)?.posting_status, 'pending');
     const audit = db.prepare('SELECT principal_type, principal_id, actor_username, reason, confirmed_period_reopened FROM stock_inventory_outbox_replays WHERE outbox_event_id = ?').get(eventId);
     assert.equal(audit.principal_type, 'human');
     assert.equal(audit.principal_id, '42');
