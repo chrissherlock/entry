@@ -22,6 +22,7 @@ import {
 } from '../../packages/shared-config/index.js';
 import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
 import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
+import { replayStockInventoryOutbox, StockOutboxRecoveryError } from './outbox-recovery.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -315,8 +316,77 @@ export function createStockApp({
     const perpetualInventory = stockDb.prepare('SELECT * FROM stock_inventory_outbox ORDER BY id DESC LIMIT 100').all();
     res.json({
       events: mapOutboxRecoveryRows(consumables),
-      perpetualInventoryEvents: mapOutboxRecoveryRows(perpetualInventory),
+      perpetualInventoryEvents: mapOutboxRecoveryRows(perpetualInventory).map((event, index) => ({
+        ...event,
+        replayCount: Number(perpetualInventory[index].replay_count || 0),
+        lastReplayedAt: perpetualInventory[index].last_replayed_at || null,
+        lastReplayedBy: perpetualInventory[index].last_replayed_by || null,
+      })),
     });
+  });
+
+  router.get('/api/v1/inventory-outbox/:id/replays', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    try {
+      const { stockDb } = getStockContext(req);
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const eventId = Number(req.params.id);
+      const event = stockDb.prepare('SELECT id FROM stock_inventory_outbox WHERE id = ? AND ledger_id = ?').get(eventId, ledgerId);
+      if (!event) return res.status(404).json({ error: 'Stock inventory outbox event not found.', code: 'STOCK_OUTBOX_EVENT_NOT_FOUND' });
+      const replays = stockDb.prepare(`
+        SELECT id, outbox_event_id AS outboxEventId, ledger_id AS ledgerId,
+               principal_type AS principalType, principal_id AS principalId,
+               actor_username AS actorUsername, reason, previous_status AS previousStatus,
+               previous_error AS previousError, confirmed_period_reopened AS confirmedPeriodReopened,
+               created_at AS createdAt
+        FROM stock_inventory_outbox_replays
+        WHERE outbox_event_id = ? AND ledger_id = ?
+        ORDER BY id ASC
+      `).all(eventId, ledgerId).map((row) => ({
+        ...row,
+        confirmedPeriodReopened: Boolean(row.confirmedPeriodReopened),
+      }));
+      return res.json({ outboxEventId: eventId, replays });
+    } catch (err) {
+      return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_OUTBOX_REPLAY_HISTORY_FAILED' });
+    }
+  });
+
+  router.post('/api/v1/inventory-outbox/:id/replay', requireAuth, requirePermission('journal.create'), async (req, res) => {
+    try {
+      const { stockDb } = getStockContext(req);
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const replay = replayStockInventoryOutbox(stockDb, req.params.id, {
+        ledgerId,
+        identityContext: req.identityContext,
+        actorUsername: req.user?.username,
+        reason: req.body?.reason,
+        confirmPeriodReopened: req.body?.confirmPeriodReopened === true,
+      });
+      let delivery = null;
+      try {
+        delivery = await dispatchInventoryOutbox(req, stockDb, ledgerId, 1);
+      } catch (dispatchError) {
+        delivery = { processed: 0, posted: 0, failed: 0, error: String(dispatchError?.message || dispatchError) };
+      }
+      const row = stockDb.prepare(`
+        SELECT status, journal_entry_id AS journalEntryId, ledger_event_id AS ledgerEventId,
+               last_error AS lastError
+        FROM stock_inventory_outbox WHERE id = ? AND ledger_id = ?
+      `).get(Number(req.params.id), ledgerId);
+      return res.status(row?.status === 'posted' ? 200 : 202).json({
+        ...replay,
+        status: row?.status || 'pending',
+        journalEntryId: row?.journalEntryId ? Number(row.journalEntryId) : null,
+        ledgerEventId: row?.ledgerEventId ? Number(row.ledgerEventId) : null,
+        lastError: row?.lastError || delivery?.error || null,
+        delivery,
+      });
+    } catch (err) {
+      if (err instanceof StockOutboxRecoveryError) {
+        return res.status(err.status).json({ error: err.message, code: err.code, details: err.details });
+      }
+      return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_OUTBOX_REPLAY_FAILED' });
+    }
   });
 
   router.post('/api/v1/outbox/dispatch', requireAuth, async (req, res) => {
