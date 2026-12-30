@@ -18,11 +18,11 @@ async function reservePort() {
   return port;
 }
 
-async function waitForReady(url, child, logFile) {
+async function waitForReady(url, child, logFile, getSpawnError) {
   const deadline = Date.now() + 120_000;
   let lastError;
   while (Date.now() < deadline) {
-    if (child.exitCode !== null || child.signalCode !== null) {
+    if (getSpawnError() || child.exitCode !== null || child.signalCode !== null) {
       let log = '';
       try {
         log = fs.readFileSync(logFile, 'utf8').slice(-12_000);
@@ -47,20 +47,30 @@ async function waitForReady(url, child, logFile) {
   throw new Error(`Timed out waiting for isolated Entry server at ${url}: ${lastError?.message || 'readiness endpoint did not become ready'}.\n${log}`);
 }
 
+function signalServerProcessGroup(child, signal) {
+  if (process.platform !== 'win32' && child.pid) {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error;
+    }
+  }
+  if (child.exitCode === null && child.signalCode === null) child.kill(signal);
+}
+
 async function stopServer(child) {
   if (child.exitCode !== null || child.signalCode !== null) return;
-  child.kill('SIGTERM');
-  let timer;
-  await Promise.race([
-    new Promise((resolve) => child.once('exit', resolve)),
-    new Promise((resolve) => {
-      timer = setTimeout(() => {
-        child.kill('SIGKILL');
-        resolve();
-      }, 10_000);
-    }),
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  signalServerProcessGroup(child, 'SIGTERM');
+  const stoppedGracefully = await Promise.race([
+    exited.then(() => true),
+    delay(10_000).then(() => false),
   ]);
-  clearTimeout(timer);
+  if (!stoppedGracefully) {
+    signalServerProcessGroup(child, 'SIGKILL');
+    await Promise.race([exited, delay(2_000)]);
+  }
 }
 
 const test = base.extend({
@@ -78,6 +88,7 @@ const test = base.extend({
     const logFd = fs.openSync(logFile, 'a');
     const child = spawn('bash', ['scripts/playwright-server.sh'], {
       cwd: rootDir,
+      detached: process.platform !== 'win32',
       env: {
         ...process.env,
         NODE_ENV: 'test',
@@ -90,9 +101,11 @@ const test = base.extend({
       stdio: ['ignore', logFd, logFd],
     });
     fs.closeSync(logFd);
+    let spawnError;
+    child.once('error', (error) => { spawnError = error; });
 
     try {
-      await waitForReady(`${baseURL}/readyz`, child, logFile);
+      await waitForReady(`${baseURL}/readyz`, child, logFile, () => spawnError);
       console.log('[e2e-timing] isolated Entry worker ready', JSON.stringify({
         workerIndex: workerId,
         port,
