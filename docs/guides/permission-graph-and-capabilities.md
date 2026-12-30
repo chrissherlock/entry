@@ -80,3 +80,14 @@ Both endpoints require authentication (`requireAuth`) and emit `Cache-Control: n
 - **13 canonical responsibilities:** `initiation`, `business_authorisation`, `master_data_maintenance`, `verification`, `transaction_processing`, `posting_commitment`, `payment_preparation`, `payment_release_custody`, `reconciliation`, `register_maintenance`, `privileged_administration`, `security_oversight`, and `independent_review`.
 - **Delegated & joint authority rules (`erp_responsibility_assignments`):** Each assignment records `partyKind` (`natural_person` or `external_party`), `accountablePartyId`, `entityId`, `moduleKey`, `accountScope`, `authorityType` (`individual`, `joint`, `reserved`, `delegated`), `maxValueCents`, `jointThresholdCents`, `effectiveFrom`/`effectiveTo`, `delegatorId`, and `delegationBasis`. Restricted employees are objectively blocked from financial/privileged responsibilities, related-party conflicts disqualify approvers, deadlocks suspend release, and expired delegations or absent partners never auto-fall back to self-approval.
 
+---
+
+## 7. Custom Capability-Composed Roles & Administration UI (`#1209`)
+
+Organisations can compose custom roles from any valid subset of operational Permission DAG capabilities without being restricted to coarse `(tier, domainRole)` presets:
+
+- **Persistence (`src/models/erp/erp-db.js`):** `erp_custom_roles` stores tenant-scoped custom roles (`slug`, `name`, `description`, `capabilities_json`) and `user_custom_roles` binds custom roles to users. Unknown or `settings:*` admin capabilities fail closed (`400 INVALID_CAPABILITY`), duplicate names/slugs fail closed (`409 DUPLICATE_ROLE`), and all mutations write to `erp_audit_logs`.
+- **Live capability projection:** `resolveActorCapabilities()` unions assigned `customCapabilities` on operational sessions (never on Admin Duty sessions per ADR-0005), applies `computeTransitiveClosure()` so prerequisites are always satisfied, and evaluates live SoD conflicts.
+- **Admin-Duty REST API (`src/app.js`):** `GET /api/v1/erp/roles` (built-in role templates, specialized module domain roles, custom roles, grouped capability catalog, and SoD edges), `POST /api/v1/erp/roles`, `PATCH /api/v1/erp/roles/:id`, `DELETE /api/v1/erp/roles/:id`, and `GET`/`PUT /api/v1/erp/users/:id/custom-roles`.
+- **v2 Administration UI (`packages/shared-ui/v2-roles-manager.js`):** Mounted as **Administration → People & Access → Roles & Permissions** (`#settings:people`) with built-in role inspection, custom role CRUD, live DAG prerequisite auto-selection, and live SoD conflict preview.
+

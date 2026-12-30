@@ -15,6 +15,7 @@
 import { renderPermissionDagExplorer } from '/erp-shared/permission-dag-explorer.js';
 import { renderSodFixerWizard } from '/erp-shared/sod-fixer-wizard.js';
 import { renderV2UsersManager } from '/erp-shared/v2-users-manager.js';
+import { renderV2RolesManager } from '/erp-shared/v2-roles-manager.js';
 import { renderSystemBlueprintOverview } from '/erp-shared/system-blueprint-overview.js';
 import { renderV2RequestTraces, renderV2AuditTrail } from '/erp-shared/v2-diagnostics-views.js';
 import {
@@ -284,10 +285,12 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
       tabBody = `<div class="v2-stack">
         <div class="v2-segmented-tabs" role="tablist" aria-label="People & Access Sections" style="margin-bottom:8px;">
           <button type="button" role="tab" class="v2-seg-tab" aria-selected="${peopleSubTab === 'users' ? 'true' : 'false'}" data-people-subtab="users">Users Directory</button>
+          <button type="button" role="tab" class="v2-seg-tab" aria-selected="${peopleSubTab === 'roles' ? 'true' : 'false'}" data-people-subtab="roles">Roles &amp; Permissions</button>
           <button type="button" role="tab" class="v2-seg-tab" aria-selected="${peopleSubTab === 'sod' ? 'true' : 'false'}" data-people-subtab="sod">SoD Diagnostic &amp; Fixer</button>
           <button type="button" role="tab" class="v2-seg-tab" aria-selected="${peopleSubTab === 'access' ? 'true' : 'false'}" data-people-subtab="access">Effective Access</button>
         </div>
         ${peopleSubTab === 'users' ? '<div id="v2-settings-users-mount"></div>' : ''}
+        ${peopleSubTab === 'roles' ? '<div id="v2-settings-roles-mount"></div>' : ''}
         ${peopleSubTab === 'sod' ? '<div id="v2-settings-sod-wizard-mount"></div>' : ''}
         ${peopleSubTab === 'access' ? '<div id="v2-settings-dag-mount"></div>' : ''}
       </div>`;
@@ -532,6 +535,7 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
 
       const wizardMount = document.getElementById('v2-settings-sod-wizard-mount');
       const usersMount = document.getElementById('v2-settings-users-mount');
+      const rolesMount = document.getElementById('v2-settings-roles-mount');
       const dagMount = document.getElementById('v2-settings-dag-mount');
 
       const refreshCaps = async () => {
@@ -541,6 +545,9 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
 
       if (usersMount) {
         renderV2UsersManager(usersMount, capPayload, { onChanged: refreshCaps });
+      }
+      if (rolesMount) {
+        renderV2RolesManager(rolesMount, capPayload);
       }
       if (wizardMount) {
         renderSodFixerWizard(wizardMount, {

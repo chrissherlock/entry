@@ -1,0 +1,498 @@
+/**
+ * Native v2 Roles & Custom Capability Sets Manager (Admin Duty Only)
+ * (`packages/shared-ui/v2-roles-manager.js`)
+ *
+ * Mounted inside Administration -> People & Access -> Roles & Permissions (`#settings:people`).
+ * Displays:
+ *   1. Custom Capability-Composed Roles (CRUD + live DAG prerequisite expansion + live SoD preview)
+ *   2. Built-in Role Templates (`JOB_ROLE_TEMPLATES`) with expandable DAG capabilities
+ *   3. Module Domain Roles (`MODULE_ROLE_CATALOG`) with exact resolved capabilities
+ *
+ * Pure ES module, zero inline event handlers, strict CSP compliance.
+ */
+
+function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+async function fetchJson(url) {
+  const res = await fetch(url, { credentials: 'same-origin' });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+function computeClientClosure(selectedKeys, prereqMap) {
+  const result = new Set(selectedKeys);
+  const queue = [...selectedKeys];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    const deps = prereqMap.get(cur) || [];
+    for (const dep of deps) {
+      if (!result.has(dep)) {
+        result.add(dep);
+        queue.push(dep);
+      }
+    }
+  }
+  return [...result].sort();
+}
+
+function computeClientSodConflicts(effectiveCaps, sodEdges) {
+  const set = new Set(effectiveCaps);
+  const conflicts = [];
+  const seen = new Set();
+  for (const edge of sodEdges || []) {
+    if (set.has(edge.a) && set.has(edge.b)) {
+      const key = `${edge.a}|${edge.b}|${edge.reason || ''}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        conflicts.push(edge);
+      }
+    }
+  }
+  return conflicts;
+}
+
+function sodBadge(conflicts) {
+  const count = Array.isArray(conflicts) ? conflicts.length : 0;
+  if (count === 0) {
+    return '<span class="entry-status-pill entry-status-pill--posted">SoD Clean</span>';
+  }
+  return `<span class="entry-status-pill entry-status-pill--awaiting">${esc(count)} SoD Conflict${count === 1 ? '' : 's'}</span>`;
+}
+
+export async function renderV2RolesManager(container, capPayload = {}) {
+  if (!container) return;
+
+  let payload = null;
+  let loadError = '';
+  let statusMsg = '';
+  let statusIsErr = false;
+  let filterText = '';
+  let expandedRoleKey = null;
+  let editorMode = null; // null | 'create' | 'edit'
+  let editingRoleId = null;
+  let draftName = '';
+  let draftDesc = '';
+  let draftSelected = new Set();
+  let busy = false;
+
+  const prereqMap = new Map();
+
+  async function loadRoles() {
+    loadError = '';
+    const data = await fetchJson('/api/v1/erp/roles');
+    if (!data) {
+      loadError = 'Could not load roles catalogue. Ensure you are signed in under Admin Duty.';
+      return;
+    }
+    payload = data;
+    prereqMap.clear();
+    for (const mod of payload.capabilityCatalog || []) {
+      for (const cap of mod.capabilities || []) {
+        prereqMap.set(cap.key, Array.isArray(cap.prerequisites) ? cap.prerequisites : []);
+      }
+    }
+  }
+
+  function openCreateEditor() {
+    editorMode = 'create';
+    editingRoleId = null;
+    draftName = '';
+    draftDesc = '';
+    draftSelected = new Set();
+    statusMsg = '';
+    statusIsErr = false;
+    render();
+  }
+
+  function openEditEditor(role) {
+    editorMode = 'edit';
+    editingRoleId = role.id;
+    draftName = role.name || '';
+    draftDesc = role.description || '';
+    draftSelected = new Set(role.capabilities || []);
+    statusMsg = '';
+    statusIsErr = false;
+    render();
+  }
+
+  function closeEditor() {
+    editorMode = null;
+    editingRoleId = null;
+    draftSelected = new Set();
+    render();
+  }
+
+  function renderEditor() {
+    const effective = computeClientClosure([...draftSelected], prereqMap);
+    const impliedOnly = effective.filter((k) => !draftSelected.has(k));
+    const conflicts = computeClientSodConflicts(effective, payload?.sodEdges || []);
+
+    const modulePickersHtml = (payload?.capabilityCatalog || [])
+      .map((mod) => {
+        const capRows = (mod.capabilities || [])
+          .map((cap) => {
+            const isDirect = draftSelected.has(cap.key);
+            const isImplied = !isDirect && effective.includes(cap.key);
+            return `<label style="display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:6px;cursor:pointer;font-size:var(--text-xs);">
+              <input type="checkbox" data-cap-toggle="${esc(cap.key)}" ${isDirect || isImplied ? 'checked' : ''} ${isImplied ? 'data-cap-implied="true"' : ''} />
+              <span class="v2-mono">${esc(cap.resource)}:${esc(cap.action)}</span>
+              ${isImplied ? '<span class="v2-muted">(implied)</span>' : ''}
+            </label>`;
+          })
+          .join('');
+        return `<fieldset style="border:1px solid var(--ux-border);border-radius:8px;padding:10px;margin:0;">
+          <legend style="font-weight:600;font-size:var(--text-xs);padding:0 6px;">${esc(mod.label)}</legend>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:2px;">
+            ${capRows}
+          </div>
+        </fieldset>`;
+      })
+      .join('');
+
+    const sodPreviewHtml = conflicts.length > 0
+      ? `<div class="entry-control-evidence entry-control-evidence--warning" role="status">
+          <strong>${esc(conflicts.length)} SoD Conflict${conflicts.length === 1 ? '' : 's'} detected in this custom capability set:</strong>
+          <ul style="margin:6px 0 0 18px;padding:0;">
+            ${conflicts.slice(0, 6).map((c) => `<li>${esc(c.reason || `${c.a} conflicts with ${c.b}`)}</li>`).join('')}
+          </ul>
+          <p class="v2-muted" style="margin:6px 0 0;font-size:var(--text-xs);">Non-critical combinations remain permitted for small organisations with compensating controls or accountable-owner acknowledgement.</p>
+        </div>`
+      : effective.length > 0
+        ? '<div class="entry-control-evidence" role="status"><strong>SoD Clean:</strong> No separation-of-duties conflicts detected in this capability set.</div>'
+        : '';
+
+    return `<form id="v2-custom-role-form" class="v2-card" style="border-color:var(--ux-accent);margin-bottom:16px;">
+      <div class="v2-card-header" style="margin-bottom:12px;">
+        <div>
+          <h3>${editorMode === 'edit' ? 'Edit Custom Role' : 'Create Custom Role'}</h3>
+          <p class="v2-muted">Pick any combination of Permission DAG capabilities. Prerequisites are added automatically via transitive closure.</p>
+        </div>
+        <button type="button" class="v2-btn v2-btn--ghost" id="v2-role-cancel-btn">Cancel</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:12px;">
+        <label class="v2-stack" style="gap:4px;">
+          <span style="font-weight:600;font-size:var(--text-sm);">Role Name</span>
+          <input id="v2-role-name" class="v2-input" type="text" maxlength="80" required placeholder="e.g. Supplier Coordinator" value="${esc(draftName)}" />
+        </label>
+        <label class="v2-stack" style="gap:4px;">
+          <span style="font-weight:600;font-size:var(--text-sm);">Description</span>
+          <input id="v2-role-desc" class="v2-input" type="text" maxlength="300" placeholder="Optional scope description" value="${esc(draftDesc)}" />
+        </label>
+      </div>
+      <div class="entry-control-evidence" style="margin-bottom:12px;">
+        <strong>Selected:</strong> ${esc(draftSelected.size)} explicit · <strong>${esc(impliedOnly.length)}</strong> auto-implied prerequisites · <strong>${esc(effective.length)}</strong> total effective capabilities.
+      </div>
+      ${sodPreviewHtml}
+      <div class="v2-stack" style="gap:10px;margin:12px 0 16px;">
+        ${modulePickersHtml}
+      </div>
+      <div class="v2-wb-actions">
+        <button type="submit" class="v2-btn v2-btn--primary" id="v2-role-save-btn" ${busy ? 'disabled' : ''}>${busy ? 'Saving…' : editorMode === 'edit' ? 'Save Changes' : 'Create Role'}</button>
+        <button type="button" class="v2-btn v2-btn--secondary" id="v2-role-clear-btn">Clear Selection</button>
+      </div>
+    </form>`;
+  }
+
+  function render() {
+    if (loadError) {
+      container.innerHTML = `<div class="entry-control-evidence entry-control-evidence--danger">${esc(loadError)}</div>`;
+      return;
+    }
+    if (!payload) {
+      container.innerHTML = '<p class="v2-muted">Loading Roles &amp; Permissions&hellip;</p>';
+      return;
+    }
+
+    const q = filterText.trim().toLowerCase();
+    const customRoles = (payload.customRoles || []).filter((r) => {
+      if (!q) return true;
+      return `${r.name} ${r.description} ${(r.effectiveCapabilities || []).join(' ')}`.toLowerCase().includes(q);
+    });
+    const builtInRoles = (payload.builtInRoles || []).filter((r) => {
+      if (!q) return true;
+      return `${r.name} ${r.description} ${(r.capabilities || []).join(' ')}`.toLowerCase().includes(q);
+    });
+    const domainRoles = (payload.domainRoles || []).filter((r) => {
+      if (!q) return true;
+      return `${r.moduleLabel} ${r.label} ${r.key} ${(r.capabilities || []).join(' ')}`.toLowerCase().includes(q);
+    });
+
+    const customRowsHtml = customRoles.length === 0
+      ? '<tr><td colspan="5" class="v2-muted">No custom roles created yet. Click <strong>+ New Custom Role</strong> to compose one from the Permission DAG.</td></tr>'
+      : customRoles
+          .map((role) => {
+            const isExpanded = expandedRoleKey === `custom:${role.id}`;
+            return `<tr>
+              <td>
+                <strong>${esc(role.name)}</strong>
+                ${role.description ? `<br/><span class="v2-muted">${esc(role.description)}</span>` : ''}
+                ${
+                  isExpanded
+                    ? `<div style="margin-top:8px;font-size:var(--text-xs);" class="v2-mono">${(role.effectiveCapabilities || []).map((c) => esc(c)).join(', ')}</div>`
+                    : ''
+                }
+              </td>
+              <td>${esc((role.modules || []).length)} module${(role.modules || []).length === 1 ? '' : 's'}</td>
+              <td>${esc((role.effectiveCapabilities || []).length)} capabilities</td>
+              <td>${sodBadge(role.sodConflicts)}</td>
+              <td class="v2-action-cell">
+                <div class="v2-wb-actions" style="justify-content:flex-end;">
+                  <button type="button" class="v2-btn v2-btn--ghost" data-expand-role="custom:${esc(role.id)}">${isExpanded ? 'Hide' : 'Inspect'}</button>
+                  <button type="button" class="v2-btn v2-btn--secondary" data-edit-role="${esc(role.id)}">Edit</button>
+                  <button type="button" class="v2-btn v2-btn--ghost" data-delete-role="${esc(role.id)}">Delete</button>
+                </div>
+              </td>
+            </tr>`;
+          })
+          .join('');
+
+    const builtInRowsHtml = builtInRoles
+      .map((role) => {
+        const isExpanded = expandedRoleKey === `builtin:${role.key}`;
+        return `<tr>
+          <td>
+            <strong>${esc(role.name)}</strong>
+            ${role.description ? `<br/><span class="v2-muted">${esc(role.description)}</span>` : ''}
+            ${
+              isExpanded
+                ? `<div style="margin-top:8px;font-size:var(--text-xs);" class="v2-mono">${(role.capabilities || []).map((c) => esc(c)).join(', ')}</div>`
+                : ''
+            }
+          </td>
+          <td>${esc((role.modules || []).join(', ') || '—')}</td>
+          <td>${esc((role.capabilities || []).length)} capabilities</td>
+          <td>${sodBadge(role.sodConflicts)}</td>
+          <td class="v2-action-cell">
+            <button type="button" class="v2-btn v2-btn--ghost" data-expand-role="builtin:${esc(role.key)}">${isExpanded ? 'Hide' : 'Inspect'}</button>
+          </td>
+        </tr>`;
+      })
+      .join('');
+
+    const domainRowsHtml = domainRoles
+      .map((dr) => {
+        const key = `domain:${dr.module}:${dr.key}`;
+        const isExpanded = expandedRoleKey === key;
+        return `<tr>
+          <td>
+            <strong>${esc(dr.label)}</strong> <span class="v2-mono v2-muted">(${esc(dr.key)})</span>
+            ${
+              isExpanded
+                ? `<div style="margin-top:8px;font-size:var(--text-xs);" class="v2-mono">${(dr.capabilities || []).map((c) => esc(c)).join(', ')}</div>`
+                : ''
+            }
+          </td>
+          <td>${esc(dr.moduleLabel)}</td>
+          <td>${esc((dr.capabilities || []).length)} capabilities</td>
+          <td>${sodBadge(dr.sodConflicts)}</td>
+          <td class="v2-action-cell">
+            <button type="button" class="v2-btn v2-btn--ghost" data-expand-role="${esc(key)}">${isExpanded ? 'Hide' : 'Inspect'}</button>
+          </td>
+        </tr>`;
+      })
+      .join('');
+
+    container.innerHTML = `<div class="v2-stack" id="v2-roles-manager">
+      <div class="v2-card-header" style="margin-bottom:4px;">
+        <div>
+          <h3>Roles &amp; Custom Capability Sets</h3>
+          <p class="v2-muted">Inspect built-in role templates, specialized module domain roles, or compose custom roles directly from the Permission DAG.</p>
+        </div>
+        <div class="v2-wb-actions">
+          ${
+            payload.supportsCustomRoles
+              ? '<button type="button" class="v2-btn v2-btn--primary" id="v2-new-custom-role-btn">+ New Custom Role</button>'
+              : ''
+          }
+        </div>
+      </div>
+      ${
+        statusMsg
+          ? `<div class="entry-control-evidence ${statusIsErr ? 'entry-control-evidence--danger' : ''}" role="status">${esc(statusMsg)}</div>`
+          : ''
+      }
+      ${editorMode ? renderEditor() : ''}
+      <div class="v2-toolbar">
+        <label class="v2-sr-only" for="v2-roles-filter">Filter roles</label>
+        <input id="v2-roles-filter" class="v2-input" type="search" placeholder="Filter roles or capabilities…" value="${esc(filterText)}" />
+      </div>
+      <div>
+        <h4 style="margin:0 0 8px;">Custom Roles (${esc(customRoles.length)})</h4>
+        <div class="v2-table-wrap">
+          <table class="v2-table">
+            <thead><tr><th scope="col">Role</th><th scope="col">Scope</th><th scope="col">Permissions</th><th scope="col">SoD Status</th><th scope="col" class="v2-action-cell">Actions</th></tr></thead>
+            <tbody>${customRowsHtml}</tbody>
+          </table>
+        </div>
+      </div>
+      <div>
+        <h4 style="margin:8px 0;">Built-in Role Templates (${esc(builtInRoles.length)})</h4>
+        <div class="v2-table-wrap">
+          <table class="v2-table">
+            <thead><tr><th scope="col">Role Template</th><th scope="col">Modules</th><th scope="col">Permissions</th><th scope="col">SoD Status</th><th scope="col" class="v2-action-cell">Details</th></tr></thead>
+            <tbody>${builtInRowsHtml}</tbody>
+          </table>
+        </div>
+      </div>
+      <div>
+        <h4 style="margin:8px 0;">Specialized Module Domain Roles (${esc(domainRoles.length)})</h4>
+        <div class="v2-table-wrap">
+          <table class="v2-table">
+            <thead><tr><th scope="col">Domain Role</th><th scope="col">Module</th><th scope="col">Permissions</th><th scope="col">SoD Status</th><th scope="col" class="v2-action-cell">Details</th></tr></thead>
+            <tbody>${domainRowsHtml}</tbody>
+          </table>
+        </div>
+      </div>
+    </div>`;
+
+    container.querySelector('#v2-new-custom-role-btn')?.addEventListener('click', openCreateEditor);
+    container.querySelector('#v2-role-cancel-btn')?.addEventListener('click', closeEditor);
+    container.querySelector('#v2-role-clear-btn')?.addEventListener('click', () => {
+      draftSelected = new Set();
+      render();
+    });
+
+    const filterInput = container.querySelector('#v2-roles-filter');
+    if (filterInput) {
+      filterInput.addEventListener('input', (e) => {
+        filterText = e.target.value;
+        render();
+        const next = container.querySelector('#v2-roles-filter');
+        if (next) {
+          next.focus();
+          next.setSelectionRange(filterText.length, filterText.length);
+        }
+      });
+    }
+
+    container.querySelectorAll('[data-expand-role]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-expand-role');
+        expandedRoleKey = expandedRoleKey === key ? null : key;
+        render();
+      });
+    });
+
+    container.querySelectorAll('[data-edit-role]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.getAttribute('data-edit-role'));
+        const role = (payload.customRoles || []).find((r) => Number(r.id) === id);
+        if (role) openEditEditor(role);
+      });
+    });
+
+    container.querySelectorAll('[data-delete-role]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = Number(btn.getAttribute('data-delete-role'));
+        busy = true;
+        statusMsg = '';
+        statusIsErr = false;
+        render();
+        try {
+          const res = await fetch(`/api/v1/erp/roles/${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+            headers: { 'X-Requested-With': 'fetch' },
+            credentials: 'same-origin',
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            statusMsg = data.error || `Failed to delete role (HTTP ${res.status}).`;
+            statusIsErr = true;
+          } else {
+            statusMsg = `Deleted custom role "${data.name || id}".`;
+            statusIsErr = false;
+            await loadRoles();
+          }
+        } catch (err) {
+          statusMsg = err.message || 'Network error deleting role.';
+          statusIsErr = true;
+        } finally {
+          busy = false;
+          render();
+        }
+      });
+    });
+
+    const nameEl = container.querySelector('#v2-role-name');
+    if (nameEl) nameEl.addEventListener('input', (e) => { draftName = e.target.value; });
+    const descEl = container.querySelector('#v2-role-desc');
+    if (descEl) descEl.addEventListener('input', (e) => { draftDesc = e.target.value; });
+
+    container.querySelectorAll('[data-cap-toggle]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const capKey = cb.getAttribute('data-cap-toggle');
+        if (cb.checked) {
+          draftSelected.add(capKey);
+        } else {
+          draftSelected.delete(capKey);
+        }
+        render();
+      });
+    });
+
+    container.querySelector('#v2-custom-role-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      if (draftSelected.size === 0) {
+        statusMsg = 'Select at least one capability before saving.';
+        statusIsErr = true;
+        render();
+        return;
+      }
+      busy = true;
+      statusMsg = '';
+      statusIsErr = false;
+      render();
+      try {
+        const url = editorMode === 'edit'
+          ? `/api/v1/erp/roles/${encodeURIComponent(editingRoleId)}`
+          : '/api/v1/erp/roles';
+        const method = editorMode === 'edit' ? 'PATCH' : 'POST';
+        const res = await fetch(url, {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'fetch',
+          },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            name: draftName.trim(),
+            description: draftDesc.trim(),
+            capabilities: [...draftSelected],
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          statusMsg = data.error || `Failed to save custom role (HTTP ${res.status}).`;
+          statusIsErr = true;
+        } else {
+          statusMsg = editorMode === 'edit'
+            ? `Updated custom role "${data.role?.name || draftName}".`
+            : `Created custom role "${data.role?.name || draftName}".`;
+          statusIsErr = false;
+          editorMode = null;
+          editingRoleId = null;
+          draftSelected = new Set();
+          await loadRoles();
+        }
+      } catch (err) {
+        statusMsg = err.message || 'Network error saving custom role.';
+        statusIsErr = true;
+      } finally {
+        busy = false;
+        render();
+      }
+    });
+  }
+
+  container.innerHTML = '<p class="v2-muted">Loading Roles &amp; Permissions&hellip;</p>';
+  await loadRoles();
+  render();
+}

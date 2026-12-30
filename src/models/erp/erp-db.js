@@ -34,6 +34,10 @@ import { ensureLegalEntityAdminSchemaV1 } from './legal-entity-admin-schema.js';
 import { createLegalEntityAdministrationService } from './legal-entity-admin.js';
 import { createIdentityVerificationService } from './identity-verification.js';
 import {
+  CAPABILITY_REGISTRY,
+  evaluateCapabilitySod,
+} from '../auth/permission-graph.js';
+import {
   evaluateSodConflicts,
   mapLegacyGlobalRoleToModuleGrants,
   validateModuleGrant,
@@ -428,6 +432,25 @@ export function openErpDatabase(
         expires_at TEXT NOT NULL,
         revoked_at TEXT,
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS erp_custom_roles (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        slug TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL UNIQUE,
+        description TEXT NOT NULL DEFAULT '',
+        capabilities_json TEXT NOT NULL DEFAULT '[]',
+        created_by TEXT NOT NULL DEFAULT 'admin',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS user_custom_roles (
+        user_id INTEGER NOT NULL,
+        role_id INTEGER NOT NULL REFERENCES erp_custom_roles(id) ON DELETE CASCADE,
+        assigned_by TEXT NOT NULL DEFAULT 'admin',
+        assigned_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        PRIMARY KEY (user_id, role_id)
       );
     `);
 
@@ -1473,6 +1496,240 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     return identityService.resolveForAccountingEntity(input);
   }
 
+  function normalizeCustomRoleCapabilities(rawCapabilities) {
+    if (!Array.isArray(rawCapabilities)) {
+      throw new HttpError('capabilities must be an array of capability keys.', 400, 'INVALID_CAPABILITIES');
+    }
+    const clean = [];
+    const seen = new Set();
+    for (const key of rawCapabilities) {
+      const k = String(key || '').trim();
+      if (!k) continue;
+      if (!CAPABILITY_REGISTRY[k]) {
+        throw new HttpError(`Unknown capability key "${k}".`, 400, 'INVALID_CAPABILITY');
+      }
+      if (CAPABILITY_REGISTRY[k].module === 'settings') {
+        throw new HttpError(`Admin capability "${k}" cannot be assigned to operational custom roles.`, 400, 'INVALID_CAPABILITY');
+      }
+      if (!seen.has(k)) {
+        seen.add(k);
+        clean.push(k);
+      }
+    }
+    if (clean.length === 0) {
+      throw new HttpError('A custom role must grant at least one capability.', 400, 'EMPTY_ROLE_CAPABILITIES');
+    }
+    return clean.sort();
+  }
+
+  function slugifyRoleName(name) {
+    return String(name || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 64);
+  }
+
+  function hydrateCustomRoleRow(row, governanceMode = 'DUAL_DUTY_MAKER_CHECKER') {
+    let explicitCaps = [];
+    try {
+      const parsed = JSON.parse(row.capabilities_json || '[]');
+      if (Array.isArray(parsed)) explicitCaps = parsed.filter((k) => Boolean(CAPABILITY_REGISTRY[k]));
+    } catch {
+      explicitCaps = [];
+    }
+    const sod = evaluateCapabilitySod(explicitCaps, { governanceMode });
+    const modules = [...new Set(sod.closure.map((k) => CAPABILITY_REGISTRY[k]?.module).filter(Boolean))].sort();
+    return {
+      id: Number(row.id),
+      slug: row.slug,
+      name: row.name,
+      description: row.description || '',
+      capabilities: explicitCaps,
+      effectiveCapabilities: sod.closure,
+      modules,
+      sodConflicts: sod.conflicts,
+      isSodValid: sod.isValid,
+      assignedUserCount: Number(row.assigned_user_count || 0),
+      createdBy: row.created_by || 'admin',
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  function listCustomRoles() {
+    const governanceMode = getEntityContext().governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
+    const rows = erpDb.prepare(`
+      SELECT r.id, r.slug, r.name, r.description, r.capabilities_json,
+             r.created_by, r.created_at, r.updated_at,
+             COUNT(u.user_id) AS assigned_user_count
+      FROM erp_custom_roles r
+      LEFT JOIN user_custom_roles u ON u.role_id = r.id
+      GROUP BY r.id
+      ORDER BY r.name ASC
+    `).all();
+    return rows.map((row) => hydrateCustomRoleRow(row, governanceMode));
+  }
+
+  function createCustomRole({ name, description = '', capabilities = [] } = {}, actor = null) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName || cleanName.length > 80) {
+      throw new HttpError('Role name is required (1–80 characters).', 400, 'INVALID_ROLE_NAME');
+    }
+    const slug = slugifyRoleName(cleanName);
+    if (!slug) {
+      throw new HttpError('Role name must contain alphanumeric characters.', 400, 'INVALID_ROLE_NAME');
+    }
+    const cleanDesc = String(description || '').trim().slice(0, 300);
+    const cleanCaps = normalizeCustomRoleCapabilities(capabilities);
+    const existing = erpDb
+      .prepare('SELECT id FROM erp_custom_roles WHERE lower(name) = lower(?) OR slug = ?')
+      .get(cleanName, slug);
+    if (existing) {
+      throw new HttpError(`A custom role named "${cleanName}" already exists.`, 409, 'DUPLICATE_ROLE');
+    }
+    const now = utcNowIso();
+    const actorUsername = actor?.username || 'admin';
+    const info = erpDb.prepare(`
+      INSERT INTO erp_custom_roles (slug, name, description, capabilities_json, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(slug, cleanName, cleanDesc, JSON.stringify(cleanCaps), actorUsername, now, now);
+    const roleId = Number(info.lastInsertRowid);
+    recordErpAudit(actor, 'erp.custom_role.create', 'custom_role', String(roleId), {
+      slug,
+      name: cleanName,
+      capabilities: cleanCaps,
+    });
+    const row = erpDb.prepare('SELECT *, 0 AS assigned_user_count FROM erp_custom_roles WHERE id = ?').get(roleId);
+    return hydrateCustomRoleRow(row, getEntityContext().governanceMode || 'DUAL_DUTY_MAKER_CHECKER');
+  }
+
+  function updateCustomRole(roleId, { name, description, capabilities } = {}, actor = null) {
+    const id = Number(roleId);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw new HttpError('Valid custom role ID is required.', 400, 'INVALID_ROLE_ID');
+    }
+    const existing = erpDb.prepare('SELECT * FROM erp_custom_roles WHERE id = ?').get(id);
+    if (!existing) {
+      throw new HttpError(`Custom role #${id} not found.`, 404, 'ROLE_NOT_FOUND');
+    }
+    const nextName = name !== undefined ? String(name || '').trim() : existing.name;
+    if (!nextName || nextName.length > 80) {
+      throw new HttpError('Role name is required (1–80 characters).', 400, 'INVALID_ROLE_NAME');
+    }
+    const nextSlug = slugifyRoleName(nextName);
+    if (!nextSlug) {
+      throw new HttpError('Role name must contain alphanumeric characters.', 400, 'INVALID_ROLE_NAME');
+    }
+    const clash = erpDb
+      .prepare('SELECT id FROM erp_custom_roles WHERE (lower(name) = lower(?) OR slug = ?) AND id != ?')
+      .get(nextName, nextSlug, id);
+    if (clash) {
+      throw new HttpError(`Another custom role named "${nextName}" already exists.`, 409, 'DUPLICATE_ROLE');
+    }
+    const nextDesc = description !== undefined ? String(description || '').trim().slice(0, 300) : existing.description;
+    const nextCaps = capabilities !== undefined
+      ? normalizeCustomRoleCapabilities(capabilities)
+      : JSON.parse(existing.capabilities_json || '[]');
+    const now = utcNowIso();
+    erpDb.prepare(`
+      UPDATE erp_custom_roles
+      SET slug = ?, name = ?, description = ?, capabilities_json = ?, updated_at = ?
+      WHERE id = ?
+    `).run(nextSlug, nextName, nextDesc, JSON.stringify(nextCaps), now, id);
+    recordErpAudit(actor, 'erp.custom_role.update', 'custom_role', String(id), {
+      slug: nextSlug,
+      name: nextName,
+      capabilities: nextCaps,
+    });
+    const row = erpDb.prepare(`
+      SELECT r.*, (SELECT COUNT(*) FROM user_custom_roles u WHERE u.role_id = r.id) AS assigned_user_count
+      FROM erp_custom_roles r WHERE r.id = ?
+    `).get(id);
+    return hydrateCustomRoleRow(row, getEntityContext().governanceMode || 'DUAL_DUTY_MAKER_CHECKER');
+  }
+
+  function deleteCustomRole(roleId, actor = null) {
+    const id = Number(roleId);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw new HttpError('Valid custom role ID is required.', 400, 'INVALID_ROLE_ID');
+    }
+    const existing = erpDb.prepare('SELECT id, slug, name FROM erp_custom_roles WHERE id = ?').get(id);
+    if (!existing) {
+      throw new HttpError(`Custom role #${id} not found.`, 404, 'ROLE_NOT_FOUND');
+    }
+    erpDb.prepare('DELETE FROM user_custom_roles WHERE role_id = ?').run(id);
+    erpDb.prepare('DELETE FROM erp_custom_roles WHERE id = ?').run(id);
+    recordErpAudit(actor, 'erp.custom_role.delete', 'custom_role', String(id), {
+      slug: existing.slug,
+      name: existing.name,
+    });
+    return { deleted: true, id, slug: existing.slug, name: existing.name };
+  }
+
+  function getUserCustomRoles(userId) {
+    const uid = Number(userId);
+    if (!Number.isSafeInteger(uid) || uid <= 0) {
+      return { roleIds: [], roles: [], capabilities: [] };
+    }
+    const governanceMode = getEntityContext().governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
+    const rows = erpDb.prepare(`
+      SELECT r.*, 1 AS assigned_user_count
+      FROM erp_custom_roles r
+      JOIN user_custom_roles u ON u.role_id = r.id
+      WHERE u.user_id = ?
+      ORDER BY r.name ASC
+    `).all(uid);
+    const roles = rows.map((row) => hydrateCustomRoleRow(row, governanceMode));
+    const capSet = new Set();
+    for (const r of roles) {
+      for (const c of r.capabilities) capSet.add(c);
+    }
+    return {
+      roleIds: roles.map((r) => r.id),
+      roles,
+      capabilities: [...capSet].sort(),
+    };
+  }
+
+  function setUserCustomRoles(userId, roleIds = [], actor = null) {
+    const uid = Number(userId);
+    if (!Number.isSafeInteger(uid) || uid <= 0) {
+      throw new HttpError('Valid user ID is required.', 400, 'INVALID_USER_ID');
+    }
+    if (!Array.isArray(roleIds)) {
+      throw new HttpError('roleIds must be an array of custom role IDs.', 400, 'INVALID_ROLE_IDS');
+    }
+    const cleanIds = [...new Set(roleIds.map((r) => Number(r)).filter((r) => Number.isSafeInteger(r) && r > 0))];
+    for (const rid of cleanIds) {
+      const exists = erpDb.prepare('SELECT id FROM erp_custom_roles WHERE id = ?').get(rid);
+      if (!exists) {
+        throw new HttpError(`Custom role #${rid} does not exist.`, 404, 'ROLE_NOT_FOUND');
+      }
+    }
+    const now = utcNowIso();
+    const actorUsername = actor?.username || 'admin';
+    erpDb.exec('BEGIN IMMEDIATE');
+    try {
+      erpDb.prepare('DELETE FROM user_custom_roles WHERE user_id = ?').run(uid);
+      const ins = erpDb.prepare(
+        'INSERT INTO user_custom_roles (user_id, role_id, assigned_by, assigned_at) VALUES (?, ?, ?, ?)'
+      );
+      for (const rid of cleanIds) {
+        ins.run(uid, rid, actorUsername, now);
+      }
+      erpDb.exec('COMMIT');
+    } catch (err) {
+      erpDb.exec('ROLLBACK');
+      throw err;
+    }
+    recordErpAudit(actor, 'erp.user_custom_roles.update', 'user', String(uid), {
+      roleIds: cleanIds,
+    });
+    return getUserCustomRoles(uid);
+  }
+
   return {
     db: erpDb,
     erpGuid,
@@ -1491,6 +1748,12 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     previewUserGrantsSod,
     listUserSodWaivers,
     revokeUserSodWaiver,
+    listCustomRoles,
+    createCustomRole,
+    updateCustomRole,
+    deleteCustomRole,
+    getUserCustomRoles,
+    setUserCustomRoles,
     syncUserGrantsFromAppAccess,
     canAccessModule,
     migrateFromBooksDb,

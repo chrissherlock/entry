@@ -30,7 +30,16 @@ import {
   SOD_CONFLICT_RULES,
   mapLegacyGlobalRoleToModuleGrants,
 } from './models/erp/sod-conflict-matrix.js';
-import { resolveActorCapabilities, buildPermissionTree, hasFullDagPermission } from './models/auth/permission-graph.js';
+import {
+  CAPABILITY_REGISTRY,
+  buildSodEdges,
+  evaluateCapabilitySod,
+  getDirectPrerequisites,
+  mapModuleGrantToCapabilities,
+  resolveActorCapabilities,
+  buildPermissionTree,
+  hasFullDagPermission,
+} from './models/auth/permission-graph.js';
 import { diagnoseTenantAccess } from './models/auth/access-diagnostics.js';
 import {
   CURRENT_UI_RELEASE,
@@ -1501,16 +1510,20 @@ export function createApp(dbOrCatalog, options = {}) {
     const isPersonalBook =
       entityContext?.bookPurpose === 'HOUSEHOLD' ||
       entityContext?.entityType === 'INDIVIDUAL_PERSONAL';
+    const customRoleAssignment = erpStore ? erpStore.getUserCustomRoles(req.user.id) : null;
+    const customCapabilities = customRoleAssignment ? customRoleAssignment.capabilities : [];
 
     return {
       ...resolveActorCapabilities({
         moduleGrants,
+        customCapabilities,
         isErpAdmin,
         activeDuty,
         governanceMode,
         uiProfile,
         accessTiers,
       }),
+      customRoles: customRoleAssignment ? customRoleAssignment.roles.map((r) => ({ id: r.id, slug: r.slug, name: r.name })) : [],
       bookType: isPersonalBook ? 'PERSONAL' : 'BUSINESS',
       uiVersion: uiRel.version,
       uiCodename: uiRel.codename,
@@ -1823,6 +1836,163 @@ export function createApp(dbOrCatalog, options = {}) {
       jobRoleTemplates: Object.values(JOB_ROLE_TEMPLATES),
       sodRules: SOD_CONFLICT_RULES.map(({ evaluate: _fn, ...meta }) => meta),
     });
+  });
+
+  app.get('/api/v1/erp/roles', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const governanceMode = erpStore?.getEntityContext()?.governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
+
+    const builtInRoles = Object.entries(JOB_ROLE_TEMPLATES).map(([key, tpl]) => {
+      const rawCaps = [];
+      for (const [modKey, grant] of Object.entries(tpl.modules || {})) {
+        rawCaps.push(...mapModuleGrantToCapabilities(modKey, grant));
+      }
+      const sod = evaluateCapabilitySod(rawCaps, { governanceMode });
+      return {
+        key,
+        name: tpl.label || key,
+        description: tpl.description || '',
+        modules: Object.keys(tpl.modules || {}),
+        moduleGrants: tpl.modules || {},
+        capabilities: sod.closure,
+        sodConflicts: sod.conflicts,
+        isSodValid: sod.isValid,
+      };
+    });
+
+    const domainRoles = [];
+    for (const [modKey, meta] of Object.entries(MODULE_ROLE_CATALOG)) {
+      for (const dr of meta.domainRoles || []) {
+        if (!dr.key) continue;
+        const rawCaps = mapModuleGrantToCapabilities(modKey, { operationalRole: 'approver', domainRole: dr.key });
+        const sod = evaluateCapabilitySod(rawCaps, { governanceMode });
+        domainRoles.push({
+          module: modKey,
+          moduleLabel: meta.label,
+          key: dr.key,
+          label: dr.label,
+          capabilities: sod.closure,
+          sodConflicts: sod.conflicts,
+          isSodValid: sod.isValid,
+        });
+      }
+    }
+
+    const capabilityCatalog = Object.entries(MODULE_ROLE_CATALOG).map(([modKey, meta]) => ({
+      module: modKey,
+      label: meta.label,
+      capabilities: Object.values(CAPABILITY_REGISTRY)
+        .filter((c) => c.module === modKey)
+        .map((c) => ({
+          key: c.key,
+          resource: c.resource,
+          action: c.action,
+          kind: c.kind,
+          controlRole: c.controlRole || null,
+          prerequisites: getDirectPrerequisites(c.key),
+        })),
+    }));
+
+    const customRoles = erpStore ? erpStore.listCustomRoles() : [];
+    return res.json({
+      governanceMode,
+      builtInRoles,
+      domainRoles,
+      customRoles,
+      capabilityCatalog,
+      sodEdges: buildSodEdges(),
+      supportsCustomRoles: Boolean(erpStore),
+    });
+  });
+
+  app.post('/api/v1/erp/roles', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    if (!erpStore) {
+      return res.status(400).json({ error: 'Custom roles require multi-database ERP mode.' });
+    }
+    try {
+      const body = req.body ?? {};
+      const role = erpStore.createCustomRole(
+        { name: body.name, description: body.description, capabilities: body.capabilities },
+        req.user
+      );
+      return res.status(201).json({ role });
+    } catch (err) {
+      return res.status(err.status || 400).json({
+        error: err.message || 'Unable to create custom role.',
+        code: err.code || 'CUSTOM_ROLE_CREATE_FAILED',
+      });
+    }
+  });
+
+  app.patch('/api/v1/erp/roles/:id', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    if (!erpStore) {
+      return res.status(400).json({ error: 'Custom roles require multi-database ERP mode.' });
+    }
+    try {
+      const body = req.body ?? {};
+      const role = erpStore.updateCustomRole(
+        Number(req.params.id),
+        { name: body.name, description: body.description, capabilities: body.capabilities },
+        req.user
+      );
+      return res.json({ role });
+    } catch (err) {
+      return res.status(err.status || 400).json({
+        error: err.message || 'Unable to update custom role.',
+        code: err.code || 'CUSTOM_ROLE_UPDATE_FAILED',
+      });
+    }
+  });
+
+  app.delete('/api/v1/erp/roles/:id', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    if (!erpStore) {
+      return res.status(400).json({ error: 'Custom roles require multi-database ERP mode.' });
+    }
+    try {
+      const outcome = erpStore.deleteCustomRole(Number(req.params.id), req.user);
+      return res.json(outcome);
+    } catch (err) {
+      return res.status(err.status || 400).json({
+        error: err.message || 'Unable to delete custom role.',
+        code: err.code || 'CUSTOM_ROLE_DELETE_FAILED',
+      });
+    }
+  });
+
+  app.get('/api/v1/erp/users/:id/custom-roles', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const userId = Number(req.params.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ error: 'Valid user ID is required.' });
+    }
+    if (!erpStore) {
+      return res.status(400).json({ error: 'Custom role assignments require multi-database ERP mode.' });
+    }
+    return res.json(erpStore.getUserCustomRoles(userId));
+  });
+
+  app.put('/api/v1/erp/users/:id/custom-roles', requireAuth, requireErpAdminDuty, (req, res) => {
+    const erpStore = req.ctx?.erpStore || null;
+    const userId = Number(req.params.id);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ error: 'Valid user ID is required.' });
+    }
+    if (!erpStore) {
+      return res.status(400).json({ error: 'Custom role assignments require multi-database ERP mode.' });
+    }
+    try {
+      const body = req.body ?? {};
+      const updated = erpStore.setUserCustomRoles(userId, body.roleIds ?? [], req.user);
+      return res.json(updated);
+    } catch (err) {
+      return res.status(err.status || 400).json({
+        error: err.message || 'Unable to update user custom roles.',
+        code: err.code || 'USER_CUSTOM_ROLES_FAILED',
+      });
+    }
   });
 
   app.get('/api/v1/erp/users/:id/grants', requireAuth, requireErpAdminDuty, (req, res) => {

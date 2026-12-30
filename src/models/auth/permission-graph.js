@@ -579,6 +579,7 @@ export function mapModuleGrantToCapabilities(moduleKey, grant = {}) {
  */
 export function resolveActorCapabilities({
   moduleGrants = {},
+  customCapabilities = [],
   isErpAdmin = false,
   activeDuty = 'operational',
   governanceMode = 'DUAL_DUTY_MAKER_CHECKER',
@@ -589,19 +590,32 @@ export function resolveActorCapabilities({
   const rawCapabilities = new Set();
   const resolvedModules = {};
 
+  const customByModule = new Map();
+  if (!isAdminSession && Array.isArray(customCapabilities)) {
+    for (const capKey of customCapabilities) {
+      const def = CAPABILITY_REGISTRY[capKey];
+      if (!def || def.module === 'settings') continue;
+      rawCapabilities.add(capKey);
+      if (!customByModule.has(def.module)) customByModule.set(def.module, []);
+      customByModule.get(def.module).push(capKey);
+    }
+  }
+
   for (const modKey of Object.keys(MODULE_ROLE_CATALOG)) {
     const grant = moduleGrants[modKey] || { operationalRole: 'none', domainRole: '' };
     const modCaps = mapModuleGrantToCapabilities(modKey, grant);
+    const extraCaps = customByModule.get(modKey) || [];
+    const combinedCaps = [...new Set([...modCaps, ...extraCaps])];
     // Strict Three-Tier SoD (ADR-0005): Admin Duty sessions never carry operational module capabilities.
     if (!isAdminSession) {
-      for (const c of modCaps) rawCapabilities.add(c);
+      for (const c of combinedCaps) rawCapabilities.add(c);
     }
     resolvedModules[modKey] = {
       label: MODULE_ROLE_CATALOG[modKey].label,
       operationalRole: grant.operationalRole || 'none',
       domainRole: grant.domainRole || '',
       isModuleAdmin: Boolean(grant.isModuleAdmin),
-      capabilities: isAdminSession ? [] : modCaps,
+      capabilities: isAdminSession ? [] : combinedCaps,
     };
   }
 
