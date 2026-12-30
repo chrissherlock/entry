@@ -1421,7 +1421,7 @@ The repository contains background execution primitives, but no common scheduler
 
 ### 11.24.16 Platform-service-to-Books generic helper dependency boundary
 
-The original fifteen Core/Catalog/ERP/shared-middleware consumers and the additional 32 `src/models` consumers plus five satellite migration/legacy scripts now obtain generic transaction/time primitives directly from `packages/shared-runtime/index.js`. The Books DB module imports these primitives internally for its own implementation but no longer re-exports them. The separate shared migration-runner import was corrected under #1134.
+The original fifteen Core/Catalog/ERP/shared-middleware consumers and the additional 33 `src/models` consumers plus five satellite migration/legacy scripts now obtain generic transaction/time primitives directly from `packages/shared-runtime/index.js`. The Books DB module imports these primitives internally for its own implementation but no longer re-exports them. The separate shared migration-runner import was corrected under #1134.
 
 **Migrated consumers**
 
@@ -1438,7 +1438,7 @@ The original fifteen Core/Catalog/ERP/shared-middleware consumers and the additi
 | Platform/domain area | Consumers | Shared-runtime primitives |
 |---|---|---|
 | Accounting | `src/models/accounting/commands.js`, `dimensions.js`, `ledger-events.js`, `posting-rules.js`, `posting-rule-presets.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
-| Auth | `src/models/auth/auth.js`, `totp-mfa.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
+| Auth | `src/models/auth/auth.js`, `audit.js`, `totp-mfa.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
 | Catalog / Commercial / ERP | `src/models/catalog/change-packages.js`, `src/models/commercial/lifecycle.js`, `src/models/erp/legal-entity-admin.js` | `withTransaction`, `utcNowIso` |
 | Finance | `src/models/finance/budgets.js`, `fx.js`, `novated-lease.js`, `tax.js` | `runInTransaction`, `withTransaction`, `utcNowIso` |
 | Integrations | `src/models/integrations/modules.js`, `identities.js`, `outbox.js` | `runInTransaction`, `utcNowIso` |
