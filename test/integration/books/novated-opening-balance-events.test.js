@@ -233,3 +233,119 @@ test('Books rejects wrong-type and wrong-role Novated opening accounts without c
     db?.close();
   }
 });
+
+
+test('#1202: Books reverses only the exact original Stock event/journal from the same signed module instance', () => {
+  let db = null;
+  try {
+    db = createDatabase(':memory:');
+    const ledger = createLedger(db);
+    const events = createLedgerEventsService(db, ledger);
+    const inventory = ledger.createAccount({ code: 'STK-REV-INV', name: 'Stock Inventory Asset', type: 'asset' }, 1);
+    const offset = ledger.createAccount({ code: 'STK-REV-OFF', name: 'Stock Purchase Offset', type: 'liability' }, 1);
+    const moduleGuid = 'stock-module-instance-1202';
+    const original = events.processLedgerEvent({
+      idempotencyKey: 'stock-original-event-1202',
+      eventType: 'STOCK_INVENTORY_PURCHASED',
+      sourceSystem: 'entry.stock',
+      sourceModuleGuid: moduleGuid,
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-12-30',
+      externalRef: 'stock-inventory-movement:55',
+      description: 'Stock purchase for reversal test',
+      payload: {
+        movementId: 55, itemId: 9, sku: 'STK-REV-01', quantity: 2,
+        unitCostCents: 1250, amountCents: 2500,
+        inventoryAccountId: inventory.id, offsetAccountId: offset.id,
+      },
+      verifiedModuleProducer: true,
+      strictPostingRules: true,
+    });
+    assert.equal(original.status, 'posted');
+
+    const reversal = events.processLedgerEvent({
+      idempotencyKey: 'stock-reversal-event-1202',
+      eventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED',
+      sourceSystem: 'entry.stock',
+      sourceModuleGuid: moduleGuid,
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-12-31',
+      externalRef: 'stock-inventory-movement:56',
+      description: 'Reverse Stock movement #55',
+      payload: {
+        originalMovementId: 55,
+        originalBooksEventId: original.eventId,
+        originalJournalEntryId: original.journalEntryId,
+        compensatingMovementId: 56,
+        originalEventType: 'STOCK_INVENTORY_PURCHASED',
+        reason: 'The purchase was recorded against the wrong inventory item.',
+        reversalDate: '2026-12-31',
+      },
+      verifiedModuleProducer: true,
+      strictPostingRules: true,
+    });
+    assert.equal(reversal.status, 'posted');
+    const originalJournal = db.prepare('SELECT voided_by_entry_id AS voidedByEntryId FROM journal_entries WHERE id = ?')
+      .get(original.journalEntryId);
+    assert.equal(originalJournal.voidedByEntryId, reversal.journalEntryId);
+    const originalLines = db.prepare('SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents FROM journal_lines WHERE entry_id = ? ORDER BY id').all(original.journalEntryId);
+    const reversalLines = db.prepare('SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents FROM journal_lines WHERE entry_id = ? ORDER BY id').all(reversal.journalEntryId);
+    assert.deepEqual(reversalLines.map((line) => [Number(line.accountId), Number(line.debitCents), Number(line.creditCents)]),
+      originalLines.map((line) => [Number(line.accountId), Number(line.creditCents), Number(line.debitCents)]));
+    const relationship = db.prepare(`
+      SELECT original_event_id AS originalEventId, original_journal_entry_id AS originalJournalEntryId,
+             reversal_event_id AS reversalEventId, reversal_journal_entry_id AS reversalJournalEntryId,
+             source_module_guid AS sourceModuleGuid
+      FROM stock_inventory_event_reversals WHERE original_event_id = ?
+    `).get(original.eventId);
+    assert.equal(relationship.originalJournalEntryId, original.journalEntryId);
+    assert.equal(relationship.reversalEventId, reversal.eventId);
+    assert.equal(relationship.reversalJournalEntryId, reversal.journalEntryId);
+    assert.equal(relationship.sourceModuleGuid, moduleGuid);
+
+    const replay = events.processLedgerEvent({
+      idempotencyKey: 'stock-reversal-event-1202',
+      eventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED',
+      sourceSystem: 'entry.stock',
+      sourceModuleGuid: moduleGuid,
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-12-31',
+      externalRef: 'stock-inventory-movement:56',
+      description: 'Reverse Stock movement #55',
+      payload: {
+        originalMovementId: 55, originalBooksEventId: original.eventId,
+        originalJournalEntryId: original.journalEntryId, compensatingMovementId: 56,
+        originalEventType: 'STOCK_INVENTORY_PURCHASED',
+        reason: 'The purchase was recorded against the wrong inventory item.',
+        reversalDate: '2026-12-31',
+      },
+      verifiedModuleProducer: true,
+    });
+    assert.equal(replay.idempotentReplay, true);
+    assert.equal(replay.journalEntryId, reversal.journalEntryId);
+
+    assert.throws(() => events.processLedgerEvent({
+      idempotencyKey: 'stock-reversal-event-1202-second',
+      eventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED',
+      sourceSystem: 'entry.stock',
+      sourceModuleGuid: moduleGuid,
+      entityId: 'default',
+      ledgerId: 1,
+      effectiveDate: '2026-12-31',
+      externalRef: 'stock-inventory-movement:57',
+      payload: {
+        originalMovementId: 55, originalBooksEventId: original.eventId,
+        originalJournalEntryId: original.journalEntryId, compensatingMovementId: 57,
+        originalEventType: 'STOCK_INVENTORY_PURCHASED',
+        reason: 'A second reversal attempt must be rejected.',
+        reversalDate: '2026-12-31',
+      },
+      verifiedModuleProducer: true,
+    }), (error) => error.status === 409 && error.code === 'STOCK_MOVEMENT_REVERSAL_JOURNAL_INVALID');
+  } finally {
+    db?.close();
+  }
+});
