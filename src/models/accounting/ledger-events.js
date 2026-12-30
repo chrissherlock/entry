@@ -717,7 +717,7 @@ export function createLedgerEventsService(db, ledger) {
     if (!['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'].includes(originalEventType)) {
       throw new LedgerError('Stock movement reversal references an unsupported original event type.', 400, 'STOCK_MOVEMENT_REVERSAL_ORIGINAL_TYPE_INVALID', { nonRetryable: true });
     }
-    if (reason.length < 10 || reason.length > 1000) {
+    if (reason.length < 10 || reason.length > 200) {
       throw new LedgerError('Stock movement reversal requires a reason between 10 and 1000 characters.', 400, 'STOCK_MOVEMENT_REVERSAL_REASON_REQUIRED', { nonRetryable: true });
     }
     const originalEvent = db.prepare(`
