@@ -1,5 +1,6 @@
 import { defineConfig } from '@playwright/test';
-const runId = process.env.ENTRY_E2E_RUN_ID || `${process.pid}`;
+const requestedRunId = process.env.ENTRY_E2E_RUN_ID || `${process.pid}`;
+const runId = requestedRunId.replace(/[^A-Za-z0-9_-]/g, '_');
 // Playwright evaluates configuration in more than one process. Pin the run ID
 // once so each worker can derive a unique disposable directory.
 process.env.ENTRY_E2E_RUN_ID = runId;
@@ -11,7 +12,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  workers: 2,
+  workers: 4,
   timeout: 30_000,
   expect: { timeout: 5_000 },
   outputDir: 'test-results',
