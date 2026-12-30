@@ -1,0 +1,133 @@
+name: Stress & Concurrency
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Stress suite to run
+        type: choice
+        default: all
+        options:
+          - all
+          - books-idempotency
+          - catalog-stress
+          - sqlite-wal-locks
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".nvmrc"
+      - "src/models/catalog/catalog.js"
+      - "test/integration/catalog/first-run-setup.test.js"
+      - "test/integration/catalog/erp-identity-registration.test.js"
+      - "scripts/test-fixtures/catalog-registration-worker.mjs"
+      - "scripts/test-support/catalog-erp-registration-stress.mjs"
+      - "scripts/test-support/catalog-first-run-setup-cleanup-stress.mjs"
+      - "scripts/test-support/sqlite-deterministic-lock-repro.mjs"
+      - ".github/workflows/stress-and-concurrency.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stress-and-concurrency-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  books-idempotency:
+    name: "Books: Idempotency Concurrency Stress"
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'books-idempotency') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Select pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+      - name: Install production dependencies
+        run: npm ci --omit=dev
+      - name: Run Books ledger-event idempotency concurrency stress
+        run: node scripts/test-support/books-ledger-event-idempotency-stress.mjs
+
+  catalog-erp-registration:
+    name: "Catalog: ERP Registration Concurrency Stress"
+    if: ${{ github.event_name == 'pull_request' || inputs.suite == 'all' || inputs.suite == 'catalog-stress' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Select pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+      - name: Install production dependencies
+        run: npm ci --omit=dev
+      - name: Run 20 concurrent ERP registration repetitions
+        run: node scripts/test-support/catalog-erp-registration-stress.mjs
+
+  catalog-first-run-teardown:
+    name: "Catalog: First-Run Teardown Stress"
+    if: ${{ github.event_name == 'pull_request' || inputs.suite == 'all' || inputs.suite == 'catalog-stress' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Select pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ] || [ ! -x "$node_bin/npm" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+      - name: Install production dependencies
+        run: npm ci --omit=dev
+      - name: Run 20 first-run setup teardown repetitions
+        run: node scripts/test-support/catalog-first-run-setup-cleanup-stress.mjs
+
+  sqlite-wal-locks:
+    name: "SQLite: Deterministic WAL Lock Semantics"
+    if: ${{ github.event_name == 'pull_request' || inputs.suite == 'all' || inputs.suite == 'sqlite-wal-locks' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Select pinned Node.js
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          node_version="${node_version#v}"
+          node_bin="$RUNNER_TOOL_CACHE/node/$node_version/x64/bin"
+          if [ ! -x "$node_bin/node" ]; then
+            echo "::error::Pinned Node.js $node_version is not preinstalled at $node_bin"
+            exit 1
+          fi
+          echo "$node_bin" >> "$GITHUB_PATH"
+      - name: Record runtime versions
+        run: |
+          node --version
+          node -p "process.versions"
+      - name: Run deterministic SQLite WAL lock semantics check
+        run: node scripts/test-support/sqlite-deterministic-lock-repro.mjs
