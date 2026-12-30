@@ -21,6 +21,20 @@ test('#1197 & #1131: interaction registry traces every Books command, every supp
   assert.equal(result.counts.verifiedProducers, 47); // Includes the three verified Stock perpetual-inventory outbox producers (#1110).
   assert.equal(result.counts.handlerOnlyEvents, 19);
 
+  const retiredStockDirect = INTERACTION_CONTRACT_REGISTRY.find((c) => c.contractId === 'stock.direct.perpetual_inventory');
+  assert.equal(retiredStockDirect?.disposition, 'RETIRED');
+  assert.equal(retiredStockDirect?.producer.sourceStatus, 'retired-legacy-in-process-caller');
+
+  const coreStockEvents = INTERACTION_CONTRACT_REGISTRY.filter((c) => (
+    ['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'].includes(c.name)
+  ));
+  assert.equal(coreStockEvents.length, 3);
+  for (const contract of coreStockEvents) {
+    assert.equal(contract.producer.outboxTable, 'stock_inventory_outbox');
+    assert.equal(contract.disposition, 'PARTIAL');
+    assert.equal(contract.followUpIssue, '#1110');
+  }
+
   const events = INTERACTION_CONTRACT_REGISTRY.filter((c) => c.contractId.startsWith('books.event.'));
   assert.deepEqual(events.map((c) => c.name), SUPPORTED_LEDGER_EVENT_TYPES);
 });
@@ -35,7 +49,7 @@ test('#1197 AC-03.2 & AC-04.2: every interaction has a valid disposition, accoun
     }
   }
 
-  // AC-01.1(c): Leasing and Stock outbox table metadata matches actual SQLite tables
+  // AC-01.1(c): coarse Stock metadata describes consumables; core inventory uses its own event-level outbox records above.
   assert.equal(CROSS_MODULE_CONTRACT_REGISTRY.leases.outboxTable, 'outbox_events');
   assert.equal(CROSS_MODULE_CONTRACT_REGISTRY.stock.outboxTable, 'stock_outbox');
 
