@@ -92,7 +92,7 @@ for (const label of ['personal', 'tutorial']) {
       const fixture = makeV5Copy(dbPath, label);
       const upgraded = createDatabase(dbPath);
       try {
-        assert.equal(getSchemaVersion(upgraded), 9);
+        assert.equal(getSchemaVersion(upgraded), 10);
         assert.equal(
           upgraded.prepare('SELECT description FROM journal_entries WHERE id = ?').get(fixture.entryId).description,
           `${label} preserved journal`
@@ -142,7 +142,7 @@ for (const label of ['personal', 'tutorial']) {
       // A second open must be a no-op; the one-off conversion is idempotent.
       const reopened = createDatabase(dbPath);
       try {
-        assert.equal(getSchemaVersion(reopened), 9);
+        assert.equal(getSchemaVersion(reopened), 10);
         assert.equal(
           reopened.prepare('SELECT COUNT(*) AS count FROM tax_code_versions WHERE tax_code_id = ?')
             .get(fixture.missingTaxCodeId).count,
