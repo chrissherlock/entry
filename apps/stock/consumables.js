@@ -11,6 +11,7 @@
 
 import crypto from 'node:crypto';
 import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
+import { attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 
 export function convertPackToUnits({ packs = 1, packSizeUnits = 1, totalCostCents = 0 } = {}) {
   const cleanPacks = Math.max(0, Math.round(Number(packs || 0)));
@@ -91,6 +92,7 @@ export function createConsumablesService(db) {
     expiryType = 'BEST_BEFORE',
     batchCode = '',
     notes = '',
+    actor = null,
   } = {}) {
     const item = getItem(itemId);
     if (!item) throw new Error(`Consumable item #${itemId} not found.`);
@@ -136,7 +138,7 @@ export function createConsumablesService(db) {
         .run(item.id, batchId, conv.totalUnits, conv.totalCostCents, cleanDate, String(notes || ''));
 
       const movId = Number(mInfo.lastInsertRowid);
-      db.prepare(`
+      const oInfo = db.prepare(`
         INSERT INTO stock_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
         VALUES (?, 'STOCK_CONSUMABLE_PURCHASED', ?, ?, ?)
       `).run(
@@ -145,6 +147,12 @@ export function createConsumablesService(db) {
         cleanDate,
         JSON.stringify({ itemId: item.id, batchId, units: conv.totalUnits, amountCents: conv.totalCostCents })
       );
+      attachOutboxProvenance(db, 'stock_outbox', Number(oInfo.lastInsertRowid), actor, {
+        sourceActionRef: 'stock.consumable.purchase',
+        sourceRecordRef: `stock_consumable_movements:${movId}`,
+        sourceEventRef: `stock_outbox:${Number(oInfo.lastInsertRowid)}`,
+        fallbackSystemActorId: 'system:stock.internal',
+      });
 
       return { item: getItem(item.id), batchId, conversion: conv };
     });
@@ -156,6 +164,7 @@ export function createConsumablesService(db) {
     movementType = 'CONSUME_OUT', // CONSUME_OUT | WASTE_OR_SPOILAGE
     movementDate = utcNowIso().slice(0, 10),
     notes = '',
+    actor = null,
   } = {}) {
     const item = getItem(itemId);
     if (!item) throw new Error(`Consumable item #${itemId} not found.`);
@@ -200,7 +209,7 @@ export function createConsumablesService(db) {
 
       const movId = Number(mInfo.lastInsertRowid);
       const evType = cleanType === 'WASTE_OR_SPOILAGE' ? 'STOCK_CONSUMABLE_ADJUSTED' : 'STOCK_CONSUMABLE_CONSUMED';
-      db.prepare(`
+      const oInfo = db.prepare(`
         INSERT INTO stock_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
         VALUES (?, ?, ?, ?, ?)
       `).run(
@@ -210,6 +219,12 @@ export function createConsumablesService(db) {
         cleanDate,
         JSON.stringify({ itemId: item.id, units: qty, amountCents: valueCents, movementType: cleanType })
       );
+      attachOutboxProvenance(db, 'stock_outbox', Number(oInfo.lastInsertRowid), actor, {
+        sourceActionRef: cleanType === 'WASTE_OR_SPOILAGE' ? 'stock.consumable.adjust' : 'stock.consumable.consume',
+        sourceRecordRef: `stock_consumable_movements:${movId}`,
+        sourceEventRef: `stock_outbox:${Number(oInfo.lastInsertRowid)}`,
+        fallbackSystemActorId: 'system:stock.internal',
+      });
 
       return { item: getItem(item.id), consumedUnits: qty, valueCents, eventType: evType };
     });

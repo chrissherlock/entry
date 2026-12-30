@@ -871,6 +871,18 @@ export function applyConfigPackage(
       : `Applied Configuration Snapshot ${packageVersion || ''}`.trim();
 
     const consolidatedDetails = {
+      provenance: {
+        contractVersion: 1,
+        initiatingActorId: String(meta.catalogActorId ?? actorUsername ?? 'catalog_admin'),
+        initiatingActorType: 'catalog_admin',
+        initiatingActorLabel: String(actorUsername || 'catalog_admin'),
+        technicalProducer: 'entry.catalog',
+        postingAuthority: 'entry.books.migration_apply',
+        catalogAuditEventId: meta.catalogAuditEventId ?? null,
+        catalogRequestId: String(meta.catalogRequestId || ''),
+        promotionCorrelationId: String(meta.promotionCorrelationId || meta.catalogRequestId || crypto.randomUUID()),
+        initiatedAt: String(meta.initiatedAt || nowIso),
+      },
       migration: {
         packageId: meta.packageId ?? null,
         version: meta.version || packageVersion || '',
@@ -886,6 +898,7 @@ export function applyConfigPackage(
         testVerifiedBy: meta.testVerifiedBy || null,
         testVerifiedAt: meta.testVerifiedAt || null,
         backupFilename: meta.backupFilename || '',
+        promotionCorrelationId: String(meta.promotionCorrelationId || meta.catalogRequestId || ''),
       },
       summary: diff.summary,
       warnings: diff.warnings,

@@ -200,3 +200,22 @@ The following first-party module outbox APIs expose the three identities separat
 | Stock | `GET /api/v1/outbox` | Recovery projection merged in PR #496. Stock's database is isolated per tenant and its outbox does not currently store a row-level ledger ID. |
 
 The recovery projection field names are `sourceOutboxId`, `ledgerEventId`, and `journalEntryId`. `sourceOutboxId` identifies the module-owned outbox row; `ledgerEventId` maps to Books' response field `eventId` and identifies the Books inbox row; `journalEntryId` maps to Books' response field `journalEntryId`. These are never interchangeable. Before Books acknowledges an event, both Books identifiers are `null`; they are not fabricated from the source outbox ID. The `ledgerEventId` and `journalEntryId` values must be persisted together with the source's posted transition in one local transaction.
+
+## Initiating-Principal Provenance Contract (Issue #1102)
+
+Every trusted cross-module ledger event and privileged platform-to-Books mutation MUST preserve three independent identities:
+
+1. **Initiating principal (`initiatingActorId`, `initiatingActorType`, `initiatingActorLabel`, `initiatedAt`):** the authenticated human, `catalog_admin`, `integration`, `service_account`, `platform_service`, or explicit `system` principal that originated the business action. Never inferred from a later dispatcher session.
+2. **Technical producer (`sourceSystem`, `X-Module-Guid`):** the authenticated first-party module dispatcher verified by `X-Entry-Module-Auth` (`v1.<hmac>`).
+3. **Posting authority (`entry.books.trusted_ledger_event` / `entry.books.migration_apply`):** the narrow internal Books capability that authorised journal or migration creation.
+
+### Atomic capture & wire authentication (`v2.`)
+
+- Satellite modules capture the authenticated server-side principal (`req.user` or an explicit `system:*` principal for scheduled jobs) and bind it atomically in the same local transaction as the business write via `attachOutboxProvenance()` (`packages/shared-outbox/index.js`) into the write-once `initiating_provenance_json` column.
+- `createBooksOutboxAdapter()` signs `X-Entry-Provenance-Auth: v2.<hmac>` via `signModuleProvenanceHeader()` (`packages/shared-config/trusted-url.js`), binding `moduleKey | moduleGuid | idempotencyKey | sha256(canonicalProvenance)`.
+- `src/controllers/ledger-events.js` fails closed with HTTP `403 UNTRUSTED_PROVENANCE_ENVELOPE` whenever a provenance envelope or `X-Entry-Provenance-Auth` header is unsigned, malformed, or tampered.
+- `src/models/accounting/ledger-events.js` includes `provenanceDigest` in the idempotency payload hash (`409 IDEMPOTENCY_KEY_PAYLOAD_CONFLICT` on replay with altered provenance) and persists distinct `initiating_actor_*`, `initiated_at`, `source_*_ref`, `dispatcher_actor_id`, `provenance_verified`, and `provenance_digest` columns on `ledger_events_inbox`.
+- Bidirectional journal-to-source and source-to-journal lookup is served by `GET /api/v1/ledger-events/provenance` (authenticated, `ledger.view`).
+- Correction/reversal events retain their own initiating principal and link to the superseded event via `parentEventRef` without overwriting the original event's provenance.
+- Catalog Admin → Books change-package promotion records `provenance` (`initiatingActorType: 'catalog_admin'`, `initiatingActorId`, `catalogRequestId`, `promotionCorrelationId`) in both Books `audit_logs.details_json` and Catalog `promotion_history.diff_summary_json` so repeated promotions of the same package have a unique cross-store correlation key.
+

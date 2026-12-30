@@ -9,7 +9,7 @@ import {
   getCurrentTraceContext,
   runWithTraceContext,
 } from '../../packages/shared-runtime/index.js';
-import { createBooksOutboxAdapter, dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
+import { createBooksOutboxAdapter, dispatchSharedOutbox, attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 
 export const ALLOWED_LOAN_EVENT_TYPES = Object.freeze([
   'LOAN_OPENING_RECORDED',
@@ -50,6 +50,9 @@ export function enqueueLoanOutboxEvent(
     idempotencyKey = null,
     requireExplicitIdempotencyKey = false,
     enforceEventAllowlist = false,
+    actor = null,
+    sourceActionRef = '',
+    sourceRecordRef = '',
   } = {}
 ) {
   const cleanEventType = String(eventType || '').trim();
@@ -104,8 +107,15 @@ export function enqueueLoanOutboxEvent(
       String(description || ''),
       JSON.stringify(payload ?? {})
     );
+  const outboxEventId = Number(info.lastInsertRowid);
+  attachOutboxProvenance(db, 'loan_events_outbox', outboxEventId, actor, {
+    sourceActionRef: sourceActionRef || `loans.${cleanEventType.toLowerCase()}`,
+    sourceRecordRef: sourceRecordRef || `loan_facilities:${Number(facilityId || 0)}`,
+    sourceEventRef: `loan_events_outbox:${outboxEventId}`,
+    fallbackSystemActorId: 'system:loans.internal',
+  });
   return {
-    outboxEventId: Number(info.lastInsertRowid),
+    outboxEventId,
     idempotencyKey: idem,
     eventType: cleanEventType,
     status: 'pending',

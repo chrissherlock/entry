@@ -16,6 +16,7 @@ import { HttpError,
   discountAmountFixed,
  } from '../../packages/shared-runtime/index.js';
 import { validateEmployeeVehicleEvent } from './employee-vehicle-event-contracts.js';
+import { attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import {
   calculateLeaseTaxAndGstSavings,
   normalizeIsoDate,
@@ -55,6 +56,9 @@ function enqueueOutbox(db, {
   payload = {},
   idempotencyKey = '',
   requestId = '',
+  actor = null,
+  parentEventRef = '',
+  reason = '',
 }) {
   const eff = String(effectiveDate || new Date().toISOString().slice(0, 10));
   const deterministicDigest = crypto
@@ -82,7 +86,16 @@ function enqueueOutbox(db, {
       JSON.stringify(payload || {}),
       String(requestId || '')
     );
-  return db.prepare('SELECT * FROM outbox_events WHERE id = ?').get(Number(info.lastInsertRowid));
+  const outboxId = Number(info.lastInsertRowid);
+  attachOutboxProvenance(db, 'outbox_events', outboxId, actor, {
+    sourceActionRef: `leasing.enterprise.${String(eventType || 'event').toLowerCase()}`,
+    sourceRecordRef: contractId ? `lease_contracts:${Number(contractId)}` : `outbox_events:${outboxId}`,
+    sourceEventRef: `outbox_events:${outboxId}`,
+    parentEventRef,
+    reason,
+    fallbackSystemActorId: 'system:leasing.enterprise',
+  });
+  return db.prepare('SELECT * FROM outbox_events WHERE id = ?').get(outboxId);
 }
 
 export function createLeasingEnterpriseService(db) {

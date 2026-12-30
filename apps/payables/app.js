@@ -260,7 +260,7 @@ export function createPayablesApp({
       if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
         return res.status(403).json({ error: 'An authorized ledger context is required for Payables invoices.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
       }
-      const result = getContext(req).service.captureAndMatchInvoice({ ...(req.body ?? {}), ledgerId });
+      const result = getContext(req).service.captureAndMatchInvoice({ ...(req.body ?? {}), ledgerId, actor: req.user });
       res.status(201).json(result);
     } catch (err) {
       handleError(res, req, err);

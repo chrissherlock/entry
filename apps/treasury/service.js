@@ -9,6 +9,7 @@
 
 import crypto from 'node:crypto';
 import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
+import { attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { parseTreasuryStatementCsv, TreasuryStatementCsvError } from './statement-csv.js';
 
 export class TreasuryError extends Error {
@@ -1426,6 +1427,9 @@ export function createTreasuryService(db) {
     description = '',
     payload = {},
     idempotencyKey = null,
+    actor = null,
+    sourceActionRef = '',
+    sourceRecordRef = '',
   } = {}) {
     const cleanEffDate = String(effectiveDate).slice(0, 10);
     const deterministicDigest = crypto
@@ -1452,8 +1456,15 @@ export function createTreasuryService(db) {
         String(description),
         JSON.stringify(payload ?? {})
       );
+    const outboxEventId = Number(info.lastInsertRowid);
+    attachOutboxProvenance(db, 'treasury_events_outbox', outboxEventId, actor, {
+      sourceActionRef: sourceActionRef || `treasury.${String(eventType || 'event').toLowerCase()}`,
+      sourceRecordRef: sourceRecordRef || `treasury_aggregate:${Number(aggregateId)}`,
+      sourceEventRef: `treasury_events_outbox:${outboxEventId}`,
+      fallbackSystemActorId: 'system:treasury.internal',
+    });
     return {
-      outboxEventId: Number(info.lastInsertRowid),
+      outboxEventId,
       idempotencyKey: idem,
       eventType: String(eventType),
       status: 'pending',

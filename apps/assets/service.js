@@ -7,7 +7,7 @@
  */
 
 import crypto from 'node:crypto';
-import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
+import { dispatchSharedOutbox, attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 
 export class AssetsError extends Error {
@@ -60,6 +60,7 @@ export function createAssetsService(db) {
     sourceProjectId = null,
     emitOutbox = true,
     ledgerId = 1,
+    actor = null,
   } = {}) {
     const cost = Math.round(Number(costCents || 0));
     const residual = Math.max(0, Math.round(Number(residualValueCents || 0)));
@@ -110,12 +111,18 @@ export function createAssetsService(db) {
             JSON.stringify({ assetId, sourceProjectId, amountCents: cost })
           );
         outboxEvent = { outboxEventId: Number(oInfo.lastInsertRowid), idempotencyKey: idem };
+        attachOutboxProvenance(db, 'asset_events_outbox', outboxEvent.outboxEventId, actor, {
+          sourceActionRef: 'assets.asset.capitalize',
+          sourceRecordRef: `fixed_assets:${assetId}`,
+          sourceEventRef: `asset_events_outbox:${outboxEvent.outboxEventId}`,
+          fallbackSystemActorId: 'system:assets.internal',
+        });
       }
       return { asset: getAsset(assetId), outboxEvent };
     });
   }
 
-  function runMonthlyDepreciation({ assetId, periodDate = utcNowIso().slice(0, 10), emitOutbox = true, ledgerId = 1 } = {}) {
+  function runMonthlyDepreciation({ assetId, periodDate = utcNowIso().slice(0, 10), emitOutbox = true, ledgerId = 1, actor = null, reason = '' } = {}) {
     const asset = getAsset(assetId);
     if (!asset) throw new AssetsError(`Asset #${assetId} not found.`, 404, 'ASSET_NOT_FOUND');
     if (asset.status !== 'ACTIVE') throw new AssetsError('Cannot depreciate non-active asset.', 409, 'ASSET_NOT_ACTIVE');
@@ -180,12 +187,20 @@ export function createAssetsService(db) {
             JSON.stringify({ assetId: asset.id, periodDate: cleanDate, amountCents: depCents })
           );
         outboxEvent = { outboxEventId: Number(oInfo.lastInsertRowid), idempotencyKey: idem };
+        attachOutboxProvenance(db, 'asset_events_outbox', outboxEvent.outboxEventId, actor, {
+          sourceActionRef: 'assets.depreciation.run',
+          sourceRecordRef: `fixed_assets:${asset.id}:${cleanDate}`,
+          sourceEventRef: `asset_events_outbox:${outboxEvent.outboxEventId}`,
+          reason: reason || (actor ? '' : 'Scheduled monthly depreciation run'),
+          fallbackSystemActorId: 'system:assets.depreciation',
+          fallbackSystemLabel: 'Assets Scheduled Depreciation',
+        });
       }
       return { asset: getAsset(asset.id), depreciationCents: depCents, outboxEvent, idempotentReplay: false };
     });
   }
 
-  function disposeAsset({ assetId, disposedDate = utcNowIso().slice(0, 10), proceedsCents = 0, disposalCostsCents = 0, emitOutbox = true, ledgerId = 1 } = {}) {
+  function disposeAsset({ assetId, disposedDate = utcNowIso().slice(0, 10), proceedsCents = 0, disposalCostsCents = 0, emitOutbox = true, ledgerId = 1, actor = null } = {}) {
     const asset = getAsset(assetId);
     if (!asset) throw new AssetsError(`Asset #${assetId} not found.`, 404, 'ASSET_NOT_FOUND');
     if (asset.status !== 'ACTIVE') throw new AssetsError('Asset is already disposed.', 409, 'ASSET_ALREADY_DISPOSED');
@@ -231,6 +246,12 @@ export function createAssetsService(db) {
             })
           );
         outboxEvent = { outboxEventId: Number(oInfo.lastInsertRowid), idempotencyKey: idem };
+        attachOutboxProvenance(db, 'asset_events_outbox', outboxEvent.outboxEventId, actor, {
+          sourceActionRef: 'assets.asset.dispose',
+          sourceRecordRef: `fixed_assets:${asset.id}`,
+          sourceEventRef: `asset_events_outbox:${outboxEvent.outboxEventId}`,
+          fallbackSystemActorId: 'system:assets.internal',
+        });
       }
 
       return {

@@ -6100,7 +6100,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
     return getChangePackage(pkg.id, { includePayload: false });
   }
 
-  function applyChangePackageToStage(packageId, targetSystemId, actorUsername = 'admin') {
+  function applyChangePackageToStage(packageId, targetSystemId, actorUsername = 'admin', auditContext = null) {
     const pkg = getChangePackage(packageId, { includePayload: true });
     if (!pkg) throw new LedgerError('Change package not found.', 404);
     const target = getSystemById(targetSystemId);
@@ -6161,6 +6161,8 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         ? 'TEST → PROD'
         : `${srcEnvLabel} → ${tgtEnvLabel}`;
 
+    const promotionCorrelationId = crypto.randomUUID();
+    const initiatedAt = utcNowIso();
     const migrationMeta = {
       packageId: pkg.id,
       version: pkg.version,
@@ -6177,6 +6179,10 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
       testVerifiedBy: pkg.testVerifiedBy || null,
       testVerifiedAt: pkg.testVerifiedAt || null,
       backupFilename,
+      catalogActorId: auditContext?.actorId ?? actorUsername,
+      catalogRequestId: auditContext?.requestId || '',
+      promotionCorrelationId,
+      initiatedAt,
     };
 
     const tgtCtx = getSystemContext(target.slug);
@@ -6220,7 +6226,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
         target.name,
         target.environment,
         backupPath,
-        JSON.stringify(diff.summary),
+        JSON.stringify({ ...diff.summary, promotionCorrelationId }),
         actorUsername,
         nowIso
       );

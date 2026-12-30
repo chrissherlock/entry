@@ -39,6 +39,27 @@ export function createLedgerEventsRouter({
     res.json({ eventTypes: SUPPORTED_LEDGER_EVENT_TYPES });
   });
 
+  router.get('/ledger-events/provenance', requireAuth, requirePermission('ledger.view'), (req, res) => {
+    const db = resolveDb(req);
+    const requestLedger = resolveRequestLedger(db, req.ctx);
+    const svc = createLedgerEventsService(db, requestLedger);
+    const trace = svc.getLedgerEventProvenanceTrace({
+      ledgerId: getLedgerId(req),
+      journalEntryId: req.query.journalEntryId ?? null,
+      eventId: req.query.eventId ?? null,
+      idempotencyKey: req.query.idempotencyKey || '',
+      sourceEventRef: req.query.sourceEventRef || '',
+      sourceRecordRef: req.query.sourceRecordRef || '',
+    });
+    if (!trace) {
+      return res.status(404).json({
+        error: 'No ledger event provenance record matched the supplied lookup key.',
+        code: 'LEDGER_EVENT_PROVENANCE_NOT_FOUND',
+      });
+    }
+    return res.json(trace);
+  });
+
   router.get('/ledger-events', requireAuth, requirePermission('ledger.view'), (req, res) => {
     const db = resolveDb(req);
     // Bind the service to the same tenant context as its database. The global

@@ -23,6 +23,8 @@ export {
   verifyModuleDispatchHeader,
   SUPPORTED_PROVENANCE_ACTOR_TYPES,
   normalizeProvenanceEnvelope,
+  buildProvenanceEnvelopeFromActor,
+  serializeProvenanceEnvelope,
   computeProvenanceDigest,
   signModuleProvenanceHeader,
   verifyModuleProvenanceHeader,

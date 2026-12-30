@@ -60,6 +60,7 @@ export const SUPPORTED_PROVENANCE_ACTOR_TYPES = Object.freeze([
   'service_account',
   'catalog_admin',
   'platform_service',
+  'system',
 ]);
 
 /**
@@ -95,7 +96,84 @@ export function normalizeProvenanceEnvelope(input) {
     sourceRecordRef: String(input.sourceRecordRef || '').trim(),
     sourceAuditRef: String(input.sourceAuditRef || '').trim(),
     sourceEventRef: String(input.sourceEventRef || '').trim(),
+    reason: String(input.reason || '').trim(),
+    parentEventRef: String(input.parentEventRef || '').trim(),
   });
+}
+
+/**
+ * Derives an immutable initiating-principal provenance envelope strictly from a
+ * server-side authenticated actor (or an explicit system principal when no human
+ * initiated the action). Never trusts caller-supplied body fields.
+ */
+export function buildProvenanceEnvelopeFromActor(
+  actor = null,
+  {
+    sourceActionRef = '',
+    sourceRecordRef = '',
+    sourceAuditRef = '',
+    sourceEventRef = '',
+    initiatedAt = null,
+    reason = '',
+    parentEventRef = '',
+    fallbackSystemActorId = 'system:entry.internal',
+    fallbackSystemLabel = 'Entry System',
+  } = {}
+) {
+  const actionRef = String(sourceActionRef || '').trim();
+  if (!actionRef) {
+    throw new Error('sourceActionRef is required to build a provenance envelope.');
+  }
+  let actorId = '';
+  let actorType = 'system';
+  let actorLabel = '';
+
+  if (actor && typeof actor === 'object') {
+    const rawType = String(actor.type || actor.actorType || actor.kind || '').trim().toLowerCase();
+    const rawRole = String(actor.role || '').trim().toLowerCase();
+    if (SUPPORTED_PROVENANCE_ACTOR_TYPES.includes(rawType)) {
+      actorType = rawType;
+    } else if (rawRole === 'catalog_admin') {
+      actorType = 'catalog_admin';
+    } else if (actor.isSystem === true || rawType === 'system') {
+      actorType = 'system';
+    } else if (actor.id !== undefined && actor.id !== null && String(actor.id).trim() !== '') {
+      actorType = 'human';
+    }
+    const candidateId = actor.id ?? actor.userId ?? actor.actorId ?? actor.username ?? '';
+    actorId = String(candidateId).trim();
+    actorLabel = String(
+      actor.label || actor.actorLabel || actor.displayName || actor.username || actorId
+    ).trim();
+  }
+
+  if (!actorId) {
+    actorId = String(fallbackSystemActorId || 'system:entry.internal').trim();
+    actorType = 'system';
+    actorLabel = String(fallbackSystemLabel || actorId).trim();
+  }
+
+  const ts = initiatedAt && Number.isFinite(Date.parse(String(initiatedAt)))
+    ? new Date(Date.parse(String(initiatedAt))).toISOString()
+    : new Date().toISOString();
+
+  return normalizeProvenanceEnvelope({
+    contractVersion: 1,
+    initiatingActorId: actorId,
+    initiatingActorType: actorType,
+    initiatingActorLabel: actorLabel || actorId,
+    initiatedAt: ts,
+    sourceActionRef: actionRef,
+    sourceRecordRef,
+    sourceAuditRef,
+    sourceEventRef,
+    reason,
+    parentEventRef,
+  });
+}
+
+export function serializeProvenanceEnvelope(actor = null, options = {}) {
+  return JSON.stringify(buildProvenanceEnvelopeFromActor(actor, options));
 }
 
 export function computeProvenanceDigest(provenance) {
@@ -111,6 +189,8 @@ export function computeProvenanceDigest(provenance) {
     norm.sourceRecordRef,
     norm.sourceAuditRef,
     norm.sourceEventRef,
+    norm.reason,
+    norm.parentEventRef,
   ]);
   return crypto.createHash('sha256').update(canonical).digest('hex');
 }

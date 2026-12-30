@@ -17,6 +17,7 @@ import {
 import {
   signModuleDispatchHeader,
   normalizeProvenanceEnvelope,
+  serializeProvenanceEnvelope,
   signModuleProvenanceHeader,
 } from '../shared-config/index.js';
 
@@ -45,6 +46,36 @@ function getTableColumns(db, tableName) {
   } catch {
     return new Set();
   }
+}
+
+export function ensureOutboxProvenanceColumn(db, tableName) {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(tableName || ''))) {
+    throw new Error('Valid outbox table name is required.');
+  }
+  const columns = getTableColumns(db, tableName);
+  if (!columns.has('initiating_provenance_json')) {
+    try { db.exec(`ALTER TABLE ${tableName} ADD COLUMN initiating_provenance_json TEXT`); }
+    catch (error) { if (!/duplicate column name/i.test(String(error?.message || error))) throw error; }
+  }
+}
+
+/**
+ * Atomically binds an immutable initiating-principal provenance envelope to a
+ * newly inserted outbox row inside the caller's active transaction (#1102).
+ * Write-once: refuses to overwrite an existing `initiating_provenance_json`.
+ */
+export function attachOutboxProvenance(db, tableName, outboxRowId, actor = null, options = {}) {
+  ensureOutboxProvenanceColumn(db, tableName);
+  const rowId = Number(outboxRowId);
+  if (!Number.isSafeInteger(rowId) || rowId <= 0) return null;
+  const serialized = serializeProvenanceEnvelope(actor, {
+    ...options,
+    sourceEventRef: options.sourceEventRef || `${tableName}:${rowId}`,
+  });
+  db.prepare(
+    `UPDATE ${tableName} SET initiating_provenance_json = ? WHERE id = ? AND (initiating_provenance_json IS NULL OR initiating_provenance_json = '')`
+  ).run(serialized, rowId);
+  return serialized;
 }
 
 function ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColumn, includeBooksColumns = true) {

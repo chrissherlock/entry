@@ -297,6 +297,7 @@ export function createLoanApp({
         idempotencyKey: headerIdem || body.idempotencyKey || null,
         requireExplicitIdempotencyKey: true,
         enforceEventAllowlist: true,
+        actor: req.user,
       });
       res.status(evt.idempotentReplay ? 200 : 201).json({ outboxEvent: evt });
     } catch (err) {

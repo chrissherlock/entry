@@ -4,7 +4,7 @@
  * Operational state and its Books event are committed together. This service
  * never writes to Books tables and never accepts caller-supplied journal lines.
  */
-import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
+import { dispatchSharedOutbox, attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 
 export class ReceivablesError extends Error {
@@ -119,7 +119,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
     before = null, after,
   }) {
     const principal = normalizeAuditActor(actor);
-    db.prepare(`
+    const info = db.prepare(`
       INSERT INTO ar_operational_audit (
         ledger_id, entity_id, actor_type, actor_id, actor_label, actor_role, actor_duty,
         action, subject_type, subject_id, outbox_id, customer_id, request_id, trace_id, reason,
@@ -136,6 +136,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       before === null ? null : JSON.stringify(before), JSON.stringify(after),
       String(now())
     );
+    return Number(info.lastInsertRowid);
   }
 
   function listOperationalAudit(ledgerId = 1, {
@@ -1379,6 +1380,17 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           ) VALUES (?, ?, 'AR_INVOICE_POSTED', ?, ?, ?, ?, ?, ?, ?)
         `).run(idemKey, String(requestId || '').slice(0, 120), invoiceId, cleanEntity,
           Number(ledgerId || 1), issue, number, `AR invoice ${number}`, JSON.stringify(payload));
+        attachOutboxProvenance(
+          db,
+          'ar_events_outbox',
+          Number(outboxInfo.lastInsertRowid),
+          isCreditExceptionExecution ? creditLimitExceptionExecution.executor : normalizeAuditActor(actor),
+          {
+            sourceActionRef: 'receivables.invoice.create',
+            sourceRecordRef: `ar_invoices:${invoiceId}`,
+            sourceEventRef: `ar_events_outbox:${Number(outboxInfo.lastInsertRowid)}`,
+          }
+        );
         if (warningAcknowledgement) {
           appendOperationalAudit({
             ledgerId, entityId: cleanEntity, actor: warningAcknowledgement.actor,
@@ -2255,17 +2267,8 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         invoiceType: adjustment.invoiceType, invoiceNumber: adjustment.invoiceNumber,
         customerId: Number(adjustment.customerId),
       };
-      const outboxId = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
-      appendOperationalAudit({
-        ledgerId, entityId: adjustment.entityId, actor: approverActor,
-        action: adjustment.invoiceType === 'DEBIT_MEMO' ? 'invoice.debit_memo.approved' : 'invoice.late_fee.approved',
-        subjectType: adjustment.invoiceType.toLowerCase(), subjectId: Number(adjustment.id),
-        customerId: Number(adjustment.customerId), outboxId, requestId: adjustment.requestId,
-        reason: 'Approved for Books posting',
-        after: { adjustmentId: Number(adjustment.id), sourceInvoiceId: Number(adjustment.sourceInvoiceId), approvalStatus: 'APPROVED' },
-      });
-            const eventType = adjustment.invoiceType === 'DEBIT_MEMO' ? 'AR_DEBIT_MEMO_POSTED' : 'AR_LATE_FEE_POSTED';
-      db.prepare(`
+      const eventType = adjustment.invoiceType === 'DEBIT_MEMO' ? 'AR_DEBIT_MEMO_POSTED' : 'AR_LATE_FEE_POSTED';
+      const adjOutboxInfo = db.prepare(`
         INSERT INTO ar_events_outbox (
           idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
           effective_date, external_ref, description, payload_json
@@ -2275,6 +2278,21 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         String(adjustment.entityId || 'default').slice(0, 80), ledger, adjustment.issueDate,
         adjustment.invoiceNumber, `AR ${adjustment.invoiceType.toLowerCase()} ${adjustment.invoiceNumber} against invoice ${adjustment.sourceInvoiceId}`,
         JSON.stringify(payload));
+      const outboxId = Number(adjOutboxInfo.lastInsertRowid);
+      const auditId = appendOperationalAudit({
+        ledgerId, entityId: adjustment.entityId, actor: approverActor,
+        action: adjustment.invoiceType === 'DEBIT_MEMO' ? 'invoice.debit_memo.approved' : 'invoice.late_fee.approved',
+        subjectType: adjustment.invoiceType.toLowerCase(), subjectId: Number(adjustment.id),
+        customerId: Number(adjustment.customerId), outboxId, requestId: adjustment.requestId,
+        reason: 'Approved for Books posting',
+        after: { adjustmentId: Number(adjustment.id), sourceInvoiceId: Number(adjustment.sourceInvoiceId), approvalStatus: 'APPROVED' },
+      });
+      attachOutboxProvenance(db, 'ar_events_outbox', outboxId, approverActor, {
+        sourceActionRef: adjustment.invoiceType === 'DEBIT_MEMO' ? 'receivables.debit_memo.approve' : 'receivables.late_fee.approve',
+        sourceRecordRef: `ar_invoices:${Number(adjustment.id)}`,
+        sourceAuditRef: auditId ? `ar_operational_audit:${auditId}` : '',
+        sourceEventRef: `ar_events_outbox:${outboxId}`,
+      });
       return db.prepare('SELECT * FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(ledger, Number(adjustmentId));
     });
   }
@@ -2462,13 +2480,19 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         date, cleanRef, `Customer receipt ${cleanRef || receiptId}`, JSON.stringify(payload)
       );
       const outboxId = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
-      appendOperationalAudit({
+      const receiptAuditId = appendOperationalAudit({
         ledgerId, entityId, actor, action: 'receipt.created',
         subjectType: 'receipt', subjectId: receiptId, customerId: customer?.id || null,
         outboxId, requestId, traceId, after: {
           receiptId, receiptDate: date, method: cleanMethod, totalCents: amount,
           unappliedCents: amount, postingStatus: 'PENDING',
         },
+      });
+      attachOutboxProvenance(db, 'ar_events_outbox', outboxId, normalizeAuditActor(actor), {
+        sourceActionRef: 'receivables.receipt.create',
+        sourceRecordRef: `ar_receipts:${receiptId}`,
+        sourceAuditRef: receiptAuditId ? `ar_operational_audit:${receiptAuditId}` : '',
+        sourceEventRef: `ar_events_outbox:${outboxId}`,
       });
 
       return { receipt: listReceipts(ledgerId).find((row) => row.id === receiptId), outboxStatus: 'pending' };
@@ -2593,7 +2617,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
           JSON.stringify(payload)
         );
         const outboxId = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
-        appendOperationalAudit({
+        const appAuditId = appendOperationalAudit({
           ledgerId, entityId, actor, action: 'receipt.application.created',
           subjectType: 'receipt_application', subjectId: applicationId,
           customerId: Number(item.invoice.customerId), outboxId, requestId, traceId,
@@ -2609,6 +2633,12 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
             pendingInvoiceReservationsCents: getPendingInvoiceReservations(ledgerId, item.invoice.id),
             postingStatus: 'PENDING',
           },
+        });
+        attachOutboxProvenance(db, 'ar_events_outbox', outboxId, normalizeAuditActor(actor), {
+          sourceActionRef: 'receivables.receipt.apply',
+          sourceRecordRef: `ar_receipt_applications:${applicationId}`,
+          sourceAuditRef: appAuditId ? `ar_operational_audit:${appAuditId}` : '',
+          sourceEventRef: `ar_events_outbox:${outboxId}`,
         });
 
         results.push({ applicationId, invoiceId: item.invoice.id, appliedCents: item.amount, outboxStatus: 'pending' });
@@ -2955,13 +2985,19 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         invoiceNumber: memo.invoiceNumber,
         customerId: Number(memo.customerId),
       };
-      db.prepare(`INSERT INTO ar_events_outbox (
+      const cmOutbox = db.prepare(`INSERT INTO ar_events_outbox (
         idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
         effective_date, external_ref, description, payload_json
       ) VALUES (?, ?, 'AR_CREDIT_MEMO_POSTED', ?, ?, ?, ?, ?, ?, ?)`).run(
         `ar-credit-memo:${ledger}:${memo.invoiceNumber}:posted:v1`, String(memo.requestId || '').slice(0, 120),
         Number(memo.id), String(memo.entityId || 'default').slice(0, 80), ledger, memo.issueDate,
         memo.invoiceNumber, `AR credit memo ${memo.invoiceNumber} against ${original.invoiceNumber}`, JSON.stringify(payload));
+      attachOutboxProvenance(db, 'ar_events_outbox', Number(cmOutbox.lastInsertRowid), normalizeAuditActor(approverId), {
+        sourceActionRef: 'receivables.credit_memo.approve',
+        sourceRecordRef: `ar_invoices:${Number(memo.id)}`,
+        sourceEventRef: `ar_events_outbox:${Number(cmOutbox.lastInsertRowid)}`,
+        parentEventRef: `ar-invoice:${ledger}:${original.invoiceNumber}:posted:v1`,
+      });
       return db.prepare('SELECT * FROM ar_invoices WHERE ledger_id = ? AND id = ?').get(ledger, Number(memoId));
     });
   }
@@ -2998,13 +3034,18 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         WHERE ledger_id = ? AND id = ? AND approval_status = 'PENDING_APPROVAL'`).run(approver.slice(0, 120), utcNowIso(), ledger, Number(writeOffId));
       if (Number(changed.changes) !== 1) throw new ReceivablesError('Write-off is no longer awaiting approval.', 409, 'WRITE_OFF_NOT_PENDING');
       const payload = { amountCents: Number(row.amount_cents), invoiceId: Number(row.invoice_id), writeOffId: Number(row.id) };
-      db.prepare(`INSERT INTO ar_events_outbox (
+      const woOutbox = db.prepare(`INSERT INTO ar_events_outbox (
         idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
         effective_date, external_ref, description, payload_json
       ) VALUES (?, ?, 'AR_WRITE_OFF', ?, ?, ?, ?, ?, ?, ?)`).run(
         `ar-write-off:${ledger}:${Number(row.id)}:v1`, String(row.request_id || '').slice(0, 120),
         Number(row.id), String(row.entity_id || 'default').slice(0, 80), ledger,
         now().slice(0, 10), row.invoiceNumber, `AR write-off ${row.invoiceNumber}`, JSON.stringify(payload));
+      attachOutboxProvenance(db, 'ar_events_outbox', Number(woOutbox.lastInsertRowid), normalizeAuditActor(approverId), {
+        sourceActionRef: 'receivables.write_off.approve',
+        sourceRecordRef: `ar_write_offs:${Number(row.id)}`,
+        sourceEventRef: `ar_events_outbox:${Number(woOutbox.lastInsertRowid)}`,
+      });
       return db.prepare('SELECT * FROM ar_write_offs WHERE ledger_id = ? AND id = ?').get(ledger, Number(writeOffId));
     });
   }
@@ -3027,7 +3068,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
 
   function createBadDebtProvision({
     ledgerId = 1, period, riskClass = '', customerId = null, reserveCents,
-    entityId = 'default', requestId = '',
+    entityId = 'default', requestId = '', actor = null,
   } = {}) {
     const cleanPeriod = String(period || '').trim();
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(cleanPeriod)) throw new ReceivablesError('period must be YYYY-MM.', 400, 'INVALID_PERIOD');
@@ -3047,7 +3088,7 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
       `).run(Number(ledgerId || 1), cleanPeriod, risk, customerId ? Number(customerId) : null, amount);
       const provisionId = Number(info.lastInsertRowid);
       const payload = { amountCents: amount, provisionId, period: cleanPeriod, riskClass: risk, customerId: customerId ? Number(customerId) : null };
-      db.prepare(`
+      const bdOutbox = db.prepare(`
         INSERT INTO ar_events_outbox (
           idempotency_key, request_id, event_type, aggregate_id, entity_id, ledger_id,
           effective_date, external_ref, description, payload_json
@@ -3058,6 +3099,12 @@ export function createReceivablesService(db, { getLedgerCurrency = () => 'AUD', 
         String(entityId || 'default').slice(0, 80), Number(ledgerId || 1),
         effectiveDate, String(provisionId), `AR bad debt provision ${cleanPeriod}`, JSON.stringify(payload)
       );
+      attachOutboxProvenance(db, 'ar_events_outbox', Number(bdOutbox.lastInsertRowid), actor ? normalizeAuditActor(actor) : null, {
+        sourceActionRef: 'receivables.bad_debt_provision.create',
+        sourceRecordRef: `ar_bad_debt_provisions:${provisionId}`,
+        sourceEventRef: `ar_events_outbox:${Number(bdOutbox.lastInsertRowid)}`,
+        fallbackSystemActorId: 'system:receivables.provision',
+      });
       return db.prepare('SELECT * FROM ar_bad_debt_provisions WHERE id = ?').get(provisionId);
       });
     } catch (err) {
