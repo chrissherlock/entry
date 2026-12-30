@@ -1,5 +1,6 @@
-import crypto from 'node:crypto';
-import { LedgerError } from '../../src/models/ledger/ledger.js';
+
+
+import { HttpError } from '../../packages/shared-runtime/index.js';import crypto from 'node:crypto';
 import { assertPayrollSettlementCurrencyMatch, normalizePayrollCurrency } from './payroll-currency.js';
 
 const PROHIBITED_SETTLEMENT_AUTHORITIES = new Set([
@@ -37,7 +38,7 @@ function parseDecimalToCents(raw) {
   if (typeof raw === 'number' && Number.isSafeInteger(raw)) return raw;
   const text = String(raw ?? '0').trim();
   if (!/^\d+(\.\d{1,2})?$/.test(text)) {
-    throw new LedgerError(`Invalid decimal amount "${text}" in Payroll posting line.`, 422);
+    throw new HttpError(`Invalid decimal amount "${text}" in Payroll posting line.`, 422);
   }
   const [whole, frac = ''] = text.split('.');
   return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
@@ -75,19 +76,19 @@ export function correlateAndPersistObligations(
   const intendedLines = Array.isArray(postingPayload?.journalLines) ? postingPayload.journalLines : [];
   const committedLines = Array.isArray(journalEntry?.lines) ? journalEntry.lines : [];
   if (!intendedLines.length || !committedLines.length) {
-    throw new LedgerError('Committed Books journal lines are required to persist Payroll obligations.', 502);
+    throw new HttpError('Committed Books journal lines are required to persist Payroll obligations.', 502);
   }
   const currency = normalizePayrollCurrency(postingPayload.currency);
   const entityRef = String(postingPayload.entityId || '').trim();
   if (!entityRef) {
-    throw new LedgerError('Authoritative entity identity is required for Payroll obligations.', 422);
+    throw new HttpError('Authoritative entity identity is required for Payroll obligations.', 422);
   }
 
   const byCorrelation = new Map();
   for (const line of committedLines) {
     const ref = String(line.sourceCorrelationRef || '').trim();
     if (!ref) {
-      throw new LedgerError('Books did not echo sourceCorrelationRef on a committed journal line; refusing positional matching.', 502);
+      throw new HttpError('Books did not echo sourceCorrelationRef on a committed journal line; refusing positional matching.', 502);
     }
     if (!byCorrelation.has(ref)) byCorrelation.set(ref, []);
     byCorrelation.get(ref).push(line);
@@ -109,16 +110,16 @@ export function correlateAndPersistObligations(
   for (const intent of intendedLines) {
     const ref = String(intent.sourceCorrelationRef || '').trim();
     if (!ref) {
-      throw new LedgerError('Payroll posting intent line is missing sourceCorrelationRef.', 500);
+      throw new HttpError('Payroll posting intent line is missing sourceCorrelationRef.', 500);
     }
     if (seenRefs.has(ref)) {
-      throw new LedgerError(`Duplicate payrollPostingLineRef "${ref}" in posting intent.`, 409);
+      throw new HttpError(`Duplicate payrollPostingLineRef "${ref}" in posting intent.`, 409);
     }
     seenRefs.add(ref);
 
     const matched = byCorrelation.get(ref);
     if (!matched || matched.length === 0) {
-      throw new LedgerError(`Missing committed Books journal line for correlation ref "${ref}".`, 502);
+      throw new HttpError(`Missing committed Books journal line for correlation ref "${ref}".`, 502);
     }
 
     const intentDebit = parseDecimalToCents(intent.debit);
@@ -132,17 +133,17 @@ export function correlateAndPersistObligations(
     for (const committed of matched) {
       const committedLineId = Number(committed.id);
       if (!Number.isSafeInteger(committedLineId) || committedLineId <= 0) {
-        throw new LedgerError(`Invalid committed Books journal line ID for "${ref}".`, 502);
+        throw new HttpError(`Invalid committed Books journal line ID for "${ref}".`, 502);
       }
       if (seenBooksLineIds.has(committedLineId)) {
-        throw new LedgerError(`Books journal line ${committedLineId} was claimed by multiple Payroll posting lines.`, 409);
+        throw new HttpError(`Books journal line ${committedLineId} was claimed by multiple Payroll posting lines.`, 409);
       }
       seenBooksLineIds.add(committedLineId);
 
       const committedSide = Number(committed.debitCents) > 0 ? 'DEBIT' : 'CREDIT';
       const committedAmount = committedSide === 'DEBIT' ? Number(committed.debitCents) : Number(committed.creditCents);
       if (Number(committed.accountId) !== expectedAccountId || committedSide !== expectedSide || committedAmount <= 0) {
-        throw new LedgerError(`Committed Books line ${committedLineId} does not match Payroll intent "${ref}".`, 502);
+        throw new HttpError(`Committed Books line ${committedLineId} does not match Payroll intent "${ref}".`, 502);
       }
       sumMatched += committedAmount;
 
@@ -189,7 +190,7 @@ export function correlateAndPersistObligations(
     }
 
     if (sumMatched !== expectedAmount) {
-      throw new LedgerError(
+      throw new HttpError(
         `Committed Books lines for "${ref}" sum to ${sumMatched} cents, expected ${expectedAmount} cents.`,
         502
       );
@@ -275,33 +276,33 @@ export function recordPayrollSettlementEvent(
   }
 ) {
   const cleanKey = String(idempotencyKey || '').trim();
-  if (!cleanKey) throw new LedgerError('Settlement event idempotencyKey is required.', 400);
+  if (!cleanKey) throw new HttpError('Settlement event idempotencyKey is required.', 400);
   const authority = String(sourceAuthorityType || '').trim().toUpperCase();
   if (!authority || PROHIBITED_SETTLEMENT_AUTHORITIES.has(authority)) {
-    throw new LedgerError(
+    throw new HttpError(
       `Source "${authority || 'UNKNOWN'}" is an operational notification or workflow step, not authoritative settlement evidence.`,
       422
     );
   }
   const cleanSourceTx = String(sourceTransactionRef || '').trim();
-  if (!cleanSourceTx) throw new LedgerError('sourceTransactionRef is required.', 400);
+  if (!cleanSourceTx) throw new HttpError('sourceTransactionRef is required.', 400);
   const cleanVerifier = String(verifierRef || '').trim();
-  if (!cleanVerifier) throw new LedgerError('verifierRef is required.', 400);
+  if (!cleanVerifier) throw new HttpError('verifierRef is required.', 400);
   const cleanEntity = String(entityRef || '').trim();
-  if (!cleanEntity) throw new LedgerError('entityRef is required.', 422);
+  if (!cleanEntity) throw new HttpError('entityRef is required.', 422);
   const normalizedCurrency = normalizePayrollCurrency(currency);
   const totalAmount = Number(amountCents);
   const totalFee = Number(feeCents || 0);
   if (!Number.isSafeInteger(totalAmount) || totalAmount <= 0) {
-    throw new LedgerError('Settlement amountCents must be a positive integer.', 422);
+    throw new HttpError('Settlement amountCents must be a positive integer.', 422);
   }
   if (!Number.isSafeInteger(totalFee) || totalFee < 0) {
-    throw new LedgerError('Settlement feeCents must be a non-negative integer.', 422);
+    throw new HttpError('Settlement feeCents must be a non-negative integer.', 422);
   }
 
   const normalizedKind = String(eventKind || 'SETTLEMENT').trim().toUpperCase();
   if ((normalizedKind === 'RETURN' || normalizedKind === 'REVERSAL') && !predecessorEventRef) {
-    throw new LedgerError(`${normalizedKind} events must reference predecessorEventRef.`, 422);
+    throw new HttpError(`${normalizedKind} events must reference predecessorEventRef.`, 422);
   }
   const hasBooksLine = Number.isSafeInteger(Number(booksSettlementEntryId)) && Number(booksSettlementEntryId) > 0 &&
     Number.isSafeInteger(Number(booksSettlementLineId)) && Number(booksSettlementLineId) > 0;
@@ -314,7 +315,7 @@ export function recordPayrollSettlementEvent(
     else effectiveStatus = hasBooksLine ? 'POSTED' : 'VERIFIED';
   }
   if (['POSTED', 'RETURNED', 'REVERSED'].includes(effectiveStatus) && !hasBooksLine) {
-    throw new LedgerError(`Status "${effectiveStatus}" requires committed booksSettlementEntryId and booksSettlementLineId.`, 422);
+    throw new HttpError(`Status "${effectiveStatus}" requires committed booksSettlementEntryId and booksSettlementLineId.`, 422);
   }
 
   const canonicalPayload = JSON.stringify({
@@ -347,7 +348,7 @@ export function recordPayrollSettlementEvent(
   `).get(Number(activeLedger.id), cleanKey);
   if (prior) {
     if (prior.payloadHash !== payloadHash) {
-      throw new LedgerError('Settlement idempotencyKey was reused with a different payload.', 409);
+      throw new HttpError('Settlement idempotencyKey was reused with a different payload.', 409);
     }
     const existingAllocations = db.prepare(`
       SELECT id, settlement_allocation_ref AS settlementAllocationRef, obligation_ref AS obligationRef,
@@ -370,7 +371,7 @@ export function recordPayrollSettlementEvent(
 
   if (normalizedKind !== 'CANCELLATION' && normalizedKind !== 'DISPUTE') {
     if (!Array.isArray(allocations) || allocations.length === 0) {
-      throw new LedgerError('At least one explicit obligation allocation is required.', 422);
+      throw new HttpError('At least one explicit obligation allocation is required.', 422);
     }
     const priorSourceUse = db.prepare(`
       SELECT COALESCE(SUM(amount_cents), 0) AS usedCents
@@ -379,12 +380,12 @@ export function recordPayrollSettlementEvent(
         AND event_kind = ? AND status NOT IN ('CANCELLED', 'DISPUTED')
     `).get(Number(activeLedger.id), authority, cleanSourceTx, normalizedKind);
     if (Number(priorSourceUse?.usedCents || 0) > 0) {
-      throw new LedgerError(`Source transaction "${cleanSourceTx}" for "${authority}" was already consumed.`, 422);
+      throw new HttpError(`Source transaction "${cleanSourceTx}" for "${authority}" was already consumed.`, 422);
     }
 
     const allocSum = allocations.reduce((sum, item) => sum + Number(item.amountCents || 0), 0);
     if (allocSum !== totalAmount) {
-      throw new LedgerError(`Settlement allocations sum to ${allocSum} cents, expected ${totalAmount} cents.`, 422);
+      throw new HttpError(`Settlement allocations sum to ${allocSum} cents, expected ${totalAmount} cents.`, 422);
     }
   }
 
@@ -428,32 +429,32 @@ export function recordPayrollSettlementEvent(
       WHERE obligation_ref = ?
     `).get(obRef);
     if (!ob) {
-      throw new LedgerError(`Unknown Payroll obligationRef "${obRef}".`, 404);
+      throw new HttpError(`Unknown Payroll obligationRef "${obRef}".`, 404);
     }
     if (Number(ob.ledgerId) !== Number(activeLedger.id) || ob.entityRef !== cleanEntity) {
-      throw new LedgerError(`Settlement scope does not match obligation "${obRef}" ledger/entity.`, 422);
+      throw new HttpError(`Settlement scope does not match obligation "${obRef}" ledger/entity.`, 422);
     }
     if (ob.eligibilityState !== 'ELIGIBLE_LIABILITY') {
-      throw new LedgerError(`Obligation "${obRef}" is "${ob.eligibilityState}" and cannot be settled as a liability.`, 422);
+      throw new HttpError(`Obligation "${obRef}" is "${ob.eligibilityState}" and cannot be settled as a liability.`, 422);
     }
     assertPayrollSettlementCurrencyMatch({ sourceCurrency: ob.currency, targetCurrency: normalizedCurrency });
 
     const allocAmount = Number(item.amountCents);
     if (!Number.isSafeInteger(allocAmount) || allocAmount <= 0) {
-      throw new LedgerError('Allocation amountCents must be a positive integer.', 422);
+      throw new HttpError('Allocation amountCents must be a positive integer.', 422);
     }
     const direction = String(
       item.direction || (normalizedKind === 'RETURN' || normalizedKind === 'REVERSAL' ? 'RESTORE' : 'REDUCE')
     ).toUpperCase();
     const currentlyReduced = getPostedNetReducedCents(db, ob.id);
     if (direction === 'REDUCE' && currentlyReduced + allocAmount > Number(ob.amountCents)) {
-      throw new LedgerError(
+      throw new HttpError(
         `Settlement allocation of ${allocAmount} cents exceeds outstanding balance (${Number(ob.amountCents) - currentlyReduced} cents) on "${obRef}".`,
         422
       );
     }
     if (direction === 'RESTORE' && allocAmount > currentlyReduced) {
-      throw new LedgerError(
+      throw new HttpError(
         `Return/reversal allocation of ${allocAmount} cents exceeds posted settled amount (${currentlyReduced} cents) on "${obRef}".`,
         422
       );
@@ -501,7 +502,7 @@ export function confirmPayrollSettlementBooksCommit(
   const entryId = Number(booksSettlementEntryId);
   const lineId = Number(booksSettlementLineId);
   if (!Number.isSafeInteger(entryId) || entryId <= 0 || !Number.isSafeInteger(lineId) || lineId <= 0) {
-    throw new LedgerError('Valid committed booksSettlementEntryId and booksSettlementLineId are required.', 422);
+    throw new HttpError('Valid committed booksSettlementEntryId and booksSettlementLineId are required.', 422);
   }
   const existing = db.prepare(`
     SELECT id, event_kind AS eventKind, status,
@@ -511,7 +512,7 @@ export function confirmPayrollSettlementBooksCommit(
     WHERE ledger_id = ? AND settlement_event_ref = ?
   `).get(Number(ledgerId), String(settlementEventRef || '').trim());
   if (!existing) {
-    throw new LedgerError(`Unknown settlement event "${settlementEventRef}".`, 404);
+    throw new HttpError(`Unknown settlement event "${settlementEventRef}".`, 404);
   }
   const targetStatus = existing.eventKind === 'RETURN'
     ? 'RETURNED'
@@ -526,7 +527,7 @@ export function confirmPayrollSettlementBooksCommit(
     };
   }
   if (existing.status !== 'VERIFIED') {
-    throw new LedgerError(`Settlement event "${settlementEventRef}" in status "${existing.status}" cannot be transitioned to "${targetStatus}".`, 409);
+    throw new HttpError(`Settlement event "${settlementEventRef}" in status "${existing.status}" cannot be transitioned to "${targetStatus}".`, 409);
   }
   const nowIso = utcNowIso();
   db.prepare(`
