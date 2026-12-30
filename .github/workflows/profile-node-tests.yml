@@ -65,7 +65,7 @@ jobs:
           set -euo pipefail
           echo "Node: $(node --version)"
           echo "Available CPUs: $(node -p 'require("node:os").availableParallelism()')"
-          /usr/bin/time -f 'TARGET_PROVISIONING_TEST_SECONDS=%e' node --test --test-concurrency=1 test/integration/core/legacy-role-provisioning.test.js
+          /usr/bin/time -f 'END_TO_END_PROFILE_TEST_SECONDS=%e' npm run test:profile:full
       - name: Summarize SQLite WAL lock trace
         if: always()
         run: |
