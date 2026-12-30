@@ -54,7 +54,7 @@ Entry.ERP adopts a **Subrole-First Permission Architecture** delivered across th
 Stock operational permissions are not delegated Books permissions. The canonical capabilities `stock:movement:void` and `stock:outbox:release` are distinct:
 
 - `stock:movement:void` (Stock Movement Reverser) permits initiation of a Stock-owned posted-movement correction only.
-- `stock:outbox:read` (Stock Outbox Reader) permits inspection of Stock outbox events and replay history.
+- `stock:outbox:read` (Stock Outbox Viewer) permits inspection of Stock outbox events and replay history.
 - `stock:outbox:release` (Stock Outbox Releaser) permits dispatch/replay of eligible immutable Stock outbox events only; it includes the reader prerequisites.
 
 Neither capability implies `books:journal:create`, `books:journal:approve` or `books:journal:void`. The Stock route must enforce the matching Stock subrole with `requireSubrole()`; the Books receiver remains responsible for verifying the signed producer event and constructing or rejecting the compensating journal under Books-owned controls. A Stock correction request is not a direct journal command, and the Stock operator never supplies journal lines or account directions.
