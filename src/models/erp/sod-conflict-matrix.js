@@ -760,6 +760,8 @@ export function evaluateSodConflicts({
   const mode = String(governanceMode || 'DUAL_DUTY_MAKER_CHECKER').toUpperCase();
   const isSingleOwner = mode === 'SINGLE_OWNER';
   const isTwoPartyFourEyes = mode === 'TWO_PARTY_FOUR_EYES';
+  const isSodDisabled = mode === 'SOD_DISABLED';
+  const isPermissive = isSingleOwner || isTwoPartyFourEyes || isSodDisabled;
   const nowMs = Date.parse(nowIso);
 
   const waiverByRule = new Map();
@@ -778,11 +780,9 @@ export function evaluateSodConflicts({
     const waiver = rule.waivable ? waiverByRule.get(rule.code) || null : null;
     const status = rule.severity === 'CRITICAL'
       ? 'BLOCKED'
-      : isSingleOwner
+      : isPermissive
         ? 'INFORMATIONAL'
-        : isTwoPartyFourEyes
-          ? 'INFORMATIONAL'
-          : rule.severity === 'HIGH'
+        : rule.severity === 'HIGH'
             ? waiver
               ? 'WAIVED'
               : 'WAIVER_REQUIRED'

@@ -22,10 +22,12 @@ export const SUPPORTED_GOVERNANCE_MODES = Object.freeze([
   'DUAL_DUTY_MAKER_CHECKER',
   'SINGLE_OWNER',
   'TWO_PARTY_FOUR_EYES',
+  'SOD_DISABLED',
 ]);
 export const PERMISSIVE_OVERLAP_GOVERNANCE_MODES = Object.freeze([
   'SINGLE_OWNER',
   'TWO_PARTY_FOUR_EYES',
+  'SOD_DISABLED',
 ]);
 
 export class CapabilityAuthorizationError extends Error {

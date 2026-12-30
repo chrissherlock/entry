@@ -39,6 +39,7 @@ At the top of the Custom Role builder, the **Show subroles with SoD conflicts** 
 
 - **Structured Teams (`DUAL_DUTY_MAKER_CHECKER`):** Defaults to **OFF**, hiding the 23 combined subroles that mix incompatible duties within a single resource (such as *Journal Self-Approver (SoD)* or *Credit Limit Full Operator (SoD)* — reducing *Credit Limits* from 17 choices to 7 clean choices). Administrators can still enable the toggle when creating a documented-waiver role.
 - **Sole Operators / Single-Owner Organisations (`SINGLE_OWNER`):** Defaults to **ON** with an explicit residual-risk notice so sole traders can select combined operational subroles while still recording the underlying SoD conflicts for audit and compensating-control review.
+- **SoD Disabled (`SOD_DISABLED` — Not Recommended, Deliberate Override):** Available in **Administration → Organisation** behind an explicit danger warning and confirmation checkbox. **Why this option exists:** If an organisation chooses to disable Separation of Duties, Entry provides an explicit `SOD_DISABLED` mode so that the permanent audit trail (`erp.governance.sod_disabled`), SoD Diagnostic & Fixer, and Organisation banner clearly flag that an administrator **deliberately turned off SoD**—distinguishing a deliberate control override from a genuine sole operator using `SINGLE_OWNER` mode (and discouraging multi-user teams from misrepresenting themselves as `SINGLE_OWNER` or sharing accounts). Admin Duty isolation (`ADR-0005`) is never disabled.
 
 ### Admin Duty Boundary
 

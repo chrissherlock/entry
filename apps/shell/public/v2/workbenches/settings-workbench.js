@@ -63,6 +63,8 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
   let diagData = null;
   let orgStatusMsg = '';
   let orgStatusIsErr = false;
+  let showDisableSodConfirm = false;
+  let disableSodAck = false;
 
   if (activeTab === 'diagnostics') {
     fetchJson('/api/v1/erp/diagnostics').then((d) => {
@@ -237,12 +239,15 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
       const govMode = capPayload.governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
       const isSingleOwner = govMode === 'SINGLE_OWNER';
       const isTwoParty = govMode === 'TWO_PARTY_FOUR_EYES';
-      const isStrictBusiness = !isSingleOwner && !isTwoParty;
-      const govLabel = isSingleOwner
-        ? 'Single Owner (Solo)'
-        : isTwoParty
-          ? 'Two-Party (Co-Owner / Four-Eyes)'
-          : 'Business (Maker / Checker)';
+      const isSodDisabled = govMode === 'SOD_DISABLED';
+      const isStrictBusiness = !isSingleOwner && !isTwoParty && !isSodDisabled;
+      const govLabel = isSodDisabled
+        ? 'SoD Disabled (Deliberate Override)'
+        : isSingleOwner
+          ? 'Single Owner (Solo)'
+          : isTwoParty
+            ? 'Two-Party (Co-Owner / Four-Eyes)'
+            : 'Business (Maker / Checker)';
       tabBody = `<div class="v2-stack">
         ${
           orgStatusMsg
@@ -253,7 +258,7 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
           <div class="v2-metric-cell"><div class="v2-metric-label">System Name</div><div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(capPayload.system?.name || 'Entry.Books')}</div></div>
           <div class="v2-metric-cell"><div class="v2-metric-label">Book Type</div><div class="v2-metric-value" style="font-size:var(--text-lg);">${capPayload.bookType === 'PERSONAL' ? 'Personal / Household' : 'Business'}</div></div>
           <div class="v2-metric-cell"><div class="v2-metric-label">Currency</div><div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(capPayload.system?.currency || 'AUD')}</div></div>
-          <div class="v2-metric-cell"><div class="v2-metric-label">Governance Mode</div><div class="v2-metric-value" style="font-size:var(--text-sm);">${esc(govLabel)}</div></div>
+          <div class="v2-metric-cell"><div class="v2-metric-label">Governance Mode</div><div class="v2-metric-value" style="font-size:var(--text-sm);${isSodDisabled ? 'color:var(--ux-danger);' : ''}">${esc(govLabel)}</div></div>
         </div>
         <div class="v2-card-header" style="margin-bottom:0;">
           <div>
@@ -264,21 +269,48 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
             <button type="button" class="v2-btn ${isSingleOwner ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-gov-mode="SINGLE_OWNER" aria-pressed="${isSingleOwner ? 'true' : 'false'}">Single Owner (Solo)</button>
             <button type="button" class="v2-btn ${isTwoParty ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-gov-mode="TWO_PARTY_FOUR_EYES" aria-pressed="${isTwoParty ? 'true' : 'false'}">Two-Party (Four-Eyes)</button>
             <button type="button" class="v2-btn ${isStrictBusiness ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-gov-mode="DUAL_DUTY_MAKER_CHECKER" aria-pressed="${isStrictBusiness ? 'true' : 'false'}">Business (Maker / Checker)</button>
+            <button type="button" class="v2-btn ${isSodDisabled ? 'v2-btn--danger' : 'v2-btn--ghost'}" id="v2-open-disable-sod-btn" aria-pressed="${isSodDisabled ? 'true' : 'false'}">Turn Off SoD (Not Recommended)</button>
           </div>
         </div>
         ${
-          isSingleOwner
-            ? `<div class="entry-control-evidence entry-control-evidence--warning" role="note">
-                <strong>Single-Owner Mode is active.</strong> You can create, approve, and post directly without a second person.
-                To switch out of Single-Owner mode when adding a co-owner, bookkeeper, or team member, return to <strong>Organisation</strong> and choose <strong>Two-Party (Four-Eyes)</strong> or <strong>Business (Maker / Checker)</strong> above.
+          showDisableSodConfirm && !isSodDisabled
+            ? `<div class="entry-control-evidence entry-control-evidence--danger" role="alertdialog" aria-labelledby="v2-disable-sod-title">
+                <strong id="v2-disable-sod-title" style="display:block;margin-bottom:6px;">Warning: Turning Off Separation of Duties Is Strongly Discouraged</strong>
+                <p style="margin:0 0 8px;">Disabling Separation of Duties removes a core internal financial control:</p>
+                <ul style="margin:0 0 10px;padding-left:20px;">
+                  <li><strong>Fraud &amp; error risk:</strong> A single user can create or alter suppliers/employees, approve bills or pay runs, and release payments with no independent second pair of eyes.</li>
+                  <li><strong>Audit exposure:</strong> External auditors and regulators treat disabled SoD as a material control deficiency, and it is never presented as SoD-compliant.</li>
+                  <li><strong>Permanent forensic audit flag:</strong> Entry permanently records in the audit trail that an administrator <em>deliberately disabled SoD</em> (distinct from a genuine sole operator using Single Owner mode). Admin Duty isolation remains enforced.</li>
+                </ul>
+                <label style="display:flex;align-items:flex-start;gap:8px;margin-bottom:10px;cursor:pointer;font-weight:600;">
+                  <input type="checkbox" id="v2-disable-sod-ack" ${disableSodAck ? 'checked' : ''} style="margin-top:3px;" />
+                  <span>I understand turning off Separation of Duties weakens financial controls and creates a permanent deliberate-override audit flag.</span>
+                </label>
+                <div class="v2-wb-actions">
+                  <button type="button" class="v2-btn v2-btn--danger" id="v2-confirm-disable-sod-btn" ${disableSodAck ? '' : 'disabled'}>Confirm: Turn Off SoD</button>
+                  <button type="button" class="v2-btn v2-btn--secondary" id="v2-cancel-disable-sod-btn">Cancel</button>
+                </div>
               </div>`
-            : isTwoParty
-              ? `<div class="entry-control-evidence" role="note">
-                  <strong>Two-Party (Co-Owner / Four-Eyes) Mode is active.</strong> Both co-owners can create and approve transactions, while Four-Eyes rules prevent anyone from approving their own entry. Note: full 3-way separation (Creator, Approver, Releaser) requires at least 3 operational users.
+            : ''
+        }
+        ${
+          isSodDisabled
+            ? `<div class="entry-control-evidence entry-control-evidence--danger" role="alert">
+                <strong>Separation of Duties is DELIBERATELY TURNED OFF (Not Recommended).</strong>
+                Overlapping Maker, Checker, and Releaser subroles are currently allowed without independent approval. This deliberate override is permanently flagged in your audit trail (distinct from genuine Single-Owner operation) and increases fraud, error, and audit-qualification risk. Re-enable <strong>Business (Maker / Checker)</strong>, <strong>Two-Party (Four-Eyes)</strong>, or <strong>Single Owner (Solo)</strong> above as soon as possible.
+              </div>`
+            : isSingleOwner
+              ? `<div class="entry-control-evidence entry-control-evidence--warning" role="note">
+                  <strong>Single-Owner Mode is active.</strong> You can create, approve, and post directly without a second person, while overlapping duties remain visible as residual-risk advisories.
+                  To switch out of Single-Owner mode when adding a co-owner, bookkeeper, or team member, choose <strong>Two-Party (Four-Eyes)</strong> or <strong>Business (Maker / Checker)</strong> above.
                 </div>`
-              : `<div class="entry-control-evidence" role="note">
-                  <strong>Business (Maker / Checker) Mode is active.</strong> Strict static Separation of Duties requires distinct roles for creating, approving, and releasing sensitive actions. For 1 or 2-person teams, choose <strong>Single Owner</strong> or <strong>Two-Party (Four-Eyes)</strong> above.
-                </div>`
+              : isTwoParty
+                ? `<div class="entry-control-evidence" role="note">
+                    <strong>Two-Party (Co-Owner / Four-Eyes) Mode is active.</strong> Both co-owners can create and approve transactions, while Four-Eyes rules prevent anyone from approving their own entry. Note: full 3-way separation (Creator, Approver, Releaser) requires at least 3 operational users.
+                  </div>`
+                : `<div class="entry-control-evidence" role="note">
+                    <strong>Business (Maker / Checker) Mode is active.</strong> Strict static Separation of Duties requires distinct roles for creating, approving, and releasing sensitive actions. For 1 or 2-person teams, choose <strong>Single Owner</strong> or <strong>Two-Party (Four-Eyes)</strong> above.
+                  </div>`
         }
       </div>`;
     } else if (activeTab === 'people') {
@@ -447,61 +479,91 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
       render();
     });
 
-    root.querySelectorAll('[data-gov-mode]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const nextMode = btn.getAttribute('data-gov-mode');
-        if (!nextMode || nextMode === capPayload.governanceMode) return;
-        btn.disabled = true;
-        orgStatusMsg = '';
-        orgStatusIsErr = false;
-        try {
-          const settingsData = await fetchJson('/api/v1/erp/settings');
-          const curCtx = settingsData?.entityContext || {
-            entityType: 'INDIVIDUAL_PERSONAL',
-            bookPurpose: 'HOUSEHOLD',
-            taxRegistrations: { gstRegistered: false },
-          };
-          const res = await fetch('/api/v1/erp/entity-conversion/apply', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Requested-With': 'fetch',
+    const applyGovernanceMode = async (nextMode) => {
+      if (!nextMode || nextMode === capPayload.governanceMode) return;
+      orgStatusMsg = '';
+      orgStatusIsErr = false;
+      try {
+        const settingsData = await fetchJson('/api/v1/erp/settings');
+        const curCtx = settingsData?.entityContext || {
+          entityType: 'INDIVIDUAL_PERSONAL',
+          bookPurpose: 'HOUSEHOLD',
+          taxRegistrations: { gstRegistered: false },
+        };
+        const res = await fetch('/api/v1/erp/entity-conversion/apply', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'fetch',
+          },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            targetContext: {
+              entityType: curCtx.entityType,
+              bookPurpose: curCtx.bookPurpose,
+              taxRegistrations: curCtx.taxRegistrations || { gstRegistered: Boolean(curCtx.gstRegistered) },
+              governanceMode: nextMode,
             },
-            credentials: 'same-origin',
-            body: JSON.stringify({
-              targetContext: {
-                entityType: curCtx.entityType,
-                bookPurpose: curCtx.bookPurpose,
-                taxRegistrations: curCtx.taxRegistrations || { gstRegistered: Boolean(curCtx.gstRegistered) },
-                governanceMode: nextMode,
-              },
-              confirmConversion: true,
-            }),
-          });
-          const body = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            orgStatusIsErr = true;
-            orgStatusMsg = body.error || `Could not switch governance mode (HTTP ${res.status}).`;
+            confirmConversion: true,
+          }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          orgStatusIsErr = true;
+          orgStatusMsg = body.error || `Could not switch governance mode (HTTP ${res.status}).`;
+        } else {
+          showDisableSodConfirm = false;
+          disableSodAck = false;
+          const freshCaps = await fetchJson('/api/v1/me/capabilities');
+          if (freshCaps) {
+            Object.assign(capPayload, freshCaps);
           } else {
-            const freshCaps = await fetchJson('/api/v1/me/capabilities');
-            if (freshCaps) {
-              Object.assign(capPayload, freshCaps);
-            } else {
-              capPayload.governanceMode = nextMode;
-            }
-            orgStatusMsg =
-              nextMode === 'SINGLE_OWNER'
+            capPayload.governanceMode = nextMode;
+          }
+          orgStatusMsg =
+            nextMode === 'SOD_DISABLED'
+              ? 'Separation of Duties has been deliberately turned off and recorded in the permanent audit log.'
+              : nextMode === 'SINGLE_OWNER'
                 ? 'Switched to Single Owner (Solo) mode. You can switch to Two-Party or Business Maker / Checker anytime right here.'
                 : nextMode === 'TWO_PARTY_FOUR_EYES'
                   ? 'Switched to Two-Party (Co-Owner / Four-Eyes) mode. Both co-owners can create and approve, while self-approval is prevented.'
                   : 'Switched to Business (Maker / Checker) mode.';
-          }
-        } catch (err) {
-          orgStatusIsErr = true;
-          orgStatusMsg = err.message || 'Network error while updating governance mode.';
         }
-        render();
+      } catch (err) {
+        orgStatusIsErr = true;
+        orgStatusMsg = err.message || 'Network error while updating governance mode.';
+      }
+      render();
+    };
+
+    root.querySelectorAll('[data-gov-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        btn.disabled = true;
+        applyGovernanceMode(btn.getAttribute('data-gov-mode'));
       });
+    });
+
+    root.querySelector('#v2-open-disable-sod-btn')?.addEventListener('click', () => {
+      if ((capPayload.governanceMode || '') === 'SOD_DISABLED') return;
+      showDisableSodConfirm = !showDisableSodConfirm;
+      disableSodAck = false;
+      render();
+    });
+
+    root.querySelector('#v2-disable-sod-ack')?.addEventListener('change', (e) => {
+      disableSodAck = Boolean(e.target.checked);
+      render();
+    });
+
+    root.querySelector('#v2-cancel-disable-sod-btn')?.addEventListener('click', () => {
+      showDisableSodConfirm = false;
+      disableSodAck = false;
+      render();
+    });
+
+    root.querySelector('#v2-confirm-disable-sod-btn')?.addEventListener('click', () => {
+      if (!disableSodAck) return;
+      applyGovernanceMode('SOD_DISABLED');
     });
 
     if (activeTab === 'diagnostics') {

@@ -1437,6 +1437,17 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
         next.governanceMode
       );
 
+    if (next.governanceMode === 'SOD_DISABLED' && preview.current.governanceMode !== 'SOD_DISABLED') {
+      recordErpAudit(actor, 'erp.governance.sod_disabled', 'erp_settings', '1', {
+        deliberateOverride: true,
+        previousGovernanceMode: preview.current.governanceMode,
+        newGovernanceMode: 'SOD_DISABLED',
+        activeUserCount,
+        notice:
+          'Administrator deliberately disabled Separation of Duties enforcement (distinct from genuine SINGLE_OWNER operation). Admin Duty isolation (ADR-0005) remains enforced.',
+      });
+    }
+
     if (defaultUiProfile && UI_PROFILES.includes(String(defaultUiProfile).toUpperCase())) {
       setSystemDefaultUiPreferences({ uiProfile: defaultUiProfile }, actor);
     }

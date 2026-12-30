@@ -747,7 +747,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
     draftSelected = new Set();
     draftAccessTiers = new Set(['general']);
     draftFieldScopes = new Set();
-    showConflictingSubroles = payload?.governanceMode === 'SINGLE_OWNER';
+    showConflictingSubroles = payload?.governanceMode === 'SINGLE_OWNER' || payload?.governanceMode === 'SOD_DISABLED';
     statusMsg = '';
     statusIsErr = false;
     render();
@@ -786,6 +786,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
     const activeSubroleMap = buildActiveSubroleMap(effective, conflicts);
 
     const isSingleOwner = payload?.governanceMode === 'SINGLE_OWNER';
+    const isSodDisabled = payload?.governanceMode === 'SOD_DISABLED';
     const hiddenSodSubroleCount = [...resourceSubroleIndex.values()]
       .flat()
       .filter((sr) => sr.hasIntraSod).length;
@@ -912,12 +913,18 @@ export async function renderV2RolesManager(container, capPayload = {}) {
         ? '<div class="entry-control-evidence" role="status"><strong>SoD Clean:</strong> No separation-of-duties conflicts detected in this permission set.</div>'
         : '';
 
-    const govLabel = isSingleOwner ? 'Single-Operator / Sole Trader' : 'Structured Team (Dual-Duty Maker/Checker)';
-    const sodFilterNote = isSingleOwner
-      ? 'Sole-operator organisations may enable combined subroles; conflicts are still recorded with residual-risk warnings.'
-      : showConflictingSubroles
-        ? `Showing all ${hiddenSodSubroleCount} combined subroles with SoD conflicts. Only use with documented compensating controls or small-organisation waivers.`
-        : `Hiding ${hiddenSodSubroleCount} subroles that combine conflicting duties within a resource. Enable for sole-trader or documented-waiver roles.`;
+    const govLabel = isSodDisabled
+      ? 'SoD Disabled (Deliberate Override — Not Recommended)'
+      : isSingleOwner
+        ? 'Single-Operator / Sole Trader'
+        : 'Structured Team (Dual-Duty Maker/Checker)';
+    const sodFilterNote = isSodDisabled
+      ? 'Warning: SoD is deliberately turned off. Combined subroles are shown, but every overlap remains flagged in diagnostics and audit logs.'
+      : isSingleOwner
+        ? 'Sole-operator organisations may enable combined subroles; conflicts are still recorded with residual-risk warnings.'
+        : showConflictingSubroles
+          ? `Showing all ${hiddenSodSubroleCount} combined subroles with SoD conflicts. Only use with documented compensating controls or small-organisation waivers.`
+          : `Hiding ${hiddenSodSubroleCount} subroles that combine conflicting duties within a resource. Enable for sole-trader or documented-waiver roles.`;
 
     const accountTiersCatalog = payload?.accountAccessTiers || [];
     const fieldGroupsCatalog = payload?.sensitiveFieldGroups || [];

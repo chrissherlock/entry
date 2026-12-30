@@ -23,7 +23,12 @@ A role's effective capability set is always evaluated on its **downward-closed t
 
 ---
 
-## 2. Governance Modes (`DUAL_DUTY_MAKER_CHECKER` vs. `SINGLE_OWNER`)
+## 2. Governance Modes (`DUAL_DUTY_MAKER_CHECKER`, `TWO_PARTY_FOUR_EYES`, `SINGLE_OWNER`, and `SOD_DISABLED`)
+
+- **`DUAL_DUTY_MAKER_CHECKER` (Default for 3+ person teams):** Static Maker/Checker/Releaser overlaps are strictly flagged and blocked.
+- **`TWO_PARTY_FOUR_EYES` (2-person co-owner / partnership teams):** Both principals can initiate and approve, while Four-Eyes rules prevent self-approval.
+- **`SINGLE_OWNER` (Genuine sole operator):** Permits direct posting while keeping overlapping duties visible as residual-risk advisories for accountable-owner acknowledgement and compensating controls.
+- **`SOD_DISABLED` (Ill-Advised — Deliberate SoD Override):** Explicitly turns off operational SoD blocking behind a mandatory danger confirmation explaining fraud, error, and audit-qualification risks. **Forensic audit rationale:** Entry provides this explicit mode so that an administrator who **deliberately disables SoD** is permanently flagged in `erp_audit_logs` (`erp.governance.sod_disabled`) and in **SoD Diagnostic & Fixer** (`SOD_DELIBERATELY_DISABLED`), clearly distinguishing deliberate control override from genuine `SINGLE_OWNER` operation. Admin Duty isolation (`ADR-0005`) remains strictly enforced even when `SOD_DISABLED` is active.
 
 - **`DUAL_DUTY_MAKER_CHECKER` (multi-user entities):** `evaluateCapabilitySod()` marks conflicts `BLOCKING` (`isValid: false`). Workbenches render Maker handoffs (`Submit for Approval`) and Checker/Releaser approval controls cleanly separated.
 - **`SINGLE_OWNER` (Personal Finances, Sole Traders & Micro-Businesses):** `evaluateCapabilitySod()` marks overlaps `INFORMATIONAL` (`isValid: true`) and `composeWorkbenchUiState()` sets `handoffMode: 'direct_post'` so a solo operator is never trapped in self-review loops while self-approved actions remain durably audited.

@@ -463,7 +463,9 @@ const CACHED_SOD_EDGES = Object.freeze(buildSodEdges());
 export function evaluateCapabilitySod(capabilityKeys = [], { governanceMode = 'DUAL_DUTY_MAKER_CHECKER' } = {}) {
   const closure = new Set(computeTransitiveClosure(capabilityKeys));
   const allowsStaticOverlap =
-    governanceMode === 'SINGLE_OWNER' || governanceMode === 'TWO_PARTY_FOUR_EYES';
+    governanceMode === 'SINGLE_OWNER' ||
+    governanceMode === 'TWO_PARTY_FOUR_EYES' ||
+    governanceMode === 'SOD_DISABLED';
   const conflicts = [];
   for (const edge of CACHED_SOD_EDGES) {
     if (closure.has(edge.a) && closure.has(edge.b)) {

@@ -27,6 +27,7 @@ export const GOVERNANCE_MODES = Object.freeze([
   'SINGLE_OWNER',
   'DUAL_DUTY_MAKER_CHECKER',
   'TWO_PARTY_FOUR_EYES',
+  'SOD_DISABLED',
 ]);
 
 export const CANONICAL_RESPONSIBILITIES = Object.freeze({

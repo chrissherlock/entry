@@ -110,6 +110,50 @@ export function diagnoseTenantAccess({
   const operationalEvaluated = evaluated.filter((e) => e.hasOperationalDuty);
   const findings = [];
 
+  // 0. Flag deliberate SoD disablement prominently for audit & remediation
+  if (governanceMode === 'SOD_DISABLED') {
+    findings.push({
+      id: 'sod-deliberately-disabled',
+      type: 'SOD_DELIBERATELY_DISABLED',
+      severity: 'WARNING',
+      title: 'Separation of Duties has been deliberately turned off (Not Recommended)',
+      summary:
+        'An administrator deliberately disabled Separation of Duties enforcement for this organisation. Overlapping Maker, Checker, and Releaser subroles are currently permitted without independent approval.',
+      whyItMatters:
+        'Turning off Separation of Duties is a serious internal-control weakness: a single person can create suppliers or bills, approve them, and release payments without a second pair of eyes — increasing the risk of undetected fraud, erroneous payments, and audit qualification. Entry permanently records this mode separately from Single-Owner (Solo) mode so auditors know SoD was deliberately overridden.',
+      affectedUserId: null,
+      affectedUserName: 'All Users',
+      moduleKey: null,
+      moduleLabel: 'Organisation Governance',
+      fixes: [
+        {
+          id: 'reenable-maker-checker',
+          actionType: 'SET_GOVERNANCE_MODE',
+          targetMode: 'DUAL_DUTY_MAKER_CHECKER',
+          recommended: operationalEvaluated.length >= 3,
+          label: 'Re-enable Business (Maker / Checker) Mode',
+          description: 'Restores strict static Separation of Duties across all modules (recommended for 3+ people).',
+        },
+        {
+          id: 'reenable-two-party',
+          actionType: 'SET_GOVERNANCE_MODE',
+          targetMode: 'TWO_PARTY_FOUR_EYES',
+          recommended: operationalEvaluated.length === 2,
+          label: 'Switch to Two-Party (Co-Owner / Four-Eyes) Mode',
+          description: 'Requires the other co-owner to approve transactions (recommended for 2-person teams).',
+        },
+        {
+          id: 'reenable-single-owner',
+          actionType: 'SET_GOVERNANCE_MODE',
+          targetMode: 'SINGLE_OWNER',
+          recommended: operationalEvaluated.length <= 1,
+          label: 'Switch to Single-Owner (Solo) Mode',
+          description: 'Use this instead if only one person operates the business solo, rather than leaving SoD disabled.',
+        },
+      ],
+    });
+  }
+
   // 1. Check for Solo Governance Mismatch (Maker/Checker enabled with only 1 operational user)
   const usersWithBlockingSod = operationalEvaluated.filter((e) =>
     (e.resolved?.sodConflicts || []).some((c) => c.severity === 'BLOCKING')

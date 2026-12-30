@@ -141,11 +141,13 @@ async function applyFixAction(fix) {
       throw new Error(body.error || `Unable to update governance mode (HTTP ${res.status}).`);
     }
     return `Governance mode switched to ${
-      fix.targetMode === 'SINGLE_OWNER'
-        ? 'Single-Owner (Solo)'
-        : fix.targetMode === 'TWO_PARTY_FOUR_EYES'
-          ? 'Two-Party (Co-Owner / Four-Eyes)'
-          : 'Business (Maker / Checker)'
+      fix.targetMode === 'SOD_DISABLED'
+        ? 'SoD Disabled (Deliberate Override)'
+        : fix.targetMode === 'SINGLE_OWNER'
+          ? 'Single-Owner (Solo)'
+          : fix.targetMode === 'TWO_PARTY_FOUR_EYES'
+            ? 'Two-Party (Co-Owner / Four-Eyes)'
+            : 'Business (Maker / Checker)'
     }.`;
   }
 
