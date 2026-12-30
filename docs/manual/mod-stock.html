@@ -76,6 +76,44 @@
               <li><strong>Physical Count Adjustment:</strong> Enter the actual counted quantity on hand; Entry.Stock posts the exact shrinkage or adjustment entry to Entry.Books.</li>
             </ul>
 
+
+            <h2>4. Inventory Costing: FIFO and Moving Weighted Average</h2>
+            <p>Entry.Stock supports two inventory cost formulas permitted by <strong>IAS 2 / AASB 102 Inventories</strong> for ordinarily interchangeable inventory. The choice is made for the item and must be applied consistently to inventory of a similar nature and use. It affects the carrying amount of inventory and the timing and amount of Cost of Goods Sold (COGS); it does not change the physical quantity on hand.</p>
+
+            <h3>4.1 FIFO (First-In, First-Out)</h3>
+            <p>FIFO treats the earliest eligible receipt costs as the first costs expensed when stock is issued. Each receipt creates a cost layer. Each sale or other issue consumes quantities and carrying amounts from the oldest available layers first.</p>
+            <p><strong>Example:</strong> Receive 10 units at AUD 10 and then 10 units at AUD 20. An issue of 12 units consumes the first layer (10 × AUD 10) and 2 units from the second layer (2 × AUD 20), producing COGS of AUD 140. The remaining 8 units are carried at AUD 20 each (AUD 160).</p>
+            <ul>
+              <li>Receipt layers retain their source movement, quantity and cost basis.</li>
+              <li>Issues retain the exact layer allocations consumed (layer identity, quantity and carrying amount).</li>
+              <li>A later receipt does not change the cost already assigned to earlier issues.</li>
+              <li>A reversal of an issue restores its original layer allocations; it is not treated as a new receipt at today's cost.</li>
+            </ul>
+
+            <h3>4.2 Moving Weighted Average (Perpetual Weighted Average)</h3>
+            <p>Entry uses the <strong>moving-average</strong> form of weighted average: after each receipt, the average cost is recalculated from the quantity and carrying value then on hand plus the receipt's capitalised cost. Each subsequent issue is costed at the moving average immediately before that issue. This is not a periodic average calculated only at month-end.</p>
+            <p><strong>Example:</strong> Receive 10 units at AUD 10 (AUD 100), then 10 units at AUD 20 (AUD 200). The moving average becomes AUD 15 per unit. An issue of 12 units records COGS of AUD 180, leaving 8 units carried at AUD 15 each (AUD 120).</p>
+            <ul>
+              <li>Receipts change both the quantity on hand and the moving-average unit cost.</li>
+              <li>Issues reduce quantity and carrying value at the average cost in force immediately before that issue; they do not select individual receipt layers.</li>
+              <li>Entry applies its documented symmetric half-away-from-zero rounding policy at each movement boundary. When quantity reaches zero, the final-unit rounding remainder is absorbed so inventory value returns to exactly zero cents.</li>
+              <li>Recalculating a historical movement may change the cost of later issues and the ending inventory valuation.</li>
+            </ul>
+
+            <h3>4.3 Correcting a Posted Movement</h3>
+            <p><strong>Important:</strong> A posted movement and its Books journal are immutable. A correction is not made by editing the old movement, deleting its journal, or simply subtracting its original amount from today's inventory balance. The approved design uses a linked compensating movement and replays the affected item's costing history from the corrected movement forward. The correction and downstream cost adjustments are separately auditable.</p>
+            <ul>
+              <li><strong>FIFO correction:</strong> Reconstruct the affected receipt layers and replay subsequent issue-to-layer allocations. Re-cost issues that consumed an affected layer and recalculate any remaining on-hand value in that layer. If the corrected layer history cannot fulfil a later issue, the correction must fail until the affected downstream issue is separately corrected.</li>
+              <li><strong>Moving-average correction:</strong> Replay every subsequent movement for the item, recalculating the moving average after receipts and the cost of each later issue. Compare recalculated costs with immutable posted amounts. Record resulting COGS and on-hand valuation differences as linked compensating adjustments.</li>
+              <li><strong>Both methods:</strong> Never create negative or unavailable stock to force a correction through. Preserve original movements, allocations, outbox events and journals. Use deterministic cent-exact calculations and retain links between the original, correction, affected movements and Books entries.</li>
+              <li>A replacement transaction must not proceed until all required reversal and cost-revaluation acknowledgements are durably accepted by Books.</li>
+              <li>Books period locks still apply. A correction affecting a closed or prior reporting period must follow the authorised accounting correction policy; it cannot silently backdate, shift periods or bypass a lock.</li>
+            </ul>
+            <p><em>These correction rules describe the approved design. The full posted-movement reversal and downstream cost-revaluation workflow is not yet available in the current application.</em></p>
+
+            <h3>4.4 Accounting Standards and Consistency</h3>
+            <p>IAS 2 / AASB 102 governs the FIFO and weighted-average cost formulas. The moving-average replay and compensating-event process above is Entry's method for preserving immutable posted history while applying those formulas to a correction. Material prior-period error treatment is governed separately by IAS 8 / AASB 108 and the entity's authorised accounting policy. A transaction cancellation is not automatically a prior-period error; the reason and reporting-period circumstances matter.</p>
+
             <h2>3. Movement History &amp; Configuration</h2>
             <p>Click <strong>Movements</strong> on any SKU row to inspect every purchase, sale, and count adjustment alongside its linked Entry.Books journal entry. Default costing method and currency settings can be adjusted from <strong>&#8862; Entry.ERP &rarr; Module Configuration</strong>.</p>
           </div>
