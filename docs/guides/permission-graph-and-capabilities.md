@@ -100,3 +100,10 @@ Organisations can compose custom roles from any valid DAG-closed subset of opera
 - **Admin-Duty REST API (`src/app.js`):** `GET /api/v1/erp/roles` (built-in role templates, specialized module domain roles, custom roles, grouped capability catalog with prerequisites, and SoD edges), `POST /api/v1/erp/roles`, `PATCH /api/v1/erp/roles/:id`, `DELETE /api/v1/erp/roles/:id`, and `GET`/`PUT /api/v1/erp/users/:id/custom-roles`.
 - **v2 Administration UI (`packages/shared-ui/v2-roles-manager.js`):** Mounted as **Administration → People & Access → Roles & Permissions** (`#settings:people`) with row-based built-in/domain role inspection, topologically ordered **Resource Subrole** selectors ([Resource Subroles Catalogue](../specs/resource-subroles-catalog.md) — 28 resource groups, 149 named DAG-closed subroles), governance-mode-aware SoD conflict filtering (`Show subroles with SoD conflicts`), locked-subrole prerequisite hints with one-click inclusion, safe downgrade cascading, and inline per-row + grouped 3-column SoD conflict explanations.
 
+
+
+## Stock correction vs. Books journal authority
+
+Register `stock:movement:void` and guard the Stock reversal route with `requireSubrole('stock:movement:reverser')`. Do not use the legacy Books `journal.create` permission as a proxy. The Stock role authorises a Stock business correction; it does not authorise arbitrary Books journal operations. The user cannot choose journal lines or accounts. Books independently validates the signed typed compensation event, verifies original event/journal ownership and scope, and creates the inverse journal from Books-owned evidence.
+
+Register delivery recovery separately as `stock:movement:release` and guard outbox dispatch/replay with `requireSubrole('stock:movement:releaser')`. Recovery must reuse the original immutable event payload and idempotency key; it cannot alter a posted event or initiate a business correction. Keep these permissions separate in role templates, custom roles, API capability projection and UI controls.
