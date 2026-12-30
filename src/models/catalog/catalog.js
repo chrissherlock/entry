@@ -560,6 +560,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   inspectExistingCatalogBeforeWritableOpen(catalogDbPath);
 
   let traceStore = null;
+  const traceStoreFactory = typeof options.traceStoreFactory === 'function'
+    ? options.traceStoreFactory
+    : createTraceStore;
   const traceConfig = resolveTraceConfig(options.traceConfig);
   const catalogDb = new DatabaseSync(catalogDbPath);
   catalogDb.exec('PRAGMA foreign_keys = ON;');
@@ -9841,7 +9844,7 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   // while the caller cleans up the failed fixture or retries startup.
   if (options.disableTraceStore !== true) {
     try {
-      traceStore = createTraceStore({
+      traceStore = traceStoreFactory({
         dbPath: catalogDatabasePath('traces.db', 'Diagnostics database path'),
         maxTraces: traceConfig.storeMaxTraces,
         retentionDays: traceConfig.retentionDays,

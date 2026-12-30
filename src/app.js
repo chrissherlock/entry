@@ -2221,7 +2221,7 @@ export function createApp(dbOrCatalog, options = {}) {
     const relatedTraces = relatedRows
       .map((row) => requestTracing.getTrace(row.traceId))
       .filter((item) => item && (!activeSlug || item.context.tenantSlug === activeSlug));
-    const baseLimitations = ['Trace storage is best-effort; events dropped under queue pressure or lost during forced shutdown cannot be exported.'];
+    const baseLimitations = ['Trace storage is best-effort; events dropped under queue pressure, not persisted before worker failure, held only in another worker\'s local cache, or lost during forced shutdown may be unavailable to this export. Missing diagnostic traces are not evidence that a business action did not occur or that durable audit history is absent.'];
     const bundle = requestedProfile === EXTERNAL_SUPPORT_REDACTION_PROFILE
       ? buildExternalSupportTraceBundle({
         trace,

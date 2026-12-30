@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { EventEmitter } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { createTraceStore } from '../../../src/models/diagnostics/trace-store.js';
 
@@ -317,4 +318,120 @@ test('trace store normalizes uppercase trace IDs and exposes upstreamTraceId on 
   assert.equal(related.length, 1);
   assert.equal(related[0].traceId, downstream);
   assert.equal(related[0].upstreamTraceId, upstream);
+});
+
+
+class ControlledTraceWorker extends EventEmitter {
+  constructor() {
+    super();
+    this.messages = [];
+    this.terminated = false;
+  }
+
+  postMessage(message) {
+    this.messages.push(message);
+    if (message.type === 'close') {
+      this.emit('message', { type: 'closed' });
+      this.emit('exit', 0);
+    }
+  }
+
+  ref() { return this; }
+  unref() { return this; }
+
+  async terminate() {
+    this.terminated = true;
+    return 1;
+  }
+}
+
+function makeWorkerTestEvent(sequence) {
+  return {
+    traceId: 'f'.repeat(32),
+    requestId: 'req-worker-failure',
+    sequence,
+    timestamp: new Date(Date.now() + sequence).toISOString(),
+    event: `worker.failure.${sequence}`,
+    level: 'info',
+    context: { tenantSlug: 'tenant-worker', module: 'entry.books' },
+  };
+}
+
+for (const failureMode of ['error', 'unexpected exit']) {
+  test(`trace worker ${failureMode} settles flush and accounts for in-flight and queued events exactly once`, async (t) => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `entry-trace-worker-${failureMode.replaceAll(' ', '-')}-`));
+    const dbPath = path.join(dataDir, 'traces.db');
+    const worker = new ControlledTraceWorker();
+    const store = createTraceStore({
+      dbPath,
+      maxQueuedEvents: 10,
+      workerFactory: () => worker,
+    });
+    t.after(async () => {
+      await store.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    });
+
+    assert.equal(store.recordEvent(makeWorkerTestEvent(1)), true);
+    assert.equal(store.recordEvent(makeWorkerTestEvent(2)), true);
+    assert.equal(store.recordEvent(makeWorkerTestEvent(3)), true);
+    assert.equal(worker.messages.filter((message) => message.type === 'batch').length, 1);
+    assert.equal(store.stats.queuedEvents, 3);
+
+    let flushSettled = false;
+    const pendingFlush = store.flush().then(() => { flushSettled = true; });
+
+    if (failureMode === 'error') {
+      worker.emit('error', new Error('controlled worker failure'));
+      // A real Worker may emit exit after error; it must not account the same
+      // in-flight and queued events a second time.
+      worker.emit('exit', 1);
+    } else {
+      worker.emit('exit', 17);
+    }
+
+    await pendingFlush;
+    assert.equal(flushSettled, true);
+    assert.equal(store.stats.workerAvailable, false);
+    assert.equal(store.stats.queuedEvents, 0);
+    assert.equal(store.stats.failedEvents, 3);
+    assert.equal(store.stats.acceptedEvents, 0);
+    assert.equal(store.recordEvent(makeWorkerTestEvent(4)), false);
+    assert.equal(store.stats.droppedEvents, 1);
+
+    await store.close();
+    assert.equal(worker.terminated, true);
+    assert.equal(store.stats.failedEvents, 3, 'failure accounting must not be repeated during close');
+  });
+}
+
+test('trace worker batch write-error is distinct from worker termination and permits subsequent batches', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-worker-write-error-'));
+  const dbPath = path.join(dataDir, 'traces.db');
+  const worker = new ControlledTraceWorker();
+  const store = createTraceStore({ dbPath, workerFactory: () => worker });
+  t.after(async () => {
+    await store.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  assert.equal(store.recordEvent(makeWorkerTestEvent(1)), true);
+  const firstFlush = store.flush();
+  worker.emit('message', { type: 'write-error', id: 1, count: 1, message: 'controlled batch failure' });
+  await firstFlush;
+
+  assert.equal(store.stats.failedEvents, 1);
+  assert.equal(store.stats.workerAvailable, true);
+  assert.equal(store.stats.queuedEvents, 0);
+
+  assert.equal(store.recordEvent(makeWorkerTestEvent(2)), true);
+  const secondFlush = store.flush();
+  worker.emit('message', { type: 'written', id: 2, count: 1 });
+  await secondFlush;
+  assert.equal(store.stats.acceptedEvents, 1);
+  assert.equal(store.stats.failedEvents, 1);
+  assert.equal(store.stats.workerAvailable, true);
+
+  await store.close();
+  assert.equal(worker.terminated, false);
 });
