@@ -254,7 +254,57 @@ function renderSodConflictsPanel(sodConflicts, moduleLabelMap) {
   </details>`;
 }
 
-function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflicts = []) {
+function sortResourcesTopologically(resources, modKey, prereqMap) {
+  const resSet = new Set(resources);
+  const deps = new Map(resources.map((r) => [r, new Set()]));
+  const dependents = new Map(resources.map((r) => [r, new Set()]));
+
+  if (prereqMap) {
+    for (const [capKey, prereqs] of prereqMap.entries()) {
+      const [cMod, cRes] = String(capKey).split(':');
+      if (cMod !== modKey || !resSet.has(cRes)) continue;
+      for (const p of prereqs || []) {
+        const [pMod, pRes] = String(p).split(':');
+        if (pMod === modKey && pRes !== cRes && resSet.has(pRes)) {
+          deps.get(cRes).add(pRes);
+          dependents.get(pRes).add(cRes);
+        }
+      }
+    }
+  }
+
+  const labelOf = (r) => formatResourceLabel(r, modKey);
+  const inDegree = new Map(resources.map((r) => [r, deps.get(r).size]));
+  const ready = resources
+    .filter((r) => inDegree.get(r) === 0)
+    .sort((a, b) => labelOf(a).localeCompare(labelOf(b)));
+  const ordered = [];
+
+  while (ready.length > 0) {
+    const cur = ready.shift();
+    ordered.push(cur);
+    const nextReady = [];
+    for (const dep of dependents.get(cur) || []) {
+      const next = inDegree.get(dep) - 1;
+      inDegree.set(dep, next);
+      if (next === 0) nextReady.push(dep);
+    }
+    if (nextReady.length > 0) {
+      ready.push(...nextReady);
+      ready.sort((a, b) => labelOf(a).localeCompare(labelOf(b)));
+    }
+  }
+
+  if (ordered.length < resources.length) {
+    const remaining = resources
+      .filter((r) => !ordered.includes(r))
+      .sort((a, b) => labelOf(a).localeCompare(labelOf(b)));
+    ordered.push(...remaining);
+  }
+  return ordered;
+}
+
+function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflicts = [], prereqMap = null) {
   const byModule = new Map();
   for (const capKey of capabilities || []) {
     const [modKey = 'other', resource = 'general', action = ''] = String(capKey).split(':');
@@ -268,7 +318,8 @@ function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflic
     .sort((a, b) => (moduleLabelMap.get(a[0]) || a[0]).localeCompare(moduleLabelMap.get(b[0]) || b[0]))
     .map(([modKey, resMap], modIdx) => {
       const modLabel = moduleLabelMap.get(modKey) || titleCase(modKey);
-      const resources = [...resMap.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+      const orderedNames = sortResourcesTopologically([...resMap.keys()], modKey, prereqMap);
+      const resources = orderedNames.map((name) => [name, resMap.get(name)]);
       return resources
         .map(([res, actions], resIdx) => {
           const isFirst = resIdx === 0;
@@ -399,9 +450,10 @@ export async function renderV2RolesManager(container, capPayload = {}) {
           if (!byResource.has(cap.resource)) byResource.set(cap.resource, []);
           byResource.get(cap.resource).push(cap);
         }
-        const resourceRowsHtml = [...byResource.entries()]
-          .sort((a, b) => formatResourceLabel(a[0], mod.module).localeCompare(formatResourceLabel(b[0], mod.module)))
-          .map(([resource, caps], idx) => {
+        const orderedResourceNames = sortResourcesTopologically([...byResource.keys()], mod.module, prereqMap);
+        const resourceRowsHtml = orderedResourceNames
+          .map((resource, idx) => {
+            const caps = byResource.get(resource);
             const sortedCaps = [...caps].sort((a, b) => {
               const ia = ACTION_SORT_ORDER.indexOf(a.action);
               const ib = ACTION_SORT_ORDER.indexOf(b.action);
@@ -543,7 +595,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
           .map((role) => {
             const isExpanded = expandedRoleKey === `custom:${role.id}`;
             const detailRow = isExpanded
-              ? `<tr><td colspan="5" style="background:var(--ux-bg-subtle,transparent);padding:12px 14px;">${renderGroupedCapabilitiesPanel(role.effectiveCapabilities, moduleLabelMap, role.sodConflicts)}</td></tr>`
+              ? `<tr><td colspan="5" style="background:var(--ux-bg-subtle,transparent);padding:12px 14px;">${renderGroupedCapabilitiesPanel(role.effectiveCapabilities, moduleLabelMap, role.sodConflicts, prereqMap)}</td></tr>`
               : '';
             return `<tr>
               <td>
@@ -568,7 +620,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       .map((role) => {
         const isExpanded = expandedRoleKey === `builtin:${role.key}`;
         const detailRow = isExpanded
-          ? `<tr><td colspan="5" style="background:var(--ux-bg-subtle,transparent);padding:12px 14px;">${renderGroupedCapabilitiesPanel(role.capabilities, moduleLabelMap, role.sodConflicts)}</td></tr>`
+          ? `<tr><td colspan="5" style="background:var(--ux-bg-subtle,transparent);padding:12px 14px;">${renderGroupedCapabilitiesPanel(role.capabilities, moduleLabelMap, role.sodConflicts, prereqMap)}</td></tr>`
           : '';
         return `<tr>
           <td>
@@ -590,7 +642,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
         const key = `domain:${dr.module}:${dr.key}`;
         const isExpanded = expandedRoleKey === key;
         const detailRow = isExpanded
-          ? `<tr><td colspan="5" style="background:var(--ux-bg-subtle,transparent);padding:12px 14px;">${renderGroupedCapabilitiesPanel(dr.capabilities, moduleLabelMap, dr.sodConflicts)}</td></tr>`
+          ? `<tr><td colspan="5" style="background:var(--ux-bg-subtle,transparent);padding:12px 14px;">${renderGroupedCapabilitiesPanel(dr.capabilities, moduleLabelMap, dr.sodConflicts, prereqMap)}</td></tr>`
           : '';
         return `<tr>
           <td>
