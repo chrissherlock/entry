@@ -5,7 +5,7 @@
  */
 
 import crypto from 'node:crypto';
-import { utcNowIso } from '../models/ledger/db.js';
+import { utcNowIso } from '../../packages/shared-runtime/index.js';
 
 const databaseTransactionQueues = new WeakMap();
 
