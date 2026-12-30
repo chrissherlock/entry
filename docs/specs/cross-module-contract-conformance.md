@@ -15,8 +15,11 @@ This specification defines Entry's cross-module contract registry, versioned eve
 
 ## 2. Versioned Event Envelope and Producer Trust
 
-- Every cross-module event envelope must pass `validateEventEnvelope()`: supported `schemaVersion` (`1`, `1.0`, `2`), canonical uppercase `eventType`, valid `sourceSystem` (`entry.*`), stable non-empty `idempotencyKey`, positive `ledgerId`, `YYYY-MM-DD` `effectiveDate`, and plain-object `payload`.
+- **Target contract requirement:** every active cross-module event must have a versioned, typed business payload contract and be validated at both producer and receiver boundaries. The generic `validateEventEnvelope()` helper currently validates a separate envelope shape (`schemaVersion`, uppercase event type, `sourceSystem`, idempotency key, positive `ledgerId`, `effectiveDate` and object payload), but source review found it called only by `test/contracts/events/cross-module-conformance.test.js`; no production route, dispatcher or receiver call site was found. It is not evidence of production enforcement.
 - Caller-supplied trust attributes (`trustedProducer`, `verifiedSignature`, `bypassAuth`) are rejected fail-closed.
+- **Live Books wire-format distinction:** `POST /api/v1/ledger-events` currently accepts `eventVersion` (supported set `[1]`), `eventType`, `sourceSystem`, `entityId`, `ledgerId`, `effectiveDate`, `externalRef`, `description`, `payload` and idempotency/request context. Event names include uppercase and lower-case forms. This is not the generic helper's `schemaVersion`/uppercase-only shape; do not claim or implement the helper as a production validator without an explicit schema/version/namespace migration decision.
+- **Receiver authority:** Books independently authenticates the request, verifies first-party module dispatch proof and canonical source identity for trusted event namespaces, and applies its own domain/posting validation. Producer-side schema validation supplements but never replaces receiver validation.
+- **Provenance distinction:** technical producer authentication is not proof of the initiating human actor or delegated authority. Those identities and their audit continuity are separate contract fields, governed by #1104, #1102 and #1103.
 - Server-signed HMAC dispatch headers (`signModuleDispatchHeader` / `verifyModuleDispatchHeader` in `packages/shared-config/trusted-url.js`) authenticate producer identity. Callers cannot override reserved signature headers.
 
 ## 3. Delivery, Recovery, and Conformance Gate
