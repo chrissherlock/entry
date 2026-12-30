@@ -39,6 +39,17 @@ test('#1110: Stock core inventory mutation and Books intent commit together, ded
     );
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM inventory_movements WHERE item_id = ?").get(item.id).count, 1);
 
+    const noOpCount = inventory.recordPhysicalCount(item.id, {
+      movementDate: '2026-12-30',
+      countedQuantity: 2,
+    }, 1, null, 'stock-command-noop-001');
+    assert.equal(noOpCount.posting, null);
+    const noOpReplay = inventory.recordPhysicalCount(item.id, {
+      movementDate: '2026-12-30',
+      countedQuantity: 2,
+    }, 1, null, 'stock-command-noop-001');
+    assert.equal(noOpReplay.idempotentReplay, true);
+
     const movementId = db.prepare('SELECT id FROM inventory_movements WHERE item_id = ?').get(item.id).id;
     const remoteBooksInbox = new Map();
     const sent = [];
