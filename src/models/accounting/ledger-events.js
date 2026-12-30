@@ -178,6 +178,9 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'STOCK_CONSUMABLE_PURCHASED',
   'STOCK_CONSUMABLE_CONSUMED',
   'STOCK_CONSUMABLE_ADJUSTED',
+  'STOCK_INVENTORY_PURCHASED',
+  'STOCK_INVENTORY_SOLD',
+  'STOCK_INVENTORY_COUNT_ADJUSTED',
   'PAYROLL_RUN_POSTED',
   'PROJECT_COST_ALLOCATED',
   'PROJECT_WIP_RECOGNIZED',
@@ -1578,6 +1581,43 @@ export function createLedgerEventsService(db, ledger) {
         { accountId: debitAcc.id, debit: amountDec, credit: '0' },
         { accountId: creditAcc.id, debit: '0', credit: amountDec },
       ];
+    }
+
+
+    if (eventType === 'STOCK_INVENTORY_PURCHASED') {
+      const inventory = resolveAccountByIdOrFallback(ledgerId, payload.inventoryAccountId, ['asset'], /inventory|stock/i, 'Stock Inventory Asset Account');
+      const offset = resolveAccountByIdOrFallback(ledgerId, payload.offsetAccountId, ['asset', 'liability'], /cash|bank|payable/i, 'Stock Purchase Offset Account');
+      return [
+        { accountId: inventory.id, debit: amountDec, credit: '0' },
+        { accountId: offset.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'STOCK_INVENTORY_SOLD') {
+      const cogs = resolveAccountByIdOrFallback(ledgerId, payload.cogsAccountId, ['expense'], /cogs|cost\\s+of|inventory/i, 'Stock COGS Expense Account');
+      const inventory = resolveAccountByIdOrFallback(ledgerId, payload.inventoryAccountId, ['asset'], /inventory|stock/i, 'Stock Inventory Asset Account');
+      return [
+        { accountId: cogs.id, debit: amountDec, credit: '0' },
+        { accountId: inventory.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'STOCK_INVENTORY_COUNT_ADJUSTED') {
+      const direction = String(payload.adjustmentDirection || '').trim().toLowerCase();
+      if (direction !== 'decrease' && direction !== 'increase') {
+        throw new LedgerError('Stock count adjustment direction must be increase or decrease.', 400, 'STOCK_COUNT_DIRECTION_INVALID', { nonRetryable: true });
+      }
+      const expense = resolveAccountByIdOrFallback(ledgerId, payload.shrinkageAccountId, ['expense'], /shrinkage|cogs|inventory|expense/i, 'Stock Shrinkage / COGS Expense Account');
+      const inventory = resolveAccountByIdOrFallback(ledgerId, payload.inventoryAccountId, ['asset'], /inventory|stock/i, 'Stock Inventory Asset Account');
+      return direction === 'decrease'
+        ? [
+            { accountId: expense.id, debit: amountDec, credit: '0' },
+            { accountId: inventory.id, debit: '0', credit: amountDec },
+          ]
+        : [
+            { accountId: inventory.id, debit: amountDec, credit: '0' },
+            { accountId: expense.id, debit: '0', credit: amountDec },
+          ];
     }
 
     if (eventType === 'PAYROLL_RUN_POSTED') {
