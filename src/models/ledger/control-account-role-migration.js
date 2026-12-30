@@ -16,7 +16,7 @@ import {
   createControlAccountRoleRegistry,
 } from './control-account-role-registry.js';
 import { createControlAccountRoleMutationService } from './control-account-role-mutations.js';
-import { runInTransaction } from './db.js';
+import { runInTransaction } from '../../../packages/shared-runtime/index.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
