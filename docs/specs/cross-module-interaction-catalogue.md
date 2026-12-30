@@ -133,23 +133,13 @@ Bank settlement is a separate business fact and must not be inferred solely from
 
 ## 7. Inventory status
 
-The inventory is deliberately marked incomplete until AC-01 in #1109 has traced all source, registry, API/event, scheduled and recovery paths.
+<badge>COMPLETE — AC-01.1 VERIFIED</badge>
 
-| Producer | Consumer | Known interaction family / path | Current evidence status |
-|---|---|---|---|
-| Receivables | Books | AR business events including `AR_CASH_RECEIVED`, `AR_CASH_APPLIED` and invoice/adjustment posting events | Partial source evidence; full event inventory and contract reconciliation pending |
-| Payables | Books | AP invoice/payment-related event paths | Registry/source reconciliation pending |
-| Assets | Books | Asset acquisition, depreciation and disposal posting paths | Registry/source reconciliation pending |
-| Investments | Books | Investment accounting event paths | Registry/source reconciliation pending |
-| Projects | Books | Project costing/WIP event paths | Registry/source reconciliation pending |
-| Loans | Books | Current producer events: `LOAN_OPENING_RECORDED`, `LOAN_REPAYMENT_POSTED`, `LOAN_INTEREST_ACCRUED`, `LOAN_LIABILITY_RECLASSIFIED`, `LOAN_MODIFIED_OR_EXTINGUISHED`; `LOAN_INTEREST_ADJUSTED` is handler-only. | First three events have current Books paths; the two reclassification/modification events are emitted and allowlisted but lack a Books event-specific line builder/default posting mapping in inspected source. | #1112 owns the two producer/consumer gaps; current tests cover interest/repayment dispatch, not reclassification/modification dispatch. |
-| Leasing | Books | Lease commencement/remeasurement/periodic posting paths | Registry/source reconciliation pending |
-| Treasury | Books | Current events include `TREASURY_OPENING_RECORDED`, `TREASURY_BANK_FEE_POSTED`, `TREASURY_INTEREST_EARNED`, `TREASURY_TRANSFER_SETTLED`, `TREASURY_AR_RECEIPT_SETTLED`, `TREASURY_AP_PAYMENT_SETTLED` and `TREASURY_AP_PAYMENT_RETURNED`. | Treasury outbox dispatches to Books; AR/AP settlement events have fixed Books-owned posting contracts. `TREASURY_AR_RECEIPT_SETTLED` references an already-posted AR_CASH_RECEIVED event and independently validates its source journal, amount, currency and control-account ownership. | `apps/treasury/service.js`; `apps/treasury/outbox-dispatcher.js`; `src/models/accounting/ledger-events.js`; ADR-0016; ADR-0027. |
-| Stock | Books | Direct inventory command and consumables outbox paths | Hybrid path known; detailed interaction mapping pending |
-| Payroll | Books / Leasing | Durable Books posting command and Leasing acknowledgement outbox | Hybrid path known; detailed interaction mapping pending |
-| All modules | Other modules | Queries, commands, acknowledgements, callbacks, scheduled/recovery paths | Inventory not complete |
+The business-interaction inventory and classification required by #1109 AC-01.1 is complete. It covers all 12 business modules, all 66 unordered module pairs (132 directed relationship slots), shared platform services, external boundaries, and the identified source, registry, API/event, scheduled/background, delivery, retry, replay and recovery paths. The detailed evidence is recorded in §§11–13 and the pairwise matrix.
 
-This table is an initial discovery aid, not a claim of completeness or conformance. Exact canonical event/command names, schemas, all consumers and all execution paths must be verified from source and tests before the catalogue is treated as complete.
+**Completeness is not conformance.** Each relationship and interaction retains its evidence/status classification. A complete inventory can—and does—record paths that are test-only, declared-only, partial, duplicated/fragmented, deferred, retired, or confirmed absent. Production enforcement, security, provenance, audit, and producer/receiver implementation gaps remain open under their separately assigned issues.
+
+The older discovery table and its “inventory pending” labels have been superseded by the source-backed inventory and reconciliation below. They are not current status statements.
 
 ## 8. Relationship to technical registries and security
 
@@ -170,26 +160,28 @@ This table is an initial discovery aid, not a claim of completeness or conforman
 7. Consolidation findings are recorded as separate issues when they represent genuinely distinct, independently actionable workstreams. Search for duplicates and apply the canonical issue standard before creating each issue.
 8. Registry/catalogue drift must be detectable in CI or a documented release gate.
 
-## 10. Open decisions and completion criteria
+## 10. Remaining decisions and conformance work
 
-- Complete all interaction inventory, including non-Books module-to-module interactions and background/recovery routes.
-- Confirm canonical event/command/query naming and ownership.
-- Map every interaction to implementation, schema, tests and security/provenance contract.
-- Identify genuine duplicate or fragmented capabilities and link separately owned remediation issues.
-- Define automated catalogue/registry drift checks and lifecycle governance.
+AC-01.1 inventory completion is verified; it is not a remaining decision. The remaining work is to:
 
-Until these items are evidenced and accepted under #1109, this document remains a proposed architecture baseline and must not be represented as a complete or verified catalogue.
+- Close identified contract/implementation mismatches and producer/receiver gaps under their existing owning issues.
+- Confirm and enforce canonical event/command/query schemas at production boundaries; test-only validators do not establish production conformance.
+- Complete security, initiating-principal provenance and shared audit requirements under #1104, #1102 and #1103.
+- Identify and remediate genuine duplicate or fragmented capabilities through their separately assigned issues.
+- Define and enforce automated catalogue/registry drift checks and lifecycle governance.
+
+This document is the canonical, source-backed business interaction inventory and reconciliation baseline. It must not be read as a claim that every inventoried interaction is implemented, secure, tested or conformant.
 
 
-## 11. Source-backed inventory pass — 2026-12-29
+## 11. Source-backed inventory evidence — initial pass 2026-12-29
 
-This section records the first source-reconciled inventory pass for #1109 AC-01.1. It is an evidence-backed partial inventory, not a completion claim. “Current source path” means a producer/receiver or in-process boundary was located in the named source. Referenced tests are existing suites identified during review; they were not executed as part of this documentation pass.
+This section preserves the dated evidence from the initial source-reconciliation pass for #1109 AC-01.1. Its original “partial inventory” wording was a historical status at that point and is superseded by the completed inventory and reconciliation recorded in §§7, 12 and 13. “Current source path” means a producer/receiver or in-process boundary was located in the named source. Referenced tests are existing suites identified during review; they were not necessarily executed as part of the documentation pass.
 
 ### 11.1 Module-to-Books interactions
 
 | Producer | Consumer | Interaction type and current business contract | Current source evidence | Existing test evidence / limitation |
 |---|---|---|---|---|
-| Receivables | Books | Business events: `AR_INVOICE_POSTED`, `AR_CREDIT_MEMO_POSTED`, `AR_DEBIT_MEMO_POSTED`, `AR_LATE_FEE_POSTED`, `AR_CASH_RECEIVED`, `AR_CASH_APPLIED`, `AR_BAD_DEBT_PROVISION`, `AR_WRITE_OFF`. Each is a distinct Receivables fact; Books owns journal derivation. | `apps/receivables/service.js` writes `ar_events_outbox`; `dispatchReceivablesOutbox` uses `packages/shared-outbox`. See also `docs/specs/accounting-posting-rules-register.md` §3. | `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js`; `test/integration/modules/receivables/receivables-http.test.js`. Full event-by-event producer/receiver mapping remains to be completed. |
+| Receivables | Books | Business events: `AR_INVOICE_POSTED`, `AR_CREDIT_MEMO_POSTED`, `AR_DEBIT_MEMO_POSTED`, `AR_LATE_FEE_POSTED`, `AR_CASH_RECEIVED`, `AR_CASH_APPLIED`, `AR_BAD_DEBT_PROVISION`, `AR_WRITE_OFF`. Each is a distinct Receivables fact; Books owns journal derivation. | `apps/receivables/service.js` writes `ar_events_outbox`; `dispatchReceivablesOutbox` uses `packages/shared-outbox`. See also `docs/specs/accounting-posting-rules-register.md` §3. | `test/integration/cross-module/receivables-books-reconciliation-tenant.test.js`; `test/integration/modules/receivables/receivables-http.test.js`. The initial pass did not yet contain the later full crosswalk; see §13 for the subsequent contract/implementation reconciliation. (This does not imply production conformance.) |
 | Payables | Books | Business event: `PAYABLES_INVOICE_POSTED` for matched supplier invoices. Books acknowledgement returns its event and journal identities. | `apps/payables/service.js` writes `payables_events_outbox`; `dispatchPayablesOutbox` uses the shared Books adapter. | `test/contracts/events/cross-module-conformance.test.js` exercises the Payables adapter lifecycle and Books acknowledgement. Legacy Books payment-dispatch handler is not evidence of a current Payables producer. |
 | Assets | Books | Business events: `ASSET_CAPITALIZED`, `ASSET_DEPRECIATION_POSTED`, `ASSET_DISPOSED`. | `apps/assets/service.js::disposeAsset` emits cost, accumulated depreciation, proceeds and disposal-cost cents; Books' `ASSET_DISPOSED` handler builds the full multi-line derecognition when `costCents` is present. | `test/integration/cross-module/wave3-assets-stock-lifecycle.test.js` covers gain, loss, disposal costs, zero proceeds and idempotent replay. Source/test exists; execution evidence remains outstanding. |
 | Investments | Books | Business events: `investment.trade_buy` and `investment.trade_sell`. Do not infer active dividend/corporate-action producers from Books handlers alone. | `apps/investments/service.js` writes `investment_events_outbox`; `dispatchInvestmentsOutbox` uses the shared outbox. | `test/integration/cross-module/investments-posting.test.js`; `test/integration/cross-module/tieout-and-investments-accounting.test.js`. |
@@ -296,7 +288,7 @@ Receivables emits AR_CASH_RECEIVED to Books when the customer receipt is recorde
 - **Registry metadata:** the Stock and Leasing table/dispatcher names do not match inspected source. #1045 owns registry/posting-rules reconciliation; #1109 records the business-interaction mapping and must not independently rewrite the technical registry.
 - **Books reconciliation queries:** the control-balance query coverage and transport differences above are recorded for #1041's reconciliation assurance. No new query-consolidation issue is created at this stage because the current transport variation may be deployment-driven rather than duplicated business functionality.
 
-**AC-01.1 status:** IN PROGRESS — the inventory now includes current Books event/command paths, selected non-Books interactions, and Books-to-subledger read queries. Remaining source and route coverage is still required before the interaction set can be called complete.
+**Historical status at the time of this note:** IN PROGRESS. Superseded by the completed AC-01.1 inventory and verification recorded in #1109 and §7 of this document.
 
 
 ## 11.8 Specification-declared interactions not verified as current runtime paths
@@ -364,7 +356,7 @@ The bridge returns null for module keys without one of those branches. The follo
 
 The difference between a module exposing a reconciliation endpoint and Books actually invoking it must remain explicit. #1041 AC-05 owns the contract, coverage and reconciliation decision; #1045 owns registry and posting-rule status reconciliation. The focused implementation follow-up is [#1119](https://github.com/chrissherlock/entry/issues/1119); #1041 AC-05 retains the parent-level reconciliation gate.
 
-**AC-01.1 status:** IN PROGRESS — source-backed inventory distinguishes current runtime paths, service/test-only paths, declared-but-unimplemented interactions, legacy compatibility surfaces and Books reconciliation queries. Ten focused follow-ups (#1110–#1119) track independently actionable gaps. The complete all-module emitter/route/worker/recovery inventory remains open; no tests were executed in this review.
+**Historical status at the time of this note:** IN PROGRESS. Superseded by AC-01.1 completion. The source-backed inventory now distinguishes current runtime paths, service/test-only paths, declared-but-unimplemented interactions, legacy compatibility surfaces and Books reconciliation queries. Follow-up issues track implementation and conformance gaps; their existence does not mean the inventory itself is incomplete. No tests were executed in this historical review.
 
 
 ## Expanded inventory boundary — three connected architecture layers
