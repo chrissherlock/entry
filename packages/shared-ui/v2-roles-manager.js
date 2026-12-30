@@ -389,34 +389,49 @@ export async function renderV2RolesManager(container, capPayload = {}) {
 
     const modulePickersHtml = (payload?.capabilityCatalog || [])
       .map((mod) => {
-        const sortedCaps = [...(mod.capabilities || [])].sort((a, b) => {
-          const resCmp = a.resource.localeCompare(b.resource);
-          if (resCmp !== 0) return resCmp;
-          const ia = ACTION_SORT_ORDER.indexOf(a.action);
-          const ib = ACTION_SORT_ORDER.indexOf(b.action);
-          if (ia !== -1 && ib !== -1) return ia - ib;
-          return a.action.localeCompare(b.action);
-        });
-        const capRows = sortedCaps
-          .map((cap) => {
-            const prereqs = prereqMap.get(cap.key) || [];
-            const missingPrereqs = prereqs.filter((p) => !draftSelected.has(p));
-            const isChecked = draftSelected.has(cap.key);
-            const isLocked = !isChecked && missingPrereqs.length > 0;
-            const tooltip = isLocked
-              ? `Requires: ${missingPrereqs.map(formatCapabilityLabel).join(', ')}`
-              : cap.key;
-            return `<label title="${esc(tooltip)}" style="display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px;cursor:${isLocked ? 'not-allowed' : 'pointer'};opacity:${isLocked ? '0.48' : '1'};font-size:var(--text-sm);">
-              <input type="checkbox" data-cap-toggle="${esc(cap.key)}" ${isChecked ? 'checked' : ''} ${isLocked ? 'disabled' : ''} />
-              <span>${esc(formatCapabilityLabel(cap.key))}</span>
-            </label>`;
+        const byResource = new Map();
+        for (const cap of mod.capabilities || []) {
+          if (!byResource.has(cap.resource)) byResource.set(cap.resource, []);
+          byResource.get(cap.resource).push(cap);
+        }
+        const resourceRowsHtml = [...byResource.entries()]
+          .sort((a, b) => formatResourceLabel(a[0], mod.module).localeCompare(formatResourceLabel(b[0], mod.module)))
+          .map(([resource, caps], idx) => {
+            const sortedCaps = [...caps].sort((a, b) => {
+              const ia = ACTION_SORT_ORDER.indexOf(a.action);
+              const ib = ACTION_SORT_ORDER.indexOf(b.action);
+              if (ia !== -1 && ib !== -1) return ia - ib;
+              return a.action.localeCompare(b.action);
+            });
+            const checkboxesHtml = sortedCaps
+              .map((cap) => {
+                const prereqs = prereqMap.get(cap.key) || [];
+                const missingPrereqs = prereqs.filter((p) => !draftSelected.has(p));
+                const isChecked = draftSelected.has(cap.key);
+                const isLocked = !isChecked && missingPrereqs.length > 0;
+                const tooltip = isLocked
+                  ? `Requires: ${missingPrereqs.map(formatCapabilityLabel).join(', ')}`
+                  : formatCapabilityLabel(cap.key);
+                return `<label title="${esc(tooltip)}" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 0;cursor:${isLocked ? 'not-allowed' : 'pointer'};opacity:${isLocked ? '0.45' : '1'};font-size:var(--text-sm);white-space:nowrap;">
+                  <input type="checkbox" data-cap-toggle="${esc(cap.key)}" ${isChecked ? 'checked' : ''} ${isLocked ? 'disabled' : ''} />
+                  <span>${esc(formatActionLabel(cap.action))}</span>
+                </label>`;
+              })
+              .join('');
+            const borderTop = idx > 0 ? 'border-top:1px solid var(--ux-border);' : '';
+            return `<tr>
+              <td style="${borderTop}padding:6px 14px 6px 0;font-weight:600;font-size:var(--text-xs);color:var(--ux-text-secondary);white-space:nowrap;width:165px;vertical-align:middle;">${esc(formatResourceLabel(resource, mod.module))}</td>
+              <td style="${borderTop}padding:4px 0;vertical-align:middle;">
+                <div style="display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;">${checkboxesHtml}</div>
+              </td>
+            </tr>`;
           })
           .join('');
-        return `<fieldset style="border:1px solid var(--ux-border);border-radius:8px;padding:10px 12px;margin:0;">
+        return `<fieldset style="border:1px solid var(--ux-border);border-radius:8px;padding:8px 14px;margin:0;">
           <legend style="font-weight:600;font-size:var(--text-xs);padding:0 6px;">${esc(mod.label)}</legend>
-          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 10px;">
-            ${capRows}
-          </div>
+          <table style="width:100%;border-collapse:collapse;">
+            <tbody>${resourceRowsHtml}</tbody>
+          </table>
         </fieldset>`;
       })
       .join('');
