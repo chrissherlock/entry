@@ -23,6 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
+import { runInTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
 import {
   createDatabase,
   DEFAULT_ACCOUNTING_METHOD,
@@ -35,10 +36,8 @@ import {
   inferDefaultAccountTaxonomy,
   OPENING_EQUITY_CODE,
   resolveInitialAdminFromEnv,
-  runInTransaction,
   resolveBooksSystemCurrency,
   rebindBooksSystemCurrencyAnchor,
-  utcNowIso,
   verifySetupTokenHash,
 } from '../ledger/db.js';
 import {
