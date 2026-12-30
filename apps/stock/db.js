@@ -84,6 +84,16 @@ export function ensureStockAppSchema(db) {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_inventory_outbox_request
       ON stock_inventory_outbox(ledger_id, request_key);
+
+    CREATE TABLE IF NOT EXISTS stock_inventory_commands (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL,
+      request_key TEXT NOT NULL,
+      request_payload_hash TEXT NOT NULL,
+      response_json TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (ledger_id, request_key)
+    );
     CREATE INDEX IF NOT EXISTS idx_stock_inventory_outbox_delivery
       ON stock_inventory_outbox(ledger_id, status, next_retry_at, id);
     CREATE INDEX IF NOT EXISTS idx_stock_inventory_outbox_movement
