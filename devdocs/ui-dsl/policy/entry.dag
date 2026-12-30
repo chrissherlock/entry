@@ -114,7 +114,7 @@
     node stock:movement:create { module: stock, kind: write, role: maker, requires: [], slots: [stock.action.record_movement] }
     node stock:movement:lookup { module: stock, kind: lookup, role: observer, requires: [], slots: [] }
     node stock:movement:read { module: stock, kind: read, role: observer, requires: [], slots: [stock.tab.movements] }
-    node stock:movement:void { module: stock, kind: write, role: checker, requires: [], slots: [stock.action.reverse_movement] }
+    node stock:movement:void { module: stock, kind: write, role: checker, requires: [stock:item:read], slots: [stock.action.reverse_movement] }
     node stock:outbox:lookup { module: stock, kind: lookup, role: observer, requires: [], slots: [] }
     node stock:outbox:read { module: stock, kind: read, role: observer, requires: [], slots: [] }
     node stock:outbox:release { module: stock, kind: approve, role: releaser, requires: [], slots: [] }
