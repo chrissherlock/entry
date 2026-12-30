@@ -104,3 +104,43 @@ test('#1110: Stock core inventory mutation and Books intent commit together, ded
     db.close();
   }
 });
+
+
+test('#1110: a failed outbox insert rolls back the Stock quantity/value projection and movement', () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventory = createInventory(db, { entityId: 'entity-stock-atomicity-test' });
+    const item = inventory.createInventoryItem({
+      sku: 'ATOMIC-01',
+      name: 'Atomicity Test Item',
+      costingMethod: 'weighted_average',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 1);
+
+    db.exec(`
+      CREATE TRIGGER reject_stock_inventory_outbox
+      BEFORE INSERT ON stock_inventory_outbox
+      BEGIN
+        SELECT RAISE(ABORT, 'injected outbox persistence failure');
+      END;
+    `);
+
+    assert.throws(
+      () => inventory.recordInventoryPurchase(
+        item.id,
+        { movementDate: '2026-12-30', quantity: 3, unitCost: '5.00', offsetAccountId: 1100 },
+        1,
+        null,
+        'stock-command-atomicity-001'
+      ),
+      /injected outbox persistence failure/
+    );
+    assert.equal(inventory.getInventoryItem(item.id, 1).quantityOnHand, 0);
+    assert.equal(inventory.getInventoryItem(item.id, 1).totalValueCents, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM inventory_movements WHERE item_id = ?').get(item.id).count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_outbox').get().count, 0);
+  } finally {
+    db.close();
+  }
+});
