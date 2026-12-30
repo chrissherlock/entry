@@ -188,7 +188,7 @@ function parseSodConflictSummary(conflict, moduleLabelMap) {
   return { scope, conflictType };
 }
 
-function renderSodConflictsPanel(sodConflicts, moduleLabelMap) {
+function renderSodConflictsPanel(sodConflicts, moduleLabelMap, { defaultOpen = false } = {}) {
   if (!Array.isArray(sodConflicts) || sodConflicts.length === 0) return '';
 
   // Group by scope -> conflictType -> unique human-readable pairs
@@ -235,9 +235,9 @@ function renderSodConflictsPanel(sodConflicts, moduleLabelMap) {
     })
     .join('');
 
-  return `<details style="margin-top:12px;border:1px solid var(--ux-border);border-left:3px solid var(--ux-warning,#d97706);border-radius:8px;background:var(--ux-surface);padding:10px 14px;">
+  return `<details ${defaultOpen ? 'open' : ''} style="margin-top:12px;border:1px solid var(--ux-border);border-left:3px solid var(--ux-warning,#d97706);border-radius:8px;background:var(--ux-surface);padding:10px 14px;">
     <summary style="cursor:pointer;font-weight:600;font-size:var(--text-xs);">
-      ${esc(uniqueConflictCount)} Separation of Duties conflict${uniqueConflictCount === 1 ? '' : 's'} (${esc(sodConflicts.length)} permission pair${sodConflicts.length === 1 ? '' : 's'}) — click to review
+      ${esc(uniqueConflictCount)} Separation of Duties conflict${uniqueConflictCount === 1 ? '' : 's'} (${esc(sodConflicts.length)} permission pair${sodConflicts.length === 1 ? '' : 's'})${defaultOpen ? '' : ' — click to review'}
     </summary>
     <div style="margin-top:10px;overflow-x:auto;">
       <table style="width:100%;border-collapse:collapse;font-size:var(--text-xs);">
@@ -442,6 +442,11 @@ export async function renderV2RolesManager(container, capPayload = {}) {
     );
     const effective = computeClientClosure([...draftSelected], prereqMap);
     const conflicts = computeClientSodConflicts(effective, payload?.sodEdges || []);
+    const conflictingCapKeys = new Set();
+    for (const c of conflicts) {
+      if (c.a) conflictingCapKeys.add(c.a);
+      if (c.b) conflictingCapKeys.add(c.b);
+    }
 
     const modulePickersHtml = (payload?.capabilityCatalog || [])
       .map((mod) => {
@@ -485,7 +490,8 @@ export async function renderV2RolesManager(container, capPayload = {}) {
                   }
                 }
 
-                return `<label title="${esc(tooltip)}" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 0;cursor:${isLocked ? 'not-allowed' : 'pointer'};opacity:${isLocked ? '0.45' : '1'};font-size:var(--text-sm);white-space:nowrap;">
+                const isInConflict = isChecked && conflictingCapKeys.has(cap.key);
+                return `<label title="${esc(tooltip)}" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 0;cursor:${isLocked ? 'not-allowed' : 'pointer'};opacity:${isLocked ? '0.45' : '1'};font-size:var(--text-sm);white-space:nowrap;${isInConflict ? 'color:var(--ux-warning-text,#92400e);font-weight:600;' : ''}">
                   <input type="checkbox" data-cap-toggle="${esc(cap.key)}" ${isChecked ? 'checked' : ''} ${isLocked ? 'disabled' : ''} />
                   <span>${esc(formatActionLabel(cap.action))}</span>
                 </label>`;
@@ -504,12 +510,31 @@ export async function renderV2RolesManager(container, capPayload = {}) {
                   .join(' <span style="opacity:0.5;">·</span> ')}</div>`
               : '';
 
+            const rowCapSet = new Set(sortedCaps.map((c) => c.key));
+            const rowConflicts = conflicts.filter((c) => rowCapSet.has(c.a) || rowCapSet.has(c.b));
+            let rowConflictHtml = '';
+            if (rowConflicts.length > 0) {
+              const grouped = new Map();
+              for (const c of rowConflicts) {
+                const { conflictType } = parseSodConflictSummary(c, moduleLabelMap);
+                if (!grouped.has(conflictType)) grouped.set(conflictType, new Set());
+                grouped.get(conflictType).add(
+                  `${formatCapabilityLabel(c.a, mod.module, moduleLabelMap)} ↔ ${formatCapabilityLabel(c.b, mod.module, moduleLabelMap)}`
+                );
+              }
+              const itemsHtml = [...grouped.entries()]
+                .map(([type, pairs]) => `<div><strong>SoD conflict (${esc(type)}):</strong> ${esc([...pairs].join(', '))}</div>`)
+                .join('');
+              rowConflictHtml = `<div data-row-sod-conflict="true" style="margin-top:4px;padding:2px 0 2px 8px;border-left:2px solid var(--ux-warning,#d97706);font-size:12px;color:var(--ux-warning-text,#92400e);line-height:1.45;">${itemsHtml}</div>`;
+            }
+
             const borderTop = idx > 0 ? 'border-top:1px solid var(--ux-border);' : '';
             return `<tr>
               <td style="${borderTop}padding:6px 14px 6px 0;font-weight:600;font-size:var(--text-xs);color:var(--ux-text-secondary);white-space:nowrap;width:165px;vertical-align:top;">${esc(formatResourceLabel(resource, mod.module))}</td>
               <td style="${borderTop}padding:4px 0 6px;vertical-align:top;">
                 <div style="display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;">${checkboxesHtml}</div>
                 ${externalHintHtml}
+                ${rowConflictHtml}
               </td>
             </tr>`;
           })
@@ -524,7 +549,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       .join('');
 
     const sodPreviewHtml = conflicts.length > 0
-      ? renderSodConflictsPanel(conflicts, moduleLabelMap)
+      ? renderSodConflictsPanel(conflicts, moduleLabelMap, { defaultOpen: true })
       : effective.length > 0
         ? '<div class="entry-control-evidence" role="status"><strong>SoD Clean:</strong> No separation-of-duties conflicts detected in this permission set.</div>'
         : '';

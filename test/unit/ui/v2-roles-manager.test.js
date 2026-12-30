@@ -18,6 +18,7 @@ test('#1209 AC-02.1: v2-roles-manager.js is CSP-safe, has zero inline handlers, 
   assert.match(rolesMgrSrc, /computeClientClosure/);
   assert.match(rolesMgrSrc, /computeClientSodConflicts/);
   assert.match(rolesMgrSrc, /data-grant-prereq/);
+  assert.match(rolesMgrSrc, /data-row-sod-conflict/);
   assert.equal(/\bon(?:click|change|input|submit)=/i.test(rolesMgrSrc), false, 'Zero inline event handlers allowed');
 
   assert.match(settingsSrc, /import \{ renderV2RolesManager \} from '\/erp-shared\/v2-roles-manager\.js'/);
