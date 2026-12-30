@@ -6,7 +6,7 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { utcNowIso } from '../../../packages/shared-runtime/index.js';
+import { utcNowIso } from '../ledger/db.js';
 import { createSchemaTiming } from './schema-timing.js';
 
 export class SchemaVersionError extends Error {
