@@ -1,6 +1,11 @@
 name: Node.js test profiling
 
 on:
+  push:
+    branches:
+      - perf/accounting-command-log-migration
+    paths:
+      - '.github/workflows/profile-node-tests.yml'
   pull_request:
     branches:
       - main
