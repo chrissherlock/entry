@@ -728,14 +728,12 @@ export async function renderV2RolesManager(container, capPayload = {}) {
             const borderTop = idx > 0 ? 'border-top:1px solid var(--ux-border);' : '';
             const selectBorder = rowConflicts.length > 0 ? 'border-color:var(--ux-warning,#d97706);' : '';
             return `<tr>
-              <td style="${borderTop}padding:8px 14px 8px 0;font-weight:600;font-size:var(--text-xs);color:var(--ux-text-secondary);white-space:nowrap;width:175px;vertical-align:top;">${esc(formatResourceLabel(resource, mod.module))}</td>
-              <td style="${borderTop}padding:6px 16px 8px 0;width:280px;vertical-align:top;">
-                <select class="v2-input" data-subrole-select="${esc(rowKey)}" aria-label="${esc(`${mod.label} ${formatResourceLabel(resource, mod.module)} subrole`)}" style="width:100%;padding:5px 10px;font-size:var(--text-sm);${selectBorder}">
+              <td style="${borderTop}padding:10px 14px 8px 0;font-weight:600;font-size:var(--text-xs);color:var(--ux-text-secondary);white-space:nowrap;width:175px;vertical-align:top;">${esc(formatResourceLabel(resource, mod.module))}</td>
+              <td style="${borderTop}padding:6px 0 10px;vertical-align:top;">
+                <select class="v2-input" data-subrole-select="${esc(rowKey)}" aria-label="${esc(`${mod.label} ${formatResourceLabel(resource, mod.module)} subrole`)}" style="display:block;width:320px;max-width:100%;padding:5px 10px;font-size:var(--text-sm);${selectBorder}">
                   ${optionsHtml}
                 </select>
-              </td>
-              <td style="${borderTop}padding:10px 0 8px;vertical-align:top;">
-                <div>${permsSummaryHtml}</div>
+                <div style="margin-top:4px;">${permsSummaryHtml}</div>
                 ${lockedHintHtml}
                 ${rowConflictHtml}
               </td>
@@ -747,7 +745,6 @@ export async function renderV2RolesManager(container, capPayload = {}) {
           <table style="width:100%;border-collapse:collapse;table-layout:fixed;">
             <colgroup>
               <col style="width:175px;" />
-              <col style="width:280px;" />
               <col />
             </colgroup>
             <tbody>${resourceRowsHtml}</tbody>
