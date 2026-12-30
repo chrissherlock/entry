@@ -342,9 +342,6 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       if (cogsCents <= 0) {
         throw new HttpError('Computed COGS is $0.00; record inventory purchases first.', 400);
       }
-      if (!Number.isSafeInteger(adjustmentCents) || adjustmentCents <= 0) {
-        throw new HttpError('Stock count adjustment must produce a positive cent value before it can be posted.', 400);
-      }
 
       db.prepare(`
         UPDATE inventory_items
@@ -449,8 +446,9 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         nextUnit = nextQty > 0 ? Math.round(nextVal / nextQty) : 0;
         nextLayers = [...item.fifoLayers, { qty: delta, unitCostCents: unitCents }];
       }
-
-
+      if (!Number.isSafeInteger(adjustmentCents) || adjustmentCents <= 0) {
+        throw new HttpError('Stock count adjustment must produce a positive cent value before it can be posted.', 400);
+      }
 
       db.prepare(`
         UPDATE inventory_items
