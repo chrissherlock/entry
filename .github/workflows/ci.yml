@@ -130,7 +130,7 @@ jobs:
         id: full-test
         timeout-minutes: 20
         env:
-          ENTRY_TEST_CONCURRENCY: 8
+          ENTRY_TEST_CONCURRENCY: 4
         run: |
           set -euo pipefail
           test_cmd="$(node -p 'require("./package.json").scripts.test')"
