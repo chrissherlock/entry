@@ -277,8 +277,8 @@ test('#1202: signed Stock compensation HTTP event reverses the exact original Bo
   assert.equal(originalJournalActor.actorName, 'stock.initiator');
   const reversalJournalActor = db.prepare('SELECT created_by_user_id AS actorId, created_by_username AS actorName FROM journal_entries WHERE id = ?')
     .get(reversal.journalEntryId);
-  assert.equal(reversalJournalActor.actorId, 2);
-  assert.equal(reversalJournalActor.actorName, 'stock.initiator');
+  assert.equal(reversalJournalActor.actorId, 3);
+  assert.equal(reversalJournalActor.actorName, 'stock.corrector');
   const lines = db.prepare('SELECT entry_id AS entryId, account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents FROM journal_lines WHERE entry_id IN (?, ?) ORDER BY entry_id, id')
     .all(original.journalEntryId, reversal.journalEntryId);
   const originalLines = lines.filter((line) => Number(line.entryId) === Number(original.journalEntryId));
