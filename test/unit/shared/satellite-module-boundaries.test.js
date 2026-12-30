@@ -203,6 +203,7 @@ test('#1193 AC-02.1: remaining runtime and migration consumers import generic pr
     'src/models/accounting/dimensions.js',
     'src/models/finance/novated-lease.js',
     'src/models/auth/auth.js',
+    'src/models/auth/audit.js',
     'src/models/auth/totp-mfa.js',
     'src/models/commercial/lifecycle.js',
     'src/models/accounting/posting-rules.js',
