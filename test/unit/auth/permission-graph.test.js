@@ -7,6 +7,7 @@ import {
   evaluateCapabilitySod,
   resolveActorCapabilities,
   resolveEffectiveCustomRoleScopes,
+  evaluateCapabilitySod,
   buildPermissionTree,
   hasFullDagPermission,
 } from '../../../src/models/auth/permission-graph.js';
@@ -297,4 +298,19 @@ test('Admin Duty never inherits operational custom-role access tiers or sensitiv
     customFieldScopes: ['employee.personal_pii'],
     activeDuty: 'admin',
   }), { accessTiers: ['general'], fieldScopes: [] });
+});
+
+
+test('Stock movement and outbox subroles retain maker/checker/releaser SoD boundaries', () => {
+  const combinations = [
+    ['stock:movement:create', 'stock:movement:void'],
+    ['stock:movement:create', 'stock:outbox:release'],
+    ['stock:movement:approve', 'stock:outbox:release'],
+    ['stock:movement:void', 'stock:outbox:release'],
+  ];
+  for (const pair of combinations) {
+    const result = evaluateCapabilitySod(pair);
+    assert.equal(result.isValid, false, pair.join(' + '));
+    assert.ok(result.conflicts.some((conflict) => pair.includes(conflict.a) && pair.includes(conflict.b)));
+  }
 });
