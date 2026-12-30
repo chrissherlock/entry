@@ -100,6 +100,26 @@ test('#1209 AC-01.1: erp_custom_roles CRUD, DAG transitive closure, SoD evaluati
     assert.deepEqual(created.sodConflicts, []);
     assert.deepEqual(created.accessTiers, ['general', 'banking']);
     assert.deepEqual(created.fieldScopes, ['counterparty.bank_details']);
+    assert.deepEqual(created.subroles, ['payables:bill:viewer', 'payables:supplier:administrator']);
+
+    // Create a custom role directly from canonical subrole keys (ADR-0035)
+    const fromSubroles = store.createCustomRole(
+      {
+        name: 'Journal Maker Subrole',
+        subroles: ['books:account:lookup', 'books:tax_code:lookup', 'books:journal:preparer'],
+      },
+      admin,
+    );
+    assert.deepEqual(fromSubroles.subroles, ['books:account:lookup', 'books:journal:preparer', 'books:tax_code:lookup']);
+    assert.ok(fromSubroles.capabilities.includes('books:journal:create'));
+    assert.ok(fromSubroles.capabilities.includes('books:account:lookup'));
+
+    // Reject incomplete subroles missing cross-row prerequisite subroles fail-closed
+    assert.throws(
+      () => store.createCustomRole({ name: 'Broken Subrole', subroles: ['books:journal:preparer'] }, admin),
+      (err) => err.status === 400 && err.code === 'MISSING_SUBROLE_PREREQUISITES',
+    );
+    store.deleteCustomRole(fromSubroles.id, admin);
     // Transitive DAG closure automatically adds read & lookup prerequisites
     assert.ok(created.effectiveCapabilities.includes('payables:supplier:manage'));
     assert.ok(created.effectiveCapabilities.includes('payables:supplier:read'));

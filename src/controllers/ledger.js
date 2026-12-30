@@ -14,6 +14,7 @@ export function createLedgerRouter(deps) {
     audit,
     requireAuth,
     requirePermission,
+    requireSubrole,
     getSessionToken,
     auditListIfAllowed,
     getAccessibleLedgers,
@@ -227,7 +228,11 @@ export function createLedgerRouter(deps) {
     });
   });
 
-  router.patch('/accounts/:id/access-tier', requireAuth, requireAccountsManageOrAdminDuty, (req, res) => {
+  const requireAccountAccessTierGuard = typeof requireSubrole === 'function'
+    ? requireSubrole('books:account:administrator', { allowAdminDuty: true })
+    : requireAccountsManageOrAdminDuty;
+
+  router.patch('/accounts/:id/access-tier', requireAuth, requireAccountAccessTierGuard, (req, res) => {
     const rawTier = req.body?.accessTier ?? req.body?.access_tier;
     const account = ledger.setAccountAccessTier(req.params.id, rawTier);
     if (req.ctx?.erpStore?.recordErpAudit) {

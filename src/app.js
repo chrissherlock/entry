@@ -35,13 +35,17 @@ import {
   CAPABILITY_REGISTRY,
   SENSITIVE_FIELD_GROUPS,
   buildSodEdges,
-  evaluateCapabilitySod,
   getDirectPrerequisites,
   mapModuleGrantToCapabilities,
   resolveActorCapabilities,
   buildPermissionTree,
   hasFullDagPermission,
 } from './models/auth/permission-graph.js';
+import {
+  SUBROLE_CATALOG,
+  evaluateSubroleSod,
+  resolveSubrolesFromCapabilities,
+} from './models/auth/subrole-registry.js';
 import { diagnoseTenantAccess } from './models/auth/access-diagnostics.js';
 import {
   CURRENT_UI_RELEASE,
@@ -75,6 +79,7 @@ import { createIdempotencyMiddleware } from './middleware/idempotency.js';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers.js';
 import { createSlidingWindowRateLimiter } from './middleware/rate-limit.js';
 import { createAuthLockoutMiddleware, enforceNoStoreAuthHeaders } from './middleware/auth-lockout.js';
+import { createRequireSubroleMiddleware } from './middleware/require-subrole.js';
 import {
   ACCOUNT_SUBTYPE_LABELS,
   ACCOUNT_SUBTYPES_BY_TYPE,
@@ -1369,6 +1374,8 @@ export function createApp(dbOrCatalog, options = {}) {
   app.use('/api/v1/auth/setup', authRateLimiter);
   app.use('/api/v1/auth/me/password', authRateLimiter);
   app.use('/api/v1/catalog/me/password', authRateLimiter);
+  const requireSubrole = createRequireSubroleMiddleware((req) => resolveRequestCapabilities(req));
+  apiV1Deps.requireSubrole = requireSubrole;
   const apiV1Router = createApiV1Router(apiV1Deps);
   app.locals.coreDataDir = apiV1Deps.dataDir;
   app.use(
@@ -1515,16 +1522,18 @@ export function createApp(dbOrCatalog, options = {}) {
     const customRoleAssignment = erpStore ? erpStore.getUserCustomRoles(req.user.id) : null;
     const customCapabilities = customRoleAssignment ? customRoleAssignment.capabilities : [];
 
+    const resolvedCaps = resolveActorCapabilities({
+      moduleGrants,
+      customCapabilities,
+      isErpAdmin,
+      activeDuty,
+      governanceMode,
+      uiProfile,
+      accessTiers,
+    });
     return {
-      ...resolveActorCapabilities({
-        moduleGrants,
-        customCapabilities,
-        isErpAdmin,
-        activeDuty,
-        governanceMode,
-        uiProfile,
-        accessTiers,
-      }),
+      ...resolvedCaps,
+      subroles: resolveSubrolesFromCapabilities(resolvedCaps.capabilities),
       customRoles: customRoleAssignment ? customRoleAssignment.roles.map((r) => ({ id: r.id, slug: r.slug, name: r.name })) : [],
       bookType: isPersonalBook ? 'PERSONAL' : 'BUSINESS',
       uiVersion: uiRel.version,
@@ -1849,15 +1858,17 @@ export function createApp(dbOrCatalog, options = {}) {
       for (const [modKey, grant] of Object.entries(tpl.modules || {})) {
         rawCaps.push(...mapModuleGrantToCapabilities(modKey, grant));
       }
-      const sod = evaluateCapabilitySod(rawCaps, { governanceMode });
+      const sod = evaluateSubroleSod(rawCaps, { governanceMode });
       return {
         key,
         name: tpl.label || key,
         description: tpl.description || '',
         modules: Object.keys(tpl.modules || {}),
         moduleGrants: tpl.modules || {},
+        subroles: sod.subroles,
         capabilities: sod.closure,
         sodConflicts: sod.conflicts,
+        subroleSodConflicts: sod.subroleConflicts,
         isSodValid: sod.isValid,
       };
     });
@@ -1867,14 +1878,16 @@ export function createApp(dbOrCatalog, options = {}) {
       for (const dr of meta.domainRoles || []) {
         if (!dr.key) continue;
         const rawCaps = mapModuleGrantToCapabilities(modKey, { operationalRole: 'approver', domainRole: dr.key });
-        const sod = evaluateCapabilitySod(rawCaps, { governanceMode });
+        const sod = evaluateSubroleSod(rawCaps, { governanceMode });
         domainRoles.push({
           module: modKey,
           moduleLabel: meta.label,
           key: dr.key,
           label: dr.label,
+          subroles: sod.subroles,
           capabilities: sod.closure,
           sodConflicts: sod.conflicts,
+          subroleSodConflicts: sod.subroleConflicts,
           isSodValid: sod.isValid,
         });
       }
@@ -1901,6 +1914,7 @@ export function createApp(dbOrCatalog, options = {}) {
       builtInRoles,
       domainRoles,
       customRoles,
+      subroleCatalog: SUBROLE_CATALOG.filter((m) => m.module !== 'settings'),
       capabilityCatalog,
       accountAccessTiers: ACCOUNT_ACCESS_TIER_CATALOG,
       sensitiveFieldGroups: SENSITIVE_FIELD_GROUPS,
@@ -1920,6 +1934,7 @@ export function createApp(dbOrCatalog, options = {}) {
         {
           name: body.name,
           description: body.description,
+          subroles: body.subroles,
           capabilities: body.capabilities,
           accessTiers: body.accessTiers,
           fieldScopes: body.fieldScopes,
@@ -1947,6 +1962,7 @@ export function createApp(dbOrCatalog, options = {}) {
         {
           name: body.name,
           description: body.description,
+          subroles: body.subroles,
           capabilities: body.capabilities,
           accessTiers: body.accessTiers,
           fieldScopes: body.fieldScopes,

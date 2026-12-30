@@ -41,6 +41,11 @@ import {
   getDirectPrerequisites,
 } from '../auth/permission-graph.js';
 import {
+  compileSubrolesToCapabilities,
+  evaluateSubroleSod,
+  resolveSubrolesFromCapabilities,
+} from '../auth/subrole-registry.js';
+import {
   evaluateSodConflicts,
   mapLegacyGlobalRoleToModuleGrants,
   validateModuleGrant,
@@ -443,6 +448,7 @@ export function openErpDatabase(
         name TEXT NOT NULL UNIQUE,
         description TEXT NOT NULL DEFAULT '',
         capabilities_json TEXT NOT NULL DEFAULT '[]',
+        subroles_json TEXT NOT NULL DEFAULT '[]',
         access_tiers_json TEXT NOT NULL DEFAULT '["general"]',
         field_scopes_json TEXT NOT NULL DEFAULT '[]',
         created_by TEXT NOT NULL DEFAULT 'admin',
@@ -459,8 +465,11 @@ export function openErpDatabase(
       );
     `);
 
-    // Backward-compatible access_tiers_json & field_scopes_json columns on erp_custom_roles (ADR-0034)
+    // Backward-compatible subroles_json, access_tiers_json & field_scopes_json columns on erp_custom_roles (ADR-0034, ADR-0035)
     const customRoleCols = new Set(db.prepare('PRAGMA table_info(erp_custom_roles)').all().map((c) => c.name));
+    if (!customRoleCols.has('subroles_json')) {
+      db.exec("ALTER TABLE erp_custom_roles ADD COLUMN subroles_json TEXT NOT NULL DEFAULT '[]';");
+    }
     if (!customRoleCols.has('access_tiers_json')) {
       db.exec('ALTER TABLE erp_custom_roles ADD COLUMN access_tiers_json TEXT NOT NULL DEFAULT \'["general"]\';');
     }
@@ -1635,19 +1644,29 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     } catch {
       fieldScopes = [];
     }
-    const sod = evaluateCapabilitySod(explicitCaps, { governanceMode });
+    const sod = evaluateSubroleSod(explicitCaps, { governanceMode });
+    let storedSubroles = [];
+    try {
+      const parsed = JSON.parse(row.subroles_json || '[]');
+      if (Array.isArray(parsed) && parsed.length > 0) storedSubroles = parsed;
+    } catch {
+      storedSubroles = [];
+    }
+    const subroles = storedSubroles.length > 0 ? storedSubroles : sod.subroles;
     const modules = [...new Set(sod.closure.map((k) => CAPABILITY_REGISTRY[k]?.module).filter(Boolean))].sort();
     return {
       id: Number(row.id),
       slug: row.slug,
       name: row.name,
       description: row.description || '',
+      subroles,
       capabilities: explicitCaps,
       effectiveCapabilities: sod.closure,
       accessTiers,
       fieldScopes,
       modules,
       sodConflicts: sod.conflicts,
+      subroleSodConflicts: sod.subroleConflicts,
       isSodValid: sod.isValid,
       assignedUserCount: Number(row.assigned_user_count || 0),
       createdBy: row.created_by || 'admin',
@@ -1660,7 +1679,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     const governanceMode = getEntityContext().governanceMode || 'DUAL_DUTY_MAKER_CHECKER';
     const rows = erpDb.prepare(`
       SELECT r.id, r.slug, r.name, r.description, r.capabilities_json,
-             r.access_tiers_json, r.field_scopes_json,
+             r.subroles_json, r.access_tiers_json, r.field_scopes_json,
              r.created_by, r.created_at, r.updated_at,
              COUNT(u.user_id) AS assigned_user_count
       FROM erp_custom_roles r
@@ -1671,7 +1690,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     return rows.map((row) => hydrateCustomRoleRow(row, governanceMode));
   }
 
-  function createCustomRole({ name, description = '', capabilities = [], accessTiers = ['general'], fieldScopes = [] } = {}, actor = null) {
+  function createCustomRole({ name, description = '', subroles, capabilities = [], accessTiers = ['general'], fieldScopes = [] } = {}, actor = null) {
     const cleanName = String(name || '').trim();
     if (!cleanName || cleanName.length > 80) {
       throw new HttpError('Role name is required (1–80 characters).', 400, 'INVALID_ROLE_NAME');
@@ -1681,7 +1700,19 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
       throw new HttpError('Role name must contain alphanumeric characters.', 400, 'INVALID_ROLE_NAME');
     }
     const cleanDesc = String(description || '').trim().slice(0, 300);
-    const cleanCaps = normalizeCustomRoleCapabilities(capabilities);
+    let cleanCaps;
+    let cleanSubroles;
+    if (subroles !== undefined) {
+      const compiled = compileSubrolesToCapabilities(subroles);
+      if (compiled.capabilities.length === 0) {
+        throw new HttpError('A custom role must grant at least one subrole.', 400, 'EMPTY_ROLE_CAPABILITIES');
+      }
+      cleanCaps = compiled.capabilities;
+      cleanSubroles = compiled.subroles;
+    } else {
+      cleanCaps = normalizeCustomRoleCapabilities(capabilities);
+      cleanSubroles = resolveSubrolesFromCapabilities(cleanCaps);
+    }
     const cleanTiers = normalizeCustomRoleAccessTiers(accessTiers);
     const cleanScopes = normalizeCustomRoleFieldScopes(fieldScopes);
     const existing = erpDb
@@ -1693,13 +1724,14 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     const now = utcNowIso();
     const actorUsername = actor?.username || 'admin';
     const info = erpDb.prepare(`
-      INSERT INTO erp_custom_roles (slug, name, description, capabilities_json, access_tiers_json, field_scopes_json, created_by, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO erp_custom_roles (slug, name, description, capabilities_json, subroles_json, access_tiers_json, field_scopes_json, created_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       slug,
       cleanName,
       cleanDesc,
       JSON.stringify(cleanCaps),
+      JSON.stringify(cleanSubroles),
       JSON.stringify(cleanTiers),
       JSON.stringify(cleanScopes),
       actorUsername,
@@ -1710,6 +1742,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     recordErpAudit(actor, 'erp.custom_role.create', 'custom_role', String(roleId), {
       slug,
       name: cleanName,
+      subroles: cleanSubroles,
       capabilities: cleanCaps,
       accessTiers: cleanTiers,
       fieldScopes: cleanScopes,
@@ -1718,7 +1751,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     return hydrateCustomRoleRow(row, getEntityContext().governanceMode || 'DUAL_DUTY_MAKER_CHECKER');
   }
 
-  function updateCustomRole(roleId, { name, description, capabilities, accessTiers, fieldScopes } = {}, actor = null) {
+  function updateCustomRole(roleId, { name, description, subroles, capabilities, accessTiers, fieldScopes } = {}, actor = null) {
     const id = Number(roleId);
     if (!Number.isSafeInteger(id) || id <= 0) {
       throw new HttpError('Valid custom role ID is required.', 400, 'INVALID_ROLE_ID');
@@ -1742,9 +1775,22 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
       throw new HttpError(`Another custom role named "${nextName}" already exists.`, 409, 'DUPLICATE_ROLE');
     }
     const nextDesc = description !== undefined ? String(description || '').trim().slice(0, 300) : existing.description;
-    const nextCaps = capabilities !== undefined
-      ? normalizeCustomRoleCapabilities(capabilities)
-      : JSON.parse(existing.capabilities_json || '[]');
+    let nextCaps;
+    let nextSubroles;
+    if (subroles !== undefined) {
+      const compiled = compileSubrolesToCapabilities(subroles);
+      if (compiled.capabilities.length === 0) {
+        throw new HttpError('A custom role must grant at least one subrole.', 400, 'EMPTY_ROLE_CAPABILITIES');
+      }
+      nextCaps = compiled.capabilities;
+      nextSubroles = compiled.subroles;
+    } else if (capabilities !== undefined) {
+      nextCaps = normalizeCustomRoleCapabilities(capabilities);
+      nextSubroles = resolveSubrolesFromCapabilities(nextCaps);
+    } else {
+      nextCaps = JSON.parse(existing.capabilities_json || '[]');
+      nextSubroles = resolveSubrolesFromCapabilities(nextCaps);
+    }
     const nextTiers = accessTiers !== undefined
       ? normalizeCustomRoleAccessTiers(accessTiers)
       : normalizeCustomRoleAccessTiers(JSON.parse(existing.access_tiers_json || '["general"]'));
@@ -1754,12 +1800,13 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     const now = utcNowIso();
     erpDb.prepare(`
       UPDATE erp_custom_roles
-      SET slug = ?, name = ?, description = ?, capabilities_json = ?, access_tiers_json = ?, field_scopes_json = ?, updated_at = ?
+      SET slug = ?, name = ?, description = ?, capabilities_json = ?, subroles_json = ?, access_tiers_json = ?, field_scopes_json = ?, updated_at = ?
       WHERE id = ?
-    `).run(nextSlug, nextName, nextDesc, JSON.stringify(nextCaps), JSON.stringify(nextTiers), JSON.stringify(nextScopes), now, id);
+    `).run(nextSlug, nextName, nextDesc, JSON.stringify(nextCaps), JSON.stringify(nextSubroles), JSON.stringify(nextTiers), JSON.stringify(nextScopes), now, id);
     recordErpAudit(actor, 'erp.custom_role.update', 'custom_role', String(id), {
       slug: nextSlug,
       name: nextName,
+      subroles: nextSubroles,
       capabilities: nextCaps,
       accessTiers: nextTiers,
       fieldScopes: nextScopes,
@@ -1814,6 +1861,7 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
     return {
       roleIds: roles.map((r) => r.id),
       roles,
+      subroles: resolveSubrolesFromCapabilities([...capSet]),
       capabilities: [...capSet].sort(),
       accessTiers: ACCOUNT_ACCESS_TIERS.filter((t) => tierSet.has(t)),
       fieldScopes: VALID_FIELD_SCOPES.filter((s) => scopeSet.has(s)),

@@ -7,11 +7,13 @@ Whenever you add new functionality to an Entry.ERP module that introduces or mod
 
 ---
 
-## Step 1 — Register Capabilities & Prerequisites in the Permission DAG
+## Step 1 — Register Subrole & Capabilities in the Permission Graph (`ADR-0035`)
 
-**Files:** [`src/models/auth/permission-graph.js`](../../src/models/auth/permission-graph.js), [`src/models/erp/sod-conflict-matrix.js`](../../src/models/erp/sod-conflict-matrix.js)
+**Files:** [`src/models/auth/permission-graph.js`](../../src/models/auth/permission-graph.js), [`src/models/auth/subrole-registry.js`](../../src/models/auth/subrole-registry.js), [`src/models/erp/sod-conflict-matrix.js`](../../src/models/erp/sod-conflict-matrix.js)
 
-1. **Add canonical `module:resource:action` key(s)** to `CAPABILITY_REGISTRY`:
+Every permission MUST belong to at least one registered Resource Subrole in `SUBROLE_REGISTRY`—free-standing orphan capabilities are prohibited by CI (`validateSubroleRegistry()`):
+
+1. **Add canonical `module:resource:action` key(s)** to `CAPABILITY_REGISTRY` and verify the resulting Subrole(s) in `SUBROLE_REGISTRY`:
    - Follow the standard action ladder (`lookup → read → create / edit / draft / approve / release / void / manage`).
    - Assign the exact `kind` (`lookup`, `read`, `write`, `approve`, `release`, `admin`) and `controlRole` (`maker`, `checker`, `releaser`, `custodian`, or `null`).
    - Declare every cross-resource or cross-module prerequisite in `requires` (for example, if a new form has a Tax Code picker or Bank Account selector, add `books:tax_code:lookup` or `treasury:account:lookup`).
@@ -19,11 +21,11 @@ Whenever you add new functionality to an Entry.ERP module that introduces or mod
 2. **Register Separation of Duties (`G_sod`) rules:**
    - Check all 10 baseline conflict areas (Payables, Payroll, Treasury, Receivables, Books/close, Stock, Assets, Privileged Admin, Tax, and Cross-Module chains).
    - Add any new incompatible capability pairs or cross-module rules in `sod-conflict-matrix.js` / `buildSodEdges()`.
-3. **Verify graph integrity immediately:**
+3. **Verify graph & subrole registry integrity immediately:**
    ```bash
-   node --test test/unit/auth/permission-graph.test.js
+   node --test test/unit/auth/permission-graph.test.js test/unit/auth/subrole-registry.test.js
    ```
-   Confirm zero dangling references and Kahn acyclicity passes.
+   Confirm zero dangling references, zero orphan free-standing capabilities, and Kahn acyclicity passes.
 
 ---
 
@@ -58,11 +60,11 @@ Permission to perform an action is **not** permission to see confidential figure
 
 ---
 
-## Step 4 — Implement Fail-Closed Server Endpoints & Audit Provenance
+## Step 4 — Implement Fail-Closed Server Endpoints (`requireSubrole()`) & Audit Provenance
 
-**Files:** `src/app.js`, `apps/<module>/app.js`, `src/models/<domain>/`
+**Files:** [`src/middleware/require-subrole.js`](../../src/middleware/require-subrole.js), `src/app.js`, `apps/<module>/app.js`, `src/models/<domain>/`
 
-1. **Enforce authorization on every route:** Check the exact required capability (and `access_tier`) server-side on every `GET`, `POST`, `PATCH`, `DELETE`, and workflow transition. Never rely on UI button hiding.
+1. **Enforce Subrole authorization on every route:** Guard new routes directly with `requireSubrole('<module>:<resource>:<subrole>')` (and `access_tier` checks) server-side on every `GET`, `POST`, `PATCH`, `DELETE`, and workflow transition. Never rely on UI button hiding.
 2. **Reject incomplete/invalid payloads fail-closed** with structured error codes and HTTP `400`/`403`/`409`.
 3. **Record audit & provenance:**
    - Log state-changing actions to `erp_audit_logs` with actor identity and before/after context.

@@ -688,6 +688,25 @@ export async function renderV2RolesManager(container, capPayload = {}) {
 
   function rebuildSubroleIndex() {
     resourceSubroleIndex.clear();
+    if (Array.isArray(payload?.subroleCatalog) && payload.subroleCatalog.length > 0) {
+      for (const mod of payload.subroleCatalog) {
+        for (const resGroup of mod.resources || []) {
+          const list = (resGroup.subroles || []).map((sr) => ({
+            key: sr.key,
+            id: (sr.actions || []).join('|') || 'none',
+            name: sr.label,
+            actions: sr.actions || [],
+            capabilities: sr.capabilities || [],
+            extPrereqs: sr.extPrereqCaps || [],
+            requiresSubroles: sr.requiresSubroles || [],
+            intraConflicts: sr.intraConflicts || [],
+            hasIntraSod: Boolean(sr.hasIntraSod),
+          }));
+          resourceSubroleIndex.set(`${mod.module}:${resGroup.resource}`, list);
+        }
+      }
+      return;
+    }
     for (const mod of payload?.capabilityCatalog || []) {
       const byRes = new Map();
       for (const cap of mod.capabilities || []) {
@@ -1349,6 +1368,18 @@ export async function renderV2RolesManager(container, capPayload = {}) {
           ? `/api/v1/erp/roles/${encodeURIComponent(editingRoleId)}`
           : '/api/v1/erp/roles';
         const method = editorMode === 'edit' ? 'PATCH' : 'POST';
+        const selectedSubroles = [];
+        for (const [rowKey, list] of resourceSubroleIndex.entries()) {
+          const prefix = `${rowKey}:`;
+          const selectedInRow = [...draftSelected]
+            .filter((k) => k.startsWith(prefix))
+            .map((k) => k.slice(prefix.length));
+          if (selectedInRow.length === 0) continue;
+          const sig = sortActions(selectedInRow).join('|');
+          const matched = list.find((sr) => sr.id === sig);
+          if (matched?.key) selectedSubroles.push(matched.key);
+        }
+
         const res = await fetch(url, {
           method,
           headers: {
@@ -1359,6 +1390,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
           body: JSON.stringify({
             name: draftName.trim(),
             description: draftDesc.trim(),
+            ...(selectedSubroles.length > 0 ? { subroles: selectedSubroles } : {}),
             capabilities: [...draftSelected],
             accessTiers: [...draftAccessTiers],
             fieldScopes: [...draftFieldScopes],
