@@ -66,6 +66,34 @@ function titleCase(token) {
     .join(' ');
 }
 
+const ACTION_SORT_ORDER = Object.freeze([
+  'lookup',
+  'read',
+  'read_policy',
+  'create',
+  'edit',
+  'draft',
+  'acknowledge_warning',
+  'prepare_exception',
+  'approve',
+  'approve_override',
+  'release',
+  'void',
+  'manage',
+  'manage_policy',
+]);
+
+function sortActions(actions) {
+  return [...actions].sort((a, b) => {
+    const ia = ACTION_SORT_ORDER.indexOf(a);
+    const ib = ACTION_SORT_ORDER.indexOf(b);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b);
+  });
+}
+
 function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflicts = []) {
   const byModule = new Map();
   for (const capKey of capabilities || []) {
@@ -76,31 +104,23 @@ function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflic
     resMap.get(resource).push(action);
   }
 
-  const cardsHtml = [...byModule.entries()]
+  const rowsHtml = [...byModule.entries()]
     .sort((a, b) => (moduleLabelMap.get(a[0]) || a[0]).localeCompare(moduleLabelMap.get(b[0]) || b[0]))
-    .map(([modKey, resMap]) => {
+    .map(([modKey, resMap], modIdx) => {
       const modLabel = moduleLabelMap.get(modKey) || titleCase(modKey);
-      const totalCaps = [...resMap.values()].reduce((sum, list) => sum + list.length, 0);
-      const resLines = [...resMap.entries()]
-        .map(([res, actions]) => {
-          const actionPills = actions
-            .map(
-              (act) => `<span style="display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--ux-border-strong);background:var(--ux-surface);font-size:11px;font-family:var(--font-mono,monospace);">${esc(act)}</span>`
-            )
-            .join(' ');
-          return `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:3px 0;">
-            <span style="font-size:var(--text-xs);font-weight:600;min-width:78px;color:var(--ux-text-secondary);">${esc(titleCase(res))}</span>
-            <span style="display:inline-flex;flex-wrap:wrap;gap:4px;">${actionPills}</span>
-          </div>`;
+      const resources = [...resMap.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+      return resources
+        .map(([res, actions], resIdx) => {
+          const isFirst = resIdx === 0;
+          const borderTop = isFirst && modIdx > 0 ? 'border-top:1px solid var(--ux-border-strong);' : 'border-top:1px solid var(--ux-border);';
+          const actionText = sortActions(actions).map(titleCase).join(' · ');
+          return `<tr>
+            <td style="${borderTop}padding:6px 12px 6px 0;font-weight:600;white-space:nowrap;width:190px;vertical-align:top;">${isFirst ? esc(modLabel) : ''}</td>
+            <td style="${borderTop}padding:6px 12px;color:var(--ux-text-secondary);white-space:nowrap;width:140px;vertical-align:top;">${esc(titleCase(res))}</td>
+            <td style="${borderTop}padding:6px 0 6px 12px;font-size:var(--text-sm);vertical-align:top;">${esc(actionText)}</td>
+          </tr>`;
         })
         .join('');
-      return `<div style="border:1px solid var(--ux-border);border-radius:8px;padding:10px 12px;background:var(--ux-surface-subtle,var(--ux-surface));">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid var(--ux-border);">
-          <strong style="font-size:var(--text-xs);">${esc(modLabel)}</strong>
-          <span class="v2-muted" style="font-size:11px;">${esc(totalCaps)}</span>
-        </div>
-        ${resLines}
-      </div>`;
     })
     .join('');
 
@@ -112,9 +132,20 @@ function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflic
     : '';
 
   return `<div style="padding:4px 0 6px;">
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;">
-      ${cardsHtml || '<p class="v2-muted">No capabilities assigned.</p>'}
-    </div>
+    ${
+      rowsHtml
+        ? `<table style="width:100%;border-collapse:collapse;font-size:var(--text-xs);">
+            <thead>
+              <tr>
+                <th scope="col" style="text-align:left;padding:4px 12px 6px 0;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Module</th>
+                <th scope="col" style="text-align:left;padding:4px 12px 6px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Resource</th>
+                <th scope="col" style="text-align:left;padding:4px 0 6px 12px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Permissions</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>`
+        : '<p class="v2-muted">No capabilities assigned.</p>'
+    }
     ${sodNote}
   </div>`;
 }
