@@ -248,7 +248,7 @@ function renderHomeWorkbench(root, capPayload, summaryPayload) {
       const pillClass = ws.actionCount > 0 ? 'entry-status-pill--posted' : 'entry-status-pill--draft';
       const accessLabel = ACCESS_MODE_LABELS[ws.handoffMode] || 'Full Access';
       return `<tr>
-        <td><strong>${esc(label)}</strong><br/><span class="v2-muted">${esc(desc)}</span></td>
+        <td><a href="${esc(href)}" class="v2-workspace-link"><strong>${esc(label)}</strong></a><br/><span class="v2-muted">${esc(desc)}</span></td>
         <td><span class="entry-status-pill ${pillClass}">${esc(accessLabel)}</span></td>
         <td class="v2-action-cell"><a href="${esc(href)}" class="v2-btn v2-btn--ghost">Open &rarr;</a></td>
       </tr>`;
