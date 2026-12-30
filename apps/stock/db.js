@@ -76,6 +76,9 @@ export function ensureStockAppSchema(db) {
       response_json TEXT,
       last_error TEXT,
       attempts INTEGER NOT NULL DEFAULT 0,
+      replay_count INTEGER NOT NULL DEFAULT 0,
+      last_replayed_at TEXT,
+      last_replayed_by TEXT,
       next_retry_at TEXT,
       lease_token TEXT,
       lease_expires_at TEXT,
@@ -98,6 +101,21 @@ export function ensureStockAppSchema(db) {
       ON stock_inventory_outbox(ledger_id, status, next_retry_at, id);
     CREATE INDEX IF NOT EXISTS idx_stock_inventory_outbox_movement
       ON stock_inventory_outbox(ledger_id, aggregate_id, id);
+    CREATE TABLE IF NOT EXISTS stock_inventory_outbox_replays (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      outbox_event_id INTEGER NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      principal_type TEXT NOT NULL CHECK (principal_type IN ('human', 'integration')),
+      principal_id TEXT NOT NULL,
+      actor_username TEXT,
+      reason TEXT NOT NULL,
+      previous_status TEXT NOT NULL,
+      previous_error TEXT,
+      confirmed_period_reopened INTEGER NOT NULL DEFAULT 0 CHECK (confirmed_period_reopened IN (0, 1)),
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_stock_inventory_outbox_replays_event
+      ON stock_inventory_outbox_replays(ledger_id, outbox_event_id, id);
 
     -- Layer 3: Consumables & Supplies (BUSINESS & PERSONAL)
     CREATE TABLE IF NOT EXISTS stock_consumable_items (
