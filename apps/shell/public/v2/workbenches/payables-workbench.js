@@ -335,7 +335,7 @@ export async function renderPayablesWorkbench(root, capPayload) {
           </div>
           <div class="v2-metric-value">${esc(fmtMoney(totalPayablesCents, currency))}</div>
           <div class="v2-metric-foot">
-            <span class="v2-metric-sub">${esc(bills.length)} bills &middot; ${esc(suppliers.length)} suppliers</span>
+            <span class="v2-metric-sub">${esc(invoices.length)} bills &middot; ${esc(suppliers.length)} suppliers</span>
             <button type="button" class="v2-metric-link" data-ap-tab="bills">View Bills &rarr;</button>
           </div>
         </div>
