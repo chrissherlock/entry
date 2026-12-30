@@ -230,6 +230,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/modules/tax/cash-gst-and-bas-adjustments.test.js`
 - `test/unit/modules/tax/loan-redraw-deductibility.test.js`
 - `test/unit/modules/stock/consumables-conversion.test.js` — pure pack-to-unit conversion and exact micro-cent unit-cost calculation.
+- `test/unit/modules/stock/stock-workbench-capability.test.js` — Stock reversal UI action is capability-gated and restricted to the latest acknowledged posted movement.
 - `test/integration/modules/stock/stock-consumables-engine.test.js`
 - `test/integration/modules/stock/perpetual-inventory-outbox.test.js` — #1110 core purchase/sale/count outbox atomicity, command idempotency, uncertain-ack retry, ledger isolation and audited dead-letter replay; #1202 costing snapshot immutability, latest-movement compensation and safe rejection cases.
 - `test/integration/modules/stock/perpetual-inventory-reversal-http.test.js` — #1202 real Stock HTTP command → signed Books HTTP event delivery, original/reversal journal linkage, actor provenance, and duplicate-reversal rejection.
