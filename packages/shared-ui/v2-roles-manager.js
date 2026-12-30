@@ -66,6 +66,69 @@ function titleCase(token) {
     .join(' ');
 }
 
+const ACTION_LABELS = Object.freeze({
+  lookup: 'Look up',
+  read: 'View',
+  read_policy: 'View policy',
+  create: 'Create',
+  edit: 'Edit',
+  draft: 'Draft',
+  acknowledge_warning: 'Acknowledge warning',
+  prepare_exception: 'Prepare exception',
+  approve: 'Approve',
+  approve_override: 'Approve override',
+  release: 'Release',
+  void: 'Void / Reverse',
+  manage: 'Manage',
+  manage_policy: 'Manage policy',
+});
+
+const RESOURCE_LABELS = Object.freeze({
+  account: 'Accounts',
+  tax_code: 'Tax Codes',
+  journal: 'Journals',
+  period: 'Accounting Periods',
+  contract: 'Lease Contracts',
+  facility: 'Loan Facilities',
+  item: 'Inventory Items',
+  location: 'Locations',
+  movement: 'Stock Movements',
+  employee: 'Employees',
+  run: 'Pay Runs',
+  transfer: 'Bank Transfers',
+  statement: 'Bank Statements',
+  customer: 'Customers',
+  invoice: 'Customer Invoices',
+  receipt: 'Customer Receipts',
+  credit_limit: 'Credit Limits',
+  supplier: 'Suppliers',
+  bill: 'Supplier Bills',
+  batch: 'Payment Batches',
+  return: 'Tax / BAS Returns',
+  asset: 'Fixed Assets',
+  project: 'Projects',
+  entry: 'Project Entries',
+  security: 'Securities',
+  trade: 'Investment Trades',
+  iam: 'Users & Access',
+  dag: 'Permission Graph',
+});
+
+function formatResourceLabel(resource, modKey = '') {
+  if (modKey === 'treasury' && resource === 'account') return 'Bank Accounts';
+  return RESOURCE_LABELS[resource] || titleCase(resource);
+}
+
+function formatActionLabel(action) {
+  return ACTION_LABELS[action] || titleCase(action);
+}
+
+function formatCapabilityLabel(capKey) {
+  const [modKey = '', resource = '', action = ''] = String(capKey || '').split(':');
+  if (!resource || !action) return String(capKey || '');
+  return `${formatActionLabel(action)} ${formatResourceLabel(resource, modKey)}`;
+}
+
 const ACTION_SORT_ORDER = Object.freeze([
   'lookup',
   'read',
@@ -113,10 +176,10 @@ function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflic
         .map(([res, actions], resIdx) => {
           const isFirst = resIdx === 0;
           const borderTop = isFirst && modIdx > 0 ? 'border-top:1px solid var(--ux-border-strong);' : 'border-top:1px solid var(--ux-border);';
-          const actionText = sortActions(actions).map(titleCase).join(' · ');
+          const actionText = sortActions(actions).map(formatActionLabel).join(' · ');
           return `<tr>
             <td style="${borderTop}padding:6px 12px 6px 0;font-weight:600;white-space:nowrap;width:190px;vertical-align:top;">${isFirst ? esc(modLabel) : ''}</td>
-            <td style="${borderTop}padding:6px 12px;color:var(--ux-text-secondary);white-space:nowrap;width:140px;vertical-align:top;">${esc(titleCase(res))}</td>
+            <td style="${borderTop}padding:6px 12px;color:var(--ux-text-secondary);white-space:nowrap;width:165px;vertical-align:top;">${esc(formatResourceLabel(res, modKey))}</td>
             <td style="${borderTop}padding:6px 0 6px 12px;font-size:var(--text-sm);vertical-align:top;">${esc(actionText)}</td>
           </tr>`;
         })
@@ -129,8 +192,8 @@ function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflic
     // Deduplicate identical conflict descriptions and collect their capability pairs
     const groupedConflicts = new Map();
     for (const c of sodConflicts) {
-      const reason = String(c.reason || `${c.a || ''} conflicts with ${c.b || ''}`).trim();
-      const pair = c.a && c.b ? `${c.a} ↔ ${c.b}` : '';
+      const reason = String(c.reason || `${formatCapabilityLabel(c.a)} conflicts with ${formatCapabilityLabel(c.b)}`).trim();
+      const pair = c.a && c.b ? `${formatCapabilityLabel(c.a)} ↔ ${formatCapabilityLabel(c.b)}` : '';
       if (!groupedConflicts.has(reason)) {
         groupedConflicts.set(reason, new Set());
       }
@@ -139,7 +202,7 @@ function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflic
     const itemsHtml = [...groupedConflicts.entries()]
       .map(([reason, pairs]) => {
         const pairSummary = pairs.size > 0
-          ? `<div class="v2-muted v2-mono" style="font-size:11px;margin-top:2px;">${esc([...pairs].join(', '))}</div>`
+          ? `<div class="v2-muted" style="font-size:11px;margin-top:2px;">${esc([...pairs].join(' · '))}</div>`
           : '';
         return `<li style="margin:6px 0;"><div>${esc(reason)}</div>${pairSummary}</li>`;
       })
@@ -264,16 +327,16 @@ export async function renderV2RolesManager(container, capPayload = {}) {
           .map((cap) => {
             const isDirect = draftSelected.has(cap.key);
             const isImplied = !isDirect && effective.includes(cap.key);
-            return `<label style="display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:6px;cursor:pointer;font-size:var(--text-xs);">
+            return `<label title="${esc(cap.key)}" style="display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px;cursor:pointer;font-size:var(--text-sm);">
               <input type="checkbox" data-cap-toggle="${esc(cap.key)}" ${isDirect || isImplied ? 'checked' : ''} ${isImplied ? 'data-cap-implied="true"' : ''} />
-              <span class="v2-mono">${esc(cap.resource)}:${esc(cap.action)}</span>
-              ${isImplied ? '<span class="v2-muted">(implied)</span>' : ''}
+              <span>${esc(formatCapabilityLabel(cap.key))}</span>
+              ${isImplied ? '<span class="v2-muted" style="font-size:var(--text-xs);">(auto-included)</span>' : ''}
             </label>`;
           })
           .join('');
-        return `<fieldset style="border:1px solid var(--ux-border);border-radius:8px;padding:10px;margin:0;">
+        return `<fieldset style="border:1px solid var(--ux-border);border-radius:8px;padding:10px 12px;margin:0;">
           <legend style="font-weight:600;font-size:var(--text-xs);padding:0 6px;">${esc(mod.label)}</legend>
-          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:2px;">
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 10px;">
             ${capRows}
           </div>
         </fieldset>`;
