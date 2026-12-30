@@ -3,7 +3,7 @@
  *
  * Maps every declared Books command (6), every Books supported ledger event (63),
  * and every distinct non-posting cross-module interaction (queries, operational
- * acknowledgements, handoffs, Tax read-only workpapers, Stock direct calls, and
+ * acknowledgements, handoffs, Tax read-only workpapers, and the legacy Stock direct-call path.
  * Catalog Admin promotion) to its verified production producer, outbox/transport,
  * receiver boundary, explicit disposition, accountable owner, and follow-up issue.
  *
@@ -159,6 +159,10 @@ const EVENT_PRODUCER_TRACE = Object.freeze({
   AR_WRITE_OFF: { sourcePath: 'apps/receivables/service.js', outboxTable: 'ar_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
 
   // Stock consumables (3 active producers; core perpetual inventory is tracked separately under #1110 / #1200)
+  // Stock core perpetual inventory (durable API/outbox path implemented by #1110; acceptance remains pending)
+  STOCK_INVENTORY_PURCHASED: { sourcePath: 'apps/stock/inventory-service.js', outboxTable: 'stock_inventory_outbox', disposition: 'PARTIAL', followUpIssue: '#1110' },
+  STOCK_INVENTORY_SOLD: { sourcePath: 'apps/stock/inventory-service.js', outboxTable: 'stock_inventory_outbox', disposition: 'PARTIAL', followUpIssue: '#1110' },
+  STOCK_INVENTORY_COUNT_ADJUSTED: { sourcePath: 'apps/stock/inventory-service.js', outboxTable: 'stock_inventory_outbox', disposition: 'PARTIAL', followUpIssue: '#1110' },
   STOCK_CONSUMABLE_PURCHASED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   STOCK_CONSUMABLE_CONSUMED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   STOCK_CONSUMABLE_ADJUSTED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
@@ -357,15 +361,15 @@ const nonPostingInteractionRecords = Object.freeze([
     interactionType: 'command',
     name: 'recordInventoryPurchase',
     version: null,
-    versionStatus: 'in-process ledger.createJournalEntry on main; outbox API migration in flight on PR #1199 / #1110 / #1200',
+    versionStatus: 'Legacy in-process ledger.createJournalEntry path on main; replaced by Stock API/outbox events in PR #1199, pending merge and end-to-end acceptance under #1110',
     producer: freeze({ owner: 'entry.stock', sourcePath: 'apps/stock/inventory-service.js', outboxTable: null, sourceStatus: 'verified-production-caller-in-process' }),
-    receiver: freeze({ owner: 'entry.books', sourcePath: 'src/models/ledger/ledger.js', boundary: 'Direct ledger.createJournalEntry (tracked for outbox replacement by #1110 / #1200)' }),
+    receiver: freeze({ owner: 'entry.books', sourcePath: 'src/models/ledger/ledger.js', boundary: 'Legacy direct ledger.createJournalEntry receiver; replacement is the POST /api/v1/ledger-events boundary for the three Stock inventory events' }),
     disposition: 'PARTIAL',
     accountableOwner: 'entry.stock',
     followUpIssue: '#1110',
     payloadSchema: null,
     schemaStatus: 'descriptive-only',
-    currentValidation: 'Direct Books ledger validation on main; outbox migration on PR #1199',
+    currentValidation: 'Legacy path remains on main; PR #1199 replaces it with the three separately inventoried Stock inventory API events',
   }),
   freeze({
     contractId: 'catalog.platform.change_package_promote',
