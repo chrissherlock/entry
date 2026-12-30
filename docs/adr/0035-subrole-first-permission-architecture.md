@@ -51,7 +51,7 @@ Entry.ERP adopts a **Subrole-First Permission Architecture** delivered across th
 
 ## Stock module authority boundary (ADR-0035 extension)
 
-Stock operational permissions are not delegated Books permissions. The canonical capabilities `stock:movement:void` and `stock:movement:release` are distinct:
+Stock operational permissions are not delegated Books permissions. The canonical capabilities `stock:movement:void` and `stock:outbox:release` are distinct:
 
 - `stock:movement:void` (Stock Movement Reverser) permits initiation of a Stock-owned posted-movement correction only.
 - `stock:outbox:release` (Stock Outbox Releaser) permits delivery/replay of eligible immutable Stock outbox events only.
