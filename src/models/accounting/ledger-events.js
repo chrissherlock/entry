@@ -183,6 +183,7 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'STOCK_INVENTORY_PURCHASED',
   'STOCK_INVENTORY_SOLD',
   'STOCK_INVENTORY_COUNT_ADJUSTED',
+  'STOCK_INVENTORY_MOVEMENT_REVERSED',
   'PAYROLL_RUN_POSTED',
   'PROJECT_COST_ALLOCATED',
   'PROJECT_WIP_RECOGNIZED',
@@ -410,6 +411,21 @@ export function ensureLedgerEventsSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_novated_opening_balance_profile
       ON novated_opening_balance_postings(entity_id, ledger_id, profile_id, opening_version);
+
+    CREATE TABLE IF NOT EXISTS stock_inventory_event_reversals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      original_event_id INTEGER NOT NULL REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      original_journal_entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      reversal_event_id INTEGER NOT NULL UNIQUE REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      reversal_journal_entry_id INTEGER NOT NULL UNIQUE REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      source_module_guid TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (entity_id, ledger_id, original_event_id),
+      UNIQUE (entity_id, ledger_id, original_journal_entry_id)
+    );
   `);
 
   const settlementColumns = new Set(db.prepare('PRAGMA table_info(treasury_ar_receipt_settlements)').all().map((column) => column.name));
@@ -683,6 +699,63 @@ export function createLedgerEventsService(db, ledger) {
         debit: String(line.credit || '0'),
         credit: String(line.debit || '0'),
       })),
+    };
+  }
+
+  function buildStockMovementReversal({ resolvedLedger, sourceModuleGuid, entityId, payload = {} } = {}) {
+    const originalMovementId = Number(payload.originalMovementId);
+    const originalEventId = Number(payload.originalBooksEventId);
+    const originalJournalEntryId = Number(payload.originalJournalEntryId);
+    const compensatingMovementId = Number(payload.compensatingMovementId);
+    const originalEventType = String(payload.originalEventType || '').trim();
+    const reason = String(payload.reason || '').trim();
+    const reversalDate = validateDate(payload.reversalDate).slice(0, 10);
+    const ids = [originalMovementId, originalEventId, originalJournalEntryId, compensatingMovementId];
+    if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0) || !sourceModuleGuid) {
+      throw new LedgerError('Stock movement reversal requires positive original movement, Books event/journal and compensating movement IDs plus a verified module instance.', 400, 'STOCK_MOVEMENT_REVERSAL_PAYLOAD_INVALID', { nonRetryable: true });
+    }
+    if (!['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'].includes(originalEventType)) {
+      throw new LedgerError('Stock movement reversal references an unsupported original event type.', 400, 'STOCK_MOVEMENT_REVERSAL_ORIGINAL_TYPE_INVALID', { nonRetryable: true });
+    }
+    if (reason.length < 10 || reason.length > 1000) {
+      throw new LedgerError('Stock movement reversal requires a reason between 10 and 1000 characters.', 400, 'STOCK_MOVEMENT_REVERSAL_REASON_REQUIRED', { nonRetryable: true });
+    }
+    const originalEvent = db.prepare(`
+      SELECT id, event_type AS eventType, source_system AS sourceSystem,
+             entity_id AS entityId, ledger_id AS ledgerId, external_ref AS externalRef,
+             journal_entry_id AS journalEntryId
+      FROM ledger_events_inbox WHERE id = ?
+    `).get(originalEventId);
+    if (!originalEvent || originalEvent.eventType !== originalEventType ||
+        originalEvent.sourceSystem !== 'entry.stock' ||
+        originalEvent.entityId !== String(entityId) ||
+        Number(originalEvent.ledgerId) !== Number(resolvedLedger.id) ||
+        Number(originalEvent.journalEntryId) !== originalJournalEntryId ||
+        originalEvent.externalRef !== `stock-inventory-movement:${originalMovementId}`) {
+      throw new LedgerError('Original Books event does not match the Stock movement, event type, journal, entity and ledger supplied for reversal.', 409, 'STOCK_MOVEMENT_REVERSAL_ORIGIN_MISMATCH', { nonRetryable: true });
+    }
+    const originalJournal = db.prepare(`
+      SELECT id, source_channel AS sourceChannel, source_module_key AS sourceModuleKey,
+             source_module_guid AS sourceModuleGuid, voided_by_entry_id AS voidedByEntryId
+      FROM journal_entries WHERE id = ? AND ledger_id = ?
+    `).get(originalJournalEntryId, Number(resolvedLedger.id));
+    if (!originalJournal || originalJournal.sourceChannel !== 'SUBLEDGER_API' ||
+        originalJournal.sourceModuleKey !== 'entry.stock' ||
+        String(originalJournal.sourceModuleGuid || '') !== String(sourceModuleGuid) ||
+        originalJournal.voidedByEntryId !== null) {
+      throw new LedgerError('Original journal is not an un-reversed SUBLEDGER_API posting from this exact Stock module instance.', 409, 'STOCK_MOVEMENT_REVERSAL_JOURNAL_INVALID', { nonRetryable: true });
+    }
+    const prior = db.prepare(`
+      SELECT id FROM stock_inventory_event_reversals
+      WHERE entity_id = ? AND ledger_id = ? AND original_event_id = ?
+    `).get(String(entityId), Number(resolvedLedger.id), originalEventId);
+    if (prior) {
+      throw new LedgerError('The original Stock Books event has already been reversed.', 409, 'STOCK_MOVEMENT_ALREADY_REVERSED', { reversalId: Number(prior.id), nonRetryable: true });
+    }
+    return {
+      originalMovementId, originalEventId, originalJournalEntryId,
+      compensatingMovementId, originalEventType, reason, reversalDate,
+      sourceModuleGuid: String(sourceModuleGuid),
     };
   }
 
@@ -2200,6 +2273,7 @@ export function createLedgerEventsService(db, ledger) {
         const hasFixedBooksPostingContract = [
           'LEASE_NOVATED_OPENING_RECORDED',
           'LEASE_NOVATED_OPENING_REVERSED',
+          'STOCK_INVENTORY_MOVEMENT_REVERSED',
         ].includes(String(rawType || '').toUpperCase());
         if (!matchedRule && (isReceivablesEvent || isPayablesInvoiceEvent || !matchedSupported || (strictPostingRules && !hasFixedBooksPostingContract))) {
           const err = new LedgerError(
@@ -2223,10 +2297,20 @@ export function createLedgerEventsService(db, ledger) {
         let payablesInvoiceProvenanceData = null;
         let novatedOpeningData = null;
         let novatedOpeningReversalData = null;
+        let stockMovementReversalData = null;
         let ruleDesc = '';
         const taxLineMetadata = [];
         const lineTaxAllocations = [];
-        if (cleanType === 'LEASE_NOVATED_OPENING_RECORDED') {
+        if (cleanType === 'STOCK_INVENTORY_MOVEMENT_REVERSED') {
+          if (cleanSource !== 'entry.stock' || !verifiedModuleProducer) {
+            throw new LedgerError('STOCK_INVENTORY_MOVEMENT_REVERSED requires the signed Entry.Stock module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (matchedRule) {
+            throw new LedgerError('STOCK_INVENTORY_MOVEMENT_REVERSED has a fixed Books-owned reversal contract and cannot be overridden by a posting rule.', 422, 'STOCK_MOVEMENT_REVERSAL_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
+          }
+          stockMovementReversalData = buildStockMovementReversal({ resolvedLedger, sourceModuleGuid, entityId: cleanEntity, payload });
+          lines = [];
+        } else         if (cleanType === 'LEASE_NOVATED_OPENING_RECORDED') {
           if (cleanSource !== 'entry.lease' || !verifiedModuleProducer) {
             throw new LedgerError('LEASE_NOVATED_OPENING_RECORDED requires the signed Entry.Lease module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
           }
@@ -2707,28 +2791,46 @@ export function createLedgerEventsService(db, ledger) {
           apReturnData?.settlementContract ||
           null;
         const effectiveEntryDate = apReturnData ? apReturnData.postingDate : validDate;
-        const journalEntry = ledger.createJournalEntry(
-          {
-            entryDate: effectiveEntryDate,
-            description: cleanDesc,
-            entryType: 'standard',
-            lines,
-          },
-          resolvedLedger.id,
-          effectiveJournalActor,
-          {
-            trustedModuleProducer: Boolean(
-              verifiedModuleProducer &&
-              resolveEventNamespaceOwner(cleanType) &&
-              resolveCanonicalModuleId(cleanSource, { allowExternal: false }) === resolveEventNamespaceOwner(cleanType)
-            ),
-            channel: activeSettlementContract ? 'CROSS_MODULE_SETTLEMENT' : (verifiedModuleProducer ? 'SUBLEDGER_API' : 'MANUAL_UI'),
-            moduleKey: cleanSource,
-            moduleGuid: sourceModuleGuid || null,
-            settlementContract: activeSettlementContract,
-            requestId: String(requestId || ''),
-          }
-        );
+        let journalEntry;
+        if (stockMovementReversalData) {
+          const reversed = ledger.voidJournalEntry(
+            stockMovementReversalData.originalJournalEntryId,
+            { reason: stockMovementReversalData.reason, reversalDate: stockMovementReversalData.reversalDate },
+            resolvedLedger.id,
+            effectiveJournalActor,
+            {
+              trustedModuleReversal: true,
+              channel: 'SUBLEDGER_API',
+              moduleKey: 'entry.stock',
+              moduleGuid: sourceModuleGuid,
+              requestId: String(requestId || ''),
+            }
+          );
+          journalEntry = reversed.reversalEntry;
+        } else {
+          journalEntry = ledger.createJournalEntry(
+            {
+              entryDate: effectiveEntryDate,
+              description: cleanDesc,
+              entryType: 'standard',
+              lines,
+            },
+            resolvedLedger.id,
+            effectiveJournalActor,
+            {
+              trustedModuleProducer: Boolean(
+                verifiedModuleProducer &&
+                resolveEventNamespaceOwner(cleanType) &&
+                resolveCanonicalModuleId(cleanSource, { allowExternal: false }) === resolveEventNamespaceOwner(cleanType)
+              ),
+              channel: activeSettlementContract ? 'CROSS_MODULE_SETTLEMENT' : (verifiedModuleProducer ? 'SUBLEDGER_API' : 'MANUAL_UI'),
+              moduleKey: cleanSource,
+              moduleGuid: sourceModuleGuid || null,
+              settlementContract: activeSettlementContract,
+              requestId: String(requestId || ''),
+            }
+          );
+        }
 
         if (taxLineMetadata.length) {
           const journalLineColumns = new Set(
@@ -2835,6 +2937,19 @@ export function createLedgerEventsService(db, ledger) {
           );
 
         const booksEventId = Number(info.lastInsertRowid);
+        if (stockMovementReversalData) {
+          db.prepare(`
+            INSERT INTO stock_inventory_event_reversals (
+              entity_id, ledger_id, original_event_id, original_journal_entry_id,
+              reversal_event_id, reversal_journal_entry_id, source_module_guid, reason, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `).run(
+            cleanEntity, Number(resolvedLedger.id),
+            stockMovementReversalData.originalEventId, stockMovementReversalData.originalJournalEntryId,
+            booksEventId, Number(journalEntry.id), stockMovementReversalData.sourceModuleGuid,
+            stockMovementReversalData.reason, now
+          );
+        }
         let settlementRegisterId = null;
         let returnRegisterId = null;
 
