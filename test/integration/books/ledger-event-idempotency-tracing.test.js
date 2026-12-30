@@ -165,6 +165,7 @@ test('#1202: signed Stock compensation HTTP event reverses the exact original Bo
   const db = createDatabase(':memory:', {
     initialAdmin: { username: 'admin.stock-reversal', password: 'AdminPassword123!' },
   });
+  db.prepare("INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'operator')").run('stock.initiator', 'test-hash');
   const ledger = createLedger(db);
   const inventory = ledger.createAccount({ code: 'STK-HTTP-INV', name: 'Stock Inventory', type: 'asset' }, 1);
   const offset = ledger.createAccount({ code: 'STK-HTTP-OFF', name: 'Stock Purchase Offset', type: 'liability' }, 1);
@@ -198,9 +199,9 @@ test('#1202: signed Stock compensation HTTP event reverses the exact original Bo
   const moduleGuid = 'stock-module-http-1202';
   const post = async ({ key, eventType, movementId, sourceActionRef, payload, effectiveDate }) => {
     const provenance = normalizeProvenanceEnvelope({
-      initiatingActorId: '1',
+      initiatingActorId: '2',
       initiatingActorType: 'human',
-      initiatingActorLabel: 'admin.stock-reversal',
+      initiatingActorLabel: 'stock.initiator',
       initiatedAt: '2026-12-31T00:00:00.000Z',
       sourceActionRef,
       sourceRecordRef: `inventory_movements:${movementId}`,
@@ -267,6 +268,10 @@ test('#1202: signed Stock compensation HTTP event reverses the exact original Bo
   const originalJournal = db.prepare('SELECT voided_by_entry_id AS voidedByEntryId FROM journal_entries WHERE id = ?')
     .get(original.journalEntryId);
   assert.equal(originalJournal.voidedByEntryId, reversal.journalEntryId);
+  const reversalJournalActor = db.prepare('SELECT created_by_user_id AS actorId, created_by_username AS actorName FROM journal_entries WHERE id = ?')
+    .get(reversal.journalEntryId);
+  assert.equal(reversalJournalActor.actorId, 2);
+  assert.equal(reversalJournalActor.actorName, 'stock.initiator');
   const lines = db.prepare('SELECT entry_id AS entryId, account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents FROM journal_lines WHERE entry_id IN (?, ?) ORDER BY entry_id, id')
     .all(original.journalEntryId, reversal.journalEntryId);
   const originalLines = lines.filter((line) => Number(line.entryId) === Number(original.journalEntryId));
@@ -283,7 +288,8 @@ test('#1202: signed Stock compensation HTTP event reverses the exact original Bo
   assert.equal(provenance[0].provenanceVerified, 1);
   assert.equal(provenance[0].sourceActionRef, 'stock.inventory.purchase');
   assert.equal(provenance[1].provenanceVerified, 1);
-  assert.equal(provenance[1].initiatingActorId, '1');
+  assert.equal(provenance[1].initiatingActorId, '2');
+  assert.equal(provenance[1].dispatcherActorId, '1');
   assert.equal(provenance[1].sourceActionRef, 'stock.inventory.movement_reverse');
   assert.equal(provenance[1].sourceRecordRef, 'inventory_movements:156');
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_event_reversals').get().count, 1);
