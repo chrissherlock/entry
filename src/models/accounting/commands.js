@@ -78,33 +78,6 @@ function commandRequestHash(commandType, payload) {
   return crypto.createHash('sha256').update(JSON.stringify(canonicalize({ commandType, payload }))).digest('hex');
 }
 
-function ensureCommandLogTable(db) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS accounting_command_log (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      ledger_id INTEGER NOT NULL REFERENCES ledgers(id) ON DELETE CASCADE,
-      command_type TEXT NOT NULL,
-      correlation_id TEXT NOT NULL DEFAULT '',
-      source_system TEXT NOT NULL DEFAULT '',
-      external_reference TEXT NOT NULL DEFAULT '',
-      resource_type TEXT NOT NULL DEFAULT '',
-      resource_id INTEGER,
-      journal_entry_id INTEGER,
-      actor_username TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'posted',
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-    );
-    CREATE INDEX IF NOT EXISTS idx_acc_cmd_ledger_source
-      ON accounting_command_log(ledger_id, source_system, external_reference);
-  `);
-  const cols = new Set(db.prepare('PRAGMA table_info(accounting_command_log)').all().map((c) => c.name));
-  if (!cols.has('correlation_id')) {
-    db.exec("ALTER TABLE accounting_command_log ADD COLUMN correlation_id TEXT NOT NULL DEFAULT '';");
-  }
-  if (!cols.has('request_hash')) db.exec('ALTER TABLE accounting_command_log ADD COLUMN request_hash TEXT;');
-  if (!cols.has('response_json')) db.exec('ALTER TABLE accounting_command_log ADD COLUMN response_json TEXT;');
-}
-
 function assertNoArbitraryPostingLines(commandType, payload) {
   for (const key of FORBIDDEN_POSTING_OVERRIDE_KEYS) {
     if (payload[key] !== undefined) {
@@ -145,8 +118,6 @@ export function createAccountingCommands(
   db,
   { ledger, receivables, payables, tax, audit, outbox }
 ) {
-  ensureCommandLogTable(db);
-
   function listContracts() {
     return Object.values(ACCOUNTING_COMMAND_CONTRACTS);
   }
