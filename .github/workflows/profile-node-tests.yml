@@ -1,20 +1,8 @@
 name: Node.js test profiling
 
 on:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - 'test/**'
-      - 'scripts/**'
-      - 'src/models/**'
-      - 'packages/shared-runtime/**'
-      - '.github/workflows/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.nvmrc'
-      - '.npmrc'
-      - 'playwright.config.js'
+  # Profiling is diagnostic and must not run on ordinary pull requests.
+  # Dispatch it manually when a targeted performance investigation is needed.
   workflow_dispatch:
 
 permissions:
