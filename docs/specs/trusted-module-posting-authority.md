@@ -197,7 +197,7 @@ The following first-party module outbox APIs expose the three identities separat
 | Payables | `GET /api/v1/outbox` | Recovery projection merged in PR #496. |
 | Assets | `GET /api/v1/outbox` | Recovery projection merged in PR #496. |
 | Projects | `GET /api/v1/outbox` | Recovery projection merged in PR #496. |
-| Stock | `GET /api/v1/outbox` | Recovery projection merged in PR #496. Stock's database is isolated per tenant and its outbox does not currently store a row-level ledger ID. |
+| Stock | `GET /api/v1/outbox`, `POST /api/v1/outbox/dispatch`, `POST /api/v1/inventory-outbox/:id/replay`, `GET /api/v1/inventory-outbox/:id/replays` | Core perpetual inventory uses ledger-scoped `stock_inventory_outbox` rows with Books acknowledgement IDs and append-only, principal-attributed dead-letter replay history. Consumables remain on the separate `stock_outbox` contract. |
 
 The recovery projection field names are `sourceOutboxId`, `ledgerEventId`, and `journalEntryId`. `sourceOutboxId` identifies the module-owned outbox row; `ledgerEventId` maps to Books' response field `eventId` and identifies the Books inbox row; `journalEntryId` maps to Books' response field `journalEntryId`. These are never interchangeable. Before Books acknowledges an event, both Books identifiers are `null`; they are not fabricated from the source outbox ID. The `ledgerEventId` and `journalEntryId` values must be persisted together with the source's posted transition in one local transaction.
 

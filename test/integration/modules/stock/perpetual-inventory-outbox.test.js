@@ -1,0 +1,474 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { openStockDatabase } from '../../../../apps/stock/db.js';
+import { createInventory } from '../../../../apps/stock/inventory-service.js';
+import { replayStockInventoryOutbox, StockOutboxRecoveryError } from '../../../../apps/stock/outbox-recovery.js';
+import { dispatchSharedOutbox } from '../../../../packages/shared-outbox/index.js';
+
+test('#1110: Stock core inventory mutation and Books intent commit together, deduplicate commands, and retry an uncertain Books acknowledgement', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventory = createInventory(db, { entityId: 'entity-stock-test' });
+    const item = inventory.createInventoryItem({
+      sku: 'OUTBOX-01',
+      name: 'Outbox Test Item',
+      costingMethod: 'fifo',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+      shrinkageAccountId: 5150,
+    }, 1);
+
+    const operation = {
+      movementDate: '2026-12-30',
+      quantity: 2,
+      unitCost: '12.50',
+      offsetAccountId: 1100,
+    };
+    const first = inventory.recordInventoryPurchase(item.id, operation, 1, null, 'stock-command-001');
+    assert.equal(first.item.quantityOnHand, 2);
+    assert.equal(first.posting.status, 'pending');
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM inventory_movements WHERE item_id = ?").get(item.id).count, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM stock_inventory_outbox WHERE ledger_id = 1").get().count, 1);
+
+    const replay = inventory.recordInventoryPurchase(item.id, operation, 1, null, 'stock-command-001');
+    assert.equal(replay.idempotentReplay, true);
+    assert.equal(replay.posting.outboxEventId, first.posting.outboxEventId);
+    assert.equal(inventory.getInventoryItem(item.id, 1).quantityOnHand, 2);
+    assert.throws(
+      () => inventory.recordInventoryPurchase(item.id, { ...operation, quantity: 3 }, 1, null, 'stock-command-001'),
+      (error) => error.status === 409 && error.code === 'IDEMPOTENCY_KEY_CONFLICT'
+    );
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM inventory_movements WHERE item_id = ?").get(item.id).count, 1);
+
+    const noOpCount = inventory.recordPhysicalCount(item.id, {
+      movementDate: '2026-12-30',
+      countedQuantity: 2,
+    }, 1, null, 'stock-command-noop-001');
+    assert.equal(noOpCount.posting, null);
+    const noOpReplay = inventory.recordPhysicalCount(item.id, {
+      movementDate: '2026-12-30',
+      countedQuantity: 2,
+    }, 1, null, 'stock-command-noop-001');
+    assert.equal(noOpReplay.idempotentReplay, true);
+
+    const otherLedgerItem = inventory.createInventoryItem({
+      sku: 'OUTBOX-OTHER-LEDGER',
+      name: 'Other Ledger Item',
+      costingMethod: 'fifo',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 2);
+    inventory.recordInventoryPurchase(otherLedgerItem.id, operation, 2, null, 'other-ledger-command-001');
+    assert.equal(db.prepare("SELECT status FROM stock_inventory_outbox WHERE ledger_id = 2").get().status, 'pending');
+
+    const movementId = db.prepare('SELECT id FROM inventory_movements WHERE item_id = ?').get(item.id).id;
+    const remoteBooksInbox = new Map();
+    const sent = [];
+    const fakeFetch = async (_url, options) => {
+      const key = options.headers['Idempotency-Key'];
+      const payload = JSON.parse(options.body);
+      sent.push({ key, payload, headers: options.headers });
+      if (!remoteBooksInbox.has(key)) {
+        remoteBooksInbox.set(key, { eventId: 501, journalEntryId: 901 });
+      }
+      // Simulate Books committing before the HTTP acknowledgement is lost.
+      if (sent.length === 1) throw new Error('Simulated connection loss after Books commit.');
+      return {
+        ok: true,
+        status: 201,
+        json: async () => remoteBooksInbox.get(key),
+      };
+    };
+    const dispatch = (now) => dispatchSharedOutbox(db, {
+      tableName: 'stock_inventory_outbox',
+      sourceSystem: 'entry.stock',
+      requestPrefix: 'req_stk_inv_test',
+      erpBooksBaseUrl: 'https://books.example.test',
+      authHeaders: { Authorization: 'Bearer test-session' },
+      moduleGuid: '11111111-1111-4111-8111-111111111111',
+      fetchImpl: fakeFetch,
+      ledgerId: 1,
+      nowProvider: () => new Date(now),
+      retryPolicy: {
+        maxAttempts: 5,
+        nextRetryAt: () => new Date('2026-12-29T00:00:00.000Z'),
+      },
+      onPosted: (event, _payload, _body, acknowledgement) => {
+        db.prepare("UPDATE inventory_movements SET journal_entry_id = ?, posting_status = 'posted' WHERE id = ? AND ledger_id = 1")
+          .run(acknowledgement.journalEntryId, Number(event.aggregate_id));
+      },
+      onDeadLetter: (event) => {
+        db.prepare("UPDATE inventory_movements SET posting_status = 'dead_letter' WHERE id = ? AND ledger_id = 1")
+          .run(Number(event.aggregate_id));
+      },
+    });
+
+    const firstDelivery = await dispatch('2026-12-30T00:00:00.000Z');
+    assert.equal(firstDelivery.failed, 1);
+    assert.equal(db.prepare('SELECT status FROM stock_inventory_outbox WHERE id = ?').get(first.posting.outboxEventId).status, 'failed');
+    assert.equal(db.prepare('SELECT posting_status FROM inventory_movements WHERE id = ?').get(movementId).posting_status, 'pending');
+
+    const retry = await dispatch('2026-12-30T00:00:10.000Z');
+    assert.equal(retry.posted, 1);
+    assert.equal(sent.length, 2);
+    assert.equal(sent[0].key, sent[1].key, 'retry must reuse the original Books idempotency key');
+    assert.deepEqual(sent[0].payload, sent[1].payload, 'retry must reuse the immutable event payload');
+    assert.equal(sent[0].payload.eventType, 'STOCK_INVENTORY_PURCHASED');
+    assert.equal(sent[0].headers['X-Entity-Id'], 'entity-stock-test');
+    assert.equal(sent[0].headers['X-Ledger-Id'], '1');
+    assert.ok(sent[0].headers['X-Entry-Module-Auth'].startsWith('v1.'));
+
+    const outbox = db.prepare('SELECT status, journal_entry_id AS journalEntryId, ledger_event_id AS ledgerEventId FROM stock_inventory_outbox WHERE id = ?').get(first.posting.outboxEventId);
+    assert.equal(outbox.status, 'posted');
+    assert.equal(outbox.journalEntryId, 901);
+    assert.equal(outbox.ledgerEventId, 501);
+    const movement = db.prepare('SELECT journal_entry_id AS journalEntryId, posting_status AS postingStatus FROM inventory_movements WHERE id = ?').get(movementId);
+    assert.equal(movement.journalEntryId, 901);
+    assert.equal(movement.postingStatus, 'posted');
+    assert.equal(db.prepare('SELECT status FROM stock_inventory_outbox WHERE ledger_id = 2').get().status, 'pending', 'dispatch for ledger 1 must not deliver ledger 2 events');
+
+    const shrinkage = inventory.recordPhysicalCount(item.id, {
+      movementDate: '2026-12-30',
+      countedQuantity: 1,
+    }, 1, null, 'stock-command-count-shrink-001');
+    assert.equal(shrinkage.posting.status, 'pending');
+    const shrinkageEvent = db.prepare('SELECT event_type, payload_json FROM stock_inventory_outbox WHERE id = ?').get(shrinkage.posting.outboxEventId);
+    assert.equal(shrinkageEvent.event_type, 'STOCK_INVENTORY_COUNT_ADJUSTED');
+    assert.equal(JSON.parse(shrinkageEvent.payload_json).adjustmentDirection, 'decrease');
+    const shrinkageReplay = inventory.recordPhysicalCount(item.id, {
+      movementDate: '2026-12-30',
+      countedQuantity: 1,
+    }, 1, null, 'stock-command-count-shrink-001');
+    assert.equal(shrinkageReplay.idempotentReplay, true);
+    assert.equal(shrinkageReplay.posting.outboxEventId, shrinkage.posting.outboxEventId);
+
+    const overage = inventory.recordPhysicalCount(item.id, {
+      movementDate: '2026-12-30',
+      countedQuantity: 3,
+      unitCost: '12.50',
+    }, 1, null, 'stock-command-count-overage-001');
+    assert.equal(overage.posting.status, 'pending');
+    const overageEvent = db.prepare('SELECT event_type, payload_json FROM stock_inventory_outbox WHERE id = ?').get(overage.posting.outboxEventId);
+    assert.equal(overageEvent.event_type, 'STOCK_INVENTORY_COUNT_ADJUSTED');
+    assert.equal(JSON.parse(overageEvent.payload_json).adjustmentDirection, 'increase');
+  } finally {
+    db.close();
+  }
+});
+
+
+test('#1110: a failed outbox insert rolls back the Stock quantity/value projection and movement', () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventory = createInventory(db, { entityId: 'entity-stock-atomicity-test' });
+    const item = inventory.createInventoryItem({
+      sku: 'ATOMIC-01',
+      name: 'Atomicity Test Item',
+      costingMethod: 'weighted_average',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 1);
+
+    db.exec(`
+      CREATE TRIGGER reject_stock_inventory_outbox
+      BEFORE INSERT ON stock_inventory_outbox
+      BEGIN
+        SELECT RAISE(ABORT, 'injected outbox persistence failure');
+      END;
+    `);
+
+    assert.throws(
+      () => inventory.recordInventoryPurchase(
+        item.id,
+        { movementDate: '2026-12-30', quantity: 3, unitCost: '5.00', offsetAccountId: 1100 },
+        1,
+        null,
+        'stock-command-atomicity-001'
+      ),
+      /injected outbox persistence failure/
+    );
+    assert.equal(inventory.getInventoryItem(item.id, 1).quantityOnHand, 0);
+    assert.equal(inventory.getInventoryItem(item.id, 1).totalValueCents, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM inventory_movements WHERE item_id = ?').get(item.id).count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_outbox').get().count, 0);
+  } finally {
+    db.close();
+  }
+});
+
+
+test('#1110: dead-letter replay is scoped, reasoned, actor-attributed and preserves immutable Books identity', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventory = createInventory(db, { entityId: 'entity-stock-replay-test' });
+    const item = inventory.createInventoryItem({
+      sku: 'REPLAY-01',
+      name: 'Replay Test Item',
+      costingMethod: 'weighted_average',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 7);
+    const operation = {
+      movementDate: '2026-12-30',
+      quantity: 2,
+      unitCost: '8.25',
+      offsetAccountId: 1100,
+    };
+    const result = inventory.recordInventoryPurchase(item.id, operation, 7, null, 'stock-command-replay-001');
+    const eventId = result.posting.outboxEventId;
+    const original = db.prepare('SELECT idempotency_key, payload_json, aggregate_id AS movementId FROM stock_inventory_outbox WHERE id = ?').get(eventId);
+
+    db.prepare("UPDATE stock_inventory_outbox SET status = 'dead_letter', attempts = 5, last_error = 'ACCOUNTING_PERIOD_LOCKED' WHERE id = ?")
+      .run(eventId);
+
+    assert.throws(
+      () => replayStockInventoryOutbox(db, eventId, {
+        ledgerId: 7,
+        identityContext: { principalType: 'human', principalId: '42' },
+        actorUsername: 'stock-admin',
+        reason: 'Retry after resolving the rejected Books account configuration.',
+      }),
+      (error) => error instanceof StockOutboxRecoveryError &&
+        error.code === 'STOCK_OUTBOX_PERIOD_REOPEN_CONFIRMATION_REQUIRED'
+    );
+    assert.throws(
+      () => replayStockInventoryOutbox(db, eventId, {
+        ledgerId: 8,
+        identityContext: { principalType: 'human', principalId: '42' },
+        reason: 'Retry after correcting the Books configuration.',
+      }),
+      (error) => error.code === 'STOCK_OUTBOX_EVENT_NOT_FOUND'
+    );
+    assert.throws(
+      () => replayStockInventoryOutbox(db, eventId, {
+        ledgerId: 7,
+        reason: 'Replay without a verified actor context.',
+      }),
+      (error) => error.code === 'STOCK_OUTBOX_REPLAY_PRINCIPAL_REQUIRED'
+    );
+    assert.throws(
+      () => replayStockInventoryOutbox(db, eventId, {
+        ledgerId: 7,
+        identityContext: { principalType: 'human', principalId: '42' },
+        reason: 'short',
+        confirmPeriodReopened: true,
+      }),
+      (error) => error.code === 'STOCK_OUTBOX_REPLAY_REASON_REQUIRED'
+    );
+
+    const replay = replayStockInventoryOutbox(db, eventId, {
+      ledgerId: 7,
+      identityContext: { principalType: 'human', principalId: '42' },
+      actorUsername: 'stock-admin',
+      reason: 'Accounting period was reopened and the original configuration rejection was corrected.',
+      confirmPeriodReopened: true,
+    });
+    assert.equal(replay.status, 'pending');
+    assert.equal(replay.replayCount, 1);
+    assert.equal(replay.replayedBy, 'human:42');
+    assert.equal(replay.payloadUnchanged, true);
+
+    const row = db.prepare('SELECT status, attempts, replay_count, last_replayed_by FROM stock_inventory_outbox WHERE id = ?').get(eventId);
+    assert.equal(row.status, 'pending');
+    assert.equal(row.attempts, 0);
+    assert.equal(row.replay_count, 1);
+    assert.equal(row.last_replayed_by, 'human:42');
+    assert.equal(db.prepare('SELECT posting_status FROM inventory_movements WHERE id = ?').get(original.movementId)?.posting_status, 'pending');
+    const audit = db.prepare('SELECT principal_type, principal_id, actor_username, reason, confirmed_period_reopened FROM stock_inventory_outbox_replays WHERE outbox_event_id = ?').get(eventId);
+    assert.equal(audit.principal_type, 'human');
+    assert.equal(audit.principal_id, '42');
+    assert.equal(audit.actor_username, 'stock-admin');
+    assert.equal(audit.confirmed_period_reopened, 1);
+    assert.match(audit.reason, /period was reopened/);
+    assert.throws(() => db.prepare('UPDATE stock_inventory_outbox_replays SET reason = ? WHERE outbox_event_id = ?').run('tampered', eventId), /append-only/);
+    assert.throws(() => db.prepare('DELETE FROM stock_inventory_outbox_replays WHERE outbox_event_id = ?').run(eventId), /append-only/);
+
+    const after = db.prepare('SELECT idempotency_key, payload_json FROM stock_inventory_outbox WHERE id = ?').get(eventId);
+    assert.equal(after.idempotency_key, original.idempotency_key);
+    assert.equal(after.payload_json, original.payload_json);
+
+    const sent = [];
+    const delivery = await dispatchSharedOutbox(db, {
+      tableName: 'stock_inventory_outbox',
+      sourceSystem: 'entry.stock',
+      requestPrefix: 'req_stk_inv_replay',
+      erpBooksBaseUrl: 'https://books.example.test',
+      moduleGuid: '11111111-1111-4111-8111-111111111111',
+      fetchImpl: async (_url, options) => {
+        sent.push({
+          idempotencyKey: options.headers['Idempotency-Key'],
+          payload: JSON.parse(options.body),
+        });
+        return { ok: true, status: 201, json: async () => ({ eventId: 801, journalEntryId: 901 }) };
+      },
+      ledgerId: 7,
+    });
+    assert.equal(delivery.posted, 1);
+    assert.equal(sent[0].idempotencyKey, original.idempotency_key);
+    assert.equal(db.prepare('SELECT status FROM stock_inventory_outbox WHERE id = ?').get(eventId).status, 'posted');
+    assert.throws(
+      () => replayStockInventoryOutbox(db, eventId, {
+        ledgerId: 7,
+        identityContext: { principalType: 'human', principalId: '42' },
+        reason: 'Attempt to replay a Books-posted event should be rejected.',
+      }),
+      (error) => error.code === 'STOCK_OUTBOX_EVENT_ALREADY_POSTED'
+    );
+  } finally {
+    db.close();
+  }
+});
+
+
+test('#1110: committed Stock command and immutable Books event recover after the Stock database is closed and reopened', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-stock-outbox-restart-'));
+  const databasePath = path.join(tempDir, 'stock.db');
+  let db = openStockDatabase(databasePath);
+  try {
+    const inventory = createInventory(db, { entityId: 'entity-stock-restart-test' });
+    const item = inventory.createInventoryItem({
+      sku: 'RESTART-01',
+      name: 'Restart Recovery Item',
+      costingMethod: 'fifo',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 9);
+    const operation = {
+      movementDate: '2026-12-30',
+      quantity: 4,
+      unitCost: '7.50',
+      offsetAccountId: 1100,
+    };
+    const original = inventory.recordInventoryPurchase(item.id, operation, 9, null, 'stock-command-restart-001');
+    const originalOutbox = db.prepare('SELECT idempotency_key, payload_json, aggregate_id FROM stock_inventory_outbox WHERE id = ?')
+      .get(original.posting.outboxEventId);
+    db.close();
+
+    db = openStockDatabase(databasePath);
+    const restartedInventory = createInventory(db, { entityId: 'entity-stock-restart-test' });
+    const commandReplay = restartedInventory.recordInventoryPurchase(item.id, operation, 9, null, 'stock-command-restart-001');
+    assert.equal(commandReplay.idempotentReplay, true);
+    assert.equal(commandReplay.posting.outboxEventId, original.posting.outboxEventId);
+
+    const sent = [];
+    const delivery = await dispatchSharedOutbox(db, {
+      tableName: 'stock_inventory_outbox',
+      sourceSystem: 'entry.stock',
+      requestPrefix: 'req_stk_restart',
+      erpBooksBaseUrl: 'https://books.example.test',
+      moduleGuid: null,
+      fetchImpl: async (_url, options) => {
+        sent.push({
+          idempotencyKey: options.headers['Idempotency-Key'],
+          payload: JSON.parse(options.body),
+        });
+        return { ok: true, status: 201, json: async () => ({ eventId: 901, journalEntryId: 902 }) };
+      },
+      ledgerId: 9,
+      onPosted: (event, _payload, _body, acknowledgement) => {
+        db.prepare("UPDATE inventory_movements SET journal_entry_id = ?, posting_status = 'posted' WHERE id = ? AND ledger_id = ?")
+          .run(Number(acknowledgement.journalEntryId), Number(event.aggregate_id), 9);
+      },
+    });
+    assert.equal(delivery.posted, 1);
+    assert.equal(sent[0].idempotencyKey, originalOutbox.idempotency_key);
+    assert.equal(sent[0].payload.payload?.movementId, Number(originalOutbox.aggregate_id), `Unexpected Books request body: ${JSON.stringify(sent[0].payload)}`);
+    assert.equal(db.prepare('SELECT status FROM stock_inventory_outbox WHERE id = ?').get(original.posting.outboxEventId).status, 'posted');
+    assert.equal(db.prepare('SELECT posting_status FROM inventory_movements WHERE id = ?').get(Number(originalOutbox.aggregate_id)).posting_status, 'posted');
+  } finally {
+    db.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('#1200: Stock purchase, sale, and count bind original operator provenance and preserve it across replay and different dispatcher', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventory = createInventory(db, { entityId: 'entity-stock-prov-test' });
+    const stockOperator = { id: 'stock-op-11', username: 'operator_alice', role: 'operator', permissions: ['journal.create'] };
+
+    const item = inventory.createInventoryItem({
+      sku: 'PROV-01',
+      name: 'Provenance Widget',
+      costingMethod: 'weighted_average',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 7, stockOperator);
+
+    const buy = inventory.recordInventoryPurchase(
+      item.id,
+      { movementDate: '2026-12-30', quantity: 10, unitCost: '10.00', offsetAccountId: 1100 },
+      7,
+      stockOperator,
+      'stock-prov-buy-1'
+    );
+    const sell = inventory.recordInventorySale(
+      item.id,
+      { movementDate: '2026-12-30', quantity: 3 },
+      7,
+      stockOperator,
+      'stock-prov-sell-1'
+    );
+    const count = inventory.recordPhysicalCount(
+      item.id,
+      { movementDate: '2026-12-30', countedQuantity: 6 },
+      7,
+      stockOperator,
+      'stock-prov-count-1'
+    );
+
+    for (const [label, res, expectedAction] of [
+      ['purchase', buy, 'stock.inventory.purchase'],
+      ['sale', sell, 'stock.inventory.sale'],
+      ['count', count, 'stock.inventory.count_adjustment'],
+    ]) {
+      const row = db.prepare('SELECT initiating_provenance_json FROM stock_inventory_outbox WHERE id = ?')
+        .get(res.posting.outboxEventId);
+      assert.ok(row?.initiating_provenance_json, `${label} must persist initiating_provenance_json`);
+      const prov = JSON.parse(row.initiating_provenance_json);
+      assert.equal(prov.initiatingActorId, 'stock-op-11');
+      assert.equal(prov.initiatingActorType, 'human');
+      assert.equal(prov.sourceActionRef, expectedAction);
+      assert.match(prov.sourceRecordRef, /^inventory_movements:\d+$/);
+    }
+
+    // Dead-letter the purchase event, then replay under a DIFFERENT user (replayer_charlie)
+    db.prepare("UPDATE stock_inventory_outbox SET status = 'dead_letter', last_error = 'Temporary failure' WHERE id = ?")
+      .run(buy.posting.outboxEventId);
+    replayStockInventoryOutbox(db, buy.posting.outboxEventId, {
+      ledgerId: 7,
+      identityContext: { principalType: 'human', principalId: '88', username: 'replayer_charlie' },
+      reason: 'Replaying after transient Books rejection.',
+    });
+
+    // Dispatch all 3 events; verify signed X-Entry-Provenance-Auth (v2.) carries original operator_alice ('stock-op-11')
+    const captured = [];
+    const delivery = await dispatchSharedOutbox(db, {
+      tableName: 'stock_inventory_outbox',
+      sourceSystem: 'entry.stock',
+      requestPrefix: 'req_stk_prov',
+      erpBooksBaseUrl: 'https://books.example.test',
+      moduleGuid: null,
+      fetchImpl: async (_url, options) => {
+        captured.push({
+          provenanceAuth: options.headers['X-Entry-Provenance-Auth'],
+          body: JSON.parse(options.body),
+        });
+        return { ok: true, status: 201, json: async () => ({ eventId: 500 + captured.length, journalEntryId: 600 + captured.length }) };
+      },
+      ledgerId: 7,
+    });
+    assert.equal(delivery.posted, 3);
+    assert.equal(captured.length, 3);
+    for (const req of captured) {
+      assert.ok(String(req.provenanceAuth || '').startsWith('v2.'), 'Expected signed v2. X-Entry-Provenance-Auth header');
+      assert.equal(req.body.provenance?.initiatingActorId, 'stock-op-11');
+      assert.equal(req.body.provenance?.initiatingActorType, 'human');
+    }
+  } finally {
+    db.close();
+  }
+});

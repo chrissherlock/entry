@@ -7,7 +7,7 @@
 | **Canonical Module Key** | `entry.stock` (`stock`) |
 | **Codebase Path** | `apps/stock/` |
 | **Canonical UI / API Mount** | `/stock` (v2 workbench `/v2/#stock`) and `/stock/api/v1/*` |
-| **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md) |
+| **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0029](../../adr/0029-stock-perpetual-inventory-posting-through-books-api.md) |
 | **Last Source Audit** | 2026-12-22 |
 
 ---
@@ -33,7 +33,7 @@ Because the same product may be purchased at different prices over time (for exa
 
 ### 1.2 Where `Entry.Stock` Fits in Entry.ERP
 
-`Entry.Stock` is the **authoritative perpetual inventory, warehouse, and consumables subledger**. It supplies goods-receipt confirmation for 3-way matching in `Entry.Payables` and receives stock consumption allocations from `Entry.Projects`. Its current Books integration is not one uniform event stream: the perpetual-inventory purchase/sale/count service currently creates Books journals through an in-process Books service path, while the separate consumables workflow emits `STOCK_CONSUMABLE_PURCHASED`, `STOCK_CONSUMABLE_CONSUMED`, and `STOCK_CONSUMABLE_ADJUSTED` through `stock_outbox`. The in-process path is recorded as current implementation but is not conformant with the published API-only module boundary; `stock.received`, `stock.dispatched`, and `stock.shrinkage` below are target/specification names, not verified current Books event contracts. See the [source-verified Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md) and #1109.
+`Entry.Stock` is the **authoritative perpetual inventory, warehouse, and consumables subledger**. It supplies goods-receipt confirmation for 3-way matching in `Entry.Payables` and receives stock consumption allocations from `Entry.Projects`. Its Books integration uses two distinct outbox contracts: core perpetual-inventory purchase/sale/count operations write a ledger-scoped `stock_inventory_outbox` intent in the same Stock transaction as the movement and quantity/value projection, then deliver signed `STOCK_INVENTORY_PURCHASED`, `STOCK_INVENTORY_SOLD`, or `STOCK_INVENTORY_COUNT_ADJUSTED` events through the published Books `POST /api/v1/ledger-events` endpoint; consumables continue to use the separate `stock_outbox` and `STOCK_CONSUMABLE_*` events. Books owns account validation, control-account checks and journal creation. The core API-boundary/recovery implementation is tracked by [#1110](https://github.com/chrissherlock/entry/issues/1110) and its ADR-0029; it is not a cross-database ACID transaction, and pending/dead-lettered deliveries remain explicit exceptions until Books acknowledgement is durably stored. See the [source-verified Cross-Module Accounting Posting Rules Register](../accounting-posting-rules-register.md) and #1109.
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,7 @@ flowchart LR
 
     PAYABLES -.->|"Goods Received Note<br/>& Landed Costs"| STOCK
     RECV -.->|"Sales Order /<br/>Dispatch Qty"| STOCK
-    STOCK -->|"In-process journal path<br/>(perpetual inventory; boundary gap)"| BOOKS
+    STOCK -->|"Signed API events<br/>(perpetual inventory outbox)"| BOOKS
     STOCK -->|"Consumables outbox<br/>(STOCK_CONSUMABLE_*)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| STOCK
     STOCK -->|"Material Cost<br/>Allocation"| PROJECTS
@@ -71,7 +71,8 @@ flowchart LR
 | :--- | :--- | :--- |
 | `#159` | Move Inventory Service cleanly into `apps/stock/` (`Entry.Stock`) | Enforces bounded-context isolation under `ADR-0008`. |
 | `#28` | Add multi-location warehouses, UoM conversions, value-neutral transfers, landed costs, and reorder alerts (`warehouse-engine.js`) | Supports multi-site operations without corrupting inventory valuation during internal moves. |
-| `#80`, `#94`, `#113`, `#205`, `#496` | Wire `stock_outbox` to the shared resilient outbox dispatcher with ordered delivery, idempotency, Books acknowledgements, and recovery APIs | Prevents duplicate COGS/inventory journals and guarantees tie-out with `1300` Inventory Asset. |
+| `#80`, `#94`, `#113`, `#205`, `#496` | Wire consumables `stock_outbox` to the shared resilient dispatcher. | Keeps consumables event delivery idempotent and recoverable. |
+| [#1110](https://github.com/chrissherlock/entry/issues/1110) / ADR-0029 | Core perpetual inventory commits movement/value changes and `stock_inventory_outbox` intent together, then uses signed Books API events and Books acknowledgements. | Removes direct Books service/database access and makes the independent database hand-off idempotent and recoverable. |
 | Symmetric Rounding Fix | Round stock value adjustments symmetrically | Prevents directional penny drift across repeated stocktakes and partial weighted-average dispatches. |
 
 ### 2.2 Account & Ledger Decisions
@@ -122,19 +123,19 @@ flowchart TD
     START([Stock Event Initiated]) --> TYPE{Movement Type?}
     TYPE -->|Purchase Receipt| REC[Convert UoM & Capitalise<br/>Unit Cost + Landed Cost]
     REC --> LAYER[Append FIFO Layer /<br/>Recompute Weighted Average]
-    LAYER --> OUT1[Enqueue stock.received<br/>to stock_outbox]
+    LAYER --> OUT1[Enqueue STOCK_INVENTORY_PURCHASED<br/>to stock_inventory_outbox]
 
     TYPE -->|Sales Dispatch / Consume| CHECK{Sufficient Qty<br/>in Warehouse?}
     CHECK -->|No| FAIL[Fail Closed:<br/>STOCK_INSUFFICIENT_QUANTITY]
     CHECK -->|Yes| COST[Consume FIFO / FEFO Layers<br/>or WAC Unit Cost]
-    COST --> OUT2[Enqueue stock.dispatched<br/>to stock_outbox]
+    COST --> OUT2[Enqueue STOCK_INVENTORY_SOLD<br/>to stock_inventory_outbox]
 
     TYPE -->|Physical Stocktake| VAR[Compute Physical vs<br/>System Variance]
     VAR --> APPROVE{Independent Checker<br/>Approves Shrinkage?}
     APPROVE -->|No| HOLD[Hold Count in<br/>PENDING_APPROVAL]
-    APPROVE -->|Yes| OUT3[Enqueue stock.shrinkage<br/>to stock_outbox]
+    APPROVE -->|Yes| OUT3[Enqueue STOCK_INVENTORY_COUNT_ADJUSTED<br/>to stock_inventory_outbox]
 
-    OUT1 --> BOOKS[Dispatch to Entry.Books &<br/>Record Journal Ack]
+    OUT1 --> BOOKS[Signed API delivery to Entry.Books &<br/>Persist journal acknowledgement]
     OUT2 --> BOOKS
     OUT3 --> BOOKS
 ```
@@ -161,9 +162,9 @@ stateDiagram-v2
 | `STOCK_CONSUMABLE_PURCHASED` | Consumables purchase recorded | Consumables/inventory asset (or expense) | Cash, bank or payable | **CURRENT PRODUCER EVENT** — source-audited outbox path. |
 | `STOCK_CONSUMABLE_CONSUMED` | Consumables batch drawn down | Consumables expense / COGS | Inventory asset | **CURRENT PRODUCER EVENT** — not a perpetual-inventory sale event. |
 | `STOCK_CONSUMABLE_ADJUSTED` | Consumables adjustment recorded | Consumables/shrinkage expense or applicable adjustment role | Inventory asset | **CURRENT PRODUCER EVENT** — exact adjustment semantics remain payload-specific. |
-| `stock.received` | Target perpetual-inventory receipt contract | Inventory asset | AP control / other source | **PROPOSED / NOT VERIFIED** as a current Books event. |
-| `stock.dispatched` | Target perpetual-inventory sale/dispatch contract | COGS expense | Inventory asset | **PROPOSED / NOT VERIFIED** as a current Books event. |
-| `stock.shrinkage` | Target perpetual-inventory stocktake write-down contract | Shrinkage expense | Inventory asset | **PROPOSED / NOT VERIFIED** as a current Books event. |
+| `STOCK_INVENTORY_PURCHASED` | Core perpetual-inventory purchase | Inventory asset | Cash/bank or payable offset | **IMPLEMENTED ON #1110 BRANCH** — signed Books API event with Stock outbox and Books-owned account validation. |
+| `STOCK_INVENTORY_SOLD` | Core perpetual-inventory sale/COGS | COGS expense | Inventory asset | **IMPLEMENTED ON #1110 BRANCH** — signed Books API event with Stock outbox and Books-owned account validation. |
+| `STOCK_INVENTORY_COUNT_ADJUSTED` | Core perpetual-inventory count variance | Shrinkage/COGS expense or inventory asset | Inventory asset or shrinkage/COGS expense | **IMPLEMENTED ON #1110 BRANCH** — direction-aware signed Books API event with Stock outbox and Books-owned account validation. |
 
 ---
 
@@ -222,23 +223,30 @@ erDiagram
 
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
-- **Current asynchronous outbound (`stock_outbox` → `Entry.Books`):** The consumables workflow uses the shared resilient dispatcher with ordered delivery, idempotency keys, dead-letter recovery (`#496`), and Books journal acknowledgement storage. Its current event names are `STOCK_CONSUMABLE_PURCHASED`, `STOCK_CONSUMABLE_CONSUMED`, and `STOCK_CONSUMABLE_ADJUSTED`.
-- **Current perpetual-inventory purchase/sale/count path:** `apps/stock/inventory-service.js` invokes the Books journal service in-process and writes Stock movement state. This is source-confirmed behaviour, but it bypasses the receiving module's published API endpoint and therefore remains a boundary violation, not a conformant cross-module contract. Track correction under #1110; do not describe it as an outbox event.
-- **Target event names:** `stock.received`, `stock.dispatched`, and `stock.shrinkage` are not the current event names emitted by `stock_outbox` or verified as current Books contracts. They remain proposed until a separately approved, versioned producer/receiver contract is implemented.
+- **Core perpetual inventory (`stock_inventory_outbox` → `Entry.Books`):** Purchase, sale/COGS and count-adjustment operations commit the Stock movement, quantity/value projection and immutable Books event intent in one Stock transaction. The shared dispatcher sends `STOCK_INVENTORY_PURCHASED`, `STOCK_INVENTORY_SOLD` or `STOCK_INVENTORY_COUNT_ADJUSTED` through signed `POST /api/v1/ledger-events`. Stock requires an `Idempotency-Key` for each operation; command idempotency is separate from the stable outbox delivery key. Books validates account IDs/types and control-account ownership and returns both `eventId` and `journalEntryId`.
+- **Consumables (`stock_outbox` → `Entry.Books`):** The separate consumables workflow continues to use the shared resilient dispatcher, idempotency keys, dead-letter recovery (`#496`) and Books journal acknowledgement storage. Its event names remain `STOCK_CONSUMABLE_PURCHASED`, `STOCK_CONSUMABLE_CONSUMED` and `STOCK_CONSUMABLE_ADJUSTED`.
+- **Recovery semantics:** A Stock operation returns `201` only when Books posting and the local acknowledgement are durably recorded; it returns `202` while delivery remains pending/failed/dead-lettered. Retry must reuse the same immutable payload and delivery key. This is recoverable eventual consistency, not a distributed ACID transaction. Initiating-principal provenance and retry-actor semantics remain subject to #1102/#1103/#1104.
+- **Dead-letter recovery:** An authorised operator can replay a dead-lettered core inventory event through `POST /stock/api/v1/inventory-outbox/:id/replay`. Replay is ledger-scoped, requires a 10–1000 character reason and a verified human/integration principal, resets only delivery state/attempt counters, and records the prior rejection and replay actor in `stock_inventory_outbox_replays`. The immutable event payload, source identity and Books idempotency key are preserved. A rejection indicating a locked period additionally requires explicit confirmation that Books' period was reopened; the event date is never silently changed. `GET /stock/api/v1/inventory-outbox/:id/replays` exposes the replay history.
 
-**Perpetual inventory — current source path (boundary violation):**
+**Perpetual inventory — API/outbox posting boundary:**
 ```mermaid
 sequenceDiagram
     participant Op as Stock Operator
     participant Stock as Entry.Stock
-    participant Books as Books journal service
+    participant Outbox as stock_inventory_outbox
+    participant Books as Entry.Books API
 
-    Op->>Stock: Purchase / sale / count API
-    Stock->>Stock: Validate quantity and calculate FIFO/WAC
-    Stock->>Books: In-process journal-service call
-    Books-->>Stock: Journal result
-    Stock->>Stock: Persist movement and quantity projection
-    Stock-->>Op: Operation result
+    Op->>Stock: Purchase / sale / count + Idempotency-Key
+    Stock->>Stock: BEGIN Stock transaction
+    Stock->>Stock: Update quantity/value projection and append movement
+    Stock->>Outbox: Persist immutable event intent in same transaction
+    Stock->>Stock: COMMIT Stock transaction
+    Stock->>Books: Signed POST /api/v1/ledger-events
+    Books->>Books: Validate accounts, ownership, period and idempotency
+    Books->>Books: Commit ledger event inbox + journal
+    Books-->>Stock: eventId + journalEntryId
+    Stock->>Outbox: Persist acknowledgement under lease
+    Stock-->>Op: Posted, pending or dead-letter status
 ```
 
 **Consumables — current asynchronous contract:**
@@ -314,13 +322,15 @@ Base path: `/stock/api/v1`.
 | :--- | :--- | :--- |
 | `GET /status` | Module health, schema version, outbox backlog | Authenticated |
 | `GET /items` · `POST /items` | List or create perpetual inventory SKUs | `stock:item:read` / `:manage` |
-| `POST /items/:id/purchase` · `POST /items/:id/sale` | Record stock receipt (with landed cost) or COGS dispatch | `stock:movement:create` |
-| `POST /items/:id/count` | Submit or approve physical stocktake variance | `stock:movement:create` / `:approve` |
+| `POST /items/:id/purchase` · `POST /items/:id/sale` | Record stock receipt (with landed cost) or COGS dispatch; require `Idempotency-Key`; response is `201` when posted or `202` while delivery is unresolved | `stock:movement:create` |
+| `POST /items/:id/count` | Submit or approve physical stocktake variance; require `Idempotency-Key` for every submission | `stock:movement:create` / `:approve` |
 | `GET /items/:id/movements` | Inspect immutable movement & cost-layer ledger | `stock:movement:read` |
 | `POST /warehouses` · `POST /transfers` | Manage warehouses and value-neutral transfers | `stock:item:manage` / `stock:movement:create` |
 | `POST /consumables` · `POST /consumables/:id/{purchase,consume}` | Manage expiry-tracked consumables (FEFO) | `stock:movement:create` |
 | `GET /consumables/alerts` | Low-stock and approaching-expiry alert feed | `stock:item:read` |
-| `GET /outbox` · `POST /outbox/dispatch` | Inspect and recover outbox events (`#496`) | `stock:movement:approve` |
+| `GET /outbox` · `POST /outbox/dispatch` | Inspect outbox events and dispatch ready/failed deliveries (`#496`, `#1110`) | `stock:movement:approve` |
+| `POST /inventory-outbox/:id/replay` | Requeue one dead-lettered core inventory event without changing its payload or Books idempotency key; requires a reason and explicit period-reopen confirmation when applicable | `journal.create` |
+| `GET /inventory-outbox/:id/replays` | Inspect append-only replay history, including the authenticated principal, reason and prior rejection | `ledger.view` |
 | `GET /reconciliation/control-balances?asOf=YYYY-MM-DD` | Tie out total stock valuation to `1300` Inventory Asset | `stock:item:read` |
 
 ---

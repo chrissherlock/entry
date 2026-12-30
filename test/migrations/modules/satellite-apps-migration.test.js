@@ -8,6 +8,7 @@ import { createApp } from '../../../src/app.js';
 import { createPayroll } from '../../../apps/payroll/payroll-service.js';
 import { createLoanAudit } from '../../../apps/loans/loan-audit-service.js';
 import { createInventory } from '../../../apps/stock/inventory-service.js';
+import { openStockDatabase } from '../../../apps/stock/db.js';
 
 test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQLite DBs, lossless migration, and Entry financial authority', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-erp-satellites-'));
@@ -144,7 +145,7 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
 
     const recomputeRes = await fetch(`${base}/loans/api/v1/facilities/${legacyFacility.id}/recompute`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, 'Idempotency-Key': 'satellite-stock-purchase-001' },
       body: JSON.stringify({ startDate: '2026-01-01', endDate: '2026-01-05' }),
     });
     assert.equal(recomputeRes.status, 200);
@@ -163,7 +164,7 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
 
     const purchaseRes = await fetch(`${base}/stock/api/v1/items/${legacyItem.id}/purchase`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, 'Idempotency-Key': 'satellite-stock-purchase-001' },
       body: JSON.stringify({
         movementDate: '2026-01-20',
         quantity: 10,
@@ -172,20 +173,86 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
         notes: 'Stocked via Entry.Stock',
       }),
     });
-    assert.equal(purchaseRes.status, 201);
+    assert.ok([201, 202].includes(purchaseRes.status));
     const purchaseBody = await purchaseRes.json();
     assert.equal(purchaseBody.item.quantityOnHand, 10);
-    assert.ok(purchaseBody.journalEntry.id > 0);
+    if (purchaseRes.status === 201) {
+      assert.equal(purchaseBody.posting.status, 'posted');
+      assert.ok(purchaseBody.posting.journalEntryId > 0);
+    } else {
+      assert.ok(['pending', 'failed', 'dead_letter'].includes(purchaseBody.posting.status));
+      assert.ok(purchaseBody.posting.outboxEventId > 0);
+    }
     // Entry's legacy inventory_items row was NOT mutated (operational state lives in stock.db)
     const legacyQtyInEntry = ctx.db
       .prepare('SELECT quantity_on_hand AS qty FROM inventory_items WHERE id = ?')
       .get(legacyItem.id).qty;
     assert.equal(legacyQtyInEntry, 0);
     // Entry's authoritative ledger DID record the balanced financial journal entry
+    assert.equal(purchaseRes.status, 201, 'the isolated Books API should acknowledge the immediate Stock outbox delivery in this integration test');
     const postedInvJe = ctx.db
       .prepare('SELECT id FROM journal_entries WHERE id = ?')
-      .get(purchaseBody.journalEntry.id);
+      .get(purchaseBody.posting.journalEntryId);
     assert.ok(postedInvJe);
+
+    // The real Stock HTTP -> shared outbox -> Books HTTP path must preserve the
+    // initiating human operator in Books, independently of the dispatcher audit.
+    const stockLedgerEvent = ctx.db.prepare(`
+      SELECT initiating_actor_id, initiating_actor_type, initiating_actor_label,
+             dispatcher_actor_id, provenance_verified, source_action_ref, source_record_ref
+      FROM ledger_events_inbox
+      WHERE id = ?
+    `).get(Number(purchaseBody.posting.ledgerEventId));
+    assert.ok(stockLedgerEvent, 'Books must persist the Stock ledger-event inbox record');
+    assert.equal(String(stockLedgerEvent.initiating_actor_id), String(ownerUser.id));
+    assert.equal(stockLedgerEvent.initiating_actor_type, 'human');
+    assert.equal(stockLedgerEvent.initiating_actor_label, 'ERP Operator');
+    assert.ok(stockLedgerEvent.dispatcher_actor_id, 'Books must separately persist the authenticated dispatcher actor');
+    assert.equal(Number(stockLedgerEvent.provenance_verified), 1);
+    assert.equal(stockLedgerEvent.source_action_ref, 'stock.inventory.purchase');
+    assert.match(stockLedgerEvent.source_record_ref, /^inventory_movements:\d+$/);
+
+    // Dead-letter replay must reuse the original Books event identity and must not duplicate the journal.
+    const journalCountBeforeReplay = ctx.db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count;
+    const stockDb = openStockDatabase(path.join(tmpDir, 'apps', 'stock', `${sys.slug}.db`));
+    try {
+      const stockValuation = stockDb.prepare(`
+        SELECT quantity_on_hand AS quantityOnHand, total_value_cents AS totalValueCents
+        FROM inventory_items WHERE id = ? AND ledger_id = ?
+      `).get(legacyItem.id, ledger.id);
+      assert.equal(Number(stockValuation.quantityOnHand), purchaseBody.item.quantityOnHand);
+      assert.equal(Number(stockValuation.totalValueCents), purchaseBody.item.totalValueCents);
+      const booksInventoryBalance = ctx.ledger.listAccounts(ledger.id)
+        .find((account) => Number(account.id) === Number(invAssetAcc.id)).balanceCents;
+      assert.equal(booksInventoryBalance, Number(stockValuation.totalValueCents), 'Stock valuation must reconcile to the authoritative Books inventory control account');
+
+      stockDb.prepare("UPDATE stock_inventory_outbox SET status = 'dead_letter', last_error = 'Simulated permanent rejection after Books commit' WHERE id = ?")
+        .run(purchaseBody.posting.outboxEventId);
+    } finally {
+      stockDb.close();
+    }
+    const replayRes = await fetch(`${base}/stock/api/v1/inventory-outbox/${purchaseBody.posting.outboxEventId}/replay`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ reason: 'Reconcile the simulated dead-letter after confirming the original Books commit.' }),
+    });
+    assert.equal(replayRes.status, 200);
+    const replayBody = await replayRes.json();
+    assert.equal(replayBody.status, 'posted');
+    assert.equal(replayBody.journalEntryId, purchaseBody.posting.journalEntryId);
+    assert.equal(replayBody.ledgerEventId, purchaseBody.posting.ledgerEventId);
+    assert.equal(replayBody.replayCount, 1);
+    assert.equal(replayBody.delivery.posted, 1);
+    assert.equal(ctx.db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count, journalCountBeforeReplay);
+
+    const replayHistoryRes = await fetch(`${base}/stock/api/v1/inventory-outbox/${purchaseBody.posting.outboxEventId}/replays`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(replayHistoryRes.status, 200);
+    const replayHistory = await replayHistoryRes.json();
+    assert.equal(replayHistory.replays.length, 1);
+    assert.equal(replayHistory.replays[0].principalType, 'human');
+    assert.equal(replayHistory.replays[0].actorUsername, 'ops.user');
 
     // --- Entry.Pay (/payroll) ---
     const payHtml = await fetch(`${base}/payroll/`);

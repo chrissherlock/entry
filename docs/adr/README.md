@@ -59,7 +59,8 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0027](0027-supplier-payment-settlement-across-payables-treasury-and-books.md) | Supplier Payment Settlement Across Payables, Treasury and Books | Accepted & Implemented |
 | [ADR-0028 (Domain Strategy)](0028-build-integrate-or-defer-manufacturing-crm-hr.md) | Build, Integrate, or Defer Strategy for Manufacturing, CRM, and HR Domains | Accepted |
 | [ADR-0028 (Security)](0028-cross-module-service-authentication-and-credential-lifecycle.md) | Cross-Module Service Authentication & Credential Lifecycle | Proposed |
-| [ADR-0029](0029-cross-module-delegation-and-producer-grants.md) | Cross-Module Delegation & Producer-to-Capability Grants | Proposed |
+| [ADR-0029 (Security)](0029-cross-module-delegation-and-producer-grants.md) | Cross-Module Delegation & Producer-to-Capability Grants | Proposed |
+| [ADR-0029 (Stock)](0029-stock-perpetual-inventory-posting-through-books-api.md) | Stock Perpetual Inventory Posting Through the Books API | Proposed — implementation and acceptance pending #1110 |
 | [ADR-0030](0030-cross-module-policy-governance-and-receiver-enforcement.md) | Cross-Module Policy Governance & Receiver Enforcement | Proposed |
 | [ADR-0031](0031-cross-module-security-envelope-and-transport-convergence.md) | Cross-Module Security Envelope & Transport Convergence | Proposed |
 | [ADR-0032](0032-consolidate-cross-module-security-mechanisms.md) | Consolidate Cross-Module Security Mechanisms | Proposed |

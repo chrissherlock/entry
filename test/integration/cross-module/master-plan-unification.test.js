@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { createApp } from '../../../src/app.js';
 import { withTransaction } from '../../../packages/shared-runtime/index.js';
-import { signModuleDispatchHeader, signModuleProvenanceHeader } from '../../../packages/shared-config/index.js';
+import { normalizeProvenanceEnvelope, signModuleDispatchHeader, signModuleProvenanceHeader } from '../../../packages/shared-config/index.js';
 import { openIdentityDatabase, createSharedIdentity } from '../../../packages/shared-identity/index.js';
 import { createStandaloneLeasingApp } from '../../../apps/leasing/app.js';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
@@ -562,52 +562,69 @@ test('Master Plan Verification: Shared Identity, Nested Tx Safety, Per-System Co
     const jeId1 = dispatchBody.results[0].journalEntryId;
     assert.ok(jeId1 > 0);
 
-    // Verify idempotent replay directly against erp.books does NOT create a duplicate journal entry
+    // Verify idempotent replay directly against erp.books does NOT create a duplicate journal entry.
+    // Check the Books provenance query, then replay the exact immutable event stored
+    // by Leasing. A hand-authored approximation can omit fields and must be rejected.
     const provTraceRes = await fetch(
       `${erpBooksBase}/api/v1/ledger-events/provenance?idempotencyKey=${encodeURIComponent(idemCommence)}`,
       { headers: { Cookie: cookie } }
     );
     assert.equal(provTraceRes.status, 200);
     const provTrace = await provTraceRes.json();
-    const replayProvenance = {
-      contractVersion: 1,
-      initiatingActorId: provTrace.identities.initiatingPrincipal.id,
-      initiatingActorType: provTrace.identities.initiatingPrincipal.type,
-      initiatingActorLabel: provTrace.identities.initiatingPrincipal.label,
-      initiatedAt: provTrace.identities.initiatingPrincipal.initiatedAt,
-      sourceActionRef: provTrace.links.sourceActionRef,
-      sourceRecordRef: provTrace.links.sourceRecordRef || '',
-      sourceAuditRef: provTrace.links.sourceAuditRef || '',
-      sourceEventRef: provTrace.links.sourceEventRef || '',
-      reason: '',
-      parentEventRef: '',
+
+    const replayDb = openLeasingDatabase(standaloneLeasingDbPath);
+    let originalOutboxEvent;
+    try {
+      originalOutboxEvent = replayDb.prepare(`
+        SELECT event_type, entity_id, ledger_id, effective_date, external_ref,
+               description, payload_json, initiating_provenance_json
+        FROM outbox_events
+        WHERE idempotency_key = ?
+      `).get(idemCommence);
+    } finally {
+      replayDb.close();
+    }
+    assert.ok(originalOutboxEvent, 'Expected the original Leasing outbox event to remain durable');
+    const originalProvenance = originalOutboxEvent.initiating_provenance_json
+      ? normalizeProvenanceEnvelope(JSON.parse(originalOutboxEvent.initiating_provenance_json))
+      : null;
+    assert.ok(originalProvenance, 'The original Leasing event must carry initiating provenance');
+    assert.equal(String(originalProvenance.initiatingActorId), String(provTrace.identities.initiatingPrincipal.id));
+    assert.equal(originalProvenance.initiatingActorType, provTrace.identities.initiatingPrincipal.type);
+    assert.equal(originalProvenance.initiatingActorLabel, provTrace.identities.initiatingPrincipal.label);
+
+    const replayHeaders = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'fetch',
+      Cookie: cookie,
+      'Idempotency-Key': idemCommence,
+      'X-Entity-Id': originalOutboxEvent.entity_id,
+      'X-Ledger-Id': String(originalOutboxEvent.ledger_id),
+      'X-Entry-Module-Auth': signModuleDispatchHeader({
+        moduleKey: 'erp.leasing',
+        moduleGuid: '',
+        idempotencyKey: idemCommence,
+      }),
+      'X-Entry-Provenance-Auth': signModuleProvenanceHeader({
+        moduleKey: 'erp.leasing',
+        moduleGuid: '',
+        idempotencyKey: idemCommence,
+        provenance: originalProvenance,
+      }),
     };
     const replayRes = await fetch(`${erpBooksBase}/api/v1/ledger-events`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'fetch',
-        Cookie: cookie,
-        'Idempotency-Key': idemCommence,
-        'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: 'erp.leasing', moduleGuid: '', idempotencyKey: idemCommence }),
-        'X-Entry-Provenance-Auth': signModuleProvenanceHeader({ moduleKey: 'erp.leasing', moduleGuid: '', idempotencyKey: idemCommence, provenance: replayProvenance }),
-      },
+      headers: replayHeaders,
       body: JSON.stringify({
-        eventType: 'lease.commenced',
+        eventType: originalOutboxEvent.event_type,
         sourceSystem: 'erp.leasing',
-        entityId: 'entity-au-hq',
-        ledgerId: 1,
-        effectiveDate: '2026-01-01',
-        externalRef: 'ML-2026-01',
-        description: 'Master Equipment Lease 2026 · lease.commenced',
-        provenance: replayProvenance,
-        payload: {
-          role: 'LESSEE',
-          leaseType: 'finance',
-          contractId: contract.id,
-          contractNumber: 'ML-2026-01',
-          amountCents: 1650000,
-        },
+        entityId: originalOutboxEvent.entity_id,
+        ledgerId: Number(originalOutboxEvent.ledger_id),
+        effectiveDate: originalOutboxEvent.effective_date,
+        externalRef: originalOutboxEvent.external_ref,
+        description: originalOutboxEvent.description,
+        payload: JSON.parse(originalOutboxEvent.payload_json),
+        provenance: originalProvenance,
       }),
     });
     const replayBody = await replayRes.json();

@@ -55,6 +55,78 @@ export function ensureStockAppSchema(db) {
       ON inventory_items(ledger_id, is_active, sku);
     CREATE INDEX IF NOT EXISTS idx_inventory_movements_item
       ON inventory_movements(item_id, movement_date, id);
+    CREATE TABLE IF NOT EXISTS stock_inventory_outbox (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      request_key TEXT NOT NULL,
+      request_payload_hash TEXT NOT NULL,
+      operation_response_json TEXT,
+      event_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      aggregate_id INTEGER NOT NULL,
+      effective_date TEXT NOT NULL,
+      external_ref TEXT NOT NULL,
+      description TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      initiating_provenance_json TEXT,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'posted', 'failed', 'dead_letter')),
+      journal_entry_id INTEGER,
+      ledger_event_id INTEGER,
+      request_id TEXT,
+      response_json TEXT,
+      last_error TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      replay_count INTEGER NOT NULL DEFAULT 0,
+      last_replayed_at TEXT,
+      last_replayed_by TEXT,
+      next_retry_at TEXT,
+      lease_token TEXT,
+      lease_expires_at TEXT,
+      posted_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_inventory_outbox_request
+      ON stock_inventory_outbox(ledger_id, request_key);
+
+    CREATE TABLE IF NOT EXISTS stock_inventory_commands (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL,
+      request_key TEXT NOT NULL,
+      request_payload_hash TEXT NOT NULL,
+      response_json TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (ledger_id, request_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_stock_inventory_outbox_delivery
+      ON stock_inventory_outbox(ledger_id, status, next_retry_at, id);
+    CREATE INDEX IF NOT EXISTS idx_stock_inventory_outbox_movement
+      ON stock_inventory_outbox(ledger_id, aggregate_id, id);
+    CREATE TABLE IF NOT EXISTS stock_inventory_outbox_replays (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      outbox_event_id INTEGER NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      principal_type TEXT NOT NULL CHECK (principal_type IN ('human', 'integration')),
+      principal_id TEXT NOT NULL,
+      actor_username TEXT,
+      reason TEXT NOT NULL,
+      previous_status TEXT NOT NULL,
+      previous_error TEXT,
+      confirmed_period_reopened INTEGER NOT NULL DEFAULT 0 CHECK (confirmed_period_reopened IN (0, 1)),
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_stock_inventory_outbox_replays_event
+      ON stock_inventory_outbox_replays(ledger_id, outbox_event_id, id);
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_outbox_replays_no_update
+    BEFORE UPDATE ON stock_inventory_outbox_replays
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock inventory outbox replay history is append-only.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_outbox_replays_no_delete
+    BEFORE DELETE ON stock_inventory_outbox_replays
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock inventory outbox replay history is append-only.');
+    END;
 
     -- Layer 3: Consumables & Supplies (BUSINESS & PERSONAL)
     CREATE TABLE IF NOT EXISTS stock_consumable_items (
@@ -113,6 +185,11 @@ export function ensureStockAppSchema(db) {
       created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
   `);
+  const movementColumns = new Set(db.prepare('PRAGMA table_info(inventory_movements)').all().map((column) => column.name));
+  if (!movementColumns.has('posting_status')) {
+    // Existing rows already have a committed Books journal on the old path.
+    db.exec("ALTER TABLE inventory_movements ADD COLUMN posting_status TEXT NOT NULL DEFAULT 'posted' CHECK (posting_status IN ('pending', 'posted', 'dead_letter'))");
+  }
 }
 
 export function openStockDatabase(dbPath) {

@@ -2437,8 +2437,9 @@ export function createApp(dbOrCatalog, options = {}) {
     resolveSystemSlug: (req) => (isMultiDb ? req.system?.slug || 'default' : 'default'),
     resolveSourceEntryDb: (req) =>
       req.ctx?.db || ctxStore.getStore()?.db || fallbackCtx?.db || (isMultiDb ? null : dbOrCatalog),
-    resolveEntryLedger: () => ledger,
     resolveAccountingCommands: () => accountingCommands,
+    // Stock's factory intentionally ignores this Books service dependency; other modules still use their existing adapter.
+    resolveEntryLedger: () => ledger,
     resolveEntryTax: () => tax,
     resolveAudit: () => audit,
     requireAuth,
@@ -2466,7 +2467,9 @@ export function createApp(dbOrCatalog, options = {}) {
   const leaseApp = createLeaseApp(erpAppOpts);
   const treasuryApp = createTreasuryApp(erpAppOpts);
   const loanApp = createLoanApp({ ...erpAppOpts, treasuryApp });
-  const stockApp = createStockApp(erpAppOpts);
+  const stockAppOpts = { ...erpAppOpts };
+  delete stockAppOpts.resolveEntryLedger;
+  const stockApp = createStockApp(stockAppOpts);
   const payrollApp = createPayrollApp(erpAppOpts);
   const payablesApp = createPayablesApp(erpAppOpts);
   const receivablesApp = createReceivablesApp(erpAppOpts);

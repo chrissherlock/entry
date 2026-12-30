@@ -153,6 +153,10 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/run-ci-test-shard.mjs --suite=main --group=${{ matrix.group }}
+      # Keep the cross-module compatibility command explicit and run it once.
+      - name: Run cross-module compatibility gate
+        if: ${{ matrix.group == 'cross-cutting-contracts' }}
+        run: npm run check:compatibility
       # Per-file diagnostics are expensive and repeat the full suite. Run them
       # only after a failed group, to isolate cross-file or environment issues.
       - name: Diagnose test files independently after group failure

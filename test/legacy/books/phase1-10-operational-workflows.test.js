@@ -17,6 +17,8 @@ import { createPayables } from '../../../src/models/operations/payables.js';
 import { createReceivables } from '../../../src/models/operations/receivables.js';
 import { createApprovals, detectSodWarnings } from '../../../src/models/operations/approvals.js';
 import { createInventory } from '../../../apps/stock/inventory-service.js';
+import { openStockDatabase } from '../../../apps/stock/db.js';
+import { createLedgerEventsService } from '../../../src/models/accounting/ledger-events.js';
 import { createPayroll } from '../../../apps/payroll/payroll-service.js';
 
 
@@ -1969,9 +1971,35 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
   const payables = createPayables(db, ledger);
   const receivables = createReceivables(db, ledger, payables);
   const approvals = createApprovals(db, ledger, payables, receivables);
-  const inventory = createInventory(db, ledger);
+  const stockDb = openStockDatabase(':memory:');
+  t.after(() => stockDb.close());
+  const inventory = createInventory(stockDb, { entityId: 'default' });
+  const ledgerEvents = createLedgerEventsService(db, ledger);
   const payroll = createPayroll(db, ledger);
   const admin = auth.listUsers().find((u) => u.role === 'admin');
+
+  function dispatchStockInventoryOutbox() {
+    const rows = stockDb.prepare("SELECT * FROM stock_inventory_outbox WHERE status IN ('pending', 'failed') ORDER BY id").all();
+    for (const row of rows) {
+      const result = ledgerEvents.processLedgerEvent({
+        idempotencyKey: row.idempotency_key,
+        eventType: row.event_type,
+        sourceSystem: 'entry.stock',
+        entityId: row.entity_id,
+        ledgerId: row.ledger_id,
+        effectiveDate: row.effective_date,
+        externalRef: row.external_ref,
+        description: row.description,
+        payload: JSON.parse(row.payload_json),
+        verifiedModuleProducer: true,
+        actor: admin,
+      });
+      stockDb.prepare("UPDATE stock_inventory_outbox SET status = 'posted', journal_entry_id = ?, ledger_event_id = ? WHERE id = ?")
+        .run(result.journalEntryId, result.eventId, row.id);
+      stockDb.prepare("UPDATE inventory_movements SET journal_entry_id = ?, posting_status = 'posted' WHERE id = ?")
+        .run(result.journalEntryId, row.aggregate_id);
+    }
+  }
   const controller = auth.createUser({
     username: 'p10ctrl',
     givenName: 'Clara',
@@ -2086,19 +2114,22 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
     fifoItem.id,
     { movementDate: '2026-06-02', quantity: 10, unitCost: '10.00', offsetAccountId: cash.id },
     active.id,
-    admin
+    admin,
+    'stock-test:fifo-purchase-1'
   );
   inventory.recordInventoryPurchase(
     fifoItem.id,
     { movementDate: '2026-06-03', quantity: 10, unitCost: '20.00', offsetAccountId: cash.id },
     active.id,
-    admin
+    admin,
+    'stock-test:fifo-purchase-2'
   );
   const fifoSale = inventory.recordInventorySale(
     fifoItem.id,
     { movementDate: '2026-06-04', quantity: 12 },
     active.id,
-    admin
+    admin,
+    'stock-test:fifo-sale-1'
   );
   assert.equal(fifoSale.cogsCents, 14000); // $140.00
   assert.equal(fifoSale.item.quantityOnHand, 8);
@@ -2121,30 +2152,35 @@ test('Phase 10 enterprise 4-eyes approvals, SoD permissions, FIFO/weighted-avg i
     avgItem.id,
     { movementDate: '2026-06-02', quantity: 10, unitCost: '10.00', offsetAccountId: cash.id },
     active.id,
-    admin
+    admin,
+    'stock-test:avg-purchase-1'
   );
   inventory.recordInventoryPurchase(
     avgItem.id,
     { movementDate: '2026-06-03', quantity: 10, unitCost: '20.00', offsetAccountId: cash.id },
     active.id,
-    admin
+    admin,
+    'stock-test:avg-purchase-2'
   );
   const avgSale = inventory.recordInventorySale(
     avgItem.id,
     { movementDate: '2026-06-04', quantity: 4 },
     active.id,
-    admin
+    admin,
+    'stock-test:avg-sale-1'
   );
   assert.equal(avgSale.cogsCents, 6000); // 4 * $15 = $60.00
   const countAdj = inventory.recordPhysicalCount(
     avgItem.id,
     { movementDate: '2026-06-30', countedQuantity: 14 },
     active.id,
-    admin
+    admin,
+    'stock-test:avg-count-1'
   );
   assert.equal(countAdj.quantityDelta, -2);
   assert.equal(countAdj.adjustmentCents, 3000); // 2 * $15 = $30.00 shrinkage
   assert.equal(countAdj.item.totalValueCents, 21000); // 14 * $15 = $210.00
+  dispatchStockInventoryOutbox();
   assert.equal(ledger.listAccounts(active.id).find((a) => a.id === shrinkAcc.id).balanceCents, 3000);
 
   // 10C. Payroll Register & CSV Import
