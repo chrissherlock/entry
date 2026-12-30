@@ -15,7 +15,7 @@
 ## 2. Reconciled Registry Discrepancies
 
 - **Leasing outbox table:** Reconciled `CROSS_MODULE_CONTRACT_REGISTRY.leases.outboxTable` from stale `lease_events_outbox` to live `outbox_events`.
-- **Stock outbox table:** Reconciled `CROSS_MODULE_CONTRACT_REGISTRY.stock.outboxTable` from stale `stock_events_outbox` to live `stock_outbox` (consumables). Core perpetual-inventory direct `ledger.createJournalEntry` is recorded separately as `stock.direct.perpetual_inventory`, with outbox & provenance migration tracked by `#1110` / `#1200` / PR `#1199`.
+- **Stock outbox tables:** Reconciled `CROSS_MODULE_CONTRACT_REGISTRY.stock.outboxTable` to `stock_outbox` (consumables only). Core perpetual inventory uses the separate ledger-scoped `stock_inventory_outbox` and signed Books event path (`STOCK_INVENTORY_PURCHASED`, `STOCK_INVENTORY_SOLD`, `STOCK_INVENTORY_COUNT_ADJUSTED`, and `STOCK_INVENTORY_MOVEMENT_REVERSED` on #1202). The former direct `ledger.createJournalEntry` interaction remains recorded as `stock.direct.perpetual_inventory` with disposition `RETIRED`; it is not an active producer.
 - **Tax boundary:** Separated Tax posting (0 verified Tax-to-Books posting producers) from read-only statutory workpaper queries (`tax.query.books_workpapers`, `#1037`) and the declared-only Loan→Tax interest summary receiver (`loan.ingest.tax_interest_summary`, `#1037`).
 - **Operational acknowledgements & queries:** Assigned distinct contract IDs (`payroll.ack.deduction_acknowledged`, `treasury.ack.provider_remittance`, `books.query.control_balances`, `loans.query.treasury_cleared_balance`, `payables.handoff.treasury_batch`) rather than folding them into Books posting events.
 
