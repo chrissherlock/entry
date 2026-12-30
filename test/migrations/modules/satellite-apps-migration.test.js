@@ -188,9 +188,10 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
       .get(legacyItem.id).qty;
     assert.equal(legacyQtyInEntry, 0);
     // Entry's authoritative ledger DID record the balanced financial journal entry
+    assert.equal(purchaseRes.status, 201, 'the isolated Books API should acknowledge the immediate Stock outbox delivery in this integration test');
     const postedInvJe = ctx.db
       .prepare('SELECT id FROM journal_entries WHERE id = ?')
-      .get(purchaseBody.journalEntry.id);
+      .get(purchaseBody.posting.journalEntryId);
     assert.ok(postedInvJe);
 
     // --- Entry.Pay (/payroll) ---
