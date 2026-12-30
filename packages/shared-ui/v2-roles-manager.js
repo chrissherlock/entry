@@ -123,10 +123,15 @@ function formatActionLabel(action) {
   return ACTION_LABELS[action] || titleCase(action);
 }
 
-function formatCapabilityLabel(capKey) {
+function formatCapabilityLabel(capKey, currentModKey = '', moduleLabelMap = null) {
   const [modKey = '', resource = '', action = ''] = String(capKey || '').split(':');
   if (!resource || !action) return String(capKey || '');
-  return `${formatActionLabel(action)} ${formatResourceLabel(resource, modKey)}`;
+  const base = `${formatActionLabel(action)} ${formatResourceLabel(resource, modKey)}`;
+  if (currentModKey && modKey && modKey !== currentModKey) {
+    const modName = moduleLabelMap?.get(modKey) || titleCase(modKey);
+    return `${modName}: ${base}`;
+  }
+  return base;
 }
 
 const ACTION_SORT_ORDER = Object.freeze([
@@ -403,6 +408,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
               if (ia !== -1 && ib !== -1) return ia - ib;
               return a.action.localeCompare(b.action);
             });
+            const externalReqGroups = new Map();
             const checkboxesHtml = sortedCaps
               .map((cap) => {
                 const prereqs = prereqMap.get(cap.key) || [];
@@ -410,19 +416,48 @@ export async function renderV2RolesManager(container, capPayload = {}) {
                 const isChecked = draftSelected.has(cap.key);
                 const isLocked = !isChecked && missingPrereqs.length > 0;
                 const tooltip = isLocked
-                  ? `Requires: ${missingPrereqs.map(formatCapabilityLabel).join(', ')}`
+                  ? `Requires: ${missingPrereqs.map((p) => formatCapabilityLabel(p, mod.module, moduleLabelMap)).join(', ')}`
                   : formatCapabilityLabel(cap.key);
+
+                if (isLocked) {
+                  const externalMissing = missingPrereqs.filter((p) => {
+                    const [pMod, pRes] = String(p).split(':');
+                    return pMod !== mod.module || pRes !== resource;
+                  });
+                  if (externalMissing.length > 0) {
+                    const groupKey = externalMissing.join('|');
+                    if (!externalReqGroups.has(groupKey)) {
+                      externalReqGroups.set(groupKey, { actions: [], prereqs: externalMissing });
+                    }
+                    externalReqGroups.get(groupKey).actions.push(formatActionLabel(cap.action));
+                  }
+                }
+
                 return `<label title="${esc(tooltip)}" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 0;cursor:${isLocked ? 'not-allowed' : 'pointer'};opacity:${isLocked ? '0.45' : '1'};font-size:var(--text-sm);white-space:nowrap;">
                   <input type="checkbox" data-cap-toggle="${esc(cap.key)}" ${isChecked ? 'checked' : ''} ${isLocked ? 'disabled' : ''} />
                   <span>${esc(formatActionLabel(cap.action))}</span>
                 </label>`;
               })
               .join('');
+
+            const externalHintHtml = externalReqGroups.size > 0
+              ? `<div style="margin-top:2px;font-size:12px;color:var(--ux-text-secondary);line-height:1.45;">${[...externalReqGroups.values()]
+                  .map(({ actions, prereqs }) => {
+                    const verb = actions.length === 1 ? 'requires' : 'require';
+                    const linksHtml = prereqs
+                      .map((p) => `<button type="button" data-grant-prereq="${esc(p)}" style="background:none;border:none;padding:0;font:inherit;color:var(--ux-accent,#2563eb);text-decoration:underline;cursor:pointer;">${esc(formatCapabilityLabel(p, mod.module, moduleLabelMap))}</button>`)
+                      .join(' + ');
+                    return `<span>${esc(actions.join(', '))} ${verb} ${linksHtml}</span>`;
+                  })
+                  .join(' <span style="opacity:0.5;">·</span> ')}</div>`
+              : '';
+
             const borderTop = idx > 0 ? 'border-top:1px solid var(--ux-border);' : '';
             return `<tr>
-              <td style="${borderTop}padding:6px 14px 6px 0;font-weight:600;font-size:var(--text-xs);color:var(--ux-text-secondary);white-space:nowrap;width:165px;vertical-align:middle;">${esc(formatResourceLabel(resource, mod.module))}</td>
-              <td style="${borderTop}padding:4px 0;vertical-align:middle;">
+              <td style="${borderTop}padding:6px 14px 6px 0;font-weight:600;font-size:var(--text-xs);color:var(--ux-text-secondary);white-space:nowrap;width:165px;vertical-align:top;">${esc(formatResourceLabel(resource, mod.module))}</td>
+              <td style="${borderTop}padding:4px 0 6px;vertical-align:top;">
                 <div style="display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;">${checkboxesHtml}</div>
+                ${externalHintHtml}
               </td>
             </tr>`;
           })
@@ -696,6 +731,17 @@ export async function renderV2RolesManager(container, capPayload = {}) {
     if (nameEl) nameEl.addEventListener('input', (e) => { draftName = e.target.value; });
     const descEl = container.querySelector('#v2-role-desc');
     if (descEl) descEl.addEventListener('input', (e) => { draftDesc = e.target.value; });
+
+    container.querySelectorAll('[data-grant-prereq]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const prereqKey = btn.getAttribute('data-grant-prereq');
+        if (!prereqKey) return;
+        for (const dep of computeClientClosure([prereqKey], prereqMap)) {
+          draftSelected.add(dep);
+        }
+        render();
+      });
+    });
 
     container.querySelectorAll('[data-cap-toggle]').forEach((cb) => {
       cb.addEventListener('change', () => {
