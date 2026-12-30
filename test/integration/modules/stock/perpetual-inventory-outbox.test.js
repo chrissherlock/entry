@@ -279,6 +279,8 @@ test('#1110: dead-letter replay is scoped, reasoned, actor-attributed and preser
     assert.equal(audit.actor_username, 'stock-admin');
     assert.equal(audit.confirmed_period_reopened, 1);
     assert.match(audit.reason, /period was reopened/);
+    assert.throws(() => db.prepare('UPDATE stock_inventory_outbox_replays SET reason = ? WHERE outbox_event_id = ?').run('tampered', eventId), /append-only/);
+    assert.throws(() => db.prepare('DELETE FROM stock_inventory_outbox_replays WHERE outbox_event_id = ?').run(eventId), /append-only/);
 
     const after = db.prepare('SELECT idempotency_key, payload_json FROM stock_inventory_outbox WHERE id = ?').get(eventId);
     assert.equal(after.idempotency_key, original.idempotency_key);
