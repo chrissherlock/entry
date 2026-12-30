@@ -227,6 +227,18 @@ export function ensureStockAppSchema(db) {
     BEGIN
       SELECT RAISE(ABORT, 'Stock movement costing snapshots are immutable.');
     END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_movements_business_fields_immutable
+    BEFORE UPDATE OF item_id, ledger_id, movement_type, movement_date, quantity_delta,
+      unit_cost_cents, total_cost_cents, costing_before_json, costing_after_json,
+      notes, created_by_username, created_at ON inventory_movements
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock movement business facts are immutable.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_movements_no_delete
+    BEFORE DELETE ON inventory_movements
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock movement history is append-only.');
+    END;
     CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_corrections_identity_immutable
     BEFORE UPDATE OF ledger_id, original_movement_id, original_outbox_event_id,
       original_ledger_event_id, original_journal_entry_id, compensating_movement_id,
