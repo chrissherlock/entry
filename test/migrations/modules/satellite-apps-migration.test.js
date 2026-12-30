@@ -206,7 +206,7 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
     assert.ok(stockLedgerEvent, 'Books must persist the Stock ledger-event inbox record');
     assert.equal(String(stockLedgerEvent.initiating_actor_id), String(ownerUser.id));
     assert.equal(stockLedgerEvent.initiating_actor_type, 'human');
-    assert.equal(stockLedgerEvent.initiating_actor_label, 'ops.user');
+    assert.equal(stockLedgerEvent.initiating_actor_label, 'ERP Operator');
     assert.ok(stockLedgerEvent.dispatcher_actor_id, 'Books must separately persist the authenticated dispatcher actor');
     assert.equal(Number(stockLedgerEvent.provenance_verified), 1);
     assert.equal(stockLedgerEvent.source_action_ref, 'stock.inventory.purchase');
