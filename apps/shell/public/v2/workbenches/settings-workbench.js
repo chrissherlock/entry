@@ -12,10 +12,10 @@
  * Strict ADR-0005/0021/0022 boundary: NEVER exposes Platform Catalog Administration.
  */
 
-import { renderPermissionDagExplorer } from '/erp-shared/permission-dag-explorer.js';
 import { renderSodFixerWizard } from '/erp-shared/sod-fixer-wizard.js';
 import { renderV2UsersManager } from '/erp-shared/v2-users-manager.js';
 import { renderV2RolesManager } from '/erp-shared/v2-roles-manager.js';
+import { renderV2EffectiveAccess } from '/erp-shared/v2-effective-access.js';
 import { renderSystemBlueprintOverview } from '/erp-shared/system-blueprint-overview.js';
 import { renderV2RequestTraces, renderV2AuditTrail } from '/erp-shared/v2-diagnostics-views.js';
 import {
@@ -560,7 +560,7 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
         });
       }
       if (dagMount) {
-        renderPermissionDagExplorer(dagMount, capPayload, {
+        renderV2EffectiveAccess(dagMount, capPayload, {
           onOpenOrg: () => {
             activeTab = 'organisation';
             render();

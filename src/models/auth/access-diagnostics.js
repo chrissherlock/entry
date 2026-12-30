@@ -8,6 +8,10 @@
  */
 
 import { resolveActorCapabilities } from './permission-graph.js';
+import {
+  SUBROLE_REGISTRY,
+  evaluateSubroleSod,
+} from './subrole-registry.js';
 import { mapLegacyGlobalRoleToModuleGrants } from '../erp/sod-conflict-matrix.js';
 
 const ROLE_LABELS = Object.freeze({
@@ -31,6 +35,7 @@ const ROLE_LABELS = Object.freeze({
 export function diagnoseTenantAccess({
   users = [],
   getUserGrants = null,
+  getUserCustomRoles = null,
   governanceMode = 'DUAL_DUTY_MAKER_CHECKER',
   bookType = 'BUSINESS',
   supportsPerUserGrants = true,
@@ -41,6 +46,16 @@ export function diagnoseTenantAccess({
 
   const evaluated = activeUsers.map((user) => {
     const grants = typeof getUserGrants === 'function' ? getUserGrants(user.id) : null;
+    const customRoleAssignment = typeof getUserCustomRoles === 'function' ? getUserCustomRoles(user.id) : null;
+    const customCapabilities = Array.isArray(customRoleAssignment?.capabilities) ? customRoleAssignment.capabilities : [];
+    const customRoles = Array.isArray(customRoleAssignment?.roles)
+      ? customRoleAssignment.roles.map((r) => ({ id: r.id, slug: r.slug, name: r.name }))
+      : [];
+    const accessTiers = Array.isArray(customRoleAssignment?.accessTiers) && customRoleAssignment.accessTiers.length > 0
+      ? customRoleAssignment.accessTiers
+      : ['general'];
+    const fieldScopes = Array.isArray(customRoleAssignment?.fieldScopes) ? customRoleAssignment.fieldScopes : [];
+
     const moduleGrants = grants?.modules || mapLegacyGlobalRoleToModuleGrants(user.role || 'viewer');
     const isErpAdmin = grants
       ? Boolean(grants.isErpAdmin)
@@ -50,12 +65,30 @@ export function diagnoseTenantAccess({
     const resolved = hasOperationalDuty
       ? resolveActorCapabilities({
           moduleGrants,
+          customCapabilities,
           isErpAdmin: false,
           activeDuty: 'operator',
           governanceMode,
           uiProfile: 'FULL_ACCOUNTING',
+          accessTiers,
         })
       : null;
+
+    const subroleSod = resolved
+      ? evaluateSubroleSod(resolved.capabilities, { governanceMode })
+      : { subroles: [], subroleConflicts: [] };
+    const subroles = (subroleSod.subroles || [])
+      .map((k) => SUBROLE_REGISTRY[k])
+      .filter(Boolean)
+      .map((sr) => ({
+        key: sr.key,
+        label: sr.label,
+        module: sr.module,
+        moduleLabel: sr.moduleLabel,
+        resource: sr.resource,
+        resourceLabel: sr.resourceLabel,
+        hasIntraSod: sr.hasIntraSod,
+      }));
 
     return {
       user,
@@ -65,6 +98,11 @@ export function diagnoseTenantAccess({
       hasOperationalDuty,
       grants,
       moduleGrants,
+      customRoles,
+      accessTiers,
+      fieldScopes,
+      subroles,
+      subroleConflicts: subroleSod.subroleConflicts || [],
       resolved,
     };
   });
@@ -103,7 +141,7 @@ export function diagnoseTenantAccess({
       title: 'Maker / Checker mode is active, but only 1 person uses this system',
       summary: `${solo.displayName} is the only active operational user, so requiring a second person to approve transactions creates Separation of Duties conflicts across their workspaces.`,
       whyItMatters:
-        'Business (Maker / Checker) mode prevents the same person from both creating and approving entries. If you manage this system solo, Single-Owner mode removes these false conflicts while keeping full audit trails.',
+        'Business (Maker / Checker) mode prevents the same person from both creating and approving entries. If you operate solo, Single-Owner mode allows direct posting while keeping overlapping duties visible as residual-risk advisories for accountable-owner acknowledgement and compensating controls.',
       affectedUserId: solo.user.id,
       affectedUserName: solo.displayName,
       moduleKey: null,
@@ -291,6 +329,10 @@ export function diagnoseTenantAccess({
         });
       }
 
+      const matchingSubroleConflicts = (entry.subroleConflicts || []).filter(
+        (sc) => sc.scope === modLabel || (modKey === 'cross_module' && sc.scope === 'Cross-Module')
+      );
+
       findings.push({
         id: `sod-${entry.user.id}-${modKey}`,
         type: 'USER_SOD_CONFLICT',
@@ -298,10 +340,11 @@ export function diagnoseTenantAccess({
         title: `${entry.displayName} · ${modLabel}`,
         summary: conciseSummary,
         details: uniqueReasons,
+        subroleConflicts: matchingSubroleConflicts,
         whyItMatters:
           severity === 'BLOCKING'
-            ? `Current role is ${roleLabel}. Under Business (Maker / Checker) governance, one person should not both enter and approve transactions in ${modLabel}.`
-            : `Single-Owner mode is active, so this overlap (${roleLabel}) is allowed today. If you add a second person later, split Maker and Checker roles here.`,
+            ? `Current role is ${roleLabel}. Under Business (Maker / Checker) governance, one person should not hold conflicting subroles in ${modLabel}.`
+            : `Single-Owner mode is active, so this overlap (${roleLabel}) is permitted with residual-risk disclosure. Document compensating controls (such as independent external bank reconciliation) and split subroles once another person joins.`,
         affectedUserId: entry.user.id,
         affectedUserName: entry.displayName,
         moduleKey: modKey,
@@ -370,6 +413,21 @@ export function diagnoseTenantAccess({
   const warningCount = findings.filter((f) => f.severity === 'WARNING').length;
   const advisoryCount = findings.filter((f) => f.severity === 'ADVISORY').length;
 
+  const usersSummary = evaluated.map((e) => ({
+    userId: e.user.id,
+    displayName: e.displayName,
+    username: e.username,
+    isErpAdmin: e.isErpAdmin,
+    hasOperationalDuty: e.hasOperationalDuty,
+    customRoles: e.customRoles,
+    accessTiers: e.accessTiers,
+    fieldScopes: e.fieldScopes,
+    subroleCount: e.subroles.length,
+    subroles: e.subroles,
+    subroleConflicts: e.subroleConflicts,
+    conflictCount: e.subroleConflicts.length,
+  }));
+
   return {
     summary: {
       usersScanned: activeUsers.length,
@@ -382,6 +440,7 @@ export function diagnoseTenantAccess({
       governanceMode,
       bookType,
     },
+    usersSummary,
     findings,
   };
 }

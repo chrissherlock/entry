@@ -22,6 +22,85 @@ async function fetchJson(url) {
   return res.json();
 }
 
+function renderSubroleConflictsMiniTable(subroleConflicts) {
+  if (!Array.isArray(subroleConflicts) || subroleConflicts.length === 0) return '';
+  const rows = subroleConflicts
+    .map((sc) => {
+      const subroleText = (sc.subroles || []).map((s) => s.label).join(' ↔ ');
+      const reasonText = (sc.reasons || []).join(' · ');
+      const pairs = sc.permissionPairs || [];
+      const detailsHtml = pairs.length
+        ? `<details style="margin-top:3px;">
+            <summary style="cursor:pointer;font-size:11px;color:var(--ux-text-secondary);user-select:none;">Permission details (${esc(pairs.length)})</summary>
+            <div style="margin-top:2px;padding-left:8px;border-left:2px solid var(--ux-border);font-size:11px;color:var(--ux-text-secondary);">
+              ${pairs.map((p) => `<div>${esc(p)}</div>`).join('')}
+            </div>
+          </details>`
+        : '';
+      return `<tr>
+        <td style="border-top:1px solid var(--ux-border);padding:5px 12px 5px 0;font-weight:500;color:var(--ux-text-primary);vertical-align:top;">${esc(subroleText)}</td>
+        <td style="border-top:1px solid var(--ux-border);padding:5px 0 5px 12px;color:var(--ux-text-secondary);vertical-align:top;">
+          <div>${esc(reasonText)}</div>
+          ${detailsHtml}
+        </td>
+      </tr>`;
+    })
+    .join('');
+  return `<div style="margin-top:8px;overflow-x:auto;">
+    <table style="width:100%;border-collapse:collapse;font-size:var(--text-xs);">
+      <thead>
+        <tr>
+          <th scope="col" style="text-align:left;padding:3px 12px 4px 0;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Conflicting Subrole(s)</th>
+          <th scope="col" style="text-align:left;padding:3px 0 4px 12px;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;color:var(--ux-text-secondary);">Why It Conflicts</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </div>`;
+}
+
+function renderUsersOverviewTable(usersSummary) {
+  if (!Array.isArray(usersSummary) || usersSummary.length === 0) return '';
+  const rows = usersSummary
+    .map((u) => {
+      const roleLabels = [];
+      if (u.isErpAdmin) roleLabels.push('Admin Duty');
+      for (const cr of u.customRoles || []) roleLabels.push(cr.name);
+      const rolesText = roleLabels.length ? roleLabels.join(', ') : 'Standard Grants';
+      const tierText = (u.accessTiers || ['general']).map((t) => t.charAt(0).toUpperCase() + t.slice(1)).join(', ');
+      const fieldText = (u.fieldScopes || []).length ? ` · ${u.fieldScopes.length} sensitive field group${u.fieldScopes.length === 1 ? '' : 's'}` : '';
+      const sodHtml = u.conflictCount > 0
+        ? `<span class="entry-status-pill entry-status-pill--awaiting">${esc(u.conflictCount)} Conflict${u.conflictCount === 1 ? '' : 's'}</span>`
+        : '<span class="entry-status-pill entry-status-pill--posted">SoD Clean</span>';
+      return `<tr>
+        <td><strong>${esc(u.displayName)}</strong><br/><span class="v2-muted" style="font-size:var(--text-xs);">${esc(u.username)}</span></td>
+        <td>${esc(rolesText)}</td>
+        <td>${esc(u.subroleCount)} active subrole${u.subroleCount === 1 ? '' : 's'}</td>
+        <td style="font-size:var(--text-xs);color:var(--ux-text-secondary);">${esc(tierText)}${esc(fieldText)}</td>
+        <td>${sodHtml}</td>
+      </tr>`;
+    })
+    .join('');
+
+  return `<div style="margin-bottom:16px;">
+    <h3 style="margin:0 0 8px;font-size:var(--text-sm);">Active Users — Subroles &amp; SoD Posture</h3>
+    <div class="v2-table-wrap">
+      <table class="v2-table">
+        <thead>
+          <tr>
+            <th scope="col">User</th>
+            <th scope="col">Assigned Roles</th>
+            <th scope="col">Effective Subroles</th>
+            <th scope="col">Data Access</th>
+            <th scope="col">SoD Status</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  </div>`;
+}
+
 function severityPill(severity) {
   if (severity === 'BLOCKING') {
     return '<span class="entry-status-pill entry-status-pill--failed">Needs Action</span>';
@@ -169,7 +248,7 @@ export async function renderSodFixerWizard(container, { onChanged, onOpenUsers }
       return;
     }
 
-    const { summary, findings } = diag;
+    const { summary, findings, usersSummary = [] } = diag;
     const actionable = getActiveFindings();
 
     if (mode === 'overview') {
@@ -206,16 +285,18 @@ export async function renderSodFixerWizard(container, { onChanged, onOpenUsers }
           <strong>${esc(headline)}</strong>
           ${
             summary.advisoryCount && summary.healthy
-              ? `<p class="v2-muted" style="margin:6px 0 0;">${esc(summary.advisoryCount)} advisory ${summary.advisoryCount === 1 ? 'note' : 'notes'} under Single-Owner mode (no action required while working solo).</p>`
+              ? `<p class="v2-muted" style="margin:6px 0 0;">${esc(summary.advisoryCount)} residual-risk ${summary.advisoryCount === 1 ? 'advisory' : 'advisories'} under Single-Owner mode (review compensating controls and accountable-owner acknowledgement).</p>`
               : ''
           }
         </div>
+        ${renderUsersOverviewTable(usersSummary)}
         ${
           findings.length
             ? `<div class="v2-stack">
                 ${findings
                   .map((f, idx) => {
-                    const detailsList = Array.isArray(f.details) && f.details.length > 1
+                    const subroleTableHtml = renderSubroleConflictsMiniTable(f.subroleConflicts);
+                    const detailsList = !subroleTableHtml && Array.isArray(f.details) && f.details.length > 1
                       ? `<details style="margin-top:8px;">
                           <summary class="v2-muted" style="cursor:pointer;font-size:var(--text-xs);font-weight:600;">View ${esc(f.details.length)} overlapping rules</summary>
                           <ul class="v2-muted" style="margin:6px 0 0;padding-left:18px;font-size:var(--text-xs);">
@@ -230,6 +311,7 @@ export async function renderSodFixerWizard(container, { onChanged, onOpenUsers }
                           <strong>${esc(f.title)}</strong>
                         </div>
                         <p class="v2-muted" style="margin:0;">${esc(f.summary)}</p>
+                        ${subroleTableHtml}
                         ${detailsList}
                       </div>
                       <div style="flex-shrink:0;">

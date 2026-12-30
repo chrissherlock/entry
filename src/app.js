@@ -43,6 +43,7 @@ import {
 } from './models/auth/permission-graph.js';
 import {
   SUBROLE_CATALOG,
+  SUBROLE_REGISTRY,
   evaluateSubroleSod,
   resolveSubrolesFromCapabilities,
 } from './models/auth/subrole-registry.js';
@@ -2158,6 +2159,7 @@ export function createApp(dbOrCatalog, options = {}) {
     const report = diagnoseTenantAccess({
       users,
       getUserGrants: erpStore ? (userId) => erpStore.getUserGrants(userId) : null,
+      getUserCustomRoles: erpStore ? (userId) => erpStore.getUserCustomRoles(userId) : null,
       governanceMode,
       bookType: isPersonalBook ? 'PERSONAL' : 'BUSINESS',
       supportsPerUserGrants: Boolean(erpStore),
@@ -2199,6 +2201,12 @@ export function createApp(dbOrCatalog, options = {}) {
       };
 
     const grants = erpStore ? erpStore.getUserGrants(targetUser.id) : null;
+    const customRoleAssignment = erpStore ? erpStore.getUserCustomRoles(targetUser.id) : null;
+    const customCapabilities = Array.isArray(customRoleAssignment?.capabilities) ? customRoleAssignment.capabilities : [];
+    const accessTiers = Array.isArray(customRoleAssignment?.accessTiers) && customRoleAssignment.accessTiers.length > 0
+      ? customRoleAssignment.accessTiers
+      : ['general'];
+    const fieldScopes = Array.isArray(customRoleAssignment?.fieldScopes) ? customRoleAssignment.fieldScopes : [];
     const moduleGrants = grants?.modules || mapLegacyGlobalRoleToModuleGrants(targetUser.role || 'viewer');
     const isTargetAdmin = grants ? Boolean(grants.isErpAdmin) : Boolean(targetUser.hasAdminDuty);
     const tree = buildPermissionTree({
@@ -2206,6 +2214,31 @@ export function createApp(dbOrCatalog, options = {}) {
       isErpAdmin: isTargetAdmin,
       governanceMode,
     });
+    const resolvedTarget = targetUser.hasOperationalDuty
+      ? resolveActorCapabilities({
+          moduleGrants,
+          customCapabilities,
+          isErpAdmin: false,
+          activeDuty: 'operational',
+          governanceMode,
+          uiProfile: 'FULL_ACCOUNTING',
+          accessTiers,
+        })
+      : { capabilities: [], accessTiers: [] };
+    const subroleSod = evaluateSubroleSod(resolvedTarget.capabilities, { governanceMode });
+    const effectiveSubroles = (subroleSod.subroles || [])
+      .map((k) => SUBROLE_REGISTRY[k])
+      .filter(Boolean)
+      .map((sr) => ({
+        key: sr.key,
+        label: sr.label,
+        module: sr.module,
+        moduleLabel: sr.moduleLabel,
+        resource: sr.resource,
+        resourceLabel: sr.resourceLabel,
+        actions: sr.actions,
+        hasIntraSod: sr.hasIntraSod,
+      }));
 
     const callerGrants = erpStore ? erpStore.getUserGrants(req.user.id) : null;
     const callerModuleGrants = callerGrants?.modules || mapLegacyGlobalRoleToModuleGrants(req.user.role || 'viewer');
@@ -2217,9 +2250,21 @@ export function createApp(dbOrCatalog, options = {}) {
 
     res.json({
       erpGuid: req.system?.erpGuid || '',
+      governanceMode,
       canViewFullDag: callerCanViewFullDag,
       users: activeUsers,
-      selectedUser: targetUser,
+      selectedUser: {
+        ...targetUser,
+        customRoles: Array.isArray(customRoleAssignment?.roles)
+          ? customRoleAssignment.roles.map((r) => ({ id: r.id, slug: r.slug, name: r.name }))
+          : [],
+        accessTiers,
+        fieldScopes,
+      },
+      effectiveSubroles,
+      subroleSodConflicts: subroleSod.subroleConflicts,
+      accountAccessTiers: ACCOUNT_ACCESS_TIER_CATALOG,
+      sensitiveFieldGroups: SENSITIVE_FIELD_GROUPS,
       tree,
       requestId: req.requestId || '',
     });
