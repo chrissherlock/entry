@@ -7,15 +7,13 @@
  */
 
 import crypto from 'node:crypto';
-import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
-import { LedgerError } from '../../src/models/ledger/ledger.js';
-
+import { HttpError, withTransaction, utcNowIso  } from '../../packages/shared-runtime/index.js';
 /**
  * Create the standalone `erp.leasing` domain service bound to a leasing SQLite database.
  *
  * @param {import('node:sqlite').DatabaseSync} db - Leasing module SQLite database handle.
  * @returns {Record<string, Function>} Leasing service API (contracts, assets, schedules, events, and outbox enqueueing).
- * @throws {LedgerError} When contract, schedule, or accounting-event invariants fail.
+ * @throws {HttpError} When contract, schedule, or accounting-event invariants fail.
  */
 export function createLeasingService(db) {
   function mapContract(row) {
@@ -100,7 +98,7 @@ export function createLeasingService(db) {
 
   function getContract(id) {
     const row = db.prepare(`${CONTRACT_SELECT} WHERE id = ?`).get(Number(id));
-    if (!row) throw new LedgerError(`Lease contract #${id} not found.`, 404);
+    if (!row) throw new HttpError(`Lease contract #${id} not found.`, 404);
     return mapContract(row);
   }
 
@@ -122,14 +120,14 @@ export function createLeasingService(db) {
 
   function createContract(body = {}) {
     const title = String(body.title || '').trim();
-    if (!title) throw new LedgerError('Contract title is required.', 400);
+    if (!title) throw new HttpError('Contract title is required.', 400);
     const role = String(body.role || 'LESSEE').toUpperCase();
     if (!['LESSOR', 'LESSEE'].includes(role)) {
-      throw new LedgerError('role must be LESSOR or LESSEE.', 400);
+      throw new HttpError('role must be LESSOR or LESSEE.', 400);
     }
     const leaseType = String(body.leaseType || 'finance').toLowerCase();
     if (!['finance', 'operating', 'service', 'novated'].includes(leaseType)) {
-      throw new LedgerError('leaseType must be finance, operating, service, or novated.', 400);
+      throw new HttpError('leaseType must be finance, operating, service, or novated.', 400);
     }
     const periodicPaymentCents = Math.max(0, Math.round(Number(body.periodicPaymentCents || 0)));
     const paymentFrequency = ['weekly', 'fortnightly', 'monthly', 'quarterly', 'annually'].includes(
@@ -216,12 +214,12 @@ export function createLeasingService(db) {
   function updateContract(contractId, body = {}) {
     const existing = getContract(contractId);
     const title = body.title !== undefined ? String(body.title || '').trim() : existing.title;
-    if (!title) throw new LedgerError('Contract title is required.', 400);
+    if (!title) throw new HttpError('Contract title is required.', 400);
     const role = body.role !== undefined ? String(body.role).toUpperCase() : existing.role;
-    if (!['LESSOR', 'LESSEE'].includes(role)) throw new LedgerError('role must be LESSOR or LESSEE.', 400);
+    if (!['LESSOR', 'LESSEE'].includes(role)) throw new HttpError('role must be LESSOR or LESSEE.', 400);
     const leaseType = body.leaseType !== undefined ? String(body.leaseType).toLowerCase() : existing.leaseType;
     if (!['finance', 'operating', 'service', 'novated'].includes(leaseType)) {
-      throw new LedgerError('leaseType must be finance, operating, service, or novated.', 400);
+      throw new HttpError('leaseType must be finance, operating, service, or novated.', 400);
     }
     const periodicPaymentCents =
       body.periodicPaymentCents !== undefined
@@ -329,7 +327,7 @@ export function createLeasingService(db) {
   function addAsset(contractId, body = {}) {
     const contract = getContract(contractId);
     const description = String(body.description || '').trim();
-    if (!description) throw new LedgerError('Asset description is required.', 400);
+    if (!description) throw new HttpError('Asset description is required.', 400);
     withTransaction(db, () => {
       db.prepare(`
         INSERT INTO lease_assets (
@@ -360,7 +358,7 @@ export function createLeasingService(db) {
 
   function addSchedule(contractId, body = {}) {
     const contract = getContract(contractId);
-    if (!body.effectiveFrom) throw new LedgerError('effectiveFrom is required.', 400);
+    if (!body.effectiveFrom) throw new HttpError('effectiveFrom is required.', 400);
     withTransaction(db, () => {
       db.prepare(`
         INSERT INTO lease_schedules (
@@ -471,7 +469,7 @@ export function createLeasingService(db) {
   } = {}) {
     const contract = getContract(contractId);
     if (!Number.isInteger(Number(amountCents)) || Number(amountCents) <= 0) {
-      throw new LedgerError('Positive amountCents is required to emit a financial event.', 400);
+      throw new HttpError('Positive amountCents is required to emit a financial event.', 400);
     }
     return withTransaction(db, () => {
       if (nextStatus) {

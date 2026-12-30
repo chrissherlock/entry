@@ -14,9 +14,8 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import expressPkg from 'express';
-import { LedgerError } from '../../src/models/ledger/ledger.js';
 import { createTrustedIdentityContext, isTrustedIdentityContext } from '../../packages/shared-identity/index.js';
-import { withTransaction } from '../../packages/shared-runtime/index.js';
+import { normalizeHttpError, withTransaction } from '../../packages/shared-runtime/index.js';
 import {
   getLocalConfig,
   mountStandardModuleEndpoints,
@@ -1274,13 +1273,12 @@ export function createStandaloneLeasingApp(options = {}) {
   const router = createLeasingRouter({ ...options, express: expressPkg });
   app.use(router);
   app.use((err, req, res, _next) => {
-    const status = err instanceof LedgerError ? err.status : 500;
+    const normalized = normalizeHttpError(err);
+    const { status, code, message, details, validationErrors } = normalized;
+    const detailsField = details !== undefined ? { details } : {};
+    const validationErrorsField = validationErrors !== undefined ? { validationErrors } : {};
     res.status(status).json({
-      error: {
-        code: err?.code || `HTTP_${status}`,
-        message: String(err?.message || 'Unexpected error'),
-        requestId: req.requestId || '',
-      },
+      error: { code, message, requestId: req.requestId || '', ...detailsField, ...validationErrorsField },
       requestId: req.requestId || '',
     });
   });

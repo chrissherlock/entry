@@ -4,9 +4,8 @@
  * physical count adjustments.
  */
 
-import { utcNowIso, runInTransaction } from '../../packages/shared-runtime/index.js';
+import { HttpError, validateDate, utcNowIso, runInTransaction  } from '../../packages/shared-runtime/index.js';
 import { normalizeUtcTimestamp } from '../../src/models/ledger/db.js';
-import { LedgerError, validateDate } from '../../src/models/ledger/ledger.js';
 import {
   findActiveAccount,
   formatCentsToDecimal,
@@ -23,7 +22,7 @@ export const COSTING_METHODS = ['weighted_average', 'fifo'];
  * @param {{ resolveLedger: Function, postEntry?: Function }} ledger - Books ledger facade used for ledger resolution and journal posting.
  * @param {{ entryDb?: import('node:sqlite').DatabaseSync }} [options={}] - Optional Books database handle for account metadata lookups.
  * @returns {Record<string, Function>} Inventory service API (item catalog, stock receipts, issues/COGS, and count adjustments).
- * @throws {LedgerError} When SKU, costing, quantity, or permission invariants fail.
+ * @throws {HttpError} When SKU, costing, quantity, or permission invariants fail.
  */
 export function createInventory(db, ledger, { entryDb = db } = {}) {
   function resolveActiveLedger(ledgerId) {
@@ -91,7 +90,7 @@ export function createInventory(db, ledger, { entryDb = db } = {}) {
 
   function getInventoryItem(itemId, ledgerId = null) {
     const found = listInventoryItems(ledgerId).find((i) => i.id === Number(itemId));
-    if (!found) throw new LedgerError('Inventory item not found.', 404);
+    if (!found) throw new HttpError('Inventory item not found.', 404);
     return found;
   }
 
@@ -108,33 +107,33 @@ export function createInventory(db, ledger, { entryDb = db } = {}) {
     actor = null
   ) {
     if (actor && !actorHasPermission(actor, 'journal.create')) {
-      throw new LedgerError('Permission "journal.create" is required to create inventory items.', 403);
+      throw new HttpError('Permission "journal.create" is required to create inventory items.', 403);
     }
     const activeLedger = resolveActiveLedger(ledgerId);
     const cleanSku = String(sku || '').trim().slice(0, 60);
     const cleanName = String(name || '').trim().slice(0, 160);
     if (!cleanSku || !cleanName) {
-      throw new LedgerError('SKU and item name are required.', 400);
+      throw new HttpError('SKU and item name are required.', 400);
     }
     const method = String(costingMethod || 'weighted_average').trim().toLowerCase();
     if (!COSTING_METHODS.includes(method)) {
-      throw new LedgerError(`Costing method must be one of: ${COSTING_METHODS.join(', ')}.`, 400);
+      throw new HttpError(`Costing method must be one of: ${COSTING_METHODS.join(', ')}.`, 400);
     }
 
     const invAcc = findActiveAccount(entryDb, activeLedger.id, inventoryAccountId, 'Inventory Asset Account');
     if (invAcc.type !== 'asset') {
-      throw new LedgerError('Inventory Account must be an Asset account.', 400);
+      throw new HttpError('Inventory Account must be an Asset account.', 400);
     }
     const cogsAcc = findActiveAccount(entryDb, activeLedger.id, cogsAccountId, 'COGS Expense Account');
     if (cogsAcc.type !== 'expense') {
-      throw new LedgerError('COGS Account must be an Expense account.', 400);
+      throw new HttpError('COGS Account must be an Expense account.', 400);
     }
 
     let shrinkId = Number(cogsAcc.id);
     if (shrinkageAccountId) {
       const shAcc = findActiveAccount(entryDb, activeLedger.id, shrinkageAccountId, 'Inventory Shrinkage Account');
       if (shAcc.type !== 'expense') {
-        throw new LedgerError('Inventory Shrinkage Account must be an Expense account.', 400);
+        throw new HttpError('Inventory Shrinkage Account must be an Expense account.', 400);
       }
       shrinkId = Number(shAcc.id);
     }
@@ -161,7 +160,7 @@ export function createInventory(db, ledger, { entryDb = db } = {}) {
       return getInventoryItem(Number(info.lastInsertRowid), activeLedger.id);
     } catch (err) {
       if (String(err.message || '').includes('UNIQUE')) {
-        throw new LedgerError(`SKU "${cleanSku}" already exists.`, 409);
+        throw new HttpError(`SKU "${cleanSku}" already exists.`, 409);
       }
       throw err;
     }
@@ -174,12 +173,12 @@ export function createInventory(db, ledger, { entryDb = db } = {}) {
     actor = null
   ) {
     if (actor && !actorHasPermission(actor, 'journal.create')) {
-      throw new LedgerError('Permission "journal.create" is required to record inventory purchases.', 403);
+      throw new HttpError('Permission "journal.create" is required to record inventory purchases.', 403);
     }
     const validDate = validateDate(movementDate).slice(0, 10);
     const qty = Number(quantity);
     if (!Number.isFinite(qty) || qty <= 0) {
-      throw new LedgerError('Purchase quantity must be greater than zero.', 400);
+      throw new HttpError('Purchase quantity must be greater than zero.', 400);
     }
     const resolvedUnitCents = parsePositiveCents(
       unitCostCents !== undefined ? unitCostCents : unitCost,
@@ -191,7 +190,7 @@ export function createInventory(db, ledger, { entryDb = db } = {}) {
       const item = getInventoryItem(itemId, ledgerId);
       const offsetAcc = findActiveAccount(entryDb, item.ledgerId, offsetAccountId, 'Cash or AP Offset Account');
       if (offsetAcc.type !== 'asset' && offsetAcc.type !== 'liability') {
-        throw new LedgerError('Offset account must be Cash/Bank (Asset) or Accounts Payable (Liability).', 400);
+        throw new HttpError('Offset account must be Cash/Bank (Asset) or Accounts Payable (Liability).', 400);
       }
 
       const journalEntry = ledger.createJournalEntry(
@@ -243,7 +242,7 @@ export function createInventory(db, ledger, { entryDb = db } = {}) {
 
   function consumeInventoryCost(item, qtyToConsume) {
     if (qtyToConsume > item.quantityOnHand + 1e-9) {
-      throw new LedgerError(
+      throw new HttpError(
         `Insufficient stock for ${item.sku}: requested ${qtyToConsume}, on hand ${item.quantityOnHand}.`,
         400
       );
@@ -295,19 +294,19 @@ export function createInventory(db, ledger, { entryDb = db } = {}) {
     actor = null
   ) {
     if (actor && !actorHasPermission(actor, 'journal.create')) {
-      throw new LedgerError('Permission "journal.create" is required to record inventory sales/COGS.', 403);
+      throw new HttpError('Permission "journal.create" is required to record inventory sales/COGS.', 403);
     }
     const validDate = validateDate(movementDate).slice(0, 10);
     const qty = Number(quantity);
     if (!Number.isFinite(qty) || qty <= 0) {
-      throw new LedgerError('Sale quantity must be greater than zero.', 400);
+      throw new HttpError('Sale quantity must be greater than zero.', 400);
     }
 
     return runInTransaction(db, () => {
       const item = getInventoryItem(itemId, ledgerId);
       const { cogsCents, nextQty, nextVal, nextUnit, nextLayers } = consumeInventoryCost(item, qty);
       if (cogsCents <= 0) {
-        throw new LedgerError('Computed COGS is $0.00; record inventory purchases first.', 400);
+        throw new HttpError('Computed COGS is $0.00; record inventory purchases first.', 400);
       }
 
       const journalEntry = ledger.createJournalEntry(
@@ -359,12 +358,12 @@ export function createInventory(db, ledger, { entryDb = db } = {}) {
     actor = null
   ) {
     if (actor && !actorHasPermission(actor, 'journal.create')) {
-      throw new LedgerError('Permission "journal.create" is required to record physical counts.', 403);
+      throw new HttpError('Permission "journal.create" is required to record physical counts.', 403);
     }
     const validDate = validateDate(movementDate).slice(0, 10);
     const counted = Number(countedQuantity);
     if (!Number.isFinite(counted) || counted < 0) {
-      throw new LedgerError('Counted quantity must be zero or greater.', 400);
+      throw new HttpError('Counted quantity must be zero or greater.', 400);
     }
 
     return runInTransaction(db, () => {
@@ -408,7 +407,7 @@ export function createInventory(db, ledger, { entryDb = db } = {}) {
         } else if (item.unitCostCents > 0) {
           unitCents = item.unitCostCents;
         } else {
-          throw new LedgerError(
+          throw new HttpError(
             'Unit cost is required when recording an inventory count overage for an item with zero current unit cost.',
             400
           );

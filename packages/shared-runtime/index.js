@@ -5,6 +5,8 @@
  */
 
 export { utcNowIso, runInTransaction, withTransaction } from './sqlite.js';
+export { HttpError, normalizeHttpError } from './http-error.js';
+export { validateDate } from './date-validation.js';
 export { hashPassword, verifyPassword } from './password.js';
 export {
   registerTracingBridge,

@@ -6,15 +6,14 @@
  * numerical behavior untouched (#155 and #126 own fixed-point precision changes).
  */
 
-import { LedgerError } from '../../src/models/ledger/ledger.js';
-import {
+import { HttpError,
   FIXED_POINT_SCALE,
   roundHalfUpBigInt,
   roundSymmetricCents,
   annualRateToMonthlyFixed,
   presentValueCashFlowsFixed,
   fixedPointToNumber,
-} from '../../packages/shared-runtime/index.js';
+ } from '../../packages/shared-runtime/index.js';
 
 export function remeasureForeignCurrencyTranche(
   db,
@@ -23,11 +22,11 @@ export function remeasureForeignCurrencyTranche(
 ) {
   const tid = Number(trancheId);
   const tr = db.prepare('SELECT * FROM loan_tranches WHERE id = ?').get(tid);
-  if (!tr) throw new LedgerError(`Tranche #${tid} not found.`, 404);
+  if (!tr) throw new HttpError(`Tranche #${tid} not found.`, 404);
   const initRate = Number(initialFxRate);
   const closeRate = Number(closingFxRate);
   if (!Number.isFinite(initRate) || initRate <= 0 || !Number.isFinite(closeRate) || closeRate <= 0) {
-    throw new LedgerError('Positive initialFxRate and closingFxRate are required.', 400);
+    throw new HttpError('Positive initialFxRate and closingFxRate are required.', 400);
   }
   const foreignPrincipalCents = Number(tr.outstanding_principal_cents || 0);
   const carryingFunctionalCents = Math.round(foreignPrincipalCents * initRate);

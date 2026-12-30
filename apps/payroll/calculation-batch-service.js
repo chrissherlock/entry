@@ -7,8 +7,7 @@
  */
 
 import crypto from 'node:crypto';
-import { utcNowIso, runInTransaction } from '../../packages/shared-runtime/index.js';
-import { LedgerError, validateDate } from '../../src/models/ledger/ledger.js';
+import { HttpError, validateDate, utcNowIso, runInTransaction  } from '../../packages/shared-runtime/index.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 import { classifyLegacyPayrollCurrency, normalizePayrollCurrency } from './payroll-currency.js';
 import { calculateEmployeePayLine } from './gross-to-net.js';
@@ -34,31 +33,31 @@ export function createPayrollCalculationBatchService({
     actor = null
   ) {
     if (actor && !actorHasPermission(actor, 'payroll.manage')) {
-      throw new LedgerError('Permission "payroll.manage" is required to calculate payroll.', 403);
+      throw new HttpError('Permission "payroll.manage" is required to calculate payroll.', 403);
     }
     const activeLedger = resolveActiveLedger(ledgerId);
     const idem = String(idempotencyKey || '').trim();
-    if (!idem || idem.length > 200) throw new LedgerError('A stable Idempotency-Key is required for a payroll calculation batch.', 400);
+    if (!idem || idem.length > 200) throw new HttpError('A stable Idempotency-Key is required for a payroll calculation batch.', 400);
     const validStart = validateDate(payPeriodStart).slice(0, 10);
     const validEnd = validateDate(payPeriodEnd).slice(0, 10);
     const validPayDate = validateDate(payDate).slice(0, 10);
     if (validStart > validEnd || validPayDate < validEnd) {
-      throw new LedgerError('Payroll period dates and pay date are inconsistent.', 400);
+      throw new HttpError('Payroll period dates and pay date are inconsistent.', 400);
     }
     if (String(calculationVersion) !== 'ENTRY_PAY_GROSS_TO_NET_V1') {
-      throw new LedgerError('Unsupported payroll calculation version.', 400);
+      throw new HttpError('Unsupported payroll calculation version.', 400);
     }
     if (!Array.isArray(workers) || workers.length === 0) {
-      throw new LedgerError('At least one worker calculation is required.', 400);
+      throw new HttpError('At least one worker calculation is required.', 400);
     }
     const ledgerCurrency = requireLedgerCurrency(activeLedger);
     let normalizedCurrency = ledgerCurrency;
     if (currency !== null && currency !== undefined) {
       if (typeof currency !== 'string' || !currency.trim()) {
-        throw new LedgerError('Payroll calculation currency must be omitted or a supported three-letter ISO currency code.', 400, 'PAYROLL_CURRENCY_INVALID');
+        throw new HttpError('Payroll calculation currency must be omitted or a supported three-letter ISO currency code.', 400, 'PAYROLL_CURRENCY_INVALID');
       }
       normalizedCurrency = normalizePayrollCurrency(currency);
-      if (!normalizedCurrency) throw new LedgerError('Payroll calculation currency must be a supported three-letter ISO currency code.', 400, 'PAYROLL_CURRENCY_INVALID');
+      if (!normalizedCurrency) throw new HttpError('Payroll calculation currency must be a supported three-letter ISO currency code.', 400, 'PAYROLL_CURRENCY_INVALID');
       assertCurrencyMatch(ledgerCurrency, normalizedCurrency);
     }
     const payloadHash = crypto.createHash('sha256').update(JSON.stringify({
@@ -69,10 +68,10 @@ export function createPayrollCalculationBatchService({
     ).get(activeLedger.id, idem);
     if (prior) {
       if (classifyLegacyPayrollCurrency({ currency: prior.currency, currencyVerified: prior.currency_verified }) === 'UNKNOWN') {
-        throw new LedgerError('Existing Payroll calculation batch has unverified legacy currency and cannot be replayed or promoted automatically; use a new idempotency key.', 409, 'PAYROLL_CURRENCY_UNKNOWN');
+        throw new HttpError('Existing Payroll calculation batch has unverified legacy currency and cannot be replayed or promoted automatically; use a new idempotency key.', 409, 'PAYROLL_CURRENCY_UNKNOWN');
       }
       if (prior.payload_hash !== payloadHash) {
-        throw new LedgerError('Idempotency-Key was already used for a different payroll calculation payload.', 409);
+        throw new HttpError('Idempotency-Key was already used for a different payroll calculation payload.', 409);
       }
       return { ...getPayrollCalculationBatch(Number(prior.id), activeLedger.id, actor), idempotentReplay: true };
     }
@@ -81,37 +80,37 @@ export function createPayrollCalculationBatchService({
     const allowedPostTaxTypes = new Set(['NOVATED_ECM', 'OTHER_POST_TAX']);
     const cents = (value, label) => {
       const n = Number(value);
-      if (!Number.isSafeInteger(n) || n < 0) throw new LedgerError(label + ' must be a non-negative integer-cent amount.', 400);
+      if (!Number.isSafeInteger(n) || n < 0) throw new HttpError(label + ' must be a non-negative integer-cent amount.', 400);
       return n;
     };
     const evidenceJson = (value, label) => {
       if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length === 0) {
-        throw new LedgerError(label + ' requires non-empty evidence.', 400);
+        throw new HttpError(label + ' requires non-empty evidence.', 400);
       }
       return JSON.stringify(value);
     };
     const seenWorkers = new Set();
     const calculated = workers.map((worker, index) => {
       const workerId = String(worker?.workerId || '').trim();
-      if (!workerId || workerId.length > 120) throw new LedgerError('Worker ' + (index + 1) + ' requires a stable workerId.', 400);
+      if (!workerId || workerId.length > 120) throw new HttpError('Worker ' + (index + 1) + ' requires a stable workerId.', 400);
       const employeeRef = String(worker?.employeeRef || '').trim();
-      if (employeeRef.length > 120) throw new LedgerError('employeeRef must not exceed 120 characters.', 400);
-      if (seenWorkers.has(workerId)) throw new LedgerError('Duplicate workerId in payroll calculation batch: ' + workerId, 409);
+      if (employeeRef.length > 120) throw new HttpError('employeeRef must not exceed 120 characters.', 400);
+      if (seenWorkers.has(workerId)) throw new HttpError('Duplicate workerId in payroll calculation batch: ' + workerId, 409);
       seenWorkers.add(workerId);
       const ruleFields = ['oteRuleCode', 'oteRuleVersion', 'superRuleCode', 'superRuleVersion',
         'paygRuleCode', 'paygRuleVersion', 'payrollTaxRuleCode', 'payrollTaxRuleVersion', 'ruleEffectiveFrom'];
       for (const field of ruleFields) {
-        if (!String(worker[field] || '').trim()) throw new LedgerError('Worker ' + workerId + ' requires ' + field + '.', 400);
+        if (!String(worker[field] || '').trim()) throw new HttpError('Worker ' + workerId + ' requires ' + field + '.', 400);
       }
       const ruleEvidence = evidenceJson(worker.ruleEvidence, 'Payroll calculation rules');
       const ruleEffectiveFrom = validateDate(worker.ruleEffectiveFrom).slice(0, 10);
       const ruleEffectiveTo = worker.ruleEffectiveTo ? validateDate(worker.ruleEffectiveTo).slice(0, 10) : null;
       if (ruleEffectiveFrom > validStart || (ruleEffectiveTo && ruleEffectiveTo < validEnd)) {
-        throw new LedgerError('Worker ' + workerId + ' payroll rules do not cover the entire pay period.', 409);
+        throw new HttpError('Worker ' + workerId + ' payroll rules do not cover the entire pay period.', 409);
       }
       if (worker.paygWithheldCents === undefined || worker.superRateBps === undefined ||
           worker.employerPayrollTaxCents === undefined) {
-        throw new LedgerError('Worker ' + workerId + ' requires explicit PAYG withholding, SG rate and employer payroll-tax amount; defaults are not inferred.', 400);
+        throw new HttpError('Worker ' + workerId + ' requires explicit PAYG withholding, SG rate and employer payroll-tax amount; defaults are not inferred.', 400);
       }
       const explicitWorkerInputs = [
         'ordinaryEarningsCents', 'overtimeEarningsCents', 'allowancesCents', 'casualLoadingBps',
@@ -120,11 +119,11 @@ export function createPayrollCalculationBatchService({
       ];
       for (const field of explicitWorkerInputs) {
         if (worker[field] === undefined || worker[field] === null) {
-          throw new LedgerError('Worker ' + workerId + ' must explicitly supply ' + field + '; zero must be stated when not applicable.', 400);
+          throw new HttpError('Worker ' + workerId + ' must explicitly supply ' + field + '; zero must be stated when not applicable.', 400);
         }
       }
       if (!Array.isArray(worker.preTaxComponents) || !Array.isArray(worker.postTaxDeductions)) {
-        throw new LedgerError('Worker ' + workerId + ' must explicitly supply preTaxComponents and postTaxDeductions arrays, even when empty.', 400);
+        throw new HttpError('Worker ' + workerId + ' must explicitly supply preTaxComponents and postTaxDeductions arrays, even when empty.', 400);
       }
       const preTaxComponents = worker.preTaxComponents;
       const postTaxComponents = worker.postTaxDeductions;
@@ -132,26 +131,26 @@ export function createPayrollCalculationBatchService({
       let preTaxDeductionsCents = 0;
       const normalizedPreTax = preTaxComponents.map((component, componentIndex) => {
         const componentType = String(component?.componentType || '').toUpperCase();
-        if (!allowedPreTaxTypes.has(componentType)) throw new LedgerError('Unsupported pre-tax component type for worker ' + workerId + '.', 400);
+        if (!allowedPreTaxTypes.has(componentType)) throw new HttpError('Unsupported pre-tax component type for worker ' + workerId + '.', 400);
         const amountCents = cents(component?.amountCents, 'Pre-tax component ' + (componentIndex + 1));
         const effectiveDate = validateDate(component?.effectiveDate).slice(0, 10);
         if (effectiveDate < validStart || effectiveDate > validEnd) {
-          throw new LedgerError('Pre-tax component effective date must fall within the pay period.', 409);
+          throw new HttpError('Pre-tax component effective date must fall within the pay period.', 409);
         }
         const sourceReference = String(component?.sourceReference || '').trim();
-        if (!sourceReference || sourceReference.length > 200) throw new LedgerError('Pre-tax component sourceReference must contain 1 to 200 characters.', 400);
+        if (!sourceReference || sourceReference.length > 200) throw new HttpError('Pre-tax component sourceReference must contain 1 to 200 characters.', 400);
         const agreementId = component?.agreementId ? String(component.agreementId).trim() : null;
-        if (agreementId && agreementId.length > 200) throw new LedgerError('Pre-tax component agreementId must not exceed 200 characters.', 400);
-        if (sourceReferences.has(sourceReference)) throw new LedgerError('Deduction source references must be unique within a worker pay line.', 409);
+        if (agreementId && agreementId.length > 200) throw new HttpError('Pre-tax component agreementId must not exceed 200 characters.', 400);
+        if (sourceReferences.has(sourceReference)) throw new HttpError('Deduction source references must be unique within a worker pay line.', 409);
         sourceReferences.add(sourceReference);
         if (['NOVATED_PRE_TAX', 'SALARY_SACRIFICED_SUPER'].includes(componentType) && !String(component?.agreementId || '').trim() && componentType === 'NOVATED_PRE_TAX') {
-          throw new LedgerError('NOVATED_PRE_TAX requires a stable employee-vehicle agreementId.', 400);
+          throw new HttpError('NOVATED_PRE_TAX requires a stable employee-vehicle agreementId.', 400);
         }
         const evidence = evidenceJson(component?.evidence, 'Pre-tax component');
         const profileId = component?.profileId === undefined || component?.profileId === null || component?.profileId === '' ? null : Number(component.profileId);
         const deedId = component?.deedId === undefined || component?.deedId === null || component?.deedId === '' ? null : Number(component.deedId);
         if ((profileId === null) !== (deedId === null) || (profileId !== null && (!Number.isSafeInteger(profileId) || profileId <= 0 || !Number.isSafeInteger(deedId) || deedId <= 0))) {
-          throw new LedgerError('Pre-tax component profileId and deedId must be supplied together as positive integer IDs.', 400);
+          throw new HttpError('Pre-tax component profileId and deedId must be supplied together as positive integer IDs.', 400);
         }
         preTaxDeductionsCents += amountCents;
         return {
@@ -168,26 +167,26 @@ export function createPayrollCalculationBatchService({
       });
       const normalizedPostTax = postTaxComponents.map((component, componentIndex) => {
         const componentType = String(component?.componentType || 'OTHER_POST_TAX').toUpperCase();
-        if (!allowedPostTaxTypes.has(componentType)) throw new LedgerError('Unsupported post-tax component type for worker ' + workerId + '.', 400);
+        if (!allowedPostTaxTypes.has(componentType)) throw new HttpError('Unsupported post-tax component type for worker ' + workerId + '.', 400);
         const amountCents = cents(component?.amountCents, 'Post-tax component ' + (componentIndex + 1));
         const effectiveDate = validateDate(component?.effectiveDate).slice(0, 10);
         if (effectiveDate < validStart || effectiveDate > validEnd) {
-          throw new LedgerError('Post-tax component effective date must fall within the pay period.', 409);
+          throw new HttpError('Post-tax component effective date must fall within the pay period.', 409);
         }
         const sourceReference = String(component?.sourceReference || '').trim();
-        if (!sourceReference || sourceReference.length > 200) throw new LedgerError('Post-tax component sourceReference must contain 1 to 200 characters.', 400);
+        if (!sourceReference || sourceReference.length > 200) throw new HttpError('Post-tax component sourceReference must contain 1 to 200 characters.', 400);
         const agreementId = component?.agreementId ? String(component.agreementId).trim() : null;
-        if (agreementId && agreementId.length > 200) throw new LedgerError('Post-tax component agreementId must not exceed 200 characters.', 400);
-        if (sourceReferences.has(sourceReference)) throw new LedgerError('Deduction source references must be unique within a worker pay line.', 409);
+        if (agreementId && agreementId.length > 200) throw new HttpError('Post-tax component agreementId must not exceed 200 characters.', 400);
+        if (sourceReferences.has(sourceReference)) throw new HttpError('Deduction source references must be unique within a worker pay line.', 409);
         sourceReferences.add(sourceReference);
         if (componentType === 'NOVATED_ECM' && !String(component?.agreementId || '').trim()) {
-          throw new LedgerError('NOVATED_ECM requires a stable employee-vehicle agreementId.', 400);
+          throw new HttpError('NOVATED_ECM requires a stable employee-vehicle agreementId.', 400);
         }
         const evidence = evidenceJson(component?.evidence, 'Post-tax component');
         const profileId = component?.profileId === undefined || component?.profileId === null || component?.profileId === '' ? null : Number(component.profileId);
         const deedId = component?.deedId === undefined || component?.deedId === null || component?.deedId === '' ? null : Number(component.deedId);
         if ((profileId === null) !== (deedId === null) || (profileId !== null && (!Number.isSafeInteger(profileId) || profileId <= 0 || !Number.isSafeInteger(deedId) || deedId <= 0))) {
-          throw new LedgerError('Post-tax component profileId and deedId must be supplied together as positive integer IDs.', 400);
+          throw new HttpError('Post-tax component profileId and deedId must be supplied together as positive integer IDs.', 400);
         }
         return {
           code: String(component?.code || componentType).trim(),
@@ -207,9 +206,9 @@ export function createPayrollCalculationBatchService({
       const casualLoadingBps = cents(worker.casualLoadingBps, 'Casual loading rate');
       const annualLeaveAccrualRateBps = cents(worker.annualLeaveAccrualRateBps, 'Annual leave accrual rate');
       const ordinaryHours = Number(worker.ordinaryHours);
-      if (!Number.isFinite(ordinaryHours) || ordinaryHours < 0) throw new LedgerError('Ordinary hours must be a non-negative number.', 400);
+      if (!Number.isFinite(ordinaryHours) || ordinaryHours < 0) throw new HttpError('Ordinary hours must be a non-negative number.', 400);
       if ([superRateBps, casualLoadingBps, annualLeaveAccrualRateBps].some((rate) => rate > 10000)) {
-        throw new LedgerError('Payroll percentage rates must not exceed 10000 basis points.', 400);
+        throw new HttpError('Payroll percentage rates must not exceed 10000 basis points.', 400);
       }
       const paygWithheldCents = cents(worker.paygWithheldCents, 'PAYG withholding');
       const helpWithholdingCents = cents(worker.helpWithholdingCents, 'HELP withholding');
@@ -234,7 +233,7 @@ export function createPayrollCalculationBatchService({
         hourlyRateCents: cents(worker.hourlyRateCents, 'Hourly rate'),
       });
       if (!calculation.journalSynthesis.balanced) {
-        throw new LedgerError('Worker ' + workerId + ' gross-to-net journal synthesis is not balanced.', 422);
+        throw new HttpError('Worker ' + workerId + ' gross-to-net journal synthesis is not balanced.', 422);
       }
       return {
         workerId,
@@ -272,7 +271,7 @@ export function createPayrollCalculationBatchService({
       totals.leave += c.leaveLiabilityDeltaCents;
     }
     if (!Object.values(totals).every(Number.isSafeInteger)) {
-      throw new LedgerError('Payroll calculation batch exceeds the safe integer-cent range.', 422);
+      throw new HttpError('Payroll calculation batch exceeds the safe integer-cent range.', 422);
     }
 
     return runInTransaction(db, () => {
@@ -281,10 +280,10 @@ export function createPayrollCalculationBatchService({
       ).get(activeLedger.id, idem);
       if (priorInTransaction) {
         if (classifyLegacyPayrollCurrency({ currency: priorInTransaction.currency, currencyVerified: priorInTransaction.currency_verified }) === 'UNKNOWN') {
-          throw new LedgerError('Existing Payroll calculation batch has unverified legacy currency and cannot be replayed or promoted automatically; use a new idempotency key.', 409, 'PAYROLL_CURRENCY_UNKNOWN');
+          throw new HttpError('Existing Payroll calculation batch has unverified legacy currency and cannot be replayed or promoted automatically; use a new idempotency key.', 409, 'PAYROLL_CURRENCY_UNKNOWN');
         }
         if (priorInTransaction.payload_hash !== payloadHash) {
-          throw new LedgerError('Idempotency-Key was already used for a different payroll calculation payload.', 409);
+          throw new HttpError('Idempotency-Key was already used for a different payroll calculation payload.', 409);
         }
         return { ...getPayrollCalculationBatch(Number(priorInTransaction.id), activeLedger.id, actor), idempotentReplay: true };
       }
@@ -331,7 +330,7 @@ export function createPayrollCalculationBatchService({
           const applied = c.appliedPostTax.find((x) => x.code === component.code &&
             x.componentType === component.componentType && x.agreementId === component.agreementId &&
             x.sourceReference === component.sourceReference);
-          if (!applied) throw new LedgerError('Calculated post-tax component could not be matched to its source evidence.', 500);
+          if (!applied) throw new HttpError('Calculated post-tax component could not be matched to its source evidence.', 500);
           insertDeduction.run(
             lineId, component.code, component.componentType, applied.requestedCents, applied.appliedCents,
             applied.shortfallCents, component.agreementId, component.profileId, component.deedId, component.effectiveDate, component.sourceReference,
@@ -345,12 +344,12 @@ export function createPayrollCalculationBatchService({
 
   function getPayrollCalculationBatch(batchId, ledgerId = null, actor = null) {
     if (actor && !actorHasPermission(actor, 'payroll.manage')) {
-      throw new LedgerError('Permission "payroll.manage" is required to view payroll calculations.', 403);
+      throw new HttpError('Permission "payroll.manage" is required to view payroll calculations.', 403);
     }
     const activeLedger = resolveActiveLedger(ledgerId);
     const batch = db.prepare('SELECT * FROM payroll_calculation_batches WHERE id = ? AND ledger_id = ?')
       .get(Number(batchId), activeLedger.id);
-    if (!batch) throw new LedgerError('Payroll calculation batch not found.', 404);
+    if (!batch) throw new HttpError('Payroll calculation batch not found.', 404);
     const lines = db.prepare('SELECT * FROM payroll_calculation_lines WHERE batch_id = ? ORDER BY id').all(batch.id);
     const deductions = db.prepare('SELECT * FROM payroll_calculation_deductions WHERE payroll_line_id = ? ORDER BY id');
     const hasRunCalculationLinks = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payroll_run_calculation_links'").get());

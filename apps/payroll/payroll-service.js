@@ -10,8 +10,7 @@
  * - `./obligation-subledger.js` — durable Payroll obligation & settlement lifecycle
  */
 
-import { runInTransaction } from '../../packages/shared-runtime/index.js';
-import { LedgerError } from '../../src/models/ledger/ledger.js';
+import { HttpError, runInTransaction  } from '../../packages/shared-runtime/index.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 import { assertPayrollSettlementCurrencyMatch, normalizePayrollCurrency } from './payroll-currency.js';
 import {
@@ -41,7 +40,7 @@ export { parsePayrollCsv };
  *   accountingCommands?: Record<string, Function>|null,
  * }} [options={}] - Optional Books database handle and accounting command adapter.
  * @returns {Record<string, Function>} Payroll service API (batches, runs, obligations, settlements, and account role mappings).
- * @throws {LedgerError} When payroll currency, period, posting, or permission invariants fail.
+ * @throws {HttpError} When payroll currency, period, posting, or permission invariants fail.
  */
 export function createPayroll(db, ledger, { entryDb = db, accountingCommands = null } = {}) {
   function resolveActiveLedger(ledgerId) {
@@ -51,7 +50,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
   function requireLedgerCurrency(activeLedger) {
     const currency = normalizePayrollCurrency(activeLedger?.currency);
     if (!currency) {
-      throw new LedgerError('The resolved Books ledger has no verified functional currency.', 409, 'PAYROLL_LEDGER_CURRENCY_UNAVAILABLE');
+      throw new HttpError('The resolved Books ledger has no verified functional currency.', 409, 'PAYROLL_LEDGER_CURRENCY_UNAVAILABLE');
     }
     return currency;
   }
@@ -60,7 +59,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
     try {
       return assertPayrollSettlementCurrencyMatch({ sourceCurrency, targetCurrency });
     } catch (error) {
-      throw new LedgerError(error.message, 409, error.code || 'PAYROLL_CURRENCY_MISMATCH');
+      throw new HttpError(error.message, 409, error.code || 'PAYROLL_CURRENCY_MISMATCH');
     }
   }
 
@@ -98,7 +97,7 @@ export function createPayroll(db, ledger, { entryDb = db, accountingCommands = n
       actor.activeDuty === 'admin' || actor.role === 'admin' || actor.role === 'owner' ||
       actorHasPermission(actor, 'settings.system')
     );
-    if (!canConfigure) throw new LedgerError('Administrator or Owner privileges are required to modify Payroll accounting configuration.', 403);
+    if (!canConfigure) throw new HttpError('Administrator or Owner privileges are required to modify Payroll accounting configuration.', 403);
     const activeLedger = resolveActiveLedger(ledgerId);
     return savePayrollAccountRoleMappings(db, entryDb, activeLedger, payload, actor);
   }

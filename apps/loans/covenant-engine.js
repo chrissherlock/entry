@@ -4,7 +4,7 @@
  * Owns `loan_covenant_rules` and `loan_covenant_checks`.
  */
 
-import { LedgerError } from '../../src/models/ledger/ledger.js';
+import { HttpError } from '../../packages/shared-runtime/index.js';
 
 export function ensureLoanCovenantSchema(db) {
   db.exec(`
@@ -38,10 +38,10 @@ export function addCovenantRule(db, facilityId, { covenantCode, metricType, thre
   const fid = Number(facilityId);
   const metric = String(metricType || '').toUpperCase();
   if (!['MAX_LEVERAGE', 'MIN_INTEREST_COVERAGE', 'MIN_NET_WORTH'].includes(metric)) {
-    throw new LedgerError(`Unsupported covenant metricType "${metricType}".`, 400);
+    throw new HttpError(`Unsupported covenant metricType "${metricType}".`, 400);
   }
   const thresh = Number(thresholdValue);
-  if (!Number.isFinite(thresh)) throw new LedgerError('Numeric thresholdValue is required.', 400);
+  if (!Number.isFinite(thresh)) throw new HttpError('Numeric thresholdValue is required.', 400);
   const now = new Date().toISOString();
   const res = db
     .prepare(

@@ -4,7 +4,7 @@
  * Owns `loan_hedge_links` and `loan_collateral_links`.
  */
 
-import { LedgerError } from '../../src/models/ledger/ledger.js';
+import { HttpError } from '../../packages/shared-runtime/index.js';
 
 export function ensureLoanHedgeCollateralSchema(db) {
   db.exec(`
@@ -42,7 +42,7 @@ export function linkTrancheToHedge(
   const notional = Math.round(Number(notionalCents || 0));
   const swapBps = Math.round(Number(fixedSwapRateBps || 0));
   if (!hedgeInstrumentRef || notional <= 0) {
-    throw new LedgerError('hedgeInstrumentRef and positive notionalCents are required.', 400);
+    throw new HttpError('hedgeInstrumentRef and positive notionalCents are required.', 400);
   }
   const now = new Date().toISOString();
   const res = db
@@ -129,7 +129,7 @@ export function registerCollateralLink(
 ) {
   ensureLoanHedgeCollateralSchema(db);
   const fid = Number(facilityId);
-  if (!assetRef) throw new LedgerError('assetRef is required.', 400);
+  if (!assetRef) throw new HttpError('assetRef is required.', 400);
   const now = new Date().toISOString();
   const res = db
     .prepare(

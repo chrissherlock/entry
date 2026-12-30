@@ -5,7 +5,8 @@
  * Owns `loan_benchmark_rates`.
  */
 
-import { LedgerError } from '../../src/models/ledger/ledger.js';
+import { HttpError } from '../../packages/shared-runtime/index.js';
+
 import { ensureLoanHedgeCollateralSchema } from './hedge-and-collateral.js';
 
 export function ensureLoanBenchmarkSchema(db) {
@@ -33,7 +34,7 @@ export function upsertBenchmarkRate(
   const tenor = Number(tenorMonths || 3);
   const eff = String(effectiveDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
   const bps = Math.round(Number(rateBps));
-  if (!Number.isFinite(bps)) throw new LedgerError('Numeric rateBps is required.', 400);
+  if (!Number.isFinite(bps)) throw new HttpError('Numeric rateBps is required.', 400);
   const now = new Date().toISOString();
   db.prepare(
     `INSERT INTO loan_benchmark_rates (benchmark_code, currency, tenor_months, effective_date, rate_bps, created_at)
@@ -60,7 +61,7 @@ export function runFloatingRateResetBatch(db, { benchmarkCode = 'BBSW', currency
   const cleanDate = String(resetDate).slice(0, 10);
   const rateRow = lookupBenchmarkRate(db, { benchmarkCode, currency, tenorMonths, asOfDate: cleanDate });
   if (!rateRow) {
-    throw new LedgerError(`No benchmark rate published for ${benchmarkCode} ${currency} ${tenorMonths}m on or before ${cleanDate}.`, 404);
+    throw new HttpError(`No benchmark rate published for ${benchmarkCode} ${currency} ${tenorMonths}m on or before ${cleanDate}.`, 404);
   }
   const tranches = db
     .prepare("SELECT * FROM loan_tranches WHERE status = 'ACTIVE' AND outstanding_principal_cents > 0")
