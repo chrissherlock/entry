@@ -336,6 +336,23 @@ export const LEDGER_EVENT_RESPONSE_SCHEMA = Object.freeze({
  */
 export function buildLedgerEventPayloadSchema(eventType) {
   const slug = String(eventType).toLowerCase().replace(/[^a-z0-9]+/g, '.');
+  if (String(eventType).trim().toUpperCase() === 'STOCK_INVENTORY_MOVEMENT_REVERSED') {
+    return Object.freeze({
+      $id: `entry://schemas/books/ledger-event/${slug}/v1`,
+      type: 'object',
+      required: ['originalMovementId', 'originalBooksEventId', 'originalJournalEntryId', 'compensatingMovementId', 'originalEventType', 'reason', 'reversalDate'],
+      forbiddenProperties: [...FORBIDDEN_RAW_POSTING_KEYS, ...FORBIDDEN_TRUST_SPOOF_KEYS],
+      properties: {
+        originalMovementId: { type: 'integer', minimum: 1 },
+        originalBooksEventId: { type: 'integer', minimum: 1 },
+        originalJournalEntryId: { type: 'integer', minimum: 1 },
+        compensatingMovementId: { type: 'integer', minimum: 1 },
+        originalEventType: { type: 'string', enum: ['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'] },
+        reason: { type: 'string', minLength: 10, maxLength: 1000 },
+        reversalDate: { type: 'string', format: 'date' },
+      },
+    });
+  }
   return Object.freeze({
     $id: `entry://schemas/books/ledger-event/${slug}/v1`,
     type: 'object',
