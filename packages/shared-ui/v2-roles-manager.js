@@ -58,6 +58,76 @@ function computeClientSodConflicts(effectiveCaps, sodEdges) {
   return conflicts;
 }
 
+function titleCase(token) {
+  return String(token || '')
+    .split('_')
+    .filter(Boolean)
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+    .join(' ');
+}
+
+function renderGroupedCapabilitiesPanel(capabilities, moduleLabelMap, sodConflicts = []) {
+  const byModule = new Map();
+  for (const capKey of capabilities || []) {
+    const [modKey = 'other', resource = 'general', action = ''] = String(capKey).split(':');
+    if (!byModule.has(modKey)) byModule.set(modKey, new Map());
+    const resMap = byModule.get(modKey);
+    if (!resMap.has(resource)) resMap.set(resource, []);
+    resMap.get(resource).push(action);
+  }
+
+  const cardsHtml = [...byModule.entries()]
+    .sort((a, b) => (moduleLabelMap.get(a[0]) || a[0]).localeCompare(moduleLabelMap.get(b[0]) || b[0]))
+    .map(([modKey, resMap]) => {
+      const modLabel = moduleLabelMap.get(modKey) || titleCase(modKey);
+      const totalCaps = [...resMap.values()].reduce((sum, list) => sum + list.length, 0);
+      const resLines = [...resMap.entries()]
+        .map(([res, actions]) => {
+          const actionPills = actions
+            .map(
+              (act) => `<span style="display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--ux-border-strong);background:var(--ux-surface);font-size:11px;font-family:var(--font-mono,monospace);">${esc(act)}</span>`
+            )
+            .join(' ');
+          return `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:3px 0;">
+            <span style="font-size:var(--text-xs);font-weight:600;min-width:78px;color:var(--ux-text-secondary);">${esc(titleCase(res))}</span>
+            <span style="display:inline-flex;flex-wrap:wrap;gap:4px;">${actionPills}</span>
+          </div>`;
+        })
+        .join('');
+      return `<div style="border:1px solid var(--ux-border);border-radius:8px;padding:10px 12px;background:var(--ux-surface-subtle,var(--ux-surface));">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:6px;margin-bottom:6px;border-bottom:1px solid var(--ux-border);">
+          <strong style="font-size:var(--text-xs);">${esc(modLabel)}</strong>
+          <span class="v2-muted" style="font-size:11px;">${esc(totalCaps)}</span>
+        </div>
+        ${resLines}
+      </div>`;
+    })
+    .join('');
+
+  const sodNote = Array.isArray(sodConflicts) && sodConflicts.length > 0
+    ? `<div class="entry-control-evidence entry-control-evidence--warning" style="margin-top:10px;font-size:var(--text-xs);">
+        <strong>${esc(sodConflicts.length)} SoD Conflict${sodConflicts.length === 1 ? '' : 's'}:</strong>
+        ${esc(sodConflicts.slice(0, 4).map((c) => c.reason || `${c.a} vs ${c.b}`).join(' · '))}${sodConflicts.length > 4 ? ` (+${sodConflicts.length - 4} more)` : ''}
+      </div>`
+    : '';
+
+  return `<div style="padding:4px 0 6px;">
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;">
+      ${cardsHtml || '<p class="v2-muted">No capabilities assigned.</p>'}
+    </div>
+    ${sodNote}
+  </div>`;
+}
+
+function formatModuleSummary(modules, moduleLabelMap) {
+  const list = Array.isArray(modules) ? modules : [];
+  if (list.length === 0) return '—';
+  if (list.length >= 10) return `All ${list.length} modules`;
+  if (list.length <= 3) return list.map((m) => moduleLabelMap.get(m) || titleCase(m)).join(', ');
+  const firstTwo = list.slice(0, 2).map((m) => moduleLabelMap.get(m) || titleCase(m)).join(', ');
+  return `${firstTwo} +${list.length - 2} more`;
+}
+
 function sodBadge(conflicts) {
   const count = Array.isArray(conflicts) ? conflicts.length : 0;
   if (count === 0) {
@@ -224,22 +294,24 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       return `${r.moduleLabel} ${r.label} ${r.key} ${(r.capabilities || []).join(' ')}`.toLowerCase().includes(q);
     });
 
+    const moduleLabelMap = new Map(
+      (payload.capabilityCatalog || []).map((m) => [m.module, m.label])
+    );
+
     const customRowsHtml = customRoles.length === 0
       ? '<tr><td colspan="5" class="v2-muted">No custom roles created yet. Click <strong>+ New Custom Role</strong> to compose one from the Permission DAG.</td></tr>'
       : customRoles
           .map((role) => {
             const isExpanded = expandedRoleKey === `custom:${role.id}`;
+            const detailRow = isExpanded
+              ? `<tr><td colspan="5" style="background:var(--ux-bg-subtle,transparent);padding:12px 14px;">${renderGroupedCapabilitiesPanel(role.effectiveCapabilities, moduleLabelMap, role.sodConflicts)}</td></tr>`
+              : '';
             return `<tr>
               <td>
                 <strong>${esc(role.name)}</strong>
                 ${role.description ? `<br/><span class="v2-muted">${esc(role.description)}</span>` : ''}
-                ${
-                  isExpanded
-                    ? `<div style="margin-top:8px;font-size:var(--text-xs);" class="v2-mono">${(role.effectiveCapabilities || []).map((c) => esc(c)).join(', ')}</div>`
-                    : ''
-                }
               </td>
-              <td>${esc((role.modules || []).length)} module${(role.modules || []).length === 1 ? '' : 's'}</td>
+              <td>${esc(formatModuleSummary(role.modules, moduleLabelMap))}</td>
               <td>${esc((role.effectiveCapabilities || []).length)} capabilities</td>
               <td>${sodBadge(role.sodConflicts)}</td>
               <td class="v2-action-cell">
@@ -249,30 +321,28 @@ export async function renderV2RolesManager(container, capPayload = {}) {
                   <button type="button" class="v2-btn v2-btn--ghost" data-delete-role="${esc(role.id)}">Delete</button>
                 </div>
               </td>
-            </tr>`;
+            </tr>${detailRow}`;
           })
           .join('');
 
     const builtInRowsHtml = builtInRoles
       .map((role) => {
         const isExpanded = expandedRoleKey === `builtin:${role.key}`;
+        const detailRow = isExpanded
+          ? `<tr><td colspan="5" style="background:var(--ux-bg-subtle,transparent);padding:12px 14px;">${renderGroupedCapabilitiesPanel(role.capabilities, moduleLabelMap, role.sodConflicts)}</td></tr>`
+          : '';
         return `<tr>
           <td>
             <strong>${esc(role.name)}</strong>
             ${role.description ? `<br/><span class="v2-muted">${esc(role.description)}</span>` : ''}
-            ${
-              isExpanded
-                ? `<div style="margin-top:8px;font-size:var(--text-xs);" class="v2-mono">${(role.capabilities || []).map((c) => esc(c)).join(', ')}</div>`
-                : ''
-            }
           </td>
-          <td>${esc((role.modules || []).join(', ') || '—')}</td>
+          <td>${esc(formatModuleSummary(role.modules, moduleLabelMap))}</td>
           <td>${esc((role.capabilities || []).length)} capabilities</td>
           <td>${sodBadge(role.sodConflicts)}</td>
           <td class="v2-action-cell">
             <button type="button" class="v2-btn v2-btn--ghost" data-expand-role="builtin:${esc(role.key)}">${isExpanded ? 'Hide' : 'Inspect'}</button>
           </td>
-        </tr>`;
+        </tr>${detailRow}`;
       })
       .join('');
 
@@ -280,14 +350,12 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       .map((dr) => {
         const key = `domain:${dr.module}:${dr.key}`;
         const isExpanded = expandedRoleKey === key;
+        const detailRow = isExpanded
+          ? `<tr><td colspan="5" style="background:var(--ux-bg-subtle,transparent);padding:12px 14px;">${renderGroupedCapabilitiesPanel(dr.capabilities, moduleLabelMap, dr.sodConflicts)}</td></tr>`
+          : '';
         return `<tr>
           <td>
             <strong>${esc(dr.label)}</strong> <span class="v2-mono v2-muted">(${esc(dr.key)})</span>
-            ${
-              isExpanded
-                ? `<div style="margin-top:8px;font-size:var(--text-xs);" class="v2-mono">${(dr.capabilities || []).map((c) => esc(c)).join(', ')}</div>`
-                : ''
-            }
           </td>
           <td>${esc(dr.moduleLabel)}</td>
           <td>${esc((dr.capabilities || []).length)} capabilities</td>
@@ -295,7 +363,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
           <td class="v2-action-cell">
             <button type="button" class="v2-btn v2-btn--ghost" data-expand-role="${esc(key)}">${isExpanded ? 'Hide' : 'Inspect'}</button>
           </td>
-        </tr>`;
+        </tr>${detailRow}`;
       })
       .join('');
 
