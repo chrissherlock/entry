@@ -287,3 +287,14 @@ test('custom-role access tiers and field scopes are unioned and normalised', () 
     customFieldScopes: ['unknown.scope'],
   }), { accessTiers: ['general'], fieldScopes: [] });
 });
+
+
+test('Admin Duty never inherits operational custom-role access tiers or sensitive field scopes', () => {
+  assert.deepEqual(resolveEffectiveCustomRoleScopes({
+    userAccessTiers: ['general', 'banking'],
+    customAccessTiers: ['payroll'],
+    userFieldScopes: ['counterparty.bank_details'],
+    customFieldScopes: ['employee.personal_pii'],
+    activeDuty: 'admin',
+  }), { accessTiers: ['general'], fieldScopes: [] });
+});
