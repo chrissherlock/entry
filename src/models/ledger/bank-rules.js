@@ -8,7 +8,7 @@
  * so cash movements are never double-counted as income or expense.
  */
 
-import { utcNowIso } from './db.js';
+import { utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { LedgerError } from './ledger.js';
 
 const VALID_MATCH_TYPES = new Set(['contains', 'starts_with', 'regex']);
