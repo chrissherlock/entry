@@ -3219,7 +3219,7 @@ export function createLedger(db, options = {}) {
     const trustedModuleReversal = callerOptions.trustedModuleReversal === true &&
       callerOptions.channel === 'SUBLEDGER_API' &&
       callerOptions.moduleKey === 'entry.stock' &&
-      Boolean(String(callerOptions.moduleGuid || '').trim());
+      Object.prototype.hasOwnProperty.call(callerOptions, 'moduleGuid');
     if (callerOptions.trustedModuleReversal === true && !trustedModuleReversal) {
       throw new LedgerError('Trusted module reversal requires the verified Stock SUBLEDGER_API context.', 403, 'TRUSTED_MODULE_REVERSAL_CONTEXT_INVALID');
     }
