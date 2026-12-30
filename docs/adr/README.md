@@ -65,6 +65,7 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0031](0031-cross-module-security-envelope-and-transport-convergence.md) | Cross-Module Security Envelope & Transport Convergence | Proposed |
 | [ADR-0032](0032-consolidate-cross-module-security-mechanisms.md) | Consolidate Cross-Module Security Mechanisms | Proposed |
 | [ADR-0033](0033-custom-role-dag-prerequisite-enforcement.md) | Explicit DAG Prerequisite Enforcement for Custom Roles | Accepted & Implemented |
+| [ADR-0034](0034-server-side-workbench-projection-and-access-tier-contract.md) | Server-Side Workbench Projection & Configurable `access_tier` Data-Scoping Contract | Accepted — architecture only (not implemented) |
 
 ---
 

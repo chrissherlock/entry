@@ -8,7 +8,7 @@
 | **Layer / Category** | Cross-Cutting Presentation & Capability Composition Layer (`v2.0 Daintree`) |
 | **Codebase Paths** | Shared UI [`packages/shared-ui/`](../../packages/shared-ui/) · v2 Shell [`apps/shell/public/v2/`](../../apps/shell/public/v2/) · Auth & Graph [`src/models/auth/permission-graph.js`](../../src/models/auth/permission-graph.js) · Legacy Surfaces [`public/`](../../public/) |
 | **Database File** | No dedicated ledger DB — projects IAM/preferences from `erp.db` (Tenant plane) and `catalog.db` (Platform plane), plus non-sensitive `localStorage` shell ergonomics |
-| **Governing ADRs** | [ADR-0004](../adr/0004-entry-erp-shell-and-app-extraction.md), [ADR-0005](../adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0009](../adr/0009-entity-book-type-vs-ui-profile.md), [ADR-0012](../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0014](../adr/0014-correlated-request-tracing-and-execution-diagnostics.md), [ADR-0021](../adr/0021-catalog-database-inventory-and-read-api.md), [ADR-0022](../adr/0022-durable-catalog-security-audit-events.md) |
+| **Governing ADRs** | [ADR-0004](../adr/0004-entry-erp-shell-and-app-extraction.md), [ADR-0005](../adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0009](../adr/0009-entity-book-type-vs-ui-profile.md), [ADR-0012](../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0014](../adr/0014-correlated-request-tracing-and-execution-diagnostics.md), [ADR-0021](../adr/0021-catalog-database-inventory-and-read-api.md), [ADR-0022](../adr/0022-durable-catalog-security-audit-events.md), [ADR-0033](../adr/0033-custom-role-dag-prerequisite-enforcement.md), [ADR-0034](../adr/0034-server-side-workbench-projection-and-access-tier-contract.md) |
 | **Companion Specs** | [accessibility-audit.md](accessibility-audit.md), [csp-policy.md](csp-policy.md), [discovery-onboarding-wizard-ui.md](discovery-onboarding-wizard-ui.md), [operations-ux-ia.md](operations-ux-ia.md) (legacy interim until retired), [resource-subroles-catalog.md](resource-subroles-catalog.md), [system-ui-and-entity-conversion.md](system-ui-and-entity-conversion.md), [permission-graph-and-capabilities.md](../guides/permission-graph-and-capabilities.md) |
 | **Provenance Sources** | [Entry UX Consolidation & Usability Plan](../../devdocs/plans/2026-12-16-entry-ux-consolidation-usability-plan.md) · [Dual UI Business & Personal ERP Plan](../../devdocs/plans/completed/2026-12-10-dual_ui_business_and_personal_erp_plan.md) · `git log` commits `33b3fa7b` through `5729ed33` |
 | **Last Source Audit** | `2026-12-27` against `main` (`5729ed33`) |
@@ -86,12 +86,14 @@ flowchart LR
 5. **Native v2 Diagnostics (`2b682dcf`):** Migrated Request Traces (`ADR-0014`) and Audit Trail into native v2 panels inside `Settings → Tenant Diagnostics` (`packages/shared-ui/v2-diagnostics-views.js`), eliminating jarring jumps to legacy pages.
 6. **Minimal-Pill Discipline (`f1259897`) & Functional Summary Cards (`5729ed33`):** Prohibited decorative pill sprawl (replacing matrix pills with full-bleed clickable heat-map tiles and nav pills with classic underline tabs) and mandated that every workbench's 2–3 KPI summary cards include an inline icon, grounding context, and direct drill-down link.
 
-### 2.2 Account Confidentiality Decisions (`access_tier`)
-Account visibility stays outside feature RBAC (`permission-graph.js`) to prevent combinatorial role explosion:
-- Accounts carry an orthogonal `access_tier` (`general`, `payroll`, `banking`, `executive`).
+### 2.2 Account Confidentiality Decisions (`access_tier` — `ADR-0034`)
+Account visibility stays outside feature RBAC (`permission-graph.js`) to prevent combinatorial role explosion, and is governed by the configurable server-side `access_tier` contract in [ADR-0034](../adr/0034-server-side-workbench-projection-and-access-tier-contract.md):
+- Accounts and workflow fields carry an orthogonal `access_tier` (`general`, `payroll`, `banking`, `executive`).
+- Roles (including custom roles in `erp_custom_roles`) declare explicit `access_tiers` (default `['general']`), intersected with user caps and operating-arrangement restrictions (e.g., `OWNER_MANAGED_RESTRICTED_STAFF` hard-caps restricted employees to `['general']`; Admin Duty sessions hold `[]`).
+- Under server-side workbench projection ([ADR-0034](../adr/0034-server-side-workbench-projection-and-access-tier-contract.md)), unauthorized columns, form fields, and KPI totals are stripped on the server before serialization.
 - Payroll posts aggregated summary journals via a `Payroll Clearing` account.
-- Cross-tier journals render **masked contra lines** for restricted viewers so displayed debits always equal credits (`SUM(Dr) === SUM(Cr)`) without leaking restricted account names or balances.
-- Statutory whole-entity reports either require full Chart of Accounts visibility or roll restricted tiers into an anonymized summary line.
+- Cross-tier journals render **balanced masked contra lines** for restricted viewers so displayed debits always equal credits (`SUM(Dr) === SUM(Cr)`) without leaking restricted account names or balances.
+- Statutory whole-entity reports either require full Chart of Accounts visibility or roll restricted tiers into an anonymized summary line (`Restricted accounts (N)`).
 
 ### 2.3 UX-Specific Domain Decisions
 - **Full-Page Inline Forms vs. Slide-Over Drawers:** Multi-field operational workflows (invoices, supplier bills, customer/supplier profiles, purchase orders) open as clean full-page inline views rather than cramped centered modals; quick entries, read-only detail inspection, and Review-Before-Commit confirmations use right-hand slide-over drawers (`packages/shared-ui/drawer.js`).
