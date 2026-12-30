@@ -560,6 +560,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
   inspectExistingCatalogBeforeWritableOpen(catalogDbPath);
 
   let traceStore = null;
+  const traceStoreFactory = typeof options.traceStoreFactory === 'function'
+    ? options.traceStoreFactory
+    : createTraceStore;
   const traceConfig = resolveTraceConfig(options.traceConfig);
   const catalogDb = new DatabaseSync(catalogDbPath);
   catalogDb.exec('PRAGMA foreign_keys = ON;');
