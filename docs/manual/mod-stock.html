@@ -112,7 +112,7 @@
               <li>Reversed issues are excluded. Replay applies the recalculated issue cost and the matching reversal together, so the pair remains net zero and is not revalued a second time.</li>
             </ul>
             <p>For both FIFO and moving weighted average, the calculation must reconcile exactly in cents:</p>
-            <p><code>all downstream issue-cost changes + ending inventory value change = sign(corrected source quantity change) × corrected source movement cost change</code></p>
+            <p><code>all downstream issue-cost deltas + ending inventory value delta = sign(corrected source quantity delta) × corrected source movement total-cost delta</code></p>
             <p>This fact calculation is read-only. It does not change the posted movement or journal and does not itself deliver a compensating journal to Books. Durable revaluation-event delivery and Books compensation remain unavailable until the remaining implementation gates are complete.</p>
             <ul>
               <li><strong>FIFO correction:</strong> Reconstruct the affected receipt layers and replay subsequent issue-to-layer allocations. Re-cost issues that consumed an affected layer and recalculate any remaining on-hand value in that layer. If the corrected layer history cannot fulfil a later issue, the correction must fail until the affected downstream issue is separately corrected.</li>
