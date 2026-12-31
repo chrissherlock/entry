@@ -113,11 +113,16 @@ export function replayInventoryCosting({ costingMethod, movements, correction = 
         fail('A compensating movement cannot itself be the historical costing correction target.', 'STOCK_REPLAY_CORRECTION_TARGET_INVALID', movementId);
       }
       const correctedDelta = correction.quantityDelta == null ? Number(facts.quantityDelta) : Number(correction.quantityDelta);
-      const correctedCost = correction.totalCostCents == null ? Number(facts.totalCostCents) : Number(correction.totalCostCents);
+      const correctedCost = correction.totalCostCents == null
+        ? (correction.unitCostCents == null || correctedDelta < 0 ? Number(facts.totalCostCents) : roundPositive(Math.abs(correctedDelta) * Number(correction.unitCostCents)))
+        : Number(correction.totalCostCents);
       const correctedUnitCost = correction.unitCostCents == null ? Number(facts.unitCostCents) : Number(correction.unitCostCents);
       if (!Number.isFinite(correctedDelta) || Math.abs(correctedDelta) <= EPSILON || Math.sign(correctedDelta) !== Math.sign(Number(facts.quantityDelta)) ||
           !Number.isSafeInteger(correctedCost) || correctedCost < 0 || !Number.isSafeInteger(correctedUnitCost) || correctedUnitCost < 0) {
         fail('Historical correction must preserve movement direction and supply non-negative cent-exact costs.', 'STOCK_REPLAY_CORRECTION_INVALID', movementId);
+      }
+      if (correctedDelta > 0 && roundPositive(correctedDelta * correctedUnitCost) !== correctedCost) {
+        fail('Corrected receipt quantity, unit cost and total carrying amount do not reconcile to integer cents.', 'STOCK_REPLAY_CORRECTION_COST_MISMATCH', movementId);
       }
       facts = { ...facts, quantityDelta: correctedDelta, totalCostCents: correctedCost, unitCostCents: correctedUnitCost };
       correctionApplied = true;
