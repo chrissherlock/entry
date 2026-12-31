@@ -679,6 +679,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       costingMethod: item.costingMethod,
     });
     const derivedFactsFingerprint = createStockCostRevaluationFactsFingerprint(derived);
+    const eligibleAffectedIssueEventCount = derived.facts.length;
     return Object.freeze({
       ...derived,
       ledgerId: item.ledgerId,
@@ -688,6 +689,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       derivedFactsFingerprint: derivedFactsFingerprint.fingerprint,
       derivedFactsFingerprintVersion: derivedFactsFingerprint.version,
       derivedFactsFingerprintAlgorithm: derivedFactsFingerprint.algorithm,
+      eligibleAffectedIssueEventCount,
       originalProjection: Object.freeze({
         quantityOnHand: item.quantityOnHand,
         totalValueCents: item.totalValueCents,
