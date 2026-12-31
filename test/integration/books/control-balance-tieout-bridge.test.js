@@ -380,7 +380,9 @@ test('#1119 AC-05.1: Ownership integrity diagnostics and posting-time resolver d
 
 
 test('#1205 AC-04.7: FIFO and moving-average correction compensation reconcile to the exact Stock control balance', async () => {
-  const db = createDatabase(':memory:');
+  const db = createDatabase(':memory:', {
+    initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
+  });
   try {
     const ledger = createLedger(db);
     const events = createLedgerEventsService(db, ledger);
@@ -461,7 +463,7 @@ test('#1205 AC-04.7: FIFO and moving-average correction compensation reconcile t
         ],
       },
       ledgerId,
-      { id: 1, username: 'stock.correction', permissions: ['journal.create'] },
+      { id: 1, username: 'admin', permissions: ['journal.create'] },
       { trustedModuleProducer: true, channel: 'SUBLEDGER_API', moduleKey: 'entry.stock', moduleGuid }
     );
     postSourceCorrection(250, 'FIFO');
