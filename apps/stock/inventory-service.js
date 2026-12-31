@@ -185,6 +185,43 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     });
   }
 
+  function assertFifoLayerProjectionHasEvidence(item) {
+    if (item.costingMethod !== 'fifo') return;
+    const layers = Array.isArray(item.fifoLayers) ? item.fifoLayers.filter((layer) => Number(layer.qty) > 1e-9) : [];
+    const projectedQuantity = layers.reduce((sum, layer) => sum + Number(layer.qty), 0);
+    if (Math.abs(projectedQuantity - Number(item.quantityOnHand)) > 1e-9) {
+      throw new HttpError(
+        'The FIFO on-hand quantity does not reconcile to persisted receipt layers. Automatic FIFO posting is blocked until the source-layer evidence is rebuilt.',
+        409,
+        'STOCK_FIFO_LAYER_EVIDENCE_UNAVAILABLE'
+      );
+    }
+    for (const layer of layers) {
+      if (!layer.layerId) {
+        throw new HttpError(
+          'This FIFO item contains legacy stock without source-linked receipt-layer evidence. Automatic FIFO posting is blocked rather than guessing the receipt source.',
+          409,
+          'STOCK_FIFO_LAYER_EVIDENCE_UNAVAILABLE'
+        );
+      }
+      const source = db.prepare(`
+        SELECT ledger_id AS ledgerId, item_id AS itemId,
+          original_quantity AS originalQuantity, unit_cost_cents AS unitCostCents
+        FROM stock_inventory_fifo_layers WHERE layer_id = ?
+      `).get(layer.layerId);
+      if (!source || Number(source.ledgerId) !== Number(item.ledgerId) ||
+          Number(source.itemId) !== Number(item.id) ||
+          Number(layer.qty) > Number(source.originalQuantity) + 1e-9 ||
+          Number(layer.unitCostCents) !== Number(source.unitCostCents)) {
+        throw new HttpError(
+          'A FIFO balance layer does not match its immutable source receipt record.',
+          409,
+          'STOCK_FIFO_LAYER_EVIDENCE_MISMATCH'
+        );
+      }
+    }
+  }
+
   function listInventoryMovementReplayFacts(itemId, ledgerId = null) {
     const activeLedger = resolveActiveLedger(ledgerId);
     const resolvedItemId = requirePositiveId(itemId, 'Inventory Item');
@@ -474,6 +511,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       if (replay) return replay;
       const item = getInventoryItem(itemId, ledgerId);
       assertNoUnresolvedMovementCorrection(item.id, item.ledgerId);
+      assertFifoLayerProjectionHasEvidence(item);
       const offsetAccId = requirePositiveId(offsetAccountId, 'Cash or AP Offset Account');
 
 
@@ -626,6 +664,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       if (replay) return replay;
       const item = getInventoryItem(itemId, ledgerId);
       assertNoUnresolvedMovementCorrection(item.id, item.ledgerId);
+      assertFifoLayerProjectionHasEvidence(item);
       const { cogsCents, nextQty, nextVal, nextUnit, nextLayers, fifoAllocations } = consumeInventoryCost(item, qty);
       if (cogsCents <= 0) {
         throw new HttpError('Computed COGS is $0.00; record inventory purchases first.', 400);
@@ -705,6 +744,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const item = getInventoryItem(itemId, ledgerId);
       assertNoUnresolvedMovementCorrection(item.id, item.ledgerId);
       const delta = counted - item.quantityOnHand;
+      if (Math.abs(delta) >= 1e-9) assertFifoLayerProjectionHasEvidence(item);
       if (Math.abs(delta) < 1e-9) {
         const response = { item, journalEntry: null, posting: null, adjustmentCents: 0, quantityDelta: 0 };
         persistOperationResponse({ ledgerId: item.ledgerId, idempotencyKey: operationKey, payloadHash, response });
