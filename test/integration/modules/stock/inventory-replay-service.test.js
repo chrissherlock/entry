@@ -401,6 +401,30 @@ test('Stock replay fails closed until a reversal has a complete Books acknowledg
       },
     },
     {
+      name: 'correction relationship is not posted',
+      configure: (db, reversalId) => {
+        db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 6301 WHERE id = ?").run(reversalId);
+        db.prepare("UPDATE stock_inventory_outbox SET status = 'posted', ledger_event_id = 7301, journal_entry_id = 6301 WHERE aggregate_id = ? AND ledger_id = 1").run(reversalId);
+      },
+    },
+    {
+      name: 'outbox delivery failed',
+      configure: (db, reversalId) => {
+        db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 6301 WHERE id = ?").run(reversalId);
+        db.prepare("UPDATE stock_inventory_outbox SET status = 'failed', ledger_event_id = 7301, journal_entry_id = 6301 WHERE aggregate_id = ? AND ledger_id = 1").run(reversalId);
+        db.prepare("UPDATE stock_inventory_movement_corrections SET status = 'posted' WHERE compensating_movement_id = ? AND ledger_id = 1").run(reversalId);
+      },
+    },
+    {
+      name: 'mismatched reversal outbox event type',
+      configure: (db, reversalId) => {
+        db.exec('DROP TRIGGER IF EXISTS trg_stock_inventory_outbox_facts_immutable');
+        db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 6301 WHERE id = ?").run(reversalId);
+        db.prepare("UPDATE stock_inventory_outbox SET status = 'posted', event_type = 'STOCK_INVENTORY_SOLD', ledger_event_id = 7301, journal_entry_id = 6301 WHERE aggregate_id = ? AND ledger_id = 1").run(reversalId);
+        db.prepare("UPDATE stock_inventory_movement_corrections SET status = 'posted' WHERE compensating_movement_id = ? AND ledger_id = 1").run(reversalId);
+      },
+    },
+    {
       name: 'missing Books event ID',
       configure: (db, reversalId) => {
         db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 6301 WHERE id = ?").run(reversalId);
