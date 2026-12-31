@@ -164,8 +164,11 @@ test('#1205 AC-03.1: Stock cost-revaluation v1 contract validates immutable line
   const invalidPayloads = [
     { costDeltaCents: -750 }, // signed delta does not reconcile
     { costDeltaCents: 0 }, // zero deltas must not produce events
-    { correctedMovementBooksEventId: 0 }, // invalid corrected movement posting identity
+    { correctedMovementBooksEventId: 0 }, // invalid corrected movement Books event identity
+    { correctedMovementJournalEntryId: null }, // missing corrected movement journal identity
+    { affectedIssueBooksEventId: 0 }, // invalid affected issue Books event identity
     { affectedIssueJournalEntryId: null }, // missing affected issue journal identity
+    { correctedMovementEventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED' }, // unsupported corrected movement type
     { costingMethod: 'last_in_first_out' }, // unsupported costing method
     { affectedIssueEventType: 'STOCK_INVENTORY_PURCHASED' }, // not an affected issue
     { replayId: 'not-a-uuid' }, // unstable replay identity
