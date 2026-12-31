@@ -25,7 +25,7 @@ function registration({ contractId, eventType, schemaId, schemaSha256, implement
 export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   PAYABLES_INVOICE_POSTED: registration({
     contractId: 'books.event.payables.invoice.posted.v1', eventType: 'PAYABLES_INVOICE_POSTED',
-    schemaId: 'entry://schemas/books/ledger-event/payables.invoice.posted/v1', schemaSha256: '39ed744948be9fbd6439a86f1d2bcacf4499f1f6150d52f4fd99491cce127401',
+    schemaId: 'entry://schemas/books/ledger-event/payables.invoice.posted/v1', schemaSha256: '4c002790ad1ccf6181a5a58f62ed52f9326822569d0954ae8a8026a0a7779ed6',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ap","sourcePath":"apps/payables/service.js","sourceActionRef":"captureAndMatchInvoice()","outboxTable":"payables_events_outbox"}],
     evidence: ["apps/payables/service.js::captureAndMatchInvoice()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
@@ -65,9 +65,9 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
           ]
         },
         "amountCents": {
-          "type": "integer",
-          "minimum": 0
-        }
+        "type": "integer",
+        "minimum": 1
+      }
       },
       "forbiddenProperties": [
         "journalLines",
@@ -114,7 +114,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   AR_INVOICE_POSTED: registration({
     contractId: 'books.event.ar.invoice.posted.v1', eventType: 'AR_INVOICE_POSTED',
-    schemaId: 'entry://schemas/books/ledger-event/ar.invoice.posted/v1', schemaSha256: '6dc2700e056b82ea6e5f60f63d59a3a0b032de456a34c52a8112eb26b2f569d3',
+    schemaId: 'entry://schemas/books/ledger-event/ar.invoice.posted/v1', schemaSha256: 'e6d69ecba878893bb94117b370f421f0987301b86557af08399868696d063b64',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"createInvoice()","outboxTable":"ar_events_outbox"}],
     evidence: ["apps/receivables/service.js::createInvoice()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
@@ -138,7 +138,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
                 },
         "subtotalCents": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 1
         },
         "taxCents": {
           "type": "integer",
@@ -172,9 +172,9 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
                 "minimum": 1
               },
               "amountCents": {
-                "type": "integer",
-                "minimum": 0
-              },
+          "type": "integer",
+          "minimum": 1
+        },
               "taxCode": {
                 "type": "string",
                 "minLength": 1
@@ -258,7 +258,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   AR_CREDIT_MEMO_POSTED: registration({
     contractId: 'books.event.ar.credit.memo.posted.v1', eventType: 'AR_CREDIT_MEMO_POSTED',
-    schemaId: 'entry://schemas/books/ledger-event/ar.credit.memo.posted/v1', schemaSha256: '27e2d24f5f9a8d76aaac11199dd722e66a72ff6c0ae0ea9a98d94065057791b9',
+    schemaId: 'entry://schemas/books/ledger-event/ar.credit.memo.posted/v1', schemaSha256: 'e6ff3a19d30d0587dc5800a9d6a6a569d70ded668380351e978c24e4644cce70',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"approveCreditMemo()","outboxTable":"ar_events_outbox"}],
     evidence: ["apps/receivables/service.js::approveCreditMemo()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
@@ -282,7 +282,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
                 },
         "subtotalCents": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 1
         },
         "taxCents": {
           "type": "integer",
@@ -316,9 +316,9 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
                 "minimum": 1
               },
               "amountCents": {
-                "type": "integer",
-                "minimum": 0
-              },
+          "type": "integer",
+          "minimum": 1
+        },
               "taxCode": {
                 "type": "string",
                 "minLength": 1
@@ -401,7 +401,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   AR_DEBIT_MEMO_POSTED: registration({
     contractId: 'books.event.ar.debit.memo.posted.v1', eventType: 'AR_DEBIT_MEMO_POSTED',
-    schemaId: 'entry://schemas/books/ledger-event/ar.debit.memo.posted/v1', schemaSha256: 'bdc90467f0f4168ff6040904443c550eedf3faae7af364fd18e5efb4342aabbc',
+    schemaId: 'entry://schemas/books/ledger-event/ar.debit.memo.posted/v1', schemaSha256: '17627b30babe5259a888a4da96e231f4e58db239a614836261e4cb5a4382ede0',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"approveAdjustment()","outboxTable":"ar_events_outbox"}],
     evidence: ["apps/receivables/service.js::approveAdjustment()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
@@ -425,7 +425,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
                 },
         "subtotalCents": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 1
         },
         "taxCents": {
           "type": "integer",
@@ -459,9 +459,9 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
                 "minimum": 1
               },
               "amountCents": {
-                "type": "integer",
-                "minimum": 0
-              },
+          "type": "integer",
+          "minimum": 1
+        },
               "taxCode": {
                 "type": "string",
                 "minLength": 1
@@ -576,7 +576,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
                 },
         "subtotalCents": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 1
         },
         "taxCents": {
           "type": "integer",
@@ -610,9 +610,9 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
                 "minimum": 1
               },
               "amountCents": {
-                "type": "integer",
-                "minimum": 0
-              },
+          "type": "integer",
+          "minimum": 1
+        },
               "taxCode": {
                 "type": "string",
                 "minLength": 1
