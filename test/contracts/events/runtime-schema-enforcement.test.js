@@ -221,10 +221,8 @@ test('#1205 AC-03.1: Books fails closed until the dedicated cost-revaluation com
     const rejection = db.prepare(
       "SELECT error_code, http_status FROM ledger_events_rejections WHERE idempotency_key = ?"
     ).get(idempotencyKey);
-    assert.deepEqual(rejection, {
-      error_code: 'STOCK_COST_REVALUATION_NOT_IMPLEMENTED',
-      http_status: 422,
-    });
+    assert.equal(rejection.error_code, 'STOCK_COST_REVALUATION_NOT_IMPLEMENTED');
+    assert.equal(rejection.http_status, 422);
   } finally {
     db.close();
   }
