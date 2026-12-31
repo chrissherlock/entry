@@ -231,10 +231,40 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         carryingAmountCents: Number(allocation.carryingAmountCents),
         sourceMovementId: Number(allocation.sourceMovementId),
       }));
+      if (facts.costingMethod === 'fifo' && !facts.fifo) {
+        throw new HttpError('FIFO movement is missing its immutable layer evidence envelope.', 409, 'STOCK_FIFO_ALLOCATION_EVIDENCE_UNAVAILABLE', { movementId: Number(row.id) });
+      }
+      if (facts.costingMethod === 'fifo' && facts.fifo.receiptLayerId) {
+        const layer = db.prepare(`
+          SELECT ledger_id AS ledgerId, item_id AS itemId, source_movement_id AS sourceMovementId,
+            original_quantity AS originalQuantity, unit_cost_cents AS unitCostCents,
+            original_cost_cents AS originalCostCents
+          FROM stock_inventory_fifo_layers WHERE layer_id = ?
+        `).get(facts.fifo.receiptLayerId);
+        if (!layer || Number(layer.ledgerId) !== activeLedger.id || Number(layer.itemId) !== resolvedItemId ||
+            Number(layer.sourceMovementId) !== Number(row.id) ||
+            Math.abs(Number(layer.originalQuantity) - Number(row.quantityDelta)) > 1e-9 ||
+            Number(layer.unitCostCents) !== Number(row.unitCostCents) ||
+            Number(layer.originalCostCents) !== Number(row.totalCostCents)) {
+          throw new HttpError('FIFO receipt-layer evidence is missing or does not match its source movement.', 409, 'STOCK_FIFO_LAYER_EVIDENCE_MISMATCH', { movementId: Number(row.id) });
+        }
+      }
+      if (facts.costingMethod === 'fifo' && Number(row.quantityDelta) > 0 &&
+          ['purchase', 'count_adjustment'].includes(row.movementType) && facts.reversalOfMovementId == null &&
+          !facts.fifo.receiptLayerId) {
+        throw new HttpError('FIFO receipt movement is missing its immutable source-linked layer.', 409, 'STOCK_FIFO_LAYER_EVIDENCE_UNAVAILABLE', { movementId: Number(row.id) });
+      }
       if (facts.costingMethod === 'fifo' && Number(row.quantityDelta) < 0 && facts.reversalOfMovementId == null) {
         const allocatedQuantity = allocations.reduce((sum, allocation) => sum + allocation.quantity, 0);
         const allocatedCents = allocations.reduce((sum, allocation) => sum + allocation.carryingAmountCents, 0);
-        if (allocations.length === 0 || Math.abs(allocatedQuantity - Math.abs(Number(row.quantityDelta))) > 1e-9 ||
+        const factAllocations = Array.isArray(facts.fifo.allocations) ? facts.fifo.allocations : [];
+        const allocationsMatchFacts = factAllocations.length === allocations.length && factAllocations.every((fact, index) =>
+          fact.layerId === allocations[index].layerId &&
+          Math.abs(Number(fact.quantity) - allocations[index].quantity) <= 1e-9 &&
+          Number(fact.carryingAmountCents) === allocations[index].carryingAmountCents
+        );
+        if (allocations.length === 0 || !allocationsMatchFacts ||
+            Math.abs(allocatedQuantity - Math.abs(Number(row.quantityDelta))) > 1e-9 ||
             allocatedCents !== Number(row.totalCostCents)) {
           throw new HttpError('FIFO issue is missing complete immutable layer allocations.', 409, 'STOCK_FIFO_ALLOCATION_EVIDENCE_UNAVAILABLE', { movementId: Number(row.id) });
         }
