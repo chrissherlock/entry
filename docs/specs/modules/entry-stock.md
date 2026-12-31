@@ -295,6 +295,23 @@ erDiagram
 - **Delivery recovery and producer authority (#1106):** Both `POST /stock/api/v1/inventory-outbox/dispatch` and `POST /stock/api/v1/outbox/dispatch` require authentication, the explicit `stock:outbox:releaser` subrole, and a valid authorised ledger context. Stock resolves its producer `moduleGuid` strictly from server-owned tenant module configuration (`resolveModuleGuid`, `req.ctx.system.modules`, or tenant `erpGuid`) and rejects any caller-supplied `X-Module-Guid` header or `body.moduleGuid` that disagrees with the server-configured Stock GUID fail-closed with `403 STOCK_MODULE_GUID_SPOOFING_REJECTED`. Delivery always reuses the exact immutable payload and idempotency key and attaches the signed `X-Entry-Module-Auth` and `v2` `X-Entry-Security-Envelope` headers.
 - **Dead-letter recovery:** A Stock Outbox Releaser can replay a dead-lettered core inventory event through `POST /stock/api/v1/inventory-outbox/:id/replay`. The `stock:outbox:releaser` subrole grants immutable delivery recovery only; it does not grant Stock movement reversal or Books journal creation. Replay is ledger-scoped, requires a 10–1000 character reason and a verified human/integration principal, resets only delivery state/attempt counters, and records the prior rejection and replay actor in `stock_inventory_outbox_replays`. The immutable event payload, source identity and Books idempotency key are preserved. A rejection indicating a locked period additionally requires explicit confirmation that Books' period was reopened; the event date is never silently changed. `GET /stock/api/v1/inventory-outbox/:id/replays` exposes the replay history.
 
+### 7.1 Books v1 payload schema registrations (#1277)
+
+The Books receiver's immutable v1 schema artifacts for all eight Stock ledger-event names are published in `src/models/shared/books-ledger-event-schemas/stock.js`. Each registration is keyed by the exact event name and version 1 and carries a stable contract ID, schema ID, pinned SHA-256 digest, owner, producer/receiver evidence and implementation status.
+
+| Event | Required payload facts |
+|---|---|
+| `STOCK_CONSUMABLE_PURCHASED` | `itemId`, `batchId`, `units`, `amountCents` |
+| `STOCK_CONSUMABLE_CONSUMED` | `itemId`, `units`, `amountCents`, `movementType: CONSUME_OUT` |
+| `STOCK_CONSUMABLE_ADJUSTED` | `itemId`, `units`, `amountCents`, `movementType: WASTE_OR_SPOILAGE` |
+| `STOCK_INVENTORY_PURCHASED` | `movementId`, `itemId`, `sku`, `quantity`, `unitCostCents`, `amountCents`, `inventoryAccountId`, `offsetAccountId` |
+| `STOCK_INVENTORY_SOLD` | `movementId`, `itemId`, `sku`, `quantity`, `amountCents`, `costingMethod`, `cogsAccountId`, `inventoryAccountId` |
+| `STOCK_INVENTORY_COUNT_ADJUSTED` | `movementId`, `itemId`, `sku`, `quantityDelta`, `adjustmentDirection`, `amountCents`, `shrinkageAccountId`, `inventoryAccountId` |
+| `STOCK_INVENTORY_MOVEMENT_REVERSED` | Original movement/Books event/journal IDs, compensating movement ID, original event type, reason and reversal date |
+| `STOCK_INVENTORY_COST_REVALUED` | Correction/replay/item/movement identities, original Books event/journal identities, event types, costing method and recorded/recalculated/signed-delta cents |
+
+The artifact publication does not yet change the live validator's selection path. AC-03.1 will connect the exact registry to runtime validation and remove generic schema synthesis. In particular, `STOCK_INVENTORY_COST_REVALUED` remains excluded from the default production dispatcher; publishing its receiver schema does not enable delivery.
+
 **Posted-movement correction:** A Stock Movement Reverser uses `POST /stock/api/v1/inventory-movements/:id/reverse` to request a full compensation of the latest fully acknowledged posted movement for the item. The endpoint requires `stock:movement:reverser`, a reversal date no earlier than the original movement, a reason and a fresh `Idempotency-Key`. The operation appends a new compensating movement and immutable correction lineage; it never edits the original. The local costing snapshot is restored immediately, but the correction is not complete until Books acknowledges the compensating event. All further movements for that item are blocked while the correction is pending or dead-lettered; a replacement movement may be entered only after durable Books acknowledgement. The Stock operator cannot provide journal lines or account directions. Books independently validates the original event/journal and creates the reversing journal. A Books rejection keeps the correction unresolved.
 
 **Perpetual inventory — API/outbox posting boundary:**

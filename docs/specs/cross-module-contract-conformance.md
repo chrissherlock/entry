@@ -126,6 +126,23 @@ Schema classification is based on the actual `buildLedgerEventPayloadSchema()` i
 | `operational.revenue` | — (Books/API caller; no first-party satellite producer) | DECLARED_ONLY | #1131 | generic v1 |
 | `operational.transfer` | — (Books/API caller; no first-party satellite producer) | DECLARED_ONLY | #1131 | generic v1 |
 
+#### AC-02.2 published immutable schema artifacts — Stock
+
+The Stock domain child #1277 publishes eight source-controlled v1 schema registrations in `src/models/shared/books-ledger-event-schemas/stock.js`. These artifacts have stable contract/schema IDs and pinned SHA-256 digests. They are not yet selected by the live validator; runtime integration and generic-fallback removal remain AC-03.1.
+
+| Event type | Schema ID | Implementation status | Producer |
+|---|---|---|---|
+| `STOCK_CONSUMABLE_PURCHASED` | `entry://schemas/books/ledger-event/stock.consumable.purchased/v1` | IMPLEMENTED | `apps/stock/consumables.js` |
+| `STOCK_CONSUMABLE_CONSUMED` | `entry://schemas/books/ledger-event/stock.consumable.consumed/v1` | IMPLEMENTED | `apps/stock/consumables.js` |
+| `STOCK_CONSUMABLE_ADJUSTED` | `entry://schemas/books/ledger-event/stock.consumable.adjusted/v1` | IMPLEMENTED | `apps/stock/consumables.js` |
+| `STOCK_INVENTORY_PURCHASED` | `entry://schemas/books/ledger-event/stock.inventory.purchased/v1` | PARTIAL | `apps/stock/inventory-service.js` |
+| `STOCK_INVENTORY_SOLD` | `entry://schemas/books/ledger-event/stock.inventory.sold/v1` | PARTIAL | `apps/stock/inventory-service.js` |
+| `STOCK_INVENTORY_COUNT_ADJUSTED` | `entry://schemas/books/ledger-event/stock.inventory.count.adjusted/v1` | PARTIAL | `apps/stock/inventory-service.js` |
+| `STOCK_INVENTORY_MOVEMENT_REVERSED` | `entry://schemas/books/ledger-event/stock.inventory.movement.reversed/v1` | PARTIAL | `apps/stock/inventory-service.js` |
+| `STOCK_INVENTORY_COST_REVALUED` | `entry://schemas/books/ledger-event/stock.inventory.cost.revalued/v1` | DECLARED_ONLY | No production producer; delivery remains opt-in/excluded |
+
+The consumables schemas preserve the producer's distinct `CONSUME_OUT` and `WASTE_OR_SPOILAGE` event meanings. Core inventory schemas preserve quantity, unit-cost, costing-method and account-identity fields. The movement-reversal and cost-revaluation schemas retain the existing dedicated v1 payload shapes; cost-revaluation remains declared-only at the producer boundary and is not enabled for normal Stock dispatch.
+
 #### Producer payload semantics — source reconciliation
 
 The following field inventories are taken from the producer-side payload constructors (not from Books posting handlers). They describe the current v1 payloads as emitted in source. Fields in the outbox envelope/columns (`entityId`, `ledgerId`, `effectiveDate`, `externalRef`, `idempotencyKey`, `sourceSystem`) are separate from the JSON `payload` unless the producer explicitly repeats them.
