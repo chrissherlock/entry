@@ -21,7 +21,7 @@ import {
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
 } from '../../packages/shared-config/index.js';
-import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
+import { dispatchStockInventoryOutbox } from './outbox-dispatcher.js';
 import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
 import { replayStockInventoryOutbox, StockOutboxRecoveryError } from './outbox-recovery.js';
 
@@ -97,9 +97,7 @@ export function createStockApp({
     const authHeaders = {};
     if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
     if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
-    return dispatchSharedOutbox(stockDb, {
-      tableName: 'stock_inventory_outbox',
-      sourceSystem: 'entry.stock',
+    return dispatchStockInventoryOutbox(stockDb, {
       requestPrefix: 'req_stk_inv',
       erpBooksBaseUrl: baseUrl,
       authHeaders,
