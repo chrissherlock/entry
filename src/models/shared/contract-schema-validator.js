@@ -359,7 +359,627 @@ export function buildLedgerEventPayloadSchema(eventType) {
         originalEventType: { type: 'string', enum: ['STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'] },
         costingMethod: { type: 'string', enum: ['fifo', 'weighted_average'] },
         currency: { type: 'string', pattern: '^[A-Z]{3}
+      $id: `entry://schemas/books/ledger-event/${slug}/v1`,
+      type: 'object',
+      required: ['originalMovementId', 'originalBooksEventId', 'originalJournalEntryId', 'compensatingMovementId', 'originalEventType', 'reason', 'reversalDate'],
+      forbiddenProperties: [...FORBIDDEN_RAW_POSTING_KEYS, ...FORBIDDEN_TRUST_SPOOF_KEYS],
+      properties: {
+        originalMovementId: { type: 'integer', minimum: 1 },
+        originalBooksEventId: { type: 'integer', minimum: 1 },
+        originalJournalEntryId: { type: 'integer', minimum: 1 },
+        compensatingMovementId: { type: 'integer', minimum: 1 },
+        originalEventType: { type: 'string', enum: ['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'] },
+        reason: { type: 'string', minLength: 10, maxLength: 200 },
+        reversalDate: { type: 'string', format: 'date' },
+      },
+    });
+  }
+  return Object.freeze({
+    $id: `entry://schemas/books/ledger-event/${slug}/v1`,
+    type: 'object',
+    forbiddenProperties: [...FORBIDDEN_RAW_POSTING_KEYS, ...FORBIDDEN_TRUST_SPOOF_KEYS],
+    properties: {
+      currency: { type: 'string', minLength: 3, maxLength: 3 },
+      currencyCode: { type: 'string', minLength: 3, maxLength: 3 },
+      transactionCurrency: { type: 'string', minLength: 3, maxLength: 3 },
+      effectiveDate: { type: 'string', format: 'date' },
+      postingDate: { type: 'string', format: 'date' },
+      amountCents: { type: 'integer' },
+      totalCents: { type: 'integer' },
+      principalCents: { type: 'integer' },
+      interestCents: { type: 'integer' },
+      taxCents: { type: 'integer' },
+      feeCents: { type: 'integer' },
+      lines: {
+        type: 'array',
+        items: {
+          type: 'object',
+          forbiddenProperties: ['debit', 'credit', 'debitCents', 'creditCents'],
+        },
+      },
+    },
+  });
+}
+
+/**
+ * Canonical schema for live Books ledger-event requests (`POST /api/v1/ledger-events`),
+ * preserving live `eventVersion` (integer 1) and the mixed-case `SUPPORTED_LEDGER_EVENT_TYPES`
+ * vocabulary (#1131 AC-01.2, AC-02.1, AC-03.1).
+ */
+export const LIVE_LEDGER_EVENT_ENVELOPE_SCHEMA = Object.freeze({
+  $id: 'entry://schemas/books/ledger-event-envelope/v1',
+  type: 'object',
+  required: ['eventVersion', 'eventType', 'sourceSystem', 'idempotencyKey', 'ledgerId', 'effectiveDate', 'payload'],
+  forbiddenProperties: FORBIDDEN_TRUST_SPOOF_KEYS,
+  properties: {
+    eventVersion: { type: 'integer', enum: [1] },
+    eventType: { type: 'string', minLength: 1, maxLength: 100 },
+    sourceSystem: { type: 'string', minLength: 1, maxLength: 80 },
+    idempotencyKey: { type: 'string', minLength: 1, maxLength: 256 },
+    ledgerId: { type: 'integer', minimum: 1 },
+    effectiveDate: { type: 'string', format: 'date' },
+    payload: { type: 'object' },
+  },
+});
+
+/**
+ * Validate a live Books ledger-event envelope and its event payload fail-closed.
+ *
+ * @param {object} envelope
+ * @param {{ supportedEventTypes?: readonly string[] }} [options]
+ * @returns {{ valid: boolean, errors: string[], schemaId: string | null }}
+ */
+export function validateLiveLedgerEventContract(envelope, { supportedEventTypes = null } = {}) {
+  const envRes = validateAgainstSchema(LIVE_LEDGER_EVENT_ENVELOPE_SCHEMA, envelope, { path: 'ledgerEvent' });
+  const errors = [...envRes.errors];
+
+  if (isPlainObject(envelope) && typeof envelope.eventType === 'string' && Array.isArray(supportedEventTypes)) {
+    const matched = supportedEventTypes.some((t) => t.toLowerCase() === envelope.eventType.trim().toLowerCase());
+    if (!matched) {
+      errors.push(`ledgerEvent.eventType: unsupported ledger event type "${envelope.eventType}"`);
+    }
+  }
+
+  let payloadSchemaId = null;
+  if (isPlainObject(envelope) && isPlainObject(envelope.payload) && typeof envelope.eventType === 'string' && envelope.eventType.trim()) {
+    const payloadSchema = buildLedgerEventPayloadSchema(envelope.eventType.trim());
+    payloadSchemaId = payloadSchema.$id;
+    const payloadRes = validateAgainstSchema(payloadSchema, envelope.payload, {
+      path: `ledgerEvent(${envelope.eventType.trim()}).payload`,
+    });
+    errors.push(...payloadRes.errors);
+  }
+
+  if (isPlainObject(envelope) &&
+      String(envelope.eventType || '').trim().toUpperCase() === 'STOCK_INVENTORY_COST_REVALUED' &&
+      isPlainObject(envelope.payload)) {
+    const { recordedCostCents, recalculatedCostCents, costDeltaCents } = envelope.payload;
+    if (Number.isSafeInteger(recordedCostCents) &&
+        Number.isSafeInteger(recalculatedCostCents) &&
+        Number.isSafeInteger(costDeltaCents)) {
+      if (costDeltaCents !== recalculatedCostCents - recordedCostCents) {
+        errors.push('ledgerEvent(STOCK_INVENTORY_COST_REVALUED).payload.costDeltaCents: must equal recalculatedCostCents minus recordedCostCents');
+      }
+      if (costDeltaCents === 0) {
+        errors.push('ledgerEvent(STOCK_INVENTORY_COST_REVALUED).payload.costDeltaCents: zero-delta revaluations are forbidden');
+      }
+    }
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    schemaId: payloadSchemaId || LIVE_LEDGER_EVENT_ENVELOPE_SCHEMA.$id,
+  };
+}
+
+/**
+ * Canonical machine-readable schemas for distinct non-posting cross-module interactions
+ * (queries, acknowledgements, handoffs, governance audit v2, platform change packages).
+ */
+export const NON_POSTING_INTERACTION_SCHEMAS = Object.freeze({
+  'payroll.ack.deduction_acknowledged': Object.freeze({
+    $id: 'entry://schemas/payroll/ack/deduction-acknowledged/v1',
+    request: {
+      type: 'object',
+      required: ['idempotencyKey', 'payrollRunId', 'effectiveDate'],
+      properties: {
+        idempotencyKey: { type: 'string', minLength: 1 },
+        payrollRunId: { type: ['integer', 'string'] },
+        effectiveDate: { type: 'string', format: 'date' },
+        deductionCents: { type: 'integer', minimum: 0 },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['acknowledged'],
+      properties: { acknowledged: { type: 'boolean' } },
+    },
+  }),
+  'treasury.ack.provider_remittance': Object.freeze({
+    $id: 'entry://schemas/treasury/ack/provider-remittance/v1',
+    request: {
+      type: 'object',
+      required: ['idempotencyKey', 'remittanceDate'],
+      properties: {
+        idempotencyKey: { type: 'string', minLength: 1 },
+        remittanceDate: { type: 'string', format: 'date' },
+        amountCents: { type: 'integer', minimum: 0 },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['acknowledged'],
+      properties: { acknowledged: { type: 'boolean' } },
+    },
+  }),
+  'books.query.control_balances': Object.freeze({
+    $id: 'entry://schemas/books/query/control-balances/v1.1',
+    request: {
+      type: 'object',
+      required: ['ledgerId'],
+      properties: {
+        ledgerId: { type: 'integer', minimum: 1 },
+        asOfDate: { type: 'string', format: 'date' },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['balances'],
+      properties: {
+        balances: { type: 'array', items: { type: 'object' } },
+      },
+    },
+  }),
+  'loans.query.treasury_cleared_balance': Object.freeze({
+    $id: 'entry://schemas/loans/query/treasury-cleared-balance/v1',
+    request: {
+      type: 'object',
+      required: ['ledgerId'],
+      properties: {
+        ledgerId: { type: 'integer', minimum: 1 },
+        asOfDate: { type: 'string', format: 'date' },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['clearedBalanceCents'],
+      properties: {
+        clearedBalanceCents: { type: 'integer' },
+        asOfDate: { type: 'string', format: 'date' },
+      },
+    },
+  }),
+  'payables.handoff.treasury_batch': Object.freeze({
+    $id: 'entry://schemas/payables/handoff/treasury-batch/v1',
+    request: {
+      type: 'object',
+      required: ['batchId', 'ledgerId', 'items'],
+      properties: {
+        batchId: { type: ['integer', 'string'] },
+        ledgerId: { type: 'integer', minimum: 1 },
+        items: { type: 'array', minItems: 1, items: { type: 'object' } },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['accepted'],
+      properties: { accepted: { type: 'boolean' } },
+    },
+  }),
+  'tax.query.books_workpapers': Object.freeze({
+    $id: 'entry://schemas/tax/query/books-workpapers/v1',
+    request: {
+      type: 'object',
+      required: ['ledgerId', 'periodStart', 'periodEnd'],
+      properties: {
+        ledgerId: { type: 'integer', minimum: 1 },
+        periodStart: { type: 'string', format: 'date' },
+        periodEnd: { type: 'string', format: 'date' },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['workpaper'],
+      properties: { workpaper: { type: 'object' } },
+    },
+  }),
+  'loan.ingest.tax_interest_summary': Object.freeze({
+    $id: 'entry://schemas/loan/event/tax-interest-summary/v1',
+    request: {
+      type: 'object',
+      required: ['loanId', 'fiscalYear', 'interestCents'],
+      properties: {
+        loanId: { type: ['integer', 'string'] },
+        fiscalYear: { type: 'string', minLength: 4 },
+        interestCents: { type: 'integer' },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['ingested'],
+      properties: { ingested: { type: 'boolean' } },
+    },
+  }),
+  'stock.direct.perpetual_inventory': Object.freeze({
+    $id: 'entry://schemas/stock/command/perpetual-inventory/v1',
+    request: {
+      type: 'object',
+      required: ['ledgerId', 'effectiveDate', 'quantity', 'unitCostCents'],
+      properties: {
+        ledgerId: { type: 'integer', minimum: 1 },
+        effectiveDate: { type: 'string', format: 'date' },
+        quantity: { type: 'number', exclusiveMinimum: 0 },
+        unitCostCents: { type: 'integer', minimum: 0 },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['journalEntryId'],
+      properties: { journalEntryId: { type: 'integer', minimum: 1 } },
+    },
+  }),
+  'catalog.platform.change_package_promote': Object.freeze({
+    $id: 'entry://schemas/catalog/command/change-package-promote/v1',
+    request: {
+      type: 'object',
+      required: ['packageId', 'promotionCorrelationId', 'sha256'],
+      properties: {
+        packageId: { type: 'string', minLength: 1 },
+        promotionCorrelationId: { type: 'string', minLength: 1 },
+        sha256: { type: 'string', minLength: 64, maxLength: 64 },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['applied', 'promotionCorrelationId'],
+      properties: {
+        applied: { type: 'boolean' },
+        promotionCorrelationId: { type: 'string', minLength: 1 },
+      },
+    },
+  }),
+  'books.governance_audit.v2': Object.freeze({
+    $id: 'entry://schemas/books/governance-audit/v2',
+    request: {
+      type: 'object',
+      required: [
+        'schemaVersion', 'targetKind', 'eventType', 'sourceEventId',
+        'scope', 'target', 'actor', 'activeDuty', 'reason', 'occurredAt',
+        'requestId', 'correlationId', 'payloadHash', 'after',
+      ],
+      properties: {
+        schemaVersion: { type: 'integer', enum: [2] },
+        targetKind: { type: 'string', enum: ['ACCOUNT_CONTROL_CONFIGURATION', 'CONTROL_ACCOUNT_ROLE_ASSIGNMENT'] },
+        eventType: { type: 'string', enum: ['books.control_account.configured', 'books.control_account.role_assigned'] },
+        sourceEventId: { type: 'string', minLength: 1 },
+        occurredAt: { type: 'string', format: 'date-time' },
+        payloadHash: { type: 'string', minLength: 64, maxLength: 64 },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['receiptRef', 'auditLogId', 'sourceEventId'],
+      properties: {
+        receiptRef: { type: 'string', minLength: 1 },
+        auditLogId: { type: 'integer', minimum: 1 },
+        sourceEventId: { type: 'string', minLength: 1 },
+        idempotentReplay: { type: 'boolean' },
+      },
+    },
+  }),
+});
+ },
+        recordedCostCents: { type: 'integer', minimum: 0 },
+        recalculatedCostCents: { type: 'integer', minimum: 0 },
+        costDeltaCents: { type: 'integer' },
+      },
+    });
+  }
+  if (String(eventType).trim().toUpperCase() === 'STOCK_INVENTORY_MOVEMENT_REVERSED') {
     return Object.freeze({
+      $id: `entry://schemas/books/ledger-event/${slug}/v1`,
+      type: 'object',
+      required: ['originalMovementId', 'originalBooksEventId', 'originalJournalEntryId', 'compensatingMovementId', 'originalEventType', 'reason', 'reversalDate'],
+      forbiddenProperties: [...FORBIDDEN_RAW_POSTING_KEYS, ...FORBIDDEN_TRUST_SPOOF_KEYS],
+      properties: {
+        originalMovementId: { type: 'integer', minimum: 1 },
+        originalBooksEventId: { type: 'integer', minimum: 1 },
+        originalJournalEntryId: { type: 'integer', minimum: 1 },
+        compensatingMovementId: { type: 'integer', minimum: 1 },
+        originalEventType: { type: 'string', enum: ['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'] },
+        reason: { type: 'string', minLength: 10, maxLength: 200 },
+        reversalDate: { type: 'string', format: 'date' },
+      },
+    });
+  }
+  return Object.freeze({
+    $id: `entry://schemas/books/ledger-event/${slug}/v1`,
+    type: 'object',
+    forbiddenProperties: [...FORBIDDEN_RAW_POSTING_KEYS, ...FORBIDDEN_TRUST_SPOOF_KEYS],
+    properties: {
+      currency: { type: 'string', minLength: 3, maxLength: 3 },
+      currencyCode: { type: 'string', minLength: 3, maxLength: 3 },
+      transactionCurrency: { type: 'string', minLength: 3, maxLength: 3 },
+      effectiveDate: { type: 'string', format: 'date' },
+      postingDate: { type: 'string', format: 'date' },
+      amountCents: { type: 'integer' },
+      totalCents: { type: 'integer' },
+      principalCents: { type: 'integer' },
+      interestCents: { type: 'integer' },
+      taxCents: { type: 'integer' },
+      feeCents: { type: 'integer' },
+      lines: {
+        type: 'array',
+        items: {
+          type: 'object',
+          forbiddenProperties: ['debit', 'credit', 'debitCents', 'creditCents'],
+        },
+      },
+    },
+  });
+}
+
+/**
+ * Canonical schema for live Books ledger-event requests (`POST /api/v1/ledger-events`),
+ * preserving live `eventVersion` (integer 1) and the mixed-case `SUPPORTED_LEDGER_EVENT_TYPES`
+ * vocabulary (#1131 AC-01.2, AC-02.1, AC-03.1).
+ */
+export const LIVE_LEDGER_EVENT_ENVELOPE_SCHEMA = Object.freeze({
+  $id: 'entry://schemas/books/ledger-event-envelope/v1',
+  type: 'object',
+  required: ['eventVersion', 'eventType', 'sourceSystem', 'idempotencyKey', 'ledgerId', 'effectiveDate', 'payload'],
+  forbiddenProperties: FORBIDDEN_TRUST_SPOOF_KEYS,
+  properties: {
+    eventVersion: { type: 'integer', enum: [1] },
+    eventType: { type: 'string', minLength: 1, maxLength: 100 },
+    sourceSystem: { type: 'string', minLength: 1, maxLength: 80 },
+    idempotencyKey: { type: 'string', minLength: 1, maxLength: 256 },
+    ledgerId: { type: 'integer', minimum: 1 },
+    effectiveDate: { type: 'string', format: 'date' },
+    payload: { type: 'object' },
+  },
+});
+
+/**
+ * Validate a live Books ledger-event envelope and its event payload fail-closed.
+ *
+ * @param {object} envelope
+ * @param {{ supportedEventTypes?: readonly string[] }} [options]
+ * @returns {{ valid: boolean, errors: string[], schemaId: string | null }}
+ */
+export function validateLiveLedgerEventContract(envelope, { supportedEventTypes = null } = {}) {
+  const envRes = validateAgainstSchema(LIVE_LEDGER_EVENT_ENVELOPE_SCHEMA, envelope, { path: 'ledgerEvent' });
+  const errors = [...envRes.errors];
+
+  if (isPlainObject(envelope) && typeof envelope.eventType === 'string' && Array.isArray(supportedEventTypes)) {
+    const matched = supportedEventTypes.some((t) => t.toLowerCase() === envelope.eventType.trim().toLowerCase());
+    if (!matched) {
+      errors.push(`ledgerEvent.eventType: unsupported ledger event type "${envelope.eventType}"`);
+    }
+  }
+
+  let payloadSchemaId = null;
+  if (isPlainObject(envelope) && isPlainObject(envelope.payload) && typeof envelope.eventType === 'string' && envelope.eventType.trim()) {
+    const payloadSchema = buildLedgerEventPayloadSchema(envelope.eventType.trim());
+    payloadSchemaId = payloadSchema.$id;
+    const payloadRes = validateAgainstSchema(payloadSchema, envelope.payload, {
+      path: `ledgerEvent(${envelope.eventType.trim()}).payload`,
+    });
+    errors.push(...payloadRes.errors);
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    schemaId: payloadSchemaId || LIVE_LEDGER_EVENT_ENVELOPE_SCHEMA.$id,
+  };
+}
+
+/**
+ * Canonical machine-readable schemas for distinct non-posting cross-module interactions
+ * (queries, acknowledgements, handoffs, governance audit v2, platform change packages).
+ */
+export const NON_POSTING_INTERACTION_SCHEMAS = Object.freeze({
+  'payroll.ack.deduction_acknowledged': Object.freeze({
+    $id: 'entry://schemas/payroll/ack/deduction-acknowledged/v1',
+    request: {
+      type: 'object',
+      required: ['idempotencyKey', 'payrollRunId', 'effectiveDate'],
+      properties: {
+        idempotencyKey: { type: 'string', minLength: 1 },
+        payrollRunId: { type: ['integer', 'string'] },
+        effectiveDate: { type: 'string', format: 'date' },
+        deductionCents: { type: 'integer', minimum: 0 },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['acknowledged'],
+      properties: { acknowledged: { type: 'boolean' } },
+    },
+  }),
+  'treasury.ack.provider_remittance': Object.freeze({
+    $id: 'entry://schemas/treasury/ack/provider-remittance/v1',
+    request: {
+      type: 'object',
+      required: ['idempotencyKey', 'remittanceDate'],
+      properties: {
+        idempotencyKey: { type: 'string', minLength: 1 },
+        remittanceDate: { type: 'string', format: 'date' },
+        amountCents: { type: 'integer', minimum: 0 },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['acknowledged'],
+      properties: { acknowledged: { type: 'boolean' } },
+    },
+  }),
+  'books.query.control_balances': Object.freeze({
+    $id: 'entry://schemas/books/query/control-balances/v1.1',
+    request: {
+      type: 'object',
+      required: ['ledgerId'],
+      properties: {
+        ledgerId: { type: 'integer', minimum: 1 },
+        asOfDate: { type: 'string', format: 'date' },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['balances'],
+      properties: {
+        balances: { type: 'array', items: { type: 'object' } },
+      },
+    },
+  }),
+  'loans.query.treasury_cleared_balance': Object.freeze({
+    $id: 'entry://schemas/loans/query/treasury-cleared-balance/v1',
+    request: {
+      type: 'object',
+      required: ['ledgerId'],
+      properties: {
+        ledgerId: { type: 'integer', minimum: 1 },
+        asOfDate: { type: 'string', format: 'date' },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['clearedBalanceCents'],
+      properties: {
+        clearedBalanceCents: { type: 'integer' },
+        asOfDate: { type: 'string', format: 'date' },
+      },
+    },
+  }),
+  'payables.handoff.treasury_batch': Object.freeze({
+    $id: 'entry://schemas/payables/handoff/treasury-batch/v1',
+    request: {
+      type: 'object',
+      required: ['batchId', 'ledgerId', 'items'],
+      properties: {
+        batchId: { type: ['integer', 'string'] },
+        ledgerId: { type: 'integer', minimum: 1 },
+        items: { type: 'array', minItems: 1, items: { type: 'object' } },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['accepted'],
+      properties: { accepted: { type: 'boolean' } },
+    },
+  }),
+  'tax.query.books_workpapers': Object.freeze({
+    $id: 'entry://schemas/tax/query/books-workpapers/v1',
+    request: {
+      type: 'object',
+      required: ['ledgerId', 'periodStart', 'periodEnd'],
+      properties: {
+        ledgerId: { type: 'integer', minimum: 1 },
+        periodStart: { type: 'string', format: 'date' },
+        periodEnd: { type: 'string', format: 'date' },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['workpaper'],
+      properties: { workpaper: { type: 'object' } },
+    },
+  }),
+  'loan.ingest.tax_interest_summary': Object.freeze({
+    $id: 'entry://schemas/loan/event/tax-interest-summary/v1',
+    request: {
+      type: 'object',
+      required: ['loanId', 'fiscalYear', 'interestCents'],
+      properties: {
+        loanId: { type: ['integer', 'string'] },
+        fiscalYear: { type: 'string', minLength: 4 },
+        interestCents: { type: 'integer' },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['ingested'],
+      properties: { ingested: { type: 'boolean' } },
+    },
+  }),
+  'stock.direct.perpetual_inventory': Object.freeze({
+    $id: 'entry://schemas/stock/command/perpetual-inventory/v1',
+    request: {
+      type: 'object',
+      required: ['ledgerId', 'effectiveDate', 'quantity', 'unitCostCents'],
+      properties: {
+        ledgerId: { type: 'integer', minimum: 1 },
+        effectiveDate: { type: 'string', format: 'date' },
+        quantity: { type: 'number', exclusiveMinimum: 0 },
+        unitCostCents: { type: 'integer', minimum: 0 },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['journalEntryId'],
+      properties: { journalEntryId: { type: 'integer', minimum: 1 } },
+    },
+  }),
+  'catalog.platform.change_package_promote': Object.freeze({
+    $id: 'entry://schemas/catalog/command/change-package-promote/v1',
+    request: {
+      type: 'object',
+      required: ['packageId', 'promotionCorrelationId', 'sha256'],
+      properties: {
+        packageId: { type: 'string', minLength: 1 },
+        promotionCorrelationId: { type: 'string', minLength: 1 },
+        sha256: { type: 'string', minLength: 64, maxLength: 64 },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['applied', 'promotionCorrelationId'],
+      properties: {
+        applied: { type: 'boolean' },
+        promotionCorrelationId: { type: 'string', minLength: 1 },
+      },
+    },
+  }),
+  'books.governance_audit.v2': Object.freeze({
+    $id: 'entry://schemas/books/governance-audit/v2',
+    request: {
+      type: 'object',
+      required: [
+        'schemaVersion', 'targetKind', 'eventType', 'sourceEventId',
+        'scope', 'target', 'actor', 'activeDuty', 'reason', 'occurredAt',
+        'requestId', 'correlationId', 'payloadHash', 'after',
+      ],
+      properties: {
+        schemaVersion: { type: 'integer', enum: [2] },
+        targetKind: { type: 'string', enum: ['ACCOUNT_CONTROL_CONFIGURATION', 'CONTROL_ACCOUNT_ROLE_ASSIGNMENT'] },
+        eventType: { type: 'string', enum: ['books.control_account.configured', 'books.control_account.role_assigned'] },
+        sourceEventId: { type: 'string', minLength: 1 },
+        occurredAt: { type: 'string', format: 'date-time' },
+        payloadHash: { type: 'string', minLength: 64, maxLength: 64 },
+      },
+    },
+    response: {
+      type: 'object',
+      required: ['receiptRef', 'auditLogId', 'sourceEventId'],
+      properties: {
+        receiptRef: { type: 'string', minLength: 1 },
+        auditLogId: { type: 'integer', minimum: 1 },
+        sourceEventId: { type: 'string', minLength: 1 },
+        idempotentReplay: { type: 'boolean' },
+      },
+    },
+  }),
+});
+ },
+        recordedCostCents: { type: 'integer', minimum: 0 },
+        recalculatedCostCents: { type: 'integer', minimum: 0 },
+        costDeltaCents: { type: 'integer' },
+      },
+    });
+  }
+  return Object.freeze({
       $id: `entry://schemas/books/ledger-event/${slug}/v1`,
       type: 'object',
       required: ['originalMovementId', 'originalBooksEventId', 'originalJournalEntryId', 'compensatingMovementId', 'originalEventType', 'reason', 'reversalDate'],
