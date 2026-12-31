@@ -47,21 +47,21 @@ Before creating a child:
 
 If the child cannot be described as a concrete deliverable, do not create it yet.
 
-## 2.4 Parent-first, depth-first issue-resolution workflow
+## 2.4 Parent-first, dependency-aware issue-resolution workflow
 
-The issue hierarchy is an execution order, not merely a reporting structure. When asked to fix an issue, use this parent-first, depth-first sequence:
+The issue hierarchy defines ownership and integration boundaries. It does not require independent child issues to run serially. Use this parent-first, dependency-aware sequence:
 
-1. **Reassess the current parent first.** Fetch the issue, its ancestors, existing children, linked PRs and dependencies. Confirm the current parent-level outcome and what work belongs directly to the parent.
-2. **Attempt the parent-owned work directly before descending.** Fix and verify the coherent work that can be completed in the current parent. If this satisfies the parent's own acceptance criteria, update the issue/evidence, close it only if the closure rules are met, report the result, and stop. Do not descend into child issues during this fixing pass merely because they exist; leave separately tracked child work for a later explicit continuation.
-3. **Decompose only when necessary.** If the parent cannot be completed directly because distinct, independently actionable deliverables remain, first reuse suitable existing child issues; search for duplicates before creating any new ones. Create children only under section 2.3. Give each child a concrete outcome, its own hierarchical acceptance gates, dependencies and verification evidence. Add every child to the parent's early child-issues checklist and link it from the parent's acceptance criteria/checklist in the same work session.
-4. **Select the next child in dependency order.** Work on the first unblocked child only. Apply this same parent-first assessment recursively to that child. If it needs its own children, resolve those descendants before moving to the next sibling. This is depth-first traversal: finish the current child branch before starting another sibling.
-5. **After a child is completed, immediately return to its immediate parent.** Review the child's actual deliverable against the parent's relevant outcome. Once accepted, immediately edit the immediate parent's `## Child issues` section on GitHub to tick `- [x]` on the child just fixed (and reconcile any ancestor trees that list it) **before** moving to any sibling or other issue. A parent comment alone does not satisfy this step. Update the parent's progress dashboard, report the completed child and current parent status, then pause for the user's **“continue”** (unless the user explicitly authorised an uninterrupted run).
-6. **On continuation, reassess the parent.** Determine whether the newly completed child, together with work already done, now allows the parent to be completed directly. If so, implement/verify the remaining parent-owned integration work and close only when all parent-level criteria pass. Otherwise select the next unblocked child and repeat.
-7. **Close upward, never by assumption.** A child's closure does not automatically close its parent. A parent closes only after all required child deliverables are reviewed, all child links/checklists are reconciled, and the parent's own integration/system-outcome acceptance criteria are verified. Then return to the parent's parent and repeat the same reassessment.
+1. **Reassess the parent first.** Fetch the issue, its ancestors, children, linked PRs and dependencies. Confirm the parent outcome, direct parent-owned work, required child deliverables and integration obligations.
+2. **Complete or plan parent-owned work.** Implement coherent parent-owned work directly when it does not depend on child deliverables. If separate deliverables remain, reuse suitable child issues; search for duplicates before creating any new ones. Do not descend merely because children exist.
+3. **Build the child dependency graph.** For every required child, identify genuine blockers, shared files/resources, ownership, test boundaries and integration points. Parent hierarchy is not itself a blocking dependency. Add only real blocking relationships.
+4. **Run independent children in parallel.** Select the set of currently unblocked children whose change boundaries and verification can proceed independently. They may be worked in parallel on separate branches/PRs. Serialize children only when one depends on another, they contend for the same files or mutable resources, or their changes cannot be safely isolated. Keep nested descendant work within its owning child and apply this same graph analysis recursively.
+5. **Reconcile each completed child immediately.** Review its deliverable against the parent's relevant outcome. Update the immediate parent's `## Child issues` checklist and progress dashboard as soon as the child is closed and accepted; reconcile ancestor trees that list it. This bookkeeping must not unnecessarily block other already-authorized independent children.
+6. **Integrate and reassess.** As children complete, reassess the parent-owned integration work and dependencies. Integrate only compatible, verified deliverables; run the required combined tests after integration. Rebase or update dependent branches and rerun their exact-head CI when their base changes.
+7. **Close upward, never by assumption.** A child's closure does not automatically close its parent. A parent closes only after all required child deliverables are reviewed, child links/checklists are reconciled, and the parent's own integration/system-outcome acceptance criteria are verified. Then reassess the parent's parent.
 
-Existing children do not automatically mean the agent should skip the parent-first assessment. Conversely, completing parent-owned work does not authorise silently ignoring required child deliverables: distinguish required children from optional/adjacent follow-up work and preserve the latter as separate tracked work. Do not process siblings in parallel or continue past the user pause point unless the user explicitly asks for a broader uninterrupted run.
+A user request to fix a parent authorizes work within that issue's defined scope and its required descendants; it does not authorize unrelated or adjacent work. Unless the user asks for a single gate, a sequential run or a pause, execute all currently unblocked independent work in bounded parallel waves. Report meaningful task/gate completions as they occur. Stop only for genuine blockers, material decisions or a requested pause.
 
-The acceptance-gate standard applies independently at every level: parent issues carry system outcomes and a complete nested child-issues checklist; each child carries its own deliverable and hierarchical acceptance gates. A progression instruction applies to the specifically named current issue only; it does not silently authorise batched execution of every descendant. If a child itself is too large and cohesive to split, request the same explicit progression authorisation when that child becomes the active issue.
+The acceptance-gate standard applies independently at every level: parent issues carry system outcomes and a complete nested child-issues checklist; each child carries its own deliverable and granular acceptance gates. Keep scope, dependencies, evidence and parent acceptance explicit.
 
 ## 2.5 Issue title standard
 
@@ -118,7 +118,7 @@ After the metadata table, use the following section order. This sequence is norm
 5. **Parent / hierarchy** — parent link, issue role, ownership boundary and reason for the hierarchy. Keep this distinct from blocking dependencies.
 6. **Documentation impact and required updates** — identify canonical documents to create/update, the expected change and owning workstream; explicitly state `None — [reason]` when no documentation change is warranted. Mandatory for every issue.
 7. **Acceptance criteria** — stable outcome groups and independently verifiable granular gates where the work warrants them. Keep the acceptance contract here; do not mix mutable gate status/evidence tables into the criteria themselves.
-8. **Acceptance execution order** — mandatory for every issue with acceptance criteria. Define and follow the sequential order for groups and granular gates; keep the next action at the earliest incomplete, unblocked gate and record any justified exception.
+8. **Acceptance execution order** — mandatory for every issue with acceptance criteria. Define the dependency-aware execution contract for groups and granular gates: preserve authored order within dependency chains, identify independent unblocked work that may proceed in parallel, and serialize only genuine dependencies or shared-resource conflicts.
 9. **Live granular acceptance-gate progress** — required for substantial issues with hierarchical/multiple granular gates. This first-class issue-description section contains the live meter, group summary, per-gate statuses, exact evidence, blockers, approved N/A/deferred dispositions and concise update history. It must immediately follow Acceptance execution order and precede Current status. Do not put this dashboard in a comment.
 10. **Current status** — concise current snapshot separating implementation from verification, blockers and next action.
 11. **Work plan / next actions** — ordered, actionable next steps; do not turn this into a speculative diary.
@@ -131,32 +131,33 @@ After the metadata table, use the following section order. This sequence is norm
 
 ## Acceptance execution order
 
-Acceptance criteria define a **sequential execution contract**, not merely a collection of independently selectable priorities. Execute them in their authored order:
+Acceptance criteria define a **dependency-aware execution contract**, not a blanket serial queue. The authored order is the default planning order and tie-breaker; explicit dependencies and safe change boundaries determine what must run serially.
 
-1. Start with the first acceptance group (AC-01) and work through its granular gates in their listed order. Complete the foundational contract and its required verification before advancing to the next group.
-2. Do not skip ahead to a later group because it appears more urgent, has more visible implementation work, is easier to test, or is associated with a high-priority defect. Priority and execution order are distinct: priority classifies importance; this section governs the order in which the issue's acceptance contract is established and verified.
-3. Within a group, work through granular gates in their listed order. Consecutive gates may be batched when that is coherent and safe, but batching must preserve their logical order and each gate's independent evidence and status.
-4. Advance to the next group only when the current group's required granular gates are VERIFIED, their evidence is recorded, and the group outcome has been reviewed and accepted. A written or approved policy is not implementation evidence; authored code or tests are not execution evidence.
-5. If a gate is blocked by a genuine prerequisite, record the blocker, its evidence, the dependency and the next action. Do not silently bypass it. A later gate may be worked on out of sequence only when it is demonstrably necessary to remove that blocker or when the acceptance contract explicitly declares an independent prerequisite; record the reason and return to the earliest incomplete gate as soon as the blocker is resolved.
-6. If the authored order is technically wrong, incomplete or inconsistent with dependencies, stop at the affected boundary and propose a specific acceptance-order correction. Update the Acceptance criteria and live progress dashboard together after the correction is agreed; do not silently reorder criteria during implementation.
-7. Keep the next action anchored to the earliest incomplete, unblocked gate. Report any later work already implemented as ahead-of-sequence work; do not count it as accepted until its place in the ordered progression is reached and its evidence is reviewed.
+1. Build a dependency graph for all in-scope acceptance groups and granular gates. Record genuine prerequisites and explain why each blocks its dependent.
+2. Identify the currently unblocked set. Gates with no dependency path between them may be implemented and verified in parallel when their code, tests, fixtures, mutable resources and branch integration can be safely isolated.
+3. Preserve authored order within a dependency chain. A dependent gate must not begin work that assumes an unmet prerequisite. It may begin only after the prerequisite's required contract is stable and the issue's dependency rule permits it; acceptance still requires its own evidence.
+4. Do not bypass a genuine dependency because a later gate appears more urgent, easier or more visible. Priority does not override correctness or dependency order.
+5. If a gate is blocked, record the blocker, evidence, owner and next action. Continue unrelated unblocked work where isolation is sound; do not leave independent lanes idle merely because another lane is blocked.
+6. If the authored order conflicts with technical dependencies, stop at the affected boundary and correct Acceptance criteria, dependencies, execution order and the live progress dashboard together. Never silently reorder the contract.
+7. Report completed gates independently. Do not count a gate as accepted until its own verification and required evidence are complete, even when tests or CI runs are shared.
+8. The live progress dashboard must make active parallel lanes, blockers, exact evidence and approved exceptions visible without duplicating the acceptance contract.
 
-This order applies to every issue, including urgent or high-priority work. A genuine safety or data-integrity concern may require pausing the current action and taking the minimum necessary containment step; record why the normal sequence was interrupted, keep the scope bounded, and resume at the earliest incomplete gate. The live progress dashboard must make the current execution position and any approved exception visible.
+A safety or data-integrity concern may require a bounded containment action before normal execution continues. Record why the normal plan was interrupted, keep the scope bounded, and resume every unblocked lane that remains safe.
 
-### One-gate execution, pause-and-report and CI progression (mandatory)
+### Dependency-driven parallel execution, reporting and CI progression (mandatory)
 
-Execute one granular acceptance gate at a time. Do not combine the implementation or acceptance decision for multiple gates into one progression step.
+Use bounded parallel execution by default for independent in-scope work. Do not impose a one-granular-gate-at-a-time rule.
 
-For each gate, follow this exact sequence:
+1. **Plan lanes before editing.** Inspect the relevant code, tests and directives. Map gate dependencies, shared files, schemas, fixtures, generated outputs, external state and integration points. Identify parallel lanes and serialize only genuine dependencies or resource conflicts.
+2. **Isolate independent work.** Give each independently developed lane a clear owner, bounded file/change boundary and separate branch/PR where practical. Avoid concurrent edits to the same file or shared mutable environment. If overlap is unavoidable, assign one integrator or serialize that portion; do not create competing edits and hope to resolve them later.
+3. **Implement independent gates concurrently.** A single implementation batch may cover several gates, but each gate retains its own stable ID, scope, pass condition, checkbox and evidence. Do not combine independent behaviours into one acceptance criterion or one indistinguishable completion claim.
+4. **Verify and update per gate.** Run focused tests for each lane. A shared test run may support multiple gates only when its output clearly establishes each gate's pass conditions. Update each gate's status, checkbox and evidence as soon as its own evidence is available; keep implementation, review, execution and VERIFIED distinct.
+5. **Run CI independently and concurrently.** Each PR must pass all required CI for its exact current head. Independent PRs may run CI at the same time. A dependent lane must wait for its prerequisite contract/merge where required. Any rebase, merge-base change or subsequent commit invalidates the earlier exact-head result and requires the applicable checks to run again.
+6. **Integrate deliberately.** Merge only PRs whose exact heads pass required CI and whose dependencies are satisfied. After parallel changes are integrated, run the required combined regression, accounting, compatibility and full-suite checks. Resolve conflicts and rerun affected checks before declaring the integrated outcome complete.
+7. **Contain failures to the affected dependency lane.** If a gate's tests or CI fail, are cancelled or reveal flaky tests, stop that lane and its dependants, diagnose and repair the failure, and obtain green evidence for the resulting exact head. Other independent lanes may continue only when their code, tests, resources and results are demonstrably isolated.
+8. **Report without artificial pauses.** Report material gate/PR completions as they happen, including exact changes, commands/results, evidence, branch/commit/PR and CI state. This is a transparency update, not a request for approval. Continue other authorized independent work unless the user requests a pause or a genuine decision is needed.
 
-1. **Complete one gate:** Implement only the current granular gate within its bounded scope. Run its focused tests and required local checks. Do not bundle implementation of the next gate.
-2. **Update the issue:** Synchronise the acceptance checkbox, live progress row, exact test evidence, current status, work plan, PR/commit register, evidence section and update log. Re-fetch and inspect the complete issue for consistency.
-3. **Report and submit for CI:** Pause and report exactly what changed, what was tested (include commands and results), what evidence was recorded, and the CI state. Then submit/push the current gate's change so required CI runs. This is a reporting pause, not a request for approval.
-4. **Prepare the next gate while CI runs:** Preparation only is allowed: read the next gate, inspect its dependencies and relevant code/tests, identify risks, and draft a bounded implementation plan. Do not implement it, modify its tests, or start another acceptance change while required CI for the current gate is pending.
-5. **Advance only on exact-head green CI:** Start the next authorised gate only after all required CI for the current gate has passed for the exact current commit/PR head. A green result for an earlier SHA does not validate later changes. Do not merge or mark the gate VERIFIED while required CI is pending, failing or cancelled.
-6. **Stop on failure:** If CI fails, is cancelled, or reveals flaky tests, stop progression. Diagnose and fix the current gate's failure, rerun focused verification, update the issue/evidence and obtain a successful CI result for the resulting exact head before advancing.
-
-Parallel CI jobs are encouraged when they validate the same unchanged commit. Do not create overlapping acceptance changes on different heads merely to hide CI latency: this obscures failure attribution, can invalidate earlier green results, and increases rework and conflict risk.
+Parallelism is not permission to expand scope, weaken acceptance, share mutable test state unsafely, bypass exact-head CI or mark a parent accepted before integration evidence exists.
 
 ### Execution-ready acceptance gates and efficient verification (mandatory)
 
@@ -464,17 +465,9 @@ For substantial work, retain stable high-level acceptance groups (for example AC
 
 The ordinary user instruction **“Fix issue #N”** authorises the agent to begin fixing that issue. Before changing code, the agent must bring the existing issue up to this standard: inspect its current scope and dependencies; organise its acceptance criteria into stable, hierarchical outcome groups with granular sub-gates where warranted; add visible acceptance checkboxes; and create or refresh the `## Live granular acceptance-gate progress` section in the issue description for substantial work. Preserve valid existing criteria and IDs where possible, and retain useful history and evidence.
 
-The agent must follow the parent-first, depth-first workflow in section 2.4: assess and attempt the current parent's own work first; only then reuse/create justified children for independent deliverables; resolve one child branch at a time; update and reassess the immediate parent after each completed child; and pause for the user's “continue” before the next sibling. Apply the acceptance-gate standard separately at every level.
+The agent must follow the parent-first, dependency-aware workflow in section 2.4: assess parent-owned work and required child deliverables; reuse/create justified child issues for separately owned deliverables; build the dependency graph; execute independent, unblocked child/gate lanes in parallel where their change boundaries and verification can be safely isolated; and serialize only genuine dependencies or shared-file/resource conflicts. Reconcile each completed child with its immediate parent promptly, but do not block unrelated independent lanes on that bookkeeping. Apply the acceptance-gate standard separately at every level.
 
-If the issue is very large but cannot reasonably be divided into child issues, explain that the work is cohesive but substantial, ensure the issue has been converted to the hierarchical acceptance-gate format, and ask the user to authorise batched progression using this prompt:
-
-> **Progress this issue by at least 8 acceptance gates.**
-
-The user may change the minimum, for example:
-
-> **Progress this issue by at least 12 acceptance gates.**
-
-That explicit progression instruction authorises a batch of at least the stated number of outstanding acceptance gates. The number is a minimum, not a cap or a reason to stop at an arbitrary boundary. Ordinary “fix issue” wording does not itself authorise a multi-gate batch.
+A normal request such as **“Fix issue #N”** authorises bounded execution of all currently unblocked, in-scope work needed to resolve that issue, including independent gates that can safely proceed in parallel. Do not require a special “progress by N gates” phrase. A user request naming a single gate, specifying sequential execution, or asking to pause narrows that authorization. If a large issue contains separately owned deliverables, create or reuse justified child issues; if it is cohesive, retain granular gates in the issue and execute them in dependency-aware waves. In either case, never bundle independently testable behaviours, expand scope, bypass dependencies or weaken evidence requirements.
 
 For every explicitly authorised progression batch, the agent must:
 1. Refresh the issue, parent/child hierarchy, progress dashboard, linked PRs, dependencies, current source and relevant domain/security documents; establish the real current state rather than trusting chat history.
@@ -583,28 +576,30 @@ Each concise dated entry records what materially changed, why (finding, decision
 Do not append a multi-page checkpoint after every tool call. Update the relevant section in place, then add one concise log entry. Preserve important historical decisions in the technical document or PR discussion, not repeated snapshots in the issue body.
 
 ### Existing-issue entry rule
- Whenever asked to fix an existing issue, first inspect it and bring it into the current issue standard before implementation. This includes hierarchical acceptance criteria with parent/sub-gate checkboxes, a clear implementation-versus-verification status, dependency order, and a maintained progress dashboard when the issue is substantial. Preserve stable IDs and valid evidence. Evaluate whether independent child issues are warranted. If the issue is large but cohesive and cannot reasonably be split into children, tell the user and request explicit progression authorisation using **“Progress this issue by at least 8 acceptance gates.”** Do not assume the user intended a multi-gate batch merely by saying “fix issue”.
+ Whenever asked to fix an existing issue, first inspect it and bring it into the current issue standard before implementation. This includes hierarchical acceptance criteria with parent/sub-gate checkboxes, a clear implementation-versus-verification status, a dependency graph and a maintained progress dashboard when the issue is substantial. Preserve stable IDs and valid evidence. Evaluate whether independent child issues are warranted. Plan all in-scope, currently unblocked work as bounded parallel lanes where safe; do not require a special phrase to execute more than one gate. A request naming a single gate, a sequential order, or a pause narrows that authorization. Never infer permission to expand into unrelated work or unrequested descendants.
 
 ## 9. AI agent execution protocol
 
-### Mandatory gate-by-gate update and resolution loop
+### Mandatory dependency-driven issue update and resolution loop
 
-Follow this exact loop whenever you update or resolve an issue:
+Follow this loop whenever you update or resolve an issue:
 
-1. **Upgrade and save first.** Read the live issue, checkboxes, linked PRs, and parent checklist. Save the full standard on GitHub first.
-2. **Work to each gate in order.** Read every `AC-XX` group and `AC-XX.Y` sub-gate. Follow `## Acceptance execution order` or the user's requested order. Do not skip gates or assume a gate passed.
-3. **Update after each gate before continuing.** After a gate passes with real execution evidence, update GitHub before the next gate:
-   - Tick `- [x]` on the passed sub-gate in `## Acceptance criteria` with an inline evidence note.
-   - Tick `- [x]` on the parent `AC-XX` group after all required sub-gates pass and are accepted.
-   - Recalculate `## Live granular acceptance-gate progress` (count, percentage, 20-cell bar, groups, per-gate rows, and history).
-   - Refresh `## Current status`, `## Work plan / next actions`, `## PR / commit register`, `## Evidence / verification`, and `## Update log`.
-4. **Run the pre-closure check.** Confirm all linked PRs are merged and green. Confirm all passed gates are ticked. Remove stale pending text. Never close while a follow-up PR is open or failing.
-5. **State a proper completion reason.** Record an explicit **Completion reason** in `## Closure summary — YYYY-MM-DD` and the closure comment. Match the GitHub close state (`completed` or `not_planned`).
-6. **Reconcile parent checklists after acceptance.** Tick `- [x]` in the parent `## Child issues` list only after closure and acceptance. Untick it immediately if you reopen the issue.
+1. **Upgrade and save first.** Read the live issue, checkboxes, linked PRs, parent checklist and comments. Save the full standard on GitHub first.
+2. **Plan the dependency graph.** Read every `AC-XX` group and `AC-XX.Y` sub-gate. Identify genuine dependencies, independent lanes, shared-file/resource conflicts and required integration checks. Follow the authored order within dependency chains; run independent lanes in parallel where safe.
+3. **Execute bounded lanes.** Use separate branches/PRs for independent changes where practical. Do not overlap edits to the same files or mutable resources without an agreed integrator. Keep one independently testable behaviour per criterion, even when implementation or test runs are batched.
+4. **Update evidence continuously.** As each gate obtains its required execution evidence, update its checkbox and progress row, exact results, current status, work plan, PR/commit register, Evidence / verification and Update log. Re-fetch and inspect the complete issue. Do not wait for unrelated parallel lanes to finish before recording a verified gate.
+5. **Run exact-head CI.** Every PR must pass required CI for its exact current head. Independent PRs may run CI concurrently. A dependent lane must respect its prerequisite. Any new commit, rebase or merge-base change requires the applicable checks to rerun.
+6. **Integrate and verify.** After parallel changes are ready, reconcile conflicts, merge only green exact-head PRs with satisfied dependencies, and run required combined integration/regression/accounting/compatibility/full-suite checks. Accept each gate only on its own evidence and the parent outcome only after integration passes.
+7. **Handle failures by dependency lane.** Stop a failing/cancelled/flaky lane and its dependants; diagnose and repair it before advancing that chain. Continue unrelated lanes only when they are demonstrably isolated. Never dismiss flakiness or use an earlier SHA's green result.
+8. **Report and continue.** Report material gate/PR completions with exact changes, tests, evidence, commit/PR and CI state. This is a transparency update, not a request for another prompt. Continue all authorized unblocked work unless the user requests a pause or a material decision is required.
+9. **Run the pre-closure check.** Confirm all linked PRs are merged and green, all passed gates are ticked, evidence and dashboards agree, and no stale pending text remains. Never close while a follow-up PR is open or failing.
+10. **State a proper completion reason.** Record an explicit Completion reason in `## Closure summary — YYYY-MM-DD` and the closure comment. Match the GitHub close state (`completed` or `not_planned`).
+11. **Reconcile parent checklists.** Tick `- [x]` in the parent `## Child issues` list only after closure and parent acceptance. Untick it immediately if the issue is reopened. This bookkeeping must not unnecessarily serialize unrelated independent children.
+
 
 ### Detailed execution steps
 
-1. **Read before acting:** Fetch the complete issue, its ancestors, relevant children, linked PRs, technical documents and current source at exact refs. Do not rely on stale chat summaries when GitHub can be checked. Follow section 2.4's parent-first, depth-first sequence; after each completed child, update/reassess its immediate parent, report, and wait for “continue” before the next sibling.
+1. **Read before acting:** Fetch the complete issue, its ancestors, relevant children, linked PRs, technical documents and current source at exact refs. Do not rely on stale chat summaries when GitHub can be checked. Follow section 2.4's parent-first, dependency-aware sequence; reconcile each completed child with its immediate parent while continuing other independent, authorized child lanes.
 2. **Classify:** Confirm standalone/parent/child role, scope, dependencies, risk and whether existing issues already cover the finding.
 3. **Baseline:** Record branch/PR state, source commit, relevant tests and known failures. Do not claim a clean baseline without checking.
 4. **Plan:** Keep next actions concise. Create children only under section 2.3.

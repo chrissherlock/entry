@@ -53,7 +53,7 @@ labels: []
 
 <!-- Mandatory issue-level inventory. List every affected canonical specification, ADR, API/event contract, operational/security guide, user manual, test inventory or plan. Do not write only “update docs as needed”. Every acceptance criterion also has point 6: Required documentation updates. -->
 
-<!-- Existing-issue fixing follows the parent-first, depth-first workflow in the standard. -->
+<!-- Existing-issue fixing follows the parent-first, dependency-aware workflow in the standard. Independent unblocked child issues/gates may proceed in parallel when safely isolated; serialize only genuine dependencies or shared-resource conflicts. -->
 
 ## Acceptance criteria
 <!-- Stable outcome gates and pass conditions only. Put the live completion meter and changing status/evidence in the immediately following Live granular acceptance-gate progress section. -->
@@ -76,7 +76,7 @@ labels: []
 
 ## Acceptance execution order
 <!-- Work acceptance groups and granular gates in their authored order (or the explicit traversal order requested by the user). Upgrade and save the issue before starting work. Update AC checkboxes, the live progress dashboard, and all live status/work-plan/PR/evidence/log sections immediately after each verified gate before continuing. Do not jump to later groups because they appear higher priority. Complete and verify the current group before advancing. Record genuine blockers and any justified exception; resume at the earliest incomplete gate. -->
-<!-- Mandatory controlled cadence: (1) complete one granular gate and run focused tests; (2) update and re-fetch the issue and progress evidence; (3) pause and report exactly what changed, what was tested, the result, evidence and CI state, then submit/push the change for CI; (4) while CI runs, inspect dependencies and prepare a bounded plan for the next gate, but do not implement it; (5) advance only after all required CI passes for the exact current commit/PR head; (6) on failure, cancellation or flaky tests, stop and resolve/rerun the current gate before advancing. The report is a transparency pause, not a request for another prompt. Parallel CI jobs may validate the same unchanged commit; do not overlap implementation of successive gates. -->
+<!-- Mandatory dependency-driven cadence: (1) map gate dependencies and shared-file/resource conflicts; (2) implement independent unblocked gates in bounded parallel lanes where safe, using separate branches/PRs where practical; (3) serialize genuine dependencies and unavoidable shared-resource conflicts; (4) run focused tests and record evidence independently for every gate; (5) update/re-fetch the issue as each gate's evidence becomes available; (6) run required CI concurrently for independent PRs, always against each exact current head; (7) re-run affected checks after rebases/merge-base changes; (8) integrate green lanes and run combined regression/accounting/compatibility/full-suite checks; (9) on failure/cancellation/flakiness, stop the affected lane and dependants while isolated lanes may continue. Do not impose a one-gate-at-a-time rule or combine independent acceptance outcomes. -->
 1. Start with AC-01 and complete its granular gates in order.
 2. Advance to the next group only after the current group is verified with evidence and accepted.
 3. Keep the next action anchored to the earliest incomplete, unblocked gate.

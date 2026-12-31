@@ -71,18 +71,21 @@ Seven thin pointer files connect other AI tools to the source:
 
 Keep each pointer short. Put all policy text in `AGENTS.md`. Keep vocabulary data in `.ste-dictionary.yaml`.
 
-## Granular acceptance-gate execution
+## Parallel work based on dependencies
 
-The authoritative AI rule is in `AGENTS.md`. The canonical issue-resolution standard defines the same controlled cadence. Complete one granular gate at a time:
+Follow `AGENTS.md` and the issue standard. Keep one testable behaviour per criterion. Run independent gates in parallel when safe.
 
-1. Complete the current gate and run focused tests.
-2. Update and re-fetch the GitHub issue and its progress evidence.
-3. Pause and report exactly what changed, what was tested, the result, the evidence and CI state. Then submit the change for CI.
-4. While CI runs, inspect dependencies and prepare a bounded plan for the next gate, but do not implement it.
-5. Advance only after all required CI passes for the exact current commit/PR head.
-6. On failure, cancellation or flaky tests, stop and resolve/rerun the current gate before advancing.
+1. Map gates, blockers, shared files, owners and final checks.
+2. Run independent tasks in parallel when safe. Use separate branches and PRs.
+3. Keep dependent tasks in order. Give shared files one owner.
+4. Keep each gate's ID, pass rule, checkbox and proof separate.
+5. Update progress as each gate passes. Report each finished gate or PR.
+6. Run CI for every exact PR head. Recheck after each rebase or base change.
+7. After merge, run combined regression, accounting, compatibility and full test suites.
+8. Stop a failed lane and its dependants. Fix it and rerun CI. Other safe lanes may continue.
 
-The report is a transparency pause, not a request for another prompt. Parallel CI jobs are appropriate when they validate the same unchanged commit. Overlapping implementation of successive gates is not.
+Report progress as work completes. Do not expand scope, combine independent behaviours or bypass blockers. Do not mark a gate VERIFIED without its own evidence.
+
 ## Checks
 
 Run both checks after edits to documentation, user-facing text or AI directives.
