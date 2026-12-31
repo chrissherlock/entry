@@ -68,6 +68,11 @@ test('#1276 AC-01: Receivables line/tax variants preserve source identities', ()
   const invoice = structuredClone(validPayloads.AR_INVOICE_POSTED);
   for (const field of ['taxCodeId','taxCodeVersionId','taxRateBps','taxAppliesTo','taxIsRecoverable','taxReportCategory']) delete invoice.lines[0][field];
   assert.equal(validateAgainstSchema(REGISTRATIONS.AR_INVOICE_POSTED.schema, invoice).valid, true);
+  const invoiceWithAdjustmentFields = structuredClone(validPayloads.AR_INVOICE_POSTED);
+  invoiceWithAdjustmentFields.lines[0].quantityMilli = 1000;
+  invoiceWithAdjustmentFields.lines[0].unitPriceCents = 10000;
+  assert.equal(validateAgainstSchema(REGISTRATIONS.AR_INVOICE_POSTED.schema, invoiceWithAdjustmentFields).valid, false,
+    'invoice producer does not emit adjustment quantity/unit-price fields');
   const credit = structuredClone(validPayloads.AR_CREDIT_MEMO_POSTED);
   delete credit.originalInvoiceId; credit.relatedInvoiceId = 21;
   assert.equal(validateAgainstSchema(REGISTRATIONS.AR_CREDIT_MEMO_POSTED.schema, credit).valid, false, 'credit memo uses originalInvoiceId');
