@@ -403,14 +403,92 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
         </div>
       </div>`;
     } else if (activeTab === 'diagnostics') {
-      const modCards = Array.isArray(diagData?.modules)
-        ? `<div class="v2-metrics-strip">${diagData.modules
-            .map(
-              (m) => `<div class="v2-metric-cell"><div class="v2-metric-label">${esc(m.name)}</div><div><span class="entry-status-pill entry-status-pill--posted">${esc(m.status)}</span></div></div>`
-            )
+      const modulesList = Array.isArray(diagData?.modules) ? diagData.modules : null;
+      const recentErrors = Array.isArray(diagData?.recentErrors) ? diagData.recentErrors : [];
+      const recentTraces = Array.isArray(diagData?.recentTraces) ? diagData.recentTraces : [];
+      const healthyCount = modulesList
+        ? modulesList.filter((m) => !/err|fail|down|degrad/i.test(String(m.status || ''))).length
+        : 0;
+      const summaryStrip = modulesList
+        ? `<div class="v2-metrics-strip">
+            <div class="v2-metric-cell">
+              <div class="v2-metric-head">
+                <div class="v2-metric-label">Mounted Modules</div>
+                <span class="v2-metric-icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                </span>
+              </div>
+              <div class="v2-metric-value" style="font-size:var(--text-lg);">${healthyCount} / ${modulesList.length}</div>
+              <div class="v2-metric-foot">
+                <span class="v2-metric-sub">Isolated module runtimes responding</span>
+                ${canViewFullDag ? '<button type="button" class="v2-metric-link" data-diag-jump="blueprint">System Blueprint →</button>' : '<span class="v2-metric-sub">Runtime verified</span>'}
+              </div>
+            </div>
+            <div class="v2-metric-cell">
+              <div class="v2-metric-head">
+                <div class="v2-metric-label">Recent Errors</div>
+                <span class="v2-metric-icon ${recentErrors.length > 0 ? 'v2-metric-icon--warn' : 'v2-metric-icon--info'}" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                </span>
+              </div>
+              <div class="v2-metric-value" style="font-size:var(--text-lg);">${recentErrors.length}</div>
+              <div class="v2-metric-foot">
+                <span class="v2-metric-sub">${recentErrors.length === 0 ? 'Zero tenant errors in ring buffer' : 'Latest tenant errors captured'}</span>
+                <button type="button" class="v2-metric-link" data-diag-jump="traces">Inspect Traces →</button>
+              </div>
+            </div>
+            <div class="v2-metric-cell">
+              <div class="v2-metric-head">
+                <div class="v2-metric-label">Request Traces</div>
+                <span class="v2-metric-icon v2-metric-icon--info" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                </span>
+              </div>
+              <div class="v2-metric-value" style="font-size:var(--text-lg);">${recentTraces.length}</div>
+              <div class="v2-metric-foot">
+                <span class="v2-metric-sub">Recent tenant request telemetry</span>
+                <button type="button" class="v2-metric-link" data-diag-jump="audit">Audit Trail →</button>
+              </div>
+            </div>
+          </div>`
+        : '';
+
+      const modCards = modulesList
+        ? `<div class="v2-metrics-strip">${modulesList
+            .map((m) => {
+              const statusText = String(m.status || 'healthy');
+              const isWarn = /err|fail|down|degrad/i.test(statusText);
+              const modKey = String(m.key || m.id || m.slug || m.name || '').toLowerCase();
+              const modErrCount = recentErrors.filter((e) =>
+                String(e.module || e.path || '').toLowerCase().includes(modKey.replace('entry.', '')),
+              ).length;
+              const modTraceCount = recentTraces.filter((t) =>
+                String(t.module || t.path || '').toLowerCase().includes(modKey.replace('entry.', '')),
+              ).length;
+              const toneClass = isWarn ? 'entry-wf-status--warning' : 'entry-wf-status--success';
+              return `<div class="v2-metric-cell">
+                <div class="v2-metric-head">
+                  <div class="v2-metric-label">${esc(m.name)}</div>
+                  <span class="v2-metric-icon ${isWarn ? 'v2-metric-icon--warn' : ''}" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                  </span>
+                </div>
+                <div class="v2-metric-value" style="font-size:var(--text-base);">
+                  <span class="entry-wf-status ${toneClass}">
+                    <span class="entry-wf-status-dot" aria-hidden="true"></span>
+                    <span>${esc(statusText)}</span>
+                  </span>
+                </div>
+                <div class="v2-metric-foot">
+                  <span class="v2-metric-sub">${esc(m.mountPath || m.key || 'Isolated module')} · ${modErrCount} err · ${modTraceCount} traces</span>
+                  <button type="button" class="v2-metric-link" data-diag-jump="traces">View Traces →</button>
+                </div>
+              </div>`;
+            })
             .join('')}</div>`
         : '<p class="v2-muted">Loading tenant module diagnostics&hellip;</p>';
       const healthBody = `<div class="v2-stack">
+        ${summaryStrip}
         ${modCards}
       </div>`;
       tabBody = `<div class="v2-stack">
@@ -638,6 +716,12 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
       root.querySelectorAll('[data-diag-subtab]').forEach((btn) => {
         btn.addEventListener('click', () => {
           diagSubTab = btn.getAttribute('data-diag-subtab') || 'health';
+          render();
+        });
+      });
+      root.querySelectorAll('[data-diag-jump]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          diagSubTab = btn.getAttribute('data-diag-jump') || 'traces';
           render();
         });
       });
