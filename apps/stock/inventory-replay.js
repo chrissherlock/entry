@@ -41,7 +41,7 @@ function roundPositive(value) {
  * @param {{ costingMethod: 'fifo'|'weighted_average', movements: Array<object> }} input
  * @returns {object} Deterministic ending valuation and proposed downstream issue costs.
  */
-export function replayInventoryCosting({ costingMethod, movements } = {}) {
+export function replayInventoryCosting({ costingMethod, movements, correction = null } = {}) {
   if (!['fifo', 'weighted_average'].includes(costingMethod)) {
     throw new TypeError('A supported Stock costing method is required.');
   }
@@ -54,6 +54,10 @@ export function replayInventoryCosting({ costingMethod, movements } = {}) {
   const issueCosts = [];
   const movementResults = [];
   let previousId = 0;
+  let correctionApplied = correction == null;
+  if (correction != null && (!Number.isSafeInteger(Number(correction.movementId)) || Number(correction.movementId) <= 0)) {
+    throw new TypeError('A correction must identify a positive immutable movement ID.');
+  }
 
   function addLayer(layerId, qty, unitCostCents, movementId) {
     if (!layerId || layers.has(layerId) || !(qty > EPSILON) || !(unitCostCents > 0)) {
@@ -97,11 +101,27 @@ export function replayInventoryCosting({ costingMethod, movements } = {}) {
 
   for (const movement of movements) {
     const movementId = Number(movement?.movementId);
-    const facts = movement?.facts;
+    const originalFactsForMovement = movement?.facts;
     if (!Number.isSafeInteger(movementId) || movementId <= previousId || !facts || facts.schemaVersion !== 1) {
       fail('Stock replay sequence or versioned movement facts are invalid.', 'STOCK_REPLAY_EVIDENCE_INVALID', movementId || 0);
     }
     previousId = movementId;
+    let facts = originalFactsForMovement;
+    const isCorrectionTarget = correction != null && Number(correction.movementId) === movementId;
+    if (isCorrectionTarget) {
+      if (facts.reversalOfMovementId != null) {
+        fail('A compensating movement cannot itself be the historical costing correction target.', 'STOCK_REPLAY_CORRECTION_TARGET_INVALID', movementId);
+      }
+      const correctedDelta = correction.quantityDelta == null ? Number(facts.quantityDelta) : Number(correction.quantityDelta);
+      const correctedCost = correction.totalCostCents == null ? Number(facts.totalCostCents) : Number(correction.totalCostCents);
+      const correctedUnitCost = correction.unitCostCents == null ? Number(facts.unitCostCents) : Number(correction.unitCostCents);
+      if (!Number.isFinite(correctedDelta) || Math.abs(correctedDelta) <= EPSILON || Math.sign(correctedDelta) !== Math.sign(Number(facts.quantityDelta)) ||
+          !Number.isSafeInteger(correctedCost) || correctedCost < 0 || !Number.isSafeInteger(correctedUnitCost) || correctedUnitCost < 0) {
+        fail('Historical correction must preserve movement direction and supply non-negative cent-exact costs.', 'STOCK_REPLAY_CORRECTION_INVALID', movementId);
+      }
+      facts = { ...facts, quantityDelta: correctedDelta, totalCostCents: correctedCost, unitCostCents: correctedUnitCost };
+      correctionApplied = true;
+    }
     if (facts.costingMethod !== costingMethod) {
       fail('Costing method changed within the immutable movement sequence.', 'STOCK_REPLAY_COSTING_METHOD_MISMATCH', movementId);
     }
@@ -110,8 +130,9 @@ export function replayInventoryCosting({ costingMethod, movements } = {}) {
       fail('A replay movement has an invalid zero or non-finite quantity delta.', 'STOCK_REPLAY_EVIDENCE_INVALID', movementId);
     }
     const absoluteQty = Math.abs(delta);
-    const recordedCostCents = cents(facts.totalCostCents, 'movement total cost', movementId);
-    let replayedCostCents = recordedCostCents;
+    const recordedCostCents = cents(originalFactsForMovement.totalCostCents, 'movement total cost', movementId);
+    const appliedCostCents = cents(facts.totalCostCents, 'movement total cost', movementId);
+    let replayedCostCents = appliedCostCents;
     let allocations = [];
     const originalFacts = facts.reversalOfMovementId == null ? null : facts.operationFacts?.originalReplayFacts;
 
@@ -168,7 +189,7 @@ export function replayInventoryCosting({ costingMethod, movements } = {}) {
         const layerId = facts.fifo?.receiptLayerId;
         addLayer(layerId, absoluteQty, facts.unitCostCents, movementId);
       }
-      totalValueCents += recordedCostCents;
+      totalValueCents += appliedCostCents;
     } else if (costingMethod === 'fifo') {
       const consumed = consumeFifo(absoluteQty, movementId);
       replayedCostCents = consumed.carryingAmountCents;
@@ -224,6 +245,10 @@ export function replayInventoryCosting({ costingMethod, movements } = {}) {
     }
   }
 
+  if (!correctionApplied) {
+    fail('Historical correction target was not found in the supplied movement sequence.', 'STOCK_REPLAY_CORRECTION_TARGET_NOT_FOUND', correction.movementId);
+  }
+
   const remainingLayers = costingMethod === 'fifo'
     ? layerOrder.map((id) => layers.get(id)).filter((layer) => layer && layer.quantity > EPSILON)
       .map((layer) => ({ layerId: layer.layerId, quantity: layer.quantity, unitCostCents: layer.unitCostCents }))
@@ -236,6 +261,7 @@ export function replayInventoryCosting({ costingMethod, movements } = {}) {
   }
   return {
     costingMethod,
+    correction: correction == null ? null : { ...correction },
     movementCount: movementResults.length,
     quantityOnHand,
     totalValueCents,
