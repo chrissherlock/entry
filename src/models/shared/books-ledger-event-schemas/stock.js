@@ -221,7 +221,7 @@ export const STOCK_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
         movementId: { type: 'integer', minimum: 1 },
         itemId: { type: 'integer', minimum: 1 },
         sku: { type: 'string', minLength: 1 },
-        quantity: { type: 'number', minimum: 0.0000001 },
+        quantity: { type: 'number', exclusiveMinimum: 0 },
         amountCents: { type: 'integer', minimum: 1 },
         costingMethod: { type: 'string', enum: ['fifo', 'weighted_average'] },
         cogsAccountId: { type: 'integer', minimum: 1 },
