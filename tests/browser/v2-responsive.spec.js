@@ -64,7 +64,7 @@ test('#1204 AC-03.1: v2 UI renders cleanly across Android, iPhone, iPad, 800x600
   await authenticateOperatorSession(page, entryEnvironment);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/v2/');
-  await expect(page.locator('#v2-topbar')).toBeVisible();
+  await expect(page.locator('.v2-topbar')).toBeVisible();
   await expect(page.locator('#v2-sidebar-toggle')).toBeVisible();
 
   // Verify all 18 Android, iPhone, iPad, and desktop viewport matrix entries
