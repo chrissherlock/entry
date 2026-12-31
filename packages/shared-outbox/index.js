@@ -130,6 +130,28 @@ export function attachOutboxProvenance(db, tableName, outboxRowId, actor = null,
   return serialized;
 }
 
+function normalizeEligibleEventTypes(value) {
+  if (value === undefined || value === null) return null;
+  if (!Array.isArray(value)) throw new Error('eligibleEventTypes must be an array of non-empty event-type strings.');
+  const normalized = value.map((eventType) => {
+    if (typeof eventType !== 'string' || !eventType.trim()) {
+      throw new Error('eligibleEventTypes must contain only non-empty event-type strings.');
+    }
+    return eventType.trim();
+  });
+  return [...new Set(normalized)];
+}
+
+function buildEligibleEventTypePredicate(eligibleEventTypes) {
+  const normalized = normalizeEligibleEventTypes(eligibleEventTypes);
+  if (normalized === null) return { sql: '', params: [] };
+  if (normalized.length === 0) return { sql: ' AND 1 = 0', params: [] };
+  return {
+    sql: ` AND event_type IN (${normalized.map(() => '?').join(', ')})`,
+    params: normalized,
+  };
+}
+
 function ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColumn, includeBooksColumns = true) {
   for (const name of [tableName, leaseTokenColumn, leaseExpiresAtColumn]) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(name || ''))) throw new Error('Valid outbox table and lease column names are required.');
@@ -268,6 +290,9 @@ export function createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCo
  *
  * updateClaimed() must fence every write by the current lease token and must
  * run the supplied callback in the same transaction as the durable update.
+ * When eligibleEventTypes is supplied, listCandidates() and claim() must both
+ * enforce that allow-list. A filtered custom adapter declares
+ * supportsEventTypeEligibility: true.
  */
 export function createSqliteOutboxPersistenceAdapter({
   db,
@@ -288,6 +313,7 @@ export function createSqliteOutboxPersistenceAdapter({
 
   return {
     name: 'sqlite-outbox',
+    supportsEventTypeEligibility: true,
     initialize() {
       columns = ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColumn, includeBooksColumns);
       hasNextRetry = columns.has('next_retry_at');
@@ -304,30 +330,43 @@ export function createSqliteOutboxPersistenceAdapter({
       );
       return Number(result.changes || 0);
     },
-    listCandidates({ now, limit, ledgerId = null }) {
+    listCandidates({ now, limit, ledgerId = null, eligibleEventTypes = null }) {
       const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
       const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
+      const eventTypeFilter = buildEligibleEventTypePredicate(eligibleEventTypes);
+      if (eventTypeFilter.sql && !columns.has('event_type')) {
+        throw new Error(`Outbox table ${tableName} does not support event-type eligibility filtering.`);
+      }
       const retryClause = hasNextRetry
         ? "status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?)"
         : "status IN ('pending', 'failed')";
-      const whereRetry = retryClause + (filterLedger ? ' AND ledger_id = ?' : '');
+      const whereRetry = retryClause
+        + (filterLedger ? ' AND ledger_id = ?' : '')
+        + eventTypeFilter.sql;
       const aggregateEligibility = hasAggregateId
         ? ` AND (aggregate_id IS NULL OR NOT EXISTS (SELECT 1 FROM ${tableName} AS prior WHERE prior.aggregate_id = ${tableName}.aggregate_id AND prior.id < ${tableName}.id AND prior.status NOT IN ('posted', 'corrected')))`
         : '';
       return db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry}${aggregateEligibility} AND (${leaseTokenColumn} IS NULL OR ${leaseExpiresAtColumn} IS NULL OR ${leaseExpiresAtColumn} <= ?) ORDER BY id ASC LIMIT ?`).all(
         ...(hasNextRetry ? [now] : []),
         ...(filterLedger ? [requestedLedgerId] : []),
+        ...eventTypeFilter.params,
         now,
         limit
       );
     },
-    claim({ candidate, now, leaseExpiresAt, ledgerId = null }) {
+    claim({ candidate, now, leaseExpiresAt, ledgerId = null, eligibleEventTypes = null }) {
       const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
       const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
+      const eventTypeFilter = buildEligibleEventTypePredicate(eligibleEventTypes);
+      if (eventTypeFilter.sql && !columns.has('event_type')) {
+        throw new Error(`Outbox table ${tableName} does not support event-type eligibility filtering.`);
+      }
       const retryClause = hasNextRetry
         ? "status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?)"
         : "status IN ('pending', 'failed')";
-      const whereRetry = retryClause + (filterLedger ? ' AND ledger_id = ?' : '');
+      const whereRetry = retryClause
+        + (filterLedger ? ' AND ledger_id = ?' : '')
+        + eventTypeFilter.sql;
       return withTransaction(db, () => {
         if (hasAggregateId && candidate.aggregate_id !== undefined && candidate.aggregate_id !== null) {
           const predecessor = db.prepare(`SELECT 1 AS blocked FROM ${tableName} WHERE aggregate_id = ? AND id < ? AND status NOT IN ('posted', 'corrected') LIMIT 1`).get(candidate.aggregate_id, candidate.id);
@@ -336,7 +375,15 @@ export function createSqliteOutboxPersistenceAdapter({
         const token = crypto.randomUUID();
         const assignments = [`${leaseTokenColumn} = ?`, `${leaseExpiresAtColumn} = ?`];
         if (columns.has('attempts')) assignments.push('attempts = attempts + 1');
-        const params = [token, leaseExpiresAt, candidate.id, ...(hasNextRetry ? [now] : []), ...(filterLedger ? [requestedLedgerId] : []), now];
+        const params = [
+          token,
+          leaseExpiresAt,
+          candidate.id,
+          ...(hasNextRetry ? [now] : []),
+          ...(filterLedger ? [requestedLedgerId] : []),
+          ...eventTypeFilter.params,
+          now,
+        ];
         const update = db.prepare(`UPDATE ${tableName} SET ${assignments.join(', ')} WHERE id = ? AND ${whereRetry} AND (${leaseTokenColumn} IS NULL OR ${leaseExpiresAtColumn} IS NULL OR ${leaseExpiresAtColumn} <= ?)`).run(...params);
         if (Number(update.changes || 0) !== 1) return null;
         return { ...db.prepare(`SELECT * FROM ${tableName} WHERE id = ?`).get(candidate.id), _leaseToken: token };
@@ -371,6 +418,8 @@ export function createSqliteOutboxPersistenceAdapter({
  * - nextRetryAt({ attempt, now, error, event, random }) -> Date|string;
  * - isPermanentFailure({ error, attempt, event }) -> boolean.
  * Outbox schemas with response_json/request_id columns retain destination evidence.
+ * eligibleEventTypes optionally limits candidate selection and each atomic claim;
+ * omit it or pass null to preserve the existing all-event behaviour.
  *
  * The adapter owns destination URL, request envelope, authentication and
  * acknowledgement semantics. The shared lifecycle never invents destination IDs.
@@ -400,8 +449,10 @@ async function dispatchSharedOutboxInContext(
     deliveryAdapter = null,
     retryPolicy = null,
     persistenceAdapter = null,
+    eligibleEventTypes: requestedEligibleEventTypes = null,
   } = {}
 ) {
+  const eligibleEventTypes = normalizeEligibleEventTypes(requestedEligibleEventTypes);
   const activeAdapter = deliveryAdapter || createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCodes });
   if (typeof activeAdapter.deliver !== 'function' || typeof activeAdapter.validateAcknowledgement !== 'function') throw new Error('deliveryAdapter must provide deliver() and validateAcknowledgement() functions.');
   const adapterName = String(activeAdapter.name || 'unnamed');
@@ -413,6 +464,9 @@ async function dispatchSharedOutboxInContext(
   });
   for (const method of ['initialize', 'recoverExhausted', 'listCandidates', 'claim', 'updateClaimed']) {
     if (typeof activePersistence[method] !== 'function') throw new Error(`persistenceAdapter must provide ${method}().`);
+  }
+  if (eligibleEventTypes !== null && activePersistence.supportsEventTypeEligibility !== true) {
+    throw new Error('persistenceAdapter must declare supportsEventTypeEligibility to use eligibleEventTypes.');
   }
   const cols = activePersistence.initialize();
   const hasNextRetry = cols.has('next_retry_at');
@@ -450,6 +504,7 @@ async function dispatchSharedOutboxInContext(
     now: candidateNow,
     limit: maxRows,
     ledgerId: filterLedger ? requestedLedgerId : null,
+    eligibleEventTypes,
   });
   const results = [];
   recordCurrentTraceEvent('outbox.dispatch.started', { sourceSystem, adapter: adapterName, tableName, eventCount: candidates.length });
@@ -463,6 +518,7 @@ async function dispatchSharedOutboxInContext(
       now: claimNow,
       leaseExpiresAt,
       ledgerId: filterLedger ? requestedLedgerId : null,
+      eligibleEventTypes,
     });
     if (!evt) continue;
     const requestId = `${requestPrefix}_${crypto.randomBytes(6).toString('hex')}`;

@@ -56,6 +56,17 @@ The following requirements refine the original decision and are mandatory for ev
 
 The worker may scan a bounded set of candidate IDs, but it must acquire a lease for **one event immediately before sending that event**. It must not claim a whole sequential batch and then allow later leases to age while earlier HTTP requests are in flight.
 
+#### Event-type candidate eligibility
+
+A dispatcher may provide `eligibleEventTypes`, an explicit array of event-type strings, to limit which rows it can select for delivery. The shared SQLite adapter applies this predicate in the candidate query, before ordering and `LIMIT`, so an older excluded row cannot consume the candidate batch. It applies the same predicate again in the atomic just-in-time claim update, so a row that changes type or otherwise becomes ineligible after the scan cannot acquire a lease or increment its attempt count.
+
+- Omit `eligibleEventTypes` or pass `null` to preserve the existing all-event behaviour.
+- Pass an empty array to select no event types.
+- Pass one or more exact event-type strings to select only those types.
+- Values are parameterized SQL inputs. Invalid non-array values and empty/non-string entries are rejected.
+- A custom persistence adapter used with this option must declare `supportsEventTypeEligibility: true` and enforce the filter in both `listCandidates()` and `claim()`.
+- This candidate/claim filter does not change exhausted-attempt recovery. Recovery filtering is a separate acceptance gate under #1234 AC-02.
+
 A claim transaction must:
 1. Re-check eligibility and retry time.
 2. Verify that no earlier unresolved event exists for the same aggregate.
