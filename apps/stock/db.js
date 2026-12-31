@@ -260,6 +260,7 @@ export function ensureStockAppSchema(db) {
     BEGIN
       SELECT RAISE(ABORT, 'Stock movement costing snapshots are immutable.');
     END;
+    DROP TRIGGER IF EXISTS trg_stock_inventory_movements_business_fields_immutable;
     CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_movements_business_fields_immutable
     BEFORE UPDATE OF item_id, ledger_id, movement_type, movement_date, quantity_delta,
       unit_cost_cents, total_cost_cents, costing_before_json, costing_after_json,
@@ -271,6 +272,32 @@ export function ensureStockAppSchema(db) {
     BEFORE DELETE ON inventory_movements
     BEGIN
       SELECT RAISE(ABORT, 'Stock movement history is append-only.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_fifo_layers_scope
+    BEFORE INSERT ON stock_inventory_fifo_layers
+    WHEN NOT EXISTS (
+      SELECT 1 FROM inventory_movements m
+      WHERE m.id = NEW.source_movement_id
+        AND m.item_id = NEW.item_id AND m.ledger_id = NEW.ledger_id
+        AND m.quantity_delta > 0
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock FIFO receipt layer must reference a positive source movement for the same item and ledger.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_fifo_allocations_scope
+    BEFORE INSERT ON stock_inventory_fifo_allocations
+    WHEN NOT EXISTS (
+      SELECT 1 FROM inventory_movements m
+      WHERE m.id = NEW.issue_movement_id
+        AND m.item_id = NEW.item_id AND m.ledger_id = NEW.ledger_id
+        AND m.quantity_delta < 0
+    ) OR NOT EXISTS (
+      SELECT 1 FROM stock_inventory_fifo_layers l
+      WHERE l.layer_id = NEW.layer_id
+        AND l.item_id = NEW.item_id AND l.ledger_id = NEW.ledger_id
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock FIFO allocation must link an issue and receipt layer for the same item and ledger.');
     END;
     CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_fifo_layers_no_update
     BEFORE UPDATE ON stock_inventory_fifo_layers
