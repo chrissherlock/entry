@@ -136,6 +136,120 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     return { quantityOnHand: Number(quantityOnHand), totalValueCents: Number(totalValueCents), unitCostCents: Number(unitCostCents), fifoLayers: Array.isArray(fifoLayers) ? fifoLayers : [] };
   }
 
+  function createReplayFacts({
+    item, movementType, movementDate, quantityDelta, unitCostCents, totalCostCents,
+    operationFacts, sourceActionRef, fifoLayerId = null, fifoAllocations = [], reversalOfMovementId = null,
+  }) {
+    return JSON.stringify({
+      schemaVersion: 1,
+      costingMethod: item.costingMethod,
+      movementType,
+      movementDate,
+      quantityDelta: Number(quantityDelta),
+      unitCostCents: Number(unitCostCents),
+      totalCostCents: Number(totalCostCents),
+      sourceActionRef,
+      operationFacts,
+      fifo: {
+        receiptLayerId: fifoLayerId,
+        allocations: fifoAllocations.map((allocation) => ({
+          layerId: allocation.layerId,
+          quantity: Number(allocation.quantity),
+          carryingAmountCents: Number(allocation.carryingAmountCents),
+        })),
+      },
+      reversalOfMovementId: reversalOfMovementId == null ? null : Number(reversalOfMovementId),
+    });
+  }
+
+  function persistFifoReceiptLayer({ layerId, item, movementId, quantity, unitCostCents, totalCostCents, createdAt }) {
+    db.prepare(`
+      INSERT INTO stock_inventory_fifo_layers (
+        layer_id, ledger_id, item_id, source_movement_id, original_quantity,
+        unit_cost_cents, original_cost_cents, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(layerId, item.ledgerId, item.id, movementId, Number(quantity), Number(unitCostCents), Number(totalCostCents), createdAt);
+  }
+
+  function persistFifoAllocations({ item, movementId, allocations, createdAt }) {
+    const insert = db.prepare(`
+      INSERT INTO stock_inventory_fifo_allocations (
+        ledger_id, item_id, issue_movement_id, layer_id, allocation_sequence,
+        quantity, carrying_amount_cents, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    allocations.forEach((allocation, index) => {
+      insert.run(item.ledgerId, item.id, movementId, allocation.layerId, index + 1,
+        Number(allocation.quantity), Number(allocation.carryingAmountCents), createdAt);
+    });
+  }
+
+  function listInventoryMovementReplayFacts(itemId, ledgerId = null) {
+    const activeLedger = resolveActiveLedger(ledgerId);
+    const resolvedItemId = requirePositiveId(itemId, 'Inventory Item');
+    const rows = db.prepare(`
+      SELECT id, movement_date AS movementDate, movement_type AS movementType,
+        quantity_delta AS quantityDelta, unit_cost_cents AS unitCostCents,
+        total_cost_cents AS totalCostCents, replay_facts_json AS replayFactsJson,
+        created_at AS createdAt
+      FROM inventory_movements
+      WHERE item_id = ? AND ledger_id = ?
+      ORDER BY id ASC
+    `).all(resolvedItemId, activeLedger.id);
+    return rows.map((row) => {
+      if (!row.replayFactsJson) {
+        throw new HttpError(
+          `Stock movement #${Number(row.id)} has no immutable replay facts; historical costing replay is unavailable for this legacy movement.`,
+          409,
+          'STOCK_REPLAY_EVIDENCE_UNAVAILABLE',
+          { movementId: Number(row.id) }
+        );
+      }
+      let facts;
+      try { facts = JSON.parse(row.replayFactsJson); }
+      catch {
+        throw new HttpError('Stock movement replay facts are malformed; historical costing replay is unavailable.', 409, 'STOCK_REPLAY_EVIDENCE_INVALID', { movementId: Number(row.id) });
+      }
+      if (facts.schemaVersion !== 1 || !COSTING_METHODS.includes(facts.costingMethod) ||
+          facts.movementType !== row.movementType || facts.movementDate !== row.movementDate ||
+          Number(facts.quantityDelta) !== Number(row.quantityDelta) ||
+          Number(facts.unitCostCents) !== Number(row.unitCostCents) ||
+          Number(facts.totalCostCents) !== Number(row.totalCostCents)) {
+        throw new HttpError('Stock movement replay facts do not match the immutable movement row.', 409, 'STOCK_REPLAY_EVIDENCE_MISMATCH', { movementId: Number(row.id) });
+      }
+      const allocations = db.prepare(`
+        SELECT a.layer_id AS layerId, a.allocation_sequence AS allocationSequence,
+          a.quantity, a.carrying_amount_cents AS carryingAmountCents,
+          l.source_movement_id AS sourceMovementId
+        FROM stock_inventory_fifo_allocations a
+        JOIN stock_inventory_fifo_layers l ON l.layer_id = a.layer_id
+        WHERE a.ledger_id = ? AND a.issue_movement_id = ?
+        ORDER BY a.allocation_sequence ASC
+      `).all(activeLedger.id, Number(row.id)).map((allocation) => ({
+        ...allocation,
+        quantity: Number(allocation.quantity),
+        carryingAmountCents: Number(allocation.carryingAmountCents),
+        sourceMovementId: Number(allocation.sourceMovementId),
+      }));
+      if (facts.costingMethod === 'fifo' && Number(row.quantityDelta) < 0 && facts.reversalOfMovementId == null) {
+        const allocatedQuantity = allocations.reduce((sum, allocation) => sum + allocation.quantity, 0);
+        const allocatedCents = allocations.reduce((sum, allocation) => sum + allocation.carryingAmountCents, 0);
+        if (allocations.length === 0 || Math.abs(allocatedQuantity - Math.abs(Number(row.quantityDelta))) > 1e-9 ||
+            allocatedCents !== Number(row.totalCostCents)) {
+          throw new HttpError('FIFO issue is missing complete immutable layer allocations.', 409, 'STOCK_FIFO_ALLOCATION_EVIDENCE_UNAVAILABLE', { movementId: Number(row.id) });
+        }
+      }
+      return {
+        movementId: Number(row.id),
+        movementSequence: Number(row.id),
+        movementDate: row.movementDate,
+        recordedAt: row.createdAt,
+        facts,
+        fifoAllocations: allocations,
+      };
+    });
+  }
+
   function assertNoUnresolvedMovementCorrection(itemId, ledgerId) {
     const pending = db.prepare(`
       SELECT c.id, c.status
@@ -320,27 +434,39 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const nextQty = item.quantityOnHand + qty;
       const nextVal = item.totalValueCents + totalCostCents;
       const nextUnit = nextQty > 0 ? Math.round(nextVal / nextQty) : 0;
-      const layers = [...item.fifoLayers, { qty, unitCostCents: resolvedUnitCents }];
-
+      const fifoLayerId = item.costingMethod === 'fifo' ? `stock-fifo:${item.ledgerId}:${operationKey}` : null;
+      const layers = item.costingMethod === 'fifo'
+        ? [...item.fifoLayers, { layerId: fifoLayerId, qty, unitCostCents: resolvedUnitCents }]
+        : item.fifoLayers;
+      const now = utcNowIso();
+      const replayFactsJson = createReplayFacts({
+        item, movementType: 'purchase', movementDate: validDate, quantityDelta: qty,
+        unitCostCents: resolvedUnitCents, totalCostCents,
+        sourceActionRef: 'stock.inventory.purchase',
+        operationFacts: { offsetAccountId: offsetAccId, requestedQuantity: qty, requestedUnitCostCents: resolvedUnitCents },
+        fifoLayerId,
+      });
+      const movementInfo = db.prepare(`
+        INSERT INTO inventory_movements (
+          item_id, ledger_id, movement_type, movement_date, quantity_delta,
+          unit_cost_cents, total_cost_cents, journal_entry_id, posting_status,
+          costing_before_json, costing_after_json, replay_facts_json, notes, created_by_username, created_at
+        ) VALUES (?, ?, 'purchase', ?, ?, ?, ?, NULL, 'pending', ?, ?, ?, ?, ?, ?)
+      `).run(
+        item.id, item.ledgerId, validDate, qty, resolvedUnitCents, totalCostCents,
+        JSON.stringify(costingSnapshot(item)),
+        JSON.stringify(costingSnapshot({ quantityOnHand: nextQty, totalValueCents: nextVal, unitCostCents: nextUnit, fifoLayers: layers })),
+        replayFactsJson, String(notes || '').trim().slice(0, 300), actor?.username || 'system', now
+      );
+      const movementId = Number(movementInfo.lastInsertRowid);
+      if (fifoLayerId) {
+        persistFifoReceiptLayer({ layerId: fifoLayerId, item, movementId, quantity: qty, unitCostCents: resolvedUnitCents, totalCostCents, createdAt: now });
+      }
       db.prepare(`
         UPDATE inventory_items
         SET quantity_on_hand = ?, total_value_cents = ?, unit_cost_cents = ?, fifo_layers_json = ?
         WHERE id = ? AND ledger_id = ?
       `).run(nextQty, nextVal, nextUnit, JSON.stringify(layers), item.id, item.ledgerId);
-
-      const movementInfo = db.prepare(`
-        INSERT INTO inventory_movements (
-          item_id, ledger_id, movement_type, movement_date, quantity_delta,
-          unit_cost_cents, total_cost_cents, journal_entry_id, posting_status,
-          costing_before_json, costing_after_json, notes, created_by_username, created_at
-        ) VALUES (?, ?, 'purchase', ?, ?, ?, ?, NULL, 'pending', ?, ?, ?, ?, ?)
-      `).run(
-        item.id, item.ledgerId, validDate, qty, resolvedUnitCents, totalCostCents,
-        JSON.stringify(costingSnapshot(item)),
-        JSON.stringify(costingSnapshot({ quantityOnHand: nextQty, totalValueCents: nextVal, unitCostCents: nextUnit, fifoLayers: layers })),
-        String(notes || '').trim().slice(0, 300), actor?.username || 'system', utcNowIso()
-      );
-      const movementId = Number(movementInfo.lastInsertRowid);
       const posting = enqueueBooksEvent({
         ledgerId: item.ledgerId, movementId, eventType: 'STOCK_INVENTORY_PURCHASED',
         effectiveDate: validDate, description: `Inventory Purchase (${item.sku} × ${qty}): ${item.name}`, idempotencyKey: operationKey, payloadHash,
@@ -370,27 +496,43 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       let remaining = qtyToConsume;
       let cogsCents = 0;
       const nextLayers = [];
+      const fifoAllocations = [];
       for (const layer of item.fifoLayers) {
-        if (remaining <= 0) {
+        if (remaining <= 1e-9) {
           nextLayers.push(layer);
           continue;
         }
-        if (layer.qty <= remaining + 1e-9) {
-          cogsCents += Math.round(layer.qty * layer.unitCostCents);
-          remaining -= layer.qty;
-        } else {
-          cogsCents += Math.round(remaining * layer.unitCostCents);
-          nextLayers.push({ qty: layer.qty - remaining, unitCostCents: layer.unitCostCents });
-          remaining = 0;
+        if (!layer.layerId) {
+          throw new HttpError(
+            'This FIFO item contains legacy stock without source-linked receipt-layer evidence. Historical issues are blocked rather than guessing which receipt supplied the units.',
+            409,
+            'STOCK_FIFO_LAYER_EVIDENCE_UNAVAILABLE'
+          );
         }
+        const take = Math.min(Number(layer.qty), remaining);
+        if (take <= 1e-9) {
+          nextLayers.push(layer);
+          continue;
+        }
+        const carryingAmountCents = Math.round(take * Number(layer.unitCostCents));
+        cogsCents += carryingAmountCents;
+        fifoAllocations.push({ layerId: layer.layerId, quantity: take, carryingAmountCents });
+        const layerRemaining = Number(layer.qty) - take;
+        remaining -= take;
+        if (layerRemaining > 1e-9) nextLayers.push({ ...layer, qty: layerRemaining });
+      }
+      if (remaining > 1e-9) {
+        throw new HttpError('FIFO layer quantities do not cover the requested issue quantity.', 409, 'STOCK_FIFO_LAYER_QUANTITY_MISMATCH');
       }
       if (isFullDepletion) {
+        const difference = Number(item.totalValueCents) - cogsCents;
+        if (fifoAllocations.length > 0 && difference !== 0) fifoAllocations[fifoAllocations.length - 1].carryingAmountCents += difference;
         cogsCents = item.totalValueCents;
       }
       const nextQty = isFullDepletion ? 0 : item.quantityOnHand - qtyToConsume;
       const nextVal = isFullDepletion ? 0 : Math.max(0, item.totalValueCents - cogsCents);
       const nextUnit = nextQty > 0 ? Math.round(nextVal / nextQty) : 0;
-      return { cogsCents, nextQty, nextVal, nextUnit, nextLayers: isFullDepletion ? [] : nextLayers };
+      return { cogsCents, nextQty, nextVal, nextUnit, nextLayers: isFullDepletion ? [] : nextLayers, fifoAllocations };
     }
 
     // Weighted-Average Perpetual Costing
@@ -400,7 +542,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     const nextQty = isFullDepletion ? 0 : item.quantityOnHand - qtyToConsume;
     const nextVal = isFullDepletion ? 0 : Math.max(0, item.totalValueCents - cogsCents);
     const nextUnit = nextQty > 0 ? Math.round(nextVal / nextQty) : 0;
-    return { cogsCents, nextQty, nextVal, nextUnit, nextLayers: item.fifoLayers };
+    return { cogsCents, nextQty, nextVal, nextUnit, nextLayers: item.fifoLayers, fifoAllocations: [] };
   }
 
   function recordInventorySale(
@@ -430,30 +572,39 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       if (replay) return replay;
       const item = getInventoryItem(itemId, ledgerId);
       assertNoUnresolvedMovementCorrection(item.id, item.ledgerId);
-      const { cogsCents, nextQty, nextVal, nextUnit, nextLayers } = consumeInventoryCost(item, qty);
+      const { cogsCents, nextQty, nextVal, nextUnit, nextLayers, fifoAllocations } = consumeInventoryCost(item, qty);
       if (cogsCents <= 0) {
         throw new HttpError('Computed COGS is $0.00; record inventory purchases first.', 400);
       }
 
+      const now = utcNowIso();
+      const movementUnitCostCents = Math.round(cogsCents / qty);
+      const replayFactsJson = createReplayFacts({
+        item, movementType: 'sale', movementDate: validDate, quantityDelta: -qty,
+        unitCostCents: movementUnitCostCents, totalCostCents: cogsCents,
+        sourceActionRef: 'stock.inventory.sale',
+        operationFacts: { requestedQuantity: qty, cogsAccountId: item.cogsAccountId, inventoryAccountId: item.inventoryAccountId },
+        fifoAllocations,
+      });
+      const movementInfo = db.prepare(`
+        INSERT INTO inventory_movements (
+          item_id, ledger_id, movement_type, movement_date, quantity_delta,
+          unit_cost_cents, total_cost_cents, journal_entry_id, posting_status,
+          costing_before_json, costing_after_json, replay_facts_json, notes, created_by_username, created_at
+        ) VALUES (?, ?, 'sale', ?, ?, ?, ?, NULL, 'pending', ?, ?, ?, ?, ?, ?)
+      `).run(
+        item.id, item.ledgerId, validDate, -qty, movementUnitCostCents, cogsCents,
+        JSON.stringify(costingSnapshot(item)),
+        JSON.stringify(costingSnapshot({ quantityOnHand: nextQty, totalValueCents: nextVal, unitCostCents: nextUnit, fifoLayers: nextLayers })),
+        replayFactsJson, String(notes || '').trim().slice(0, 300), actor?.username || 'system', now
+      );
+      const movementId = Number(movementInfo.lastInsertRowid);
+      if (fifoAllocations.length) persistFifoAllocations({ item, movementId, allocations: fifoAllocations, createdAt: now });
       db.prepare(`
         UPDATE inventory_items
         SET quantity_on_hand = ?, total_value_cents = ?, unit_cost_cents = ?, fifo_layers_json = ?
         WHERE id = ? AND ledger_id = ?
       `).run(nextQty, nextVal, nextUnit, JSON.stringify(nextLayers), item.id, item.ledgerId);
-
-      const movementInfo = db.prepare(`
-        INSERT INTO inventory_movements (
-          item_id, ledger_id, movement_type, movement_date, quantity_delta,
-          unit_cost_cents, total_cost_cents, journal_entry_id, posting_status,
-          costing_before_json, costing_after_json, notes, created_by_username, created_at
-        ) VALUES (?, ?, 'sale', ?, ?, ?, ?, NULL, 'pending', ?, ?, ?, ?, ?)
-      `).run(
-        item.id, item.ledgerId, validDate, -qty, Math.round(cogsCents / qty), cogsCents,
-        JSON.stringify(costingSnapshot(item)),
-        JSON.stringify(costingSnapshot({ quantityOnHand: nextQty, totalValueCents: nextVal, unitCostCents: nextUnit, fifoLayers: nextLayers })),
-        String(notes || '').trim().slice(0, 300), actor?.username || 'system', utcNowIso()
-      );
-      const movementId = Number(movementInfo.lastInsertRowid);
       const posting = enqueueBooksEvent({
         ledgerId: item.ledgerId, movementId, eventType: 'STOCK_INVENTORY_SOLD',
         effectiveDate: validDate, description: `COGS (${item.sku} × ${qty}, ${item.costingMethod}): ${item.name}`, idempotencyKey: operationKey, payloadHash,
