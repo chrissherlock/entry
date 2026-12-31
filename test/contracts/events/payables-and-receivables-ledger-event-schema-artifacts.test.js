@@ -15,7 +15,7 @@ function digest(schema) { return createHash('sha256').update(canonicalize(schema
 const taxLine = { sourceLineId: 11, lineNumber: 1, amountCents: 10000, taxCode: 'GST', taxCodeId: 4, taxCodeVersionId: 9, taxRateBps: 1000, taxAppliesTo: 'sales', taxIsRecoverable: false, taxReportCategory: 'standard' };
 const validPayloads = {
   PAYABLES_INVOICE_POSTED: { invoiceId: 12, supplierId: 7, subtotalCents: 10000, taxCents: 1000, taxTreatment: 'TAX_EXCLUSIVE', amountCents: 11000 },
-  PAYABLES_PAYMENT_DISPATCHED: {},
+  PAYABLES_PAYMENT_DISPATCHED: { debitAccountId: 101, creditAccountId: 102, amountCents: 500 },
   AR_INVOICE_POSTED: { amountCents: 11000, subtotalCents: 10000, taxCents: 1000, taxTreatment: 'TAX_EXCLUSIVE', lines: [taxLine], invoiceId: 21, invoiceType: 'INVOICE', invoiceNumber: 'AR-21', customerId: 31, currency: 'AUD' },
   AR_CREDIT_MEMO_POSTED: { amountCents: 1100, subtotalCents: 1000, taxCents: 100, taxTreatment: 'TAX_EXCLUSIVE', lines: [{ sourceLineId: 11, lineNumber: 1, amountCents: 1000, taxCode: 'GST', taxCodeId: 4, taxCodeVersionId: 9, taxRateBps: 1000, taxAppliesTo: 'sales', taxIsRecoverable: false, taxReportCategory: 'standard' }], invoiceId: 22, originalInvoiceId: 21, invoiceType: 'CREDIT_MEMO', invoiceNumber: 'CM-22', customerId: 31 },
   AR_DEBIT_MEMO_POSTED: { amountCents: 2200, subtotalCents: 2000, taxCents: 200, taxTreatment: 'TAX_EXCLUSIVE', lines: [{ ...taxLine, quantityMilli: 2000, unitPriceCents: 1000 }], invoiceId: 23, relatedInvoiceId: 21, invoiceType: 'DEBIT_MEMO', invoiceNumber: 'DM-23', customerId: 31 },
@@ -83,8 +83,8 @@ test('#1276 AC-01: nullable customer scope and receiver-only payment vocabulary 
   const payment = REGISTRATIONS.PAYABLES_PAYMENT_DISPATCHED;
   assert.equal(payment.implementationStatus, 'DECLARED_ONLY');
   assert.deepEqual(payment.producers, []);
-  assert.deepEqual(payment.schema.required, []);
-  assert.equal(validateAgainstSchema(payment.schema, {}).valid, true);
+  assert.deepEqual(payment.schema.required, ['debitAccountId', 'creditAccountId', 'amountCents']);
+  assert.equal(validateAgainstSchema(payment.schema, validPayloads.PAYABLES_PAYMENT_DISPATCHED).valid, true);
 });
 
 test('#1276 AC-01: invalid IDs, amount types, enums, periods, nested fields and undeclared properties are rejected', () => {
