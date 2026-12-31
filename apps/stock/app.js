@@ -609,28 +609,70 @@ export function createStockApp({
 
   router.get('/api/v1/reconciliation/control-balances', requireAuth, (req, res) => {
     try {
-      const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
-      const { stockDb } = getStockContext(req);
-      const eng = createWarehouseEngine(stockDb);
-      const summary = eng.getTotalValuationSummary();
-      const consumablesPending = stockDb
-        .prepare("SELECT COUNT(*) AS cnt FROM stock_outbox WHERE status IN ('pending', 'failed', 'dead_letter') AND effective_date <= ?")
-        .get(asOfDate);
+      const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).trim();
+      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(asOfDate) ||
+          Number.isNaN(Date.parse(`${asOfDate}T00:00:00.000Z`)) ||
+          new Date(`${asOfDate}T00:00:00.000Z`).toISOString().slice(0, 10) !== asOfDate) {
+        throw new HttpError('A valid YYYY-MM-DD Stock control-balance as-of date is required.', 400, 'STOCK_CONTROL_BALANCE_AS_OF_INVALID');
+      }
+
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const { stockDb, service } = getStockContext(req);
+      const items = service.listInventoryItems(ledgerId);
+      let valCents = 0;
+
+      for (const item of items) {
+        const latestMovement = stockDb.prepare(`
+          SELECT MAX(movement_date) AS latestMovementDate
+          FROM inventory_movements
+          WHERE item_id = ? AND ledger_id = ?
+        `).get(item.id, ledgerId);
+        if (latestMovement?.latestMovementDate && String(latestMovement.latestMovementDate).slice(0, 10) > asOfDate) {
+          throw new HttpError(
+            'Stock cannot provide a historical control balance before its latest applied movement with the available immutable replay contract.',
+            503,
+            'STOCK_CONTROL_BALANCE_AS_OF_UNAVAILABLE',
+            { itemId: item.id, ledgerId, asOfDate, latestMovementDate: latestMovement.latestMovementDate }
+          );
+        }
+
+        // This replay validates complete immutable movement evidence against
+        // the current ledger-scoped item projection before its value is used.
+        const replay = service.replayInventoryMovementCosts(item.id, ledgerId);
+        if (replay.ledgerId !== ledgerId || replay.itemId !== item.id ||
+            replay.reconcilesCurrentProjection !== true ||
+            !Number.isSafeInteger(replay.totalValueCents) || replay.totalValueCents < 0) {
+          throw new HttpError(
+            'Stock perpetual inventory replay did not prove an exact, ledger-scoped current valuation.',
+            503,
+            'STOCK_CONTROL_BALANCE_VALUATION_UNAVAILABLE',
+            { itemId: item.id, ledgerId }
+          );
+        }
+        valCents += replay.totalValueCents;
+        if (!Number.isSafeInteger(valCents)) {
+          throw new HttpError('Stock inventory value exceeds the safe integer-cent range.', 503, 'STOCK_CONTROL_BALANCE_VALUATION_UNAVAILABLE');
+        }
+      }
+
+      // The legacy consumables outbox has no ledger ownership column and must
+      // not leak counts across ledgers. Only the perpetual inventory outbox
+      // can contribute to this ledger-scoped reconciliation response.
       const perpetualPending = stockDb
-        .prepare("SELECT COUNT(*) AS cnt FROM stock_inventory_outbox WHERE status IN ('pending', 'failed', 'dead_letter') AND effective_date <= ?")
-        .get(asOfDate);
-      const pendingOutboxCount = Number(consumablesPending?.cnt || 0) + Number(perpetualPending?.cnt || 0);
-      const valCents = Number(summary?.totalValueCents || 0);
-      res.json({
+        .prepare("SELECT COUNT(*) AS cnt FROM stock_inventory_outbox WHERE ledger_id = ? AND status IN ('pending', 'failed', 'dead_letter') AND effective_date <= ?")
+        .get(ledgerId, asOfDate);
+      const pendingOutboxCount = Number(perpetualPending?.cnt || 0);
+      return res.json({
         asOfDate,
         moduleKey: 'entry.stock',
-        moduleGuid: req.query.moduleGuid || req.headers['x-module-guid'] || null,
+        moduleGuid: resolveTrustedStockModuleGuid(req),
+        ledgerId,
         balances: [
           {
             controlAccountRole: 'INVENTORY_ASSET',
             subledgerBalanceCents: valCents,
             subledgerBalance: Number((valCents / 100).toFixed(2)),
-            activeContractCount: Number(summary?.itemCount || 0),
+            activeContractCount: items.length,
             pendingOutboxCount,
             pendingOutboxNetCents: 0,
             pendingOutboxNetAmount: 0,
