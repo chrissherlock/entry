@@ -242,12 +242,26 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
       const isSodDisabled = govMode === 'SOD_DISABLED';
       const isStrictBusiness = !isSingleOwner && !isTwoParty && !isSodDisabled;
       const govLabel = isSodDisabled
-        ? 'SoD Disabled (Deliberate Override)'
+        ? 'SoD Disabled (Override)'
         : isSingleOwner
           ? 'Single Owner (Solo)'
           : isTwoParty
-            ? 'Two-Party (Co-Owner / Four-Eyes)'
+            ? 'Two-Party (Four-Eyes)'
             : 'Business (Maker / Checker)';
+      const bookTypeLabel = capPayload.bookType === 'PERSONAL' ? 'Personal / Household book' : 'Business book';
+      const envLabel = String(capPayload.environment || 'prod').toUpperCase();
+      const govPosture = isSodDisabled
+        ? 'Deliberate override flagged in audit trail'
+        : isSingleOwner
+          ? 'Direct posting · residual-risk advisories'
+          : isTwoParty
+            ? 'Four-Eyes self-approval block active'
+            : 'Strict 3-way Maker / Checker enforced';
+      const govIconClass = isSodDisabled
+        ? 'v2-metric-icon v2-metric-icon--danger'
+        : isSingleOwner
+          ? 'v2-metric-icon v2-metric-icon--warn'
+          : 'v2-metric-icon';
       tabBody = `<div class="v2-stack">
         ${
           orgStatusMsg
@@ -255,62 +269,113 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
             : ''
         }
         <div class="v2-metrics-strip">
-          <div class="v2-metric-cell"><div class="v2-metric-label">System Name</div><div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(capPayload.system?.name || 'Entry.Books')}</div></div>
-          <div class="v2-metric-cell"><div class="v2-metric-label">Book Type</div><div class="v2-metric-value" style="font-size:var(--text-lg);">${capPayload.bookType === 'PERSONAL' ? 'Personal / Household' : 'Business'}</div></div>
-          <div class="v2-metric-cell"><div class="v2-metric-label">Currency</div><div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(capPayload.system?.currency || 'AUD')}</div></div>
-          <div class="v2-metric-cell"><div class="v2-metric-label">Governance Mode</div><div class="v2-metric-value" style="font-size:var(--text-sm);${isSodDisabled ? 'color:var(--ux-danger);' : ''}">${esc(govLabel)}</div></div>
-        </div>
-        <div class="v2-card-header" style="margin-bottom:0;">
-          <div>
-            <h3>Governance &amp; Separation of Duties Mode</h3>
-            <p class="v2-muted">Choose how approvals are enforced based on your team size (1 owner, 2 co-owners, or 3+ team members).</p>
+          <div class="v2-metric-cell">
+            <div class="v2-metric-head">
+              <div class="v2-metric-label">Workspace Identity</div>
+              <span class="v2-metric-icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9h.01"/><path d="M9 13h.01"/><path d="M9 17h.01"/></svg>
+              </span>
+            </div>
+            <div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(capPayload.system?.name || 'Entry.Books')}</div>
+            <div class="v2-metric-foot">
+              <span class="v2-metric-sub">${esc(bookTypeLabel)} · ${esc(envLabel)}</span>
+              <a href="#settings:diagnostics" class="v2-metric-link">Diagnostics →</a>
+            </div>
           </div>
-          <div class="v2-wb-actions" role="group" aria-label="Governance mode">
-            <button type="button" class="v2-btn ${isSingleOwner ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-gov-mode="SINGLE_OWNER" aria-pressed="${isSingleOwner ? 'true' : 'false'}">Single Owner (Solo)</button>
-            <button type="button" class="v2-btn ${isTwoParty ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-gov-mode="TWO_PARTY_FOUR_EYES" aria-pressed="${isTwoParty ? 'true' : 'false'}">Two-Party (Four-Eyes)</button>
-            <button type="button" class="v2-btn ${isStrictBusiness ? 'v2-btn--primary' : 'v2-btn--secondary'}" data-gov-mode="DUAL_DUTY_MAKER_CHECKER" aria-pressed="${isStrictBusiness ? 'true' : 'false'}">Business (Maker / Checker)</button>
-            <button type="button" class="v2-btn ${isSodDisabled ? 'v2-btn--danger' : 'v2-btn--ghost'}" id="v2-open-disable-sod-btn" aria-pressed="${isSodDisabled ? 'true' : 'false'}">Turn Off SoD (Not Recommended)</button>
+          <div class="v2-metric-cell">
+            <div class="v2-metric-head">
+              <div class="v2-metric-label">Functional Currency</div>
+              <span class="v2-metric-icon v2-metric-icon--info" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+              </span>
+            </div>
+            <div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(capPayload.system?.currency || 'AUD')}</div>
+            <div class="v2-metric-foot">
+              <span class="v2-metric-sub">Persisted ledger reporting currency</span>
+              <a href="#settings:accounting" class="v2-metric-link">Accounting Config →</a>
+            </div>
+          </div>
+          <div class="v2-metric-cell">
+            <div class="v2-metric-head">
+              <div class="v2-metric-label">Governance &amp; SoD</div>
+              <span class="${govIconClass}" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              </span>
+            </div>
+            <div class="v2-metric-value" style="font-size:var(--text-base);${isSodDisabled ? 'color:var(--ux-danger);' : ''}">${esc(govLabel)}</div>
+            <div class="v2-metric-foot">
+              <span class="v2-metric-sub">${esc(govPosture)}</span>
+              <a href="#settings:people" class="v2-metric-link">SoD Diagnostic →</a>
+            </div>
           </div>
         </div>
-        ${
-          showDisableSodConfirm && !isSodDisabled
-            ? `<div class="entry-control-evidence entry-control-evidence--danger" role="alertdialog" aria-labelledby="v2-disable-sod-title">
-                <strong id="v2-disable-sod-title" style="display:block;margin-bottom:6px;">Warning: Turning Off Separation of Duties Is Strongly Discouraged</strong>
-                <p style="margin:0 0 8px;">Disabling Separation of Duties removes a core internal financial control:</p>
-                <ul style="margin:0 0 10px;padding-left:20px;">
-                  <li><strong>Fraud &amp; error risk:</strong> A single user can create or alter suppliers/employees, approve bills or pay runs, and release payments with no independent second pair of eyes.</li>
-                  <li><strong>Audit exposure:</strong> External auditors and regulators treat disabled SoD as a material control deficiency, and it is never presented as SoD-compliant.</li>
-                  <li><strong>Permanent forensic audit flag:</strong> Entry permanently records in the audit trail that an administrator <em>deliberately disabled SoD</em> (distinct from a genuine sole operator using Single Owner mode). Admin Duty isolation remains enforced.</li>
-                </ul>
-                <label style="display:flex;align-items:flex-start;gap:8px;margin-bottom:10px;cursor:pointer;font-weight:600;">
-                  <input type="checkbox" id="v2-disable-sod-ack" ${disableSodAck ? 'checked' : ''} style="margin-top:3px;" />
-                  <span>I understand turning off Separation of Duties weakens financial controls and creates a permanent deliberate-override audit flag.</span>
-                </label>
-                <div class="v2-wb-actions">
-                  <button type="button" class="v2-btn v2-btn--danger" id="v2-confirm-disable-sod-btn" ${disableSodAck ? '' : 'disabled'}>Confirm: Turn Off SoD</button>
-                  <button type="button" class="v2-btn v2-btn--secondary" id="v2-cancel-disable-sod-btn">Cancel</button>
-                </div>
-              </div>`
-            : ''
-        }
+
+        <fieldset class="v2-gov-fieldset">
+          <legend class="v2-gov-legend">Governance &amp; Separation of Duties Mode</legend>
+          <p class="v2-muted" style="margin:0;">Choose how approvals are enforced based on your team size. Selecting an arrangement applies immediately.</p>
+          <div class="v2-gov-radio-grid">
+            <label class="v2-gov-card ${isSingleOwner ? 'is-selected' : ''}">
+              <span class="v2-gov-card-head">
+                <span class="v2-gov-card-title-wrap">
+                  <input type="radio" name="v2-gov-mode" value="SINGLE_OWNER" data-gov-mode="SINGLE_OWNER" ${isSingleOwner ? 'checked' : ''} />
+                  <span class="v2-gov-card-title">Single Owner (Solo)</span>
+                </span>
+                <span class="v2-gov-card-meta">1 person</span>
+              </span>
+              <p class="v2-gov-card-desc">Create, approve, and post directly without a second person; overlapping duties remain visible as residual-risk advisories.</p>
+            </label>
+            <label class="v2-gov-card ${isTwoParty ? 'is-selected' : ''}">
+              <span class="v2-gov-card-head">
+                <span class="v2-gov-card-title-wrap">
+                  <input type="radio" name="v2-gov-mode" value="TWO_PARTY_FOUR_EYES" data-gov-mode="TWO_PARTY_FOUR_EYES" ${isTwoParty ? 'checked' : ''} />
+                  <span class="v2-gov-card-title">Two-Party (Four-Eyes)</span>
+                </span>
+                <span class="v2-gov-card-meta">2 people</span>
+              </span>
+              <p class="v2-gov-card-desc">Co-owners or a bookkeeper can create and approve, while Four-Eyes rules block anyone from approving their own entry.</p>
+            </label>
+            <label class="v2-gov-card ${isStrictBusiness ? 'is-selected' : ''}">
+              <span class="v2-gov-card-head">
+                <span class="v2-gov-card-title-wrap">
+                  <input type="radio" name="v2-gov-mode" value="DUAL_DUTY_MAKER_CHECKER" data-gov-mode="DUAL_DUTY_MAKER_CHECKER" ${isStrictBusiness ? 'checked' : ''} />
+                  <span class="v2-gov-card-title">Business (Maker / Checker)</span>
+                </span>
+                <span class="v2-gov-card-meta">3+ people</span>
+              </span>
+              <p class="v2-gov-card-desc">Strict static Separation of Duties requiring distinct people to prepare, approve, and release sensitive financial actions.</p>
+            </label>
+          </div>
+        </fieldset>
+
         ${
           isSodDisabled
             ? `<div class="entry-control-evidence entry-control-evidence--danger" role="alert">
                 <strong>Separation of Duties is DELIBERATELY TURNED OFF (Not Recommended).</strong>
-                Overlapping Maker, Checker, and Releaser subroles are currently allowed without independent approval. This deliberate override is permanently flagged in your audit trail (distinct from genuine Single-Owner operation) and increases fraud, error, and audit-qualification risk. Re-enable <strong>Business (Maker / Checker)</strong>, <strong>Two-Party (Four-Eyes)</strong>, or <strong>Single Owner (Solo)</strong> above as soon as possible.
+                Overlapping Maker, Checker, and Releaser subroles are currently allowed without independent approval. This deliberate override is permanently flagged in your audit trail (distinct from genuine Single-Owner operation) and increases fraud, error, and audit-qualification risk. Re-enable <strong>Single Owner (Solo)</strong>, <strong>Two-Party (Four-Eyes)</strong>, or <strong>Business (Maker / Checker)</strong> above as soon as possible.
               </div>`
-            : isSingleOwner
-              ? `<div class="entry-control-evidence entry-control-evidence--warning" role="note">
-                  <strong>Single-Owner Mode is active.</strong> You can create, approve, and post directly without a second person, while overlapping duties remain visible as residual-risk advisories.
-                  To switch out of Single-Owner mode when adding a co-owner, bookkeeper, or team member, choose <strong>Two-Party (Four-Eyes)</strong> or <strong>Business (Maker / Checker)</strong> above.
-                </div>`
-              : isTwoParty
-                ? `<div class="entry-control-evidence" role="note">
-                    <strong>Two-Party (Co-Owner / Four-Eyes) Mode is active.</strong> Both co-owners can create and approve transactions, while Four-Eyes rules prevent anyone from approving their own entry. Note: full 3-way separation (Creator, Approver, Releaser) requires at least 3 operational users.
-                  </div>`
-                : `<div class="entry-control-evidence" role="note">
-                    <strong>Business (Maker / Checker) Mode is active.</strong> Strict static Separation of Duties requires distinct roles for creating, approving, and releasing sensitive actions. For 1 or 2-person teams, choose <strong>Single Owner</strong> or <strong>Two-Party (Four-Eyes)</strong> above.
-                  </div>`
+            : `<details class="v2-danger-disclosure" id="v2-disable-sod-disclosure" ${showDisableSodConfirm ? 'open' : ''}>
+                <summary class="v2-danger-disclosure-summary">
+                  <span class="v2-danger-disclosure-dot" aria-hidden="true"></span>
+                  <span>Risk Exception: Turn Off Separation of Duties (Not Recommended)</span>
+                </summary>
+                <div class="v2-danger-disclosure-body entry-control-evidence entry-control-evidence--danger" role="region" aria-labelledby="v2-disable-sod-title">
+                  <strong id="v2-disable-sod-title" style="display:block;margin-bottom:6px;">Warning: Turning Off Separation of Duties Is Strongly Discouraged</strong>
+                  <p style="margin:0 0 8px;">Disabling Separation of Duties removes a core internal financial control:</p>
+                  <ul style="margin:0 0 10px;padding-left:20px;">
+                    <li><strong>Fraud &amp; error risk:</strong> A single user can create or alter suppliers/employees, approve bills or pay runs, and release payments with no independent second pair of eyes.</li>
+                    <li><strong>Audit exposure:</strong> External auditors and regulators treat disabled SoD as a material control deficiency, and it is never presented as SoD-compliant.</li>
+                    <li><strong>Permanent forensic audit flag:</strong> Entry permanently records in the audit trail that an administrator <em>deliberately disabled SoD</em> (distinct from a genuine sole operator using Single Owner mode). Admin Duty isolation remains enforced.</li>
+                  </ul>
+                  <label style="display:flex;align-items:flex-start;gap:8px;margin-bottom:10px;cursor:pointer;font-weight:600;min-height:var(--target-min);">
+                    <input type="checkbox" id="v2-disable-sod-ack" ${disableSodAck ? 'checked' : ''} style="margin-top:3px;" />
+                    <span>I understand turning off Separation of Duties weakens financial controls and creates a permanent deliberate-override audit flag.</span>
+                  </label>
+                  <div class="v2-wb-actions">
+                    <button type="button" class="v2-btn v2-btn--danger" id="v2-confirm-disable-sod-btn" ${disableSodAck ? '' : 'disabled'}>Confirm: Turn Off SoD</button>
+                    <button type="button" class="v2-btn v2-btn--secondary" id="v2-cancel-disable-sod-btn">Cancel</button>
+                  </div>
+                </div>
+              </details>`
         }
       </div>`;
     } else if (activeTab === 'people') {
@@ -536,22 +601,22 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
       render();
     };
 
-    root.querySelectorAll('[data-gov-mode]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        btn.disabled = true;
-        applyGovernanceMode(btn.getAttribute('data-gov-mode'));
+    root.querySelectorAll('input[data-gov-mode]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        if (!radio.checked) return;
+        radio.disabled = true;
+        applyGovernanceMode(radio.getAttribute('data-gov-mode'));
       });
     });
 
-    root.querySelector('#v2-open-disable-sod-btn')?.addEventListener('click', () => {
-      if ((capPayload.governanceMode || '') === 'SOD_DISABLED') return;
-      showDisableSodConfirm = !showDisableSodConfirm;
-      disableSodAck = false;
-      render();
+    root.querySelector('#v2-disable-sod-disclosure')?.addEventListener('toggle', (e) => {
+      showDisableSodConfirm = Boolean(e.currentTarget.open);
+      if (!showDisableSodConfirm) disableSodAck = false;
     });
 
     root.querySelector('#v2-disable-sod-ack')?.addEventListener('change', (e) => {
       disableSodAck = Boolean(e.target.checked);
+      showDisableSodConfirm = true;
       render();
     });
 
