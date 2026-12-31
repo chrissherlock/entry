@@ -139,6 +139,36 @@ export function ensureStockAppSchema(db) {
       UNIQUE (ledger_id, original_movement_id),
       UNIQUE (ledger_id, request_key)
     );
+
+    CREATE TABLE IF NOT EXISTS stock_inventory_fifo_layers (
+      layer_id TEXT PRIMARY KEY,
+      ledger_id INTEGER NOT NULL,
+      item_id INTEGER NOT NULL REFERENCES inventory_items(id),
+      source_movement_id INTEGER NOT NULL UNIQUE REFERENCES inventory_movements(id),
+      original_quantity REAL NOT NULL CHECK (original_quantity > 0),
+      unit_cost_cents INTEGER NOT NULL CHECK (unit_cost_cents > 0),
+      original_cost_cents INTEGER NOT NULL CHECK (original_cost_cents > 0),
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_stock_fifo_layers_item
+      ON stock_inventory_fifo_layers(ledger_id, item_id, source_movement_id);
+
+    CREATE TABLE IF NOT EXISTS stock_inventory_fifo_allocations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL,
+      item_id INTEGER NOT NULL REFERENCES inventory_items(id),
+      issue_movement_id INTEGER NOT NULL REFERENCES inventory_movements(id),
+      layer_id TEXT NOT NULL REFERENCES stock_inventory_fifo_layers(layer_id),
+      allocation_sequence INTEGER NOT NULL CHECK (allocation_sequence > 0),
+      quantity REAL NOT NULL CHECK (quantity > 0),
+      carrying_amount_cents INTEGER NOT NULL CHECK (carrying_amount_cents >= 0),
+      created_at TEXT NOT NULL,
+      UNIQUE (ledger_id, issue_movement_id, allocation_sequence),
+      UNIQUE (ledger_id, issue_movement_id, layer_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_stock_fifo_allocations_layer
+      ON stock_inventory_fifo_allocations(ledger_id, layer_id, issue_movement_id);
+
     CREATE INDEX IF NOT EXISTS idx_stock_inventory_corrections_status
       ON stock_inventory_movement_corrections(ledger_id, status, id);
     CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_outbox_replays_no_update
@@ -220,6 +250,9 @@ export function ensureStockAppSchema(db) {
   if (!movementColumns.has('costing_after_json')) {
     db.exec('ALTER TABLE inventory_movements ADD COLUMN costing_after_json TEXT');
   }
+  if (!movementColumns.has('replay_facts_json')) {
+    db.exec('ALTER TABLE inventory_movements ADD COLUMN replay_facts_json TEXT');
+  }
   db.exec(`
     CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_costing_snapshots_immutable
     BEFORE UPDATE OF costing_before_json, costing_after_json ON inventory_movements
@@ -230,7 +263,7 @@ export function ensureStockAppSchema(db) {
     CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_movements_business_fields_immutable
     BEFORE UPDATE OF item_id, ledger_id, movement_type, movement_date, quantity_delta,
       unit_cost_cents, total_cost_cents, costing_before_json, costing_after_json,
-      notes, created_by_username, created_at ON inventory_movements
+      replay_facts_json, notes, created_by_username, created_at ON inventory_movements
     BEGIN
       SELECT RAISE(ABORT, 'Stock movement business facts are immutable.');
     END;
@@ -238,6 +271,26 @@ export function ensureStockAppSchema(db) {
     BEFORE DELETE ON inventory_movements
     BEGIN
       SELECT RAISE(ABORT, 'Stock movement history is append-only.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_fifo_layers_no_update
+    BEFORE UPDATE ON stock_inventory_fifo_layers
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock FIFO receipt-layer facts are immutable.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_fifo_layers_no_delete
+    BEFORE DELETE ON stock_inventory_fifo_layers
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock FIFO receipt-layer history is append-only.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_fifo_allocations_no_update
+    BEFORE UPDATE ON stock_inventory_fifo_allocations
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock FIFO issue allocations are immutable.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_fifo_allocations_no_delete
+    BEFORE DELETE ON stock_inventory_fifo_allocations
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock FIFO allocation history is append-only.');
     END;
     CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_corrections_identity_immutable
     BEFORE UPDATE OF ledger_id, original_movement_id, original_outbox_event_id,
