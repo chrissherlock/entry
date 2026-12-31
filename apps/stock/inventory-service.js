@@ -10,6 +10,7 @@ import { attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { normalizeUtcTimestamp } from '../../src/models/ledger/db.js';
 import { parsePositiveCents } from '../../src/models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
+import { replayInventoryCosting } from './inventory-replay.js';
 
 export const COSTING_METHODS = ['weighted_average', 'fifo'];
 
@@ -332,6 +333,43 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         fifoAllocations: allocations,
       };
     });
+  }
+
+  /**
+   * Rebuild the complete item costing projection from immutable movement evidence.
+   * This is deliberately read-only; AC-03 owns any downstream Books compensation.
+   */
+  function replayInventoryMovementCosts(itemId, ledgerId = null) {
+    const item = getInventoryItem(itemId, ledgerId);
+    const movements = listInventoryMovementReplayFacts(item.id, item.ledgerId);
+    const replay = replayInventoryCosting({ costingMethod: item.costingMethod, movements });
+    const quantityMatches = Math.abs(replay.quantityOnHand - item.quantityOnHand) <= 1e-9;
+    const valueMatches = replay.totalValueCents === item.totalValueCents;
+    let layersMatch = true;
+    if (item.costingMethod === 'fifo') {
+      const currentLayers = item.fifoLayers
+        .filter((layer) => Number(layer.qty) > 1e-9)
+        .map((layer) => ({
+          layerId: layer.layerId,
+          quantity: Number(layer.qty),
+          unitCostCents: Number(layer.unitCostCents),
+        }));
+      layersMatch = currentLayers.length === replay.remainingLayers.length &&
+        currentLayers.every((layer, index) =>
+          layer.layerId === replay.remainingLayers[index].layerId &&
+          Math.abs(layer.quantity - replay.remainingLayers[index].quantity) <= 1e-9 &&
+          layer.unitCostCents === replay.remainingLayers[index].unitCostCents
+        );
+    }
+    if (!quantityMatches || !valueMatches || !layersMatch) {
+      throw new HttpError(
+        'Historical Stock costing replay does not reconcile to the current item projection; no state was changed.',
+        409,
+        'STOCK_REPLAY_CURRENT_PROJECTION_MISMATCH',
+        { itemId: item.id, ledgerId: item.ledgerId, quantityMatches, valueMatches, layersMatch }
+      );
+    }
+    return { ...replay, itemId: item.id, ledgerId: item.ledgerId, reconcilesCurrentProjection: true };
   }
 
   function assertNoUnresolvedMovementCorrection(itemId, ledgerId) {
@@ -990,5 +1028,6 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     recordPhysicalCount,
     reverseInventoryMovement,
     listInventoryMovementReplayFacts,
+    replayInventoryMovementCosts,
   };
 }
