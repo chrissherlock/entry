@@ -159,17 +159,19 @@ export function createStockCostRevaluationFactsFingerprint(result) {
     costingMethod: result.costingMethod,
   });
   const normalizedFacts = result.facts.map((fact) => {
-    const issueMovementId = fact?.payload?.affectedIssueMovementId;
-    if (fact?.eventType !== 'STOCK_INVENTORY_COST_REVALUED' ||
-        fact?.eventVersion !== 1 ||
-        typeof fact?.idempotencyKey !== 'string' ||
+    const payload = fact?.payload;
+    const issueMovementId = payload?.affectedIssueMovementId;
+    if (!fact || !payload || typeof payload !== 'object' || Array.isArray(payload) ||
+        fact.eventType !== 'STOCK_INVENTORY_COST_REVALUED' ||
+        fact.eventVersion !== 1 ||
+        typeof fact.idempotencyKey !== 'string' ||
         !Number.isSafeInteger(issueMovementId) || issueMovementId <= result.correctedMovementId ||
         fact.idempotencyKey !== `stock:cost-revalue:${result.correctionId}:${result.replayId}:${issueMovementId}` ||
-        fact.payload.correctionId !== result.correctionId ||
-        fact.payload.replayId !== result.replayId ||
-        fact.payload.itemId !== result.itemId ||
-        fact.payload.correctedMovementId !== result.correctedMovementId ||
-        fact.payload.costingMethod !== result.costingMethod) {
+        payload.correctionId !== result.correctionId ||
+        payload.replayId !== result.replayId ||
+        payload.itemId !== result.itemId ||
+        payload.correctedMovementId !== result.correctedMovementId ||
+        payload.costingMethod !== result.costingMethod) {
       fail('Stock revaluation fact identity or payload scope is invalid.', 'STOCK_COST_REVALUATION_FACTS_INVALID', { issueMovementId });
     }
     return { issueMovementId, fact };
