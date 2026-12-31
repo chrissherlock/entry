@@ -5,7 +5,7 @@
  * canonical versioned schemas for:
  *   - All 6 Books accounting commands (`POST /api/v1/accounting/commands`)
  *   - Live Books ledger-event envelopes (`POST /api/v1/ledger-events`, eventVersion 1)
- *   - All 64 supported Books ledger event payloads
+ *   - All 68 supported Books ledger event payloads
  *   - All distinct non-posting cross-module interactions (queries, acknowledgements,
  *     handoffs, governance audit v2, platform change packages)
  *
@@ -336,6 +336,35 @@ export const LEDGER_EVENT_RESPONSE_SCHEMA = Object.freeze({
  */
 export function buildLedgerEventPayloadSchema(eventType) {
   const slug = String(eventType).toLowerCase().replace(/[^a-z0-9]+/g, '.');
+  if (String(eventType).trim().toUpperCase() === 'STOCK_INVENTORY_COST_REVALUED') {
+    return Object.freeze({
+      $id: `entry://schemas/books/ledger-event/${slug}/v1`,
+      type: 'object',
+      additionalProperties: false,
+      required: [
+        'correctionId', 'replayId', 'itemId', 'correctedMovementId',
+        'affectedIssueMovementId', 'originalBooksEventId', 'originalJournalEntryId',
+        'originalEventType', 'costingMethod', 'currency',
+        'recordedCostCents', 'recalculatedCostCents', 'costDeltaCents',
+      ],
+      forbiddenProperties: [...FORBIDDEN_RAW_POSTING_KEYS, ...FORBIDDEN_TRUST_SPOOF_KEYS],
+      properties: {
+        correctionId: { type: 'integer', minimum: 1 },
+        replayId: { type: 'string', format: 'uuid' },
+        itemId: { type: 'integer', minimum: 1 },
+        correctedMovementId: { type: 'integer', minimum: 1 },
+        affectedIssueMovementId: { type: 'integer', minimum: 1 },
+        originalBooksEventId: { type: 'integer', minimum: 1 },
+        originalJournalEntryId: { type: 'integer', minimum: 1 },
+        originalEventType: { type: 'string', enum: ['STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'] },
+        costingMethod: { type: 'string', enum: ['fifo', 'weighted_average'] },
+        currency: { type: 'string', minLength: 3, maxLength: 3, pattern: '^[A-Z]{3}' },
+        recordedCostCents: { type: 'integer', minimum: 0 },
+        recalculatedCostCents: { type: 'integer', minimum: 0 },
+        costDeltaCents: { type: 'integer' },
+      },
+    });
+  }
   if (String(eventType).trim().toUpperCase() === 'STOCK_INVENTORY_MOVEMENT_REVERSED') {
     return Object.freeze({
       $id: `entry://schemas/books/ledger-event/${slug}/v1`,
@@ -427,6 +456,32 @@ export function validateLiveLedgerEventContract(envelope, { supportedEventTypes 
       path: `ledgerEvent(${envelope.eventType.trim()}).payload`,
     });
     errors.push(...payloadRes.errors);
+  }
+
+  if (isPlainObject(envelope) &&
+      String(envelope.eventType || '').trim().toUpperCase() === 'STOCK_INVENTORY_COST_REVALUED' &&
+      isPlainObject(envelope.payload)) {
+    const {
+      correctionId, replayId, affectedIssueMovementId,
+      recordedCostCents, recalculatedCostCents, costDeltaCents,
+    } = envelope.payload;
+    if (Number.isSafeInteger(correctionId) && typeof replayId === 'string' &&
+        Number.isSafeInteger(affectedIssueMovementId)) {
+      const expectedIdempotencyKey = 'stock:cost-revalue:' + correctionId + ':' + replayId + ':' + affectedIssueMovementId;
+      if (envelope.idempotencyKey !== expectedIdempotencyKey) {
+        errors.push('ledgerEvent(STOCK_INVENTORY_COST_REVALUED): idempotencyKey must bind correctionId, replayId and affectedIssueMovementId');
+      }
+    }
+    if (Number.isSafeInteger(recordedCostCents) &&
+        Number.isSafeInteger(recalculatedCostCents) &&
+        Number.isSafeInteger(costDeltaCents)) {
+      if (costDeltaCents !== recalculatedCostCents - recordedCostCents) {
+        errors.push('ledgerEvent(STOCK_INVENTORY_COST_REVALUED).payload.costDeltaCents: must equal recalculatedCostCents minus recordedCostCents');
+      }
+      if (costDeltaCents === 0) {
+        errors.push('ledgerEvent(STOCK_INVENTORY_COST_REVALUED).payload.costDeltaCents: zero-delta revaluations are forbidden');
+      }
+    }
   }
 
   return {

@@ -184,6 +184,7 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'STOCK_INVENTORY_SOLD',
   'STOCK_INVENTORY_COUNT_ADJUSTED',
   'STOCK_INVENTORY_MOVEMENT_REVERSED',
+  'STOCK_INVENTORY_COST_REVALUED',
   'PAYROLL_RUN_POSTED',
   'PROJECT_COST_ALLOCATED',
   'PROJECT_WIP_RECOGNIZED',
@@ -1930,6 +1931,14 @@ export function createLedgerEventsService(db, ledger) {
           400,
           'EVENT_SCHEMA_VALIDATION_FAILED',
           { eventType: rawType, schemaId: schemaCheck.schemaId, validationErrors: schemaCheck.errors, nonRetryable: true }
+        );
+      }
+      if (rawType.toUpperCase() === 'STOCK_INVENTORY_COST_REVALUED') {
+        throw new LedgerError(
+          'STOCK_INVENTORY_COST_REVALUED is contract-defined but its Books compensation handler is not enabled yet.',
+          422,
+          'STOCK_COST_REVALUATION_NOT_IMPLEMENTED',
+          { nonRetryable: true }
         );
       }
       if (provenance !== null && provenance !== undefined && !verifiedProvenance) {

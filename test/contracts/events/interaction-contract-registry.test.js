@@ -19,7 +19,7 @@ test('#1197 & #1131: interaction registry traces every Books command, every supp
   assert.ok(result.counts.nonPosting >= 10, 'Expected distinct non-posting query/acknowledgement/handoff/governance interactions');
   assert.equal(result.counts.total, result.counts.commands + result.counts.events + result.counts.nonPosting);
   assert.equal(result.counts.verifiedProducers, 48); // Includes the three base Stock outbox producers (#1110) and linked compensation producer (#1202).
-  assert.equal(result.counts.handlerOnlyEvents, 19);
+  assert.equal(result.counts.handlerOnlyEvents, 20);
   assert.equal(result.counts.schemaGaps, 0, 'Every registered interaction must have a machine-readable payloadSchema');
   assert.equal(result.counts.schemaDefined, result.counts.total);
 
@@ -31,6 +31,15 @@ test('#1197 & #1131: interaction registry traces every Books command, every supp
     ['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED', 'STOCK_INVENTORY_MOVEMENT_REVERSED'].includes(c.name)
   ));
   assert.equal(coreStockEvents.length, 4);
+  const costRevaluation = INTERACTION_CONTRACT_REGISTRY.find((c) => c.name === 'STOCK_INVENTORY_COST_REVALUED');
+  assert.equal(costRevaluation?.version, '1');
+  assert.equal(costRevaluation?.disposition, 'DECLARED_ONLY');
+  assert.equal(costRevaluation?.producer.owner, 'entry.stock');
+  assert.equal(costRevaluation?.producer.sourcePath, null);
+  assert.equal(costRevaluation?.producer.outboxTable, null);
+  assert.equal(costRevaluation?.followUpIssue, '#1205');
+  assert.equal(costRevaluation?.receiver.owner, 'entry.books');
+  assert.equal(costRevaluation?.payloadSchema?.$id, 'entry://schemas/books/ledger-event/stock.inventory.cost.revalued/v1');
   for (const contract of coreStockEvents) {
     assert.equal(contract.producer.outboxTable, 'stock_inventory_outbox');
     assert.equal(contract.disposition, 'PARTIAL');

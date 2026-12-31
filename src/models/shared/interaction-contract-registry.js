@@ -1,7 +1,7 @@
 /**
  * Canonical Cross-Module Interaction Traceability & Contract Registry (#1197 / #1131).
  *
- * Maps every declared Books command (6), every Books supported ledger event (63),
+ * Maps every declared Books command (6), every Books supported ledger event (68),
  * and every distinct non-posting cross-module interaction (queries, operational
  * acknowledgements, handoffs, Tax read-only workpapers, and the legacy Stock direct-call path.
  * Catalog Admin promotion) to its verified production producer, outbox/transport,
@@ -105,7 +105,7 @@ const COMMAND_CALLER_TRACE = Object.freeze({
 });
 
 /**
- * Verified source-level producer trace for all 64 SUPPORTED_LEDGER_EVENT_TYPES (#1197 AC-01.1a, AC-02.1).
+ * Verified source-level producer trace for all 68 SUPPORTED_LEDGER_EVENT_TYPES (#1197 AC-01.1a, AC-02.1).
  * Entries with sourcePath: null are receiver-side handler/vocabulary declarations with NO verified
  * production producer in apps/ (never counted as active producers).
  */
@@ -171,6 +171,8 @@ const EVENT_PRODUCER_TRACE = Object.freeze({
   STOCK_INVENTORY_SOLD: { sourcePath: 'apps/stock/inventory-service.js', outboxTable: 'stock_inventory_outbox', disposition: 'PARTIAL', followUpIssue: '#1110' },
   STOCK_INVENTORY_COUNT_ADJUSTED: { sourcePath: 'apps/stock/inventory-service.js', outboxTable: 'stock_inventory_outbox', disposition: 'PARTIAL', followUpIssue: '#1110' },
   STOCK_INVENTORY_MOVEMENT_REVERSED: { sourcePath: 'apps/stock/inventory-service.js', outboxTable: 'stock_inventory_outbox', disposition: 'PARTIAL', followUpIssue: '#1202' },
+  // Contract-only under #1205 AC-03.1; no production event producer/outbox exists until later ACs.
+  STOCK_INVENTORY_COST_REVALUED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1205' },
   STOCK_CONSUMABLE_PURCHASED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   STOCK_CONSUMABLE_CONSUMED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   STOCK_CONSUMABLE_ADJUSTED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
