@@ -153,6 +153,27 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/run-ci-test-shard.mjs --suite=main --group=${{ matrix.group }}
+      # Keep the dedicated accounting release gate explicit as well as covered by the main suite.
+      - name: Run accounting correctness gate
+        if: ${{ matrix.group == 'core-books' }}
+        run: npm run test:accounting
+
+      # Keep the historical costing replay's unit and service contract explicit.
+      - name: Run Stock costing replay focused tests
+        if: ${{ matrix.group == 'core-books' }}
+        run: node --test test/unit/modules/stock/inventory-replay.test.js test/integration/modules/stock/inventory-replay-service.test.js
+
+      # The main CI matrix uses production-only dependencies. Install test tooling before
+      # invoking npm test, whose discovery also loads the Playwright fixture helper.
+      - name: Install full test dependencies
+        if: ${{ matrix.group == 'core-books' }}
+        run: npm ci --include=dev
+
+      # Run the canonical full test command as an explicit release gate.
+      - name: Run full npm test suite
+        if: ${{ matrix.group == 'core-books' }}
+        run: npm test
+
       # Keep the cross-module compatibility command explicit and run it once.
       - name: Run cross-module compatibility gate
         if: ${{ matrix.group == 'cross-cutting-contracts' }}
