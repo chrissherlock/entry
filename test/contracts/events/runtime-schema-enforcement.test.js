@@ -185,6 +185,51 @@ test('#1205 AC-03.1: Stock cost-revaluation v1 contract validates immutable line
   }).valid, false, 'Unsupported event versions must fail closed');
 });
 
+test('#1205 AC-03.1: Books fails closed until the dedicated cost-revaluation compensation handler is implemented', () => {
+  const db = createDatabase(':memory:');
+  try {
+    const ledger = createLedger(db);
+    const events = createLedgerEventsService(db, ledger);
+    const payload = {
+      correctionId: 7,
+      replayId: '2f1c4a10-1f6d-4a10-8a11-123456789abc',
+      itemId: 12,
+      correctedMovementId: 31,
+      affectedIssueMovementId: 42,
+      originalBooksEventId: 501,
+      originalJournalEntryId: 901,
+      originalEventType: 'STOCK_INVENTORY_SOLD',
+      costingMethod: 'fifo',
+      currency: 'AUD',
+      recordedCostCents: 12500,
+      recalculatedCostCents: 13250,
+      costDeltaCents: 750,
+    };
+    const idempotencyKey = 'stock:cost-revalue:7:' + payload.replayId + ':42';
+    assert.throws(() => events.processLedgerEvent({
+      idempotencyKey,
+      eventType: 'STOCK_INVENTORY_COST_REVALUED',
+      sourceSystem: 'entry.stock',
+      ledgerId: 1,
+      effectiveDate: '2026-12-31',
+      payload,
+      verifiedModuleProducer: true,
+    }), (error) => error.code === 'STOCK_COST_REVALUATION_NOT_IMPLEMENTED' && error.status === 422);
+
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledger_events_inbox').get().count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count, 0);
+    const rejection = db.prepare(
+      "SELECT error_code, http_status FROM ledger_events_rejections WHERE idempotency_key = ?"
+    ).get(idempotencyKey);
+    assert.deepEqual(rejection, {
+      error_code: 'STOCK_COST_REVALUATION_NOT_IMPLEMENTED',
+      http_status: 422,
+    });
+  } finally {
+    db.close();
+  }
+});
+
 test('#1131 AC-03.1: shared outbox producer adapter rejects forbidden raw posting keys before HTTP dispatch', async () => {
   const db = openPayablesDatabase(':memory:');
   try {
