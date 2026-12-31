@@ -792,7 +792,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         nextVal = item.totalValueCents + adjustmentCents;
         nextUnit = nextQty > 0 ? Math.round(nextVal / nextQty) : 0;
         if (item.costingMethod === 'fifo') {
-          fifoLayerId = `stock-fifo:${item.ledgerId}:${operationKey}`;
+          fifoLayerId = `stock-fifo:${item.ledgerId}:${hashOperation({ itemId: item.id, requestKey: operationKey })}`;
           nextLayers = [...item.fifoLayers, { layerId: fifoLayerId, qty: delta, unitCostCents: overageUnitCostCents }];
         }
       }
