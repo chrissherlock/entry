@@ -98,7 +98,7 @@ test('#1276 AC-01: invalid IDs, amount types, enums, periods, nested fields and 
     ['PAYABLES_INVOICE_POSTED', { ...validPayloads.PAYABLES_INVOICE_POSTED, taxTreatment: 'UNKNOWN' }],
     ['PAYABLES_INVOICE_POSTED', { ...validPayloads.PAYABLES_INVOICE_POSTED, invoiceId: 0 }],
     ['AR_INVOICE_POSTED', { ...validPayloads.AR_INVOICE_POSTED, amountCents: '11000' }],
-    ['AR_INVOICE_POSTED', { ...validPayloads.AR_INVOICE_POSTED, lines: [{ ...taxLine, taxRateBps: 10001 }] }],
+    ['AR_INVOICE_POSTED', { ...validPayloads.AR_INVOICE_POSTED, lines: [{ ...taxLine, taxRateBps: -1 }] }],
     ['AR_CASH_RECEIVED', { ...validPayloads.AR_CASH_RECEIVED, method: 'CHEQUE' }],
     ['AR_BAD_DEBT_PROVISION', { ...validPayloads.AR_BAD_DEBT_PROVISION, period: '2026-13' }],
     ['AR_WRITE_OFF', { ...validPayloads.AR_WRITE_OFF, writeOffId: -1 }],
