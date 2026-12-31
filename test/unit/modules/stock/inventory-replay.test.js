@@ -184,3 +184,17 @@ test('historical correction rejects a changed movement direction and missing tar
     (error) => error.code === 'STOCK_REPLAY_CORRECTION_TARGET_NOT_FOUND'
   );
 });
+
+test('backdated effective dates do not reorder immutable recorded application sequence', () => {
+  const receipt = movement(10, 'purchase', 2, 1000, 2000);
+  receipt.movementDate = '2026-12-31';
+  receipt.facts.movementDate = '2026-12-31';
+  const issue = movement(11, 'sale', -1, 1000, 1000);
+  issue.movementDate = '2026-12-01';
+  issue.facts.movementDate = '2026-12-01';
+  const first = replayInventoryCosting({ costingMethod: 'weighted_average', movements: [receipt, issue] });
+  const second = replayInventoryCosting({ costingMethod: 'weighted_average', movements: [receipt, issue] });
+  assert.equal(first.quantityOnHand, 1);
+  assert.equal(first.totalValueCents, 1000);
+  assert.deepEqual(first, second, 'identical immutable evidence must replay identically');
+});
