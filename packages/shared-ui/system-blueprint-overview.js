@@ -37,6 +37,7 @@ const ARCH_FLOWS = Object.freeze([
   { from: 'treasury', to: 'loans', label: 'Daily cleared offset balances' },
   { from: 'payroll', to: 'leases', label: 'Signed novated deduction acks' },
   { from: 'projects', to: 'assets', label: 'Commission completed CapEx CIP' },
+  { from: 'payables', to: 'assets', label: 'Capital purchase hand-off (Outbox, #1183)' },
 ]);
 
 function indexBlueprintCapabilities(modules) {
@@ -975,6 +976,80 @@ export function renderSystemBlueprintOverview(container) {
     const roleMatrixHtml = buildRoleAccessMatrixHtml(mods, state.selectedRole, state.selectedCellKey);
     const selectedRoleObj = ROLE_COLUMNS.find((r) => r.id === state.selectedRole);
 
+    const subroleCatalog = Array.isArray(state.data?.subroleCatalog) ? state.data.subroleCatalog : [];
+    const totalSubroles = Number(state.data?.subroleSummary?.totalSubroles || 0) ||
+      subroleCatalog.reduce((sum, m) => sum + (m.resources || []).reduce((rSum, r) => rSum + (r.subroles?.length || 0), 0), 0);
+    const totalResources = Number(state.data?.subroleSummary?.totalResources || 0) ||
+      subroleCatalog.reduce((sum, m) => sum + (m.resources?.length || 0), 0);
+    const interModulePickers = state.data?.interModulePickers && typeof state.data.interModulePickers === 'object'
+      ? Object.entries(state.data.interModulePickers)
+      : [];
+
+    const filteredSubroleModules = state.selectedMod
+      ? subroleCatalog.filter((m) => m.moduleKey === state.selectedMod)
+      : subroleCatalog;
+
+    const subroleCatalogHtml = filteredSubroleModules.length > 0
+      ? `<div class="v2-table-wrap">
+          <table class="v2-table">
+            <thead>
+              <tr>
+                <th scope="col">Workspace</th>
+                <th scope="col">Resource</th>
+                <th scope="col">Named Subroles (ADR-0035)</th>
+                <th scope="col">SoD Posture</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filteredSubroleModules
+                .flatMap((mod) =>
+                  (mod.resources || []).map((res) => {
+                    const subs = res.subroles || [];
+                    const conflictCount = subs.filter((s) => Array.isArray(s.internalSodConflicts) && s.internalSodConflicts.length > 0).length;
+                    const subNames = subs
+                      .map((s) => `<strong>${esc(s.label || s.name || s.key)}</strong> <span class="v2-muted">(${(s.capabilities || []).length})</span>`)
+                      .join(' &middot; ');
+                    const tone = conflictCount > 0 ? 'entry-wf-status--warning' : 'entry-wf-status--success';
+                    const sodText = conflictCount > 0 ? `${conflictCount} combined-duty` : 'All SoD clean';
+                    return `<tr>
+                      <td><strong>${esc(mod.moduleLabel || mod.label || mod.moduleKey)}</strong></td>
+                      <td>${esc(res.resourceLabel || res.label || res.resourceKey)}</td>
+                      <td style="font-size:var(--text-xs);line-height:1.5;">${subNames || '—'}</td>
+                      <td><span class="entry-wf-status ${tone}"><span class="entry-wf-status-dot" aria-hidden="true"></span><span>${esc(sodText)}</span></span></td>
+                    </tr>`;
+                  }),
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`
+      : '<p class="v2-muted">No subroles registered for this workspace filter.</p>';
+
+    const interModulePickersHtml = interModulePickers.length > 0
+      ? `<div class="v2-table-wrap" style="margin-top:12px;">
+          <table class="v2-table">
+            <thead>
+              <tr>
+                <th scope="col">Consumer Module</th>
+                <th scope="col">Target Provider</th>
+                <th scope="col">Reference Picker (ADR-0036 Inter-Module Trust)</th>
+                <th scope="col">Purpose</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${interModulePickers
+                .map(([key, picker]) => `<tr>
+                  <td><strong>${esc(picker.consumerModule || '—')}</strong></td>
+                  <td>${esc(picker.targetModule || '—')}</td>
+                  <td class="v2-mono" style="font-size:var(--text-xs);">${esc(key)}</td>
+                  <td style="font-size:var(--text-xs);">${esc(picker.description || picker.label || 'Read-only signed reference lookup')}</td>
+                </tr>`)
+                .join('')}
+            </tbody>
+          </table>
+        </div>`
+      : '';
+
     container.innerHTML = `<div class="v2-stack">
       <div class="v2-metrics-strip">
         <div class="v2-metric-cell">
@@ -986,34 +1061,34 @@ export function renderSystemBlueprintOverview(container) {
           </div>
           <div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(mods.length)}</div>
           <div class="v2-metric-foot">
-            <span class="v2-metric-sub">12 ERP modules + IAM &amp; settings</span>
-            <a href="#v2-bp-arch-heading" class="v2-metric-link">Architecture Map →</a>
+            <span class="v2-metric-sub">12 ERP modules + IAM · 0 cross-module perm edges</span>
+            <a href="#v2-bp-arch-heading" class="v2-metric-link">Architecture &amp; Trust →</a>
           </div>
         </div>
         <div class="v2-metric-cell">
           <div class="v2-metric-head">
-            <div class="v2-metric-label">Screens &amp; Forms</div>
+            <div class="v2-metric-label">Named Subroles</div>
             <span class="v2-metric-icon v2-metric-icon--info" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </span>
+          </div>
+          <div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(totalSubroles)}</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">Across ${esc(totalResources)} resources · ${esc(bp.summary?.totalCapabilities || 0)} permissions</span>
+            <a href="#v2-bp-subroles-heading" class="v2-metric-link">Subrole Catalogue →</a>
+          </div>
+        </div>
+        <div class="v2-metric-cell">
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">Screens &amp; Trust</div>
+            <span class="v2-metric-icon" aria-hidden="true">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
             </span>
           </div>
           <div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(totalTabs)} tabs · ${esc(totalActions)} actions</div>
           <div class="v2-metric-foot">
-            <span class="v2-metric-sub">Projected from active permission slots</span>
+            <span class="v2-metric-sub">${esc(interModulePickers.length)} ADR-0036 inter-module pickers</span>
             <a href="#v2-bp-worldmap-heading" class="v2-metric-link">World Map →</a>
-          </div>
-        </div>
-        <div class="v2-metric-cell">
-          <div class="v2-metric-head">
-            <div class="v2-metric-label">Total Permissions</div>
-            <span class="v2-metric-icon" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            </span>
-          </div>
-          <div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(bp.summary?.totalCapabilities || 0)}</div>
-          <div class="v2-metric-foot">
-            <span class="v2-metric-sub">Mapped across canonical role matrix</span>
-            <a href="#v2-bp-matrix-heading" class="v2-metric-link">Role Matrix →</a>
           </div>
         </div>
       </div>
@@ -1038,8 +1113,14 @@ export function renderSystemBlueprintOverview(container) {
       ${renderSlotInspector(capIndex)}
 
       <div>
+        <h3 id="v2-bp-subroles-heading" style="margin:8px 0 4px;">2. Named Subroles Catalogue (ADR-0035 — First-Class Resource Authorities)</h3>
+        <p class="v2-muted" style="margin:0 0 8px;font-size:var(--text-xs);">Every permission belongs to a named resource subrole. Prerequisites are strictly intra-module (ADR-0036); cross-module dropdowns use signed inter-module trust pickers below.</p>
+        ${subroleCatalogHtml}
+      </div>
+
+      <div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 8px;">
-          <h3 id="v2-bp-worldmap-heading" style="margin:0;">2. Permission &rarr; Screen World Map${selectedRoleObj ? ` (Highlighting: ${esc(selectedRoleObj.label)})` : ' (Every Permission Mapped to Every Screen)'}</h3>
+          <h3 id="v2-bp-worldmap-heading" style="margin:0;">3. Permission &rarr; Screen World Map${selectedRoleObj ? ` (Highlighting: ${esc(selectedRoleObj.label)})` : ' (Every Permission Mapped to Every Screen)'}</h3>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <label class="v2-ptree-filter-select">
               <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">Filter Workspace:</span>
@@ -1056,8 +1137,9 @@ export function renderSystemBlueprintOverview(container) {
       </div>
 
       <div>
-        <h3 id="v2-bp-arch-heading" style="margin:8px 0 8px;">3. 12-Module System Architecture &amp; Event Flows</h3>
+        <h3 id="v2-bp-arch-heading" style="margin:8px 0 8px;">4. 12-Module System Architecture, Outbox Flows &amp; Inter-Module Trust Pickers (ADR-0036)</h3>
         <div class="v2-ptree-wrap">${archSvg}</div>
+        ${interModulePickersHtml}
       </div>
 
       <div class="v2-wb-actions" style="justify-content:flex-end;">
