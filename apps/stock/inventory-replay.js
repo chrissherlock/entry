@@ -102,7 +102,7 @@ export function replayInventoryCosting({ costingMethod, movements, correction = 
   for (const movement of movements) {
     const movementId = Number(movement?.movementId);
     const originalFactsForMovement = movement?.facts;
-    if (!Number.isSafeInteger(movementId) || movementId <= previousId || !facts || facts.schemaVersion !== 1) {
+    if (!Number.isSafeInteger(movementId) || movementId <= previousId || !originalFactsForMovement || originalFactsForMovement.schemaVersion !== 1) {
       fail('Stock replay sequence or versioned movement facts are invalid.', 'STOCK_REPLAY_EVIDENCE_INVALID', movementId || 0);
     }
     previousId = movementId;
