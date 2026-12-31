@@ -502,12 +502,12 @@ Ten explicit source-controlled Books schema registrations are published in `src/
 
 | Event type | Contract ID | Schema ID | SHA-256 | Producer disposition |
 |---|---|---|---|---|
-| `PAYABLES_INVOICE_POSTED` | `books.event.payables.invoice.posted.v1` | `entry://schemas/books/ledger-event/payables.invoice.posted/v1` | `39ed744948be9fbd6439a86f1d2bcacf4499f1f6150d52f4fd99491cce127401` | IMPLEMENTED |
+| `PAYABLES_INVOICE_POSTED` | `books.event.payables.invoice.posted.v1` | `entry://schemas/books/ledger-event/payables.invoice.posted/v1` | `4c002790ad1ccf6181a5a58f62ed52f9326822569d0954ae8a8026a0a7779ed6` | IMPLEMENTED |
 | `PAYABLES_PAYMENT_DISPATCHED` | `books.event.payables.payment.dispatched.v1` | `entry://schemas/books/ledger-event/payables.payment.dispatched/v1` | `7e0565eaa939b29f4b541de09c5bb48dfc2c466f149acd861f0214ee2531ed50` | DECLARED_ONLY |
-| `AR_INVOICE_POSTED` | `books.event.ar.invoice.posted.v1` | `entry://schemas/books/ledger-event/ar.invoice.posted/v1` | `6dc2700e056b82ea6e5f60f63d59a3a0b032de456a34c52a8112eb26b2f569d3` | IMPLEMENTED |
-| `AR_CREDIT_MEMO_POSTED` | `books.event.ar.credit.memo.posted.v1` | `entry://schemas/books/ledger-event/ar.credit.memo.posted/v1` | `27e2d24f5f9a8d76aaac11199dd722e66a72ff6c0ae0ea9a98d94065057791b9` | IMPLEMENTED |
-| `AR_DEBIT_MEMO_POSTED` | `books.event.ar.debit.memo.posted.v1` | `entry://schemas/books/ledger-event/ar.debit.memo.posted/v1` | `bdc90467f0f4168ff6040904443c550eedf3faae7af364fd18e5efb4342aabbc` | IMPLEMENTED |
-| `AR_LATE_FEE_POSTED` | `books.event.ar.late.fee.posted.v1` | `entry://schemas/books/ledger-event/ar.late.fee.posted/v1` | `f84e8abd728f2e1eaf5d12e6e51495e8220890ca13a15d624e6422be7732ddc1` | IMPLEMENTED |
+| `AR_INVOICE_POSTED` | `books.event.ar.invoice.posted.v1` | `entry://schemas/books/ledger-event/ar.invoice.posted/v1` | `e6d69ecba878893bb94117b370f421f0987301b86557af08399868696d063b64` | IMPLEMENTED |
+| `AR_CREDIT_MEMO_POSTED` | `books.event.ar.credit.memo.posted.v1` | `entry://schemas/books/ledger-event/ar.credit.memo.posted/v1` | `e6ff3a19d30d0587dc5800a9d6a6a569d70ded668380351e978c24e4644cce70` | IMPLEMENTED |
+| `AR_DEBIT_MEMO_POSTED` | `books.event.ar.debit.memo.posted.v1` | `entry://schemas/books/ledger-event/ar.debit.memo.posted/v1` | `17627b30babe5259a888a4da96e231f4e58db239a614836261e4cb5a4382ede0` | IMPLEMENTED |
+| `AR_LATE_FEE_POSTED` | `books.event.ar.late.fee.posted.v1` | `entry://schemas/books/ledger-event/ar.late.fee.posted/v1` | `9a53aaa5b82ba4eab07baac6fa1ac95c8bcad6ad0ece86307b8f909090a25f21` | IMPLEMENTED |
 | `AR_CASH_RECEIVED` | `books.event.ar.cash.received.v1` | `entry://schemas/books/ledger-event/ar.cash.received/v1` | `cf8ac22ada5d68f7891b36192483e213acfff0b37a901f951988c1710ecd0446` | IMPLEMENTED |
 | `AR_CASH_APPLIED` | `books.event.ar.cash.applied.v1` | `entry://schemas/books/ledger-event/ar.cash.applied/v1` | `1965a0662c5b58fbb77f2ae46830241675e47eb7b98dd77aa9976265fb7bafbe4` | IMPLEMENTED |
 | `AR_BAD_DEBT_PROVISION` | `books.event.ar.bad.debt.provision.v1` | `entry://schemas/books/ledger-event/ar.bad.debt.provision/v1` | `0b09c58b4f0e49d1463377981d97334b6e0ecee14fc37837bf868cc48cdf6b22` | IMPLEMENTED |
@@ -518,7 +518,7 @@ Ten explicit source-controlled Books schema registrations are published in `src/
 - `PAYABLES_INVOICE_POSTED` is emitted only for the matched supplier-invoice path. Its live payload uses `amountCents` for gross total (not `totalCents`); payment-batch handoff to Treasury is a separate interaction.
 - `PAYABLES_PAYMENT_DISPATCHED` remains `DECLARED_ONLY` with no producer fields. Payables' current payment handoff is not a Books ledger event.
 - Receivables invoice lines preserve source-line ID, line number, amount and tax code, plus optional immutable tax-code/version/rate/applicability/recoverability/report snapshots. The invoice event does not invent quantity/unit-price fields.
-- Credit memos require `originalInvoiceId`; debit memos and late fees require `relatedInvoiceId` and retain their distinct `invoiceType` values. Invoice and credit-memo lines exclude quantity/unit-price fields; debit-memo and late-fee lines require both because those producers emit them. Tax applicability preserves the source tax-code values `both` and `sales`; adjustment quantity and unit price must be positive.
+- Credit memos require `originalInvoiceId`; debit memos and late fees require `relatedInvoiceId` and retain their distinct `invoiceType` values. Invoice and credit-memo lines exclude quantity/unit-price fields; debit-memo and late-fee lines require both because those producers emit them. Tax applicability preserves the source tax-code values `both` and `sales`; adjustment quantity, unit price and all six emitted tax-provenance fields are required, with positive quantity/unit price.
 - Receipt and bad-debt provision `customerId` values are nullable. Receipt methods and bad-debt risk classes retain producer allow-lists.
 - Cash application, provision and write-off schemas preserve their exact source record IDs and integer-cent amount fields. Nullable/optional customer scope and the empty default risk class remain valid source variants.
 
