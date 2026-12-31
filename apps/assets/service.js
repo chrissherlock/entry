@@ -9,6 +9,8 @@
 import crypto from 'node:crypto';
 import { dispatchSharedOutbox, attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
+import { validatePayablesCapitalPurchaseRequest } from '../../src/models/shared/cross-module-contracts.js';
+import { deriveAuthenticatedActorContext, recordModuleAuditEvent } from '../../src/models/shared/module-audit-adapter.js';
 
 export class AssetsError extends Error {
   constructor(message, status = 400, code = 'ASSETS_ERROR') {
@@ -279,11 +281,398 @@ export function createAssetsService(db) {
     });
   }
 
+  function getAcquisitionRequest(id) {
+    const row = db
+      .prepare(`
+        SELECT id, idempotency_key AS idempotencyKey, source_system AS sourceSystem,
+               source_invoice_id AS sourceInvoiceId, source_invoice_line_id AS sourceInvoiceLineId,
+               supplier_id AS supplierId, supplier_name AS supplierName, invoice_number AS invoiceNumber,
+               entity_id AS entityId, ledger_id AS ledgerId, effective_date AS effectiveDate,
+               currency, net_amount_cents AS netAmountCents, tax_cents AS taxCents,
+               tax_treatment AS taxTreatment, asset_class AS assetClass,
+               allocation_mode AS allocationMode, payload_json AS payloadJson,
+               initiating_provenance_json AS initiatingProvenanceJson,
+               status, rejection_reason AS rejectionReason,
+               asset_ids_json AS assetIdsJson, books_outbox_ids_json AS booksOutboxIdsJson,
+               created_at AS createdAt, updated_at AS updatedAt
+        FROM asset_acquisition_requests WHERE id = ?
+      `)
+      .get(Number(id));
+    if (!row) return null;
+    const sourceLinks = db
+      .prepare(`
+        SELECT id, asset_id AS assetId, source_invoice_id AS sourceInvoiceId,
+               source_invoice_line_id AS sourceInvoiceLineId, allocated_cents AS allocatedCents,
+               status, created_at AS createdAt
+        FROM asset_source_links WHERE acquisition_request_id = ? ORDER BY id ASC
+      `)
+      .all(row.id);
+    return {
+      ...row,
+      payload: JSON.parse(row.payloadJson || '{}'),
+      initiatingProvenance: JSON.parse(row.initiatingProvenanceJson || '{}'),
+      assetIds: JSON.parse(row.assetIdsJson || '[]'),
+      booksOutboxIds: JSON.parse(row.booksOutboxIdsJson || '[]'),
+      sourceLinks,
+    };
+  }
+
+  function listAcquisitionRequests({ status = '' } = {}) {
+    const clean = String(status || '').trim();
+    const rows = db
+      .prepare(`
+        SELECT id FROM asset_acquisition_requests
+        WHERE (? = '' OR status = ?)
+        ORDER BY id DESC LIMIT 100
+      `)
+      .all(clean, clean);
+    return rows.map((r) => getAcquisitionRequest(r.id));
+  }
+
+  /**
+   * Authenticated receiver for Payables-originated capital purchase requests and
+   * reversals (#1183 AC-03.1). Enforces fail-closed producer authentication and
+   * Assets-owned acquisition lifecycle decisions.
+   */
+  function receiveCapitalPurchaseRequest(payload, { trustedProducer = false, actor = null } = {}) {
+    if (trustedProducer !== true) {
+      throw new AssetsError(
+        'Untrusted capital-purchase producer; valid signed inter-module authentication is required.',
+        403,
+        'UNTRUSTED_CAPITAL_PURCHASE_PRODUCER',
+      );
+    }
+
+    const validation = validatePayablesCapitalPurchaseRequest(payload);
+    if (!validation.valid) {
+      throw new AssetsError(validation.errors.join(' '), 400, 'INVALID_CAPITAL_PURCHASE_PAYLOAD');
+    }
+
+    if (payload.eventType === 'PAYABLES_CAPITAL_PURCHASE_REVERSED') {
+      return withTransaction(db, () => {
+        const target = db
+          .prepare(`
+            SELECT id, status FROM asset_acquisition_requests
+            WHERE source_system = ? AND source_invoice_id = ? AND source_invoice_line_id = ?
+            ORDER BY id DESC LIMIT 1
+          `)
+          .get(payload.sourceSystem, Number(payload.sourceInvoiceId), String(payload.sourceInvoiceLineId));
+        if (!target) {
+          throw new AssetsError(
+            `No acquisition request found for ${payload.sourceInvoiceLineId}.`,
+            404,
+            'ACQUISITION_REQUEST_NOT_FOUND',
+          );
+        }
+        if (target.status === 'REVERSED') {
+          return { idempotentReplay: true, request: getAcquisitionRequest(target.id) };
+        }
+        db.prepare(`
+          UPDATE asset_acquisition_requests
+          SET status = 'REVERSED', rejection_reason = ?, updated_at = ?
+          WHERE id = ?
+        `).run(String(payload.reason || 'Reversed by Payables'), utcNowIso(), target.id);
+        db.prepare(`
+          UPDATE asset_source_links SET status = 'REVERSED' WHERE acquisition_request_id = ?
+        `).run(target.id);
+
+        recordModuleAuditEvent(db, {
+          moduleKey: 'entry.assets',
+          category: 'operational.mutation',
+          action: 'entry.assets.acquisition_request.reversed',
+          outcome: 'success',
+          tenantScope: { entityId: payload.entityId, ledgerId: Number(payload.ledgerId) },
+          identities: {
+            initiatingPrincipal: payload.initiatingPrincipal,
+            technicalProducer: 'entry.books.ap',
+            postingAuthority: 'entry.assets.capital_purchase_receiver',
+          },
+          links: {
+            sourceActionRef: 'entry.assets.acquisition_request.reversed',
+            sourceRecordRef: `asset_acquisition_requests:${target.id}`,
+            idempotencyKey: payload.idempotencyKey,
+          },
+          details: { sourceInvoiceId: payload.sourceInvoiceId, sourceInvoiceLineId: payload.sourceInvoiceLineId, reason: payload.reason },
+        });
+
+        return { idempotentReplay: false, request: getAcquisitionRequest(target.id) };
+      });
+    }
+
+    return withTransaction(db, () => {
+      const existing = db
+        .prepare('SELECT id FROM asset_acquisition_requests WHERE idempotency_key = ?')
+        .get(String(payload.idempotencyKey));
+      if (existing) {
+        return { idempotentReplay: true, request: getAcquisitionRequest(existing.id) };
+      }
+
+      const info = db
+        .prepare(`
+          INSERT INTO asset_acquisition_requests (
+            idempotency_key, source_system, source_invoice_id, source_invoice_line_id,
+            supplier_id, supplier_name, invoice_number, entity_id, ledger_id,
+            effective_date, currency, net_amount_cents, tax_cents, tax_treatment,
+            asset_class, allocation_mode, payload_json, initiating_provenance_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          String(payload.idempotencyKey),
+          String(payload.sourceSystem),
+          Number(payload.sourceInvoiceId),
+          String(payload.sourceInvoiceLineId),
+          Number(payload.supplierId),
+          String(payload.supplierName || ''),
+          String(payload.invoiceNumber || ''),
+          String(payload.entityId),
+          Number(payload.ledgerId),
+          String(payload.effectiveDate).slice(0, 10),
+          String(payload.currency).toUpperCase(),
+          Math.round(Number(payload.netAmountCents)),
+          Math.round(Number(payload.taxCents || 0)),
+          String(payload.taxTreatment || 'NONE').toUpperCase(),
+          String(payload.assetClass || 'EQUIPMENT').toUpperCase(),
+          String(payload.allocationMode || 'SINGLE_ASSET').toUpperCase(),
+          JSON.stringify(payload),
+          JSON.stringify(payload.initiatingPrincipal || {}),
+        );
+      const reqId = Number(info.lastInsertRowid);
+
+      recordModuleAuditEvent(db, {
+        moduleKey: 'entry.assets',
+        category: 'operational.mutation',
+        action: 'entry.assets.acquisition_request.received',
+        outcome: 'success',
+        tenantScope: { entityId: payload.entityId, ledgerId: Number(payload.ledgerId) },
+        identities: {
+          initiatingPrincipal: payload.initiatingPrincipal,
+          technicalProducer: 'entry.books.ap',
+          dispatcherActorId: actor?.id ? String(actor.id) : null,
+          postingAuthority: 'entry.assets.capital_purchase_receiver',
+        },
+        links: {
+          sourceActionRef: 'entry.assets.acquisition_request.received',
+          sourceRecordRef: `asset_acquisition_requests:${reqId}`,
+          idempotencyKey: payload.idempotencyKey,
+        },
+        details: {
+          sourceInvoiceId: payload.sourceInvoiceId,
+          sourceInvoiceLineId: payload.sourceInvoiceLineId,
+          netAmountCents: payload.netAmountCents,
+          allocationMode: payload.allocationMode,
+        },
+      });
+
+      return { idempotentReplay: false, request: getAcquisitionRequest(reqId) };
+    });
+  }
+
+  /**
+   * Assets-owned capitalisation of a Payables-originated acquisition request.
+   * Supports SINGLE_ASSET, SPLIT_ASSETS (1 line -> N assets), and APPEND_TO_ASSET
+   * (N lines -> 1 asset), preserving durable source-to-asset and Books outbox links.
+   */
+  function capitalizeAcquisitionRequest({
+    requestId,
+    assetCode = null,
+    name = null,
+    usefulLifeMonths = null,
+    depreciationMethod = null,
+    residualValueCents = null,
+    emitOutbox = true,
+    actor = null,
+  } = {}) {
+    const reqRec = getAcquisitionRequest(requestId);
+    if (!reqRec) throw new AssetsError(`Acquisition request #${requestId} not found.`, 404, 'ACQUISITION_REQUEST_NOT_FOUND');
+    if (reqRec.status === 'CAPITALIZED') {
+      return { idempotentReplay: true, request: reqRec, assets: reqRec.assetIds.map((id) => getAsset(id)) };
+    }
+    if (reqRec.status !== 'PENDING_REVIEW') {
+      throw new AssetsError(`Cannot capitalise acquisition request in status "${reqRec.status}".`, 409, 'INVALID_REQUEST_STATUS');
+    }
+
+    const p = reqRec.payload || {};
+    const actorCtx = deriveAuthenticatedActorContext({ user: actor }, { moduleKey: 'entry.assets', allowSystem: true });
+
+    return withTransaction(db, () => {
+      const createdAssetIds = [];
+      const createdOutboxIds = [];
+
+      const linkAndEmit = (assetId, amountCents, descSuffix = '') => {
+        db.prepare(`
+          INSERT INTO asset_source_links (
+            asset_id, acquisition_request_id, source_system, source_invoice_id,
+            source_invoice_line_id, allocated_cents
+          ) VALUES (?, ?, ?, ?, ?, ?)
+        `).run(assetId, reqRec.id, reqRec.sourceSystem, reqRec.sourceInvoiceId, reqRec.sourceInvoiceLineId, amountCents);
+
+        if (emitOutbox) {
+          const asset = getAsset(assetId);
+          const idem = `fa_ap_cap_${reqRec.id}_${assetId}_${amountCents}`;
+          const oInfo = db
+            .prepare(`
+              INSERT INTO asset_events_outbox (
+                idempotency_key, event_type, asset_id, entity_id, ledger_id,
+                effective_date, external_ref, description, payload_json
+              ) VALUES (?, 'ASSET_CAPITALIZED', ?, ?, ?, ?, ?, ?, ?)
+            `)
+            .run(
+              idem,
+              assetId,
+              reqRec.entityId,
+              reqRec.ledgerId,
+              reqRec.effectiveDate,
+              asset.assetCode,
+              `Capitalize fixed asset ${asset.name}${descSuffix}`,
+              JSON.stringify({
+                assetId,
+                amountCents,
+                acquisitionRequestId: reqRec.id,
+                sourceSystem: reqRec.sourceSystem,
+                sourceInvoiceId: reqRec.sourceInvoiceId,
+                sourceInvoiceLineId: reqRec.sourceInvoiceLineId,
+                invoiceNumber: reqRec.invoiceNumber,
+              }),
+            );
+          const outboxId = Number(oInfo.lastInsertRowid);
+          createdOutboxIds.push(outboxId);
+          attachOutboxProvenance(db, 'asset_events_outbox', outboxId, actor || reqRec.initiatingProvenance, {
+            sourceActionRef: 'assets.acquisition_request.capitalize',
+            sourceRecordRef: `fixed_assets:${assetId}`,
+            sourceEventRef: `asset_events_outbox:${outboxId}`,
+            fallbackSystemActorId: 'system:assets.internal',
+          });
+        }
+      };
+
+      if (reqRec.allocationMode === 'APPEND_TO_ASSET') {
+        const target = p.targetAssetId
+          ? getAsset(p.targetAssetId)
+          : db.prepare('SELECT id FROM fixed_assets WHERE book_id = ? AND asset_code = ?').get(reqRec.entityId, String(p.targetAssetCode || ''));
+        if (!target) {
+          throw new AssetsError('Target fixed asset for APPEND_TO_ASSET not found.', 404, 'TARGET_ASSET_NOT_FOUND');
+        }
+        const targetId = target.id;
+        db.prepare('UPDATE fixed_assets SET cost_cents = cost_cents + ? WHERE id = ?').run(reqRec.netAmountCents, targetId);
+        createdAssetIds.push(targetId);
+        linkAndEmit(targetId, reqRec.netAmountCents, ` (additional capital invoice line ${reqRec.sourceInvoiceLineId})`);
+      } else if (reqRec.allocationMode === 'SPLIT_ASSETS') {
+        const allocs = Array.isArray(p.assetAllocations) ? p.assetAllocations : [];
+        for (let idx = 0; idx < allocs.length; idx += 1) {
+          const a = allocs[idx];
+          const code = String(a.assetCode || `FA-${reqRec.id}-${idx + 1}`).trim();
+          const res = capitalizeAsset({
+            bookId: reqRec.entityId,
+            assetCode: code,
+            name: a.name || `${p.description || code} (${idx + 1})`,
+            assetClass: a.assetClass || reqRec.assetClass,
+            acquisitionDate: reqRec.effectiveDate,
+            costCents: a.amountCents,
+            residualValueCents: a.residualValueCents ?? p.residualValueCents ?? 0,
+            usefulLifeMonths: a.usefulLifeMonths ?? p.usefulLifeMonths ?? 60,
+            depreciationMethod: a.depreciationMethod || p.depreciationMethod || 'STRAIGHT_LINE',
+            emitOutbox: false,
+            ledgerId: reqRec.ledgerId,
+            actor,
+          });
+          createdAssetIds.push(res.asset.id);
+          linkAndEmit(res.asset.id, a.amountCents, ` (split ${idx + 1}/${allocs.length})`);
+        }
+      } else {
+        const code = String(assetCode || `FA-AP-${reqRec.id}`).trim();
+        const res = capitalizeAsset({
+          bookId: reqRec.entityId,
+          assetCode: code,
+          name: name || p.description || code,
+          assetClass: reqRec.assetClass,
+          acquisitionDate: reqRec.effectiveDate,
+          costCents: reqRec.netAmountCents,
+          residualValueCents: residualValueCents ?? p.residualValueCents ?? 0,
+          usefulLifeMonths: usefulLifeMonths ?? p.usefulLifeMonths ?? 60,
+          depreciationMethod: depreciationMethod || p.depreciationMethod || 'STRAIGHT_LINE',
+          emitOutbox: false,
+          ledgerId: reqRec.ledgerId,
+          actor,
+        });
+        createdAssetIds.push(res.asset.id);
+        linkAndEmit(res.asset.id, reqRec.netAmountCents);
+      }
+
+      db.prepare(`
+        UPDATE asset_acquisition_requests
+        SET status = 'CAPITALIZED', asset_ids_json = ?, books_outbox_ids_json = ?, updated_at = ?
+        WHERE id = ?
+      `).run(JSON.stringify(createdAssetIds), JSON.stringify(createdOutboxIds), utcNowIso(), reqRec.id);
+
+      recordModuleAuditEvent(db, {
+        moduleKey: 'entry.assets',
+        category: 'operational.mutation',
+        action: 'entry.assets.acquisition_request.capitalized',
+        outcome: 'success',
+        tenantScope: { entityId: reqRec.entityId, ledgerId: reqRec.ledgerId },
+        identities: actorCtx,
+        links: {
+          sourceActionRef: 'entry.assets.acquisition_request.capitalized',
+          sourceRecordRef: `asset_acquisition_requests:${reqRec.id}`,
+          idempotencyKey: `fa_cap_req_${reqRec.id}`,
+        },
+        details: { assetIds: createdAssetIds, booksOutboxIds: createdOutboxIds },
+      });
+
+      return {
+        idempotentReplay: false,
+        request: getAcquisitionRequest(reqRec.id),
+        assets: createdAssetIds.map((id) => getAsset(id)),
+      };
+    });
+  }
+
+  function rejectAcquisitionRequest({ requestId, reason, actor = null } = {}) {
+    const reqRec = getAcquisitionRequest(requestId);
+    if (!reqRec) throw new AssetsError(`Acquisition request #${requestId} not found.`, 404, 'ACQUISITION_REQUEST_NOT_FOUND');
+    if (reqRec.status !== 'PENDING_REVIEW') {
+      throw new AssetsError(`Cannot reject acquisition request in status "${reqRec.status}".`, 409, 'INVALID_REQUEST_STATUS');
+    }
+    const cleanReason = String(reason || '').trim();
+    if (!cleanReason) throw new AssetsError('A rejection reason is required.', 400, 'REJECTION_REASON_REQUIRED');
+    const actorCtx = deriveAuthenticatedActorContext({ user: actor }, { moduleKey: 'entry.assets', allowSystem: true });
+
+    return withTransaction(db, () => {
+      db.prepare(`
+        UPDATE asset_acquisition_requests
+        SET status = 'REJECTED', rejection_reason = ?, updated_at = ?
+        WHERE id = ?
+      `).run(cleanReason, utcNowIso(), reqRec.id);
+
+      recordModuleAuditEvent(db, {
+        moduleKey: 'entry.assets',
+        category: 'operational.mutation',
+        action: 'entry.assets.acquisition_request.rejected',
+        outcome: 'rejected',
+        tenantScope: { entityId: reqRec.entityId, ledgerId: reqRec.ledgerId },
+        identities: actorCtx,
+        links: {
+          sourceActionRef: 'entry.assets.acquisition_request.rejected',
+          sourceRecordRef: `asset_acquisition_requests:${reqRec.id}`,
+          idempotencyKey: `fa_rej_req_${reqRec.id}`,
+        },
+        details: { reason: cleanReason },
+      });
+
+      return { request: getAcquisitionRequest(reqRec.id) };
+    });
+  }
+
   return {
     getAsset,
     capitalizeAsset,
     runMonthlyDepreciation,
     disposeAsset,
     dispatchAssetsOutbox,
+    getAcquisitionRequest,
+    listAcquisitionRequests,
+    receiveCapitalPurchaseRequest,
+    capitalizeAcquisitionRequest,
+    rejectAcquisitionRequest,
   };
 }

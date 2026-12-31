@@ -385,6 +385,68 @@ export function createPayablesApp({
     }
   });
 
+  router.post('/api/v1/invoices/:id/capital-purchase-requests', authMw, (req, res) => {
+    try {
+      const result = getContext(req).service.requestCapitalPurchaseForAsset({
+        ...(req.body ?? {}),
+        invoiceId: req.params.id,
+        actor: req.user,
+      });
+      res.status(result.deduplicated ? 200 : 201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/invoices/:id/capital-purchase-requests/reverse', authMw, (req, res) => {
+    try {
+      const result = getContext(req).service.reverseCapitalPurchaseRequest({
+        ...(req.body ?? {}),
+        invoiceId: req.params.id,
+        actor: req.user,
+      });
+      res.status(result.deduplicated ? 200 : 201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/capital-purchase-outbox', authMw, (req, res) => {
+    try {
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : null;
+      res.json({
+        requests: getContext(req).service.listCapitalPurchaseOutbox({
+          ledgerId: Number.isSafeInteger(ledgerId) && ledgerId > 0 ? ledgerId : null,
+          status: req.query.status || '',
+        }),
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/capital-purchase-outbox/dispatch', authMw, async (req, res) => {
+    try {
+      const baseUrl = resolveTrustedErpBooksBaseUrl(req);
+      const authHeaders = {};
+      if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+      if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : null;
+      const out = await getContext(req).service.dispatchCapitalPurchaseOutbox({
+        assetsBaseUrl: baseUrl,
+        authHeaders,
+        ledgerId: Number.isSafeInteger(ledgerId) && ledgerId > 0 ? ledgerId : null,
+        actor: req.user,
+      });
+      res.json(out);
+    } catch (err) {
+      if (err instanceof UntrustedServiceUrlError) {
+        return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      }
+      handleError(res, req, err);
+    }
+  });
+
   router.closeAll = () => {
     for (const { payablesDb } of dbCache.values()) {
       try { payablesDb.close(); } catch { /* ignore */ }

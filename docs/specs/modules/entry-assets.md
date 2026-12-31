@@ -384,3 +384,4 @@ Base path: `/assets/api/v1`.
 | `0.2` | `2026-12-20` | Audited fixed-asset capitalisation, depreciation, and disposal posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+| `1.2` | `2026-12-31` | Added authenticated Payables capital-purchase receiver (`POST /assets/api/v1/capital-purchase-requests` with `X-Entry-Module-Auth` HMAC verification), Assets-owned `asset_acquisition_requests` & `asset_source_links`, `SINGLE_ASSET`/`SPLIT_ASSETS`/`APPEND_TO_ASSET` capitalisation, rejection/reversal handling, and durable source linkage into downstream `ASSET_CAPITALIZED` Books outbox events. | `#1183` |

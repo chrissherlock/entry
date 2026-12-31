@@ -63,6 +63,52 @@ export function ensureAssetsSchema(db) {
       posted_at        TEXT,
       created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
+
+    CREATE TABLE IF NOT EXISTS asset_acquisition_requests (
+      id                         INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key            TEXT NOT NULL UNIQUE,
+      source_system              TEXT NOT NULL DEFAULT 'entry.books.ap',
+      source_invoice_id          INTEGER NOT NULL,
+      source_invoice_line_id     TEXT NOT NULL,
+      supplier_id                INTEGER NOT NULL,
+      supplier_name              TEXT NOT NULL DEFAULT '',
+      invoice_number             TEXT NOT NULL DEFAULT '',
+      entity_id                  TEXT NOT NULL DEFAULT 'default',
+      ledger_id                  INTEGER NOT NULL DEFAULT 1,
+      effective_date             TEXT NOT NULL,
+      currency                   TEXT NOT NULL DEFAULT 'AUD',
+      net_amount_cents           INTEGER NOT NULL CHECK (net_amount_cents > 0),
+      tax_cents                  INTEGER NOT NULL DEFAULT 0,
+      tax_treatment              TEXT NOT NULL DEFAULT 'NONE',
+      asset_class                TEXT NOT NULL DEFAULT 'EQUIPMENT',
+      allocation_mode            TEXT NOT NULL DEFAULT 'SINGLE_ASSET'
+                                   CHECK (allocation_mode IN ('SINGLE_ASSET', 'SPLIT_ASSETS', 'APPEND_TO_ASSET')),
+      payload_json               TEXT NOT NULL,
+      initiating_provenance_json TEXT NOT NULL DEFAULT '{}',
+      status                     TEXT NOT NULL DEFAULT 'PENDING_REVIEW'
+                                   CHECK (status IN ('PENDING_REVIEW', 'CAPITALIZED', 'REJECTED', 'REVERSED')),
+      rejection_reason           TEXT NOT NULL DEFAULT '',
+      asset_ids_json             TEXT NOT NULL DEFAULT '[]',
+      books_outbox_ids_json      TEXT NOT NULL DEFAULT '[]',
+      created_at                 TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      updated_at                 TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_asset_acq_req_source
+      ON asset_acquisition_requests(source_system, source_invoice_id, source_invoice_line_id);
+
+    CREATE TABLE IF NOT EXISTS asset_source_links (
+      id                     INTEGER PRIMARY KEY AUTOINCREMENT,
+      asset_id               INTEGER NOT NULL REFERENCES fixed_assets(id) ON DELETE RESTRICT,
+      acquisition_request_id INTEGER NOT NULL REFERENCES asset_acquisition_requests(id) ON DELETE RESTRICT,
+      source_system          TEXT NOT NULL DEFAULT 'entry.books.ap',
+      source_invoice_id      INTEGER NOT NULL,
+      source_invoice_line_id TEXT NOT NULL,
+      allocated_cents        INTEGER NOT NULL CHECK (allocated_cents > 0),
+      status                 TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'REVERSED')),
+      created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_asset_source_links_asset
+      ON asset_source_links(asset_id);
   `);
 }
 

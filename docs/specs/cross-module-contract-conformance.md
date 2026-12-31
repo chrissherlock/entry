@@ -142,3 +142,12 @@ Per [ADR-0036](../adr/0036-module-scoped-permission-isolation-and-inter-module-t
 - **Consumer-module-only authorisation:** Access is authorised strictly by a matching consumer-module capability/subrole (`403 MISSING_MODULE_CAPABILITY`) and never requires foreign-module user permissions; Admin Duty sessions are blocked fail-closed (`403 ADMIN_DUTY_OPERATIONAL_BLOCK`).
 - **Minimal non-sensitive projection:** Pickers (`books:tax_code`, `treasury:account`, `projects:project`, `stock:item`) expose only minimal reference metadata (`id`, `code`, `label`, `active`, plus `rate` for tax codes and `currency` for bank accounts) and never balances, BSB/account numbers, unit costs, margins, or ADR-0034 Sensitive Field Groups.
 - **Optional-module resilience:** Disabled or unconfigured optional modules (e.g., Projects or Stock) return `{ items: [], optionalModuleAvailable: false }` without blocking local workflows.
+
+---
+
+## 9. Payables-to-Assets Capital Purchase Hand-Off (`#1183`)
+
+- **Contract version & validator:** `PAYABLES_CAPITAL_PURCHASE_CONTRACT_VERSION = '1.0'` and `validatePayablesCapitalPurchaseRequest()` in `src/models/shared/cross-module-contracts.js` (`PAYABLES_CAPITAL_PURCHASE_REQUESTED`, `PAYABLES_CAPITAL_PURCHASE_REVERSED`).
+- **Producer & receiver:** Payables (`apps/payables/service.js` `requestCapitalPurchaseForAsset` / `dispatchCapitalPurchaseOutbox`, `payables_capital_purchase_outbox`) dispatches HMAC-signed requests (`X-Entry-Module-Auth`) to Assets (`POST /assets/api/v1/capital-purchase-requests`, `apps/assets/service.js` `receiveCapitalPurchaseRequest` / `capitalizeAcquisitionRequest` / `rejectAcquisitionRequest`).
+- **Ownership boundary:** Payables supplies approved invoice-line facts and explicit `CAPITAL` classification; Assets owns acquisition-request validation, fixed-asset identity (`fixed_assets`, `asset_source_links`), and capitalisation; Books owns downstream journal posting via `ASSET_CAPITALIZED` outbox events carrying durable `sourceInvoiceId`, `sourceInvoiceLineId`, and `acquisitionRequestId`.
+- **Verification:** `test/integration/cross-module/payables-assets-capital-purchase.test.js`.

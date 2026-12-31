@@ -10,6 +10,16 @@
 import crypto from 'node:crypto';
 import { dispatchSharedOutbox, attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
+import { signModuleDispatchHeader } from '../../packages/shared-config/index.js';
+import {
+  PAYABLES_CAPITAL_PURCHASE_CONTRACT_VERSION,
+  validatePayablesCapitalPurchaseRequest,
+} from '../../src/models/shared/cross-module-contracts.js';
+import {
+  deriveAuthenticatedActorContext,
+  recordModuleAuditEvent,
+  recordIntegrationLifecycleEvent,
+} from '../../src/models/shared/module-audit-adapter.js';
 
 export class PayablesError extends Error {
   constructor(message, status = 400, code = 'PAYABLES_ERROR', details = null) {
@@ -1092,11 +1102,371 @@ export function createPayablesService(db) {
     });
   }
 
+  /**
+   * Enqueue a versioned Payables-to-Assets capital purchase request for an
+   * approved supplier invoice line (#1183 AC-03.1).
+   */
+  function requestCapitalPurchaseForAsset({
+    invoiceId,
+    invoiceLineRef,
+    capitalClassification = 'CAPITAL',
+    assetClass = 'EQUIPMENT',
+    description = '',
+    netAmountCents = null,
+    taxCents = null,
+    taxTreatment = null,
+    allocationMode = 'SINGLE_ASSET',
+    assetAllocations = null,
+    targetAssetId = null,
+    targetAssetCode = null,
+    usefulLifeMonths = 60,
+    depreciationMethod = 'STRAIGHT_LINE',
+    residualValueCents = 0,
+    idempotencyKey = null,
+    actor = null,
+  } = {}) {
+    const inv = db
+      .prepare(`
+        SELECT i.id, i.book_id AS bookId, i.supplier_id AS supplierId,
+               s.legal_name AS supplierName, i.invoice_number_raw AS invoiceNumber,
+               i.invoice_date AS invoiceDate, i.currency, i.ledger_id AS ledgerId,
+               i.subtotal_cents AS subtotalCents, i.tax_cents AS taxCents,
+               i.tax_treatment AS taxTreatment, i.approval_status AS approvalStatus
+        FROM payables_invoices i
+        JOIN payables_suppliers s ON s.id = i.supplier_id
+        WHERE i.id = ?
+      `)
+      .get(Number(invoiceId));
+    if (!inv) throw new PayablesError(`Supplier invoice #${invoiceId} not found.`, 404, 'INVOICE_NOT_FOUND');
+    if (inv.approvalStatus !== 'APPROVED') {
+      throw new PayablesError('Only APPROVED supplier invoices may initiate a capital-purchase request.', 409, 'INVOICE_NOT_APPROVED');
+    }
+
+    const lineRef = String(invoiceLineRef || `inv:${inv.id}:line:1`).trim();
+    const resolvedNet = netAmountCents !== null && netAmountCents !== undefined
+      ? Math.round(Number(netAmountCents))
+      : inv.subtotalCents;
+    if (resolvedNet <= 0 || resolvedNet > inv.subtotalCents) {
+      throw new PayablesError(
+        `Capital purchase netAmountCents (${resolvedNet}) must be positive and not exceed invoice subtotal (${inv.subtotalCents}).`,
+        400,
+        'INVALID_CAPITAL_AMOUNT',
+      );
+    }
+
+    const resolvedTax = taxCents !== null && taxCents !== undefined ? Math.round(Number(taxCents)) : inv.taxCents;
+    const resolvedTaxTreatment = String(taxTreatment || inv.taxTreatment || 'NONE').toUpperCase();
+    const mode = String(allocationMode || 'SINGLE_ASSET').toUpperCase();
+    const idem = String(idempotencyKey || `ap_capex_${inv.ledgerId}_${inv.id}_${lineRef}`).trim();
+
+    const actorCtx = deriveAuthenticatedActorContext({ user: actor }, { moduleKey: 'entry.books.ap', allowSystem: true });
+    const payload = {
+      contractVersion: PAYABLES_CAPITAL_PURCHASE_CONTRACT_VERSION,
+      eventType: 'PAYABLES_CAPITAL_PURCHASE_REQUESTED',
+      idempotencyKey: idem,
+      sourceSystem: 'entry.books.ap',
+      entityId: inv.bookId,
+      ledgerId: inv.ledgerId,
+      sourceInvoiceId: inv.id,
+      sourceInvoiceLineId: lineRef,
+      supplierId: inv.supplierId,
+      supplierName: inv.supplierName,
+      invoiceNumber: inv.invoiceNumber,
+      effectiveDate: inv.invoiceDate,
+      currency: inv.currency,
+      capitalClassification: String(capitalClassification || '').toUpperCase(),
+      assetClass: String(assetClass || 'EQUIPMENT').toUpperCase(),
+      description: String(description || `Capital purchase from ${inv.supplierName} (${inv.invoiceNumber})`).trim(),
+      netAmountCents: resolvedNet,
+      taxCents: resolvedTax,
+      taxTreatment: resolvedTaxTreatment,
+      allocationMode: mode,
+      ...(Array.isArray(assetAllocations) ? { assetAllocations } : {}),
+      ...(targetAssetId ? { targetAssetId: Number(targetAssetId) } : {}),
+      ...(targetAssetCode ? { targetAssetCode: String(targetAssetCode).trim() } : {}),
+      usefulLifeMonths: Math.max(1, Math.round(Number(usefulLifeMonths || 60))),
+      depreciationMethod: String(depreciationMethod || 'STRAIGHT_LINE').toUpperCase(),
+      residualValueCents: Math.max(0, Math.round(Number(residualValueCents || 0))),
+      initiatingPrincipal: actorCtx.initiatingPrincipal,
+    };
+
+    const validation = validatePayablesCapitalPurchaseRequest(payload);
+    if (!validation.valid) {
+      throw new PayablesError(validation.errors.join(' '), 400, 'INVALID_CAPITAL_PURCHASE_CONTRACT', { errors: validation.errors });
+    }
+
+    return withTransaction(db, () => {
+      const existing = db
+        .prepare('SELECT * FROM payables_capital_purchase_outbox WHERE idempotency_key = ?')
+        .get(idem);
+      if (existing) {
+        return {
+          deduplicated: true,
+          outboxId: existing.id,
+          idempotencyKey: existing.idempotency_key,
+          status: existing.status,
+          payload: JSON.parse(existing.payload_json),
+        };
+      }
+
+      const info = db
+        .prepare(`
+          INSERT INTO payables_capital_purchase_outbox (
+            idempotency_key, event_type, invoice_id, invoice_line_ref, supplier_id,
+            entity_id, ledger_id, effective_date, currency, net_amount_cents,
+            tax_cents, tax_treatment, asset_class, allocation_mode, payload_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          idem,
+          payload.eventType,
+          inv.id,
+          lineRef,
+          inv.supplierId,
+          inv.bookId,
+          inv.ledgerId,
+          inv.invoiceDate,
+          inv.currency,
+          resolvedNet,
+          resolvedTax,
+          resolvedTaxTreatment,
+          payload.assetClass,
+          mode,
+          JSON.stringify(payload),
+        );
+      const outboxId = Number(info.lastInsertRowid);
+
+      recordModuleAuditEvent(db, {
+        moduleKey: 'entry.books.ap',
+        category: 'operational.mutation',
+        action: 'entry.books.ap.capital_purchase.request',
+        outcome: 'success',
+        tenantScope: { entityId: inv.bookId, ledgerId: inv.ledgerId },
+        identities: actorCtx,
+        links: {
+          sourceActionRef: 'entry.books.ap.capital_purchase.request',
+          sourceRecordRef: `payables_invoices:${inv.id}:${lineRef}`,
+          sourceEventRef: `payables_capital_purchase_outbox:${outboxId}`,
+          idempotencyKey: idem,
+        },
+        details: { invoiceId: inv.id, invoiceLineRef: lineRef, netAmountCents: resolvedNet, allocationMode: mode },
+      });
+
+      return {
+        deduplicated: false,
+        outboxId,
+        idempotencyKey: idem,
+        status: 'pending',
+        payload,
+      };
+    });
+  }
+
+  /**
+   * Enqueue a capital-purchase reversal / credit-note notice to Assets (#1183 AC-03.1).
+   */
+  function reverseCapitalPurchaseRequest({
+    invoiceId,
+    invoiceLineRef,
+    reason,
+    effectiveDate = utcNowIso().slice(0, 10),
+    idempotencyKey = null,
+    actor = null,
+  } = {}) {
+    const inv = db
+      .prepare('SELECT id, book_id AS bookId, supplier_id AS supplierId, ledger_id AS ledgerId, currency FROM payables_invoices WHERE id = ?')
+      .get(Number(invoiceId));
+    if (!inv) throw new PayablesError(`Supplier invoice #${invoiceId} not found.`, 404, 'INVOICE_NOT_FOUND');
+
+    const lineRef = String(invoiceLineRef || `inv:${inv.id}:line:1`).trim();
+    const idem = String(idempotencyKey || `ap_capex_rev_${inv.ledgerId}_${inv.id}_${lineRef}`).trim();
+    const actorCtx = deriveAuthenticatedActorContext({ user: actor }, { moduleKey: 'entry.books.ap', allowSystem: true });
+
+    const payload = {
+      contractVersion: PAYABLES_CAPITAL_PURCHASE_CONTRACT_VERSION,
+      eventType: 'PAYABLES_CAPITAL_PURCHASE_REVERSED',
+      idempotencyKey: idem,
+      sourceSystem: 'entry.books.ap',
+      entityId: inv.bookId,
+      ledgerId: inv.ledgerId,
+      sourceInvoiceId: inv.id,
+      sourceInvoiceLineId: lineRef,
+      effectiveDate: String(effectiveDate).slice(0, 10),
+      reason: String(reason || '').trim(),
+      initiatingPrincipal: actorCtx.initiatingPrincipal,
+    };
+
+    const validation = validatePayablesCapitalPurchaseRequest(payload);
+    if (!validation.valid) {
+      throw new PayablesError(validation.errors.join(' '), 400, 'INVALID_CAPITAL_PURCHASE_REVERSAL', { errors: validation.errors });
+    }
+
+    return withTransaction(db, () => {
+      const existing = db
+        .prepare('SELECT * FROM payables_capital_purchase_outbox WHERE idempotency_key = ?')
+        .get(idem);
+      if (existing) {
+        return { deduplicated: true, outboxId: existing.id, idempotencyKey: existing.idempotency_key, status: existing.status, payload: JSON.parse(existing.payload_json) };
+      }
+
+      const info = db
+        .prepare(`
+          INSERT INTO payables_capital_purchase_outbox (
+            idempotency_key, event_type, invoice_id, invoice_line_ref, supplier_id,
+            entity_id, ledger_id, effective_date, currency, net_amount_cents,
+            tax_cents, tax_treatment, asset_class, allocation_mode, payload_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'NONE', 'REVERSAL', 'SINGLE_ASSET', ?)
+        `)
+        .run(idem, payload.eventType, inv.id, lineRef, inv.supplierId, inv.bookId, inv.ledgerId, payload.effectiveDate, inv.currency, JSON.stringify(payload));
+      const outboxId = Number(info.lastInsertRowid);
+
+      return { deduplicated: false, outboxId, idempotencyKey: idem, status: 'pending', payload };
+    });
+  }
+
+  function listCapitalPurchaseOutbox({ ledgerId = null, status = '' } = {}) {
+    const cleanStatus = String(status || '').trim();
+    return db
+      .prepare(`
+        SELECT id, idempotency_key AS idempotencyKey, event_type AS eventType,
+               invoice_id AS invoiceId, invoice_line_ref AS invoiceLineRef,
+               supplier_id AS supplierId, entity_id AS entityId, ledger_id AS ledgerId,
+               effective_date AS effectiveDate, currency, net_amount_cents AS netAmountCents,
+               tax_cents AS taxCents, tax_treatment AS taxTreatment, asset_class AS assetClass,
+               allocation_mode AS allocationMode, status, attempts, last_error AS lastError,
+               assets_request_id AS assetsRequestId, assets_asset_ids_json AS assetsAssetIdsJson,
+               acknowledged_at AS acknowledgedAt, created_at AS createdAt
+        FROM payables_capital_purchase_outbox
+        WHERE (? IS NULL OR ledger_id = ?) AND (? = '' OR status = ?)
+        ORDER BY id DESC LIMIT 100
+      `)
+      .all(ledgerId, ledgerId, cleanStatus, cleanStatus)
+      .map((r) => ({ ...r, assetsAssetIds: JSON.parse(r.assetsAssetIdsJson || '[]') }));
+  }
+
+  /**
+   * Dispatch pending/failed Payables capital-purchase requests to Assets over the
+   * signed inter-module boundary (#1183 AC-03.1).
+   */
+  async function dispatchCapitalPurchaseOutbox({
+    assetsBaseUrl = null,
+    authHeaders = {},
+    moduleGuid = '',
+    fetchImpl = globalThis.fetch,
+    sendToAssets = null,
+    limit = 25,
+    ledgerId = null,
+    actor = null,
+  } = {}) {
+    const rows = db
+      .prepare(`
+        SELECT * FROM payables_capital_purchase_outbox
+        WHERE status IN ('pending', 'failed') AND (? IS NULL OR ledger_id = ?)
+        ORDER BY id ASC LIMIT ?
+      `)
+      .all(ledgerId, ledgerId, Math.max(1, Math.min(100, Number(limit) || 25)));
+
+    const results = [];
+    for (const row of rows) {
+      const payload = JSON.parse(row.payload_json);
+      const sig = signModuleDispatchHeader({
+        moduleKey: 'entry.books.ap',
+        moduleGuid: String(moduleGuid || ''),
+        idempotencyKey: row.idempotency_key,
+      });
+      const signedHeaders = {
+        ...authHeaders,
+        'Content-Type': 'application/json',
+        'X-Entry-Module-Key': 'entry.books.ap',
+        'X-Module-Guid': String(moduleGuid || ''),
+        'X-Idempotency-Key': row.idempotency_key,
+        'X-Entry-Module-Auth': sig,
+      };
+
+      try {
+        let resp;
+        if (typeof sendToAssets === 'function') {
+          resp = await sendToAssets({ payload, headers: signedHeaders });
+        } else {
+          if (!assetsBaseUrl) {
+            throw new PayablesError('assetsBaseUrl or sendToAssets adapter is required.', 500, 'ASSETS_ENDPOINT_UNCONFIGURED');
+          }
+          const httpRes = await fetchImpl(`${String(assetsBaseUrl).replace(/\/+$/, '')}/assets/api/v1/capital-purchase-requests`, {
+            method: 'POST',
+            headers: signedHeaders,
+            body: JSON.stringify(payload),
+          });
+          const body = await httpRes.json().catch(() => ({}));
+          resp = { ok: httpRes.ok, status: httpRes.status, body };
+        }
+
+        if (resp?.ok) {
+          const reqData = resp.body?.request || resp.body || {};
+          const nextStatus = row.event_type === 'PAYABLES_CAPITAL_PURCHASE_REVERSED' ? 'reversed' : 'acknowledged';
+          db.prepare(`
+            UPDATE payables_capital_purchase_outbox
+            SET status = ?, attempts = attempts + 1, last_error = '',
+                assets_request_id = ?, assets_asset_ids_json = ?, acknowledged_at = ?
+            WHERE id = ?
+          `).run(
+            nextStatus,
+            reqData.id ? Number(reqData.id) : null,
+            JSON.stringify(reqData.assetIds || []),
+            utcNowIso(),
+            row.id,
+          );
+          recordIntegrationLifecycleEvent(db, {
+            moduleKey: 'entry.books.ap',
+            lifecycleStage: 'acknowledged',
+            outcome: 'success',
+            entityId: row.entity_id,
+            ledgerId: row.ledger_id,
+            initiatingPrincipal: payload.initiatingPrincipal,
+            dispatcherActorId: actor?.id ? String(actor.id) : 'worker:payables-capex-dispatcher',
+            postingAuthority: 'entry.assets.capital_purchase_receiver',
+            sourceEventRef: `payables_capital_purchase_outbox:${row.id}`,
+            idempotencyKey: `${row.idempotency_key}:ack:${row.attempts + 1}`,
+          });
+          results.push({ outboxId: row.id, status: nextStatus, assetsRequestId: reqData.id || null });
+        } else if (Number(resp?.status) >= 400 && Number(resp?.status) < 500) {
+          const errMsg = String(resp?.body?.error || `Receiver rejected (${resp?.status})`);
+          db.prepare(`
+            UPDATE payables_capital_purchase_outbox
+            SET status = 'rejected', attempts = attempts + 1, last_error = ?
+            WHERE id = ?
+          `).run(errMsg, row.id);
+          results.push({ outboxId: row.id, status: 'rejected', error: errMsg });
+        } else {
+          const errMsg = String(resp?.body?.error || `Transient delivery failure (${resp?.status || 'network'})`);
+          db.prepare(`
+            UPDATE payables_capital_purchase_outbox
+            SET status = 'failed', attempts = attempts + 1, last_error = ?
+            WHERE id = ?
+          `).run(errMsg, row.id);
+          results.push({ outboxId: row.id, status: 'failed', error: errMsg });
+        }
+      } catch (err) {
+        const errMsg = String(err?.message || 'Dispatch failed');
+        db.prepare(`
+          UPDATE payables_capital_purchase_outbox
+          SET status = 'failed', attempts = attempts + 1, last_error = ?
+          WHERE id = ?
+        `).run(errMsg, row.id);
+        results.push({ outboxId: row.id, status: 'failed', error: errMsg });
+      }
+    }
+    return { dispatched: results.length, results };
+  }
+
   return {
     createSupplier,
     createPurchaseOrder,
     recordReceipt,
     captureAndMatchInvoice,
+    requestCapitalPurchaseForAsset,
+    reverseCapitalPurchaseRequest,
+    listCapitalPurchaseOutbox,
+    dispatchCapitalPurchaseOutbox,
     createPaymentBatch,
     addPaymentItem,
     listPaymentBatchItems,
