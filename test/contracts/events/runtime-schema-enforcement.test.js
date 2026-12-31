@@ -148,6 +148,16 @@ test('#1205 AC-03.1: Stock cost-revaluation v1 contract validates immutable line
   assert.equal(valid.valid, true, valid.errors.join('; '));
   assert.equal(valid.schemaId, 'entry://schemas/books/ledger-event/stock.inventory.cost.revalued/v1');
 
+  const validWeightedAverageDecrease = validateLiveLedgerEventContract(envelope({
+    ...basePayload,
+    originalEventType: 'STOCK_INVENTORY_COUNT_ADJUSTED',
+    costingMethod: 'weighted_average',
+    recordedCostCents: 13250,
+    recalculatedCostCents: 12500,
+    costDeltaCents: -750,
+  }), { supportedEventTypes: SUPPORTED_LEDGER_EVENT_TYPES });
+  assert.equal(validWeightedAverageDecrease.valid, true, validWeightedAverageDecrease.errors.join('; '));
+
   const invalidPayloads = [
     { costDeltaCents: -750 }, // signed delta does not reconcile
     { costDeltaCents: 0 }, // zero deltas must not produce events
