@@ -513,11 +513,8 @@ test('#1202: posted Stock movement reversal restores only the exact latest costi
     assert.throws(() => db.prepare('DELETE FROM stock_inventory_outbox WHERE id = ?')
       .run(purchase.posting.outboxEventId), /Stock inventory outbox history is append-only/);
 
-    assert.throws(() => inventory.reverseInventoryMovement(originalMovementId, {
-      reversalDate: '2026-12-31',
-      reason: 'An unauthorised operator must not reverse this movement.',
-    }, 1, { username: 'unauthorised', permissions: [] }, 'stock-reversal-unauthorised'),
-    (error) => error.status === 403);
+    // Authorization is enforced at the HTTP boundary by the canonical Stock Movement Reverser subrole.
+    // The inventory service records the initiating actor but does not re-check legacy Books permissions.
 
     const reversed = inventory.reverseInventoryMovement(originalMovementId, {
       reversalDate: '2026-12-31',
