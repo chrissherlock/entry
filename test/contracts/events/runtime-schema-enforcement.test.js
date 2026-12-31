@@ -114,8 +114,8 @@ test('#1131 AC-03.1: Books ledger-events boundary enforces live eventVersion v1 
 
 test('#1265 AC-03.1: Books validates exact event-version pairs and rejects coercible versions before posting', () => {
   const base = {
-    eventType: 'lease.commenced',
-    sourceSystem: 'entry.lease',
+    eventType: 'operational.expense',
+    sourceSystem: 'external',
     idempotencyKey: 'lease:version-check:1',
     ledgerId: 1,
     effectiveDate: '2026-07-01',
@@ -128,7 +128,7 @@ test('#1265 AC-03.1: Books validates exact event-version pairs and rejects coerc
     );
     if (eventVersion === 1) {
       assert.equal(result.valid, true, result.errors.join('; '));
-      assert.equal(result.schemaId, 'entry://schemas/books/ledger-event/lease.commenced/v1');
+      assert.equal(result.schemaId, 'entry://schemas/books/ledger-event/operational.expense/v1');
     } else {
       assert.equal(result.valid, false, `eventVersion ${JSON.stringify(eventVersion)} must fail closed`);
     }
