@@ -1209,7 +1209,9 @@ test('Stock cost-revaluation batch manifest enforces independent ledger-scoped c
       3
     );
     assert.deepEqual(
-      db.prepare('SELECT ledger_id AS ledgerId, correction_id AS correctionId, replay_id AS replayId FROM stock_inventory_cost_revaluation_batches ORDER BY ledger_id, correction_id').all(),
+      db.prepare('SELECT ledger_id AS ledgerId, correction_id AS correctionId, replay_id AS replayId FROM stock_inventory_cost_revaluation_batches ORDER BY ledger_id, correction_id')
+        .all()
+        .map((row) => ({ ...row })),
       [
         { ledgerId: 1, correctionId: 71, replayId: replayA },
         { ledgerId: 1, correctionId: 72, replayId: replayB },
