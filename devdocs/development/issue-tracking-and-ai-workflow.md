@@ -47,7 +47,7 @@ Before creating a child:
 
 If the child cannot be described as a concrete deliverable, do not create it yet.
 
-## 2.4 Parent-first, depth-first issue-resolution workflow
+## 2.4 Parent-first, dependency-aware issue-resolution workflow
 
 The issue hierarchy is an execution order, not merely a reporting structure. When asked to fix an issue, use this parent-first, depth-first sequence:
 
@@ -59,7 +59,7 @@ The issue hierarchy is an execution order, not merely a reporting structure. Whe
 6. **On continuation, reassess the parent.** Determine whether the newly completed child, together with work already done, now allows the parent to be completed directly. If so, implement/verify the remaining parent-owned integration work and close only when all parent-level criteria pass. Otherwise select the next unblocked child and repeat.
 7. **Close upward, never by assumption.** A child's closure does not automatically close its parent. A parent closes only after all required child deliverables are reviewed, all child links/checklists are reconciled, and the parent's own integration/system-outcome acceptance criteria are verified. Then return to the parent's parent and repeat the same reassessment.
 
-Existing children do not automatically mean the agent should skip the parent-first assessment. Conversely, completing parent-owned work does not authorise silently ignoring required child deliverables: distinguish required children from optional/adjacent follow-up work and preserve the latter as separate tracked work. Do not process siblings in parallel or continue past the user pause point unless the user explicitly asks for a broader uninterrupted run.
+Existing children do not automatically mean the agent should skip the parent-first assessment. Conversely, completing parent-owned work does not authorise silently ignoring required child deliverables: distinguish required children from optional/adjacent follow-up work and preserve the latter as separate tracked work. Process sibling issues in dependency order by default. Sibling issues may run in parallel only when the parent issue declares them in a parallel-safe execution group, their conflict surfaces are isolated or coordinated, and the user has explicitly authorised concurrent sibling execution. Do not continue past the user pause point unless the user explicitly asks for a broader uninterrupted run.
 
 The acceptance-gate standard applies independently at every level: parent issues carry system outcomes and a complete nested child-issues checklist; each child carries its own deliverable and hierarchical acceptance gates. A progression instruction applies to the specifically named current issue only; it does not silently authorise batched execution of every descendant. If a child itself is too large and cohesive to split, request the same explicit progression authorisation when that child becomes the active issue.
 
@@ -118,7 +118,7 @@ After the metadata table, use the following section order. This sequence is norm
 5. **Parent / hierarchy** — parent link, issue role, ownership boundary and reason for the hierarchy. Keep this distinct from blocking dependencies.
 6. **Documentation impact and required updates** — identify canonical documents to create/update, the expected change and owning workstream; explicitly state `None — [reason]` when no documentation change is warranted. Mandatory for every issue.
 7. **Acceptance criteria** — stable outcome groups and independently verifiable granular gates where the work warrants them. Keep the acceptance contract here; do not mix mutable gate status/evidence tables into the criteria themselves.
-8. **Acceptance execution order** — mandatory for every issue with acceptance criteria. Define and follow the sequential order for groups and granular gates; keep the next action at the earliest incomplete, unblocked gate and record any justified exception.
+8. **Acceptance execution order** — mandatory for every issue with acceptance criteria. Define the dependency graph, execution waves, parallel-safe lanes, shared-resource coordination and integration barriers. Keep the next action at the earliest incomplete unblocked lane and record justified exceptions.
 9. **Live granular acceptance-gate progress** — required for substantial issues with hierarchical/multiple granular gates. This first-class issue-description section contains the live meter, group summary, per-gate statuses, exact evidence, blockers, approved N/A/deferred dispositions and concise update history. It must immediately follow Acceptance execution order and precede Current status. Do not put this dashboard in a comment.
 10. **Current status** — concise current snapshot separating implementation from verification, blockers and next action.
 11. **Work plan / next actions** — ordered, actionable next steps; do not turn this into a speculative diary.
@@ -131,32 +131,65 @@ After the metadata table, use the following section order. This sequence is norm
 
 ## Acceptance execution order
 
-Acceptance criteria define a **sequential execution contract**, not merely a collection of independently selectable priorities. Execute them in their authored order:
+Acceptance execution is a dependency-ordered plan, not an assumed single-file queue. Model granular acceptance gates as a directed acyclic graph (DAG): each gate is a node, and each genuine blocking prerequisite is a directed edge from prerequisite to dependent. The plan must make both the required order and safe parallel work explicit.
 
-1. Start with the first acceptance group (AC-01) and work through its granular gates in their listed order. Complete the foundational contract and its required verification before advancing to the next group.
-2. Do not skip ahead to a later group because it appears more urgent, has more visible implementation work, is easier to test, or is associated with a high-priority defect. Priority and execution order are distinct: priority classifies importance; this section governs the order in which the issue's acceptance contract is established and verified.
-3. Within a group, work through granular gates in their listed order. Consecutive gates may be batched when that is coherent and safe, but batching must preserve their logical order and each gate's independent evidence and status.
-4. Advance to the next group only when the current group's required granular gates are VERIFIED, their evidence is recorded, and the group outcome has been reviewed and accepted. A written or approved policy is not implementation evidence; authored code or tests are not execution evidence.
-5. If a gate is blocked by a genuine prerequisite, record the blocker, its evidence, the dependency and the next action. Do not silently bypass it. A later gate may be worked on out of sequence only when it is demonstrably necessary to remove that blocker or when the acceptance contract explicitly declares an independent prerequisite; record the reason and return to the earliest incomplete gate as soon as the blocker is resolved.
-6. If the authored order is technically wrong, incomplete or inconsistent with dependencies, stop at the affected boundary and propose a specific acceptance-order correction. Update the Acceptance criteria and live progress dashboard together after the correction is agreed; do not silently reorder criteria during implementation.
-7. Keep the next action anchored to the earliest incomplete, unblocked gate. Report any later work already implemented as ahead-of-sequence work; do not count it as accepted until its place in the ordered progression is reached and its evidence is reviewed.
+### Required execution classification
 
-This order applies to every issue, including urgent or high-priority work. A genuine safety or data-integrity concern may require pausing the current action and taking the minimum necessary containment step; record why the normal sequence was interrupted, keep the scope bounded, and resume at the earliest incomplete gate. The live progress dashboard must make the current execution position and any approved exception visible.
+Every granular gate must declare one of these classifications in addition to its six acceptance points:
+
+- **SEQUENTIAL:** Must wait for one or more named prerequisite gates. It has no parallel group.
+- **PARALLEL:** Has no direct or transitive dependency on another gate in the same execution wave, and its mutable implementation/test/documentation surfaces do not conflict with other gates in that wave.
+- **PARALLEL — COORDINATED:** Its outcome is independent, but it shares files, interfaces, schemas, fixtures, environments or other mutable resources with another gate. State the ownership split, edit boundary or integration coordination needed to prevent conflicting changes.
+- **INTEGRATION:** Depends on multiple upstream gates and verifies their combined result. It cannot be accepted until every required upstream gate has passed.
+
+Every gate must also state its parallel group (for example PG-01, or None), its direct Dependencies by stable AC ID, and its conflict surface (specific files, APIs, schemas, fixtures, environments or None). Use the six-point Dependencies field for the actual prerequisite IDs and reasons. Do not use numbering or group order as an implied dependency.
+
+### Required dependency and parallelism plan
+
+For every issue with multiple granular gates, include a compact execution plan under this section. Use a table or Mermaid dependency graph where that improves clarity. The plan must show:
+
+| Field | Required meaning |
+|---|---|
+| Gate / lane | Stable AC ID or parallel-group ID |
+| Direct prerequisites | Exact AC IDs that must pass first, or None |
+| Execution classification | SEQUENTIAL, PARALLEL, PARALLEL — COORDINATED or INTEGRATION |
+| Parallel group | Shared group ID, or None |
+| Conflict surface / coordination | Shared mutable resources and the isolation or coordination plan, or None |
+| Acceptance barrier | What must pass before dependent or integration work starts |
+
+A parallel group is a set of currently unblocked gates that can proceed concurrently. Gates may share a parallel group only when there is no dependency path between them. A dependency declared anywhere in the DAG takes precedence over a parallel-group label. If the conflict surface is shared, classify the gates as PARALLEL — COORDINATED and state how edits, ownership and integration will be isolated. If safe isolation cannot be established, classify the gates as SEQUENTIAL.
+
+Do not infer parallel safety merely because gates have different IDs, owners or test commands. Check source files, generated files, public interfaces, migrations, fixtures, documentation ownership, shared test state, runtime environments and merge dependencies. Distinguish logical independence from merge independence.
+
+### Scheduling and acceptance rules
+
+1. Execute only gates whose direct prerequisites are VERIFIED with their required evidence. A gate with no prerequisites is immediately eligible.
+2. Gates in the same PARALLEL group may be implemented and verified concurrently when their declared conflict controls are in place. Use separate branches/worktrees or clearly partitioned ownership; do not have contributors overwrite the same branch or issue body concurrently.
+3. Within each execution lane, retain the one-granular-gate-at-a-time implementation, evidence, report and exact-head CI cadence below. Parallel lanes do not combine their acceptance decisions: update and assess every gate independently.
+4. A single agent must not silently start concurrent implementation lanes. Concurrent execution by multiple agents/contributors, or orchestration of multiple lanes by one agent, requires explicit user authorisation and an issue plan that declares the lanes parallel-safe. The user may authorise a wider parallel run once; do not ask again for every gate in that approved plan.
+5. A gate classified PARALLEL — COORDINATED may run concurrently only after its named conflict controls, file ownership and integration method are agreed. Otherwise serialize it.
+6. An INTEGRATION gate starts only after all of its declared upstream gates are VERIFIED and their exact evidence is recorded. It verifies the combined behaviour and does not replace the individual gate acceptance records.
+7. Do not skip a prerequisite because a dependent gate is urgent, easy or already implemented. If a genuine blocker requires out-of-order work, record the reason and return to the earliest incomplete eligible lane when the blocker is removed.
+8. If the DAG is cyclic, incomplete or inconsistent with the technical design, stop and correct the acceptance dependencies before implementation. Update Acceptance criteria, this execution plan and the live progress dashboard together.
+9. A group checkbox is accepted only when all required gates in that group are VERIFIED and the group outcome is reviewed. Parallel completion does not weaken this acceptance barrier.
+
+The execution plan must identify the current eligible gates, blocked gates and next integration barrier. A safety or data-integrity concern may require a bounded containment action outside the normal plan. Record why, then resume the earliest incomplete eligible lane.
 
 ### One-gate execution, pause-and-report and CI progression (mandatory)
 
-Execute one granular acceptance gate at a time. Do not combine the implementation or acceptance decision for multiple gates into one progression step.
+Keep the one-gate execution cadence within each lane. Do not combine implementation or acceptance decisions for different gates. Declared independent lanes may progress concurrently only under the authorisation and conflict controls in the dependency plan.
 
-For each gate, follow this exact sequence:
+For each gate in each lane, follow this exact sequence:
 
-1. **Complete one gate:** Implement only the current granular gate within its bounded scope. Run its focused tests and required local checks. Do not bundle implementation of the next gate.
-2. **Update the issue:** Synchronise the acceptance checkbox, live progress row, exact test evidence, current status, work plan, PR/commit register, evidence section and update log. Re-fetch and inspect the complete issue for consistency.
-3. **Report and submit for CI:** Pause and report exactly what changed, what was tested (include commands and results), what evidence was recorded, and the CI state. Then submit/push the current gate's change so required CI runs. This is a reporting pause, not a request for approval.
-4. **Prepare the next gate while CI runs:** Preparation only is allowed: read the next gate, inspect its dependencies and relevant code/tests, identify risks, and draft a bounded implementation plan. Do not implement it, modify its tests, or start another acceptance change while required CI for the current gate is pending.
-5. **Advance only on exact-head green CI:** Start the next authorised gate only after all required CI for the current gate has passed for the exact current commit/PR head. A green result for an earlier SHA does not validate later changes. Do not merge or mark the gate VERIFIED while required CI is pending, failing or cancelled.
-6. **Stop on failure:** If CI fails, is cancelled, or reveals flaky tests, stop progression. Diagnose and fix the current gate's failure, rerun focused verification, update the issue/evidence and obtain a successful CI result for the resulting exact head before advancing.
+1. **Complete one gate:** Implement only the current granular gate within its bounded scope. Run its focused tests and required local checks.
+2. **Update the issue:** Synchronise that gate's acceptance checkbox, live progress row, exact test evidence, lane status, work plan, PR/commit register, evidence section and update log. Coordinate issue-body updates through one owner. Re-fetch and inspect the complete issue for consistency.
+3. **Report and submit for CI:** Report exactly what changed, what was tested (include commands and results), what evidence was recorded, and the CI state. Submit/push that lane's change so required CI runs. This is a reporting boundary, not a request for approval.
+4. **Prepare the next gate in the same lane while CI runs:** Inspect its requirements and dependencies and draft a bounded plan. Do not implement the next gate in that lane or modify its tests while required CI for the current gate is pending. Other independently authorised lanes may continue.
+5. **Advance within the lane only on exact-head green CI:** All required CI for that lane's current commit/PR head must pass before that lane advances or merges. Do not mark the gate VERIFIED while required CI is pending, failing or cancelled.
+6. **Stop that lane on failure:** If CI fails, is cancelled or reveals flaky tests, stop progression in the affected lane. Diagnose and fix the current gate, rerun focused verification, update its evidence and obtain successful CI for the resulting exact head. Other lanes may continue only if the failure does not invalidate their dependencies or shared assumptions.
+7. **Integrate only at the declared barrier:** Reconcile parallel branches against the latest base, resolve conflicts, run the combined integration verification and then accept the INTEGRATION gate. A green result on one lane does not validate another lane or the combined result.
 
-Parallel CI jobs are encouraged when they validate the same unchanged commit. Do not create overlapping acceptance changes on different heads merely to hide CI latency: this obscures failure attribution, can invalidate earlier green results, and increases rework and conflict risk.
+Parallel CI jobs may validate the same unchanged commit. Do not create competing heads for the same lane or modify shared files concurrently without the declared coordination plan.
 
 ### Execution-ready acceptance gates and efficient verification (mandatory)
 
@@ -450,7 +483,17 @@ Write every independently actionable acceptance criterion or granular sub-gate u
 
 Use the six labels verbatim and retain the numbering even when a point is concise. If a point genuinely does not apply, write **None — [brief reason]** rather than silently omitting it. Do not use “Required evidence” as a restatement of the test plan: Verification says how the criterion is tested; Required evidence says what results and artefacts must be retained to prove it passed.
 
-Apply this structure to standalone criteria and granular sub-gates. A parent/group checkbox that represents an independently accepted system outcome also uses the structure. A purely organizational heading that has no acceptance checkbox and is not itself an outcome is not a criterion and does not need the six points.\n\n**The six points are the required structure, not a maximum.** Add further numbered or clearly labelled points whenever additional instructions are needed to make the criterion complete, unambiguous and actionable. Use extra points for material constraints, expected behaviour, edge cases, sequencing, exclusions, ownership boundaries, operational steps or other requirements that do not fit clearly under the six standard headings. Do not omit, merge or weaken any of the six required points to make room; retain their order and add only the detail needed. Clarity, completeness and testability take precedence over keeping a criterion to exactly six points.\n
+Apply this structure to standalone criteria and granular sub-gates. A parent/group checkbox that represents an independently accepted system outcome also uses the structure. A purely organizational heading that has no acceptance checkbox and is not itself an outcome is not a criterion and does not need the six points.
+
+### Mandatory execution metadata for every granular gate
+
+After the six required points, add these concise fields. They do not replace or weaken the six-point acceptance contract:
+
+7. **Execution classification:** One of SEQUENTIAL, PARALLEL, PARALLEL — COORDINATED or INTEGRATION.
+8. **Parallel group:** The stable group ID for concurrent work, or None.
+9. **Conflict surface / coordination:** Exact shared files, interfaces, schemas, fixtures, environments or documentation surfaces, plus the required ownership/isolation plan; or None.
+
+The Dependencies point must name direct prerequisite AC IDs and explain why they block this gate. Do not list merely related work as a dependency. A gate with no direct prerequisite may still have a transitive dependency through another gate; the execution graph determines overall readiness. Every declared parallel group must be a valid set of independent, currently unblocked gates, not a cosmetic label.\n\n**The six points are the required structure, not a maximum.** Add further numbered or clearly labelled points whenever additional instructions are needed to make the criterion complete, unambiguous and actionable. Use extra points for material constraints, expected behaviour, edge cases, sequencing, exclusions, ownership boundaries, operational steps or other requirements that do not fit clearly under the six standard headings. Do not omit, merge or weaken any of the six required points to make room; retain their order and add only the detail needed. Clarity, completeness and testability take precedence over keeping a criterion to exactly six points.\n
 
 Avoid needless repetition without dropping the structure. Put genuinely shared context under the parent group once; a sub-gate may refer to that context by stable AC ID in its Bounded scope or Dependencies point, while still stating its own specific boundary and prerequisites. Do not copy long dependency lists or ownership explanations into every child gate. Each criterion must nevertheless remain understandable and independently assessable with its parent context available.
 
