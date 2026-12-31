@@ -303,7 +303,7 @@ The Books receiver's eight Receivables v1 payload schemas are published in `src/
 
 - Invoice, credit memo, debit memo and late-fee events carry integer-cent totals and non-empty line arrays with source-line ID, line number, amount and tax code. Optional tax snapshots include tax-code ID/version, rate basis points, applicability, recoverability and report category. Invoice lines do not acquire quantity/unit-price fields that their producer does not send.
 - `AR_INVOICE_POSTED`, `AR_CREDIT_MEMO_POSTED`, `AR_DEBIT_MEMO_POSTED` and `AR_LATE_FEE_POSTED` have distinct fixed invoice types. Credit memos identify `originalInvoiceId`; debit memos and late fees identify `relatedInvoiceId`.
-- `AR_CASH_RECEIVED` allows `customerId: null` for an unidentified customer receipt and preserves the producer's receipt-method allow-list. `AR_BAD_DEBT_PROVISION` likewise permits null customer scope and preserves the `YYYY-MM` period and risk-class allow-list.
+- `AR_CASH_RECEIVED` permits absent or null customer scope for an unidentified customer receipt and preserves the producer's receipt-method allow-list. `AR_BAD_DEBT_PROVISION` likewise permits absent or null customer scope, an empty default risk class or one of `LOW`, `STANDARD`, `ELEVATED`, `HIGH`, `UNRATED`, and the `YYYY-MM` period.
 - `AR_CASH_APPLIED` and `AR_WRITE_OFF` preserve their own application/write-off identity and invoice/receipt references.
 
 These are receiver-owned validation artifacts only. They do not change Receivables workflow, accounting treatment or the live Books validator; runtime exact-pair integration remains #1269 AC-03.1.
