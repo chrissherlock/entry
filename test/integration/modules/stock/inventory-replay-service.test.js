@@ -1103,11 +1103,63 @@ test('Stock revaluation service returns a stable canonical request fingerprint w
     assert.equal(first.derivedFactsFingerprintVersion, 1);
     assert.equal(first.derivedFactsFingerprintAlgorithm, 'sha256');
     assert.match(first.derivedFactsFingerprint, /^[0-9a-f]{64}$/);
+    assert.equal(first.eligibleAffectedIssueEventCount, first.facts.length);
     assert.match(first.requestFingerprint, /^[0-9a-f]{64}$/);
     assert.equal(reordered.requestFingerprint, first.requestFingerprint);
     assert.notEqual(changed.requestFingerprint, first.requestFingerprint);
     assert.deepEqual(snapshotStockState(fixture.db), before, 'request fingerprint derivation must not mutate Stock persistence');
   } finally {
     fixture.db.close();
+  }
+});
+
+
+test('Stock revaluation service returns exact eligible event counts for zero, one and multiple FIFO and weighted-average facts', () => {
+  for (const costingMethod of ['fifo', 'weighted_average']) {
+    for (const expectedCount of [0, 1, 2]) {
+      const db = openStockDatabase(':memory:');
+      try {
+        const inventory = createInventory(db);
+        const item = inventory.createInventoryItem({
+          sku: `REVALUE-COUNT-${costingMethod.toUpperCase()}-${expectedCount}`,
+          name: 'Revaluation event-count fixture',
+          costingMethod,
+          inventoryAccountId: 1300,
+          cogsAccountId: 5100,
+        }, 1);
+        inventory.recordInventoryPurchase(item.id, {
+          movementDate: '2026-12-30',
+          quantity: 4,
+          unitCostCents: 1000,
+          offsetAccountId: 1100,
+        }, 1, null, `revalue-count-${costingMethod}-${expectedCount}-purchase`);
+        const correctedMovementId = latestMovementId(db, item.id);
+        markMovementPosted(db, correctedMovementId, 9101, 9201);
+        for (let index = 0; index < expectedCount; index += 1) {
+          inventory.recordInventorySale(item.id, {
+            movementDate: '2026-12-31',
+            quantity: 1,
+          }, 1, null, `revalue-count-${costingMethod}-${expectedCount}-sale-${index + 1}`);
+          markMovementPosted(db, latestMovementId(db, item.id), 9102 + index, 9202 + index);
+        }
+        const before = snapshotStockState(db);
+        const result = inventory.deriveInventoryCostRevaluationFacts(
+          item.id,
+          correctedMovementId,
+          {
+            correctionId: 120 + expectedCount + (costingMethod === 'fifo' ? 0 : 10),
+            replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+            unitCostCents: 2000,
+            totalCostCents: 8000,
+          },
+          1
+        );
+        assert.equal(result.facts.length, expectedCount);
+        assert.equal(result.eligibleAffectedIssueEventCount, expectedCount);
+        assert.deepEqual(snapshotStockState(db), before, 'event-count derivation must not mutate Stock persistence');
+      } finally {
+        db.close();
+      }
+    }
   }
 });
