@@ -560,7 +560,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   AR_LATE_FEE_POSTED: registration({
     contractId: 'books.event.ar.late.fee.posted.v1', eventType: 'AR_LATE_FEE_POSTED',
-    schemaId: 'entry://schemas/books/ledger-event/ar.late.fee.posted/v1', schemaSha256: 'f84e8abd728f2e1eaf5d12e6e51495e8220890ca13a15d624e6422be7732ddc',
+    schemaId: 'entry://schemas/books/ledger-event/ar.late.fee.posted/v1', schemaSha256: '0b484e1b028b62e1f36d7b0d455c81c98805a66d66d8714896fe197821cb2dff',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"approveAdjustment()","outboxTable":"ar_events_outbox"}],
     evidence: ["apps/receivables/service.js::approveAdjustment()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
