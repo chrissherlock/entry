@@ -27,6 +27,12 @@ export function ensureAuditChainSchema(db) {
   if (!cols.has('sod_mode')) {
     db.exec('ALTER TABLE audit_logs ADD COLUMN sod_mode TEXT');
   }
+  if (!cols.has('paired_audit_id')) {
+    db.exec('ALTER TABLE audit_logs ADD COLUMN paired_audit_id INTEGER');
+  }
+  if (!cols.has('sod_violation_json')) {
+    db.exec('ALTER TABLE audit_logs ADD COLUMN sod_violation_json TEXT');
+  }
 }
 
 export function computeAuditRowHash(row, prevHash = GENESIS_HASH) {
@@ -44,6 +50,12 @@ export function computeAuditRowHash(row, prevHash = GENESIS_HASH) {
   if (row.governance_mode || row.sod_mode) {
     payload.governanceMode = String(row.governance_mode || '');
     payload.sodMode = String(row.sod_mode || '');
+  }
+  if (row.paired_audit_id !== null && row.paired_audit_id !== undefined) {
+    payload.pairedAuditId = Number(row.paired_audit_id);
+  }
+  if (row.sod_violation_json) {
+    payload.sodViolationJson = String(row.sod_violation_json);
   }
   const canonical = JSON.stringify(payload);
   return crypto.createHash('sha256').update(canonical).digest('hex');
@@ -153,12 +165,37 @@ export function buildAuditorExportBundle(
     .prepare('SELECT * FROM journal_entries WHERE ledger_id = ? ORDER BY entry_date ASC, id ASC')
     .all(active.id);
   const auditLogs = db.prepare('SELECT * FROM audit_logs ORDER BY id ASC').all();
+  const sodViolationEntries = [];
+  for (const row of auditLogs) {
+    if (!row.sod_violation_json) continue;
+    try {
+      const parsed = JSON.parse(row.sod_violation_json);
+      sodViolationEntries.push({
+        auditLogId: Number(row.id),
+        pairedAuditId: row.paired_audit_id !== null && row.paired_audit_id !== undefined ? Number(row.paired_audit_id) : null,
+        createdAt: row.created_at,
+        actorUsername: row.actor_username,
+        action: row.action,
+        targetType: row.target_type,
+        targetId: row.target_id,
+        ...parsed,
+      });
+    } catch {
+      // ignore malformed JSON
+    }
+  }
 
   const bundle = {
     generatedAt: new Date().toISOString(),
     ledger: { id: active.id, name: active.name, currency: active.currency || 'AUD' },
     asOfDate,
     auditChainVerification: auditProof,
+    sodViolations: {
+      total: sodViolationEntries.length,
+      legitimateAllowances: sodViolationEntries.filter((e) => e.legitimateAllowance === true),
+      deliberateOverrides: sodViolationEntries.filter((e) => e.allowanceReason === 'DELIBERATE_SOD_DISABLED'),
+      blockedAttempts: sodViolationEntries.filter((e) => e.blocked === true),
+    },
     chartOfAccounts: accounts,
     trialBalance,
     balanceSheet,

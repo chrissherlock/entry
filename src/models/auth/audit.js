@@ -9,7 +9,10 @@ import {
   formatLocalTimestampWithOffset,
   normalizeUtcTimestamp,
 } from '../ledger/db.js';
-import { resolveGovernanceAndSodState } from '../shared/cross-module-audit-contract.js';
+import {
+  resolveGovernanceAndSodState,
+  buildPairedSodViolationPayload,
+} from '../shared/cross-module-audit-contract.js';
 
 const ADMIN_ROLE_KEYS = new Set(['admin', 'it_admin', 'security_admin', 'compliance_officer']);
 
@@ -22,6 +25,12 @@ function ensureAuditGovernanceColumns(db) {
   }
   if (!cols.has('sod_mode')) {
     db.exec('ALTER TABLE audit_logs ADD COLUMN sod_mode TEXT');
+  }
+  if (!cols.has('paired_audit_id')) {
+    db.exec('ALTER TABLE audit_logs ADD COLUMN paired_audit_id INTEGER');
+  }
+  if (!cols.has('sod_violation_json')) {
+    db.exec('ALTER TABLE audit_logs ADD COLUMN sod_violation_json TEXT');
   }
 }
 
@@ -51,9 +60,11 @@ export function createAuditLog(db, options = {}) {
       details_json,
       governance_mode,
       sod_mode,
+      paired_audit_id,
+      sod_violation_json,
       created_at_local,
       created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   function resolveActorTimezone(actor) {
@@ -91,6 +102,8 @@ export function createAuditLog(db, options = {}) {
     targetLabel = '',
     details = {},
     governanceMode = null,
+    pairedAuditId = null,
+    sodViolation = null,
   }) {
     const actorUserId = resolveLocalActorUserId(actor);
     const actorUsername = actor?.username || 'system';
@@ -110,6 +123,15 @@ export function createAuditLog(db, options = {}) {
       resolvedRawGov = actor.governanceMode;
     }
     const govState = resolveGovernanceAndSodState(resolvedRawGov);
+    const validatedSod = sodViolation
+      ? buildPairedSodViolationPayload({
+          ...sodViolation,
+          governanceMode: sodViolation.governanceMode ?? govState.governanceMode,
+          pairedAuditRef: sodViolation.pairedAuditRef ?? (pairedAuditId !== null && pairedAuditId !== undefined ? `audit_logs:${pairedAuditId}` : ''),
+        })
+      : null;
+    const sodViolationJson = validatedSod ? JSON.stringify(validatedSod) : null;
+    const finalDetails = validatedSod ? { ...(details ?? {}), sodViolation: validatedSod } : (details ?? {});
 
     const info = insertStmt.run(
       actorUserId,
@@ -122,9 +144,11 @@ export function createAuditLog(db, options = {}) {
       String(targetType),
       String(targetId ?? ''),
       String(targetLabel ?? ''),
-      JSON.stringify(details ?? {}),
+      JSON.stringify(finalDetails),
       govState.governanceMode,
       govState.sodMode,
+      pairedAuditId !== null && pairedAuditId !== undefined ? Number(pairedAuditId) : null,
+      sodViolationJson,
       localStamp.localIso,
       createdAt
     );
@@ -141,12 +165,94 @@ export function createAuditLog(db, options = {}) {
       targetType: String(targetType),
       targetId: String(targetId ?? ''),
       targetLabel: String(targetLabel ?? ''),
-      details: details ?? {},
+      details: finalDetails,
       governanceMode: govState.governanceMode,
       sodMode: govState.sodMode,
+      pairedAuditId: pairedAuditId !== null && pairedAuditId !== undefined ? Number(pairedAuditId) : null,
+      sodViolation: validatedSod,
       createdAt,
       createdAtLocal: localStamp.localIso,
     };
+  }
+
+  /**
+   * Emits a paired SoD violation audit record linked durably to `primaryAuditEntry` (#1218).
+   */
+  function recordPairedSodViolation({
+    primaryAuditEntry,
+    actor = null,
+    conflictRuleId,
+    conflictSummary = '',
+    conflictingDuties = [],
+    targetType = '',
+    targetId = '',
+    targetLabel = '',
+    governanceMode = null,
+    allowanceReason = null,
+    blocked = false,
+    explanation = '',
+    compensatingControlRef = null,
+    waiverRef = null,
+    breakGlassRef = null,
+    details = {},
+  }) {
+    const primaryId = Number(primaryAuditEntry?.id);
+    if (!Number.isSafeInteger(primaryId) || primaryId <= 0) {
+      throw new Error('recordPairedSodViolation requires a persisted primaryAuditEntry with a numeric id.');
+    }
+    const action = blocked || allowanceReason === 'DENIED_FAIL_CLOSED'
+      ? 'sod.violation.blocked'
+      : 'sod.violation.allowed';
+    return record({
+      actor: actor || {
+        id: primaryAuditEntry.actorUserId,
+        username: primaryAuditEntry.actorUsername,
+        activeDuty: primaryAuditEntry.actorDuty,
+        role: primaryAuditEntry.actorRole,
+      },
+      action,
+      targetType: targetType || primaryAuditEntry.targetType || 'sod_violation',
+      targetId: targetId || primaryAuditEntry.targetId || String(primaryId),
+      targetLabel: targetLabel || primaryAuditEntry.targetLabel || '',
+      governanceMode: governanceMode ?? primaryAuditEntry.governanceMode ?? null,
+      pairedAuditId: primaryId,
+      sodViolation: {
+        conflictRuleId,
+        conflictSummary,
+        conflictingDuties,
+        pairedAuditRef: `audit_logs:${primaryId}`,
+        governanceMode: governanceMode ?? primaryAuditEntry.governanceMode ?? null,
+        allowanceReason,
+        blocked,
+        explanation,
+        compensatingControlRef,
+        waiverRef,
+        breakGlassRef,
+      },
+      details,
+    });
+  }
+
+  /**
+   * Atomically commits both a primary audit entry and its paired SoD violation
+   * audit record inside a single SQLite savepoint (#1218 AC-02.1).
+   */
+  function recordWithPairedSodViolation({ primary, sodViolation }) {
+    const sp = `sp_sod_pair_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+    db.exec(`SAVEPOINT ${sp}`);
+    try {
+      const primaryEntry = record(primary);
+      const pairedViolationEntry = recordPairedSodViolation({
+        ...sodViolation,
+        primaryAuditEntry: primaryEntry,
+      });
+      db.exec(`RELEASE SAVEPOINT ${sp}`);
+      return { primaryEntry, pairedViolationEntry };
+    } catch (err) {
+      db.exec(`ROLLBACK TO SAVEPOINT ${sp}`);
+      db.exec(`RELEASE SAVEPOINT ${sp}`);
+      throw err;
+    }
   }
 
   function list({ limit = 100, targetType = '' } = {}) {
@@ -173,6 +279,8 @@ export function createAuditLog(db, options = {}) {
               details_json AS detailsJson,
               governance_mode AS governanceMode,
               sod_mode AS sodMode,
+              paired_audit_id AS pairedAuditId,
+              sod_violation_json AS sodViolationJson,
               created_at_local AS createdAtLocal,
               created_at AS createdAt
             FROM audit_logs
@@ -199,6 +307,8 @@ export function createAuditLog(db, options = {}) {
               details_json AS detailsJson,
               governance_mode AS governanceMode,
               sod_mode AS sodMode,
+              paired_audit_id AS pairedAuditId,
+              sod_violation_json AS sodViolationJson,
               created_at_local AS createdAtLocal,
               created_at AS createdAt
             FROM audit_logs
@@ -224,6 +334,8 @@ export function createAuditLog(db, options = {}) {
               details_json AS detailsJson,
               governance_mode AS governanceMode,
               sod_mode AS sodMode,
+              paired_audit_id AS pairedAuditId,
+              sod_violation_json AS sodViolationJson,
               created_at_local AS createdAtLocal,
               created_at AS createdAt
             FROM audit_logs
@@ -248,6 +360,15 @@ export function createAuditLog(db, options = {}) {
 
       const govState = resolveGovernanceAndSodState(row.governanceMode);
 
+      let sodViolation = null;
+      if (row.sodViolationJson) {
+        try {
+          sodViolation = JSON.parse(row.sodViolationJson);
+        } catch {
+          sodViolation = null;
+        }
+      }
+
       return {
         id: Number(row.id),
         actorUserId: row.actorUserId !== null ? Number(row.actorUserId) : null,
@@ -263,6 +384,8 @@ export function createAuditLog(db, options = {}) {
         details,
         governanceMode: row.governanceMode || govState.governanceMode,
         sodMode: row.sodMode || govState.sodMode,
+        pairedAuditId: row.pairedAuditId !== null && row.pairedAuditId !== undefined ? Number(row.pairedAuditId) : null,
+        sodViolation,
         createdAt,
         createdAtLocal: row.createdAtLocal || fallback.localIso,
       };
@@ -271,6 +394,8 @@ export function createAuditLog(db, options = {}) {
 
   return {
     record,
+    recordPairedSodViolation,
+    recordWithPairedSodViolation,
     list,
     setGovernanceModeProvider,
   };

@@ -22,6 +22,45 @@ export const GOVERNANCE_TO_SOD_MODE = Object.freeze({
   SOD_DISABLED: 'DISABLED_OVERRIDE',
 });
 
+export const SOD_VIOLATION_ALLOWANCE_REASONS = Object.freeze({
+  LEGITIMATE_SINGLE_OWNER: Object.freeze({
+    code: 'LEGITIMATE_SINGLE_OWNER',
+    legitimate: true,
+    label: 'Legitimate — Single Owner (Solo) Mode',
+    defaultExplanation: 'Allowed because the organisation operates in Single Owner (Solo) mode with a single natural-person operator; logged as a residual-risk advisory.',
+  }),
+  LEGITIMATE_COMPENSATING_CONTROL: Object.freeze({
+    code: 'LEGITIMATE_COMPENSATING_CONTROL',
+    legitimate: true,
+    label: 'Legitimate — Compensating Control Active',
+    defaultExplanation: 'Allowed under an active compensating control or Two-Party (Four-Eyes) operating arrangement with independent review.',
+  }),
+  LEGITIMATE_APPROVED_WAIVER: Object.freeze({
+    code: 'LEGITIMATE_APPROVED_WAIVER',
+    legitimate: true,
+    label: 'Legitimate — Approved Director Waiver',
+    defaultExplanation: 'Allowed under a documented, approved director/governance SoD waiver.',
+  }),
+  LEGITIMATE_BREAK_GLASS_OVERRIDE: Object.freeze({
+    code: 'LEGITIMATE_BREAK_GLASS_OVERRIDE',
+    legitimate: true,
+    label: 'Legitimate — Audited Break-Glass Override',
+    defaultExplanation: 'Allowed via an audited break-glass override with recorded justification and approver attribution.',
+  }),
+  DELIBERATE_SOD_DISABLED: Object.freeze({
+    code: 'DELIBERATE_SOD_DISABLED',
+    legitimate: false,
+    label: 'Deliberate Override — SoD Enforcement Disabled',
+    defaultExplanation: 'Allowed ONLY because an administrator deliberately turned off Separation of Duties enforcement (SOD_DISABLED); flagged as a material control deficiency.',
+  }),
+  DENIED_FAIL_CLOSED: Object.freeze({
+    code: 'DENIED_FAIL_CLOSED',
+    legitimate: false,
+    label: 'Blocked — Fail-Closed SoD Enforcement',
+    defaultExplanation: 'Blocked fail-closed because Separation of Duties enforcement prohibits the same actor from performing conflicting duties.',
+  }),
+});
+
 /**
  * Resolves the canonical governance mode and derived Separation of Duties (SoD)
  * enforcement posture at the moment an audit event is recorded (#1217).
@@ -37,6 +76,109 @@ export function resolveGovernanceAndSodState(governanceMode) {
   return Object.freeze({
     governanceMode: 'UNKNOWN',
     sodMode: 'UNKNOWN',
+  });
+}
+
+/**
+ * Deterministically derives the canonical SoD violation allowance reason from
+ * active governance mode and policy references (#1218 AC-01.1).
+ */
+export function resolveSodAllowanceReason({
+  governanceMode = null,
+  blocked = false,
+  compensatingControlRef = null,
+  waiverRef = null,
+  breakGlassRef = null,
+} = {}) {
+  if (blocked) return 'DENIED_FAIL_CLOSED';
+  if (breakGlassRef) return 'LEGITIMATE_BREAK_GLASS_OVERRIDE';
+  if (waiverRef) return 'LEGITIMATE_APPROVED_WAIVER';
+  if (compensatingControlRef) return 'LEGITIMATE_COMPENSATING_CONTROL';
+  const gov = resolveGovernanceAndSodState(governanceMode).governanceMode;
+  if (gov === 'SINGLE_OWNER') return 'LEGITIMATE_SINGLE_OWNER';
+  if (gov === 'TWO_PARTY_FOUR_EYES') return 'LEGITIMATE_COMPENSATING_CONTROL';
+  if (gov === 'SOD_DISABLED') return 'DELIBERATE_SOD_DISABLED';
+  return 'DENIED_FAIL_CLOSED';
+}
+
+/**
+ * Validates and constructs a canonical paired SoD violation payload explaining
+ * both what happened and why it was allowed or blocked (#1218 AC-01.1).
+ * Fails closed if required conflict/pairing/reason metadata is missing.
+ */
+export function buildPairedSodViolationPayload({
+  conflictRuleId,
+  conflictSummary = '',
+  conflictingDuties = [],
+  pairedAuditRef,
+  governanceMode = null,
+  allowanceReason = null,
+  blocked = false,
+  explanation = '',
+  compensatingControlRef = null,
+  waiverRef = null,
+  breakGlassRef = null,
+} = {}) {
+  const ruleId = String(conflictRuleId || '').trim();
+  if (!ruleId) {
+    throw new Error('Paired SoD violation audit record requires a non-empty conflictRuleId.');
+  }
+  const duties = Array.isArray(conflictingDuties)
+    ? conflictingDuties.map((d) => String(d || '').trim()).filter(Boolean)
+    : [];
+  if (duties.length < 2) {
+    throw new Error('Paired SoD violation audit record requires at least two conflictingDuties.');
+  }
+  const pairedRef = String(pairedAuditRef ?? '').trim();
+  if (!pairedRef) {
+    throw new Error('Paired SoD violation audit record requires a durable pairedAuditRef linking to the primary audit entry.');
+  }
+  const resolvedReason = String(
+    allowanceReason ||
+      resolveSodAllowanceReason({
+        governanceMode,
+        blocked,
+        compensatingControlRef,
+        waiverRef,
+        breakGlassRef,
+      }),
+  )
+    .trim()
+    .toUpperCase();
+  const reasonMeta = SOD_VIOLATION_ALLOWANCE_REASONS[resolvedReason];
+  if (!reasonMeta) {
+    throw new Error(`Unsupported SoD violation allowanceReason "${resolvedReason}".`);
+  }
+
+  const govState = resolveGovernanceAndSodState(governanceMode);
+  const summaryText =
+    String(conflictSummary || '').trim() ||
+    `Actor performed conflicting duties (${duties.join(' vs ')}) violating rule ${ruleId}.`;
+  const refNote = compensatingControlRef
+    ? ` Compensating control ref: ${String(compensatingControlRef).trim()}.`
+    : waiverRef
+      ? ` Approved waiver ref: ${String(waiverRef).trim()}.`
+      : breakGlassRef
+        ? ` Break-glass override ref: ${String(breakGlassRef).trim()}.`
+        : '';
+  const finalExplanation =
+    String(explanation || '').trim() || `${summaryText} ${reasonMeta.defaultExplanation}${refNote}`;
+
+  return Object.freeze({
+    conflictRuleId: ruleId,
+    conflictSummary: summaryText,
+    conflictingDuties: Object.freeze(duties),
+    pairedAuditRef: pairedRef,
+    allowanceReason: resolvedReason,
+    allowanceLabel: reasonMeta.label,
+    legitimateAllowance: Boolean(reasonMeta.legitimate),
+    blocked: resolvedReason === 'DENIED_FAIL_CLOSED',
+    explanation: finalExplanation,
+    governanceMode: govState.governanceMode,
+    sodMode: govState.sodMode,
+    compensatingControlRef: compensatingControlRef ? String(compensatingControlRef).trim() : null,
+    waiverRef: waiverRef ? String(waiverRef).trim() : null,
+    breakGlassRef: breakGlassRef ? String(breakGlassRef).trim() : null,
   });
 }
 
@@ -122,6 +264,9 @@ export function computeAuditRecordIntegrityHash(record, previousDigest = '') {
   ) {
     payload.governanceContext = record.governanceContext;
   }
+  if (record.sodViolation) {
+    payload.sodViolation = record.sodViolation;
+  }
   const canonical = JSON.stringify(payload);
   return crypto.createHash('sha256').update(canonical).digest('hex');
 }
@@ -151,6 +296,7 @@ export function normalizeCommonAuditEvent(input, { previousDigest = '' } = {}) {
   const governanceContext = resolveGovernanceAndSodState(
     input.governanceContext?.governanceMode ?? input.governanceMode,
   );
+  const sodViolation = input.sodViolation ? buildPairedSodViolationPayload(input.sodViolation) : null;
 
   const normalized = {
     contractVersion: AUDIT_CONTRACT_VERSION,
@@ -161,6 +307,7 @@ export function normalizeCommonAuditEvent(input, { previousDigest = '' } = {}) {
     outcome,
     occurredAt,
     governanceContext,
+    ...(sodViolation ? { sodViolation } : {}),
     tenantScope: {
       entityId: String(input.tenantScope?.entityId || 'default').trim(),
       ledgerId: input.tenantScope?.ledgerId !== undefined && input.tenantScope?.ledgerId !== null

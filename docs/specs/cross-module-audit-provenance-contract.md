@@ -90,3 +90,21 @@ Every audit entry across `audit_logs`, `module_audit_events` (all 12 ERP modules
 
 - **Tamper-Evident Hash Binding:** `governance_mode` and `sod_mode` are cryptographically included in the SHA-256 hash chain for `audit_logs` (`computeAuditRowHash`), `module_audit_events` (`computeAuditRecordIntegrityHash`), and `audit_log_entries` (`createCoreAuditService`), so out-of-band attempts to disguise an `SOD_DISABLED` entry as `DUAL_DUTY_MAKER_CHECKER` fail chain verification immediately.
 - **Verification:** `test/contracts/audit/audit-governance-mode-attribution.test.js` verifies canonical mapping, automatic resolution across all 3 stores, and out-of-band tamper detection.
+
+## Paired SoD Violation Audit Records (`#1218`)
+
+Whenever an action violates a static or dynamic Separation of Duties (SoD) rule, Entry MUST atomically emit a **paired SoD violation audit record** (`sod.violation.allowed` or `sod.violation.blocked`) linked durably via `pairedAuditRef` / `paired_audit_id` to the primary action's audit record inside the same SQLite transaction.
+
+### Canonical Allowance-Reason Taxonomy (`SOD_VIOLATION_ALLOWANCE_REASONS`)
+
+| `allowanceReason` | Legitimate? | Meaning |
+|---|---|---|
+| `LEGITIMATE_SINGLE_OWNER` | Yes | Genuine sole operator running in `SINGLE_OWNER` (Solo) mode (residual-risk advisory). |
+| `LEGITIMATE_COMPENSATING_CONTROL` | Yes | Permitted under `TWO_PARTY_FOUR_EYES` or documented compensating control (`compensatingControlRef`). |
+| `LEGITIMATE_APPROVED_WAIVER` | Yes | Permitted under an approved director/governance waiver (`waiverRef`). |
+| `LEGITIMATE_BREAK_GLASS_OVERRIDE` | Yes | Audited break-glass override with recorded justification (`breakGlassRef`). |
+| `DELIBERATE_SOD_DISABLED` | **No** | Allowed only because an administrator deliberately turned off SoD enforcement (`SOD_DISABLED`). |
+| `DENIED_FAIL_CLOSED` | No (Blocked) | Blocked fail-closed by strict Maker / Checker or non-waivable SoD enforcement. |
+
+- **Atomicity & Hash-Chain Binding:** `recordWithPairedSodViolation()` (`audit_logs`) and `recordModuleActionWithSodViolation()` (`module_audit_events`) wrap both writes in a single SQLite `SAVEPOINT` and cryptographically bind `conflictRuleId`, `conflictingDuties`, `pairedAuditRef`, `allowanceReason`, and `explanation` into the SHA-256 hash chain.
+- **Verification:** `test/contracts/audit/paired-sod-violation-audit.test.js` verifies fail-closed schema validation, atomic rollback, SHA-256 tamper detection, and Auditor Export `sodViolations` reporting.
