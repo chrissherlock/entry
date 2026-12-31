@@ -9,11 +9,19 @@ export const STOCK_INVENTORY_SUPPORTED_EVENT_TYPES = Object.freeze([
   'STOCK_INVENTORY_MOVEMENT_REVERSED',
 ]);
 
+export const STOCK_INVENTORY_REVALUATION_ENABLED_EVENT_TYPES = Object.freeze([
+  ...STOCK_INVENTORY_SUPPORTED_EVENT_TYPES,
+  'STOCK_INVENTORY_COST_REVALUED',
+]);
+
 export function dispatchStockInventoryOutbox(stockDb, options = {}) {
+  const { enableCostRevaluationDelivery = false, ...rest } = options;
   return dispatchSharedOutbox(stockDb, {
-    ...options,
+    ...rest,
     tableName: 'stock_inventory_outbox',
     sourceSystem: 'entry.stock',
-    eligibleEventTypes: STOCK_INVENTORY_SUPPORTED_EVENT_TYPES,
+    eligibleEventTypes: enableCostRevaluationDelivery
+      ? STOCK_INVENTORY_REVALUATION_ENABLED_EVENT_TYPES
+      : STOCK_INVENTORY_SUPPORTED_EVENT_TYPES,
   });
 }

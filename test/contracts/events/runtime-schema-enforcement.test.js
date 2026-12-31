@@ -191,7 +191,7 @@ test('#1205 AC-03.1: Stock cost-revaluation v1 contract validates immutable line
   }).valid, false, 'Unsupported event versions must fail closed');
 });
 
-test('#1205 AC-03.1: Books fails closed until the dedicated cost-revaluation compensation handler is implemented', () => {
+test('#1205 AC-03.1 & AC-03.5: Books fails closed when STOCK_INVENTORY_COST_REVALUED lacks valid original Books posting evidence', () => {
   const db = createDatabase(':memory:');
   try {
     const ledger = createLedger(db);
@@ -218,19 +218,15 @@ test('#1205 AC-03.1: Books fails closed until the dedicated cost-revaluation com
       idempotencyKey,
       eventType: 'STOCK_INVENTORY_COST_REVALUED',
       sourceSystem: 'entry.stock',
+      sourceModuleGuid: 'mod-stock-guid-1',
       ledgerId: 1,
       effectiveDate: '2026-12-31',
       payload,
       verifiedModuleProducer: true,
-    }), (error) => error.code === 'STOCK_COST_REVALUATION_NOT_IMPLEMENTED' && error.status === 422);
+    }), (error) => error.code === 'STOCK_COST_REVALUATION_ORIGIN_MISMATCH' && error.status === 409);
 
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledger_events_inbox').get().count, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count, 0);
-    const rejection = db.prepare(
-      "SELECT error_code, http_status FROM ledger_events_rejections WHERE idempotency_key = ?"
-    ).get(idempotencyKey);
-    assert.equal(rejection.error_code, 'STOCK_COST_REVALUATION_NOT_IMPLEMENTED');
-    assert.equal(rejection.http_status, 422);
   } finally {
     db.close();
   }

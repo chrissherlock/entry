@@ -427,6 +427,30 @@ export function ensureLedgerEventsSchema(db) {
       UNIQUE (entity_id, ledger_id, original_event_id),
       UNIQUE (entity_id, ledger_id, original_journal_entry_id)
     );
+
+    CREATE TABLE IF NOT EXISTS stock_inventory_cost_revaluations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      source_module_guid TEXT NOT NULL DEFAULT '',
+      correction_id INTEGER NOT NULL CHECK (correction_id > 0),
+      replay_id TEXT NOT NULL,
+      item_id INTEGER NOT NULL CHECK (item_id > 0),
+      corrected_movement_id INTEGER NOT NULL CHECK (corrected_movement_id > 0),
+      affected_issue_movement_id INTEGER NOT NULL CHECK (affected_issue_movement_id > 0),
+      corrected_movement_books_event_id INTEGER NOT NULL REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      corrected_movement_journal_entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      affected_issue_books_event_id INTEGER NOT NULL REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      affected_issue_journal_entry_id INTEGER NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      costing_method TEXT NOT NULL CHECK (costing_method IN ('fifo', 'weighted_average')),
+      recorded_cost_cents INTEGER NOT NULL CHECK (recorded_cost_cents >= 0),
+      recalculated_cost_cents INTEGER NOT NULL CHECK (recalculated_cost_cents >= 0),
+      cost_delta_cents INTEGER NOT NULL CHECK (cost_delta_cents != 0),
+      compensation_event_id INTEGER NOT NULL UNIQUE REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      compensation_journal_entry_id INTEGER NOT NULL UNIQUE REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (entity_id, ledger_id, correction_id, replay_id, affected_issue_movement_id)
+    );
   `);
 
   const settlementColumns = new Set(db.prepare('PRAGMA table_info(treasury_ar_receipt_settlements)').all().map((column) => column.name));
@@ -778,6 +802,195 @@ export function createLedgerEventsService(db, ledger) {
       originalMovementId, originalEventId, originalJournalEntryId,
       compensatingMovementId, originalEventType, reason, reversalDate,
       sourceModuleGuid: cleanModuleGuid,
+    };
+  }
+
+  function buildStockCostRevaluationPosting({ resolvedLedger, sourceModuleGuid, entityId, effectiveDate, payload = {} } = {}) {
+    const cleanModuleGuid = String(sourceModuleGuid || '').trim();
+    if (!cleanModuleGuid) {
+      throw new LedgerError(
+        'STOCK_INVENTORY_COST_REVALUED requires a verified Stock module instance GUID (X-Module-Guid).',
+        403,
+        'STOCK_COST_REVALUATION_MODULE_GUID_REQUIRED',
+        { nonRetryable: true }
+      );
+    }
+    const correctionId = Number(payload.correctionId);
+    const replayId = String(payload.replayId || '').trim();
+    const itemId = Number(payload.itemId);
+    const correctedMovementId = Number(payload.correctedMovementId);
+    const affectedIssueMovementId = Number(payload.affectedIssueMovementId);
+    const correctedEventId = Number(payload.correctedMovementBooksEventId);
+    const correctedJournalId = Number(payload.correctedMovementJournalEntryId);
+    const affectedEventId = Number(payload.affectedIssueBooksEventId);
+    const affectedJournalId = Number(payload.affectedIssueJournalEntryId);
+    const correctedEventType = String(payload.correctedMovementEventType || '').trim();
+    const affectedEventType = String(payload.affectedIssueEventType || '').trim();
+    const costingMethod = String(payload.costingMethod || '').trim();
+    const recordedCostCents = Number(payload.recordedCostCents);
+    const recalculatedCostCents = Number(payload.recalculatedCostCents);
+    const costDeltaCents = Number(payload.costDeltaCents);
+
+    const correctedInbox = db.prepare(`
+      SELECT id, event_type AS eventType, source_system AS sourceSystem,
+             entity_id AS entityId, ledger_id AS ledgerId, journal_entry_id AS journalEntryId
+      FROM ledger_events_inbox WHERE id = ?
+    `).get(correctedEventId);
+    const affectedInbox = db.prepare(`
+      SELECT id, event_type AS eventType, source_system AS sourceSystem,
+             entity_id AS entityId, ledger_id AS ledgerId, journal_entry_id AS journalEntryId
+      FROM ledger_events_inbox WHERE id = ?
+    `).get(affectedEventId);
+
+    if (
+      !correctedInbox ||
+      correctedInbox.sourceSystem !== 'entry.stock' ||
+      correctedInbox.entityId !== String(entityId) ||
+      Number(correctedInbox.ledgerId) !== Number(resolvedLedger.id) ||
+      Number(correctedInbox.journalEntryId) !== correctedJournalId ||
+      correctedInbox.eventType !== correctedEventType ||
+      !affectedInbox ||
+      affectedInbox.sourceSystem !== 'entry.stock' ||
+      affectedInbox.entityId !== String(entityId) ||
+      Number(affectedInbox.ledgerId) !== Number(resolvedLedger.id) ||
+      Number(affectedInbox.journalEntryId) !== affectedJournalId ||
+      affectedInbox.eventType !== affectedEventType
+    ) {
+      throw new LedgerError(
+        'Original Books posting evidence for corrected or affected Stock movement does not match the active entity, ledger, event type, or journal.',
+        409,
+        'STOCK_COST_REVALUATION_ORIGIN_MISMATCH',
+        { nonRetryable: true }
+      );
+    }
+
+    const correctedJournal = db.prepare(`
+      SELECT id, entry_date AS entryDate, source_channel AS sourceChannel,
+             source_module_key AS sourceModuleKey, source_module_guid AS sourceModuleGuid
+      FROM journal_entries WHERE id = ? AND ledger_id = ?
+    `).get(correctedJournalId, Number(resolvedLedger.id));
+    const affectedJournal = db.prepare(`
+      SELECT id, entry_date AS entryDate, source_channel AS sourceChannel,
+             source_module_key AS sourceModuleKey, source_module_guid AS sourceModuleGuid,
+             voided_by_entry_id AS voidedByEntryId
+      FROM journal_entries WHERE id = ? AND ledger_id = ?
+    `).get(affectedJournalId, Number(resolvedLedger.id));
+
+    if (
+      !correctedJournal ||
+      correctedJournal.sourceChannel !== 'SUBLEDGER_API' ||
+      correctedJournal.sourceModuleKey !== 'entry.stock' ||
+      String(correctedJournal.sourceModuleGuid || '') !== cleanModuleGuid ||
+      !affectedJournal ||
+      affectedJournal.sourceChannel !== 'SUBLEDGER_API' ||
+      affectedJournal.sourceModuleKey !== 'entry.stock' ||
+      String(affectedJournal.sourceModuleGuid || '') !== cleanModuleGuid
+    ) {
+      throw new LedgerError(
+        'Original Books journals must belong to this exact Stock module instance via SUBLEDGER_API.',
+        409,
+        'STOCK_COST_REVALUATION_JOURNAL_INVALID',
+        { nonRetryable: true }
+      );
+    }
+
+    const priorReversal = db.prepare(`
+      SELECT id FROM stock_inventory_event_reversals
+      WHERE entity_id = ? AND ledger_id = ? AND original_event_id = ?
+    `).get(String(entityId), Number(resolvedLedger.id), affectedEventId);
+    if (affectedJournal.voidedByEntryId !== null || priorReversal) {
+      throw new LedgerError(
+        'An already-reversed or voided downstream Stock issue cannot be cost-revalued.',
+        409,
+        'STOCK_COST_REVALUATION_ISSUE_REVERSED',
+        { nonRetryable: true }
+      );
+    }
+
+    const cleanEffectiveDate = validateDate(effectiveDate).slice(0, 10);
+    if (cleanEffectiveDate < String(affectedJournal.entryDate || '').slice(0, 10)) {
+      throw new LedgerError(
+        'Cost-revaluation effectiveDate cannot precede the affected issue journal date.',
+        409,
+        'STOCK_COST_REVALUATION_DATE_INVALID',
+        { nonRetryable: true }
+      );
+    }
+
+    const existingReval = db.prepare(`
+      SELECT id FROM stock_inventory_cost_revaluations
+      WHERE entity_id = ? AND ledger_id = ? AND correction_id = ? AND replay_id = ? AND affected_issue_movement_id = ?
+    `).get(String(entityId), Number(resolvedLedger.id), correctionId, replayId, affectedIssueMovementId);
+    if (existingReval) {
+      throw new LedgerError(
+        'This Stock cost-revaluation compensation has already been posted.',
+        409,
+        'STOCK_COST_REVALUATION_ALREADY_POSTED',
+        { existingId: Number(existingReval.id), nonRetryable: true }
+      );
+    }
+
+    const originalLines = db.prepare(`
+      SELECT jl.account_id AS accountId, jl.debit_cents AS debitCents, jl.credit_cents AS creditCents,
+             a.type AS accountType
+      FROM journal_lines jl
+      JOIN accounts a ON a.id = jl.account_id
+      WHERE jl.entry_id = ?
+      ORDER BY jl.id ASC
+    `).all(affectedJournalId);
+
+    const inventoryAssetLine = originalLines.find((l) => l.accountType === 'asset' && Number(l.creditCents) > 0)
+      || originalLines.find((l) => l.accountType === 'asset' && Number(l.debitCents) > 0);
+    const cogsExpenseLine = originalLines.find((l) => l.accountType === 'expense' && Number(l.debitCents) > 0)
+      || originalLines.find((l) => l.accountType === 'expense' && Number(l.creditCents) > 0);
+
+    if (!inventoryAssetLine || !cogsExpenseLine) {
+      throw new LedgerError(
+        'Affected Stock issue journal lacks identifiable Inventory Asset and COGS Expense lines for compensation.',
+        409,
+        'STOCK_COST_REVALUATION_ACCOUNTS_UNRESOLVED',
+        { nonRetryable: true }
+      );
+    }
+
+    const trustedPostedCostCents = Number(inventoryAssetLine.creditCents || inventoryAssetLine.debitCents);
+    if (trustedPostedCostCents !== recordedCostCents) {
+      throw new LedgerError(
+        `Supplied recordedCostCents (${recordedCostCents}) does not match authoritative Books posted cost (${trustedPostedCostCents}).`,
+        409,
+        'STOCK_COST_REVALUATION_RECORDED_COST_MISMATCH',
+        { recordedCostCents, trustedPostedCostCents, nonRetryable: true }
+      );
+    }
+
+    const absDelta = Math.abs(costDeltaCents);
+    const amountDec = formatCentsToDecimal(absDelta);
+    const lines = costDeltaCents > 0
+      ? [
+          { accountId: Number(cogsExpenseLine.accountId), debit: amountDec, credit: '0', memo: `Stock ${costingMethod} revaluation increase (correction #${correctionId}, issue #${affectedIssueMovementId})` },
+          { accountId: Number(inventoryAssetLine.accountId), debit: '0', credit: amountDec, memo: `Stock ${costingMethod} revaluation increase (correction #${correctionId}, issue #${affectedIssueMovementId})` },
+        ]
+      : [
+          { accountId: Number(inventoryAssetLine.accountId), debit: amountDec, credit: '0', memo: `Stock ${costingMethod} revaluation decrease (correction #${correctionId}, issue #${affectedIssueMovementId})` },
+          { accountId: Number(cogsExpenseLine.accountId), debit: '0', credit: amountDec, memo: `Stock ${costingMethod} revaluation decrease (correction #${correctionId}, issue #${affectedIssueMovementId})` },
+        ];
+
+    return {
+      sourceModuleGuid: cleanModuleGuid,
+      correctionId,
+      replayId,
+      itemId,
+      correctedMovementId,
+      affectedIssueMovementId,
+      correctedEventId,
+      correctedJournalId,
+      affectedEventId,
+      affectedJournalId,
+      costingMethod,
+      recordedCostCents,
+      recalculatedCostCents,
+      costDeltaCents,
+      lines,
     };
   }
 
@@ -1933,14 +2146,6 @@ export function createLedgerEventsService(db, ledger) {
           { eventType: rawType, schemaId: schemaCheck.schemaId, validationErrors: schemaCheck.errors, nonRetryable: true }
         );
       }
-      if (rawType.toUpperCase() === 'STOCK_INVENTORY_COST_REVALUED') {
-        throw new LedgerError(
-          'STOCK_INVENTORY_COST_REVALUED is contract-defined but its Books compensation handler is not enabled yet.',
-          422,
-          'STOCK_COST_REVALUATION_NOT_IMPLEMENTED',
-          { nonRetryable: true }
-        );
-      }
       if (provenance !== null && provenance !== undefined && !verifiedProvenance) {
         throw new LedgerError(
           'Unverified initiating-principal provenance envelope rejected.',
@@ -2304,6 +2509,7 @@ export function createLedgerEventsService(db, ledger) {
           'LEASE_NOVATED_OPENING_RECORDED',
           'LEASE_NOVATED_OPENING_REVERSED',
           'STOCK_INVENTORY_MOVEMENT_REVERSED',
+          'STOCK_INVENTORY_COST_REVALUED',
         ].includes(String(rawType || '').toUpperCase());
         if (!matchedRule && (isReceivablesEvent || isPayablesInvoiceEvent || !matchedSupported || (strictPostingRules && !hasFixedBooksPostingContract))) {
           const err = new LedgerError(
@@ -2328,10 +2534,26 @@ export function createLedgerEventsService(db, ledger) {
         let novatedOpeningData = null;
         let novatedOpeningReversalData = null;
         let stockMovementReversalData = null;
+        let stockCostRevaluationData = null;
         let ruleDesc = '';
         const taxLineMetadata = [];
         const lineTaxAllocations = [];
-        if (cleanType === 'STOCK_INVENTORY_MOVEMENT_REVERSED') {
+        if (cleanType === 'STOCK_INVENTORY_COST_REVALUED') {
+          if (cleanSource !== 'entry.stock' || !verifiedModuleProducer) {
+            throw new LedgerError('STOCK_INVENTORY_COST_REVALUED requires the signed Entry.Stock module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (matchedRule) {
+            throw new LedgerError('STOCK_INVENTORY_COST_REVALUED has a fixed Books-owned compensation contract and cannot be overridden by a posting rule.', 422, 'STOCK_COST_REVALUATION_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
+          }
+          stockCostRevaluationData = buildStockCostRevaluationPosting({
+            resolvedLedger,
+            sourceModuleGuid,
+            entityId: cleanEntity,
+            effectiveDate: validDate,
+            payload,
+          });
+          lines = stockCostRevaluationData.lines;
+        } else if (cleanType === 'STOCK_INVENTORY_MOVEMENT_REVERSED') {
           if (cleanSource !== 'entry.stock' || !verifiedModuleProducer) {
             throw new LedgerError('STOCK_INVENTORY_MOVEMENT_REVERSED requires the signed Entry.Stock module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
           }
@@ -2978,6 +3200,28 @@ export function createLedgerEventsService(db, ledger) {
             stockMovementReversalData.originalEventId, stockMovementReversalData.originalJournalEntryId,
             booksEventId, Number(journalEntry.id), stockMovementReversalData.sourceModuleGuid,
             stockMovementReversalData.reason, now
+          );
+        }
+        if (stockCostRevaluationData) {
+          db.prepare(`
+            INSERT INTO stock_inventory_cost_revaluations (
+              entity_id, ledger_id, source_module_guid,
+              correction_id, replay_id, item_id,
+              corrected_movement_id, affected_issue_movement_id,
+              corrected_movement_books_event_id, corrected_movement_journal_entry_id,
+              affected_issue_books_event_id, affected_issue_journal_entry_id,
+              costing_method, recorded_cost_cents, recalculated_cost_cents, cost_delta_cents,
+              compensation_event_id, compensation_journal_entry_id, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `).run(
+            cleanEntity, Number(resolvedLedger.id), stockCostRevaluationData.sourceModuleGuid,
+            stockCostRevaluationData.correctionId, stockCostRevaluationData.replayId, stockCostRevaluationData.itemId,
+            stockCostRevaluationData.correctedMovementId, stockCostRevaluationData.affectedIssueMovementId,
+            stockCostRevaluationData.correctedEventId, stockCostRevaluationData.correctedJournalId,
+            stockCostRevaluationData.affectedEventId, stockCostRevaluationData.affectedJournalId,
+            stockCostRevaluationData.costingMethod, stockCostRevaluationData.recordedCostCents,
+            stockCostRevaluationData.recalculatedCostCents, stockCostRevaluationData.costDeltaCents,
+            booksEventId, Number(journalEntry.id), now
           );
         }
         let settlementRegisterId = null;
