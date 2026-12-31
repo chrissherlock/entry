@@ -169,6 +169,10 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
 
   activeLedgerId = 1;
 
+  const unsupportedHistoricalResponse = await fetch(`${baseUrl}/reconciliation/control-balances?asOf=2026-12-29`, { headers });
+  assert.equal(unsupportedHistoricalResponse.status, 503);
+  assert.equal((await unsupportedHistoricalResponse.json()).code, 'STOCK_CONTROL_BALANCE_AS_OF_UNAVAILABLE');
+
   const warehouseDbPath = path.join(dataDir, 'apps', 'stock', 'default.db');
   const warehouseDb = openStockDatabase(warehouseDbPath);
   try {
@@ -190,10 +194,6 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
   const unscopedWarehouseResponse = await fetch(`${baseUrl}/reconciliation/control-balances?asOf=2026-12-31`, { headers });
   assert.equal(unscopedWarehouseResponse.status, 503);
   assert.equal((await unscopedWarehouseResponse.json()).code, 'STOCK_CONTROL_BALANCE_SCOPE_UNAVAILABLE');
-
-  const unsupportedHistoricalResponse = await fetch(`${baseUrl}/reconciliation/control-balances?asOf=2026-12-29`, { headers });
-  assert.equal(unsupportedHistoricalResponse.status, 503);
-  assert.equal((await unsupportedHistoricalResponse.json()).code, 'STOCK_CONTROL_BALANCE_AS_OF_UNAVAILABLE');
 
   const invalidDateResponse = await fetch(`${baseUrl}/reconciliation/control-balances?asOf=2026-02-30`, { headers });
   assert.equal(invalidDateResponse.status, 400);
