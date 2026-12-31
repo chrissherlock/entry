@@ -11,7 +11,7 @@ import { normalizeUtcTimestamp } from '../../src/models/ledger/db.js';
 import { parsePositiveCents } from '../../src/models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 import { replayInventoryCosting } from './inventory-replay.js';
-import { assertStockCostRevaluationConservationProof, createStockCostRevaluationRequestFingerprint, deriveStockCostRevaluationFacts } from './inventory-revaluation-facts.js';
+import { assertStockCostRevaluationConservationProof, createStockCostRevaluationFactsFingerprint, createStockCostRevaluationRequestFingerprint, deriveStockCostRevaluationFacts } from './inventory-revaluation-facts.js';
 
 export const COSTING_METHODS = ['weighted_average', 'fifo'];
 
@@ -678,12 +678,16 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       correctedMovementId: resolvedMovementId,
       costingMethod: item.costingMethod,
     });
+    const derivedFactsFingerprint = createStockCostRevaluationFactsFingerprint(derived);
     return Object.freeze({
       ...derived,
       ledgerId: item.ledgerId,
       requestFingerprint: requestFingerprint.fingerprint,
       requestFingerprintVersion: requestFingerprint.version,
       requestFingerprintAlgorithm: requestFingerprint.algorithm,
+      derivedFactsFingerprint: derivedFactsFingerprint.fingerprint,
+      derivedFactsFingerprintVersion: derivedFactsFingerprint.version,
+      derivedFactsFingerprintAlgorithm: derivedFactsFingerprint.algorithm,
       originalProjection: Object.freeze({
         quantityOnHand: item.quantityOnHand,
         totalValueCents: item.totalValueCents,
