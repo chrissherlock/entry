@@ -1898,11 +1898,10 @@ select.v2-input {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: 8px;
   flex: 1 1 auto;
-  margin-top: 2px;
-  padding-top: 10px;
-  border-top: 1px solid var(--ux-border);
+  margin-top: 0;
+  padding-top: 0;
   font-size: var(--text-xs);
 }
 
