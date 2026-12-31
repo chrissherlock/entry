@@ -52,7 +52,11 @@ No satellite module should introduce a separate delivery loop or independent cla
 
 The following requirements refine the original decision and are mandatory for every producer using `packages/shared-outbox/`.
 
-### 0. Event-type candidate eligibility
+### 1. Per-event just-in-time claims
+
+The worker may scan a bounded set of candidate IDs, but it must acquire a lease for **one event immediately before sending that event**. It must not claim a whole sequential batch and then allow later leases to age while earlier HTTP requests are in flight.
+
+#### Event-type candidate eligibility
 
 A dispatcher may provide `eligibleEventTypes`, an explicit array of event-type strings, to limit which rows it can select for delivery. The shared SQLite adapter applies this predicate in the candidate query, before ordering and `LIMIT`, so an older excluded row cannot consume the candidate batch. It applies the same predicate again in the atomic just-in-time claim update, so a row that changes type or otherwise becomes ineligible after the scan cannot acquire a lease or increment its attempt count.
 
@@ -62,10 +66,6 @@ A dispatcher may provide `eligibleEventTypes`, an explicit array of event-type s
 - Values are parameterized SQL inputs. Invalid non-array values and empty/non-string entries are rejected.
 - A custom persistence adapter used with this option must declare `supportsEventTypeEligibility: true` and enforce the filter in both `listCandidates()` and `claim()`.
 - This candidate/claim filter does not change exhausted-attempt recovery. Recovery filtering is a separate acceptance gate under #1234 AC-02.
-
-### 1. Per-event just-in-time claims
-
-The worker may scan a bounded set of candidate IDs, but it must acquire a lease for **one event immediately before sending that event**. It must not claim a whole sequential batch and then allow later leases to age while earlier HTTP requests are in flight.
 
 A claim transaction must:
 1. Re-check eligibility and retry time.
