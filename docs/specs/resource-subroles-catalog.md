@@ -263,7 +263,7 @@ Across all **13 modules**, the **30 resource groups** yield **157 valid subroles
 | 1 | No Access | `—` | None | Clean | No warehouse/location access |
 | 2 | Location Lookup | `lookup` | None | Clean | Select stock locations/warehouses on stock movements |
 
-#### Stock Movements (`stock:movement`) — 6 Subroles
+#### Stock Movements (`stock:movement`) — 10 Subroles
 
 | # | Subrole Name | Capabilities | External Prerequisite Subroles | SoD Status | Purpose |
 |---:|---|---|---|---|---|
@@ -272,7 +272,11 @@ Across all **13 modules**, the **30 resource groups** yield **157 valid subroles
 | 3 | Stock Movement Viewer | `lookup`, `read` | None | Clean | View stock receipts, issues, transfers, and counts |
 | 4 | Stock Movement Recorder | `lookup`, `read`, `create` | Inventory Item Lookup, Location Lookup | Clean | Record stock movements and counts (Maker) |
 | 5 | Stock Movement Approver | `lookup`, `read`, `approve` | None | Clean | Review and approve stock adjustments/movements (Checker) |
-| 6 | Stock Movement Self-Approver *(SoD)* | `lookup`, `read`, `create`, `approve` | Inventory Item Lookup, Location Lookup | **Conflict** (`create ↔ approve`) | Record and approve own stock movements |
+| 6 | Stock Movement Reverser | `lookup`, `read`, `void` | Inventory Item Viewer | Clean | Initiate a Stock-owned compensation for an eligible posted movement; no Books journal authority |
+| 7 | Stock Movement Approver & Reverser | `lookup`, `read`, `approve`, `void` | Inventory Item Viewer | Clean | Approve stock movements and initiate eligible Stock corrections |
+| 8 | Stock Movement Self-Approver *(SoD)* | `lookup`, `read`, `create`, `approve` | Inventory Item Lookup, Location Lookup | **Conflict** (`create ↔ approve`) | Record and approve own stock movements |
+| 9 | Stock Movement Self-Reverser *(SoD)* | `lookup`, `read`, `create`, `void` | Inventory Item Lookup, Location Lookup, Inventory Item Viewer | **Conflict** (`create ↔ void`) | Record movements and reverse own posted movements |
+| 10 | Stock Movement Full Operator *(SoD)* | `lookup`, `read`, `create`, `approve`, `void` | Inventory Item Lookup, Location Lookup, Inventory Item Viewer | **Conflict** (`create ↔ approve`, `create ↔ void`) | Record, approve, and reverse Stock movements with explicit SoD conflict |
 
 ---
 
