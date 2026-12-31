@@ -617,48 +617,188 @@ export function renderSystemBlueprintOverview(container) {
 </html>`;
   }
 
-  function renderCellInspector(modules, capIndex) {
-    const ctx = getCellReportContext(modules, capIndex);
-    if (!ctx) return '';
-    const isAdminBlocked = ctx.role.id === 'admin' && ctx.mod.key !== 'settings';
+  let activeModalCleanup = null;
 
-    return `<section class="v2-card" style="border-color:var(--ux-accent);" aria-live="polite">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
-        <div>
-          <h3 style="margin:0 0 2px;">${esc(ctx.mod.label)} &times; ${esc(ctx.role.label)}</h3>
-          <p class="v2-muted" style="margin:0;font-size:var(--text-xs);">
+  function closeCellModal({ restoreFocus = true, clearSelection = true } = {}) {
+    if (typeof activeModalCleanup === 'function') {
+      const cleanup = activeModalCleanup;
+      activeModalCleanup = null;
+      cleanup({ restoreFocus });
+    } else {
+      document.getElementById('v2-bp-cell-modal-backdrop')?.remove();
+    }
+    if (clearSelection) {
+      state.selectedCellKey = '';
+      container.querySelectorAll('[data-bp-cell]').forEach((btn) => {
+        btn.classList.remove('is-active');
+        btn.setAttribute('aria-pressed', 'false');
+      });
+    }
+  }
+
+  function openCellModal(modules, capIndex, triggerEl) {
+    closeCellModal({ restoreFocus: false, clearSelection: false });
+    const ctx = getCellReportContext(modules, capIndex);
+    if (!ctx) return;
+
+    const isAdminBlocked = ctx.role.id === 'admin' && ctx.mod.key !== 'settings';
+    const subtitleText = isAdminBlocked
+      ? 'Blocked by Three-Tier Separation of Duties: Admin Duty sessions cannot open operational workspaces.'
+      : `${ctx.granted.length} permissions active · ${ctx.tabs.length} screen ${ctx.tabs.length === 1 ? 'tab' : 'tabs'} · ${ctx.actions.length} form/action ${ctx.actions.length === 1 ? 'button' : 'buttons'}`;
+
+    const permRowsHtml =
+      ctx.granted.length > 0
+        ? `<div class="v2-table-wrap">
+            <table class="v2-table">
+              <thead>
+                <tr>
+                  <th scope="col">Area &amp; Permission</th>
+                  <th scope="col">Control Role</th>
+                  <th scope="col">UI Surface Unlocked</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${ctx.granted
+                  .map((c) => {
+                    const uiTxt = c.backendOnly
+                      ? 'Dropdown lookup only'
+                      : (c.uiSlots || []).map((s) => s.label).join(', ') || 'Internal access';
+                    return `<tr>
+                      <td><strong>${esc(c.resourceLabel)}</strong> &rsaquo; ${esc(c.label)}</td>
+                      <td>${esc(c.controlRole || '—')}</td>
+                      <td style="font-size:var(--text-xs);">${esc(uiTxt)}</td>
+                    </tr>`;
+                  })
+                  .join('')}
+              </tbody>
+            </table>
+          </div>`
+        : `<div class="entry-control-evidence ${isAdminBlocked ? 'entry-control-evidence--warning' : ''}" style="font-size:var(--text-xs);">
             ${
               isAdminBlocked
-                ? 'Blocked by Three-Tier Separation of Duties: Admin Duty sessions cannot open operational workspaces.'
-                : `${esc(ctx.granted.length)} permissions active · ${esc(ctx.tabs.length)} screen ${ctx.tabs.length === 1 ? 'tab' : 'tabs'} · ${esc(ctx.actions.length)} form/action ${ctx.actions.length === 1 ? 'button' : 'buttons'}`
+                ? 'Blocked by Three-Tier Separation of Duties: Admin Duty sessions are restricted to IAM, Settings & Diagnostics and cannot open operational workspaces.'
+                : 'This role has no permissions in this workspace.'
             }
-          </p>
+          </div>`;
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'v2-bp-cell-modal-backdrop';
+    backdrop.className = 'v2-modal-backdrop';
+    backdrop.innerHTML = `<div class="v2-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="v2-bp-cell-modal-title" aria-describedby="v2-bp-cell-modal-desc" tabindex="-1">
+      <div class="v2-modal-header">
+        <div>
+          <h3 id="v2-bp-cell-modal-title" class="v2-modal-title">${esc(ctx.mod.label)} &times; ${esc(ctx.role.label)}</h3>
+          <p id="v2-bp-cell-modal-desc" class="v2-modal-subtitle">${esc(subtitleText)}</p>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="v2-btn v2-btn--secondary" id="v2-bp-cell-export-html">Export Cell HTML</button>
-          <button type="button" class="v2-btn v2-btn--primary" id="v2-bp-cell-export-pdf">Print / Save Cell PDF</button>
-          <button type="button" class="v2-btn v2-btn--ghost" id="v2-bp-cell-clear">Close</button>
+        <button type="button" class="v2-modal-close" id="v2-bp-cell-modal-x" aria-label="Close role access report">&times;</button>
+      </div>
+      <div class="v2-modal-body">
+        ${
+          isAdminBlocked
+            ? ''
+            : `<div class="v2-balanced-card-grid" style="font-size:var(--text-xs);">
+                <div class="v2-ptree-ux-box">
+                  <div class="v2-ptree-ux-title">Screen Tabs Shown</div>
+                  <div>${esc(ctx.tabs.join(', ') || 'None (Hidden from sidebar)')}</div>
+                </div>
+                <div class="v2-ptree-ux-box">
+                  <div class="v2-ptree-ux-title">Forms &amp; Buttons Enabled</div>
+                  <div>${esc(ctx.actions.map((a) => a.label).join(', ') || 'View only (no create/approve buttons)')}</div>
+                </div>
+                <div class="v2-ptree-ux-box">
+                  <div class="v2-ptree-ux-title">Auto-Included Dropdown Lookups</div>
+                  <div>${esc(ctx.dropdowns.join(', ') || 'None')}</div>
+                </div>
+              </div>`
+        }
+        <div>
+          <h4 style="margin:0 0 8px;font-size:var(--text-sm);">Included Permissions (${esc(ctx.granted.length)})</h4>
+          ${permRowsHtml}
         </div>
       </div>
-      ${
-        isAdminBlocked
-          ? ''
-          : `<div class="v2-balanced-card-grid" style="font-size:var(--text-xs);">
-              <div class="v2-ptree-ux-box">
-                <div class="v2-ptree-ux-title">Screen Tabs Shown</div>
-                <div>${esc(ctx.tabs.join(', ') || 'None (Hidden from sidebar)')}</div>
-              </div>
-              <div class="v2-ptree-ux-box">
-                <div class="v2-ptree-ux-title">Forms &amp; Buttons Enabled</div>
-                <div>${esc(ctx.actions.map((a) => a.label).join(', ') || 'View only (no create/approve buttons)')}</div>
-              </div>
-              <div class="v2-ptree-ux-box">
-                <div class="v2-ptree-ux-title">Auto-Included Dropdown Lookups</div>
-                <div>${esc(ctx.dropdowns.join(', ') || 'None')}</div>
-              </div>
-            </div>`
+      <div class="v2-modal-footer">
+        <button type="button" class="v2-btn v2-btn--secondary" id="v2-bp-cell-export-html">Export Cell HTML</button>
+        <button type="button" class="v2-btn v2-btn--primary" id="v2-bp-cell-export-pdf">Print / Save Cell PDF</button>
+        <button type="button" class="v2-btn v2-btn--ghost" id="v2-bp-cell-clear">Close</button>
+      </div>
+    </div>`;
+
+    document.body.appendChild(backdrop);
+
+    const dialog = backdrop.querySelector('.v2-modal-dialog');
+    const getFocusable = () =>
+      Array.from(
+        dialog.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
+      );
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeCellModal({ restoreFocus: true });
+        return;
       }
-    </section>`;
+      if (e.key === 'Tab') {
+        const focusables = getFocusable();
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    const onHashChange = () => closeCellModal({ restoreFocus: false });
+
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('hashchange', onHashChange);
+
+    activeModalCleanup = ({ restoreFocus }) => {
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('hashchange', onHashChange);
+      backdrop.remove();
+      if (restoreFocus && triggerEl && typeof triggerEl.focus === 'function' && triggerEl.isConnected) {
+        triggerEl.focus();
+      }
+    };
+
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeCellModal({ restoreFocus: true });
+    });
+    backdrop.querySelector('#v2-bp-cell-modal-x')?.addEventListener('click', () => {
+      closeCellModal({ restoreFocus: true });
+    });
+    backdrop.querySelector('#v2-bp-cell-clear')?.addEventListener('click', () => {
+      closeCellModal({ restoreFocus: true });
+    });
+    backdrop.querySelector('#v2-bp-cell-export-html')?.addEventListener('click', () => {
+      const html = buildCellReportHtml(ctx);
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `entry-erp-${ctx.mod.key}-${ctx.role.id}-access.html`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    backdrop.querySelector('#v2-bp-cell-export-pdf')?.addEventListener('click', () => {
+      const html = buildCellReportHtml(ctx);
+      const win = window.open('', '_blank', 'noopener,noreferrer');
+      if (!win) return;
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+      setTimeout(() => win.print(), 250);
+    });
+
+    backdrop.querySelector('#v2-bp-cell-modal-x')?.focus();
   }
 
   function renderSlotInspector(capIndex) {
@@ -1108,7 +1248,6 @@ export function renderSystemBlueprintOverview(container) {
         ${roleMatrixHtml}
       </div>
 
-      ${renderCellInspector(mods, capIndex)}
       ${renderPermissionInspector(mods, capIndex)}
       ${renderSlotInspector(capIndex)}
 
@@ -1151,39 +1290,18 @@ export function renderSystemBlueprintOverview(container) {
     container.querySelectorAll('[data-bp-cell]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.getAttribute('data-bp-cell') || '';
-        state.selectedCellKey = state.selectedCellKey === key ? '' : key;
-        render();
+        if (state.selectedCellKey === key) {
+          closeCellModal({ restoreFocus: true });
+          return;
+        }
+        state.selectedCellKey = key;
+        container.querySelectorAll('[data-bp-cell]').forEach((other) => {
+          const active = other.getAttribute('data-bp-cell') === key;
+          other.classList.toggle('is-active', active);
+          other.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        openCellModal(mods, capIndex, btn);
       });
-    });
-    container.querySelector('#v2-bp-cell-clear')?.addEventListener('click', () => {
-      state.selectedCellKey = '';
-      render();
-    });
-    container.querySelector('#v2-bp-cell-export-html')?.addEventListener('click', () => {
-      const ctx = getCellReportContext(mods, capIndex);
-      if (!ctx) return;
-      const html = buildCellReportHtml(ctx);
-      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `entry-erp-${ctx.mod.key}-${ctx.role.id}-access.html`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    });
-    container.querySelector('#v2-bp-cell-export-pdf')?.addEventListener('click', () => {
-      const ctx = getCellReportContext(mods, capIndex);
-      if (!ctx) return;
-      const html = buildCellReportHtml(ctx);
-      const win = window.open('', '_blank', 'noopener,noreferrer');
-      if (!win) return;
-      win.document.open();
-      win.document.write(html);
-      win.document.close();
-      win.focus();
-      setTimeout(() => win.print(), 250);
     });
     container.querySelectorAll('[data-bp-role]').forEach((btn) => {
       btn.addEventListener('click', () => {

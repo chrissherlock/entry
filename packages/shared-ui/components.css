@@ -282,7 +282,8 @@
   .v2-action-bar,
   .v2-bulk-action-bar,
   .v2-drawer-backdrop,
-  .v2-cmdk-backdrop {
+  .v2-cmdk-backdrop,
+  .v2-modal-backdrop {
     display: none !important;
   }
   .v2-main {
@@ -844,5 +845,123 @@
   }
   .entry-audit-desc {
     white-space: normal;
+  }
+}
+
+/* ── Focused Modal Dialog (WCAG 2.2 AA / Entry AAA Light & Dark) ───────────── */
+.v2-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-16);
+  background: rgba(15, 23, 42, 0.64);
+  backdrop-filter: blur(2px);
+}
+
+[data-theme="dark"] .v2-modal-backdrop {
+  background: rgba(2, 6, 23, 0.74);
+}
+
+.v2-modal-dialog {
+  width: min(760px, 100%);
+  max-height: min(86vh, 760px);
+  display: flex;
+  flex-direction: column;
+  background: var(--ux-surface, #ffffff);
+  color: var(--ux-text-primary);
+  border: 1px solid var(--ux-border);
+  border-radius: 12px;
+  box-shadow: 0 24px 56px rgba(2, 6, 23, 0.42);
+  overflow: hidden;
+}
+
+.v2-modal-dialog:focus {
+  outline: none;
+}
+
+.v2-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-20);
+  border-bottom: 1px solid var(--ux-border);
+  flex-shrink: 0;
+}
+
+.v2-modal-title {
+  margin: 0 0 2px;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  color: var(--ux-text-primary);
+  line-height: 1.3;
+}
+
+.v2-modal-subtitle {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--ux-text-muted);
+  line-height: 1.45;
+}
+
+.v2-modal-close {
+  flex-shrink: 0;
+  min-width: var(--target-min, 44px);
+  min-height: var(--target-min, 44px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ux-border);
+  border-radius: 8px;
+  background: var(--ux-surface-subtle);
+  color: var(--ux-text-primary);
+  font-size: 1.125rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.v2-modal-close:hover {
+  border-color: var(--ux-accent);
+  color: var(--ux-accent);
+}
+
+.v2-modal-close:focus-visible {
+  outline: 2px solid var(--ux-focus-ring, var(--ux-accent));
+  outline-offset: 2px;
+}
+
+.v2-modal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: var(--space-16) var(--space-20);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
+.v2-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-20);
+  border-top: 1px solid var(--ux-border);
+  background: var(--ux-surface-subtle);
+  flex-shrink: 0;
+}
+
+@media (max-width: 600px) {
+  .v2-modal-backdrop {
+    padding: var(--space-8);
+  }
+  .v2-modal-header,
+  .v2-modal-body,
+  .v2-modal-footer {
+    padding-left: var(--space-16);
+    padding-right: var(--space-16);
   }
 }
