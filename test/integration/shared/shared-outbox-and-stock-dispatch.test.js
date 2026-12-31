@@ -819,10 +819,14 @@ test('shared dispatcher rejects a custom persistence adapter without event-type 
         tableName: 'stock_outbox',
         sourceSystem: 'entry.stock',
         persistenceAdapter,
-        eligibleEventTypes: ['STOCK_INVENTORY_PURCHASED'],
-        fetchImpl: async () => {
-          throw new Error('must reject capability before delivery');
+        deliveryAdapter: {
+          name: 'capability-guard-test',
+          async deliver() {
+            throw new Error('must reject capability before delivery');
+          },
+          validateAcknowledgement() { return {}; },
         },
+        eligibleEventTypes: ['STOCK_INVENTORY_PURCHASED'],
       }),
       /persistenceAdapter must declare supportsEventTypeEligibility/i
     );
