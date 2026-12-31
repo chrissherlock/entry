@@ -143,6 +143,21 @@ Acceptance criteria define a **sequential execution contract**, not merely a col
 
 This order applies to every issue, including urgent or high-priority work. A genuine safety or data-integrity concern may require pausing the current action and taking the minimum necessary containment step; record why the normal sequence was interrupted, keep the scope bounded, and resume at the earliest incomplete gate. The live progress dashboard must make the current execution position and any approved exception visible.
 
+### One-gate execution, pause-and-report and CI progression (mandatory)
+
+Execute one granular acceptance gate at a time. Do not combine the implementation or acceptance decision for multiple gates into one progression step.
+
+For each gate:
+
+1. Complete the current gate within its bounded scope and run its focused verification.
+2. Update the GitHub issue before any next-gate work. Synchronise the acceptance checkbox, live progress row, exact evidence, current status, work plan, PR/commit register, evidence section and update log. Re-fetch the issue and inspect the complete body for consistency.
+3. Pause and report to the user. State exactly what changed, what was tested (include exact commands and relevant CI links), the result, what evidence was recorded, and whether CI remains pending. This is a reporting pause, not a request for approval.
+4. Continue autonomously to the next authorised gate after the report, unless a genuine blocker or material decision requires user input.
+
+**CI progression rule:** Do not implement the next gate while required CI for the current gate is pending. While CI runs, prepare only: read the next gate, inspect its dependencies and relevant code/tests, identify likely risks, and draft a bounded implementation plan. Start the next gate only after the current gate's required CI passes for the exact commit/PR head. If CI fails, is cancelled, or reveals flaky tests, stop and resolve or rerun verification for the current gate before advancing. A successful run for an earlier commit does not verify a later head. Do not merge or mark a gate VERIFIED while required CI is pending or failing.
+
+**Efficiency boundary:** Focused local tests can run before CI and reduce avoidable CI failures. CI jobs may run in parallel when they validate the same unchanged commit. Do not create overlapping acceptance changes on different heads merely to hide CI latency: that makes failures harder to attribute, can invalidate earlier green results and can force rework or conflict resolution. If the repository later provides reliable per-gate CI partitioning, use it only when the gate's dependencies and affected surfaces are isolated and the result still validates the exact change being accepted.
+
 ### Execution-ready acceptance gates and efficient verification (mandatory)
 
 Acceptance criteria define the required system outcomes; granular gates define the ordered, independently verifiable outcomes used to establish them. A gate is an execution contract, not a miniature task list.
