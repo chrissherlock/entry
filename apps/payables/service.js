@@ -14,6 +14,7 @@ import { signModuleDispatchHeader } from '../../packages/shared-config/index.js'
 import {
   PAYABLES_CAPITAL_PURCHASE_CONTRACT_VERSION,
   validatePayablesCapitalPurchaseRequest,
+  validateStockGoodsReceiptConfirmation,
 } from '../../src/models/shared/cross-module-contracts.js';
 import {
   deriveAuthenticatedActorContext,
@@ -286,7 +287,15 @@ export function createPayablesService(db) {
             WHERE r.purchase_order_id = ? AND r.supplier_id = ? AND r.book_id = ? AND r.inspection_status = 'PASSED'
             ORDER BY r.id ASC
           `).all(Number(purchaseOrderId), Number(supplierId), String(bookId));
-          const availableSum = receipts.reduce((sum, r) => sum + Math.max(0, Number(r.receivedCents) - Number(r.allocatedCents)), 0);
+          const returnedRow = db.prepare(`
+            SELECT COALESCE(SUM(confirmed_value_cents), 0) AS returnedCents
+            FROM payables_stock_receipt_links
+            WHERE purchase_order_id = ? AND supplier_id = ? AND book_id = ?
+              AND event_type = 'STOCK_GOODS_RECEIPT_RETURNED'
+          `).get(Number(purchaseOrderId), Number(supplierId), String(bookId));
+          const returnedCents = Math.max(0, Number(returnedRow?.returnedCents || 0));
+          const grossAvailableSum = receipts.reduce((sum, r) => sum + Math.max(0, Number(r.receivedCents) - Number(r.allocatedCents)), 0);
+          const availableSum = Math.max(0, grossAvailableSum - returnedCents);
           const recDiff = Math.abs(total - availableSum);
           matchStatus =
             availableSum > 0 && poDiff <= toleranceCents && recDiff <= toleranceCents ? 'MATCHED' : 'EXCEPTION_HOLD';
@@ -1458,10 +1467,174 @@ export function createPayablesService(db) {
     return { dispatched: results.length, results };
   }
 
+  function ingestStockGoodsReceiptConfirmation(payload = {}) {
+    const check = validateStockGoodsReceiptConfirmation(payload);
+    if (!check.valid) {
+      throw new PayablesError(
+        `Invalid Stock goods-receipt confirmation: ${check.errors.join(' ')}`,
+        422,
+        'PAYABLES_STOCK_CONTRACT_INVALID',
+        { errors: check.errors }
+      );
+    }
+
+    const payloadHash = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+    const existing = db
+      .prepare(`
+        SELECT id, idempotency_key AS idempotencyKey, event_type AS eventType,
+               receipt_id AS receiptId, purchase_order_id AS purchaseOrderId,
+               supplier_id AS supplierId, stock_movement_id AS stockMovementId,
+               confirmed_value_cents AS confirmedValueCents, payload_sha256 AS payloadSha256
+        FROM payables_stock_receipt_links
+        WHERE idempotency_key = ?
+      `)
+      .get(String(payload.idempotencyKey).trim());
+
+    if (existing) {
+      if (existing.payloadSha256 !== payloadHash) {
+        throw new PayablesError(
+          `Idempotency key "${payload.idempotencyKey}" was already used for a different Stock receipt payload.`,
+          409,
+          'IDEMPOTENCY_KEY_CONFLICT'
+        );
+      }
+      const receipt = existing.receiptId
+        ? db
+            .prepare(`
+              SELECT id, purchase_order_id AS purchaseOrderId, supplier_id AS supplierId,
+                     receipt_number AS receiptNumber, received_cents AS receivedCents,
+                     inspection_status AS inspectionStatus
+              FROM payables_receipts WHERE id = ?
+            `)
+            .get(Number(existing.receiptId))
+        : null;
+      return {
+        link: existing,
+        receipt,
+        payablesReceiptId: existing.receiptId ? Number(existing.receiptId) : Number(existing.id),
+        idempotentReplay: true,
+      };
+    }
+
+    const bookId = String(payload.bookId || 'default').trim();
+    const po = db
+      .prepare('SELECT id, book_id AS bookId, supplier_id AS supplierId, total_cents AS totalCents, status FROM payables_purchase_orders WHERE id = ?')
+      .get(Number(payload.purchaseOrderId));
+    if (!po) {
+      throw new PayablesError(`PO #${payload.purchaseOrderId} not found.`, 404, 'PO_NOT_FOUND');
+    }
+    if (String(po.bookId) !== bookId || Number(po.supplierId) !== Number(payload.supplierId)) {
+      throw new PayablesError(
+        `Stock receipt supplier/book does not match PO #${payload.purchaseOrderId} ownership.`,
+        409,
+        'SUPPLIER_PO_MISMATCH'
+      );
+    }
+
+    return withTransaction(db, () => {
+      let receipt = null;
+      if (payload.eventType === 'STOCK_GOODS_RECEIPT_CONFIRMED') {
+        const recInfo = db
+          .prepare(`
+            INSERT INTO payables_receipts (
+              book_id, purchase_order_id, supplier_id, receipt_number,
+              receipt_type, received_cents, received_by, inspection_status
+            ) VALUES (?, ?, ?, ?, 'GOODS_RECEIPT', ?, 'entry.stock', ?)
+          `)
+          .run(
+            bookId,
+            Number(payload.purchaseOrderId),
+            Number(payload.supplierId),
+            String(payload.receiptNumber).trim(),
+            Number(payload.confirmedValueCents),
+            String(payload.inspectionStatus || 'PASSED').toUpperCase()
+          );
+        receipt = db
+          .prepare(`
+            SELECT id, purchase_order_id AS purchaseOrderId, supplier_id AS supplierId,
+                   receipt_number AS receiptNumber, received_cents AS receivedCents,
+                   inspection_status AS inspectionStatus
+            FROM payables_receipts WHERE id = ?
+          `)
+          .get(Number(recInfo.lastInsertRowid));
+      }
+
+      const linkInfo = db
+        .prepare(`
+          INSERT INTO payables_stock_receipt_links (
+            idempotency_key, event_type, receipt_id, purchase_order_id, supplier_id,
+            book_id, entity_id, ledger_id, stock_movement_id, sku,
+            accepted_quantity, rejected_quantity, uom, warehouse_code,
+            unit_cost_cents, landed_cost_cents, confirmed_value_cents,
+            inspection_status, effective_date, payload_sha256
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          String(payload.idempotencyKey).trim(),
+          payload.eventType,
+          receipt ? Number(receipt.id) : null,
+          Number(payload.purchaseOrderId),
+          Number(payload.supplierId),
+          bookId,
+          String(payload.entityId).trim(),
+          Number(payload.ledgerId),
+          Number(payload.stockMovementId),
+          String(payload.sku).trim(),
+          Number(payload.acceptedQuantity),
+          Number(payload.rejectedQuantity ?? 0),
+          String(payload.uom || 'EA').trim(),
+          String(payload.warehouseCode || 'MAIN').trim(),
+          Number(payload.unitCostCents),
+          Number(payload.landedCostCents ?? 0),
+          Number(payload.confirmedValueCents),
+          String(payload.inspectionStatus || 'PASSED').toUpperCase(),
+          String(payload.effectiveDate).slice(0, 10),
+          payloadHash
+        );
+
+      // Update PO receipt lifecycle status from authoritative net Stock confirmations
+      const netConfirmed = db
+        .prepare(`
+          SELECT
+            COALESCE(SUM(CASE WHEN event_type = 'STOCK_GOODS_RECEIPT_CONFIRMED' AND inspection_status = 'PASSED' THEN confirmed_value_cents ELSE 0 END), 0) -
+            COALESCE(SUM(CASE WHEN event_type = 'STOCK_GOODS_RECEIPT_RETURNED' THEN confirmed_value_cents ELSE 0 END), 0) AS netCents
+          FROM payables_stock_receipt_links
+          WHERE purchase_order_id = ? AND supplier_id = ? AND book_id = ?
+        `)
+        .get(Number(payload.purchaseOrderId), Number(payload.supplierId), bookId);
+      const netCents = Number(netConfirmed?.netCents || 0);
+      const nextPoStatus =
+        netCents >= Number(po.totalCents) && Number(po.totalCents) > 0
+          ? 'CLOSED'
+          : netCents > 0
+            ? 'PARTIALLY_RECEIVED'
+            : 'ISSUED';
+      db.prepare('UPDATE payables_purchase_orders SET status = ? WHERE id = ?').run(nextPoStatus, Number(po.id));
+
+      return {
+        link: {
+          id: Number(linkInfo.lastInsertRowid),
+          idempotencyKey: String(payload.idempotencyKey).trim(),
+          eventType: payload.eventType,
+          receiptId: receipt ? Number(receipt.id) : null,
+          purchaseOrderId: Number(payload.purchaseOrderId),
+          supplierId: Number(payload.supplierId),
+          stockMovementId: Number(payload.stockMovementId),
+          confirmedValueCents: Number(payload.confirmedValueCents),
+        },
+        receipt,
+        payablesReceiptId: receipt ? Number(receipt.id) : Number(linkInfo.lastInsertRowid),
+        purchaseOrderStatus: nextPoStatus,
+        idempotentReplay: false,
+      };
+    });
+  }
+
   return {
     createSupplier,
     createPurchaseOrder,
     recordReceipt,
+    ingestStockGoodsReceiptConfirmation,
     captureAndMatchInvoice,
     requestCapitalPurchaseForAsset,
     reverseCapitalPurchaseRequest,

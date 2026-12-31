@@ -447,6 +447,45 @@ export function ensureStockAppSchema(db) {
     BEGIN
       SELECT RAISE(ABORT, 'Stock inventory outbox history is append-only.');
     END;
+
+    CREATE TABLE IF NOT EXISTS stock_payables_receipt_outbox (
+      id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key       TEXT NOT NULL UNIQUE,
+      event_type            TEXT NOT NULL CHECK (event_type IN ('STOCK_GOODS_RECEIPT_CONFIRMED', 'STOCK_GOODS_RECEIPT_RETURNED')),
+      entity_id             TEXT NOT NULL DEFAULT 'default',
+      ledger_id             INTEGER NOT NULL DEFAULT 1,
+      book_id               TEXT NOT NULL DEFAULT 'default',
+      supplier_id           INTEGER NOT NULL,
+      purchase_order_id     INTEGER NOT NULL,
+      po_number             TEXT NOT NULL,
+      receipt_number        TEXT NOT NULL,
+      stock_movement_id     INTEGER NOT NULL,
+      sku                   TEXT NOT NULL,
+      accepted_quantity     REAL NOT NULL DEFAULT 0,
+      rejected_quantity     REAL NOT NULL DEFAULT 0,
+      uom                   TEXT NOT NULL DEFAULT 'EA',
+      warehouse_code        TEXT NOT NULL DEFAULT 'MAIN',
+      unit_cost_cents       INTEGER NOT NULL DEFAULT 0,
+      landed_cost_cents     INTEGER NOT NULL DEFAULT 0,
+      confirmed_value_cents INTEGER NOT NULL DEFAULT 0,
+      inspection_status     TEXT NOT NULL DEFAULT 'PASSED' CHECK (inspection_status IN ('PASSED', 'PARTIAL_REJECT', 'HOLD')),
+      effective_date        TEXT NOT NULL,
+      payload_json          TEXT NOT NULL,
+      payload_sha256        TEXT NOT NULL,
+      status                TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'failed', 'dead_letter')),
+      attempts              INTEGER NOT NULL DEFAULT 0,
+      payables_receipt_id   INTEGER,
+      last_error            TEXT NOT NULL DEFAULT '',
+      delivered_at          TEXT,
+      created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_stock_payables_receipt_outbox_status
+      ON stock_payables_receipt_outbox(status, id);
+    CREATE TRIGGER IF NOT EXISTS trg_stock_payables_receipt_outbox_no_delete
+    BEFORE DELETE ON stock_payables_receipt_outbox
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock-Payables receipt outbox is append-only.');
+    END;
   `);
 }
 

@@ -425,6 +425,39 @@ export function ensurePayablesSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_payables_capex_outbox_invoice
       ON payables_capital_purchase_outbox(invoice_id, invoice_line_ref);
+
+    CREATE TABLE IF NOT EXISTS payables_stock_receipt_links (
+      id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key       TEXT NOT NULL UNIQUE,
+      event_type            TEXT NOT NULL CHECK (event_type IN ('STOCK_GOODS_RECEIPT_CONFIRMED', 'STOCK_GOODS_RECEIPT_RETURNED')),
+      receipt_id            INTEGER REFERENCES payables_receipts(id) ON DELETE RESTRICT,
+      purchase_order_id     INTEGER NOT NULL REFERENCES payables_purchase_orders(id) ON DELETE RESTRICT,
+      supplier_id           INTEGER NOT NULL REFERENCES payables_suppliers(id) ON DELETE RESTRICT,
+      book_id               TEXT NOT NULL DEFAULT 'default',
+      entity_id             TEXT NOT NULL DEFAULT 'default',
+      ledger_id             INTEGER NOT NULL DEFAULT 1,
+      stock_movement_id     INTEGER NOT NULL,
+      sku                   TEXT NOT NULL,
+      accepted_quantity     REAL NOT NULL DEFAULT 0,
+      rejected_quantity     REAL NOT NULL DEFAULT 0,
+      uom                   TEXT NOT NULL DEFAULT 'EA',
+      warehouse_code        TEXT NOT NULL DEFAULT 'MAIN',
+      unit_cost_cents       INTEGER NOT NULL DEFAULT 0,
+      landed_cost_cents     INTEGER NOT NULL DEFAULT 0,
+      confirmed_value_cents INTEGER NOT NULL DEFAULT 0,
+      inspection_status     TEXT NOT NULL DEFAULT 'PASSED',
+      effective_date        TEXT NOT NULL,
+      payload_sha256        TEXT NOT NULL,
+      created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (stock_movement_id, event_type)
+    );
+    CREATE INDEX IF NOT EXISTS idx_payables_stock_receipt_links_po
+      ON payables_stock_receipt_links(purchase_order_id, supplier_id, book_id);
+    CREATE TRIGGER IF NOT EXISTS trg_payables_stock_receipt_links_no_delete
+    BEFORE DELETE ON payables_stock_receipt_links
+    BEGIN
+      SELECT RAISE(ABORT, 'Payables-Stock receipt links are append-only.');
+    END;
   `);
 }
 

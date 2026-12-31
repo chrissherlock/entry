@@ -346,3 +346,170 @@ export function validatePayablesCapitalPurchaseRequest(payload) {
 
   return { valid: errors.length === 0, errors };
 }
+
+export const PAYABLES_STOCK_RECEIPT_CONTRACT_VERSION = '1.0';
+export const PAYABLES_STOCK_EVENT_TYPES = Object.freeze([
+  'PAYABLES_PURCHASE_ORDER_EXPECTED_RECEIPT',
+  'STOCK_GOODS_RECEIPT_CONFIRMED',
+  'STOCK_GOODS_RECEIPT_RETURNED',
+]);
+const VALID_RECEIPT_INSPECTION_STATUSES = new Set(['PASSED', 'PARTIAL_REJECT', 'HOLD']);
+const FORBIDDEN_CROSS_MODULE_KEYS = Object.freeze([
+  'trustedProducer',
+  'verifiedSignature',
+  'bypassAuth',
+  'journalLines',
+  'postingLines',
+  'glLines',
+]);
+
+/**
+ * Validate a versioned Payables-to-Stock expected goods-receipt payload (#1120).
+ */
+export function validatePayablesExpectedReceiptPayload(payload) {
+  const errors = [];
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { valid: false, errors: ['Expected receipt payload must be a plain object.'] };
+  }
+  for (const key of FORBIDDEN_CROSS_MODULE_KEYS) {
+    if (key in payload) errors.push(`Forbidden key "${key}" is not allowed in Payables-Stock payloads.`);
+  }
+  if (String(payload.contractVersion || '') !== PAYABLES_STOCK_RECEIPT_CONTRACT_VERSION) {
+    errors.push(`Unsupported contractVersion "${payload.contractVersion}" (expected "${PAYABLES_STOCK_RECEIPT_CONTRACT_VERSION}").`);
+  }
+  if (String(payload.eventType || '') !== 'PAYABLES_PURCHASE_ORDER_EXPECTED_RECEIPT') {
+    errors.push(`Unsupported eventType "${payload.eventType}".`);
+  }
+  if (String(payload.sourceSystem || '') !== 'entry.books.ap') {
+    errors.push(`Invalid sourceSystem "${payload.sourceSystem}" (expected "entry.books.ap").`);
+  }
+  if (typeof payload.idempotencyKey !== 'string' || payload.idempotencyKey.trim().length < 6) {
+    errors.push('idempotencyKey must be a stable non-empty string (min 6 chars).');
+  }
+  if (typeof payload.entityId !== 'string' || !payload.entityId.trim()) {
+    errors.push('entityId is required.');
+  }
+  if (!Number.isSafeInteger(Number(payload.ledgerId)) || Number(payload.ledgerId) <= 0) {
+    errors.push('ledgerId must be a positive safe integer.');
+  }
+  if (!Number.isSafeInteger(Number(payload.supplierId)) || Number(payload.supplierId) <= 0) {
+    errors.push('supplierId must be a positive safe integer.');
+  }
+  if (!Number.isSafeInteger(Number(payload.purchaseOrderId)) || Number(payload.purchaseOrderId) <= 0) {
+    errors.push('purchaseOrderId must be a positive safe integer.');
+  }
+  if (typeof payload.poNumber !== 'string' || !payload.poNumber.trim()) {
+    errors.push('poNumber is required.');
+  }
+  if (typeof payload.expectedDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(payload.expectedDate)) {
+    errors.push('expectedDate must be YYYY-MM-DD.');
+  }
+  if (!Array.isArray(payload.lines) || payload.lines.length === 0) {
+    errors.push('lines must be a non-empty array.');
+  } else {
+    for (const line of payload.lines) {
+      if (!line || typeof line !== 'object') {
+        errors.push('Every expected receipt line must be an object.');
+        continue;
+      }
+      if (typeof line.sku !== 'string' || !line.sku.trim()) errors.push('Each line requires a non-empty sku.');
+      if (!Number.isFinite(Number(line.orderedQuantity)) || Number(line.orderedQuantity) <= 0) {
+        errors.push('Each line requires positive orderedQuantity.');
+      }
+      if (!Number.isSafeInteger(Number(line.unitCostCents)) || Number(line.unitCostCents) < 0) {
+        errors.push('Each line requires non-negative integer unitCostCents.');
+      }
+      const landed = Number(line.landedCostCents ?? 0);
+      if (!Number.isSafeInteger(landed) || landed < 0) {
+        errors.push('Each line landedCostCents must be a non-negative integer.');
+      }
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Validate a versioned Stock-to-Payables goods-receipt confirmation or return payload (#1120).
+ */
+export function validateStockGoodsReceiptConfirmation(payload) {
+  const errors = [];
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { valid: false, errors: ['Stock goods-receipt confirmation payload must be a plain object.'] };
+  }
+  for (const key of FORBIDDEN_CROSS_MODULE_KEYS) {
+    if (key in payload) errors.push(`Forbidden key "${key}" is not allowed in Stock-Payables payloads.`);
+  }
+  if (String(payload.contractVersion || '') !== PAYABLES_STOCK_RECEIPT_CONTRACT_VERSION) {
+    errors.push(`Unsupported contractVersion "${payload.contractVersion}" (expected "${PAYABLES_STOCK_RECEIPT_CONTRACT_VERSION}").`);
+  }
+  const eventType = String(payload.eventType || '');
+  if (eventType !== 'STOCK_GOODS_RECEIPT_CONFIRMED' && eventType !== 'STOCK_GOODS_RECEIPT_RETURNED') {
+    errors.push(`Unsupported eventType "${eventType}".`);
+  }
+  if (String(payload.sourceSystem || '') !== 'entry.stock') {
+    errors.push(`Invalid sourceSystem "${payload.sourceSystem}" (expected "entry.stock").`);
+  }
+  if (typeof payload.idempotencyKey !== 'string' || payload.idempotencyKey.trim().length < 6) {
+    errors.push('idempotencyKey must be a stable non-empty string (min 6 chars).');
+  }
+  if (typeof payload.entityId !== 'string' || !payload.entityId.trim()) {
+    errors.push('entityId is required.');
+  }
+  if (!Number.isSafeInteger(Number(payload.ledgerId)) || Number(payload.ledgerId) <= 0) {
+    errors.push('ledgerId must be a positive safe integer.');
+  }
+  if (!Number.isSafeInteger(Number(payload.supplierId)) || Number(payload.supplierId) <= 0) {
+    errors.push('supplierId must be a positive safe integer.');
+  }
+  if (!Number.isSafeInteger(Number(payload.purchaseOrderId)) || Number(payload.purchaseOrderId) <= 0) {
+    errors.push('purchaseOrderId must be a positive safe integer.');
+  }
+  if (typeof payload.poNumber !== 'string' || !payload.poNumber.trim()) {
+    errors.push('poNumber is required.');
+  }
+  if (typeof payload.receiptNumber !== 'string' || !payload.receiptNumber.trim()) {
+    errors.push('receiptNumber is required.');
+  }
+  if (!Number.isSafeInteger(Number(payload.stockMovementId)) || Number(payload.stockMovementId) <= 0) {
+    errors.push('stockMovementId must be a positive safe integer.');
+  }
+  if (typeof payload.sku !== 'string' || !payload.sku.trim()) {
+    errors.push('sku is required.');
+  }
+  const acceptedQty = Number(payload.acceptedQuantity);
+  const rejectedQty = Number(payload.rejectedQuantity ?? 0);
+  if (!Number.isFinite(acceptedQty) || acceptedQty < 0) {
+    errors.push('acceptedQuantity must be a non-negative finite number.');
+  }
+  if (!Number.isFinite(rejectedQty) || rejectedQty < 0) {
+    errors.push('rejectedQuantity must be a non-negative finite number.');
+  }
+  if (acceptedQty === 0 && rejectedQty === 0) {
+    errors.push('At least one of acceptedQuantity or rejectedQuantity must be positive.');
+  }
+  const unitCostCents = Number(payload.unitCostCents);
+  const landedCostCents = Number(payload.landedCostCents ?? 0);
+  const confirmedValueCents = Number(payload.confirmedValueCents);
+  if (!Number.isSafeInteger(unitCostCents) || unitCostCents < 0) {
+    errors.push('unitCostCents must be a non-negative safe integer.');
+  }
+  if (!Number.isSafeInteger(landedCostCents) || landedCostCents < 0) {
+    errors.push('landedCostCents must be a non-negative safe integer.');
+  }
+  if (!Number.isSafeInteger(confirmedValueCents) || confirmedValueCents < 0) {
+    errors.push('confirmedValueCents must be a non-negative safe integer.');
+  } else if (Number.isFinite(acceptedQty) && Number.isSafeInteger(unitCostCents) && Number.isSafeInteger(landedCostCents)) {
+    const expectedCents = Math.round(acceptedQty * unitCostCents) + landedCostCents;
+    if (confirmedValueCents !== expectedCents) {
+      errors.push(`confirmedValueCents (${confirmedValueCents}) must equal acceptedQuantity * unitCostCents + landedCostCents (${expectedCents}).`);
+    }
+  }
+  const inspectionStatus = String(payload.inspectionStatus || 'PASSED').toUpperCase();
+  if (!VALID_RECEIPT_INSPECTION_STATUSES.has(inspectionStatus)) {
+    errors.push(`inspectionStatus must be PASSED, PARTIAL_REJECT, or HOLD.`);
+  }
+  if (typeof payload.effectiveDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(payload.effectiveDate)) {
+    errors.push('effectiveDate must be YYYY-MM-DD.');
+  }
+  return { valid: errors.length === 0, errors };
+}

@@ -25,6 +25,10 @@ import { dispatchStockInventoryOutbox } from './outbox-dispatcher.js';
 import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
 import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
 import { replayStockInventoryOutbox, StockOutboxRecoveryError } from './outbox-recovery.js';
+import {
+  enqueueStockGoodsReceiptConfirmation,
+  dispatchStockPayablesReceiptOutbox,
+} from './payables-receipt-bridge.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -556,6 +560,50 @@ export function createStockApp({
         return res.status(err.status).json({ error: { code: err.code, message: err.message } });
       }
       handleWhErr(res, err);
+    }
+  });
+
+  router.post('/api/v1/payables-receipts/confirm', requireAuth, (req, res) => {
+    try {
+      const { stockDb } = getStockContext(req);
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const idempotencyKey = req.headers['idempotency-key'] || req.body?.idempotencyKey;
+      const entityId = req.identityContext?.tenantErpGuid || req.system?.erpGuid || 'default';
+      const out = enqueueStockGoodsReceiptConfirmation(stockDb, {
+        ...(req.body ?? {}),
+        idempotencyKey,
+        entityId,
+        ledgerId,
+      });
+      return res.status(out.idempotentReplay ? 200 : 201).json(out);
+    } catch (err) {
+      return handleWhErr(res, err);
+    }
+  });
+
+  router.post('/api/v1/payables-receipts/dispatch', requireAuth, requireStockOutboxReleaser, async (req, res) => {
+    try {
+      const { stockDb } = getStockContext(req);
+      requireAuthorizedLedgerId(req);
+      const moduleGuid = assertTrustedStockModuleGuid(req);
+      const baseUrl = String(process.env.ENTRY_PAYABLES_BASE_URL || '').trim()
+        || `${resolveTrustedErpBooksBaseUrl(req)}/payables`;
+      const authHeaders = {};
+      if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+      if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+      const out = await dispatchStockPayablesReceiptOutbox(stockDb, {
+        payablesBaseUrl: baseUrl,
+        moduleGuid,
+        authHeaders,
+        ...(typeof fetchImpl === 'function' ? { fetchImpl } : {}),
+        limit: req.body?.limit || 25,
+      });
+      return res.json(out);
+    } catch (err) {
+      if (err instanceof UntrustedServiceUrlError) {
+        return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      }
+      return handleWhErr(res, err);
     }
   });
 

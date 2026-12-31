@@ -11,6 +11,7 @@ import { createPayablesService, PayablesError } from './service.js';
 import {
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
+  verifyModuleDispatchHeader,
 } from '../../packages/shared-config/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -444,6 +445,32 @@ export function createPayablesApp({
         return res.status(err.status).json({ error: { code: err.code, message: err.message } });
       }
       handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/internal/stock-receipt-confirmations', (req, res) => {
+    try {
+      const idempotencyKey = String(req.headers['idempotency-key'] || req.body?.idempotencyKey || '').trim();
+      const moduleGuid = String(req.headers['x-module-guid'] || '').trim().toLowerCase();
+      const hmacHeader = req.headers['x-entry-module-auth'];
+      const validHmac = verifyModuleDispatchHeader(hmacHeader, {
+        moduleKey: 'entry.stock',
+        moduleGuid,
+        idempotencyKey,
+      });
+      if (!validHmac) {
+        return res.status(403).json({
+          error: 'Valid Entry.Stock X-Entry-Module-Auth HMAC proof is required.',
+          code: 'UNTRUSTED_STOCK_PRODUCER',
+        });
+      }
+      const result = getContext(req).service.ingestStockGoodsReceiptConfirmation({
+        ...(req.body ?? {}),
+        idempotencyKey,
+      });
+      return res.status(result.idempotentReplay ? 200 : 201).json(result);
+    } catch (err) {
+      return handleError(res, req, err);
     }
   });
 

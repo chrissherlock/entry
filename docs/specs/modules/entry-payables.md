@@ -298,6 +298,7 @@ All multi-field creation workflows render as **full-page inline views** with `â†
 
 ## 14. Test & Verification Matrix
 - `test/integration/modules/payables/payables-p2p.test.js` (3-way PO+Receipt matching, duplicate invoice blocking, SoD payment batch approvals)
+- `test/integration/cross-module/payables-stock-receipt-contract.test.js` (`#1120`: signed `Entry.Stock` â†’ `Entry.Payables` `POST /payables/api/v1/internal/stock-receipt-confirmations` HMAC receiver, `payables_stock_receipt_links`, partial/landed-cost/return handling, idempotency, and authoritative 3-way match integration)
 - `test/integration/cross-module/control-account-enforcement.test.js`
 - `test/unit/ui/ux-stage4-*.test.js`
 - Run: `node --test test/integration/modules/payables/*.test.js`
