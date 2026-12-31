@@ -86,10 +86,22 @@ test('#1204 AC-03.1: v2 UI renders cleanly across Android, iPhone, iPad, 800x600
     expect(toggleBox.width, `${vp.label}: toggle width >= 44px`).toBeGreaterThanOrEqual(44);
     expect(toggleBox.height, `${vp.label}: toggle height >= 44px`).toBeGreaterThanOrEqual(44);
 
+    // Topbar alignment: user menu must stay on the primary top row alongside the sidebar toggle
+    const userBtn = page.locator('#v2-user-menu-btn');
+    await expect(userBtn, `${vp.label}: user menu button must stay visible`).toBeVisible();
+    const userBox = await userBtn.boundingBox();
+    expect(
+      Math.abs(userBox.y - toggleBox.y),
+      `${vp.label}: user menu (y=${userBox.y}) must stay on the same top row as sidebar toggle (y=${toggleBox.y})`,
+    ).toBeLessThanOrEqual(12);
+    expect(userBox.x + userBox.width, `${vp.label}: user menu must fit inside viewport`).toBeLessThanOrEqual(vp.width + 1);
+
     if (vp.compact) {
       await expect(toggleBtn, `${vp.label}: sidebar should auto-collapse in compact mode`).toHaveAttribute('aria-expanded', 'false');
     } else {
       await expect(toggleBtn, `${vp.label}: sidebar should remain expanded on desktop`).toHaveAttribute('aria-expanded', 'true');
+      const topbarBox = await page.locator('.v2-topbar').boundingBox();
+      expect(topbarBox.height, `${vp.label}: desktop topbar must stay single-row`).toBeLessThanOrEqual(68);
     }
   }
 
