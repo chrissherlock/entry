@@ -387,3 +387,102 @@ test('Stock service previews moving weighted-average correction with a reversed 
 });
 
 
+
+
+test('Stock replay fails closed until a reversal has a complete Books acknowledgement', () => {
+  const scenarios = [
+    { name: 'pending reversal', configure: () => {} },
+    {
+      name: 'dead-lettered reversal',
+      configure: (db, reversalId) => {
+        db.prepare("UPDATE inventory_movements SET posting_status = 'dead_letter' WHERE id = ?").run(reversalId);
+        db.prepare("UPDATE stock_inventory_outbox SET status = 'dead_letter' WHERE aggregate_id = ? AND ledger_id = 1").run(reversalId);
+        db.prepare("UPDATE stock_inventory_movement_corrections SET status = 'dead_letter' WHERE compensating_movement_id = ? AND ledger_id = 1").run(reversalId);
+      },
+    },
+    {
+      name: 'missing Books event ID',
+      configure: (db, reversalId) => {
+        db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 6301 WHERE id = ?").run(reversalId);
+        db.prepare("UPDATE stock_inventory_outbox SET status = 'posted', ledger_event_id = NULL, journal_entry_id = 6301 WHERE aggregate_id = ? AND ledger_id = 1").run(reversalId);
+        db.prepare("UPDATE stock_inventory_movement_corrections SET status = 'posted' WHERE compensating_movement_id = ? AND ledger_id = 1").run(reversalId);
+      },
+    },
+    {
+      name: 'mismatched Books journal ID',
+      configure: (db, reversalId) => {
+        db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 6301 WHERE id = ?").run(reversalId);
+        db.prepare("UPDATE stock_inventory_outbox SET status = 'posted', ledger_event_id = 7301, journal_entry_id = 6302 WHERE aggregate_id = ? AND ledger_id = 1").run(reversalId);
+        db.prepare("UPDATE stock_inventory_movement_corrections SET status = 'posted' WHERE compensating_movement_id = ? AND ledger_id = 1").run(reversalId);
+      },
+    },
+  ];
+
+  for (const scenario of scenarios) {
+    const db = openStockDatabase(':memory:');
+    try {
+      const inventory = createInventory(db);
+      const item = inventory.createInventoryItem({
+        sku: `REPLAY-REVERSAL-ACK-${scenario.name.replace(/[^a-z0-9]+/gi, '-').toUpperCase()}`,
+        name: 'Replay reversal acknowledgement fixture',
+        costingMethod: 'weighted_average',
+        inventoryAccountId: 1300,
+        cogsAccountId: 5100,
+      }, 1);
+      inventory.recordInventoryPurchase(item.id, {
+        movementDate: '2026-12-30', quantity: 2, unitCostCents: 1000, offsetAccountId: 1100,
+      }, 1, null, `replay-reversal-ack-purchase-${scenario.name}`);
+      markMovementPosted(db, latestMovementId(db, item.id), 6101, 6201);
+      inventory.recordInventorySale(item.id, {
+        movementDate: '2026-12-30', quantity: 1,
+      }, 1, null, `replay-reversal-ack-sale-${scenario.name}`);
+      const originalIssueId = latestMovementId(db, item.id);
+      markMovementPosted(db, originalIssueId, 6102, 6202);
+      const reversal = inventory.reverseInventoryMovement(originalIssueId, {
+        reversalDate: '2026-12-30',
+        reason: 'Reverse issue for acknowledgement test',
+      }, 1, null, `replay-reversal-ack-command-${scenario.name}`);
+      scenario.configure(db, reversal.compensatingMovementId);
+
+      assert.throws(
+        () => inventory.replayInventoryMovementCosts(item.id, 1),
+        (error) => error.code === 'STOCK_REPLAY_REVERSAL_NOT_POSTED' && error.status === 409,
+        scenario.name
+      );
+    } finally {
+      db.close();
+    }
+  }
+
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventory = createInventory(db);
+    const item = inventory.createInventoryItem({
+      sku: 'REPLAY-REVERSAL-ACK-POSTED',
+      name: 'Replay acknowledged reversal fixture',
+      costingMethod: 'weighted_average',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 1);
+    inventory.recordInventoryPurchase(item.id, {
+      movementDate: '2026-12-30', quantity: 2, unitCostCents: 1000, offsetAccountId: 1100,
+    }, 1, null, 'replay-reversal-ack-posted-purchase');
+    markMovementPosted(db, latestMovementId(db, item.id), 7101, 7201);
+    inventory.recordInventorySale(item.id, {
+      movementDate: '2026-12-30', quantity: 1,
+    }, 1, null, 'replay-reversal-ack-posted-sale');
+    const originalIssueId = latestMovementId(db, item.id);
+    markMovementPosted(db, originalIssueId, 7102, 7202);
+    const reversal = inventory.reverseInventoryMovement(originalIssueId, {
+      reversalDate: '2026-12-30',
+      reason: 'Reverse issue for acknowledged test',
+    }, 1, null, 'replay-reversal-ack-posted-command');
+    markMovementPosted(db, reversal.compensatingMovementId, 7103, 7203);
+
+    const replay = inventory.replayInventoryMovementCosts(item.id, 1);
+    assert.equal(replay.reconcilesCurrentProjection, true);
+    assert.deepEqual(replay.issueCosts, [], 'the fully reversed issue is not an active revaluation candidate');
+  } finally {
+    db.close();
+  }
+});
