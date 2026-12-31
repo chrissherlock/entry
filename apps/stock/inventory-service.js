@@ -11,6 +11,7 @@ import { normalizeUtcTimestamp } from '../../src/models/ledger/db.js';
 import { parsePositiveCents } from '../../src/models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 import { replayInventoryCosting } from './inventory-replay.js';
+import { deriveStockCostRevaluationFacts } from './inventory-revaluation-facts.js';
 
 export const COSTING_METHODS = ['weighted_average', 'fifo'];
 
@@ -453,6 +454,47 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       baselineReconcilesCurrentProjection: baseline.reconcilesCurrentProjection,
       readOnly: true,
     };
+  }
+
+  /**
+   * Derive exact, read-only Books revaluation facts for one historical movement
+   * correction. The caller supplies the durable correction ID and replay UUID;
+   * this method neither persists events nor dispatches to Books.
+   */
+  function deriveInventoryCostRevaluationFacts(
+    itemId,
+    movementId,
+    { correctionId, replayId, ...correction } = {},
+    ledgerId = null
+  ) {
+    const item = getInventoryItem(itemId, ledgerId);
+    const resolvedMovementId = requirePositiveId(movementId, 'Stock Movement');
+    const baseline = replayInventoryMovementCosts(item.id, item.ledgerId);
+    const movements = listInventoryMovementReplayFacts(item.id, item.ledgerId);
+    const correctedReplay = replayInventoryCosting({
+      costingMethod: item.costingMethod,
+      movements,
+      correction: { ...correction, movementId: resolvedMovementId },
+    });
+    const derived = deriveStockCostRevaluationFacts({
+      correctionId,
+      replayId,
+      itemId: item.id,
+      correctedMovementId: resolvedMovementId,
+      costingMethod: item.costingMethod,
+      movements,
+      baselineReplay: baseline,
+      correctedReplay,
+    });
+    return Object.freeze({
+      ...derived,
+      ledgerId: item.ledgerId,
+      originalProjection: Object.freeze({
+        quantityOnHand: item.quantityOnHand,
+        totalValueCents: item.totalValueCents,
+        unitCostCents: item.unitCostCents,
+      }),
+    });
   }
 
   function assertNoUnresolvedMovementCorrection(itemId, ledgerId) {
@@ -1113,5 +1155,6 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     listInventoryMovementReplayFacts,
     replayInventoryMovementCosts,
     previewInventoryMovementCostCorrection,
+    deriveInventoryCostRevaluationFacts,
   };
 }
