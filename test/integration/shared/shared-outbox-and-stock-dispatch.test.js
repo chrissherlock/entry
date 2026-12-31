@@ -386,6 +386,33 @@ test('shared outbox candidate selection filters eligible event types before appl
   }
 });
 
+test('shared outbox candidate scanning does not mutate delivery state or consume attempts', () => {
+  const { db, persistence } = createEligibilityTestOutbox('candidate_scan_state_outbox', [
+    { idempotencyKey: 'scan_only_candidate', eventType: 'STOCK_INVENTORY_PURCHASED', aggregateId: 817 },
+  ]);
+  try {
+    const before = db.prepare('SELECT status, attempts, lease_token, lease_expires_at FROM candidate_scan_state_outbox').get();
+    assert.deepEqual({ ...before }, {
+      status: 'pending',
+      attempts: 0,
+      lease_token: null,
+      lease_expires_at: null,
+    });
+
+    const candidates = persistence.listCandidates({
+      now: '2027-01-01T00:00:00.000Z',
+      limit: 1,
+    });
+    assert.equal(candidates.length, 1);
+    assert.equal(candidates[0].idempotency_key, 'scan_only_candidate');
+
+    const after = db.prepare('SELECT status, attempts, lease_token, lease_expires_at FROM candidate_scan_state_outbox').get();
+    assert.deepEqual({ ...after }, { ...before }, 'scanning must not acquire a lease or increment the delivery attempt');
+  } finally {
+    db.close();
+  }
+});
+
 test('shared outbox atomic claim rechecks event-type eligibility after candidate selection', () => {
   const { db, persistence } = createEligibilityTestOutbox('claim_eligibility_outbox', [
     { idempotencyKey: 'candidate_becomes_excluded', eventType: 'STOCK_INVENTORY_PURCHASED', aggregateId: 812 },
