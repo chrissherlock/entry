@@ -1100,6 +1100,9 @@ test('Stock revaluation service returns a stable canonical request fingerprint w
     );
     assert.equal(first.requestFingerprintVersion, 1);
     assert.equal(first.requestFingerprintAlgorithm, 'sha256');
+    assert.equal(first.derivedFactsFingerprintVersion, 1);
+    assert.equal(first.derivedFactsFingerprintAlgorithm, 'sha256');
+    assert.match(first.derivedFactsFingerprint, /^[0-9a-f]{64}$/);
     assert.match(first.requestFingerprint, /^[0-9a-f]{64}$/);
     assert.equal(reordered.requestFingerprint, first.requestFingerprint);
     assert.notEqual(changed.requestFingerprint, first.requestFingerprint);
