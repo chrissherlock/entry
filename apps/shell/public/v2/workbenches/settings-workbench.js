@@ -355,6 +355,9 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
               </div>`
             : `<details class="v2-danger-disclosure" id="v2-disable-sod-disclosure" ${showDisableSodConfirm ? 'open' : ''}>
                 <summary class="v2-danger-disclosure-summary">
+                  <span class="v2-danger-disclosure-chevron" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                  </span>
                   <span class="v2-danger-disclosure-dot" aria-hidden="true"></span>
                   <span>Risk Exception: Turn Off Separation of Duties (Not Recommended)</span>
                 </summary>

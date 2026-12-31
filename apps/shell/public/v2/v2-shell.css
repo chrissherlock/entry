@@ -1852,11 +1852,10 @@ select.v2-input {
   align-items: center;
   gap: 8px;
   min-height: var(--target-min);
-  padding: 6px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--ux-border-strong);
-  background: var(--ux-surface-subtle);
-  color: var(--ux-text-primary);
+  padding: 4px 2px;
+  border: none;
+  background: transparent;
+  color: var(--ux-text-muted);
   font-size: var(--text-sm);
   font-weight: 600;
   cursor: pointer;
@@ -1868,12 +1867,26 @@ select.v2-input {
 }
 
 .v2-danger-disclosure-summary:hover {
-  border-color: var(--ux-danger, #b91c1c);
+  color: var(--ux-text-primary);
 }
 
 .v2-danger-disclosure-summary:focus-visible {
   outline: 2px solid var(--ux-focus-ring);
   outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.v2-danger-disclosure-chevron {
+  display: inline-flex;
+  transition: transform 140ms ease;
+}
+
+.v2-danger-disclosure[open] > .v2-danger-disclosure-summary {
+  color: var(--ux-text-primary);
+}
+
+.v2-danger-disclosure[open] > .v2-danger-disclosure-summary .v2-danger-disclosure-chevron {
+  transform: rotate(90deg);
 }
 
 .v2-danger-disclosure-dot {
