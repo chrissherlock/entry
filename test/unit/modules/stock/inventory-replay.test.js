@@ -121,3 +121,66 @@ test('replay requires strictly increasing immutable movement IDs', () => {
     (error) => error.code === 'STOCK_REPLAY_EVIDENCE_INVALID'
   );
 });
+
+test('weighted-average correction recomputes every later issue and exact cent delta', () => {
+  const movements = [
+    movement(1, 'purchase', 2, 1000, 2000),
+    movement(2, 'sale', -1, 1000, 1000),
+    movement(3, 'purchase', 2, 3000, 6000),
+    movement(4, 'sale', -1, 2333, 2333),
+  ];
+  const result = replayInventoryCosting({
+    costingMethod: 'weighted_average',
+    movements,
+    correction: { movementId: 1, unitCostCents: 2000, totalCostCents: 4000 },
+  });
+  assert.equal(result.issueCosts[0].replayedCostCents, 2000);
+  assert.equal(result.issueCosts[0].costDeltaCents, 1000);
+  assert.equal(result.issueCosts[1].replayedCostCents, 2667);
+  assert.equal(result.issueCosts[1].costDeltaCents, 334);
+  assert.equal(result.totalValueCents, 5333);
+  assert.equal(result.quantityOnHand, 2);
+});
+
+test('FIFO correction reallocates downstream issues and reports exact layer/cost changes', () => {
+  const movements = [
+    movement(1, 'purchase', 2, 1000, 2000, { receiptLayerId: 'layer-a' }, { costingMethod: 'fifo' }),
+    movement(2, 'purchase', 2, 2000, 4000, { receiptLayerId: 'layer-b' }, { costingMethod: 'fifo' }),
+    movement(3, 'sale', -3, 1333, 4000, {
+      allocations: [
+        { layerId: 'layer-a', quantity: 2, carryingAmountCents: 2000 },
+        { layerId: 'layer-b', quantity: 1, carryingAmountCents: 2000 },
+      ],
+    }, { costingMethod: 'fifo' }),
+  ];
+  const result = replayInventoryCosting({
+    costingMethod: 'fifo',
+    movements,
+    correction: { movementId: 1, unitCostCents: 1500, totalCostCents: 3000 },
+  });
+  assert.equal(result.issueCosts[0].recordedCostCents, 4000);
+  assert.equal(result.issueCosts[0].replayedCostCents, 5000);
+  assert.equal(result.issueCosts[0].costDeltaCents, 1000);
+  assert.equal(result.totalValueCents, 2000);
+  assert.deepEqual(result.remainingLayers, [{ layerId: 'layer-b', quantity: 1, unitCostCents: 2000 }]);
+});
+
+test('historical correction rejects a changed movement direction and missing targets', () => {
+  const movements = [movement(1, 'purchase', 1, 1000, 1000)];
+  assert.throws(
+    () => replayInventoryCosting({
+      costingMethod: 'weighted_average',
+      movements,
+      correction: { movementId: 1, quantityDelta: -1 },
+    }),
+    (error) => error.code === 'STOCK_REPLAY_CORRECTION_INVALID'
+  );
+  assert.throws(
+    () => replayInventoryCosting({
+      costingMethod: 'weighted_average',
+      movements,
+      correction: { movementId: 99, unitCostCents: 2000 },
+    }),
+    (error) => error.code === 'STOCK_REPLAY_CORRECTION_TARGET_NOT_FOUND'
+  );
+});
