@@ -1,0 +1,215 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { replayInventoryCosting } from '../../../../apps/stock/inventory-replay.js';
+import { deriveStockCostRevaluationFacts } from '../../../../apps/stock/inventory-revaluation-facts.js';
+import { validateLiveLedgerEventContract } from '../../../../src/models/shared/contract-schema-validator.js';
+
+const REPLAY_ID = '3b241101-e2bb-4255-8caf-4136c566a962';
+
+function movement(movementId, movementType, quantityDelta, unitCostCents, totalCostCents, costingMethod, fifo = {}) {
+  const sourceEventType = movementType === 'purchase'
+    ? 'STOCK_INVENTORY_PURCHASED'
+    : movementType === 'sale'
+      ? 'STOCK_INVENTORY_SOLD'
+      : 'STOCK_INVENTORY_COUNT_ADJUSTED';
+  return {
+    movementId,
+    facts: {
+      schemaVersion: 1,
+      costingMethod,
+      movementType,
+      movementDate: '2026-12-30',
+      quantityDelta,
+      unitCostCents,
+      totalCostCents,
+      sourceActionRef: `stock.inventory.${movementType}`,
+      sourceEventType,
+      operationFacts: {},
+      fifo,
+    },
+  };
+}
+
+function postedEvidence(row, index) {
+  const eventType = row.facts.sourceEventType;
+  const journalEntryId = 9000 + index;
+  return {
+    ...row,
+    postingStatus: 'posted',
+    journalEntryId,
+    outboxStatus: 'posted',
+    outboxEventType: eventType,
+    booksEventId: 8000 + index,
+    outboxJournalEntryId: journalEntryId,
+  };
+}
+
+function fixture(costingMethod, correctedUnitCostCents) {
+  const movements = [
+    movement(1, 'purchase', 2, 1000, 2000, costingMethod, { receiptLayerId: 'layer-1' }),
+    movement(2, 'sale', -1, 1000, 1000, costingMethod),
+    movement(3, 'purchase', 2, 3000, 6000, costingMethod, { receiptLayerId: 'layer-3' }),
+    movement(4, 'sale', -1, costingMethod === 'fifo' ? 1000 : 2333, costingMethod === 'fifo' ? 1000 : 2333, costingMethod),
+  ];
+  const baselineReplay = replayInventoryCosting({ costingMethod, movements });
+  const correctedReplay = replayInventoryCosting({
+    costingMethod,
+    movements,
+    correction: {
+      movementId: 1,
+      unitCostCents: correctedUnitCostCents,
+      totalCostCents: 2 * correctedUnitCostCents,
+    },
+  });
+  const evidence = movements.map((row, index) => {
+    const posted = postedEvidence(row, index + 1);
+    if (row.movementId === 3) return { ...posted, postingStatus: 'posted' };
+    return posted;
+  });
+  return { movements, evidence, baselineReplay, correctedReplay };
+}
+
+function derive(costingMethod, correctedUnitCostCents) {
+  const data = fixture(costingMethod, correctedUnitCostCents);
+  return {
+    ...data,
+    result: deriveStockCostRevaluationFacts({
+      correctionId: 71,
+      replayId: REPLAY_ID,
+      itemId: 31,
+      correctedMovementId: 1,
+      costingMethod,
+      movements: data.evidence,
+      baselineReplay: data.baselineReplay,
+      correctedReplay: data.correctedReplay,
+    }),
+  };
+}
+
+for (const costingMethod of ['fifo', 'weighted_average']) {
+  test(`${costingMethod} derives every non-zero posted downstream issue fact with canonical Books lineage`, () => {
+    const { result, correctedReplay } = derive(costingMethod, 2000);
+    assert.equal(result.facts.length, 2);
+    assert.deepEqual(result.facts.map((fact) => fact.payload.affectedIssueMovementId), [2, 4]);
+    for (const fact of result.facts) {
+      const payload = fact.payload;
+      assert.equal(fact.eventType, 'STOCK_INVENTORY_COST_REVALUED');
+      assert.equal(fact.eventVersion, 1);
+      assert.equal(payload.correctionId, 71);
+      assert.equal(payload.replayId, REPLAY_ID);
+      assert.equal(payload.itemId, 31);
+      assert.equal(payload.correctedMovementId, 1);
+      assert.equal(payload.correctedMovementBooksEventId, 8001);
+      assert.equal(payload.correctedMovementJournalEntryId, 9001);
+      assert.equal(payload.affectedIssueBooksEventId, 8000 + payload.affectedIssueMovementId);
+      assert.equal(payload.affectedIssueJournalEntryId, 9000 + payload.affectedIssueMovementId);
+      assert.equal(payload.correctedMovementEventType, 'STOCK_INVENTORY_PURCHASED');
+      assert.equal(payload.affectedIssueEventType, 'STOCK_INVENTORY_SOLD');
+      assert.equal(payload.costingMethod, costingMethod);
+      assert.equal(payload.costDeltaCents, payload.recalculatedCostCents - payload.recordedCostCents);
+      assert.notEqual(payload.costDeltaCents, 0);
+      assert.equal(fact.idempotencyKey,
+        `stock:cost-revalue:71:${REPLAY_ID}:${payload.affectedIssueMovementId}`);
+      const validation = validateLiveLedgerEventContract({
+        eventVersion: 1,
+        eventType: fact.eventType,
+        sourceSystem: 'entry.stock',
+        idempotencyKey: fact.idempotencyKey,
+        ledgerId: 1,
+        effectiveDate: '2026-12-31',
+        payload,
+      });
+      assert.equal(validation.valid, true, validation.errors.join('; '));
+      assert.equal(Object.hasOwn(payload, 'currency'), false);
+    }
+    assert.equal(result.conservation.reconciles, true);
+    assert.equal(result.conservation.downstreamIssueDeltaCents,
+      correctedReplay.issueCosts.reduce((sum, issue) => issue.movementId > 1 ? sum + issue.costDeltaCents : sum, 0));
+  });
+
+  test(`${costingMethod} derives negative signed deltas and conserves a downward source correction`, () => {
+    const { result } = derive(costingMethod, 500);
+    assert.equal(result.facts.length, 2);
+    assert.ok(result.facts.every((fact) => fact.payload.costDeltaCents < 0));
+    assert.equal(result.conservation.reconciles, true);
+    assert.equal(result.conservation.sourceContributionDeltaCents, -1000);
+  });
+}
+
+test('revaluation derivation omits zero-delta issues and excludes unposted issues from Books facts but includes their replay delta in conservation', () => {
+  const data = fixture('weighted_average', 2000);
+  const evidence = data.evidence.map((row) => row.movementId === 4
+    ? { ...row, postingStatus: 'pending', outboxStatus: 'pending', booksEventId: null, journalEntryId: null, outboxJournalEntryId: null }
+    : row);
+  const issueCosts = data.correctedReplay.issueCosts.map((issue) => issue.movementId === 4
+    ? { ...issue, costDeltaCents: 0, replayedCostCents: issue.recordedCostCents }
+    : issue);
+  const correctedReplay = {
+    ...data.correctedReplay,
+    issueCosts,
+    totalValueCents: data.baselineReplay.totalValueCents + 1000,
+  };
+  const result = deriveStockCostRevaluationFacts({
+    correctionId: 72,
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'weighted_average',
+    movements: evidence,
+    baselineReplay: data.baselineReplay,
+    correctedReplay,
+  });
+  assert.deepEqual(result.facts.map((fact) => fact.payload.affectedIssueMovementId), [2]);
+  assert.equal(result.facts.length, 1);
+});
+
+test('revaluation derivation fails closed when a changed posted issue lacks an acknowledged original Books posting pair', () => {
+  const data = fixture('fifo', 2000);
+  const evidence = data.evidence.map((row) => row.movementId === 2
+    ? { ...row, outboxStatus: 'pending' }
+    : row);
+  assert.throws(() => deriveStockCostRevaluationFacts({
+    correctionId: 73,
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+    movements: evidence,
+    baselineReplay: data.baselineReplay,
+    correctedReplay: data.correctedReplay,
+  }), (error) => error.code === 'STOCK_COST_REVALUATION_LINEAGE_INVALID');
+});
+
+test('revaluation derivation rejects a one-cent aggregate conservation discrepancy', () => {
+  const data = fixture('fifo', 2000);
+  const correctedReplay = { ...data.correctedReplay, totalValueCents: data.correctedReplay.totalValueCents + 1 };
+  assert.throws(() => deriveStockCostRevaluationFacts({
+    correctionId: 74,
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+    movements: data.evidence,
+    baselineReplay: data.baselineReplay,
+    correctedReplay,
+  }), (error) => error.code === 'STOCK_COST_REVALUATION_CONSERVATION_FAILED');
+});
+
+test('revaluation facts are deterministic and do not mutate replay inputs or movement evidence', () => {
+  const data = fixture('weighted_average', 2000);
+  const before = structuredClone(data);
+  const input = {
+    correctionId: 75,
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'weighted_average',
+    movements: data.evidence,
+    baselineReplay: data.baselineReplay,
+    correctedReplay: data.correctedReplay,
+  };
+  const first = deriveStockCostRevaluationFacts(input);
+  const second = deriveStockCostRevaluationFacts(input);
+  assert.deepEqual(first, second);
+  assert.deepEqual(data, before);
+});
