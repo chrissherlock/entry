@@ -85,6 +85,32 @@
           }
         }
       },
+      "StockInventoryCostRevaluedPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "correctionId", "replayId", "itemId", "correctedMovementId",
+          "affectedIssueMovementId", "originalBooksEventId", "originalJournalEntryId",
+          "originalEventType", "costingMethod", "currency",
+          "recordedCostCents", "recalculatedCostCents", "costDeltaCents"
+        ],
+        "properties": {
+          "correctionId": { "type": "integer", "minimum": 1 },
+          "replayId": { "type": "string", "format": "uuid" },
+          "itemId": { "type": "integer", "minimum": 1 },
+          "correctedMovementId": { "type": "integer", "minimum": 1 },
+          "affectedIssueMovementId": { "type": "integer", "minimum": 1 },
+          "originalBooksEventId": { "type": "integer", "minimum": 1 },
+          "originalJournalEntryId": { "type": "integer", "minimum": 1 },
+          "originalEventType": { "type": "string", "enum": ["STOCK_INVENTORY_SOLD", "STOCK_INVENTORY_COUNT_ADJUSTED"] },
+          "costingMethod": { "type": "string", "enum": ["fifo", "weighted_average"] },
+          "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+          "recordedCostCents": { "type": "integer", "minimum": 0 },
+          "recalculatedCostCents": { "type": "integer", "minimum": 0 },
+          "costDeltaCents": { "type": "integer", "description": "Must equal recalculatedCostCents minus recordedCostCents and must be non-zero." }
+        },
+        "description": "Payload for STOCK_INVENTORY_COST_REVALUED. One event per affected posted issue movement. Entity and module-instance identity are authenticated out-of-band; caller-supplied scope and journal instructions are forbidden."
+      },
       "Account": {
         "type": "object",
         "required": ["id", "code", "name", "type"],
@@ -591,7 +617,7 @@
                     "type": "boolean",
                     "description": "When true, reject unmapped events with 422 UNMAPPED_EVENT_TYPE instead of using legacy fallbacks."
                   },
-                  "payload": { "type": "object", "description": "For AR_INVOICE_POSTED, AR_CREDIT_MEMO_POSTED, AR_DEBIT_MEMO_POSTED and AR_LATE_FEE_POSTED from entry.books.ar, requires invoiceId, subtotalCents, taxCents, amountCents, taxTreatment and a non-empty lines array. Debit memo and late-fee payloads additionally require a matching invoiceType and relatedInvoiceId identifying an invoice already posted by this Receivables producer. Each line requires a unique positive sourceLineId, unique positive lineNumber, non-negative integer amountCents and taxCode. New Receivables invoice events also carry Books-issued taxCodeId, taxCodeVersionId, taxRateBps, taxAppliesTo, taxIsRecoverable and taxReportCategory snapshots. Books verifies the version belongs to the target ledger and code and is effective on the invoice date, then derives taxable subtotal and invoice-line allocations from that immutable version. Credit memos identify originalInvoiceId and sourceLineIds; Books uses the original posted allocation and cumulative source-line tax reversal rather than current tax-code configuration. Results include replay-stable lineTaxAllocations with version provenance. No invoice-wide fallback is supported." }
+                  "payload": { "type": "object", "description": "For STOCK_INVENTORY_COST_REVALUED from entry.stock, payload MUST conform to #/components/schemas/StockInventoryCostRevaluedPayload. For AR_INVOICE_POSTED, AR_CREDIT_MEMO_POSTED, AR_DEBIT_MEMO_POSTED and AR_LATE_FEE_POSTED from entry.books.ar, requires invoiceId, subtotalCents, taxCents, amountCents, taxTreatment and a non-empty lines array. Debit memo and late-fee payloads additionally require a matching invoiceType and relatedInvoiceId identifying an invoice already posted by this Receivables producer. Each line requires a unique positive sourceLineId, unique positive lineNumber, non-negative integer amountCents and taxCode. New Receivables invoice events also carry Books-issued taxCodeId, taxCodeVersionId, taxRateBps, taxAppliesTo, taxIsRecoverable and taxReportCategory snapshots. Books verifies the version belongs to the target ledger and code and is effective on the invoice date, then derives taxable subtotal and invoice-line allocations from that immutable version. Credit memos identify originalInvoiceId and sourceLineIds; Books uses the original posted allocation and cumulative source-line tax reversal rather than current tax-code configuration. Results include replay-stable lineTaxAllocations with version provenance. No invoice-wide fallback is supported." }
                 }
               }
             }
