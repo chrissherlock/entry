@@ -94,6 +94,31 @@ test('#80 & #94: Shared outbox dispatches Entry.Stock events, dead-letters malfo
   }
 });
 
+test('shared outbox rejects malformed event-type eligibility before initializing persistence', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    let calls = 0;
+    await assert.rejects(() => dispatchSharedOutbox(db, {
+      tableName: 'stock_inventory_outbox',
+      sourceSystem: 'entry.stock',
+      erpBooksBaseUrl: 'http://books.local',
+      eligibleEventTypes: 'STOCK_INVENTORY_PURCHASED',
+      fetchImpl: async () => {
+        calls += 1;
+        return { ok: true, status: 201, json: async () => ({ eventId: 1, journalEntryId: 1 }) };
+      },
+    }), /eligibleEventTypes must be an array/i);
+    assert.equal(calls, 0);
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM pragma_table_info('stock_inventory_outbox') WHERE name = 'lease_token'").get().count,
+      0,
+      'invalid filter must be rejected before persistence initialization mutates schema'
+    );
+  } finally {
+    db.close();
+  }
+});
+
 test('shared outbox candidate eligibility filters before limit and rechecks the event type at claim', () => {
   const db = openStockDatabase(':memory:');
   try {
