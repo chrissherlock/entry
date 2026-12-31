@@ -119,9 +119,12 @@ test('#1205 AC-03.1: Stock cost-revaluation v1 contract validates immutable line
     itemId: 12,
     correctedMovementId: 31,
     affectedIssueMovementId: 42,
-    originalBooksEventId: 501,
-    originalJournalEntryId: 901,
-    originalEventType: 'STOCK_INVENTORY_SOLD',
+    correctedMovementBooksEventId: 401,
+    affectedIssueBooksEventId: 501,
+    correctedMovementJournalEntryId: 801,
+    affectedIssueJournalEntryId: 901,
+    correctedMovementEventType: 'STOCK_INVENTORY_PURCHASED',
+    affectedIssueEventType: 'STOCK_INVENTORY_SOLD',
     costingMethod: 'fifo',
     currency: 'AUD',
     recordedCostCents: 12500,
@@ -150,7 +153,7 @@ test('#1205 AC-03.1: Stock cost-revaluation v1 contract validates immutable line
 
   const validWeightedAverageDecrease = validateLiveLedgerEventContract(envelope({
     ...basePayload,
-    originalEventType: 'STOCK_INVENTORY_COUNT_ADJUSTED',
+    affectedIssueEventType: 'STOCK_INVENTORY_COUNT_ADJUSTED',
     costingMethod: 'weighted_average',
     recordedCostCents: 13250,
     recalculatedCostCents: 12500,
@@ -161,10 +164,10 @@ test('#1205 AC-03.1: Stock cost-revaluation v1 contract validates immutable line
   const invalidPayloads = [
     { costDeltaCents: -750 }, // signed delta does not reconcile
     { costDeltaCents: 0 }, // zero deltas must not produce events
-    { originalBooksEventId: 0 }, // invalid original posting identity
-    { originalJournalEntryId: null }, // missing original journal identity
+    { correctedMovementBooksEventId: 0 }, // invalid corrected movement posting identity
+    { affectedIssueJournalEntryId: null }, // missing affected issue journal identity
     { costingMethod: 'last_in_first_out' }, // unsupported costing method
-    { originalEventType: 'STOCK_INVENTORY_PURCHASED' }, // not an affected issue
+    { affectedIssueEventType: 'STOCK_INVENTORY_PURCHASED' }, // not an affected issue
     { replayId: 'not-a-uuid' }, // unstable replay identity
     { entityId: 'caller-selected-entity' }, // scope must come from authenticated context
     { journalLines: [{ accountId: 1, debit: 100 }] }, // caller-supplied posting instructions
@@ -196,9 +199,12 @@ test('#1205 AC-03.1: Books fails closed until the dedicated cost-revaluation com
       itemId: 12,
       correctedMovementId: 31,
       affectedIssueMovementId: 42,
-      originalBooksEventId: 501,
-      originalJournalEntryId: 901,
-      originalEventType: 'STOCK_INVENTORY_SOLD',
+      correctedMovementBooksEventId: 401,
+      affectedIssueBooksEventId: 501,
+      correctedMovementJournalEntryId: 801,
+      affectedIssueJournalEntryId: 901,
+      correctedMovementEventType: 'STOCK_INVENTORY_PURCHASED',
+      affectedIssueEventType: 'STOCK_INVENTORY_SOLD',
       costingMethod: 'fifo',
       currency: 'AUD',
       recordedCostCents: 12500,
