@@ -362,7 +362,7 @@ export function buildLedgerEventPayloadSchema(eventType) {
         correctedMovementEventType: { type: 'string', enum: ['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'] },
         affectedIssueEventType: { type: 'string', enum: ['STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'] },
         costingMethod: { type: 'string', enum: ['fifo', 'weighted_average'] },
-        currency: { type: 'string', minLength: 3, maxLength: 3, pattern: '^[A-Z]{3}
+        currency: { type: 'string', minLength: 3, maxLength: 3, pattern: '^[A-Z]{3}$' },
         recordedCostCents: { type: 'integer', minimum: 0 },
         recalculatedCostCents: { type: 'integer', minimum: 0 },
         costDeltaCents: { type: 'integer' },
