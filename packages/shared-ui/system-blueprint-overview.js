@@ -541,7 +541,8 @@ export function renderSystemBlueprintOverview(container) {
         const dep = capIndex.get(k);
         if (dep && dep.backendOnly && !seenD.has(dep.key)) {
           seenD.add(dep.key);
-          dropdowns.push(`${dep.label} (${dep.moduleLabel})`);
+          const cleanDep = String(dep.label || '').replace(/\s*\(Dropdown Lookup\)\s*$/i, '').trim();
+          dropdowns.push(dep.moduleKey === mod.key ? cleanDep : `${cleanDep} (${dep.moduleLabel})`);
         }
       }
     }
@@ -648,7 +649,7 @@ export function renderSystemBlueprintOverview(container) {
 
     const permRowsHtml =
       ctx.granted.length > 0
-        ? `<div class="v2-table-wrap">
+        ? `<div class="v2-modal-table-wrap">
             <table class="v2-table">
               <thead>
                 <tr>
@@ -663,9 +664,12 @@ export function renderSystemBlueprintOverview(container) {
                     const uiTxt = c.backendOnly
                       ? 'Dropdown lookup only'
                       : (c.uiSlots || []).map((s) => s.label).join(', ') || 'Internal access';
+                    const roleTxt = c.controlRole
+                      ? `${c.controlRole.charAt(0).toUpperCase()}${c.controlRole.slice(1)}`
+                      : '—';
                     return `<tr>
                       <td><strong>${esc(c.resourceLabel)}</strong> &rsaquo; ${esc(c.label)}</td>
-                      <td>${esc(c.controlRole || '—')}</td>
+                      <td>${esc(roleTxt)}</td>
                       <td style="font-size:var(--text-xs);">${esc(uiTxt)}</td>
                     </tr>`;
                   })
