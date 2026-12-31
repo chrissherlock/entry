@@ -44,6 +44,26 @@ function postedEvidence(row, index) {
   };
 }
 
+function buildPostingLineage(evidence, affectedIssueIds) {
+  const byId = new Map(evidence.map((row) => [row.movementId, row]));
+  const pair = (movementId) => {
+    const row = byId.get(movementId);
+    assert.ok(row, `posting evidence for movement #${movementId} must exist`);
+    return {
+      movementId,
+      booksEventId: row.booksEventId,
+      journalEntryId: row.journalEntryId,
+      eventType: row.facts.sourceEventType,
+    };
+  };
+  return {
+    itemId: 31,
+    ledgerId: 1,
+    correctedMovement: pair(1),
+    affectedIssues: affectedIssueIds.map(pair),
+  };
+}
+
 function fixture(costingMethod, correctedUnitCostCents) {
   const movements = [
     movement(1, 'purchase', 2, 1000, 2000, costingMethod, { receiptLayerId: 'layer-1' }),
@@ -66,7 +86,16 @@ function fixture(costingMethod, correctedUnitCostCents) {
     if (row.movementId === 3) return { ...posted, postingStatus: 'posted' };
     return posted;
   });
-  return { movements, evidence, baselineReplay, correctedReplay };
+  const affectedIssueIds = correctedReplay.issueCosts
+    .filter((issue) => issue.movementId > 1 && issue.costDeltaCents !== 0)
+    .map((issue) => issue.movementId);
+  return {
+    movements,
+    evidence,
+    baselineReplay,
+    correctedReplay,
+    postingLineage: buildPostingLineage(evidence, affectedIssueIds),
+  };
 }
 
 function derive(costingMethod, correctedUnitCostCents) {
@@ -78,10 +107,12 @@ function derive(costingMethod, correctedUnitCostCents) {
       replayId: REPLAY_ID,
       itemId: 31,
       correctedMovementId: 1,
+      ledgerId: 1,
       costingMethod,
       movements: data.evidence,
       baselineReplay: data.baselineReplay,
       correctedReplay: data.correctedReplay,
+      postingLineage: data.postingLineage,
     }),
   };
 }
@@ -163,10 +194,12 @@ test('revaluation derivation omits zero-delta issues and excludes unposted issue
     replayId: REPLAY_ID,
     itemId: 31,
     correctedMovementId: 1,
+    ledgerId: 1,
     costingMethod: 'weighted_average',
     movements: evidence,
     baselineReplay,
     correctedReplay,
+    postingLineage: buildPostingLineage(evidence, [2]),
   });
   assert.deepEqual(result.facts.map((fact) => fact.payload.affectedIssueMovementId), [2]);
   assert.equal(result.facts.length, 1);
@@ -184,10 +217,12 @@ test('revaluation derivation fails closed when a changed posted issue lacks an a
     replayId: REPLAY_ID,
     itemId: 31,
     correctedMovementId: 1,
+    ledgerId: 1,
     costingMethod: 'fifo',
     movements: evidence,
     baselineReplay: data.baselineReplay,
     correctedReplay: data.correctedReplay,
+    postingLineage: buildPostingLineage(evidence, []),
   }), (error) => error.code === 'STOCK_COST_REVALUATION_LINEAGE_INVALID');
 });
 
@@ -199,10 +234,12 @@ test('revaluation derivation rejects a one-cent aggregate conservation discrepan
     replayId: REPLAY_ID,
     itemId: 31,
     correctedMovementId: 1,
+    ledgerId: 1,
     costingMethod: 'fifo',
     movements: data.evidence,
     baselineReplay: data.baselineReplay,
     correctedReplay,
+    postingLineage: data.postingLineage,
   }), (error) => error.code === 'STOCK_COST_REVALUATION_CONSERVATION_FAILED');
 });
 
@@ -214,13 +251,32 @@ test('revaluation facts are deterministic and do not mutate replay inputs or mov
     replayId: REPLAY_ID,
     itemId: 31,
     correctedMovementId: 1,
+    ledgerId: 1,
     costingMethod: 'weighted_average',
     movements: data.evidence,
     baselineReplay: data.baselineReplay,
     correctedReplay: data.correctedReplay,
+    postingLineage: data.postingLineage,
   };
   const first = deriveStockCostRevaluationFacts(input);
   const second = deriveStockCostRevaluationFacts(input);
   assert.deepEqual(first, second);
   assert.deepEqual(data, before);
+});
+
+test('moving weighted-average revaluation derivation rejects a one-cent aggregate conservation discrepancy', () => {
+  const data = fixture('weighted_average', 2000);
+  const correctedReplay = { ...data.correctedReplay, totalValueCents: data.correctedReplay.totalValueCents + 1 };
+  assert.throws(() => deriveStockCostRevaluationFacts({
+    correctionId: 76,
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    ledgerId: 1,
+    costingMethod: 'weighted_average',
+    movements: data.evidence,
+    baselineReplay: data.baselineReplay,
+    correctedReplay,
+    postingLineage: data.postingLineage,
+  }), (error) => error.code === 'STOCK_COST_REVALUATION_CONSERVATION_FAILED');
 });
