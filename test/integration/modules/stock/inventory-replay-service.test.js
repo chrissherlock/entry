@@ -52,7 +52,6 @@ test('Stock service replays and previews weighted-average correction without mut
     const before = db.prepare('SELECT replay_facts_json AS facts, total_cost_cents AS cost FROM inventory_movements WHERE id = ?').get(
       db.prepare('SELECT id FROM inventory_movements WHERE item_id = ? ORDER BY id LIMIT 1').get(item.id).id
     );
-    const beforeState = snapshotStockState(db);
     const preview = inventory.previewInventoryMovementCostCorrection(item.id, 1, {
       unitCostCents: 2000,
       totalCostCents: 4000,
@@ -93,6 +92,7 @@ test('Stock service previews FIFO correction with reallocated layer consumption 
       movementDate: '2026-12-31', quantity: 3,
     }, 1, null, 'replay-fifo-sale-1');
 
+    const beforeState = snapshotStockState(db);
     const preview = inventory.previewInventoryMovementCostCorrection(item.id, 1, {
       unitCostCents: 1500,
       totalCostCents: 3000,
