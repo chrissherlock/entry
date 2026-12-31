@@ -618,6 +618,16 @@ export function createStockApp({
 
       const ledgerId = requireAuthorizedLedgerId(req);
       const { stockDb, service } = getStockContext(req);
+      const warehouseSummary = createWarehouseEngine(stockDb).getTotalValuationSummary();
+      const warehouseValueCents = Number(warehouseSummary?.totalInventoryCents);
+      if (!Number.isSafeInteger(warehouseValueCents) || warehouseValueCents !== 0) {
+        throw new HttpError(
+          'Stock warehouse valuation contains balances that are not attributed to the authenticated ledger; a ledger-scoped Books control balance is unavailable.',
+          503,
+          'STOCK_CONTROL_BALANCE_SCOPE_UNAVAILABLE',
+          { ledgerId, warehouseValueCents: Number.isSafeInteger(warehouseValueCents) ? warehouseValueCents : null }
+        );
+      }
       const items = service.listInventoryItems(ledgerId);
       let valCents = 0;
 
