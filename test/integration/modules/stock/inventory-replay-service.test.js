@@ -733,3 +733,181 @@ test('Stock rejects corrected-source self references, reversed issues and non-do
     db.close();
   }
 });
+
+function createCostRevaluationFixture(costingMethod, sku) {
+  const db = openStockDatabase(':memory:');
+  const inventory = createInventory(db);
+  const item = inventory.createInventoryItem({
+    sku,
+    name: 'Cost revaluation fact derivation fixture',
+    costingMethod,
+    inventoryAccountId: 1300,
+    cogsAccountId: 5100,
+  }, 1);
+  inventory.recordInventoryPurchase(item.id, {
+    movementDate: '2026-12-30', quantity: 2, unitCostCents: 1000, offsetAccountId: 1100,
+  }, 1, null, `${sku}-purchase-1`);
+  const correctedMovementId = latestMovementId(db, item.id);
+  markMovementPosted(db, correctedMovementId, 8101, 8201);
+  inventory.recordInventorySale(item.id, {
+    movementDate: '2026-12-30', quantity: 1,
+  }, 1, null, `${sku}-sale-1`);
+  const firstIssueId = latestMovementId(db, item.id);
+  markMovementPosted(db, firstIssueId, 8102, 8202);
+  inventory.recordInventoryPurchase(item.id, {
+    movementDate: '2026-12-31', quantity: 2, unitCostCents: 3000, offsetAccountId: 1100,
+  }, 1, null, `${sku}-purchase-2`);
+  markMovementPosted(db, latestMovementId(db, item.id), 8103, 8203);
+  inventory.recordInventorySale(item.id, {
+    movementDate: '2026-12-31', quantity: 1,
+  }, 1, null, `${sku}-sale-2`);
+  const secondIssueId = latestMovementId(db, item.id);
+  markMovementPosted(db, secondIssueId, 8104, 8204);
+  return { db, inventory, itemId: item.id, correctedMovementId, issueIds: [firstIssueId, secondIssueId] };
+}
+
+function createNegativeSourceIssueCorrectionFixture(costingMethod, sku) {
+  const db = openStockDatabase(':memory:');
+  const inventory = createInventory(db);
+  const item = inventory.createInventoryItem({
+    sku,
+    name: 'Negative source issue correction fixture',
+    costingMethod,
+    inventoryAccountId: 1300,
+    cogsAccountId: 5100,
+  }, 1);
+  inventory.recordInventoryPurchase(item.id, {
+    movementDate: '2026-12-30', quantity: 3, unitCostCents: 1000, offsetAccountId: 1100,
+  }, 1, null, `${sku}-purchase-1`);
+  markMovementPosted(db, latestMovementId(db, item.id), 8301, 8401);
+  inventory.recordInventorySale(item.id, {
+    movementDate: '2026-12-30', quantity: 1,
+  }, 1, null, `${sku}-source-sale`);
+  const correctedMovementId = latestMovementId(db, item.id);
+  markMovementPosted(db, correctedMovementId, 8302, 8402);
+  inventory.recordInventoryPurchase(item.id, {
+    movementDate: '2026-12-31', quantity: 2, unitCostCents: 3000, offsetAccountId: 1100,
+  }, 1, null, `${sku}-purchase-2`);
+  markMovementPosted(db, latestMovementId(db, item.id), 8303, 8403);
+  inventory.recordInventorySale(item.id, {
+    movementDate: '2026-12-31', quantity: 1,
+  }, 1, null, `${sku}-downstream-sale`);
+  const downstreamIssueId = latestMovementId(db, item.id);
+  markMovementPosted(db, downstreamIssueId, 8304, 8404);
+  return { db, inventory, itemId: item.id, correctedMovementId, downstreamIssueId };
+}
+
+for (const costingMethod of ['fifo', 'weighted_average']) {
+  test(`Stock service conserves a negative ${costingMethod} source issue quantity correction`, () => {
+    const fixture = createNegativeSourceIssueCorrectionFixture(costingMethod, `REVALUE-NEGATIVE-SOURCE-${costingMethod.toUpperCase()}`);
+    try {
+      const result = fixture.inventory.deriveInventoryCostRevaluationFacts(
+        fixture.itemId,
+        fixture.correctedMovementId,
+        {
+          correctionId: 94,
+          replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+          quantityDelta: -0.5,
+        },
+        1
+      );
+      assert.equal(result.conservation.sourceContributionDeltaCents, 500);
+      assert.ok(result.conservation.reconciles);
+      if (costingMethod === 'fifo') {
+        assert.deepEqual(result.facts, []);
+        assert.equal(result.conservation.endingInventoryValueDeltaCents, 500);
+      } else {
+        assert.equal(result.facts.length, 1);
+        assert.equal(result.facts[0].payload.correctedMovementEventType, 'STOCK_INVENTORY_SOLD');
+        assert.equal(result.facts[0].payload.affectedIssueMovementId, fixture.downstreamIssueId);
+        assert.equal(result.facts[0].payload.costDeltaCents, -111);
+        assert.equal(result.conservation.endingInventoryValueDeltaCents, 611);
+      }
+    } finally {
+      fixture.db.close();
+    }
+  });
+}
+
+for (const costingMethod of ['fifo', 'weighted_average']) {
+  test(`Stock service derives read-only ${costingMethod} revaluation facts with both original Books posting pairs`, () => {
+    const fixture = createCostRevaluationFixture(costingMethod, `REVALUE-${costingMethod.toUpperCase()}`);
+    try {
+      const before = snapshotStockState(fixture.db);
+      const request = {
+        correctionId: 91,
+        replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+        unitCostCents: 2000,
+        totalCostCents: 4000,
+      };
+      const first = fixture.inventory.deriveInventoryCostRevaluationFacts(
+        fixture.itemId, fixture.correctedMovementId, request, 1
+      );
+      const second = fixture.inventory.deriveInventoryCostRevaluationFacts(
+        fixture.itemId, fixture.correctedMovementId, request, 1
+      );
+      assert.deepEqual(first, second, 'identical correction/replay inputs must derive identical facts');
+      assert.deepEqual(first.facts.map((fact) => fact.payload.affectedIssueMovementId), fixture.issueIds);
+      assert.ok(first.facts.every((fact) => fact.eventType === 'STOCK_INVENTORY_COST_REVALUED'));
+      assert.ok(first.facts.every((fact) => fact.payload.correctedMovementBooksEventId === 8101));
+      assert.ok(first.facts.every((fact) => fact.payload.correctedMovementJournalEntryId === 8201));
+      assert.deepEqual(first.facts.map((fact) => fact.payload.affectedIssueBooksEventId), [8102, 8104]);
+      assert.deepEqual(first.facts.map((fact) => fact.payload.affectedIssueJournalEntryId), [8202, 8204]);
+      assert.ok(first.conservation.reconciles);
+      assert.deepEqual(snapshotStockState(fixture.db), before, 'derivation must not mutate any Stock movement, valuation, allocation, outbox or command row');
+    } finally {
+      fixture.db.close();
+    }
+  });
+}
+
+test('Stock service refuses revaluation fact derivation when a changed posted issue lacks Books acknowledgement', () => {
+  const fixture = createCostRevaluationFixture('fifo', 'REVALUE-MISSING-ACK');
+  try {
+    fixture.db.prepare(
+      "UPDATE stock_inventory_outbox SET status = 'pending' WHERE aggregate_id = ? AND ledger_id = 1"
+    ).run(fixture.issueIds[0]);
+    assert.throws(
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(
+        fixture.itemId,
+        fixture.correctedMovementId,
+        {
+          correctionId: 92,
+          replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+          unitCostCents: 2000,
+          totalCostCents: 4000,
+        },
+        1
+      ),
+      (error) => error.code === 'STOCK_REVALUATION_POSTING_LINEAGE_UNAVAILABLE'
+    );
+  } finally {
+    fixture.db.close();
+  }
+});
+
+test('Stock service rejects pending movement state when its Books outbox is already posted', () => {
+  const fixture = createCostRevaluationFixture('fifo', 'REVALUE-POSTING-STATE-MISMATCH');
+  try {
+    fixture.db.prepare(
+      "UPDATE inventory_movements SET posting_status = 'pending', journal_entry_id = NULL WHERE id = ? AND ledger_id = 1"
+    ).run(fixture.issueIds[0]);
+    assert.throws(
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(
+        fixture.itemId,
+        fixture.correctedMovementId,
+        {
+          correctionId: 93,
+          replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+          unitCostCents: 2000,
+          totalCostCents: 4000,
+        },
+        1
+      ),
+      (error) => error.code === 'STOCK_COST_REVALUATION_LINEAGE_INVALID'
+    );
+  } finally {
+    fixture.db.close();
+  }
+});
+
