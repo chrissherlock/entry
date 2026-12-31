@@ -185,6 +185,9 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
   assert.equal(reversal.item.totalValueCents, 0);
   assert.ok(reversal.compensatingMovementId);
 
+  // The purchase route retains its existing Books posting permission in this scope;
+  // grant it here so the request reaches and proves the unresolved-correction guard.
+  stockActor.permissions = ['journal.create'];
   const blockedReplacement = await fetch(`${baseUrl}/items/${item.id}/purchase`, {
     method: 'POST',
     headers: { ...headers, 'Idempotency-Key': 'stock-e2e-replacement-before-ack-1202' },
