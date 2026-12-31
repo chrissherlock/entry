@@ -60,10 +60,10 @@ a {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-12);
-  padding: var(--space-8) var(--space-24);
+  padding: var(--space-8) var(--space-20);
   background: var(--ux-surface);
   border-bottom: 1px solid var(--ux-border);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   max-width: 100%;
   box-sizing: border-box;
 }
@@ -73,7 +73,13 @@ a {
   align-items: center;
   gap: var(--space-8);
   min-width: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex: 0 0 auto;
+}
+
+.v2-topbar-region--context {
+  flex: 1 1 auto;
+  justify-content: center;
 }
 
 .v2-brand {
@@ -85,11 +91,25 @@ a {
   font-size: var(--text-lg);
   font-weight: var(--weight-bold);
   min-height: var(--target-min);
+  white-space: nowrap;
 }
 
 .v2-context-name {
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#v2-user-label {
+  display: inline-block;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 
 .v2-user-menu-wrap {
@@ -915,6 +935,22 @@ select.v2-input {
 }
 
 @media (max-width: 1120px) {
+  .v2-topbar {
+    padding: var(--space-8) var(--space-12);
+    gap: var(--space-8);
+  }
+  .v2-topbar-region {
+    gap: 6px;
+  }
+  .v2-topbar-tag {
+    padding: 3px 7px;
+  }
+  .v2-topbar-tag--interactive {
+    padding: 4px 8px;
+  }
+  #v2-user-label {
+    max-width: 104px;
+  }
   .v2-sidebar {
     width: 220px;
     flex-basis: 220px;
@@ -930,14 +966,35 @@ select.v2-input {
 
 @media (max-width: 960px) {
   .v2-topbar {
+    flex-wrap: wrap;
     padding: var(--space-8) var(--space-16);
-    gap: var(--space-8);
+    row-gap: 8px;
+    column-gap: var(--space-8);
+  }
+  .v2-topbar-region--brand {
+    order: 1;
+  }
+  .v2-topbar-region--user {
+    order: 2;
+    margin-left: auto;
+  }
+  .v2-topbar-region--context {
+    order: 3;
+    flex: 1 1 auto;
+    justify-content: flex-start;
+    padding-top: 8px;
+    border-top: 1px solid var(--ux-border);
+  }
+  .v2-topbar-region--duty {
+    order: 4;
+    flex: 0 1 auto;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    border-top: 1px solid var(--ux-border);
   }
   .v2-context-name {
-    max-width: 44vw;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    max-width: 48vw;
   }
   .v2-main {
     padding: var(--space-16);
@@ -955,14 +1012,33 @@ select.v2-input {
 
 @media (max-width: 520px) {
   .v2-topbar {
-    padding: var(--space-8) var(--space-12);
-    gap: var(--space-8);
+    padding: 6px var(--space-12);
+    row-gap: 6px;
   }
   .v2-brand {
     font-size: var(--text-md);
   }
+  #v2-help-btn {
+    display: none;
+  }
+  #v2-user-menu-btn {
+    padding: 0 10px;
+  }
+  #v2-user-label {
+    max-width: 82px;
+  }
+  .v2-topbar-region--context {
+    flex: 1 0 100%;
+    padding-top: 6px;
+  }
+  .v2-topbar-region--duty {
+    flex: 1 0 100%;
+    justify-content: flex-start;
+    padding-top: 0;
+    border-top: none;
+  }
   .v2-context-name {
-    max-width: 52vw;
+    max-width: 64vw;
   }
   .v2-main {
     padding: var(--space-12);
