@@ -723,8 +723,6 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
       "required": [
         "amountCents",
         "receiptId",
-        "customerId",
-        "receiptReference",
         "method"
       ],
       "properties": {
@@ -832,9 +830,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
       "required": [
         "amountCents",
         "provisionId",
-        "period",
-        "riskClass",
-        "customerId"
+        "period"
       ],
       "properties": {
         "amountCents": {
@@ -851,7 +847,14 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
         },
         "riskClass": {
           "type": "string",
-          "minLength": 1
+          "enum": [
+            "",
+            "LOW",
+            "STANDARD",
+            "ELEVATED",
+            "HIGH",
+            "UNRATED"
+          ]
         },
         "customerId": {
           "type": [
