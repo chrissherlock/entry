@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { replayInventoryCosting } from '../../../../apps/stock/inventory-replay.js';
-import { assertStockCostRevaluationConservationProof, deriveStockCostRevaluationFacts } from '../../../../apps/stock/inventory-revaluation-facts.js';
+import { assertStockCostRevaluationConservationProof, createStockCostRevaluationRequestFingerprint, deriveStockCostRevaluationFacts } from '../../../../apps/stock/inventory-revaluation-facts.js';
 import { validateLiveLedgerEventContract } from '../../../../src/models/shared/contract-schema-validator.js';
 
 const REPLAY_ID = '3b241101-e2bb-4255-8caf-4136c566a962';
@@ -445,6 +445,75 @@ test('conservation proof validator requires successful exact-cent evidence for t
     assert.throws(
       () => assertStockCostRevaluationConservationProof(invalid, expected),
       (error) => error.code === 'STOCK_COST_REVALUATION_CONSERVATION_FAILED'
+    );
+  }
+});
+
+
+test('request fingerprint is stable across object property order and changes with every replay-determining input', () => {
+  const base = {
+    correctionId: 107,
+    replayId: REPLAY_ID,
+    ledgerId: 1,
+    entityId: 'default',
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+    correction: { quantityDelta: 2, unitCostCents: 2000, totalCostCents: 4000 },
+  };
+  const first = createStockCostRevaluationRequestFingerprint(base);
+  const reordered = createStockCostRevaluationRequestFingerprint({
+    ...base,
+    correction: { totalCostCents: 4000, unitCostCents: 2000, quantityDelta: 2 },
+  });
+  assert.deepEqual(first, reordered);
+  assert.match(first.fingerprint, /^[0-9a-f]{64}$/);
+  assert.equal(first.version, 1);
+  assert.equal(first.algorithm, 'sha256');
+
+  const changedInputs = [
+    { correctionId: 108 },
+    { replayId: '3b241101-e2bb-4255-8caf-4136c566a963' },
+    { ledgerId: 2 },
+    { entityId: 'another-entity' },
+    { itemId: 32 },
+    { correctedMovementId: 2 },
+    { costingMethod: 'weighted_average' },
+    { correction: { quantityDelta: 3, unitCostCents: 2000, totalCostCents: 4000 } },
+    { correction: { quantityDelta: 2, unitCostCents: 2100, totalCostCents: 4000 } },
+    { correction: { quantityDelta: 2, unitCostCents: 2000, totalCostCents: 4200 } },
+  ];
+  for (const change of changedInputs) {
+    const changed = createStockCostRevaluationRequestFingerprint({ ...base, ...change });
+    assert.notEqual(changed.fingerprint, first.fingerprint);
+  }
+});
+
+test('request fingerprint rejects unsupported and non-canonical correction values', () => {
+  const base = {
+    correctionId: 109,
+    replayId: REPLAY_ID,
+    ledgerId: 1,
+    entityId: 'default',
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+  };
+  const circular = {};
+  circular.self = circular;
+  for (const correction of [
+    { quantityDelta: Number.NaN },
+    { quantityDelta: Number.POSITIVE_INFINITY },
+    { quantityDelta: '2' },
+    { unitCostCents: '2000' },
+    { totalCostCents: Number.MAX_SAFE_INTEGER + 1 },
+    { unexpected: 1 },
+    { extra: undefined },
+    { quantityDelta: circular },
+  ]) {
+    assert.throws(
+      () => createStockCostRevaluationRequestFingerprint({ ...base, correction }),
+      (error) => error.code === 'STOCK_COST_REVALUATION_REQUEST_INVALID'
     );
   }
 });
