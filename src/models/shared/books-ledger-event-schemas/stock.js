@@ -161,7 +161,7 @@ export const STOCK_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
     contractId: 'books.event.stock.inventory.purchased.v1',
     eventType: 'STOCK_INVENTORY_PURCHASED',
     schemaId: 'entry://schemas/books/ledger-event/stock.inventory.purchased/v1',
-    schemaSha256: '5a539b1a0da3110f0721557d1fab8441b71bf25ebfac654487244c6f0c87a1ab',
+    schemaSha256: '13c4db2582c2217044de2baec50c3843ee50cb390302e7e9842d16df5b65de39',
     implementationStatus: 'PARTIAL',
     producers: [{
       module: 'entry.stock',
