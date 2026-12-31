@@ -43,6 +43,7 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
   process.env.ENTRY_BOOKS_BASE_URL = `http://127.0.0.1:${booksServer.address().port}`;
 
   let activeLedgerId = 1;
+  let failBooksDelivery = false;
   const actor = { id: 2, username: 'stock.initiator', permissions: ['journal.create'], capabilities: [] };
   const stockApp = express();
   stockApp.use(express.json());
@@ -66,6 +67,9 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
     resolveModuleGuid: () => '7f8a2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d',
     inMemory: true,
     outboxRetryPolicy: { nextRetryAt: () => new Date(0).toISOString() },
+    fetchImpl: (...args) => failBooksDelivery
+      ? Promise.reject(new Error('Injected Books acknowledgement failure for pending-outbox coverage.'))
+      : globalThis.fetch(...args),
   });
   stockApp.use(stockRouter);
   stockApp.use((error, _req, res, _next) => res.status(error.status || 500).json({
@@ -117,6 +121,24 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
   assert.equal(balance.balances[0].activeContractCount, 1);
   assert.equal(balance.balances[0].pendingOutboxCount, 0);
   assert.equal(balance.balances[0].pendingOutboxNetCents, 0);
+
+  failBooksDelivery = true;
+  const pendingPurchaseResponse = await fetch(`${baseUrl}/items/${item.id}/purchase`, {
+    method: 'POST',
+    headers: { ...headers, 'Idempotency-Key': 'stock-control-balance-pending-purchase' },
+    body: JSON.stringify({
+      movementDate: '2026-12-31', quantity: 1, unitCostCents: 2000,
+      offsetAccountId: offsetAccount.id,
+    }),
+  });
+  assert.equal(pendingPurchaseResponse.status, 202, JSON.stringify(await pendingPurchaseResponse.clone().json()));
+  failBooksDelivery = false;
+
+  const pendingBalanceResponse = await fetch(`${baseUrl}/reconciliation/control-balances?asOf=2026-12-31`, { headers });
+  assert.equal(pendingBalanceResponse.status, 200, JSON.stringify(await pendingBalanceResponse.clone().json()));
+  const pendingBalance = await pendingBalanceResponse.json();
+  assert.equal(pendingBalance.balances[0].subledgerBalanceCents, 5500);
+  assert.equal(pendingBalance.balances[0].pendingOutboxCount, 1);
 
   activeLedgerId = 2;
   const otherLedgerResponse = await fetch(`${baseUrl}/reconciliation/control-balances?asOf=2026-12-30`, { headers });
