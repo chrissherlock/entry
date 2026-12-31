@@ -24,6 +24,53 @@ function positiveId(value, label) {
 }
 
 /**
+ * Validate that a derived revaluation result carries a successful, exact-cent
+ * conservation proof for the expected Stock correction scope. This is the
+ * fail-closed precondition the persistence boundary must call before writing
+ * a batch manifest or any event intent.
+ */
+export function assertStockCostRevaluationConservationProof(
+  result,
+  { correctionId, replayId, itemId, correctedMovementId, costingMethod } = {}
+) {
+  if (!result ||
+      result.correctionId !== correctionId ||
+      result.replayId !== replayId ||
+      result.itemId !== itemId ||
+      result.correctedMovementId !== correctedMovementId ||
+      result.costingMethod !== costingMethod ||
+      !['fifo', 'weighted_average'].includes(costingMethod)) {
+    fail(
+      'Stock revaluation conservation proof does not match the expected correction scope.',
+      'STOCK_COST_REVALUATION_CONSERVATION_FAILED'
+    );
+  }
+  const proof = result.conservation;
+  const fields = [
+    proof?.downstreamIssueDeltaCents,
+    proof?.endingInventoryValueDeltaCents,
+    proof?.sourceContributionDeltaCents,
+    proof?.reconciledDeltaCents,
+  ];
+  if (proof?.reconciles !== true || fields.some((value) => !Number.isSafeInteger(value))) {
+    fail(
+      'Stock revaluation requires a successful conservation proof with exact integer-cent values.',
+      'STOCK_COST_REVALUATION_CONSERVATION_FAILED'
+    );
+  }
+  const independentlyReconciled = proof.downstreamIssueDeltaCents + proof.endingInventoryValueDeltaCents;
+  if (!Number.isSafeInteger(independentlyReconciled) ||
+      independentlyReconciled !== proof.reconciledDeltaCents ||
+      proof.reconciledDeltaCents !== proof.sourceContributionDeltaCents) {
+    fail(
+      'Stock revaluation conservation proof does not reconcile its exact integer-cent components.',
+      'STOCK_COST_REVALUATION_CONSERVATION_FAILED'
+    );
+  }
+  return proof;
+}
+
+/**
  * Derive canonical, read-only STOCK_INVENTORY_COST_REVALUED v1 facts.
  *
  * Posting lineage is resolved by the Stock service's canonical lineage
