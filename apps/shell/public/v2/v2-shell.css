@@ -512,11 +512,37 @@ a {
 
 .v2-metrics-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: var(--space-16);
 }
 
+/* Zero-orphan balancing for 3-card strips:
+   3-across on desktop -> 2 + 1 full-width spanning card on tablet -> 1-across on phone */
+.v2-metrics-strip:has(> .v2-metric-cell:nth-child(3):last-child) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 900px) {
+  .v2-metrics-strip:has(> .v2-metric-cell:nth-child(3):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .v2-metrics-strip:has(> .v2-metric-cell:nth-child(3):last-child) > .v2-metric-cell:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  .v2-metrics-strip:has(> .v2-metric-cell:nth-child(3):last-child) {
+    grid-template-columns: 1fr;
+  }
+  .v2-metrics-strip:has(> .v2-metric-cell:nth-child(3):last-child) > .v2-metric-cell:last-child {
+    grid-column: auto;
+  }
+}
+
 .v2-metric-cell {
+  display: flex;
+  flex-direction: column;
   background: var(--ux-surface);
   border: 1px solid var(--ux-border);
   border-radius: 10px;
@@ -1816,8 +1842,8 @@ select.v2-input {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 8px;
-  padding-top: 8px;
+  margin-top: auto;
+  padding-top: 10px;
   border-top: 1px solid var(--ux-border);
   font-size: var(--text-xs);
   flex-wrap: wrap;
