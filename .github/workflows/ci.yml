@@ -158,6 +158,12 @@ jobs:
         if: ${{ matrix.group == 'core-books' }}
         run: npm run test:accounting
 
+      # The main CI matrix uses production-only dependencies. Install test tooling before
+      # invoking npm test, whose discovery also loads the Playwright fixture helper.
+      - name: Install full test dependencies
+        if: ${{ matrix.group == 'core-books' }}
+        run: npm ci --include=dev
+
       # Run the canonical full test command as an explicit release gate.
       - name: Run full npm test suite
         if: ${{ matrix.group == 'core-books' }}
