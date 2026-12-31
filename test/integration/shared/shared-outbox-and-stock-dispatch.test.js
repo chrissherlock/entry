@@ -147,18 +147,23 @@ test('shared outbox rejects empty, whitespace and non-string event-type eligibil
         validateAcknowledgement() { return {}; },
       };
 
-      await assert.rejects(
-        () => dispatchSharedOutbox(openStockDatabase(':memory:'), {
-          tableName: 'stock_inventory_outbox',
-          sourceSystem: 'entry.stock',
-          deliveryAdapter,
-          persistenceAdapter,
-          eligibleEventTypes: invalidCase.eligibleEventTypes,
-        }),
-        /eligibleEventTypes must contain only non-empty event-type strings/i
-      );
-      assert.equal(initializeCalls, 0, 'invalid entries must be rejected before persistence initialization');
-      assert.equal(deliveryCalls, 0, 'invalid entries must be rejected before delivery');
+      const db = openStockDatabase(':memory:');
+      try {
+        await assert.rejects(
+          () => dispatchSharedOutbox(db, {
+            tableName: 'stock_inventory_outbox',
+            sourceSystem: 'entry.stock',
+            deliveryAdapter,
+            persistenceAdapter,
+            eligibleEventTypes: invalidCase.eligibleEventTypes,
+          }),
+          /eligibleEventTypes must contain only non-empty event-type strings/i
+        );
+        assert.equal(initializeCalls, 0, 'invalid entries must be rejected before persistence initialization');
+        assert.equal(deliveryCalls, 0, 'invalid entries must be rejected before delivery');
+      } finally {
+        db.close();
+      }
     });
   }
 });
