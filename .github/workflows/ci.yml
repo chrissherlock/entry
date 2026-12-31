@@ -163,17 +163,12 @@ jobs:
         if: ${{ matrix.group == 'core-books' }}
         run: node --test test/unit/modules/stock/inventory-replay.test.js test/integration/modules/stock/inventory-replay-service.test.js
 
-      # The main CI matrix uses production-only dependencies. Install test tooling before
-      # invoking npm test, whose discovery also loads the Playwright fixture helper.
-      - name: Install full test dependencies
-        if: ${{ matrix.group == 'core-books' }}
-        run: npm ci --include=dev
-
-      # Run the canonical full test command as an explicit release gate.
-      - name: Run full npm test suite
-        if: ${{ matrix.group == 'core-books' }}
-        run: npm test
-
+      # Full test coverage is already distributed across the domain matrix above:
+      # every tracked test/**/*.test.js file is assigned to exactly one group, and
+      # ERP tenant identity tests run in their dedicated five-shard job. Do not run
+      # npm test here: it repeats the entire repository suite in this one job and
+      # auto-discovers the Playwright fixture helper, forcing a redundant dev install.
+      # Keep this job focused on its Books shard and the explicit focused release gates.
       # Keep the cross-module compatibility command explicit and run it once.
       - name: Run cross-module compatibility gate
         if: ${{ matrix.group == 'cross-cutting-contracts' }}
