@@ -67,7 +67,7 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
     inMemory: true,
     outboxRetryPolicy: { nextRetryAt: () => new Date(0).toISOString() },
   });
-  stockApp.use('/api/v1', stockRouter);
+  stockApp.use(stockRouter);
   stockApp.use((error, _req, res, _next) => res.status(error.status || 500).json({
     error: error.message, code: error.code || 'INTERNAL_ERROR', details: error.details || null,
   }));
