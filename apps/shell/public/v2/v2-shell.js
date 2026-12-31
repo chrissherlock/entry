@@ -559,7 +559,8 @@ async function boot() {
     const envBadge = document.getElementById('v2-env-badge');
     if (envBadge) {
       envBadge.textContent = env.toUpperCase();
-      envBadge.className = `entry-status-pill ${env === 'prod' ? 'entry-status-pill--posted' : 'entry-status-pill--awaiting'}`;
+      const envTone = env === 'prod' ? 'v2-topbar-tag--prod' : env === 'dev' ? 'v2-topbar-tag--dev' : 'v2-topbar-tag--test';
+      envBadge.className = `v2-topbar-tag ${envTone}`;
     }
     updatePreAuthEnvStrip(document.getElementById('v2-env-strip'), env, capPayload.system?.name || '');
 
@@ -581,9 +582,9 @@ async function boot() {
       const canSwitchToOperator = isCurrentlyAdmin && Boolean(capPayload.user?.hasOperationalDuty);
       const canSwitch = canSwitchToAdmin || canSwitchToOperator;
       dutyBadge.textContent = (isCurrentlyAdmin ? 'Admin Duty' : 'Operator') + (canSwitch ? ' ⇄' : '');
-      dutyBadge.className = `entry-status-pill ${isCurrentlyAdmin ? 'entry-status-pill--awaiting' : 'entry-status-pill--draft'}`;
+      const dutyTone = isCurrentlyAdmin ? 'v2-topbar-tag--admin' : 'v2-topbar-tag--operator';
+      dutyBadge.className = `v2-topbar-tag ${dutyTone}${canSwitch ? ' v2-topbar-tag--interactive' : ''}`;
       dutyBadge.disabled = !canSwitch;
-      dutyBadge.style.border = 'none';
       dutyBadge.style.cursor = canSwitch ? 'pointer' : 'default';
       if (canSwitch) {
         const targetDuty = canSwitchToAdmin ? 'admin' : 'operator';

@@ -134,6 +134,96 @@ a {
   background: var(--ux-surface-subtle);
 }
 
+/* ── Quiet Enterprise Top-Bar Status & Duty Tags (Option A, WCAG AAA) ─────── */
+.v2-topbar-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  background: var(--ux-surface-subtle);
+  color: var(--ux-text-primary);
+  border: 1px solid var(--ux-border-strong);
+  white-space: nowrap;
+}
+
+.v2-topbar-tag::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: 0 0 6px;
+  background: #64748b;
+}
+
+.v2-topbar-tag--prod::before {
+  background: #10b981;
+}
+
+.v2-topbar-tag--test::before,
+.v2-topbar-tag--admin::before {
+  background: #d97706;
+}
+
+.v2-topbar-tag--dev::before {
+  background: #2563eb;
+}
+
+.v2-topbar-tag--operator::before {
+  background: #64748b;
+}
+
+[data-theme='dark'] .v2-topbar-tag {
+  background: #162033;
+  color: #e2e8f0;
+  border-color: #2b3b55;
+}
+
+[data-theme='dark'] .v2-topbar-tag--prod::before {
+  background: #34d399;
+}
+
+[data-theme='dark'] .v2-topbar-tag--test::before,
+[data-theme='dark'] .v2-topbar-tag--admin::before {
+  background: #f59e0b;
+}
+
+[data-theme='dark'] .v2-topbar-tag--dev::before {
+  background: #60a5fa;
+}
+
+[data-theme='dark'] .v2-topbar-tag--operator::before {
+  background: #94a3b8;
+}
+
+.v2-topbar-tag--interactive {
+  padding: 4px 10px;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.v2-topbar-tag--interactive:hover {
+  background: var(--ux-surface-hover, var(--ux-surface));
+  border-color: var(--ux-accent);
+}
+
+[data-theme='dark'] .v2-topbar-tag--interactive:hover {
+  background: #1e293b;
+  border-color: #60a5fa;
+}
+
+.v2-topbar-tag--interactive:focus-visible {
+  outline: 2px solid var(--ux-accent);
+  outline-offset: 2px;
+}
+
 /* ── Fixed-Width Sidebar (256px) + Fluid Workbench Body ────────────────────── */
 .v2-body {
   flex: 1 1 auto;
