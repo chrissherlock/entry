@@ -130,6 +130,8 @@ Every issue must also contain `## Documentation impact and required updates` imm
 
 The six points are mandatory, not a maximum. Add further numbered or clearly labelled points whenever necessary. Keep all six standard points, in order, and do not force material detail into an unsuitable heading or omit it to preserve a six-point limit. Clarity, completeness and testability take precedence over a fixed point count.
 
+Every granular gate must also include three execution metadata fields after the six points: **Execution classification**, **Parallel group**, and **Conflict surface / coordination**. The Dependencies point must name direct blocking AC IDs. See the canonical dependency-graph and parallel-execution rules in the issue-tracking standard.
+
 ## Acceptance gateway: group and granular checkboxes (mandatory)
 
 Every issue with hierarchical acceptance criteria must expose **two distinct acceptance checkbox levels** in the issue body:
@@ -144,25 +146,24 @@ For substantial issues, maintain exactly one `## Live granular acceptance-gate p
 
 
 
-### Acceptance execution order (mandatory)
+### Acceptance dependency graph and parallel execution (mandatory)
 
-Execute each issue's acceptance contract sequentially, in the order authored in its Acceptance criteria section:
+Represent granular gates as a dependency DAG, not an assumed total sequence. Every gate declares direct prerequisite AC IDs, an execution classification (SEQUENTIAL, PARALLEL, PARALLEL — COORDINATED or INTEGRATION), a parallel-group ID or None, and its conflict surface/coordination plan. The issue's Acceptance execution order section must show execution waves, readiness barriers and integration gates.
 
-1. Begin at the earliest acceptance group and work through its granular gates in listed order.
-2. Do not jump to a later group because it appears higher priority, easier, more visible or more immediately implementable. Priority is not permission to bypass foundational acceptance work.
-3. Batch consecutive gates when coherent, but preserve their logical order and record independent evidence for each gate.
-4. Advance only after all required granular gates in the current group are VERIFIED with execution evidence and the group outcome has been reviewed and accepted.
-5. Keep the next action anchored to the earliest incomplete, unblocked gate. If blocked, record the actual prerequisite, evidence, owner and next action; do not silently skip it.
-6. Permit out-of-sequence work only when it is demonstrably necessary to remove a blocker or satisfy an explicitly declared independent prerequisite. Explain the exception in the live progress section, keep it bounded, and return to the earliest incomplete gate as soon as possible.
-7. If acceptance order conflicts with technical dependencies, propose an explicit correction and update Acceptance criteria and live progress together; never silently reorder the contract.
-8. Record already-implemented later work as ahead of sequence. Do not count it as accepted until the ordered progression reaches it and its evidence is reviewed.
+- PARALLEL gates have no direct or transitive dependency on one another in the same wave and have disjoint mutable implementation/test/documentation surfaces.
+- PARALLEL — COORDINATED gates have independent outcomes but share resources. State exact file/interface ownership, isolation and integration coordination. If safe controls cannot be stated, serialize the gates.
+- INTEGRATION gates wait for all named upstream gates to be VERIFIED and assess their combined result.
+- Do not infer parallel safety from different AC IDs, owners or test commands. Inspect source, interfaces, schemas, migrations, fixtures, docs and shared runtime state.
+- Multiple contributors/agents, or one-agent orchestration, may execute declared parallel lanes only with explicit user authorisation. Use separate branches/worktrees, one issue-body update owner and independent evidence/CI per lane.
+- Preserve one-gate-at-a-time reporting and exact-head CI progression within each lane. One lane's green CI does not validate another lane or an integration result.
+- Keep the next action anchored to the earliest incomplete eligible lane. Do not start a dependent gate until its prerequisites pass. Update Acceptance criteria, execution plan and live progress together if the DAG changes.
 
-A safety or data-integrity concern may require a bounded containment action before the normal sequence continues. Record the reason and resume at the earliest incomplete gate. The live progress dashboard must make the current execution position and approved exceptions clear.
+A safety or data-integrity concern may require a bounded containment action before the normal plan continues. Record the reason and resume the earliest incomplete eligible lane.
 
 ### Execution-ready acceptance gates and efficient verification (mandatory)
 
 When creating, restructuring or executing acceptance criteria:
-- Each granular gate must state its objective, bounded scope, dependencies, verification method and required evidence. Shared details may be stated once at the parent group.
+- Each granular gate must state its six required points plus Execution classification, Parallel group and Conflict surface / coordination. Shared details may be stated once at the parent group only when the same exact rule applies to every child gate.
 - **Mandatory acceptance-criterion decomposition:** one independently testable behaviour per criterion/sub-gate. If one behaviour can pass while another fails, or a partial pass can be reported, split them into separate checkboxes with stable IDs, pass conditions and evidence, even if they share implementation, ownership or a test run. Keep together only inseparable cases that establish one invariant/behaviour. Do not create per-file/per-function/per-assertion micro-gates. Batch execution for efficiency but assess each gate independently. Audit and split broad existing criteria before work, preserve traceable IDs and update execution order/progress together. Apply the canonical granularity rule in the issue-tracking standard.
 - Before implementation, plan the inspection boundary, likely changes, existing and missing tests, dependencies, available execution capability and evidence required.
 - Inspect coherent consecutive gates as a batch, identify coverage gaps together, and batch related implementation where safe. Preserve authored order and independent evidence/status for every gate.
