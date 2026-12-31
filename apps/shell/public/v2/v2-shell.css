@@ -981,9 +981,12 @@ select.v2-input {
     padding-top: 8px;
     border-top: 1px solid var(--ux-border);
   }
+  #v2-user-label {
+    max-width: clamp(64px, calc(100cqi - 310px), 150px);
+  }
 }
 
-@container topbar (max-width: 560px) {
+@container topbar (max-width: 480px) {
   .v2-topbar {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas:
@@ -1017,7 +1020,7 @@ select.v2-input {
     padding: 0 8px;
   }
   #v2-user-label {
-    max-width: 56px;
+    max-width: clamp(56px, calc(100cqi - 270px), 150px);
   }
   .v2-topbar-region--context {
     justify-content: space-between;
