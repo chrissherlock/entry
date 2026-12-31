@@ -58,7 +58,7 @@ labels: []
 ## Acceptance criteria
 <!-- Stable outcome gates and pass conditions only. Put the live completion meter and changing status/evidence in the immediately following Live granular acceptance-gate progress section. -->
 - [ ] **AC-01 — [Outcome group]**
-  - [ ] AC-01.1 — [Independently verifiable outcome]
+  - [ ] AC-01.1 — [One independently testable behaviour]
     1. **Objective:** [Observable result or invariant.]
     2. **Bounded scope:** [Included work and relevant exclusions/ownership boundary.]
     3. **Dependencies:** [Blocking prerequisite(s), or None.]
@@ -66,7 +66,7 @@ labels: []
     5. **Required evidence:** [Exact results and artefacts to retain.]
     6. **Required documentation updates:** [Exact canonical document(s) and expected change, or None — reason.]
 - [ ] **AC-02 — [Outcome group]**
-  - [ ] AC-02.1 — [Independently verifiable outcome]
+  - [ ] AC-02.1 — [One independently testable behaviour]
     1. **Objective:** [Observable result or invariant.]
     2. **Bounded scope:** [Included work and relevant exclusions/ownership boundary.]
     3. **Dependencies:** [Blocking prerequisite(s), or None.]
