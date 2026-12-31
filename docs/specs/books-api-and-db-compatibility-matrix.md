@@ -13,7 +13,7 @@ API compatibility versions and SQLite database migration versions are **related 
 | :--- | :---: | :--- | :--- |
 | **Books REST API (`books-api`)** | `1.2` | Semver (`major.minor`, served at `/api/v1/*`) | `MODULE_MANIFESTS.books.provides['books-api']` |
 | **OpenAPI 3.1 Specification** | `1.2.0` | Semver (`major.minor.patch`) | `docs/openapi/v1.json` (`info.version`) |
-| **Ledger Events Contract (`ledger-events`)** | `1.2` (Payload `eventVersion: 1`; additive Stock compensation event) | Semver contract + integer payload version | `MODULE_MANIFESTS.books.provides['ledger-events']`, `SUPPORTED_LEDGER_EVENT_VERSIONS` |
+| **Ledger Events Contract (`ledger-events`)** | `1.2` (only live payload `eventVersion: 1`; additive Stock compensation event) | Capability semver plus per-event-type integer payload version; security envelope `contractVersion: 2` is independent | `MODULE_MANIFESTS.books.provides['ledger-events']`, current `SUPPORTED_LEDGER_EVENT_VERSIONS`; target pair registry under ADR-0037 |
 | **Books SQLite Schema (`books.db`)** | `v9` (v7 currency anchor + v8 supplier-payment settlement/return registers + v9 same-ledger & no-delete journal integrity triggers) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.books.dbSchemaVersion`, `src/models/ledger/db.js` |
 | **Catalog SQLite Schema (`catalog.db`)** | `v1` | Idempotent schema initialisation; no empty migration ledger | `MODULE_MANIFESTS.catalog.dbSchemaVersion` |
 | **ERP Governance Schema (`erp.db`)** | `v1` | Idempotent schema initialisation; no empty migration ledger | `MODULE_MANIFESTS.erp.dbSchemaVersion` |
@@ -53,6 +53,48 @@ Major Entry UI/UX generations carry an Australian landmark/region product name a
    - All first-party modules and external integrations (`int:*`, `ext:*`) must target `books-api ^1.0` and `ledger-events ^1.0` (`eventVersion: 1`).
    - Clients targeting control-account tie-out must implement `control-reconciliation ^1.1`.
    - Clients targeting posting-rules intent resolution without hardcoded account IDs require `books-api >=1.2`.
+
+### 2.1 Cross-module ledger-event and security-envelope versions (ADR-0037)
+
+The general Books API semver and endpoint deprecation rules above do not replace the independent cross-module version contract:
+
+- **Books API version:** `books-api 1.2` and the `/api/v1/*` route describe the REST surface.
+- **Business-event version:** `eventVersion` is a positive integer scoped to one `eventType`; the business contract is identified by `(eventType, eventVersion)`. Only version `1` is currently supported for live Books ledger events.
+- **Security-envelope version:** logical `contractVersion` is independent of event version. The current signed wire form `v2.<payload>.<signature>` and signed payload member `v: 2` encode logical `contractVersion: 2`; the two markers must agree.
+- The current Books v1 route defaults an omitted `eventVersion` to `1`. Omission means v1 only, never the latest supported version. A producer using any future event version must send it explicitly.
+- Receivers must declare support for the exact envelope version and each `(eventType, eventVersion)` pair independently. Roll out receiver validation before producers emit a new version. Unsupported or unknown versions fail closed; no implicit downgrade or schema fallback is allowed.
+- A breaking change to an event's meaning or structural contract requires a new version of that event type. A new business fact requires a new event type. Published versions remain immutable. The precise extension, schema-selection and retirement rules are in [ADR-0037](../adr/0037-independent-business-event-and-security-envelope-versioning.md).
+- The 90-day endpoint deprecation window above applies to deprecated HTTP/API endpoints. It is not an automatic 90-day expiry for durable event-version acceptance. Event-version retirement depends on producer inventory and whether queued, retryable, replayable or correction-dependent events still require the version.
+
+**Illustrative receiver compatibility matrix**
+
+Here `E` denotes one registered event type. The matrix is evaluated independently at both version layers; acceptance requires both checks to pass.
+
+| Receiver declares support | Producer sends | Result | Reason |
+|---|---|---|---|
+| Envelope `[2]`; `E: [1]` | Envelope `2`; `E: 1` | ACCEPT | Both exact versions are supported. This is the current live combination. |
+| Envelope `[2]`; `E: [1]` | Envelope `2`; `E: 2` | REJECT | Event version unsupported even though the envelope is valid. |
+| Envelope `[2]`; `E: [1]` | Envelope `3`; `E: 1` | REJECT | Envelope version unsupported even though the business event is valid. |
+| Envelope `[2, 3]`; `E: [1]` | Envelope `3`; `E: 1` | ACCEPT | Envelope-only evolution; event meaning/schema remains v1. |
+| Envelope `[2]`; `E: [1, 2]` | Envelope `2`; `E: 2` | ACCEPT | Event-only evolution; security envelope remains v2. |
+| Envelope `[2, 3]`; `E: [1, 2]` | Envelope `3`; `E: 2` | ACCEPT | Both layers have independently deployed support. |
+| Envelope `[2, 3]`; `E: [1]` | Envelope `3`; `E: 2` | REJECT | Event version is not supported; no fallback to v1. |
+| Envelope `[2]`; `E: [1, 2]` | Envelope `3`; `E: 2` | REJECT | Envelope version is not supported; no fallback to v2. |
+
+The v3 combinations above are illustrative future states, not currently implemented or enabled versions.
+
+**Producer/receiver rollout and rollback cases**
+
+| Producer / receiver state | Required outcome |
+|---|---|
+| Old producer emits envelope 2 / event v1; new receiver supports both old and new versions | Accept old producer traffic while new support is deployed. |
+| New producer emits envelope 2 / event v2; old receiver supports only event v1 | Reject before side effects. Deploy receiver support first; do not downgrade the event. |
+| New producer emits envelope 3 / event v1; old receiver supports envelope 2 only | Reject before side effects. Deploy envelope receiver support first. |
+| New receiver supports envelope 2 and 3 plus event v1 and v2; producer is rolled back to envelope 2 / event v1 | Accept, provided that pair remains explicitly supported. |
+| New receiver has removed envelope 2 or event v1; old producer is rolled back | Reject. Restore receiver compatibility before rolling back the producer. |
+| A v2 event contains a business fact that cannot be represented faithfully as v1 | Do not roll back by relabelling or rewriting the event. Use a separately authorised correction/compensation path. |
+
+The current implementation does not yet enforce every approved target rule: the Books validator still selects payload schemas by event type alone, and the controller applies JavaScript `Number()` coercion to a supplied event version. #1265 AC-03 owns those enforcement and test changes. Do not treat this target policy as proof that runtime enforcement is already complete.
 
 ---
 
