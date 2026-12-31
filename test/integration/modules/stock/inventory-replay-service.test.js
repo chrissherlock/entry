@@ -1163,3 +1163,60 @@ test('Stock revaluation service returns exact eligible event counts for zero, on
     }
   }
 });
+
+
+test('Stock cost-revaluation batch manifest enforces independent ledger-scoped correction and replay uniqueness', () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const insertBatch = ({ ledgerId, correctionId, replayId }) => db.prepare(`
+      INSERT INTO stock_inventory_cost_revaluation_batches (
+        ledger_id, entity_id, item_id, corrected_movement_id, correction_id, replay_id,
+        costing_method, request_fingerprint_version, request_fingerprint_algorithm,
+        request_fingerprint, derived_facts_fingerprint_version, derived_facts_fingerprint_algorithm,
+        derived_facts_fingerprint, conservation_json, eligible_affected_issue_event_count
+      ) VALUES (?, 'default', 31, 41, ?, ?, 'fifo', 1, 'sha256', ?, 1, 'sha256', ?, ?, 0)
+    `).run(
+      ledgerId,
+      correctionId,
+      replayId,
+      'a'.repeat(64),
+      'b'.repeat(64),
+      JSON.stringify({
+        downstreamIssueDeltaCents: 0,
+        endingInventoryValueDeltaCents: 1000,
+        sourceContributionDeltaCents: 1000,
+        reconciledDeltaCents: 1000,
+        reconciles: true,
+      })
+    );
+
+    const replayA = '3b241101-e2bb-4255-8caf-4136c566a962';
+    const replayB = '3b241101-e2bb-4255-8caf-4136c566a963';
+    insertBatch({ ledgerId: 1, correctionId: 71, replayId: replayA });
+    assert.throws(
+      () => insertBatch({ ledgerId: 1, correctionId: 71, replayId: replayB }),
+      /UNIQUE constraint failed: stock_inventory_cost_revaluation_batches\.ledger_id, stock_inventory_cost_revaluation_batches\.correction_id/
+    );
+    assert.throws(
+      () => insertBatch({ ledgerId: 1, correctionId: 72, replayId: replayA }),
+      /UNIQUE constraint failed: stock_inventory_cost_revaluation_batches\.ledger_id, stock_inventory_cost_revaluation_batches\.replay_id/
+    );
+    insertBatch({ ledgerId: 1, correctionId: 72, replayId: replayB });
+    insertBatch({ ledgerId: 2, correctionId: 71, replayId: replayA });
+
+    assert.equal(
+      Number(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_cost_revaluation_batches').get().count),
+      3
+    );
+    assert.deepEqual(
+      db.prepare('SELECT ledger_id AS ledgerId, correction_id AS correctionId, replay_id AS replayId FROM stock_inventory_cost_revaluation_batches ORDER BY ledger_id, correction_id').all(),
+      [
+        { ledgerId: 1, correctionId: 71, replayId: replayA },
+        { ledgerId: 1, correctionId: 72, replayId: replayB },
+        { ledgerId: 2, correctionId: 71, replayId: replayA },
+      ]
+    );
+  } finally {
+    db.close();
+  }
+});
