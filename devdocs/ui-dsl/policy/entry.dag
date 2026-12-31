@@ -18,11 +18,8 @@
     release: [read]
     void: [read]
   resources:
-    resource assets:asset refs=[]
     resource books:journal refs=[]
     resource investments:trade refs=[]
-    resource leases:contract refs=[]
-    resource loans:facility refs=[]
     resource payables:batch refs=[]
     resource payables:bill refs=[]
     resource payroll:run refs=[]
@@ -31,7 +28,6 @@
     resource receivables:receipt refs=[]
     resource stock:movement refs=[]
     resource stock:outbox refs=[]
-    resource tax:return refs=[]
     resource treasury:statement refs=[]
     resource treasury:transfer refs=[]
   nodes:

@@ -1,6 +1,6 @@
 # ADR-0036: Module-Scoped Permission Isolation & Inter-Module Trust Boundary
 
-- **Status:** Accepted — architecture only (not implemented)
+- **Status:** Accepted & Implemented
 - **Date:** 2026-12-31
 - **Extends:** [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0031](0031-cross-module-security-envelope-and-transport-convergence.md), [ADR-0032](0032-consolidate-cross-module-security-mechanisms.md), [ADR-0033](0033-custom-role-dag-prerequisite-enforcement.md), [ADR-0034](0034-server-side-workbench-projection-and-access-tier-contract.md), [ADR-0035](0035-subrole-first-permission-architecture.md)
 - **Tracks:** Issue `#1213`

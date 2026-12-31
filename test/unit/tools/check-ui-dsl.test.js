@@ -37,8 +37,8 @@ const PAYABLES_SCREEN_SPEC = {
     { id: 'config', binds: 'payables:config:manage' },
   ],
   actionBar: [
-    { label: '+ New Bill', binds: 'payables:bill:create', lookups: ['payables:supplier:lookup', 'books:tax_code:lookup', 'projects:project:lookup'] },
-    { label: 'Draft Pay Batch', binds: 'payables:batch:draft', lookups: ['treasury:account:lookup'] },
+    { label: '+ New Bill', binds: 'payables:bill:create', lookups: ['payables:supplier:lookup'] },
+    { label: 'Draft Pay Batch', binds: 'payables:batch:draft', lookups: ['payables:bill:lookup'] },
   ],
   queueStrip: [
     { label: 'Drafts', binds: 'payables:bill:read' },
@@ -71,7 +71,8 @@ test('#1048 AC-01.1: projectRoleUi projects sparse Releaser deterministically wi
   assert.equal(sparse.actionBar.length, 0);
   assert.deepEqual(sparse.tabs.map((t) => t.id), ['batches']);
   assert.ok(sparse.inferredGrants.includes('payables:batch:read'));
-  assert.ok(sparse.inferredGrants.includes('treasury:account:lookup'));
+  assert.ok(sparse.inferredGrants.includes('payables:bill:lookup'));
+  assert.equal(sparse.inferredGrants.includes('treasury:account:lookup'), false);
   assert.ok(sparse.rendered.includes('@omitted-proof'));
   assert.ok(sparse.rendered.includes('tab.bills: missing payables:bill:read'));
   assert.ok(sparse.rendered.includes('tab.suppliers: missing payables:supplier:read'));

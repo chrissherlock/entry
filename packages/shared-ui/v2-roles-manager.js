@@ -983,7 +983,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
       <div class="v2-card-header" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:nowrap;">
         <div style="flex:1;min-width:0;">
           <h3 style="margin:0 0 4px;">${editorMode === 'edit' ? 'Edit Custom Role' : 'Create Custom Role'}</h3>
-          <p class="v2-muted" style="margin:0;">Choose a named subrole for each resource. Subroles that depend on other resources or modules stay locked until their prerequisite subroles are selected.</p>
+          <p class="v2-muted" style="margin:0;">Choose a named subrole for each resource. Subroles that depend on another resource in the same module stay locked until their prerequisite subroles are selected.</p>
         </div>
         <button type="button" class="v2-btn v2-btn--ghost" id="v2-role-cancel-btn" style="flex-shrink:0;">Cancel</button>
       </div>

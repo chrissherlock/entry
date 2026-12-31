@@ -61,6 +61,8 @@ As you select subroles, Entry automatically checks for both intra-resource and c
 
 - [Resource Subroles Catalogue Specification](../specs/resource-subroles-catalog.md)
 - [ADR-0033: Explicit DAG Prerequisite Enforcement for Custom Roles](../adr/0033-custom-role-dag-prerequisite-enforcement.md)
+- [ADR-0035: Subrole-First Permission Architecture](../adr/0035-subrole-first-permission-architecture.md)
+- [ADR-0036: Module-Scoped Permission Isolation & Inter-Module Trust Boundary](../adr/0036-module-scoped-permission-isolation-and-inter-module-trust.md) *(Every module's subroles are 100% self-contained — granting a Payables, Payroll, Receivables, or Stock subrole never requires granting permissions in another module.)*
 - [Permission Graph & Capability Guide](permission-graph-and-capabilities.md)
 - [Entry UX/UI Architecture & DAG-First Projection DSL Specification](../specs/entry-ux-dag-projection-dsl-spec.md)
 

@@ -10,7 +10,7 @@
 @graph-binding
   plane:      tenant
   module:     payables
-  sys-dep:    books [outbox posting only], treasury [account lookup only]
+  sys-dep:    books [outbox posting + trusted tax_code picker], treasury [trusted account picker], projects [optional trusted project picker]
   roots:      [payables:bill:read, payables:batch:read, payables:supplier:read]
   data-scope: access_tier [general, payroll, banking, executive] -> mask restricted contra lines so visible Dr == Cr
 @role-projections
@@ -29,7 +29,7 @@
   landing-order: [bills(payables:bill:read), batches(payables:batch:read), suppliers(payables:supplier:read)]
   slot.action-bar [collapse-if: 0 write caps | fixed-order]:
     - "+ New Bill" binds=payables:bill:create lookups=[payables:supplier:lookup] variant=primary -> drawer.bill_create
-    - "+ Draft Payment Batch" binds=payables:batch:draft lookups=[treasury:account:lookup] variant=secondary -> drawer.batch_draft
+    - "+ Draft Payment Batch" binds=payables:batch:draft lookups=[payables:bill:lookup] variant=secondary -> drawer.batch_draft
     - "+ Manage Supplier" binds=payables:supplier:manage variant=secondary -> drawer.supplier_manage
   slot.queue-strip [kind: segmented-metric-tabs | BAN: pills]:
     - "Drafts" binds=payables:bill:read filter=bills:DRAFT

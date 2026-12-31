@@ -2,7 +2,9 @@
 
 - **Source Module:** [`src/models/auth/permission-graph.js`](../../src/models/auth/permission-graph.js)
 - **HTTP Endpoints:** `GET /api/v1/me/capabilities`, `GET /api/v1/workbench/summary`, `GET /api/v1/erp/permission-tree`, `POST /api/v1/erp/permission-tree/preview`, `GET /api/v1/erp/system-blueprint` (mounted in [`src/app.js`](../../src/app.js))
-- **Normative Specs & ADRs:** [ADR-0012](../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [Entry UX Architecture Spec](../specs/entry-ux-architecture-spec.md)
+- **Normative Specs & ADRs:** [ADR-0012](../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0035](../adr/0035-subrole-first-permission-architecture.md), [ADR-0036](../adr/0036-module-scoped-permission-isolation-and-inter-module-trust.md), [Entry UX Architecture Spec](../specs/entry-ux-architecture-spec.md)
+
+> **Module-Scoped Permission Isolation (ADR-0036):** Capability prerequisites in `G_dep` are strictly **intra-module**. No module capability or subrole may depend on a foreign module permission; cross-module writes flow through signed inter-module events/commands, and foreign reference dropdowns flow through trusted module-owned pickers (`GET /api/v1/modules/:module/pickers/:pickerKey`). Cross-module SoD (`G_sod`) remains fully active at the human-principal level.
 - **Automated Verification:** `test/unit/auth/permission-graph.test.js`, `test/architecture/ux/ui-capability-fuzz.test.js`, `test/integration/api/workbench-capabilities.test.js`
 
 ---
