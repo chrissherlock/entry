@@ -1,1 +1,1 @@
-Read and follow AGENTS.md and .ste-dictionary.yaml. Keep all rules in AGENTS.md.
+Read and follow AGENTS.md and .ste-dictionary.yaml. Keep all rules in AGENTS.md. For issue work, apply its mandatory one-independently-testable-behaviour-per-acceptance-criterion rule and split independently pass/fail behaviours before implementation.
