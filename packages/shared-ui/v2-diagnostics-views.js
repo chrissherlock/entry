@@ -6,6 +6,14 @@
  * native v2.0 Daintree sub-tabs inside Settings -> Tenant Diagnostics.
  */
 
+import {
+  humanizeAuditAction,
+  extractBeforeAfterDiffs,
+  buildAuditPlainSummary,
+  formatGovernanceBadge,
+  parseAuditDetails,
+} from './audit-humanizer.js';
+
 function esc(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -271,7 +279,8 @@ export function renderV2AuditTrail(container) {
     error: '',
     logs: [],
     search: '',
-    sodOnly: false,
+    category: '',
+    govFilter: '',
     limit: 100,
   };
 
@@ -294,22 +303,62 @@ export function renderV2AuditTrail(container) {
     render();
   }
 
-  function exportCsv(rows) {
+  function enrichRow(log) {
+    const rawAction = log.action || log.event_type || 'audit.event';
+    const actionMeta = humanizeAuditAction(rawAction);
+    const details = parseAuditDetails(log);
+    const diffs = extractBeforeAfterDiffs(details);
+    const summary = buildAuditPlainSummary(log, details, diffs);
+    const gov = formatGovernanceBadge(log);
+    const sodInfo = log.sodViolation || details.sodViolation || null;
+    const isSodViolation = Boolean(sodInfo) || String(rawAction).startsWith('sod.violation.');
+    const ts = log.created_at || log.createdAt || log.timestamp || '';
+    const tsLocal = log.created_at_local || log.createdAtLocal || formatDateTime(ts);
+    const actor = log.actor_username || log.actorUsername || (log.actor_user_id ? `User #${log.actor_user_id}` : 'System');
+    const duty = log.actor_duty || log.actorDuty || '';
+    const role = log.actor_role || log.actorRole || '';
+    const target = log.target_type
+      ? `${log.target_type}${log.target_id ? ` #${log.target_id}` : ''}`
+      : log.entity_type
+        ? `${log.entity_type}${log.entity_id ? ` #${log.entity_id}` : ''}`
+        : '—';
+    return { log, rawAction, actionMeta, details, diffs, summary, gov, sodInfo, isSodViolation, ts, tsLocal, actor, duty, role, target };
+  }
+
+  function exportCsv(enrichedRows) {
     const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const header = ['Timestamp', 'Actor', 'Action', 'Entity / Target', 'Details'].join(',');
-    const lines = rows.map((log) => {
-      const ts = log.created_at || log.createdAt || log.timestamp || '';
-      const actor = log.actor_username || log.actorUsername || log.actor_user_id || log.user_id || 'system';
-      const action = log.action || log.event_type || '';
-      const target = log.target_type
-        ? `${log.target_type}${log.target_id ? ` #${log.target_id}` : ''}`
-        : log.entity_type
-          ? `${log.entity_type}${log.entity_id ? ` #${log.entity_id}` : ''}`
-          : '—';
-      const rawDetails = log.details_json || log.details || log.metadata || '';
-      const details = typeof rawDetails === 'string' ? rawDetails : JSON.stringify(rawDetails);
-      return [ts, actor, action, target, details].map(csvEsc).join(',');
-    });
+    const header = [
+      'Timestamp (Local)',
+      'Timestamp (UTC)',
+      'Actor',
+      'Duty',
+      'Category',
+      'Action',
+      'Action Key',
+      'Summary',
+      'Governance Mode',
+      'SoD Mode',
+      'Target',
+      'Details JSON',
+    ].join(',');
+    const lines = enrichedRows.map((item) =>
+      [
+        item.tsLocal,
+        item.ts,
+        item.actor,
+        item.duty || '—',
+        item.actionMeta.categoryLabel,
+        item.actionMeta.title,
+        item.rawAction,
+        item.summary,
+        item.gov.rawGov,
+        item.gov.rawSod,
+        item.target,
+        JSON.stringify(item.details),
+      ]
+        .map(csvEsc)
+        .join(','),
+    );
     const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -323,77 +372,154 @@ export function renderV2AuditTrail(container) {
 
   function render() {
     const q = state.search.trim().toLowerCase();
-    const filtered = state.logs.filter((log) => {
-      if (state.sodOnly) {
-        const isSodRow =
-          Boolean(log.sodViolation || log.sod_violation_json || log.details?.sodViolation) ||
-          String(log.action || '').startsWith('sod.violation.');
-        if (!isSodRow) return false;
+    const enriched = state.logs.map(enrichRow);
+    const filtered = enriched.filter((item) => {
+      if (state.category && item.actionMeta.category !== state.category) return false;
+      if (state.govFilter === 'SOD_VIOLATIONS' && !item.isSodViolation) return false;
+      if (state.govFilter && state.govFilter !== 'SOD_VIOLATIONS' && item.gov.rawGov !== state.govFilter) {
+        return false;
       }
       if (!q) return true;
-      return JSON.stringify(log).toLowerCase().includes(q);
+      const haystack = `${item.actor} ${item.actionMeta.title} ${item.rawAction} ${item.summary} ${item.target} ${item.gov.label} ${JSON.stringify(item.details)}`.toLowerCase();
+      return haystack.includes(q);
     });
 
     const rowsHtml = state.loading
-      ? '<tr><td colspan="6" class="v2-muted">Loading tenant audit trail&hellip;</td></tr>'
+      ? '<p class="v2-muted">Loading tenant audit trail&hellip;</p>'
       : filtered.length === 0
-        ? '<tr><td colspan="6" class="v2-muted">No audit events match your filter.</td></tr>'
-        : filtered
-            .map((log) => {
-              const ts = log.created_at || log.createdAt || log.timestamp || '';
-              const actor = log.actor_username || log.actorUsername || (log.actor_user_id ? `User #${log.actor_user_id}` : 'System');
-              const action = log.action || log.event_type || 'AUDIT_EVENT';
-              const target = log.target_type
-                ? `${log.target_type}${log.target_id ? ` #${log.target_id}` : ''}`
-                : log.entity_type
-                  ? `${log.entity_type}${log.entity_id ? ` #${log.entity_id}` : ''}`
-                  : '—';
-              const rawGov = String(log.governance_mode || log.governanceMode || log.governanceContext?.governanceMode || 'UNKNOWN').toUpperCase();
-              const rawSod = String(log.sod_mode || log.sodMode || log.governanceContext?.sodMode || 'UNKNOWN').toUpperCase();
-              const govDisplay =
-                rawGov === 'SOD_DISABLED'
-                  ? 'SoD Disabled'
-                  : rawGov === 'SINGLE_OWNER'
-                    ? 'Single Owner (Solo)'
-                    : rawGov === 'TWO_PARTY_FOUR_EYES'
-                      ? 'Two-Party (Four-Eyes)'
-                      : rawGov === 'DUAL_DUTY_MAKER_CHECKER'
-                        ? 'Maker / Checker'
-                        : 'Recorded (Legacy)';
-              const govPillClass =
-                rawGov === 'SOD_DISABLED'
-                  ? 'entry-wf-status entry-wf-status--danger'
-                  : rawGov === 'SINGLE_OWNER'
-                    ? 'entry-wf-status entry-wf-status--warning'
-                    : rawGov === 'DUAL_DUTY_MAKER_CHECKER' || rawGov === 'TWO_PARTY_FOUR_EYES'
-                      ? 'entry-wf-status entry-wf-status--success'
-                      : 'entry-wf-status';
-              const sodInfo = log.sodViolation || log.details?.sodViolation || null;
-              const rawDetails = log.details_json || log.details || log.metadata || '';
-              const detailText = sodInfo
-                ? `[${sodInfo.allowanceLabel || sodInfo.allowanceReason}] ${sodInfo.explanation || ''} (Paired: ${sodInfo.pairedAuditRef || '—'})`
-                : typeof rawDetails === 'string'
-                  ? rawDetails
-                  : JSON.stringify(rawDetails);
-              const trimmed = detailText.length > 160 ? `${detailText.slice(0, 159)}…` : detailText;
-              return `<tr>
-                <td style="white-space:nowrap;">${esc(formatDateTime(ts))}</td>
-                <td><strong>${esc(actor)}</strong></td>
-                <td><span class="entry-status-pill entry-status-pill--draft">${esc(action)}</span></td>
-                <td><span class="${govPillClass}" title="${esc(`${rawGov} / ${rawSod}`)}"><span class="entry-wf-status-dot" aria-hidden="true"></span><span>${esc(govDisplay)}</span></span></td>
-                <td>${esc(target)}</td>
-                <td class="v2-mono" style="font-size:var(--text-xs);word-break:break-word;" title="${esc(detailText)}">${esc(trimmed || '—')}</td>
-              </tr>`;
+        ? '<p class="v2-muted">No audit events match your current filters.</p>'
+        : `<div class="entry-audit-list">${filtered
+            .map((item) => {
+              const rowAccent =
+                item.gov.tone === 'danger' || item.actionMeta.tone === 'danger' || (item.sodInfo && !item.sodInfo.legitimateAllowance)
+                  ? ' entry-audit-row--danger'
+                  : item.gov.tone === 'warning' || item.actionMeta.tone === 'warning'
+                    ? ' entry-audit-row--warning'
+                    : '';
+
+              const diffTableHtml =
+                item.diffs.length > 0
+                  ? `<div>
+                      <h5 class="entry-wf-details-heading" style="margin-bottom:8px;">What Changed</h5>
+                      <table class="entry-audit-diff-table">
+                        <thead>
+                          <tr>
+                            <th scope="col">Field</th>
+                            <th scope="col">Before</th>
+                            <th scope="col">After</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          ${item.diffs
+                            .map(
+                              (d) => `<tr>
+                                <td><strong>${esc(d.label)}</strong></td>
+                                <td class="entry-audit-diff-before">${esc(d.before)}</td>
+                                <td class="entry-audit-diff-after">${esc(d.after)}</td>
+                              </tr>`,
+                            )
+                            .join('')}
+                        </tbody>
+                      </table>
+                    </div>`
+                  : '';
+
+              const sodBannerHtml = item.sodInfo
+                ? `<div class="entry-control-evidence ${item.sodInfo.legitimateAllowance ? 'entry-control-evidence--warning' : 'entry-control-evidence--danger'}">
+                    <strong>${esc(item.sodInfo.allowanceLabel || item.sodInfo.allowanceReason)}</strong>
+                    <p style="margin:4px 0 0;">${esc(item.sodInfo.explanation || item.sodInfo.conflictSummary || '')}</p>
+                    <p style="margin:4px 0 0;font-size:var(--text-xs);">Rule: <code>${esc(item.sodInfo.conflictRuleId || '—')}</code> &middot; Paired Entry: <code>${esc(item.sodInfo.pairedAuditRef || '—')}</code></p>
+                  </div>`
+                : '';
+
+              const dutyLabel = item.duty ? `${item.duty === 'admin' ? 'Admin Duty' : 'Operator'}${item.role ? ` · ${item.role}` : ''}` : item.role || 'System';
+              const rawJsonPretty = JSON.stringify(item.details, null, 2);
+
+              return `<details class="entry-audit-row${rowAccent}">
+                <summary class="entry-audit-summary">
+                  <span class="entry-wf-chevron" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                  </span>
+                  <span class="entry-audit-ts" title="${esc(item.ts)}">${esc(formatDateTime(item.ts))}</span>
+                  <span class="entry-audit-actor">
+                    <span class="entry-audit-actor-name">${esc(item.actor)}</span>
+                    <span class="entry-audit-actor-duty">${esc(dutyLabel)}</span>
+                  </span>
+                  <span class="entry-audit-main">
+                    <span class="entry-audit-title-line">
+                      <span class="entry-audit-title">${esc(item.actionMeta.title)}</span>
+                      <span class="entry-audit-cat">&middot; ${esc(item.actionMeta.categoryLabel)}</span>
+                    </span>
+                    <span class="entry-audit-desc">${esc(item.summary)}</span>
+                  </span>
+                  <span class="entry-wf-status entry-wf-status--${item.gov.tone}" title="${esc(`${item.gov.rawGov} / ${item.gov.rawSod}`)}">
+                    <span class="entry-wf-status-dot" aria-hidden="true"></span>
+                    <span>${esc(item.gov.label)}</span>
+                  </span>
+                </summary>
+                <div class="entry-audit-body">
+                  ${sodBannerHtml}
+                  ${diffTableHtml}
+                  <dl class="entry-wf-dl">
+                    <div class="entry-wf-dl-row">
+                      <dt class="entry-wf-dt">Action Key</dt>
+                      <dd class="entry-wf-dd v2-mono">${esc(item.rawAction)}</dd>
+                    </div>
+                    <div class="entry-wf-dl-row">
+                      <dt class="entry-wf-dt">Target Record</dt>
+                      <dd class="entry-wf-dd">${esc(item.target)}</dd>
+                    </div>
+                    <div class="entry-wf-dl-row">
+                      <dt class="entry-wf-dt">Governance &amp; SoD</dt>
+                      <dd class="entry-wf-dd">${esc(item.gov.label)} <span class="v2-muted">(${esc(item.gov.rawGov)} / ${esc(item.gov.rawSod)})</span></dd>
+                    </div>
+                    <div class="entry-wf-dl-row">
+                      <dt class="entry-wf-dt">Recorded Time</dt>
+                      <dd class="entry-wf-dd">${esc(item.tsLocal)} <span class="v2-muted">(UTC: ${esc(item.ts || '—')})</span></dd>
+                    </div>
+                    ${
+                      item.log.row_hash
+                        ? `<div class="entry-wf-dl-row">
+                            <dt class="entry-wf-dt">SHA-256 Chain Seal</dt>
+                            <dd class="entry-wf-dd v2-mono" style="font-size:11px;">${esc(item.log.row_hash)}</dd>
+                          </div>`
+                        : ''
+                    }
+                  </dl>
+                  <details class="entry-audit-raw">
+                    <summary>Show raw JSON payload</summary>
+                    <pre class="v2-mono">${esc(rawJsonPretty)}</pre>
+                  </details>
+                </div>
+              </details>`;
             })
-            .join('');
+            .join('')}</div>`;
 
     container.innerHTML = `<div class="v2-stack">
       <div class="v2-ptree-toolbar">
         <div class="v2-ptree-filters">
-          <input type="search" id="v2-audit-search" class="v2-input" style="min-width:250px;" placeholder="Filter by actor, action, or details&hellip;" value="${esc(state.search)}" aria-label="Filter audit trail" />
-          <label class="v2-ptree-filter-select" style="cursor:pointer;">
-            <input type="checkbox" id="v2-audit-sod-only" ${state.sodOnly ? 'checked' : ''} />
-            <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">SoD Violations Only</span>
+          <input type="search" id="v2-audit-search" class="v2-input" style="min-width:220px;" placeholder="Search actor, event, or change&hellip;" value="${esc(state.search)}" aria-label="Filter audit trail" />
+          <label class="v2-ptree-filter-select">
+            <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">Category:</span>
+            <select id="v2-audit-category" class="v2-input">
+              <option value="" ${state.category === '' ? 'selected' : ''}>All Categories</option>
+              <option value="governance" ${state.category === 'governance' ? 'selected' : ''}>Governance &amp; SoD</option>
+              <option value="financial" ${state.category === 'financial' ? 'selected' : ''}>Financial Posting</option>
+              <option value="iam" ${state.category === 'iam' ? 'selected' : ''}>Users &amp; Roles</option>
+              <option value="security" ${state.category === 'security' ? 'selected' : ''}>Security &amp; Auth</option>
+              <option value="operational" ${state.category === 'operational' ? 'selected' : ''}>Operations</option>
+            </select>
+          </label>
+          <label class="v2-ptree-filter-select">
+            <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">Posture:</span>
+            <select id="v2-audit-gov-filter" class="v2-input">
+              <option value="" ${state.govFilter === '' ? 'selected' : ''}>All Postures</option>
+              <option value="SOD_VIOLATIONS" ${state.govFilter === 'SOD_VIOLATIONS' ? 'selected' : ''}>SoD Violations Only</option>
+              <option value="SOD_DISABLED" ${state.govFilter === 'SOD_DISABLED' ? 'selected' : ''}>SoD Disabled (Overrides)</option>
+              <option value="SINGLE_OWNER" ${state.govFilter === 'SINGLE_OWNER' ? 'selected' : ''}>Single Owner (Solo)</option>
+              <option value="TWO_PARTY_FOUR_EYES" ${state.govFilter === 'TWO_PARTY_FOUR_EYES' ? 'selected' : ''}>Two-Party (Four-Eyes)</option>
+              <option value="DUAL_DUTY_MAKER_CHECKER" ${state.govFilter === 'DUAL_DUTY_MAKER_CHECKER' ? 'selected' : ''}>Maker / Checker</option>
+            </select>
           </label>
           <label class="v2-ptree-filter-select">
             <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">Rows:</span>
@@ -412,21 +538,8 @@ export function renderV2AuditTrail(container) {
 
       ${state.error ? `<div class="entry-control-evidence entry-control-evidence--warning" role="alert">${esc(state.error)}</div>` : ''}
 
-      <div class="v2-table-wrap">
-        <table class="v2-table">
-          <thead>
-            <tr>
-              <th scope="col">Timestamp</th>
-              <th scope="col">Actor</th>
-              <th scope="col">Action</th>
-              <th scope="col">Governance / SoD</th>
-              <th scope="col">Target</th>
-              <th scope="col">Details</th>
-            </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
-      </div>
+      <p class="v2-muted" style="margin:0;font-size:var(--text-xs);">Showing <strong>${filtered.length}</strong> of ${enriched.length} audit events. Click any row to inspect field-level changes, governance posture, and raw JSON.</p>
+      ${rowsHtml}
     </div>`;
 
     const searchEl = container.querySelector('#v2-audit-search');
@@ -440,8 +553,12 @@ export function renderV2AuditTrail(container) {
         if (typeof pos === 'number') restored.setSelectionRange(pos, pos);
       }
     });
-    container.querySelector('#v2-audit-sod-only')?.addEventListener('change', (e) => {
-      state.sodOnly = Boolean(e.target.checked);
+    container.querySelector('#v2-audit-category')?.addEventListener('change', (e) => {
+      state.category = e.target.value;
+      render();
+    });
+    container.querySelector('#v2-audit-gov-filter')?.addEventListener('change', (e) => {
+      state.govFilter = e.target.value;
       render();
     });
     container.querySelector('#v2-audit-limit')?.addEventListener('change', (e) => {
