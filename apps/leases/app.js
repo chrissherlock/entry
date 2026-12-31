@@ -27,6 +27,7 @@ export function createLeaseApp({
   resolveAudit,
   requireAuth,
   requirePermission,
+  requireSubrole,
   requireAppAccess,
   getLedgerId,
   inMemory = false,
@@ -129,7 +130,11 @@ export function createLeaseApp({
     res.json(result);
   });
 
-  router.get('/api/v1/accounts', requireAuth, requirePermission('ledger.view'), (req, res) => {
+  const requireLeasesView = requireSubrole
+    ? requireSubrole('leases:contract:viewer')
+    : requirePermission('ledger.view');
+
+  router.get('/api/v1/accounts', requireAuth, requireLeasesView, (req, res) => {
     const ctx = getLeaseContext(req);
     const active = ctx.ledger.resolveLedger(getLedgerId(req));
     res.json({
@@ -350,7 +355,7 @@ export function createLeaseApp({
     }
   );
 
-  router.get('/api/v1/accounts/:id/tax-report', requireAuth, requirePermission('ledger.view'), (req, res) => {
+  router.get('/api/v1/accounts/:id/tax-report', requireAuth, requireLeasesView, (req, res) => {
     const ctx = getLeaseContext(req);
     const active = ctx.ledger.resolveLedger(getLedgerId(req));
     const data = ctx.service.getTaxSavingsReport(active.id, req.params.id, {

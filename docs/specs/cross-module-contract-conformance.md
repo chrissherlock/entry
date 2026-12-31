@@ -131,3 +131,14 @@ The existing `npm run check:compatibility` runs the cross-module contract suite 
 ### 7.5 Exception control
 
 Record an owner, interaction/version, reason and risk for every temporary exception. Record its compensating control, approver, expiry and tracking issue. CI exceptions must be explicit and time-bounded. An exception cannot convert PARTIAL, TEST-ONLY or DECLARED ONLY into IMPLEMENTED or VERIFIED.
+
+---
+
+## 8. Trusted Inter-Module Reference Pickers (ADR-0036)
+
+Per [ADR-0036](../adr/0036-module-scoped-permission-isolation-and-inter-module-trust.md) (`#1213`), human RBAC prerequisites are strictly intra-module. Cross-module form dropdowns and reference lookups are served via the trusted module-owned picker boundary (`GET /api/v1/modules/:module/pickers/:pickerKey`, implemented in `src/models/auth/reference-pickers.js`):
+
+- **Allow-list enforcement:** Only `(consumerModule, pickerKey)` pairs declared in `INTER_MODULE_REFERENCE_PICKERS` (`src/models/auth/permission-graph.js`) are permitted (`403 UNDECLARED_INTER_MODULE_PICKER`).
+- **Consumer-module-only authorisation:** Access is authorised strictly by a matching consumer-module capability/subrole (`403 MISSING_MODULE_CAPABILITY`) and never requires foreign-module user permissions; Admin Duty sessions are blocked fail-closed (`403 ADMIN_DUTY_OPERATIONAL_BLOCK`).
+- **Minimal non-sensitive projection:** Pickers (`books:tax_code`, `treasury:account`, `projects:project`, `stock:item`) expose only minimal reference metadata (`id`, `code`, `label`, `active`, plus `rate` for tax codes and `currency` for bank accounts) and never balances, BSB/account numbers, unit costs, margins, or ADR-0034 Sensitive Field Groups.
+- **Optional-module resilience:** Disabled or unconfigured optional modules (e.g., Projects or Stock) return `{ items: [], optionalModuleAvailable: false }` without blocking local workflows.

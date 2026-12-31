@@ -61,6 +61,7 @@ export function createLoanApp({
   resolveAudit,
   requireAuth,
   requirePermission,
+  requireSubrole,
   requireAppAccess,
   getLedgerId,
   inMemory = false,
@@ -128,7 +129,11 @@ export function createLoanApp({
     });
   });
 
-  router.get('/api/v1/facilities', requireAuth, requirePermission('ledger.view'), (req, res) => {
+  const requireLoansView = requireSubrole
+    ? requireSubrole('loans:facility:viewer')
+    : requirePermission('ledger.view');
+
+  router.get('/api/v1/facilities', requireAuth, requireLoansView, (req, res) => {
     const ctx = getLoanContext(req);
     const active = ctx.ledger.resolveLedger(getLedgerId(req));
     res.json({

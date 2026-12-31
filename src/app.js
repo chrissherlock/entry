@@ -83,6 +83,10 @@ import { createSlidingWindowRateLimiter } from './middleware/rate-limit.js';
 import { createAuthLockoutMiddleware, enforceNoStoreAuthHeaders } from './middleware/auth-lockout.js';
 import { createRequireSubroleMiddleware } from './middleware/require-subrole.js';
 import {
+  authorizeInterModulePicker,
+  loadTrustedReferencePicker,
+} from './models/auth/reference-pickers.js';
+import {
   ACCOUNT_SUBTYPE_LABELS,
   ACCOUNT_SUBTYPES_BY_TYPE,
   CASH_FLOW_BUCKETS,
@@ -1572,6 +1576,44 @@ export function createApp(dbOrCatalog, options = {}) {
       ...resolved,
       requestId: req.requestId || '',
     });
+  });
+
+  // Trusted Inter-Module Reference Picker Endpoint (ADR-0036)
+  // Authorises strictly via the consumer module's capability/subrole — never requires
+  // foreign-module user permissions — and returns minimal non-sensitive picker rows only.
+  app.get('/api/v1/modules/:module/pickers/:pickerKey', requireAuth, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const resolved = resolveRequestCapabilities(req);
+    const consumerModule = String(req.params.module || '').trim().toLowerCase();
+    const pickerKey = String(req.params.pickerKey || '').trim().toLowerCase();
+    try {
+      const decision = authorizeInterModulePicker({
+        consumerModule,
+        pickerKey,
+        actorCapabilities: resolved.capabilities,
+        activeDuty: resolved.activeDuty,
+      });
+      const ledgerId = getLedgerId(req);
+      const loaded = loadTrustedReferencePicker({
+        pickerKey,
+        booksDb: req.ctx?.db || null,
+        ledgerId,
+      });
+      res.json({
+        module: consumerModule,
+        pickerKey,
+        trustPlane: decision.trustPlane,
+        authorizedByCapability: decision.authorizedByCapability,
+        optionalModuleAvailable: loaded.optionalModuleAvailable,
+        items: loaded.items,
+      });
+    } catch (err) {
+      res.status(err.status || 403).json({
+        error: err.message || 'Inter-module reference picker denied.',
+        code: err.code || 'INTER_MODULE_PICKER_DENIED',
+        ...(err.details ? { details: err.details } : {}),
+      });
+    }
   });
 
   app.get('/api/v1/workbench/summary', requireAuth, (req, res) => {

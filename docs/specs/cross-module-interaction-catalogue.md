@@ -3022,3 +3022,12 @@ Source and documentation reviewed for this reconciliation include:
 The contract test was inspected, not executed in this documentation pass. Its assertions cover module registry parity, generic helper examples, HMAC helper behaviour, atomic outbox rollback and the Payables adapter lifecycle/fault cases; they do not establish exhaustive end-to-end conformance for every catalogue interaction. No test execution or CI result is claimed here.
 
 **AC-03.1 conclusion:** The existing module identity, role, compatibility, command, event, API, module-specification, posting-rule and test artefacts are now mapped to the canonical catalogue. The 12 module roles reconcile to the module set, while per-interaction coverage and source truth remain separately classified. Test-only validators, handler-only events, target-only specification rows, direct in-process Books calls, stale registry metadata and incomplete payload schemas are explicitly recorded with their existing remediation owners. **AC-03.1 is complete as a source/documentation reconciliation; it does not claim the identified implementation gaps are fixed.**
+
+---
+
+## 14. Module-Scoped Route Authorisation & Trusted Reference Pickers (ADR-0036)
+
+Per [ADR-0036](../adr/0036-module-scoped-permission-isolation-and-inter-module-trust.md) (`#1213`):
+
+- **Module-owned route guards:** Local module API routes must authorise exclusively via their own module's subrole/capability rather than foreign Books permissions (`apps/loans/app.js` uses `loans:facility:viewer`; `apps/leases/app.js` uses `leases:contract:viewer`; Stock reversal/recovery is tracked separately in `#1211`).
+- **Trusted reference pickers:** Foreign reference lookups (`books:tax_code`, `treasury:account`, `projects:project`, `stock:item`) are exposed through `GET /api/v1/modules/:module/pickers/:pickerKey` (`src/models/auth/reference-pickers.js`), backed by inter-module trust and minimal non-sensitive field projection.
