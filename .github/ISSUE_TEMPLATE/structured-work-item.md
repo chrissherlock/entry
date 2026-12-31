@@ -76,6 +76,7 @@ labels: []
 
 ## Acceptance execution order
 <!-- Work acceptance groups and granular gates in their authored order (or the explicit traversal order requested by the user). Upgrade and save the issue before starting work. Update AC checkboxes, the live progress dashboard, and all live status/work-plan/PR/evidence/log sections immediately after each verified gate before continuing. Do not jump to later groups because they appear higher priority. Complete and verify the current group before advancing. Record genuine blockers and any justified exception; resume at the earliest incomplete gate. -->
+<!-- Mandatory execution/reporting loop: complete exactly one granular gate; update the GitHub issue and evidence; pause and report exactly what changed, what tests ran and the result; then continue with the next authorised gate without waiting for a new prompt when progression is already authorised. Do not mark VERIFIED while required CI is pending. During CI, prepare the next gate read-only by default. Implement ahead only if demonstrably independent and isolated on a separate branch/worktree; do not merge/count it until prerequisites pass and required checks pass on the combined final head. -->
 1. Start with AC-01 and complete its granular gates in order.
 2. Advance to the next group only after the current group is verified with evidence and accepted.
 3. Keep the next action anchored to the earliest incomplete, unblocked gate.
