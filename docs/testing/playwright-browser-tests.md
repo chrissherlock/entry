@@ -656,3 +656,22 @@ A PR or test report must state precisely:
 Do not describe a smoke test as end-to-end accounting verification. Do not close
 the acceptance issue solely because the UI renders or a mocked service test
 passes.
+
+---
+
+## 13. v2 Multi-Device Responsive & Live Window-Resize Matrix (`#1204`)
+
+`tests/browser/v2-responsive.spec.js` runs inside the `Cross-Cutting: Playwright Browser E2E` CI job and verifies the v2.0 Daintree UI (`/v2/`) across 18 device and desktop viewports plus single-session live window resizing:
+
+- **Android phones (portrait & landscape):** Compact Android (`360x800`, `800x360`), Pixel 7 (`412x915`, `915x412`).
+- **iPhones (portrait & landscape):** iPhone SE (`375x667`, `667x375`), iPhone 14/15 (`390x844`, `844x390`).
+- **iPads / tablets (portrait & landscape):** iPad Mini (`768x1024`, `1024x768`), iPad Pro 11" (`834x1194`, `1194x834`).
+- **Desktop & compact viewports:** `800x600`, `1024x768`, `1280x720`, `1366x768`, `1440x900`, `1920x1080`.
+- **Workbenches covered:** Overview (`/v2/`), Entry.Books (`#books`), Entry.Treasury (`#treasury`), Entry.Payables (`#payables`), Entry.Pay (`#payroll`), and Settings (`#settings`).
+- **Live window-resize & orientation transitions (single session, zero reload):** `1440x900` → `1024x768` → `800x600` → `390x844` → `844x390` → `768x1024` → `1440x900`, verifying automatic sidebar drawer collapse/restore, mobile overlay backdrop close on desktop return, `aria-expanded` synchronization, `>= 44x44px` touch targets, and `document.documentElement.scrollWidth <= clientWidth` with zero console or page errors.
+
+Run locally with:
+
+```bash
+./node_modules/.bin/playwright test tests/browser/v2-responsive.spec.js
+```

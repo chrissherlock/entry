@@ -54,3 +54,22 @@ test('#44: Tutorial step progress uses full-width vertical stepper without 22-ch
   assert.match(css, /\.tut-stepper-item:not\(:last-child\)::before/);
   assert.match(css, /\.tut-stepper-label \{[\s\S]*?white-space:\s*normal/);
 });
+
+test('#1204 AC-03.3: v2 shell implements responsive breakpoints, overlay mobile drawer, and live matchMedia/ResizeObserver adaptation', () => {
+  const v2Css = fs.readFileSync(path.join(rootDir, 'apps', 'shell', 'public', 'v2', 'v2-shell.css'), 'utf8');
+  const v2Js = fs.readFileSync(path.join(rootDir, 'apps', 'shell', 'public', 'v2', 'v2-shell.js'), 'utf8');
+
+  assert.match(v2Css, /@media \(max-width: 1120px\)/);
+  assert.match(v2Css, /@media \(max-width: 960px\)/);
+  assert.match(v2Css, /@media \(max-width: 520px\)/);
+  assert.match(v2Css, /@media \(max-height: 450px\) and \(orientation: landscape\)/);
+  assert.match(v2Css, /\.v2-sidebar-backdrop/);
+  assert.match(v2Css, /\.v2-body--compact \.v2-sidebar/);
+  assert.match(v2Css, /\.v2-table-wrap[\s\S]*?overflow-x:\s*auto/);
+
+  assert.match(v2Js, /window\.matchMedia\('\(max-width: 960px\)'\)/);
+  assert.match(v2Js, /ResizeObserver/);
+  assert.match(v2Js, /orientationchange/);
+  assert.match(v2Js, /v2-sidebar-backdrop/);
+  assert.doesNotMatch(v2Js, /onclick=/i);
+});

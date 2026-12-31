@@ -492,20 +492,42 @@ function initSidebarResizer() {
     }
   });
 
-  // Collapsible Sidebar Toggle (Topbar button + Cmd/Ctrl+\ shortcut)
+  // Collapsible Sidebar Toggle + Live Responsive Viewport Adaptation (#1204)
   const toggleBtn = document.getElementById('v2-sidebar-toggle');
   const bodyEl = sidebar.closest('.v2-body');
   const COLLAPSED_KEY = 'entry.v2.sidebarCollapsed';
   if (toggleBtn && bodyEl) {
+    const compactMql = window.matchMedia('(max-width: 960px)');
+    let desktopCollapsedPref = false;
+    try {
+      desktopCollapsedPref = localStorage.getItem(COLLAPSED_KEY) === '1';
+    } catch {
+      desktopCollapsedPref = false;
+    }
+
+    // Create CSP-safe overlay backdrop for compact/mobile navigation drawer
+    let backdrop = document.getElementById('v2-sidebar-backdrop');
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = 'v2-sidebar-backdrop';
+      backdrop.className = 'v2-sidebar-backdrop';
+      backdrop.hidden = true;
+      bodyEl.insertBefore(backdrop, sidebar);
+    }
+
     const setCollapsed = (collapsed, persist = true) => {
+      const isCompact = compactMql.matches;
+      bodyEl.classList.toggle('v2-body--compact', isCompact);
       bodyEl.classList.toggle('v2-body--sidebar-collapsed', collapsed);
       sidebar.hidden = collapsed;
-      resizer.hidden = collapsed;
+      resizer.hidden = isCompact || collapsed;
+      backdrop.hidden = !isCompact || collapsed;
       toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
       const label = collapsed ? 'Show navigation sidebar' : 'Hide navigation sidebar';
       toggleBtn.setAttribute('aria-label', label);
       toggleBtn.setAttribute('title', `${label} (Ctrl+\\ / ⌘\\)`);
-      if (persist) {
+      if (persist && !isCompact) {
+        desktopCollapsedPref = collapsed;
         try {
           localStorage.setItem(COLLAPSED_KEY, collapsed ? '1' : '0');
         } catch {
@@ -514,12 +536,44 @@ function initSidebarResizer() {
       }
     };
 
-    try {
-      if (localStorage.getItem(COLLAPSED_KEY) === '1') {
+    const syncResponsiveViewport = () => {
+      const width = document.documentElement.clientWidth || window.innerWidth;
+      const band = width <= 520 ? 'phone' : width <= 960 ? 'tablet' : width <= 1120 ? 'compact' : 'desktop';
+      document.documentElement.dataset.v2ViewportBand = band;
+
+      if (compactMql.matches) {
+        // Crossing into or starting in compact mode: auto-collapse into toggleable drawer
         setCollapsed(true, false);
+      } else {
+        // Crossing back to desktop: close mobile overlay backdrop & restore desktop preference
+        setCollapsed(desktopCollapsedPref, false);
       }
-    } catch {
-      // ignore
+
+      document.querySelectorAll('.v2-table-wrap').forEach((wrap) => {
+        wrap.dataset.scrollable = wrap.scrollWidth > wrap.clientWidth + 2 ? 'true' : 'false';
+      });
+    };
+
+    syncResponsiveViewport();
+
+    if (typeof compactMql.addEventListener === 'function') {
+      compactMql.addEventListener('change', syncResponsiveViewport);
+    } else if (typeof compactMql.addListener === 'function') {
+      compactMql.addListener(syncResponsiveViewport);
+    }
+
+    window.addEventListener('orientationchange', syncResponsiveViewport);
+
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(() => {
+        const width = document.documentElement.clientWidth || window.innerWidth;
+        const band = width <= 520 ? 'phone' : width <= 960 ? 'tablet' : width <= 1120 ? 'compact' : 'desktop';
+        document.documentElement.dataset.v2ViewportBand = band;
+        document.querySelectorAll('.v2-table-wrap').forEach((wrap) => {
+          wrap.dataset.scrollable = wrap.scrollWidth > wrap.clientWidth + 2 ? 'true' : 'false';
+        });
+      });
+      ro.observe(document.documentElement);
     }
 
     toggleBtn.addEventListener('click', () => {
@@ -527,7 +581,23 @@ function initSidebarResizer() {
       setCollapsed(next, true);
     });
 
+    backdrop.addEventListener('click', () => {
+      setCollapsed(true, false);
+      toggleBtn.focus();
+    });
+
+    sidebar.addEventListener('click', (e) => {
+      if (compactMql.matches && e.target?.closest?.('a, button.v2-nav-link')) {
+        setCollapsed(true, false);
+      }
+    });
+
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && compactMql.matches && !sidebar.hidden) {
+        setCollapsed(true, false);
+        toggleBtn.focus();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
         e.preventDefault();
         const next = !bodyEl.classList.contains('v2-body--sidebar-collapsed');
