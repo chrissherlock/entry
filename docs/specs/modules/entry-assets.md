@@ -376,6 +376,10 @@ Base path: `/assets/api/v1`.
 
 ---
 
+### Books v1 event payload schema registrations (#1278)
+
+The Books receiver's immutable v1 schema registrations for Assets are published in `src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js`. `ASSET_CAPITALIZED` retains both current producers: direct asset capitalisation and capitalisation of a Payables-originated acquisition request. The latter preserves acquisition-request, source-system, invoice and invoice-line references. `ASSET_DEPRECIATION_POSTED` preserves asset, period and integer-cent amount facts. `ASSET_DISPOSED` preserves cost, accumulated depreciation, proceeds, disposal costs, net book value and gain/loss facts required by the full Books disposal handler. The focused artifact test is `test/contracts/events/payroll-projects-investments-assets-operational-ledger-event-schema-artifacts.test.js`. These artifacts are not runtime-wired; #1269 AC-03.1 owns exact registry lookup.
+
 ## 16. Document History
 
 | Version | Date | Summary of Changes | Reference |
