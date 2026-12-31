@@ -65,6 +65,9 @@ labels: []
     4. **Verification:** [Checks and explicit pass/fail conditions.]
     5. **Required evidence:** [Exact results and artefacts to retain.]
     6. **Required documentation updates:** [Exact canonical document(s) and expected change, or None — reason.]
+    7. **Execution classification:** [SEQUENTIAL / PARALLEL / PARALLEL — COORDINATED / INTEGRATION]
+    8. **Parallel group:** [Stable group ID such as PG-01, or None]
+    9. **Conflict surface / coordination:** [Exact shared files/interfaces/schemas/fixtures/docs and isolation or ownership plan, or None]
 - [ ] **AC-02 — [Outcome group]**
   - [ ] AC-02.1 — [One independently testable behaviour]
     1. **Objective:** [Observable result or invariant.]
@@ -75,12 +78,20 @@ labels: []
 
 
 ## Acceptance execution order
-<!-- Work acceptance groups and granular gates in their authored order (or the explicit traversal order requested by the user). Upgrade and save the issue before starting work. Update AC checkboxes, the live progress dashboard, and all live status/work-plan/PR/evidence/log sections immediately after each verified gate before continuing. Do not jump to later groups because they appear higher priority. Complete and verify the current group before advancing. Record genuine blockers and any justified exception; resume at the earliest incomplete gate. -->
-<!-- Mandatory controlled cadence: (1) complete one granular gate and run focused tests; (2) update and re-fetch the issue and progress evidence; (3) pause and report exactly what changed, what was tested, the result, evidence and CI state, then submit/push the change for CI; (4) while CI runs, inspect dependencies and prepare a bounded plan for the next gate, but do not implement it; (5) advance only after all required CI passes for the exact current commit/PR head; (6) on failure, cancellation or flaky tests, stop and resolve/rerun the current gate before advancing. The report is a transparency pause, not a request for another prompt. Parallel CI jobs may validate the same unchanged commit; do not overlap implementation of successive gates. -->
-1. Start with AC-01 and complete its granular gates in order.
-2. Advance to the next group only after the current group is verified with evidence and accepted.
-3. Keep the next action anchored to the earliest incomplete, unblocked gate.
-4. Record any blocker or necessary out-of-sequence work and its reason; do not silently skip criteria.
+<!-- Model granular gates as a dependency DAG. Show direct prerequisite edges, execution waves/parallel groups, conflict surfaces, coordination controls and integration barriers. Do not infer dependencies from numbering. -->
+<!-- Every gate includes Dependencies plus Execution classification, Parallel group and Conflict surface / coordination. PARALLEL means no dependency path and disjoint mutable surfaces. PARALLEL — COORDINATED requires explicit ownership/isolation controls. INTEGRATION waits for all named upstream gates. -->
+<!-- Controlled cadence applies per lane: complete one gate, run focused tests, update/re-fetch issue evidence, report, submit for CI, and advance in that lane only after exact-head CI passes. Separate authorised parallel lanes may progress concurrently on isolated branches/worktrees. On failure or flakiness, stop the affected lane and assess whether dependent/shared lanes are invalidated. -->
+| Lane / wave | Gates | Direct prerequisites | Classification / parallel group | Conflict surface and coordination | Acceptance barrier |
+|---|---|---|---|---|---|
+| [Wave 1] | [AC-01.1, AC-01.2] | [None] | [PARALLEL / PG-01] | [Disjoint paths / ownership] | [Both gates verified independently] |
+| [Wave 2] | [AC-02.1] | [AC-01.1] | [SEQUENTIAL / None] | [None] | [AC-01.1 verified] |
+| [Integration] | [AC-03] | [AC-01.1, AC-01.2, AC-02.1] | [INTEGRATION / None] | [Integration owner and combined test] | [All prerequisites verified] |
+
+1. Execute only gates whose direct prerequisites are VERIFIED with required evidence.
+2. Run declared PARALLEL groups concurrently only with explicit user authorisation and the stated conflict controls.
+3. Keep one granular gate per lane and assess every gate independently.
+4. Start INTEGRATION gates only after all named upstream gates pass.
+5. Keep the next action anchored to the earliest incomplete eligible lane.
 
 <!-- Mandatory granularity: one independently testable behaviour per criterion/sub-gate. If one behaviour can pass while another fails, or partial acceptance is possible, split them into separate checkboxes with stable IDs, pass conditions and evidence—even when they share an implementation or test run. Keep together only inseparable cases of one invariant/behaviour. Never create per-file/per-test-assertion micro-gates. Batch implementation and test runs, but assess each gate independently. Audit and split broad existing criteria before work. Follow the canonical issue standard's Execution-ready acceptance gates and efficient verification section. -->
 
