@@ -138,7 +138,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
 
   function createReplayFacts({
     item, movementType, movementDate, quantityDelta, unitCostCents, totalCostCents,
-    operationFacts, sourceActionRef, fifoLayerId = null, fifoAllocations = [], reversalOfMovementId = null,
+    operationFacts, sourceActionRef, sourceEventType, fifoLayerId = null, fifoAllocations = [], reversalOfMovementId = null,
   }) {
     return JSON.stringify({
       schemaVersion: 1,
@@ -149,6 +149,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       unitCostCents: Number(unitCostCents),
       totalCostCents: Number(totalCostCents),
       sourceActionRef,
+      sourceEventType,
       operationFacts,
       fifo: {
         receiptLayerId: fifoLayerId,
@@ -473,7 +474,8 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         item, movementType: 'purchase', movementDate: validDate, quantityDelta: qty,
         unitCostCents: resolvedUnitCents, totalCostCents,
         sourceActionRef: 'stock.inventory.purchase',
-        operationFacts: { offsetAccountId: offsetAccId, requestedQuantity: qty, requestedUnitCostCents: resolvedUnitCents },
+        sourceEventType: 'STOCK_INVENTORY_PURCHASED',
+        operationFacts: { offsetAccountId: offsetAccId, inventoryAccountId: item.inventoryAccountId, requestedQuantity: qty, requestedUnitCostCents: resolvedUnitCents },
         fifoLayerId,
       });
       const movementInfo = db.prepare(`
@@ -613,6 +615,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         item, movementType: 'sale', movementDate: validDate, quantityDelta: -qty,
         unitCostCents: movementUnitCostCents, totalCostCents: cogsCents,
         sourceActionRef: 'stock.inventory.sale',
+        sourceEventType: 'STOCK_INVENTORY_SOLD',
         operationFacts: { requestedQuantity: qty, cogsAccountId: item.cogsAccountId, inventoryAccountId: item.inventoryAccountId },
         fifoAllocations,
       });
@@ -741,6 +744,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         item, movementType: 'count_adjustment', movementDate: validDate, quantityDelta: delta,
         unitCostCents: movementUnitCostCents, totalCostCents: adjustmentCents,
         sourceActionRef: 'stock.inventory.count_adjustment',
+        sourceEventType: 'STOCK_INVENTORY_COUNT_ADJUSTED',
         operationFacts: {
           countedQuantity: counted,
           adjustmentDirection: delta < 0 ? 'decrease' : 'increase',
@@ -871,6 +875,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         quantityDelta: reversalQuantityDelta, unitCostCents: Number(original.unitCostCents),
         totalCostCents: Number(original.totalCostCents),
         sourceActionRef: 'stock.inventory.movement_reverse',
+        sourceEventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED',
         operationFacts: { originalMovementId: originalId, originalReplayFacts, reason: cleanReason, reversalDate: validDate },
         reversalOfMovementId: originalId,
       });
