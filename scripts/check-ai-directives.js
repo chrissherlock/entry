@@ -13,7 +13,10 @@ const POINTERS = {
   '.cursor/rules/00-agents.mdc': "---\ndescription: Repository-wide agent instructions\nalwaysApply: true\n---\nRead and follow [AGENTS.md](../../AGENTS.md) and [.ste-dictionary.yaml](../../.ste-dictionary.yaml). Keep one independently testable behaviour per acceptance criterion. Use dependency-driven parallel lanes for independent work; serialize only genuine dependencies or shared-resource conflicts. Follow exact-head CI and per-gate evidence rules.\n",
   '.windsurfrules': "Read and follow AGENTS.md and .ste-dictionary.yaml. Keep one independently testable behaviour per acceptance criterion. Use dependency-driven parallel lanes for independent work; serialize only genuine dependencies or shared-resource conflicts. Follow exact-head CI and per-gate evidence rules.\n",
   '.clinerules': "Read and follow AGENTS.md and .ste-dictionary.yaml. Keep one independently testable behaviour per acceptance criterion. Use dependency-driven parallel lanes for independent work; serialize only genuine dependencies or shared-resource conflicts. Follow exact-head CI and per-gate evidence rules.\n",
-  '.agent/rules/rules.md': "Read and follow [AGENTS.md](../../AGENTS.md) and [.ste-dictionary.yaml](../../.ste-dictionary.yaml). Keep one independently testable behaviour per acceptance criterion. Use dependency-driven parallel lanes for independent work; serialize only genuine dependencies or shared-resource conflicts. Follow exact-head CI and per-gate evidence rules.\n",
+  '.agent/rules/rules.md': "Read and follow [AGENTS.md](../../AGENTS.md) and [.ste-dictionary.yaml](../../.ste-dictionary.yaml). Keep one independently testable behaviour per acceptance criterion. Use dependency-driven parallel lanes for independent work; serialize only genuine dependencies or shared-resource conflicts. Follow exact-head CI and per-gate evidence rules.\n"
+};
+const SCRIPTS = {
+  'lint:ste': 'node scripts/check-ste.js',
   'lint:ai-directives': 'node scripts/check-ai-directives.js'
 };
 const file = name => path.join(ROOT, name);
