@@ -71,6 +71,12 @@ Seven thin pointer files connect other AI tools to the source:
 
 Keep each pointer short. Put all policy text in `AGENTS.md`. Keep vocabulary data in `.ste-dictionary.yaml`.
 
+## Granular acceptance-gate execution
+
+For issue work, complete one granular acceptance gate at a time. After each gate, update and re-fetch the GitHub issue, then pause and report the exact changes, tests, results, recorded evidence and CI state. Continue to the next authorised gate after the report unless a blocker or material decision requires user input.
+
+While CI for the current gate is pending, inspect and plan the next gate only. Do not implement it until the current gate's required CI passes for the exact commit or PR head. If CI fails, is cancelled or reveals flaky tests, stop and resolve or rerun verification before advancing. A green run for an earlier commit does not validate later changes. This policy protects failure attribution and avoids stacking unverified work.
+
 ## Checks
 
 Run both checks after edits to documentation, user-facing text or AI directives.
