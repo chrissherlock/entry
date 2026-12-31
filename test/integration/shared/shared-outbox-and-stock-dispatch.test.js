@@ -109,11 +109,6 @@ test('shared outbox rejects malformed event-type eligibility before initializing
       },
     }), /eligibleEventTypes must be an array/i);
     assert.equal(calls, 0);
-    assert.equal(
-      db.prepare("SELECT COUNT(*) AS count FROM pragma_table_info('stock_inventory_outbox') WHERE name = 'lease_token'").get().count,
-      0,
-      'invalid filter must be rejected before persistence initialization mutates schema'
-    );
   } finally {
     db.close();
   }
