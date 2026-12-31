@@ -503,6 +503,85 @@ test('shared outbox candidate selection treats explicit null event-type eligibil
   }
 });
 
+test('Stock production inventory dispatcher skips lower-ID staged revaluation without starving supported events', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.prepare(`
+      INSERT INTO stock_inventory_outbox (
+        idempotency_key, request_key, request_payload_hash, event_type, entity_id, ledger_id,
+        aggregate_id, effective_date, external_ref, description, payload_json
+      ) VALUES
+        ('stock_staged_revaluation', 'stock_req_revaluation', 'hash-revaluation', 'STOCK_INVENTORY_COST_REVALUED', 'default', 1, 820, '2026-12-31', 'ref-revaluation', 'Staged revaluation', '{}'),
+        ('stock_supported_purchase', 'stock_req_purchase', 'hash-purchase', 'STOCK_INVENTORY_PURCHASED', 'default', 1, 821, '2026-12-31', 'ref-purchase', 'Purchase', '{}')
+    `).run();
+
+    const excludedBefore = db.prepare(
+      "SELECT * FROM stock_inventory_outbox WHERE idempotency_key = 'stock_staged_revaluation'"
+    ).get();
+    const supportedId = db.prepare(
+      "SELECT id FROM stock_inventory_outbox WHERE idempotency_key = 'stock_supported_purchase'"
+    ).get().id;
+    assert.ok(excludedBefore.id < supportedId, 'excluded staged row must precede the supported row in ID order');
+
+    const sentEventTypes = [];
+    const result = await dispatchStockInventoryOutbox(db, {
+      erpBooksBaseUrl: 'http://books.local',
+      ledgerId: 1,
+      traceContext: { ledgerId: '1' },
+      limit: 1,
+      fetchImpl: async (_url, options) => {
+        sentEventTypes.push(JSON.parse(options.body).eventType);
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({ eventId: 8301, journalEntryId: 9301 }),
+        };
+      },
+    });
+
+    assert.equal(result.processed, 1);
+    assert.equal(result.posted, 1);
+    assert.deepEqual(sentEventTypes, ['STOCK_INVENTORY_PURCHASED']);
+
+    const excludedAfter = db.prepare(
+      "SELECT * FROM stock_inventory_outbox WHERE idempotency_key = 'stock_staged_revaluation'"
+    ).get();
+    assert.deepEqual({ ...excludedAfter }, { ...excludedBefore }, 'excluded staged row must remain completely unchanged');
+    assert.deepEqual({
+      status: excludedAfter.status,
+      attempts: excludedAfter.attempts,
+      leaseToken: excludedAfter.lease_token,
+      leaseExpiresAt: excludedAfter.lease_expires_at,
+      nextRetryAt: excludedAfter.next_retry_at,
+      lastError: excludedAfter.last_error,
+      ledgerEventId: excludedAfter.ledger_event_id,
+      journalEntryId: excludedAfter.journal_entry_id,
+    }, {
+      status: 'pending',
+      attempts: 0,
+      leaseToken: null,
+      leaseExpiresAt: null,
+      nextRetryAt: null,
+      lastError: null,
+      ledgerEventId: null,
+      journalEntryId: null,
+    });
+
+    const delivered = db.prepare(
+      "SELECT event_type, status, attempts, ledger_event_id, journal_entry_id FROM stock_inventory_outbox WHERE idempotency_key = 'stock_supported_purchase'"
+    ).get();
+    assert.deepEqual({ ...delivered }, {
+      event_type: 'STOCK_INVENTORY_PURCHASED',
+      status: 'posted',
+      attempts: 1,
+      ledger_event_id: 8301,
+      journal_entry_id: 9301,
+    }, 'supported event must be delivered despite the lower-ID excluded row and limit of one');
+  } finally {
+    db.close();
+  }
+});
+
 test('Stock production inventory dispatcher delivers every currently supported posting event type', async () => {
   const db = openStockDatabase(':memory:');
   try {
