@@ -48,14 +48,14 @@ function postedEvidence(row, index) {
   };
 }
 
-function postingLineage(evidence, affectedIssueMovementIds) {
+function postingLineage(evidence, affectedIssueMovementIds, correctedMovementId = 1) {
   const byId = new Map(evidence.map((row) => [row.movementId, row]));
-  const source = byId.get(1);
+  const source = byId.get(correctedMovementId);
   return {
     itemId: 31,
     ledgerId: 1,
     correctedMovement: {
-      movementId: 1,
+      movementId: correctedMovementId,
       booksEventId: source.booksEventId,
       journalEntryId: source.journalEntryId,
       eventType: source.facts.sourceEventType,
@@ -218,6 +218,51 @@ test('revaluation derivation fails closed when a changed posted issue is missing
     postingLineage: incompleteLineage,
   }), (error) => error.code === 'STOCK_COST_REVALUATION_LINEAGE_INVALID');
 });
+
+for (const costingMethod of ['fifo', 'weighted_average']) {
+  test(`${costingMethod} conserves a negative source issue quantity correction`, () => {
+    const movements = [
+      movement(1, 'purchase', 3, 1000, 3000, costingMethod, { receiptLayerId: 'source-layer' }),
+      movement(2, 'sale', -1, 1000, 1000, costingMethod),
+      movement(3, 'purchase', 2, 3000, 6000, costingMethod, { receiptLayerId: 'later-layer' }),
+      movement(4, 'sale', -1, costingMethod === 'fifo' ? 1000 : 2000, costingMethod === 'fifo' ? 1000 : 2000, costingMethod),
+    ];
+    const baselineReplay = replayInventoryCosting({ costingMethod, movements });
+    const correctedReplay = replayInventoryCosting({
+      costingMethod,
+      movements,
+      correction: { movementId: 2, quantityDelta: -0.5 },
+    });
+    const evidence = movements.map((row, index) => postedEvidence(row, index + 1));
+    const issueIds = correctedReplay.issueCosts
+      .filter((issue) => issue.movementId > 2 && issue.costDeltaCents !== 0)
+      .map((issue) => issue.movementId);
+    const result = deriveStockCostRevaluationFacts({
+      correctionId: 76,
+      replayId: REPLAY_ID,
+      itemId: 31,
+      correctedMovementId: 2,
+      costingMethod,
+      movements: evidence,
+      baselineReplay,
+      correctedReplay,
+      postingLineage: postingLineage(evidence, issueIds, 2),
+    });
+    assert.equal(result.conservation.sourceContributionDeltaCents, 500);
+    assert.equal(result.conservation.reconciles, true);
+    if (costingMethod === 'fifo') {
+      assert.deepEqual(result.facts, []);
+      assert.equal(result.conservation.downstreamIssueDeltaCents, 0);
+      assert.equal(result.conservation.endingInventoryValueDeltaCents, 500);
+    } else {
+      assert.equal(result.facts.length, 1);
+      assert.equal(result.facts[0].payload.correctedMovementEventType, 'STOCK_INVENTORY_SOLD');
+      assert.equal(result.facts[0].payload.costDeltaCents, -111);
+      assert.equal(result.conservation.downstreamIssueDeltaCents, -111);
+      assert.equal(result.conservation.endingInventoryValueDeltaCents, 611);
+    }
+  });
+}
 
 test('revaluation derivation rejects a one-cent aggregate conservation discrepancy', () => {
   const data = fixture('fifo', 2000);
