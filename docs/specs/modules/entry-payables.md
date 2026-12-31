@@ -60,7 +60,7 @@ flowchart LR
 - **Historical Decisions:**
   - **Table Prefix Standardisation (`b5e1607e`):** All tables are explicitly prefixed (`payables_suppliers`, `payables_invoices`, `payables_payment_batches`) to prevent namespace collisions and enforce strict separation from retired monolithic `books.db` tables.
   - **Server-Derived Actor Attribution (`#71`):** Payment batch creation and approval strip any client-supplied `preparedBy`/`approvedBy` fields and derive actor identity strictly from authenticated `req.user`.
-  - **Books Posting-Rule & AP Control Validation (`#562`, `1d4b71af`, `d158bed5`):** Every `PAYABLES_INVOICE_POSTED` event carries explicit `subtotalCents`, `taxCents`, `totalCents`, and tax treatment; Books validates the AP control account ownership (`entry.books.ap`) and retains full 3-ID provenance (`sourceOutboxId`, `ledgerEventId`, `journalEntryId`).
+  - **Books Posting-Rule & AP Control Validation (`#562`, `1d4b71af`, `d158bed5`):** Every `PAYABLES_INVOICE_POSTED` event carries explicit `subtotalCents`, `taxCents`, gross `amountCents`, and tax treatment (the operational invoice record separately stores `totalCents`); Books validates the AP control account ownership (`entry.books.ap`) and retains full 3-ID provenance (`sourceOutboxId`, `ledgerEventId`, `journalEntryId`).
   - **Invoice-Backed Payment Items (`34aae121`):** Payment batches track itemised `payables_payment_items` linked to approved invoices and append-only `payables_payment_batch_events`.
   - **Treasury Handoff Contract & Bank-Evidenced Return Lifecycle (`ADR-0027`, `#588`, `#597`):** Payables contains durable payment-handoff payload and dispatch service methods, and Treasury contains the matching service-level acceptance contract. However, Payables dispatch requires an injected `deliverFn`; no production delivery adapter or mounted Treasury hand-off route is currently wired ([#1111](https://github.com/chrissherlock/entry/issues/1111)). The intended lifecycle retains immutable Payables batch/item IDs; AP is cleared only by bank-evidenced `TREASURY_AP_PAYMENT_SETTLED` in Books. Treasury's bank-return event and Payables' return-state method exist, but the production Treasuryâ†’Payables status callback remains unverified/unwired under [#1042](https://github.com/chrissherlock/entry/issues/1042).
 - **Account Decisions:** Owns the `ACCOUNTS_PAYABLE` liability control account (`owner_module_key = 'entry.books.ap'`, `is_control_account = 1`) in `Entry.Books`. Expense/asset debit accounts and Input Tax Credit (`GST Paid`) accounts are resolved via Books Posting Rules.
@@ -310,6 +310,12 @@ All multi-field creation workflows render as **full-page inline views** with `â†
 - **Extension Points:** OCR automated bill capture feeding `POST /payables/api/v1/invoices`, ABA/ISO-20022 bank file export generator, vendor portal self-service onboarding via scoped Service Principals.
 
 ---
+
+## 15.1 Books immutable v1 event payload schema
+
+The Books receiver's source-controlled v1 schema artifacts for Payables and Receivables are published in `src/models/shared/books-ledger-event-schemas/payables-and-receivables.js` and tested by `test/contracts/events/payables-and-receivables-ledger-event-schema-artifacts.test.js`. Payables owns the `PAYABLES_INVOICE_POSTED` producer from `captureAndMatchInvoice()`; its payload contains `invoiceId`, `supplierId`, `subtotalCents`, `taxCents`, `taxTreatment` and gross `amountCents`. The legacy `PAYABLES_PAYMENT_DISPATCHED` Books handler has no verified Payables producer; current batch handoff to Treasury is a distinct interaction.
+
+The schema artifacts do not change the producer, Posting Rules or live Books validator. Runtime exact-pair lookup remains #1269 AC-03.1.
 
 ## 16. Document History
 
