@@ -375,3 +375,10 @@ Cross-cutting Wave 1 platform primitives (`core.db` v1, `src/controllers/core.js
 ### Treasury and Loans v1 event payload schemas (#1275)
 
 Immutable source-controlled v1 schema artifacts are published for all fifteen Treasury and Loans Books event names in `src/models/shared/books-ledger-event-schemas/treasury-and-loans.js`. The artifact includes stable contract/schema IDs, SHA-256 digests, producer evidence and explicit `DECLARED_ONLY` dispositions for Treasury deposit placement/maturity and Loan interest adjustment, where no producer is currently verified. AP settlement and return contracts retain nested bank-evidence lineage. Publication does not wire the schemas into the live validator; #1269 AC-03.1 owns runtime exact-pair integration.
+
+
+### Payables and Receivables v1 event payload schemas (#1276)
+
+Immutable source-controlled v1 schema artifacts are published for all ten Payables and Receivables Books event names in `src/models/shared/books-ledger-event-schemas/payables-and-receivables.js`, with pinned schema digests and producer/receiver evidence. Receivables invoice and adjustment contracts preserve line-level tax snapshots, nullable customer scope for receipts/provisions, and the distinct `originalInvoiceId` (credit memo) versus `relatedInvoiceId` (debit memo/late fee) references. The actual Payables invoice payload uses `amountCents` as its gross amount field.
+
+`PAYABLES_PAYMENT_DISPATCHED` is explicitly `DECLARED_ONLY`: its legacy Books handler reads only `debitAccountId`, `creditAccountId` and `amountCents`, but no current producer is verified. Current Payables payment-batch handoff is a separate Treasury interaction and is not a Books ledger event. Publication does not alter runtime validation; #1269 AC-03.1 owns exact-pair registry integration and generic-fallback removal.
