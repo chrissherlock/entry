@@ -117,16 +117,28 @@ test('shared outbox rejects malformed event-type eligibility before initializing
 test('shared outbox candidate eligibility filters before limit and rechecks the event type at claim', () => {
   const db = openStockDatabase(':memory:');
   try {
+    db.exec(`
+      CREATE TABLE eligibility_test_outbox (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        idempotency_key TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        aggregate_id INTEGER,
+        status TEXT NOT NULL DEFAULT 'pending',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_retry_at TEXT,
+        lease_token TEXT,
+        lease_expires_at TEXT,
+        payload_json TEXT NOT NULL
+      )
+    `);
     db.prepare(`
-      INSERT INTO stock_inventory_outbox (
-        idempotency_key, request_key, request_payload_hash, event_type, entity_id, ledger_id,
-        aggregate_id, effective_date, external_ref, description, payload_json
-      ) VALUES
-        ('staged_revaluation', 'request_revaluation', 'hash-revaluation', 'STOCK_INVENTORY_COST_REVALUED', 'default', 1, 810, '2026-12-31', 'ref-revaluation', 'Staged revaluation', '{}'),
-        ('eligible_purchase', 'request_purchase', 'hash-purchase', 'STOCK_INVENTORY_PURCHASED', 'default', 1, 811, '2026-12-31', 'ref-purchase', 'Purchase', '{}')
+      INSERT INTO eligibility_test_outbox (idempotency_key, event_type, aggregate_id, payload_json)
+      VALUES
+        ('staged_revaluation', 'STOCK_INVENTORY_COST_REVALUED', 810, '{}'),
+        ('eligible_purchase', 'STOCK_INVENTORY_PURCHASED', 811, '{}')
     `).run();
 
-    const persistence = createSqliteOutboxPersistenceAdapter({ db, tableName: 'stock_inventory_outbox' });
+    const persistence = createSqliteOutboxPersistenceAdapter({ db, tableName: 'eligibility_test_outbox' });
     persistence.initialize();
     const now = '2027-01-01T00:00:00.000Z';
     const allCandidates = persistence.listCandidates({ now, limit: 10 });
@@ -144,7 +156,7 @@ test('shared outbox candidate eligibility filters before limit and rechecks the 
     assert.equal(eligible[0].event_type, 'STOCK_INVENTORY_PURCHASED');
 
     const candidate = eligible[0];
-    db.prepare('UPDATE stock_inventory_outbox SET event_type = ? WHERE id = ?')
+    db.prepare('UPDATE eligibility_test_outbox SET event_type = ? WHERE id = ?')
       .run('STOCK_INVENTORY_COST_REVALUED', candidate.id);
     const claim = persistence.claim({
       candidate,
@@ -153,8 +165,8 @@ test('shared outbox candidate eligibility filters before limit and rechecks the 
       eligibleEventTypes: ['STOCK_INVENTORY_PURCHASED'],
     });
     assert.equal(claim, null, 'claim must re-check the allow-list after candidate selection');
-    const row = db.prepare('SELECT status, attempts, lease_token, lease_expires_at FROM stock_inventory_outbox WHERE id = ?').get(candidate.id);
-    assert.deepEqual(row, {
+    const row = db.prepare('SELECT status, attempts, lease_token, lease_expires_at FROM eligibility_test_outbox WHERE id = ?').get(candidate.id);
+    assert.deepEqual({ ...row }, {
       status: 'pending',
       attempts: 0,
       lease_token: null,
@@ -202,9 +214,9 @@ test('Stock inventory dispatch filters staged event types before the candidate b
     assert.equal(result.posted, 1);
     assert.deepEqual(sentEventTypes, ['STOCK_INVENTORY_PURCHASED']);
     const excludedAfter = db.prepare("SELECT * FROM stock_inventory_outbox WHERE idempotency_key = 'stock_staged_revaluation'").get();
-    assert.deepEqual(excludedAfter, excludedBefore, 'excluded event remains byte-for-byte unchanged');
+    assert.deepEqual({ ...excludedAfter }, { ...excludedBefore }, 'excluded event remains byte-for-byte unchanged');
     const delivered = db.prepare("SELECT status, attempts, ledger_event_id, journal_entry_id FROM stock_inventory_outbox WHERE idempotency_key = 'stock_enabled_purchase'").get();
-    assert.deepEqual(delivered, {
+    assert.deepEqual({ ...delivered }, {
       status: 'posted',
       attempts: 1,
       ledger_event_id: 8201,
