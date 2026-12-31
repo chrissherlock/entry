@@ -182,7 +182,7 @@ async function reverseMovement(movementId, { reversalDate, reason } = {}) {
     reversalReasonInput?.focus();
     return;
   }
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(reversalDate || ''))) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(reversalDate || ''))) {
     showMsg('Enter a valid reversal date.', true);
     reversalDateInput?.focus();
     return;
