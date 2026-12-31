@@ -12,6 +12,9 @@ const movementsTbody = document.getElementById('stock-movements-tbody');
 const reversalForm = document.getElementById('stock-reversal-form');
 const reversalDateInput = document.getElementById('stock-reversal-date');
 const reversalReasonInput = document.getElementById('stock-reversal-reason');
+const itemToggleButton = document.getElementById('stock-toggle-item-btn');
+const movementToggleButton = document.getElementById('stock-toggle-move-btn');
+const legacyPostingHelp = document.getElementById('stock-legacy-posting-help');
 
 const els = {
   statSkus: document.getElementById('stock-stat-skus'),
@@ -170,9 +173,14 @@ async function openMovements(itemId) {
 
 async function loadCapabilities() {
   const res = await fetch('/api/v1/me/capabilities', { credentials: 'same-origin' });
-  if (!res.ok) return;
+  if (!res.ok) return false;
   const data = await res.json();
   capabilitySet = new Set(Array.isArray(data.capabilities) ? data.capabilities : []);
+  const canPostBooksJournal = capabilitySet.has('books:journal:create');
+  if (itemToggleButton) itemToggleButton.hidden = !canPostBooksJournal;
+  if (movementToggleButton) movementToggleButton.hidden = !canPostBooksJournal;
+  if (legacyPostingHelp) legacyPostingHelp.hidden = canPostBooksJournal;
+  return canPostBooksJournal;
 }
 
 async function reverseMovement(movementId, { reversalDate, reason } = {}) {
@@ -212,7 +220,7 @@ async function init() {
   els.moveDate.value = new Date().toISOString().slice(0, 10);
   syncMovementFields();
   try {
-    await loadCapabilities();
+    const canPostBooksJournal = await loadCapabilities();
     const statusRes = await fetch('/stock/api/v1/status', { credentials: 'same-origin' });
     if (statusRes.status === 401) {
       window.location.replace('/');
@@ -224,17 +232,19 @@ async function init() {
       return;
     }
 
-    const accRes = await fetch('/api/v1/accounts', { credentials: 'same-origin' });
-    const accData = await accRes.json().catch(() => ({}));
-    const accounts = (accData.accounts || []).filter((a) => !a.isArchived);
-    const assets = accounts.filter((a) => a.type === 'asset');
-    const expenses = accounts.filter((a) => a.type === 'expense');
-    const offsetAccounts = accounts.filter((a) => a.type === 'asset' || a.type === 'liability');
+    if (canPostBooksJournal) {
+      const accRes = await fetch('/api/v1/accounts', { credentials: 'same-origin' });
+      const accData = await accRes.json().catch(() => ({}));
+      const accounts = (accData.accounts || []).filter((a) => !a.isArchived);
+      const assets = accounts.filter((a) => a.type === 'asset');
+      const expenses = accounts.filter((a) => a.type === 'expense');
+      const offsetAccounts = accounts.filter((a) => a.type === 'asset' || a.type === 'liability');
 
-    populateSelect(els.invAcc, assets, { preferPattern: /inventory|stock|merchandise/i });
-    populateSelect(els.cogsAcc, expenses, { preferPattern: /cogs|cost of goods|cost of sales/i });
-    populateSelect(els.shrinkAcc, expenses, { optional: true, preferPattern: /shrink|spoil|adjustment/i });
-    populateSelect(els.moveOffsetAcc, offsetAccounts, { preferPattern: /cash|bank|payable/i });
+      populateSelect(els.invAcc, assets, { preferPattern: /inventory|stock|merchandise/i });
+      populateSelect(els.cogsAcc, expenses, { preferPattern: /cogs|cost of goods|cost of sales/i });
+      populateSelect(els.shrinkAcc, expenses, { optional: true, preferPattern: /shrink|spoil|adjustment/i });
+      populateSelect(els.moveOffsetAcc, offsetAccounts, { preferPattern: /cash|bank|payable/i });
+    }
 
     await loadItems();
   } catch (err) {

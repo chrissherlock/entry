@@ -354,25 +354,26 @@ flowchart LR
 
 Base path: `/stock/api/v1`.
 
-| Method & Path | Purpose | Required Capability |
+The table below records the **current route gate**, not the intended future role model. This release adds Stock subrole enforcement only to item/movement reads, posted-movement reversal and outbox inspection/recovery.
+
+| Method & Path | Purpose | Current route gate |
 | :--- | :--- | :--- |
-| `GET /status` | Module health, schema version, outbox backlog | Authenticated |
-| `GET /items` · `POST /items` | List or create perpetual inventory SKUs | `stock:item:read` / `:manage` |
-| `POST /items/:id/purchase` · `POST /items/:id/sale` | Record stock receipt (with landed cost) or COGS dispatch; require `Idempotency-Key`; response is `201` when posted or `202` while delivery is unresolved | `stock:movement:create` |
-| `POST /items/:id/count` | Submit or approve physical stocktake variance; require `Idempotency-Key` for every submission | `stock:movement:create` / `:approve` |
-| `GET /items/:id/movements` | Inspect immutable movement & cost-layer ledger, including compensating relationships | `stock:movement:read` |
-| `POST /inventory-movements/:id/reverse` | Request a linked Stock-owned compensation for the latest fully acknowledged posted movement only; requires date, reason and `Idempotency-Key` | `stock:movement:reverser` (no Books journal capability) |
-| `POST /inventory-outbox/dispatch` | Retry eligible pending/failed perpetual-inventory outbox deliveries using the original immutable payload and idempotency key | `stock:outbox:releaser` |
-| `POST /warehouses` · `POST /transfers` | Manage warehouses and value-neutral transfers | `stock:item:manage` / `stock:movement:create` |
-| `POST /consumables` · `POST /consumables/:id/{purchase,consume}` | Manage expiry-tracked consumables (FEFO) | `stock:movement:create` |
-| `GET /consumables/alerts` | Low-stock and approaching-expiry alert feed | `stock:item:read` |
-| `GET /outbox` | Inspect Stock outbox events | `stock:outbox:viewer` |
-| `POST /outbox/dispatch` | Dispatch eligible ready/failed deliveries (`#496`, `#1110`) | `stock:outbox:releaser` |
-| `GET /inventory-outbox/:id/replays` | Inspect replay history for one core inventory event | `stock:outbox:viewer` |
-| `POST /inventory-outbox/:id/replay` | Requeue one dead-lettered core inventory event without changing its payload or Books idempotency key; requires a reason and explicit period-reopen confirmation when applicable | `stock:outbox:releaser` |
+| `GET /status` | Module health and schema metadata | Public health metadata |
+| `GET /items` | List perpetual inventory SKUs | `stock:item:viewer` |
+| `POST /items` | Create perpetual inventory SKUs | Legacy `journal.create` (not migrated by #1211) |
+| `POST /items/:id/purchase` · `POST /items/:id/sale` | Record stock receipt or COGS dispatch; require `Idempotency-Key` | Legacy `journal.create` (not migrated by #1211) |
+| `POST /items/:id/count` | Submit physical stocktake variance; require `Idempotency-Key` | Legacy `journal.create` (not migrated by #1211) |
+| `GET /items/:id/movements` | Inspect immutable movement and cost-layer ledger | `stock:movement:viewer` |
+| `POST /inventory-movements/:id/reverse` | Request linked Stock-owned compensation for the latest fully acknowledged posted movement | `stock:movement:reverser`; no Books journal permission |
+| `GET /outbox` · `GET /inventory-outbox/:id/replays` | Inspect Stock outbox events and append-only replay history | `stock:outbox:viewer` |
+| `POST /outbox/dispatch` · `POST /inventory-outbox/dispatch` · `POST /inventory-outbox/:id/replay` | Dispatch or replay eligible immutable Stock events using their original payload and idempotency identity | `stock:outbox:releaser` |
+| `POST /consumables` · `POST /consumables/:id/purchase` · `POST /consumables/:id/consume` | Manage and record expiry-tracked consumables (FEFO) | Authenticated only; no resource subrole guard currently |
+| `GET /consumables/alerts` · `GET /reorder-alerts` | Low-stock and approaching-expiry alert feeds | Authenticated only; no resource subrole guard currently |
+| `POST /locations` · `POST /uoms` · `POST /locations/receive` | Manage locations, units and receipts | Authenticated only; no resource subrole guard currently |
+| `POST /transfers` · `POST /transfers/:id/receive` · `POST /adjustments` · `POST /landed-costs` | Record warehouse transfers, adjustments and landed-cost allocation | Authenticated only; no resource subrole guard currently |
+| `GET /reconciliation/control-balances` | Read Stock valuation control balances | Authenticated only; no resource subrole guard currently |
 
-| `GET /reconciliation/control-balances?asOf=YYYY-MM-DD` | Tie out total stock valuation to `1300` Inventory Asset | `stock:item:read` |
-
+**Explicit scope boundary:** #1211 does not migrate item creation, purchase/sale/count posting, consumables, warehouse, adjustment, landed-cost or reconciliation routes to Stock subroles. Core item creation and purchase/sale/count still use the legacy Books `journal.create` permission; the other listed routes currently require authentication without a resource-subrole guard. The Stock Movement Reverser does not grant any of these authorities. These remaining route migrations are deferred and must not be represented as implemented by the Resource Subrole catalogue alone.
 ---
 
 ## 11. Common Platform Functionality & Shared Infrastructure

@@ -35,3 +35,14 @@ test('Stock correction uses an accessible in-page form rather than raw browser d
   assert.doesNotMatch(stockWorkbench, /window\.(?:prompt|confirm)\(/);
   assert.match(stockWorkbench, /stock-cancel-reversal-btn/);
 });
+
+
+test('Stock reversal-only users do not see legacy Books-gated posting controls', () => {
+  assert.match(stockHtml, /id="stock-toggle-item-btn"[^>]*hidden/);
+  assert.match(stockHtml, /id="stock-toggle-move-btn"[^>]*hidden/);
+  assert.match(stockHtml, /stock-legacy-posting-help/);
+  assert.match(stockWorkbench, /capabilitySet\.has\('books:journal:create'\)/);
+  assert.match(stockWorkbench, /itemToggleButton\.hidden = !canPostBooksJournal/);
+  assert.match(stockWorkbench, /movementToggleButton\.hidden = !canPostBooksJournal/);
+  assert.match(stockWorkbench, /if \(canPostBooksJournal\) \{/);
+});

@@ -62,3 +62,8 @@ Neither capability implies `books:journal:create`, `books:journal:approve` or `b
 The generated Resource Subroles are `stock:movement:reverser` and `stock:outbox:releaser`. Each includes only its own resource capability plus DAG prerequisites; the outbox role is not a movement reversal role. They must remain free of Books journal capabilities in the role editor, API response, permission tree and tests.
 
 Assigned custom-role `accessTiers` and `fieldScopes` are part of the effective request-time projection. `GET /api/v1/me/capabilities` exposes the union of valid user-level and assigned custom-role scopes; removing a role removes scopes that no longer have another grant. Admin Duty remains isolated from operational module capabilities and scopes.
+
+
+## Explicit route-enforcement scope
+
+The #1211 extension enforces Stock subroles for item/movement reads, posted-movement reversal and outbox inspection/recovery only. Item creation and purchase/sale/count posting retain their legacy `journal.create` route guard. Consumables, warehouse, adjustment, landed-cost and reconciliation routes remain authenticated-only and do not yet enforce resource subroles. This ADR extension does not claim those other Stock routes have migrated; their permissions require separately scoped work.
