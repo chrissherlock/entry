@@ -969,12 +969,14 @@ select.v2-input {
     padding-right: var(--space-12);
   }
   .v2-topbar-region--context {
+    align-self: stretch;
     justify-content: flex-start;
     padding-right: var(--space-12);
     padding-top: 8px;
     border-top: 1px solid var(--ux-border);
   }
   .v2-topbar-region--duty {
+    align-self: stretch;
     justify-content: flex-end;
     padding-top: 8px;
     border-top: 1px solid var(--ux-border);
