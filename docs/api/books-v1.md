@@ -371,3 +371,7 @@ Cross-cutting Wave 1 platform primitives (`core.db` v1, `src/controllers/core.js
 - `POST /api/v1/fx/revalue` (`fx.revalue`) — Period-end unrealized FX revaluation across open `books.db` v4 foreign-currency monetary lines (`tx_currency != baseCurrency`) with optional balanced journal posting (`post: true`).
 - `GET /api/v1/reports/audit-chain/verify` (`audit.view`) — Seals and mathematically verifies the SHA-256 `prev_hash` → `row_hash` chain on `audit_logs`.
 - `GET /api/v1/reports/auditor-export` (`audit.view`) — Returns a SHA-256 signed Auditor Export Package (Chart of Accounts, Trial Balance, Balance Sheet, Income Statement, GL entries, and verified Audit Log chain).
+
+### Treasury and Loans v1 event payload schemas (#1275)
+
+Immutable source-controlled v1 schema artifacts are published for all fifteen Treasury and Loans Books event names in `src/models/shared/books-ledger-event-schemas/treasury-and-loans.js`. The artifact includes stable contract/schema IDs, SHA-256 digests, producer evidence and explicit `DECLARED_ONLY` dispositions for Treasury deposit placement/maturity and Loan interest adjustment, where no producer is currently verified. AP settlement and return contracts retain nested bank-evidence lineage. Publication does not wire the schemas into the live validator; #1269 AC-03.1 owns runtime exact-pair integration.
