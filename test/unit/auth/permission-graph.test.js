@@ -20,13 +20,13 @@ test('Permission Graph G_dep / G_sod passes schema, dangling-ref, and Kahn acycl
   assert.ok(result.sodEdgeCount >= 20, `Expected >= 20 SoD edges, got ${result.sodEdgeCount}`);
 });
 
-test('Structural inference auto-derives intra-resource read/lookup and foreign-key :lookup closure', () => {
+test('Structural inference auto-derives strictly intra-module read/lookup closure with zero cross-module coupling (ADR-0036)', () => {
   const closure = computeTransitiveClosure(['payables:bill:create']);
   assert.ok(closure.includes('payables:bill:read'), 'create must imply read');
   assert.ok(closure.includes('payables:bill:lookup'), 'read must imply lookup');
-  assert.ok(closure.includes('payables:supplier:lookup'), 'bill:create must inherit supplier:lookup');
-  assert.ok(closure.includes('books:tax_code:lookup'), 'bill:create must inherit tax_code:lookup');
-  assert.ok(closure.includes('projects:project:lookup'), 'bill:create must inherit project:lookup');
+  assert.ok(closure.includes('payables:supplier:lookup'), 'bill:create must inherit intra-module supplier:lookup');
+  assert.equal(closure.includes('books:tax_code:lookup'), false, 'bill:create must NOT couple to Books tax_code:lookup (ADR-0036)');
+  assert.equal(closure.includes('projects:project:lookup'), false, 'bill:create must NOT couple to Projects project:lookup (ADR-0036)');
   assert.equal(closure.includes('payables:supplier:read'), false, 'lookup must NOT imply full management read');
 });
 
@@ -57,10 +57,11 @@ test('SINGLE_OWNER governance mode surfaces SoD overlaps as non-blocking INFORMA
   assert.equal(resolved.ui.zeroPermissionFallback, false);
 });
 
-test('Sparse Releaser role hides Bills tab, lands on Payment Batches, and inherits treasury:account:lookup', () => {
+test('Sparse Releaser role hides Bills tab, lands on Payment Batches, and stays isolated from Treasury permissions (ADR-0036)', () => {
   const closure = computeTransitiveClosure(['payables:batch:release']);
   assert.ok(closure.includes('payables:batch:read'));
-  assert.ok(closure.includes('treasury:account:lookup'));
+  assert.ok(closure.includes('payables:bill:lookup'));
+  assert.equal(closure.includes('treasury:account:lookup'), false, 'payables:batch:release must NOT couple to Treasury (ADR-0036)');
   assert.equal(closure.includes('payables:bill:read'), false);
 
   const resolved = resolveActorCapabilities({
@@ -193,18 +194,23 @@ test('buildPermissionTree projects Module -> Resource -> Capability with G_dep i
   assert.equal(createBill.grantState, 'direct');
   assert.ok(createBill.uiSlots.length > 0, 'payables:bill:create should surface unlocked UI slots');
 
-  // Verify cross-module G_dep prerequisite inheritance (books:tax_code:lookup)
-  const taxLookupPrereq = createBill.prerequisites.find((p) => p.key === 'books:tax_code:lookup');
-  assert.ok(taxLookupPrereq, 'payables:bill:create must list books:tax_code:lookup prerequisite');
-  assert.equal(taxLookupPrereq.crossModule, true);
-  assert.equal(taxLookupPrereq.granted, true);
-  assert.ok(taxLookupPrereq.sharedByCount > 1, 'books:tax_code:lookup should report sharedByCount > 1');
+  // Verify strictly intra-module G_dep prerequisite inheritance (payables:supplier:lookup)
+  // and zero cross-module prerequisite coupling (ADR-0036)
+  const supplierLookupPrereq = createBill.prerequisites.find((p) => p.key === 'payables:supplier:lookup');
+  assert.ok(supplierLookupPrereq, 'payables:bill:create must list intra-module payables:supplier:lookup prerequisite');
+  assert.equal(supplierLookupPrereq.crossModule, false);
+  assert.equal(supplierLookupPrereq.granted, true);
+  assert.equal(
+    createBill.prerequisites.some((p) => p.crossModule),
+    false,
+    'payables:bill:create must have zero cross-module prerequisites under ADR-0036',
+  );
 
   const booksMod = tree.modules.find((m) => m.key === 'books');
   const taxCodeLookupNode = booksMod.resources
     .flatMap((r) => r.capabilities)
     .find((c) => c.key === 'books:tax_code:lookup');
-  assert.equal(taxCodeLookupNode.grantState, 'inherited');
+  assert.equal(taxCodeLookupNode.grantState, 'none');
 
   // Verify G_sod conflict jump links when Maker + Checker coexist under Business mode
   const conflictTree = buildPermissionTree({

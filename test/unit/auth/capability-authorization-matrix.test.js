@@ -185,8 +185,8 @@ test('#1138 AC-04.1: G_dep closure, BLOCKING SoD denial in DUAL_DUTY_MAKER_CHECK
   assert.ok(closure.includes('payables:bill:create'));
   assert.ok(closure.includes('payables:bill:read'));
   assert.ok(closure.includes('payables:supplier:lookup'));
-  assert.ok(closure.includes('books:tax_code:lookup'));
-  assert.ok(closure.includes('projects:project:lookup'));
+  assert.equal(closure.includes('books:tax_code:lookup'), false);
+  assert.equal(closure.includes('projects:project:lookup'), false);
 
   const conflictedGrants = { payables: { operationalRole: 'owner', domainRole: '' } };
   const conflictedActor = { id: 99, username: 'conflicted-owner', role: 'owner', activeDuty: 'operational' };

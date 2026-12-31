@@ -619,6 +619,10 @@ export function validateSubroleRegistry() {
     for (const req of sr.requiresSubroles) {
       if (!SUBROLE_REGISTRY[req]) {
         errors.push(`Subrole "${sr.key}" has dangling requiresSubroles reference "${req}".`);
+      } else if (SUBROLE_REGISTRY[req].module !== sr.module) {
+        errors.push(
+          `Subrole "${sr.key}" has cross-module prerequisite "${req}" violating ADR-0036 module-scoped permission isolation.`
+        );
       }
     }
   }

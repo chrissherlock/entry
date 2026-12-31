@@ -121,26 +121,47 @@ export const ACTION_IMPLIES = Object.freeze({
 const MUTATING_FOR_LOOKUP = new Set(['create', 'edit', 'draft', 'release']);
 
 /**
- * Cross-resource foreign-key reference declarations.
- * Any mutating action on a resource automatically inherits `:lookup` on every referenced resource.
+ * Intra-module cross-resource reference declarations.
+ * Any mutating action on a resource automatically inherits `:lookup` on every
+ * referenced resource WITHIN THE SAME MODULE ONLY.
+ *
+ * Cross-module reference lookups (tax codes, bank accounts, projects, stock items)
+ * are NEVER modelled as user permission prerequisites (ADR-0036); they are served
+ * via trusted module-owned reference pickers declared in `INTER_MODULE_REFERENCE_PICKERS`.
  */
 export const RESOURCES = Object.freeze({
   'books:journal': Object.freeze({ references: Object.freeze(['books:account', 'books:tax_code']) }),
   'treasury:transfer': Object.freeze({ references: Object.freeze(['treasury:account']) }),
   'treasury:statement': Object.freeze({ references: Object.freeze(['treasury:account']) }),
-  'payables:bill': Object.freeze({ references: Object.freeze(['payables:supplier', 'books:tax_code', 'projects:project']) }),
-  'payables:batch': Object.freeze({ references: Object.freeze(['payables:bill', 'treasury:account']) }),
-  'receivables:invoice': Object.freeze({ references: Object.freeze(['receivables:customer', 'books:tax_code']) }),
-  'receivables:receipt': Object.freeze({ references: Object.freeze(['receivables:invoice', 'treasury:account']) }),
+  'payables:bill': Object.freeze({ references: Object.freeze(['payables:supplier']) }),
+  'payables:batch': Object.freeze({ references: Object.freeze(['payables:bill']) }),
+  'receivables:invoice': Object.freeze({ references: Object.freeze(['receivables:customer']) }),
+  'receivables:receipt': Object.freeze({ references: Object.freeze(['receivables:invoice']) }),
   'stock:movement': Object.freeze({ references: Object.freeze(['stock:item', 'stock:location']) }),
   'stock:outbox': Object.freeze({ references: Object.freeze([]) }),
-  'payroll:run': Object.freeze({ references: Object.freeze(['payroll:employee', 'treasury:account']) }),
-  'assets:asset': Object.freeze({ references: Object.freeze(['books:tax_code']) }),
-  'leases:contract': Object.freeze({ references: Object.freeze(['books:tax_code']) }),
-  'loans:facility': Object.freeze({ references: Object.freeze(['treasury:account']) }),
-  'tax:return': Object.freeze({ references: Object.freeze(['books:tax_code']) }),
-  'projects:entry': Object.freeze({ references: Object.freeze(['projects:project', 'stock:item']) }),
-  'investments:trade': Object.freeze({ references: Object.freeze(['investments:security', 'treasury:account']) }),
+  'payroll:run': Object.freeze({ references: Object.freeze(['payroll:employee']) }),
+  'projects:entry': Object.freeze({ references: Object.freeze(['projects:project']) }),
+  'investments:trade': Object.freeze({ references: Object.freeze(['investments:security']) }),
+});
+
+/**
+ * Canonical registry of cross-module reference pickers served over inter-module
+ * trust (ADR-0036). Each entry declares which foreign reference picker a module
+ * resource consumes via its own backend picker endpoint — NEVER requiring the
+ * operator to hold a foreign module capability or subrole.
+ */
+export const INTER_MODULE_REFERENCE_PICKERS = Object.freeze({
+  'payables:bill': Object.freeze(['books:tax_code', 'projects:project']),
+  'payables:batch': Object.freeze(['treasury:account']),
+  'receivables:invoice': Object.freeze(['books:tax_code']),
+  'receivables:receipt': Object.freeze(['treasury:account']),
+  'payroll:run': Object.freeze(['treasury:account']),
+  'assets:asset': Object.freeze(['books:tax_code']),
+  'leases:contract': Object.freeze(['books:tax_code']),
+  'loans:facility': Object.freeze(['treasury:account']),
+  'tax:return': Object.freeze(['books:tax_code']),
+  'projects:entry': Object.freeze(['stock:item']),
+  'investments:trade': Object.freeze(['treasury:account']),
 });
 
 function node(key, config) {
@@ -550,6 +571,12 @@ export function validatePermissionGraph() {
     const prereqs = getDirectPrerequisites(key);
     inDegree.set(key, prereqs.length);
     for (const prereq of prereqs) {
+      const prereqNode = CAPABILITY_REGISTRY[prereq];
+      if (prereqNode && prereqNode.module !== cap.module) {
+        errors.push(
+          `${key}: cross-module prerequisite "${prereq}" violates ADR-0036 module-scoped permission isolation`
+        );
+      }
       dependents.get(prereq)?.push(key);
     }
   }

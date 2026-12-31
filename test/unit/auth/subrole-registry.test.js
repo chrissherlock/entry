@@ -19,6 +19,29 @@ test('ADR-0035 AC-01.1: SUBROLE_REGISTRY has 157 finite subroles, zero orphan ca
   assert.equal(SUBROLE_CATALOG.length, 13);
   assert.equal(SUBROLE_CATALOG[0].module, 'books');
   assert.equal(SUBROLE_CATALOG[1].module, 'treasury');
+
+  // ADR-0036: zero cross-module subrole prerequisites across all 13 modules
+  for (const sr of Object.values(SUBROLE_REGISTRY)) {
+    for (const req of sr.requiresSubroles) {
+      assert.equal(
+        SUBROLE_REGISTRY[req].module,
+        sr.module,
+        `Subrole ${sr.key} must not depend on cross-module subrole ${req}`,
+      );
+    }
+  }
+
+  // Pure single-module Payables Bill Preparer compiles with zero Books/Projects grants
+  const purePayables = compileSubrolesToCapabilities([
+    'payables:supplier:lookup',
+    'payables:bill:preparer',
+  ]);
+  assert.ok(purePayables.capabilities.includes('payables:bill:create'));
+  assert.equal(
+    purePayables.capabilities.some((c) => !c.startsWith('payables:')),
+    false,
+    'Pure Payables subrole must not pull in foreign module capabilities',
+  );
 });
 
 test('ADR-0035 AC-01.1: compileSubrolesToCapabilities enforces fail-closed prerequisites and admin-plane boundary', () => {
