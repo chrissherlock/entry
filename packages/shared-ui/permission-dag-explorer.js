@@ -1765,20 +1765,47 @@ export function renderPermissionDagExplorer(container, capPayload, { onOpenUsers
 
       <div class="v2-metrics-strip" style="margin-bottom:16px;">
         <div class="v2-metric-cell">
-          <div class="v2-metric-label">Governance Mode</div>
-          <div class="v2-metric-value" style="font-size:var(--text-base);">${esc(formatGovLabel(govMode))}</div>
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">Governance Mode</div>
+            <span class="v2-metric-icon ${govMode === 'SOD_DISABLED' ? 'v2-metric-icon--danger' : govMode === 'SINGLE_OWNER' ? 'v2-metric-icon--warn' : ''}" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </span>
+          </div>
+          <div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(formatGovLabel(govMode))}</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">Active organisation approval posture</span>
+            <a href="#settings:organisation" class="v2-metric-link">Organisation →</a>
+          </div>
         </div>
         <div class="v2-metric-cell">
-          <div class="v2-metric-label">Effective Permissions</div>
-          <div class="v2-metric-value" style="font-size:var(--text-base);">${esc(summary.effectiveCount)} <span class="v2-muted" style="font-size:var(--text-xs);font-weight:400;">(${esc(summary.directCount)} direct &middot; ${esc(summary.inheritedCount)} auto-included)</span></div>
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">Permissions</div>
+            <span class="v2-metric-icon v2-metric-icon--info" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </span>
+          </div>
+          <div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(summary.effectiveCount)}</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">${esc(summary.directCount)} direct · ${esc(summary.inheritedCount)} auto-included</span>
+            <a href="#settings:people" class="v2-metric-link">Roles &amp; Access →</a>
+          </div>
         </div>
         <div class="v2-metric-cell">
-          <div class="v2-metric-label">SoD Warnings</div>
-          <div class="v2-metric-value" style="font-size:var(--text-base);">${
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">SoD Warnings</div>
+            <span class="v2-metric-icon ${summary.conflictEdgeCount > 0 ? 'v2-metric-icon--warn' : ''}" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </span>
+          </div>
+          <div class="v2-metric-value" style="font-size:var(--text-lg);">${
             summary.conflictEdgeCount === 0
               ? 'None'
               : `${esc(summary.conflictEdgeCount)} ${govMode === 'SINGLE_OWNER' ? 'advisory' : 'active'}`
           }</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">${summary.conflictEdgeCount === 0 ? 'No overlapping duties detected' : 'Overlapping duties in permission graph'}</span>
+            <a href="#settings:people" class="v2-metric-link">SoD Diagnostic →</a>
+          </div>
         </div>
       </div>
 

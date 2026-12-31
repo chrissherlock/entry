@@ -978,23 +978,50 @@ export function renderSystemBlueprintOverview(container) {
     container.innerHTML = `<div class="v2-stack">
       <div class="v2-metrics-strip">
         <div class="v2-metric-cell">
-          <div class="v2-metric-label">Workspaces</div>
-          <div class="v2-metric-value" style="font-size:var(--text-base);">${esc(mods.length)} <span class="v2-muted" style="font-size:var(--text-xs);font-weight:400;">(12 ERP + IAM)</span></div>
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">Workspaces</div>
+            <span class="v2-metric-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+            </span>
+          </div>
+          <div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(mods.length)}</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">12 ERP modules + IAM &amp; settings</span>
+            <a href="#v2-bp-arch-heading" class="v2-metric-link">Architecture Map →</a>
+          </div>
         </div>
         <div class="v2-metric-cell">
-          <div class="v2-metric-label">Screens &amp; Forms</div>
-          <div class="v2-metric-value" style="font-size:var(--text-base);">${esc(totalTabs)} tabs &middot; ${esc(totalActions)} actions</div>
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">Screens &amp; Forms</div>
+            <span class="v2-metric-icon v2-metric-icon--info" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            </span>
+          </div>
+          <div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(totalTabs)} tabs · ${esc(totalActions)} actions</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">Projected from active permission slots</span>
+            <a href="#v2-bp-worldmap-heading" class="v2-metric-link">World Map →</a>
+          </div>
         </div>
         <div class="v2-metric-cell">
-          <div class="v2-metric-label">Total Permissions</div>
-          <div class="v2-metric-value" style="font-size:var(--text-base);">${esc(bp.summary?.totalCapabilities || 0)}</div>
+          <div class="v2-metric-head">
+            <div class="v2-metric-label">Total Permissions</div>
+            <span class="v2-metric-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </span>
+          </div>
+          <div class="v2-metric-value" style="font-size:var(--text-lg);">${esc(bp.summary?.totalCapabilities || 0)}</div>
+          <div class="v2-metric-foot">
+            <span class="v2-metric-sub">Mapped across canonical role matrix</span>
+            <a href="#v2-bp-matrix-heading" class="v2-metric-link">Role Matrix →</a>
+          </div>
         </div>
       </div>
 
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 8px;">
           <div>
-            <h3 style="margin:0;">1. Role Access Matrix (What Each Role Can Access)</h3>
+            <h3 id="v2-bp-matrix-heading" style="margin:0;">1. Role Access Matrix (What Each Role Can Access)</h3>
             <p class="v2-muted" style="margin:2px 0 0;font-size:var(--text-xs);">Click any <strong>cell</strong> to inspect &amp; export a focused Role &times; Workspace report, or click a <strong>role column header</strong> to highlight that role on the World Map.</p>
           </div>
           ${
@@ -1012,7 +1039,7 @@ export function renderSystemBlueprintOverview(container) {
 
       <div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 8px;">
-          <h3 style="margin:0;">2. Permission &rarr; Screen World Map${selectedRoleObj ? ` (Highlighting: ${esc(selectedRoleObj.label)})` : ' (Every Permission Mapped to Every Screen)'}</h3>
+          <h3 id="v2-bp-worldmap-heading" style="margin:0;">2. Permission &rarr; Screen World Map${selectedRoleObj ? ` (Highlighting: ${esc(selectedRoleObj.label)})` : ' (Every Permission Mapped to Every Screen)'}</h3>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <label class="v2-ptree-filter-select">
               <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">Filter Workspace:</span>
@@ -1029,7 +1056,7 @@ export function renderSystemBlueprintOverview(container) {
       </div>
 
       <div>
-        <h3 style="margin:8px 0 8px;">3. 12-Module System Architecture &amp; Event Flows</h3>
+        <h3 id="v2-bp-arch-heading" style="margin:8px 0 8px;">3. 12-Module System Architecture &amp; Event Flows</h3>
         <div class="v2-ptree-wrap">${archSvg}</div>
       </div>
 
