@@ -276,23 +276,28 @@ The authenticated Books receiver must load the original trusted event/journal an
 
 ### Costing replay adjustment event
 
-Where replay changes the carrying cost of a downstream issue that has already been posted, Stock emits a separate typed `STOCK_INVENTORY_COST_REVALUED` event for that affected source movement. This is distinct from reversing the original movement: it records the delta between the immutable posted cost and the recalculated cost. The original sale/issue event and journal remain unchanged.
+Where replay changes the carrying cost of an active, unreversed downstream issue that has already been posted, Stock emits one separate typed `STOCK_INVENTORY_COST_REVALUED` v1 event for that affected issue movement. The corrected source movement itself is not a downstream issue and is handled by its own reverse-and-replace workflow. This event records the difference between the immutable posted issue cost and the recalculated cost; the original affected issue event and journal remain unchanged.
 
-The minimum payload is:
+The canonical v1 payload is defined by [#1205 AC-03.1](https://github.com/chrissherlock/entry/issues/1205) and schema `entry://schemas/books/ledger-event/stock.inventory.cost.revalued/v1`:
 
 | Field | Requirement |
 |---|---|
-| `sourceMovementId` | The immutable Stock issue movement whose cost effect is being adjusted. |
-| `originalBooksEventId` | Books event ID for that movement's original posted cost. |
-| `originalJournalEntryId` | Books journal ID for that original posting. |
-| `costingMethod` | `fifo` `weighted_average`; must match the item's method at the affected movement. |
-| `previousAmountCents` | Positive integer-cent amount in the immutable original event. |
-| `recalculatedAmountCents` | Positive integer-cent amount produced by deterministic replay. |
-| `deltaAmountCents` | Signed integer-cent difference (`recalculatedAmountCents - previousAmountCents`); must equal the server-verified difference. |
-| `parentEventRef` | Durable link to the correction/reversal command and original movement chain. |
-| `reason` | Required correction reason and replay explanation. |
+| `correctionId` | Positive immutable Stock correction identity. |
+| `replayId` | UUID identifying the deterministic replay run. |
+| `itemId` | Positive Stock item identity. |
+| `correctedMovementId` | Immutable source movement being corrected. |
+| `affectedIssueMovementId` | One active, unreversed posted downstream issue whose cost changed. |
+| `correctedMovementBooksEventId` / `correctedMovementJournalEntryId` | Original Books event and journal for the corrected source movement. |
+| `affectedIssueBooksEventId` / `affectedIssueJournalEntryId` | Original Books event and journal for the affected issue. |
+| `correctedMovementEventType` | Original source event type: purchase, sale or count adjustment. |
+| `affectedIssueEventType` | Original issue event type: sale or count adjustment. |
+| `costingMethod` | `fifo` or `weighted_average`; must match the item's immutable costing method. |
+| `recordedCostCents` / `recalculatedCostCents` | Non-negative integer-cent amounts for the affected issue. |
+| `costDeltaCents` | Signed integer-cent difference, exactly `recalculatedCostCents - recordedCostCents`; zero is forbidden. |
 
-Books must load the original trusted event/journal, verify the Stock source identity, entity/ledger, costing method, original amount and exact signed delta, and construct the balanced compensating journal using the original event's validated account roles. Stock must not provide journal lines or choose a different account mapping. Duplicate adjustment events are idempotent; the same source movement and correction lineage cannot be adjusted twice for the same recalculation version. Reconciliation must pair the original posting and every adjustment separately.
+All amounts are in the authenticated Books ledger's functional currency. Currency is deliberately absent from the payload: Books derives it from the resolved ledger, and Stock must not guess it from module defaults or accept a caller-supplied assertion. The envelope idempotency key is exactly `stock:cost-revalue:<correctionId>:<replayId>:<affectedIssueMovementId>`. Entity, ledger and Stock module-instance identity come from authenticated Books request context and signed producer proof, not payload claims.
+
+Books must load both original trusted event/journal pairs, verify Stock source identity, entity/ledger, costing method, original affected-issue amount and exact signed delta, and construct the balanced compensating journal using the original issue event's validated account roles. Stock must not provide journal lines or choose a different account mapping. Duplicate adjustment events are idempotent; the same affected issue and correction/replay lineage cannot be adjusted twice. Reconciliation must pair the original posting and every adjustment separately.
 
 ### State and sequencing
 
