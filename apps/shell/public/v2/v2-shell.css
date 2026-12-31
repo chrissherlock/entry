@@ -1045,6 +1045,22 @@ select.v2-input {
   }
 }
 
+/* Below 440px (all portrait phones), switch cleanly to the user icon + caret
+   so the display name never sits awkwardly truncated with an ellipsis. */
+@container topbar (max-width: 440px) {
+  #v2-user-menu-btn {
+    min-width: var(--target-min);
+    padding: 0 10px;
+    gap: 4px;
+  }
+  #v2-user-menu-btn .v2-user-menu-icon {
+    display: inline-block;
+  }
+  #v2-user-menu-btn #v2-user-label {
+    display: none;
+  }
+}
+
 .v2-sidebar-context,
 .v2-popover-context {
   display: none;
