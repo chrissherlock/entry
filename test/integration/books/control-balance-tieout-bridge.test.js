@@ -287,6 +287,20 @@ test('#1119 AC-04.1: Cent-exact HTTP tie-out for Assets, Payables, Payroll, Proj
     assert.equal(mismatchReport.summary.scopeMismatchCount, 1);
     assert.equal(mismatchReport.summary.overallStatus, 'SCOPE_MISMATCH');
 
+    // Wrong ledgerId from Stock -> SCOPE_MISMATCH, never accept another ledger's balance.
+    const ledgerMismatchReport = await computeControlAccountTieOut(db, {
+      ledgerId,
+      asOfDate: '2027-01-01',
+      fetchSubledgerBalances: async (modKey) =>
+        modKey === 'entry.stock'
+          ? { ...mockResponses['entry.stock'], ledgerId: Number(ledgerId) + 1 }
+          : mockResponses[modKey],
+    });
+    const ledgerMismatchStock = ledgerMismatchReport.items.find((i) => i.ownerModuleKey === 'entry.stock');
+    assert.equal(ledgerMismatchStock.status, 'SCOPE_MISMATCH');
+    assert.equal(ledgerMismatchReport.summary.scopeMismatchCount, 1);
+    assert.equal(ledgerMismatchReport.summary.overallStatus, 'SCOPE_MISMATCH');
+
     // Missing adapter (null) -> UNLINKED, overallStatus MUST NOT be IN_BALANCE
     const unlinkedReport = await computeControlAccountTieOut(db, {
       ledgerId,

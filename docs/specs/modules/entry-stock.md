@@ -216,6 +216,19 @@ stateDiagram-v2
 | `STOCK_INVENTORY_COUNT_ADJUSTED` | Core perpetual-inventory count variance | Shrinkage/COGS expense or inventory asset | Inventory asset or shrinkage/COGS expense | **IMPLEMENTED IN MAIN** — direction-aware signed Books API event with Stock outbox and Books-owned account validation; AC-04.1 reconciliation remains open under #1110. |
 | `STOCK_INVENTORY_MOVEMENT_REVERSED` | Compensating event for an eligible posted Stock movement reversal | Books-derived inverse of the original posting | Books-derived inverse of the original posting | **IMPLEMENTED IN MAIN** — signed typed compensation event; Books validates original posting lineage and derives the inverse journal. |
 
+
+### 5.1 Stock Inventory-Asset Control-Balance Contract (#1036 AC-07.1)
+
+`GET /api/v1/reconciliation/control-balances` returns the `INVENTORY_ASSET` balance for the authenticated ledger and requested `asOf` date.
+
+- **Authoritative balance source:** Sum the exact integer-cent ending values from the ledger-scoped perpetual inventory items, after each item's immutable movement history has been replayed and proven to reconcile with its current Stock projection. Do not use the warehouse `stock_location_balances` / transfer valuation summary for Books control-account reconciliation; that projection is not ledger-scoped. If that unscoped warehouse projection contains a non-zero on-hand or in-transit value, return `503 STOCK_CONTROL_BALANCE_SCOPE_UNAVAILABLE` rather than omit the value or attribute it to an arbitrary ledger.
+- **Scope:** The route requires an authorised positive ledger ID. Item selection, movement replay and pending perpetual-inventory outbox counts are all filtered by that ledger. The returned module GUID is resolved from server-side module identity, never copied from an untrusted query parameter.
+- **As-of limitation:** The current replay contract verifies the complete applied movement sequence. If any movement is later than the requested date, Stock returns `503 STOCK_CONTROL_BALANCE_AS_OF_UNAVAILABLE` rather than presenting today's projection as a historical balance. Invalid calendar dates return `400 STOCK_CONTROL_BALANCE_AS_OF_INVALID`.
+- **Fail-closed valuation:** Missing, malformed, inconsistent or non-reconciling immutable movement evidence, or a mismatch between replay output and the current item projection, prevents a balance response. Stock must not turn an unavailable valuation into zero.
+- **Pending deliveries:** `pendingOutboxCount` counts only `stock_inventory_outbox` rows in the requested ledger whose effective date is on or before the as-of date and whose state is pending, failed or dead-lettered. The legacy consumables `stock_outbox` has no ledger ownership field and is deliberately excluded from this ledger-scoped perpetual-inventory control balance. `pendingOutboxNetCents` remains zero under the current Books subledger bridge contract.
+- **Books boundary:** Books consumes this response over the published HTTP control-balance bridge (#1119). This endpoint does not create journals or change the Books bridge implementation.
+- **Verification:** `test/integration/modules/stock/control-balance-endpoint.test.js` covers non-zero cent-exact valuation, entity and ledger isolation, pending delivery count, fail-closed unscoped in-transit warehouse value, unsupported historical as-of dates and invalid dates. `test/integration/books/control-balance-tieout-bridge.test.js` verifies that Books rejects stale and mismatched subledger scope metadata.
+
 ---
 
 ## 6. Database Schema & Persistence Architecture
