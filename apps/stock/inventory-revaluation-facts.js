@@ -41,7 +41,10 @@ export function deriveStockCostRevaluationFacts({
   correctedReplay,
   postingLineage,
 } = {}) {
-  if (!Number.isSafeInteger(correctionId) || correctionId <= 0) {\n    fail('A positive safe-integer correction ID is required for Stock cost revaluation.', 'STOCK_COST_REVALUATION_LINEAGE_INVALID', { label: 'correction' });\n  }\n  const resolvedCorrectionId = correctionId;
+  if (!Number.isSafeInteger(correctionId) || correctionId <= 0) {
+    fail('A positive safe-integer correction ID is required for Stock cost revaluation.', 'STOCK_COST_REVALUATION_LINEAGE_INVALID', { label: 'correction' });
+  }
+  const resolvedCorrectionId = correctionId;
   const resolvedItemId = positiveId(itemId, 'item');
   const resolvedCorrectedMovementId = positiveId(correctedMovementId, 'corrected movement');
   if (typeof replayId !== 'string' || !UUID_PATTERN.test(replayId)) {
