@@ -40,6 +40,8 @@ test('#1197 & #1131: interaction registry traces every Books command, every supp
   assert.equal(costRevaluation?.followUpIssue, '#1205');
   assert.equal(costRevaluation?.receiver.owner, 'entry.books');
   assert.equal(costRevaluation?.payloadSchema?.$id, 'entry://schemas/books/ledger-event/stock.inventory.cost.revalued/v1');
+  assert.ok(!costRevaluation.payloadSchema.required.includes('currency'), 'Books derives functional currency from the authenticated ledger');
+  assert.ok(!Object.hasOwn(costRevaluation.payloadSchema.properties, 'currency'), 'Stock cannot assert ledger currency in the event payload');
   for (const contract of coreStockEvents) {
     assert.equal(contract.producer.outboxTable, 'stock_inventory_outbox');
     assert.equal(contract.disposition, 'PARTIAL');
