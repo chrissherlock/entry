@@ -742,7 +742,7 @@ test('#1202: Stock reverses posted sale, count-shrinkage and count-overage movem
       }, 1);
       const purchase = inventory.recordInventoryPurchase(item.id, {
         movementDate: '2026-12-30', quantity: 5, unitCostCents: 1000, offsetAccountId: 1100,
-      }, 1, null, `stock-reversal-${scenario.name}-purchase`);
+      }, 1, null, `stock-reversal-${scenario.name.replaceAll(' ', '-')}-purchase`);
       const purchaseMovementId = db.prepare('SELECT id FROM inventory_movements WHERE item_id = ? ORDER BY id ASC LIMIT 1').get(item.id).id;
       db.prepare("UPDATE stock_inventory_outbox SET status = 'posted', ledger_event_id = 730, journal_entry_id = 930 WHERE id = ?").run(purchase.posting.outboxEventId);
       db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 930 WHERE id = ?").run(purchaseMovementId);
@@ -756,7 +756,7 @@ test('#1202: Stock reverses posted sale, count-shrinkage and count-overage movem
       const reversed = inventory.reverseInventoryMovement(originalMovementId, {
         reversalDate: '2026-12-31',
         reason: `Reverse posted Stock ${scenario.name} movement.`,
-      }, 1, null, `stock-reversal-${scenario.name}-reverse`);
+      }, 1, null, `stock-reversal-${scenario.name.replaceAll(' ', '-')}-reverse`);
       assert.equal(reversed.item.quantityOnHand, beforeCorrection.quantityOnHand, scenario.name);
       assert.equal(reversed.item.totalValueCents, beforeCorrection.totalValueCents, scenario.name);
       assert.equal(reversed.item.unitCostCents, beforeCorrection.unitCostCents, scenario.name);
