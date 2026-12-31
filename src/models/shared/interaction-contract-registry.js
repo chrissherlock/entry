@@ -171,7 +171,8 @@ const EVENT_PRODUCER_TRACE = Object.freeze({
   STOCK_INVENTORY_SOLD: { sourcePath: 'apps/stock/inventory-service.js', outboxTable: 'stock_inventory_outbox', disposition: 'PARTIAL', followUpIssue: '#1110' },
   STOCK_INVENTORY_COUNT_ADJUSTED: { sourcePath: 'apps/stock/inventory-service.js', outboxTable: 'stock_inventory_outbox', disposition: 'PARTIAL', followUpIssue: '#1110' },
   STOCK_INVENTORY_MOVEMENT_REVERSED: { sourcePath: 'apps/stock/inventory-service.js', outboxTable: 'stock_inventory_outbox', disposition: 'PARTIAL', followUpIssue: '#1202' },
-  STOCK_INVENTORY_COST_REVALUED: { sourcePath: 'apps/stock/inventory-service.js', outboxTable: 'stock_inventory_outbox', disposition: 'PARTIAL', followUpIssue: '#1205' },
+  // Contract-only under #1205 AC-03.1; no production event producer/outbox exists until later ACs.
+  STOCK_INVENTORY_COST_REVALUED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1205' },
   STOCK_CONSUMABLE_PURCHASED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   STOCK_CONSUMABLE_CONSUMED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   STOCK_CONSUMABLE_ADJUSTED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
