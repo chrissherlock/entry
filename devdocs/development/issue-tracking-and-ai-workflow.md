@@ -521,7 +521,7 @@ That explicit progression instruction authorises a batch of at least the stated 
 
 For every explicitly authorised progression batch, the agent must:
 1. Refresh the issue, parent/child hierarchy, progress dashboard, linked PRs, dependencies, current source and relevant domain/security documents; establish the real current state rather than trusting chat history.
-2. Select outstanding gates in dependency order, prioritising prerequisites and coherent work that can be implemented, reviewed and verified together.
+2. Select outstanding gates from the currently eligible dependency waves, prioritising prerequisites and conflict-safe lanes. Inspect related gates together where useful, but preserve the one-gate-at-a-time implementation and CI cadence within each lane.
 3. Split a gate when it combines independently implementable or verifiable outcomes. Preserve the original ID and record the split/disposition; add new stable sub-gate IDs to the issue and dashboard.
 4. Add genuinely new acceptance criteria discovered through investigation, implementation, code review, security analysis, testing or integration. Update the issue body and its in-description progress section in the same work session.
 5. Implement, review and execute the evidence required by each gate. A gate counts toward the requested batch only when its stated acceptance condition is met and its evidence is recorded; authored code or tests alone do not count.
