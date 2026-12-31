@@ -137,17 +137,26 @@ for (const costingMethod of ['fifo', 'weighted_average']) {
 }
 
 test('revaluation derivation omits zero-delta issues and excludes unposted issues from Books facts but includes their replay delta in conservation', () => {
-  const data = fixture('weighted_average', 2000);
-  const evidence = data.evidence.map((row) => row.movementId === 4
-    ? { ...row, postingStatus: 'pending', outboxStatus: 'pending', booksEventId: null, journalEntryId: null, outboxJournalEntryId: null }
-    : row);
-  const issueCosts = data.correctedReplay.issueCosts.map((issue) => issue.movementId === 4
-    ? { ...issue, costDeltaCents: 0, replayedCostCents: issue.recordedCostCents }
-    : issue);
-  const correctedReplay = {
-    ...data.correctedReplay,
-    issueCosts,
-    totalValueCents: data.baselineReplay.totalValueCents + 1000,
+  const movements = [
+    movement(1, 'purchase', 2, 1000, 2000, 'weighted_average', { receiptLayerId: 'layer-1' }),
+    movement(2, 'sale', -2, 1000, 2000, 'weighted_average'),
+    movement(3, 'purchase', 2, 3000, 6000, 'weighted_average', { receiptLayerId: 'layer-3' }),
+    movement(4, 'sale', -1, 3000, 3000, 'weighted_average'),
+  ];
+  const baselineReplay = replayInventoryCosting({ costingMethod: 'weighted_average', movements });
+  const correctedReplay = replayInventoryCosting({
+    costingMethod: 'weighted_average',
+    movements,
+    correction: { movementId: 1, unitCostCents: 2000, totalCostCents: 4000 },
+  });
+  const evidence = movements.map((row, index) => postedEvidence(row, index + 1));
+  evidence[3] = {
+    ...evidence[3],
+    postingStatus: 'pending',
+    outboxStatus: 'pending',
+    booksEventId: null,
+    journalEntryId: null,
+    outboxJournalEntryId: null,
   };
   const result = deriveStockCostRevaluationFacts({
     correctionId: 72,
@@ -156,13 +165,15 @@ test('revaluation derivation omits zero-delta issues and excludes unposted issue
     correctedMovementId: 1,
     costingMethod: 'weighted_average',
     movements: evidence,
-    baselineReplay: data.baselineReplay,
+    baselineReplay,
     correctedReplay,
   });
   assert.deepEqual(result.facts.map((fact) => fact.payload.affectedIssueMovementId), [2]);
   assert.equal(result.facts.length, 1);
+  assert.equal(correctedReplay.issueCosts.find((issue) => issue.movementId === 4).costDeltaCents, 0);
+  assert.equal(result.conservation.downstreamIssueDeltaCents, 2000);
+  assert.equal(result.conservation.endingInventoryValueDeltaCents, 0);
 });
-
 test('revaluation derivation fails closed when a changed posted issue lacks an acknowledged original Books posting pair', () => {
   const data = fixture('fifo', 2000);
   const evidence = data.evidence.map((row) => row.movementId === 2
