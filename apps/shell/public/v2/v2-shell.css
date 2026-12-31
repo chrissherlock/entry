@@ -54,16 +54,23 @@ a {
   flex-direction: column;
 }
 
-/* ── Slim Top Context Bar (Max 4 Regions) ──────────────────────────────────── */
+/* ── Slim Top Context Bar (Deterministic 4-Region CSS Grid + Container Queries) ─ */
+.v2-topbar-container {
+  container-type: inline-size;
+  container-name: topbar;
+  width: 100%;
+  flex: 0 0 auto;
+}
+
 .v2-topbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "brand context duty user";
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-12);
+  column-gap: var(--space-16);
   padding: var(--space-8) var(--space-20);
   background: var(--ux-surface);
   border-bottom: 1px solid var(--ux-border);
-  flex-wrap: nowrap;
   max-width: 100%;
   box-sizing: border-box;
 }
@@ -74,12 +81,25 @@ a {
   gap: var(--space-8);
   min-width: 0;
   flex-wrap: nowrap;
-  flex: 0 0 auto;
+}
+
+.v2-topbar-region--brand {
+  grid-area: brand;
 }
 
 .v2-topbar-region--context {
-  flex: 1 1 auto;
+  grid-area: context;
   justify-content: center;
+}
+
+.v2-topbar-region--duty {
+  grid-area: duty;
+  justify-content: flex-end;
+}
+
+.v2-topbar-region--user {
+  grid-area: user;
+  justify-content: flex-end;
 }
 
 .v2-brand {
@@ -934,23 +954,84 @@ select.v2-input {
   display: none !important;
 }
 
-@media (max-width: 1120px) {
+/* ── Container-Queried Topbar Grid Reflow (Zero Accidental Wrapping) ───────── */
+@container topbar (max-width: 1080px) {
   .v2-topbar {
-    padding: var(--space-8) var(--space-12);
-    gap: var(--space-8);
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand   .    user"
+      "context context duty";
+    row-gap: 8px;
+    column-gap: 0;
+    padding: var(--space-8) var(--space-16);
   }
-  .v2-topbar-region {
+  .v2-topbar-region--brand {
+    padding-right: var(--space-12);
+  }
+  .v2-topbar-region--context {
+    justify-content: flex-start;
+    padding-right: var(--space-12);
+    padding-top: 8px;
+    border-top: 1px solid var(--ux-border);
+  }
+  .v2-topbar-region--duty {
+    justify-content: flex-end;
+    padding-top: 8px;
+    border-top: 1px solid var(--ux-border);
+  }
+}
+
+@container topbar (max-width: 560px) {
+  .v2-topbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand   .       user"
+      "context context context"
+      "duty    duty    duty";
+    row-gap: 6px;
+    column-gap: 0;
+    padding: 6px var(--space-12);
+  }
+  .v2-topbar-region--brand {
+    gap: 6px;
+    padding-right: 6px;
+  }
+  .v2-brand {
+    gap: 6px;
+    font-size: 0.95rem;
+  }
+  .v2-brand .entry-brand-logo {
+    width: 24px;
+    height: 24px;
+  }
+  .v2-topbar-region--user {
     gap: 6px;
   }
-  .v2-topbar-tag {
-    padding: 3px 7px;
+  #v2-help-btn {
+    display: none;
   }
-  .v2-topbar-tag--interactive {
-    padding: 4px 8px;
+  #v2-user-menu-btn {
+    min-width: 44px;
+    padding: 0 8px;
   }
   #v2-user-label {
-    max-width: 104px;
+    max-width: 56px;
   }
+  .v2-topbar-region--context {
+    justify-content: space-between;
+    padding-right: 0;
+    padding-top: 6px;
+    border-top: 1px solid var(--ux-border);
+  }
+  .v2-topbar-region--duty {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    padding-top: 0;
+    border-top: none;
+  }
+}
+
+@media (max-width: 1120px) {
   .v2-sidebar {
     width: 220px;
     flex-basis: 220px;
@@ -965,37 +1046,6 @@ select.v2-input {
 }
 
 @media (max-width: 960px) {
-  .v2-topbar {
-    flex-wrap: wrap;
-    padding: var(--space-8) var(--space-16);
-    row-gap: 8px;
-    column-gap: var(--space-8);
-  }
-  .v2-topbar-region--brand {
-    order: 1;
-  }
-  .v2-topbar-region--user {
-    order: 2;
-    margin-left: auto;
-  }
-  .v2-topbar-region--context {
-    order: 3;
-    flex: 1 1 auto;
-    justify-content: flex-start;
-    padding-top: 8px;
-    border-top: 1px solid var(--ux-border);
-  }
-  .v2-topbar-region--duty {
-    order: 4;
-    flex: 0 1 auto;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    padding-top: 8px;
-    border-top: 1px solid var(--ux-border);
-  }
-  .v2-context-name {
-    max-width: 48vw;
-  }
   .v2-main {
     padding: var(--space-16);
   }
@@ -1011,49 +1061,6 @@ select.v2-input {
 }
 
 @media (max-width: 520px) {
-  .v2-topbar {
-    padding: 6px var(--space-12);
-    row-gap: 6px;
-    column-gap: 6px;
-  }
-  .v2-topbar-region--brand {
-    gap: 6px;
-  }
-  .v2-brand {
-    gap: 6px;
-    font-size: 0.95rem;
-  }
-  .v2-brand .entry-brand-logo {
-    width: 24px;
-    height: 24px;
-  }
-  .v2-topbar-region--user {
-    flex: 0 1 auto;
-    min-width: 0;
-  }
-  #v2-help-btn {
-    display: none;
-  }
-  #v2-user-menu-btn {
-    min-width: 44px;
-    padding: 0 8px;
-  }
-  #v2-user-label {
-    max-width: 56px;
-  }
-  .v2-topbar-region--context {
-    flex: 1 0 100%;
-    padding-top: 6px;
-  }
-  .v2-topbar-region--duty {
-    flex: 1 0 100%;
-    justify-content: flex-start;
-    padding-top: 0;
-    border-top: none;
-  }
-  .v2-context-name {
-    max-width: 64vw;
-  }
   .v2-main {
     padding: var(--space-12);
   }

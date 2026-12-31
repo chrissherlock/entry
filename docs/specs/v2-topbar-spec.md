@@ -24,8 +24,8 @@ The **v2.0 Daintree Top Context Bar** (`<header class="v2-topbar" role="banner">
 
 ### Design Principles
 - **Quiet Enterprise Aesthetic:** Status and duty tags use crisp `6px` rounded bordered containers with `6px` semantic status dots—never puffy pill badges, never saturated background fills that distract from financial figures, and never dark-mode muddy brown fills.
-- **Strict Single-Row Desktop Guarantee:** On desktop and compact desktop viewports (`> 960px`, including `1024×768`), the top bar **must remain a single horizontal row (`height <= 68px`)**. Right-hand utility controls must never drop onto a second row on the left.
-- **Structured Two-Tier Mobile/Tablet Reflow:** At `<= 960px`, CSS flexbox `order` keeps navigation and user controls anchored on the primary top row while workspace context and duty/view tags tuck cleanly into a subtle bordered secondary strip underneath.
+- **Strict Single-Row Desktop Guarantee:** On wide desktop viewports (`> 1080px`), the top bar uses CSS Grid (`grid-template-areas: "brand context duty user"`) and **must remain a single horizontal row (`height <= 68px`)**. Right-hand utility controls never drop onto a second row on the left.
+- **Deterministic Container-Queried CSS Grid Reflow (Zero `flex-wrap` Drift):** Rather than relying on unpredictable `flex-wrap` + `order` hacks, `.v2-topbar-container` establishes a CSS container (`container-type: inline-size; container-name: topbar;`) so `.v2-topbar` transitions atomically between explicit `grid-template-areas` at `<= 1080px` (2-tier grid with an unbroken full-width hairline) and `<= 560px` (3-tier phone grid). Workspace context can **never** sneak onto Row 1 beside the user menu.
 - **Maximum Accessibility (WCAG 2.2 AA/AAA):** Every interactive control is a native `<button>` or `<a>`, keyboard-operable, labeled for screen readers, high-contrast (`>= 12.8:1` Dark / `16.4:1` Light), and sized to `>= 44×44px` on primary touch targets.
 - **Strict CSP Compliance:** Zero inline `onclick`/`style` attributes and zero `<script>`/`<foreignObject>` elements in SVGs.
 
@@ -132,15 +132,14 @@ The numbered items below match callout pins **①–⑨** in [`topbar-anatomy-de
 
 ![Entry.ERP v2.0 Daintree — Top Bar Responsive Breakpoint Matrix](wireframes/v2-topbar/topbar-responsive-breakpoints.svg)
 
-### 5.1 Breakpoint Matrix
+### 5.1 Container-Queried CSS Grid Breakpoint Matrix
 
-| Band | Media Query | Target Devices / Viewports | Topbar Layout & Geometry Contract |
+| Band | Container Query / Media Query | Target Devices / Viewports | CSS Grid `grid-template-areas` & Geometry Contract |
 |---|---|---|---|
-| **Band 1: Wide Desktop** | `> 1120px` | `1280×720`, `1366×768`, `1440×900`, `1920×1080`, iPad Pro Landscape (`1194×834`) | **Single row** (`flex-wrap: nowrap`, `height <= 68px`). Padding `8px 20px`, gap `12px`, `#v2-user-label` max `150px`. |
-| **Band 2: Compact Desktop** | `961px – 1120px` | `1024×768`, iPad Mini Landscape (`1024×768`), half-screen laptop windows | **Single row** (`flex-wrap: nowrap`, `height <= 68px`). Padding `8px 12px`, gap `8px`, region gap `6px`, tag padding `3px 7px`, `#v2-user-label` max `104px`, workspace name elides gracefully. |
-| **Band 3: Tablet & Compact** | `521px – 960px` | `800×600`, iPad Mini Portrait (`768×1024`), iPad Pro Portrait (`834×1194`), landscape phones (`667×375`, `800×360`, `844×390`, `915×412`) | **Structured 2-tier bar** (`flex-wrap: wrap`). **Row 1:** Brand (`order: 1`) left + User controls (`order: 2; margin-left: auto`) right. **Row 2 (bordered top):** Context (`order: 3`) left + Duty/View (`order: 4`) right. Sidebar auto-collapses into fixed overlay drawer. |
-| **Band 4: Phone Portrait** | `<= 520px` | Compact Android (`360×800`), iPhone SE (`375×667`), iPhone 14/15 (`390×844`), Pixel 7 (`412×915`) | **Primary row stays single-row even at `360px`:** `#v2-help-btn` hidden (available in `#v2-user-menu`), logo `24×24px`, `#v2-user-label` max `56px` (`~316px` total width `<= 360px`). Context and Duty strips stack cleanly at `100%` width below. |
-| **Band 5: Short Landscape** | `max-height: 450px` & `orientation: landscape` | Phones rotated sideways (`667×375`, `800×360`, `844×390`, `915×412`) | Compacts vertical padding (`6px 12px`) to preserve vertical workbench viewport height while keeping `44×44px` primary touch targets. |
+| **Band 1: Wide Desktop** | `@container topbar (> 1080px)` | `1280×720`, `1366×768`, `1440×900`, `1920×1080`, iPad Pro Landscape (`1194×834`) | **Single row:** `"brand context duty user"` (`auto minmax(0, 1fr) auto auto`, `height <= 68px`). Padding `8px 20px`, column-gap `16px`. |
+| **Band 2: Compact Desktop & Tablet** | `@container topbar (max-width: 1080px)` | `1024×768`, `800×600`, iPad Mini (`768×1024` / `1024×768`), iPad Pro Portrait (`834×1194`), landscape phones (`667×375`–`915×412`) | **Deterministic 2-row Grid:** Row 1 `"brand . user"` (brand flush left, user flush right), Row 2 `"context context duty"` (`column-gap: 0` so `border-top` forms one continuous unbroken hairline; `context` left, `duty` right). |
+| **Band 3: Phone Portrait** | `@container topbar (max-width: 560px)` | Compact Android (`360×800`), iPhone SE (`375×667`), iPhone 14/15 (`390×844`), Pixel 7 (`412×915`) | **Deterministic 3-row Grid:** Row 1 `"brand . user"` (`#v2-help-btn` folded into `#v2-user-menu`, logo `24px`, `#v2-user-label` max `56px`), Row 2 `"context context context"` (name left, `PROD` right), Row 3 `"duty duty duty"` (duty & view tags flush left). |
+| **Band 4: Short Landscape** | `@media (max-height: 450px) and (orientation: landscape)` | Phones rotated sideways (`667×375`, `800×360`, `844×390`, `915×412`) | Compacts vertical padding (`6px 12px`) to preserve vertical workbench height while keeping `44×44px` primary touch targets. |
 
 ### 5.2 Live Window-Resize & Orientation State Synchronization
 Handled in `apps/shell/public/v2/v2-shell.js` with zero page reload and zero inline styles:
