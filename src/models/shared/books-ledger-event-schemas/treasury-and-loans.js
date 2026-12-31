@@ -810,8 +810,8 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
  LOAN_OPENING_RECORDED: registration({
   contractId: 'books.event.loan.opening.recorded.v1', eventType: 'LOAN_OPENING_RECORDED',
   schemaId: 'entry://schemas/books/ledger-event/loan.opening.recorded/v1', schemaSha256: 'fa4c8758c125843b127b497830ad5f2c3c3a3fc371e02085bc80653a94397135',
-  businessOwner: 'entry.loan', implementationStatus: 'PARTIAL', producers: [{"module":"entry.loan","sourcePath":"apps/loans/corporate-debt-service.js","sourceActionRef":"drawdownTranche()","outboxTable":"loan_events_outbox"}],
-  evidence: ["apps/loans/corporate-debt-service.js::drawdownTranche()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js"], schema: {
+  businessOwner: 'entry.loan', implementationStatus: 'PARTIAL', producers: [{"module":"entry.loan","sourcePath":"apps/loans/corporate-debt-service.js","sourceActionRef":"drawTranche()","outboxTable":"loan_events_outbox"}],
+  evidence: ["apps/loans/corporate-debt-service.js::drawTranche()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js"], schema: {
     "$id": "entry://schemas/books/ledger-event/loan.opening.recorded/v1",
     "type": "object",
     "additionalProperties": false,
