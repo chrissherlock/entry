@@ -22,6 +22,7 @@ import {
   UntrustedServiceUrlError,
 } from '../../packages/shared-config/index.js';
 import { dispatchStockInventoryOutbox } from './outbox-dispatcher.js';
+import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
 import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
 import { replayStockInventoryOutbox, StockOutboxRecoveryError } from './outbox-recovery.js';
 
@@ -39,6 +40,8 @@ export function createStockApp({
   requireSubrole,
   requireAppAccess,
   getLedgerId,
+  resolveModuleGuid = null,
+  fetchImpl = null,
   inMemory = false,
   outboxRetryPolicy = null,
 } = {}) {
@@ -87,12 +90,62 @@ export function createStockApp({
   function requireAuthorizedLedgerId(req) {
     const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
     if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
-      throw new HttpError('An authorized ledger context is required for Stock accounting operations.', 403);
+      throw new HttpError(
+        'An authorized ledger context is required for Stock accounting operations.',
+        403,
+        'STOCK_LEDGER_CONTEXT_REQUIRED'
+      );
     }
     return ledgerId;
   }
 
+  function normalizeModuleGuid(value) {
+    if (value === null || value === undefined) return null;
+    const trimmed = String(value).trim();
+    return trimmed ? trimmed.toLowerCase() : null;
+  }
+
+  function resolveTrustedStockModuleGuid(req) {
+    if (typeof resolveModuleGuid === 'function') {
+      const resolved = normalizeModuleGuid(resolveModuleGuid(req));
+      if (resolved) return resolved;
+    }
+    const modules = req.ctx?.system?.modules || req.system?.modules || [];
+    if (Array.isArray(modules)) {
+      const stockMod = modules.find((m) => {
+        const type = String(m?.moduleType || m?.moduleKey || '').trim().toLowerCase();
+        return type === 'stock' || type === 'entry.stock';
+      });
+      if (stockMod?.moduleGuid) {
+        return normalizeModuleGuid(stockMod.moduleGuid);
+      }
+    }
+    return normalizeModuleGuid(req.identityContext?.tenantErpGuid || req.system?.erpGuid || null);
+  }
+
+  function assertTrustedStockModuleGuid(req) {
+    const trustedGuid = resolveTrustedStockModuleGuid(req);
+    const headerGuid = normalizeModuleGuid(req.headers?.['x-module-guid']);
+    const bodyGuid = normalizeModuleGuid(req.body?.moduleGuid);
+    if (headerGuid && (!trustedGuid || headerGuid !== trustedGuid)) {
+      throw new HttpError(
+        'Caller-supplied X-Module-Guid does not match the authoritative server-configured Stock module GUID.',
+        403,
+        'STOCK_MODULE_GUID_SPOOFING_REJECTED'
+      );
+    }
+    if (bodyGuid && (!trustedGuid || bodyGuid !== trustedGuid)) {
+      throw new HttpError(
+        'Caller-supplied moduleGuid does not match the authoritative server-configured Stock module GUID.',
+        403,
+        'STOCK_MODULE_GUID_SPOOFING_REJECTED'
+      );
+    }
+    return trustedGuid;
+  }
+
   async function dispatchInventoryOutbox(req, stockDb, ledgerId, limit = 25) {
+    const moduleGuid = assertTrustedStockModuleGuid(req);
     const baseUrl = resolveTrustedErpBooksBaseUrl(req);
     const authHeaders = {};
     if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
@@ -101,7 +154,8 @@ export function createStockApp({
       requestPrefix: 'req_stk_inv',
       erpBooksBaseUrl: baseUrl,
       authHeaders,
-      moduleGuid: req.headers['x-module-guid'] || req.body?.moduleGuid || null,
+      moduleGuid,
+      ...(typeof fetchImpl === 'function' ? { fetchImpl } : {}),
       limit,
       ledgerId,
       retryPolicy: outboxRetryPolicy,
@@ -314,7 +368,8 @@ export function createStockApp({
 
   // Issue #28: Multi-Location Warehouses, UoM Conversions, Transfers, Adjustments & Landed Costs
   const handleWhErr = (res, err) =>
-    res.status(err instanceof WarehouseError ? err.status : 500).json({ error: err.message, code: err.code || 'WAREHOUSE_ERROR' });
+    res.status(err instanceof WarehouseError || err instanceof HttpError ? err.status : 500)
+      .json({ error: err.message, code: err.code || 'WAREHOUSE_ERROR' });
 
   router.post('/api/v1/locations', requireAuth, (req, res) => {
     try {
@@ -469,8 +524,9 @@ export function createStockApp({
   router.post('/api/v1/outbox/dispatch', requireAuth, requireStockOutboxReleaser, async (req, res) => {
     try {
       const { stockDb } = getStockContext(req);
-      const baseUrl = resolveTrustedErpBooksBaseUrl(req);
       const ledgerId = requireAuthorizedLedgerId(req);
+      const moduleGuid = assertTrustedStockModuleGuid(req);
+      const baseUrl = resolveTrustedErpBooksBaseUrl(req);
       const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
@@ -480,7 +536,8 @@ export function createStockApp({
         requestPrefix: 'req_stk',
         erpBooksBaseUrl: baseUrl,
         authHeaders,
-        moduleGuid: req.headers['x-module-guid'] || req.body?.moduleGuid || null,
+        moduleGuid,
+        ...(typeof fetchImpl === 'function' ? { fetchImpl } : {}),
         limit: req.body?.limit || 25,
         ledgerId,
       });

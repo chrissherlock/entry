@@ -67,6 +67,7 @@ test('#1202: Stock HTTP reversal creates one compensating movement and Books rev
     requireSubrole: createRequireSubroleMiddleware((req) => resolveActorCapabilities({ customCapabilities: req.user?.capabilities || [], activeDuty: 'operational' })),
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => 1,
+    resolveModuleGuid: () => '7f8a2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d',
     inMemory: true,
     outboxRetryPolicy: { nextRetryAt: () => new Date(0).toISOString() },
   }));
