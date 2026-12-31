@@ -73,10 +73,16 @@ Keep each pointer short. Put all policy text in `AGENTS.md`. Keep vocabulary dat
 
 ## Granular acceptance-gate execution
 
-For issue work, complete one granular acceptance gate at a time. After each gate, update and re-fetch the GitHub issue, then pause and report the exact changes, tests, results, recorded evidence and CI state. Continue to the next authorised gate after the report unless a blocker or material decision requires user input.
+The authoritative AI rule is in `AGENTS.md`; the canonical issue-resolution standard defines the same controlled cadence. Complete one granular gate at a time:
 
-While CI for the current gate is pending, inspect and plan the next gate only. Do not implement it until the current gate's required CI passes for the exact commit or PR head. If CI fails, is cancelled or reveals flaky tests, stop and resolve or rerun verification before advancing. A green run for an earlier commit does not validate later changes. This policy protects failure attribution and avoids stacking unverified work.
+1. Complete the current gate and run focused tests.
+2. Update and re-fetch the GitHub issue and its progress evidence.
+3. Pause and report exactly what changed, what was tested, the result, the evidence and CI state; then submit the change for CI.
+4. While CI runs, inspect dependencies and prepare a bounded plan for the next gate, but do not implement it.
+5. Advance only after all required CI passes for the exact current commit/PR head.
+6. On failure, cancellation or flaky tests, stop and resolve/rerun the current gate before advancing.
 
+The report is a transparency pause, not a request for another prompt. Parallel CI jobs are appropriate when they validate the same unchanged commit; overlapping implementation of successive gates is not.
 ## Checks
 
 Run both checks after edits to documentation, user-facing text or AI directives.
