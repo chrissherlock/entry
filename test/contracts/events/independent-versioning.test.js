@@ -67,7 +67,7 @@ test('#1265 AC-03.2: business-event v1 remains independently valid inside securi
 
   // An unsupported envelope wire version fails independently even though the
   // business event remains a supported v1 contract.
-  assert.notEqual(verifyCrossModuleEnvelope(securityEnvelope.replace(/^v2\\./, 'v3.'), {
+  assert.notEqual(verifyCrossModuleEnvelope(securityEnvelope.replace('v2.', 'v3.'), {
     expectedRecipientModule: 'entry.books',
     secret: SECRET,
   }).valid, true);
