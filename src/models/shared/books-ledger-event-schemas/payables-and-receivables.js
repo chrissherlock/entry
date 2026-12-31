@@ -84,7 +84,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   PAYABLES_PAYMENT_DISPATCHED: registration({
     contractId: 'books.event.payables.payment.dispatched.v1', eventType: 'PAYABLES_PAYMENT_DISPATCHED',
-    schemaId: 'entry://schemas/books/ledger-event/payables.payment.dispatched/v1', schemaSha256: 'f68c974bd3fbdde42b98c6fd2e7ec608f15be19f855745c956c2a639cde799eb',
+    schemaId: 'entry://schemas/books/ledger-event/payables.payment.dispatched/v1', schemaSha256: '7e0565eaa939b29f4b541de09c5bb48dfc2c466f149acd861f0214ee2531ed50',
     implementationStatus: 'DECLARED_ONLY', producers: [],
     evidence: ["src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
@@ -707,7 +707,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   AR_CASH_RECEIVED: registration({
     contractId: 'books.event.ar.cash.received.v1', eventType: 'AR_CASH_RECEIVED',
-    schemaId: 'entry://schemas/books/ledger-event/ar.cash.received/v1', schemaSha256: 'cf8ac22ada5d68f7891b36192483e213acfff0b37a901f951988c1710ecd0446',
+    schemaId: 'entry://schemas/books/ledger-event/ar.cash.received/v1', schemaSha256: '2632468eef90bb885b690699bb95fdd1a09c1ef9d4cca4d96395e4ddaff5a002',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"recordReceipt()","outboxTable":"ar_events_outbox"}],
     evidence: ["apps/receivables/service.js::recordReceipt()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
@@ -816,7 +816,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   AR_BAD_DEBT_PROVISION: registration({
     contractId: 'books.event.ar.bad.debt.provision.v1', eventType: 'AR_BAD_DEBT_PROVISION',
-    schemaId: 'entry://schemas/books/ledger-event/ar.bad.debt.provision/v1', schemaSha256: '0b09c58b4f0e49d1463377981d97334b6e0ecee14fc37837bf868cc48cdf6b22',
+    schemaId: 'entry://schemas/books/ledger-event/ar.bad.debt.provision/v1', schemaSha256: '15ed757547054f93f038ed601dff6a53fe98599af493844953b3027537c3429b',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"createBadDebtProvision()","outboxTable":"ar_events_outbox"}],
     evidence: ["apps/receivables/service.js::createBadDebtProvision()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
