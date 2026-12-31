@@ -33,6 +33,7 @@ import {
 import {
   ACCOUNT_ACCESS_TIER_CATALOG,
   CAPABILITY_REGISTRY,
+  INTER_MODULE_REFERENCE_PICKERS,
   SENSITIVE_FIELD_GROUPS,
   buildSodEdges,
   getDirectPrerequisites,
@@ -45,6 +46,7 @@ import {
 import {
   SUBROLE_CATALOG,
   SUBROLE_REGISTRY,
+  MIN_SUBROLE_FOR_CAPABILITY,
   evaluateSubroleSod,
   resolveSubrolesFromCapabilities,
 } from './models/auth/subrole-registry.js';
@@ -2383,6 +2385,13 @@ export function createApp(dbOrCatalog, options = {}) {
       },
       governanceMode,
       blueprint,
+      subroleCatalog: SUBROLE_CATALOG,
+      subroleSummary: {
+        totalSubroles: Object.keys(SUBROLE_REGISTRY).length,
+        totalResources: SUBROLE_CATALOG.reduce((sum, m) => sum + (m.resources?.length || 0), 0),
+        minSubroleByCapability: MIN_SUBROLE_FOR_CAPABILITY,
+      },
+      interModulePickers: INTER_MODULE_REFERENCE_PICKERS,
       requestId: req.requestId || '',
     });
   });
