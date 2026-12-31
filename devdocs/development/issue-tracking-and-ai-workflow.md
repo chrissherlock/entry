@@ -157,12 +157,15 @@ For each granular gate, provide enough precision to execute and assess it withou
 
 Keep gate wording concise. Put shared scope, dependencies and verification conventions once at the parent group when they genuinely apply to all its sub-gates; do not repeat long descriptions in every row. Link to canonical technical explanations rather than copying them into the issue.
 
-**Choose the right granularity:**
-- A gate should represent one coherent outcome with a clear pass/fail decision and evidence.
-- Split a gate when it combines materially different behaviours, ownership boundaries, dependencies, mutation boundaries or verification methods that could pass or fail independently.
-- Keep related checks together when they jointly establish one invariant and can be implemented and verified coherently.
-- Do not create a gate for every file, code edit, test assertion or implementation step. Do not split gates merely to increase the progress denominator or make apparent progress.
-- Preserve the issue's agreed scope and stable IDs. If a genuine split, merge or wording correction is needed, update Acceptance criteria and the live progress dashboard together and recalculate the eligible denominator.
+**Choose the right granularity — one independently testable behaviour per criterion:**
+- A criterion or granular sub-gate MUST describe one observable behaviour, invariant or deliverable with one coherent pass/fail decision. It must not bundle several behaviours merely because they belong to the same feature, module, API, screen, workflow, implementation change or test suite.
+- **Mandatory split test:** Ask whether each stated behaviour could pass while another stated behaviour fails, or whether a reviewer/tester could reasonably report a partial pass. If yes, they are independently testable and MUST be separate criteria or sub-gates, with separate checkboxes, stable IDs, pass conditions and evidence. Do not leave them combined as a list of clauses under one checkbox.
+- Also split when behaviours have different owners, dependencies, mutation boundaries, failure/recovery paths, security or accounting consequences, platform requirements, operational procedures, or verification methods. A shared implementation or a single test command does not make distinct outcomes one criterion.
+- Keep checks together only when they jointly establish the same indivisible invariant or one behaviour's normal input/edge/failure cases, and no meaningful partial acceptance is possible. For example, several malformed-input cases may stay together under one input-validation behaviour; independently passing FIFO and moving-weighted-average costing behaviours must not.
+- Use a practical granularity: one criterion per independently pass/fail behaviour, not one criterion per file, function, test assertion, test case, code edit or implementation step. Do not split a single invariant into artificial micro-gates or inflate the progress denominator.
+- When a criterion has multiple verbs or outcome clauses (for example “persist, publish, retry and reconcile”), assess each clause with the mandatory split test. Keep it combined only when all clauses are inseparable parts of one behaviour and cannot be accepted independently.
+- If an existing criterion fails this test, split it before implementation or as soon as the issue is reviewed. Preserve the original ID for the retained/primary outcome, assign new stable hierarchical IDs to the separated outcomes, and record the ID mapping and reason. Update Acceptance criteria, execution order and the live progress dashboard together. Do not silently drop, weaken or mark any portion complete by association.
+- Batch implementation and verification runs where efficient, but record and assess each criterion independently. Execution batching is not permission to combine acceptance outcomes.
 
 **Execution planning and batching:**
 - Before implementation of the current gate or coherent consecutive gate batch, establish a brief execution plan: what to inspect, likely change boundary, existing test coverage, missing regression coverage, dependencies, available execution capabilities and the evidence needed.
