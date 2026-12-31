@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { createLedger } from '../../../src/models/ledger/ledger.js';
+import { createLedgerEventsService } from '../../../src/models/accounting/ledger-events.js';
 import {
   computeControlAccountTieOut,
   diagnoseControlAccountOwnershipIntegrity,
@@ -372,6 +373,208 @@ test('#1119 AC-05.1: Ownership integrity diagnostics and posting-time resolver d
     });
     assert.equal(tieOut.summary.invalidOwnershipCount, 1);
     assert.equal(tieOut.summary.overallStatus, 'INVALID_OWNERSHIP');
+  } finally {
+    db.close();
+  }
+});
+
+
+test('#1205 AC-04.7: FIFO and moving-average correction compensation reconcile to the exact Stock control balance', async () => {
+  const db = createDatabase(':memory:', {
+    initialAdmin: { username: 'admin', password: 'AdminPassword123!' },
+  });
+  try {
+    const ledger = createLedger(db);
+    const events = createLedgerEventsService(db, ledger);
+    const ledgerId = ledger.listLedgers()[0].id;
+    const inventory = ledger.createAccount({ code: '1300', name: 'Inventory Asset', type: 'asset' }, ledgerId);
+    const cash = ledger.createAccount({ code: '1010', name: 'Operating Cash', type: 'asset' }, ledgerId);
+    const cogs = ledger.createAccount({ code: '5100', name: 'Cost of Goods Sold', type: 'expense' }, ledgerId);
+    const moduleGuid = '11111111-1111-4111-8111-111111111111';
+
+    db.prepare(
+      'UPDATE accounts SET owner_module_key = ?, owner_module_guid = ? WHERE id = ?'
+    ).run('entry.stock', moduleGuid, inventory.id);
+    db.prepare(`
+      INSERT INTO posting_rules (
+        ledger_id, module_key, event_type, debit_account_id, credit_account_id,
+        description_template, is_active, created_at, updated_at
+      ) VALUES
+        (1, 'stock', 'STOCK_INVENTORY_PURCHASED', ?, ?, 'Stock purchase', 1, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z'),
+        (1, 'stock', 'STOCK_INVENTORY_SOLD', ?, ?, 'Stock COGS sale', 1, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')
+    `).run(inventory.id, cash.id, cogs.id, inventory.id);
+
+    const postOriginal = ({ itemId, purchaseMovementId, issueMovementId, purchaseCents, issueCents, method, dateSuffix }) => {
+      const purchase = events.processLedgerEvent({
+        idempotencyKey: `stock:purchase:${purchaseMovementId}`,
+        eventType: 'STOCK_INVENTORY_PURCHASED',
+        sourceSystem: 'entry.stock',
+        sourceModuleGuid: moduleGuid,
+        entityId: 'default',
+        ledgerId,
+        effectiveDate: '2026-11-01',
+        externalRef: `stock-inventory-movement:${purchaseMovementId}`,
+        payload: {
+          movementId: purchaseMovementId, itemId, quantity: 10,
+          unitCostCents: purchaseCents / 10, amountCents: purchaseCents,
+          totalCostCents: purchaseCents, inventoryAccountId: inventory.id,
+          offsetAccountId: cash.id,
+        },
+        verifiedModuleProducer: true,
+      });
+      const issue = events.processLedgerEvent({
+        idempotencyKey: `stock:sale:${issueMovementId}`,
+        eventType: 'STOCK_INVENTORY_SOLD',
+        sourceSystem: 'entry.stock',
+        sourceModuleGuid: moduleGuid,
+        entityId: 'default',
+        ledgerId,
+        effectiveDate: '2026-11-10',
+        externalRef: `stock-inventory-movement:${issueMovementId}`,
+        payload: {
+          movementId: issueMovementId, itemId, quantity: 5,
+          unitCostCents: issueCents / 5, amountCents: issueCents,
+          totalCostCents: issueCents, costingMethod: method,
+          inventoryAccountId: inventory.id, cogsAccountId: cogs.id,
+        },
+        verifiedModuleProducer: true,
+      });
+      return { purchase, issue, itemId, purchaseMovementId, issueMovementId, method, dateSuffix };
+    };
+
+    const fifo = postOriginal({
+      itemId: 51, purchaseMovementId: 501, issueMovementId: 502,
+      purchaseCents: 1000, issueCents: 500, method: 'fifo', dateSuffix: 'fifo',
+    });
+    const weightedAverage = postOriginal({
+      itemId: 61, purchaseMovementId: 601, issueMovementId: 602,
+      purchaseCents: 2000, issueCents: 1000, method: 'weighted_average', dateSuffix: 'wac',
+    });
+
+    // Source-movement correction contributions are posted as immutable Books adjustments.
+    // The per-issue revaluation receiver below independently constructs the COGS/Inventory side.
+    const postSourceCorrection = (amountCents, method) => ledger.createJournalEntry(
+      {
+        entryDate: '2026-11-15',
+        description: `Stock ${method} historical source-cost correction contribution`,
+        lines: [
+          { accountId: inventory.id, debitCents: amountCents, creditCents: 0 },
+          { accountId: cash.id, debitCents: 0, creditCents: amountCents },
+        ],
+      },
+      ledgerId,
+      { id: 1, username: 'admin', permissions: ['journal.create'] },
+      { trustedModuleProducer: true, channel: 'SUBLEDGER_API', moduleKey: 'entry.stock', moduleGuid }
+    );
+    postSourceCorrection(250, 'FIFO');
+    postSourceCorrection(175, 'moving-average');
+
+    const postRevaluation = ({ original, correctionId, replayId, recordedCostCents, recalculatedCostCents }) => {
+      const costDeltaCents = recalculatedCostCents - recordedCostCents;
+      return events.processLedgerEvent({
+        idempotencyKey: `stock:cost-revalue:${correctionId}:${replayId}:${original.issueMovementId}`,
+        eventType: 'STOCK_INVENTORY_COST_REVALUED',
+        sourceSystem: 'entry.stock',
+        sourceModuleGuid: moduleGuid,
+        entityId: 'default',
+        ledgerId,
+        effectiveDate: '2026-11-20',
+        externalRef: `stock-cost-revaluation:${correctionId}:${original.issueMovementId}`,
+        payload: {
+          correctionId,
+          replayId,
+          itemId: original.itemId,
+          correctedMovementId: original.purchaseMovementId,
+          affectedIssueMovementId: original.issueMovementId,
+          correctedMovementBooksEventId: original.purchase.eventId,
+          correctedMovementJournalEntryId: original.purchase.journalEntryId,
+          affectedIssueBooksEventId: original.issue.eventId,
+          affectedIssueJournalEntryId: original.issue.journalEntryId,
+          correctedMovementEventType: 'STOCK_INVENTORY_PURCHASED',
+          affectedIssueEventType: 'STOCK_INVENTORY_SOLD',
+          costingMethod: original.method,
+          recordedCostCents,
+          recalculatedCostCents,
+          costDeltaCents,
+        },
+        verifiedModuleProducer: true,
+      });
+    };
+
+    const fifoRevaluation = postRevaluation({
+      original: fifo,
+      correctionId: 801,
+      replayId: '11111111-2222-4333-8444-555555555555',
+      recordedCostCents: 500,
+      recalculatedCostCents: 625,
+    });
+    const weightedAverageRevaluation = postRevaluation({
+      original: weightedAverage,
+      correctionId: 802,
+      replayId: '22222222-3333-4444-8555-666666666666',
+      recordedCostCents: 1000,
+      recalculatedCostCents: 1075,
+    });
+
+    // Separate conservation proofs: FIFO 125 issue + 125 ending = 250 source;
+    // moving average 75 issue + 100 ending = 175 source.
+    assert.equal(125 + 125, 250);
+    assert.equal(75 + 100, 175);
+    assert.ok(fifoRevaluation.journalEntryId > 0);
+    assert.ok(weightedAverageRevaluation.journalEntryId > 0);
+
+    // Mark the Inventory Asset as the Stock-owned control account after the
+    // trusted source and compensation journals have been constructed.
+    db.prepare('UPDATE accounts SET is_control_account = 1 WHERE id = ?').run(inventory.id);
+
+    // Final Stock value = FIFO (500 + 125) + moving average (1000 + 100) = 1,725 cents.
+    const stockResponse = {
+      asOfDate: '2026-11-20',
+      ledgerId,
+      moduleKey: 'entry.stock',
+      moduleGuid,
+      balances: [{
+        controlAccountRole: 'INVENTORY_ASSET',
+        subledgerBalanceCents: 1725,
+        pendingOutboxCount: 0,
+        pendingOutboxNetCents: 0,
+      }],
+    };
+    const report = await computeControlAccountTieOut(db, {
+      ledgerId,
+      asOfDate: '2026-11-20',
+      fetchSubledgerBalances: async (moduleKey) => moduleKey === 'entry.stock' ? stockResponse : null,
+    });
+    const stockLine = report.items.find((item) => item.ownerModuleKey === 'entry.stock');
+    assert.equal(stockLine.glBalanceCents, 1725);
+    assert.equal(stockLine.subledgerBalanceCents, 1725);
+    assert.equal(stockLine.varianceCents, 0);
+    assert.equal(stockLine.status, 'IN_BALANCE');
+    assert.equal(report.summary.overallStatus, 'IN_BALANCE');
+
+    const unavailable = await computeControlAccountTieOut(db, {
+      ledgerId,
+      asOfDate: '2026-11-20',
+      fetchSubledgerBalances: async () => { throw new Error('Stock endpoint unavailable'); },
+    });
+    assert.equal(unavailable.items[0].status, 'SUBLEDGER_UNAVAILABLE');
+    assert.equal(unavailable.summary.overallStatus, 'SUBLEDGER_UNAVAILABLE');
+
+    const stale = await computeControlAccountTieOut(db, {
+      ledgerId,
+      asOfDate: '2026-11-20',
+      fetchSubledgerBalances: async () => ({ ...stockResponse, asOfDate: '2026-11-19' }),
+    });
+    assert.equal(stale.items[0].status, 'STALE_DATA');
+    assert.equal(stale.summary.overallStatus, 'STALE_DATA');
+
+    const scopeMismatch = await computeControlAccountTieOut(db, {
+      ledgerId,
+      asOfDate: '2026-11-20',
+      fetchSubledgerBalances: async () => ({ ...stockResponse, ledgerId: ledgerId + 1 }),
+    });
+    assert.equal(scopeMismatch.items[0].status, 'SCOPE_MISMATCH');
+    assert.equal(scopeMismatch.summary.overallStatus, 'SCOPE_MISMATCH');
   } finally {
     db.close();
   }

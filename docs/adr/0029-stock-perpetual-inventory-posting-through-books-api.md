@@ -327,3 +327,19 @@ The sum includes all active downstream issue deltas from replay, including unpos
 ### Explicitly unsupported in this version
 
 Partial reversals, netted corrections, multiple reversals of one original, cross-ledger/entity corrections, changing the original effective date in place, retroactive bypass of closed periods, and corrections that cannot reproduce the exact original quantity/value effect are rejected and require a separately approved contract.
+
+### Stock-to-Books final control-balance reconciliation — #1205 AC-04.7
+
+A historical correction is not reconciled merely because its revaluation events were accepted. After the corrected source-movement contribution and every affected-issue compensation journal are durably posted, Books must compare its `INVENTORY_ASSET` control-account balance with the Stock `GET /api/v1/reconciliation/control-balances` response for the same entity, ledger, module instance and as-of date.
+
+For each costing method, Stock proves in integer cents:
+
+`sum(all downstream active issue cost deltas) + ending inventory value delta = corrected source movement cost contribution`.
+
+Books posts the source-movement correction contribution and the signed issue-cost compensations. Therefore the resulting Inventory Asset GL change is:
+
+`source movement cost contribution − sum(downstream issue cost deltas) = ending inventory value delta`.
+
+The final Books GL balance must equal the final Stock `INVENTORY_ASSET` subledger balance exactly. FIFO and perpetual moving weighted average are verified independently; one method's proof cannot stand in for the other. The Stock endpoint's own replay/projection validation, exact ledger/entity scope and unsupported-as-of fail-closed behaviour remain prerequisites to accepting its response.
+
+A missing response, stale as-of date, wrong module key/GUID, wrong ledger, unavailable endpoint, invalid ownership or non-zero cent variance is not reconciled. Nor does a matching balance complete a correction whose revaluation batch/outbox still has pending, rejected or dead-lettered work. Books' `overallStatus` and Stock's correction-operation state must both be terminal and acceptable before the correction is reported complete. The Books API-only bridge is defined by #1119; the Stock balance source is defined by #1036 AC-07.1.

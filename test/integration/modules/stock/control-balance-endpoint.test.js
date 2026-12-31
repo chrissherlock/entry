@@ -9,11 +9,13 @@ import { createWarehouseEngine } from '../../../../apps/stock/warehouse-engine.j
 import { createStockApp } from '../../../../apps/stock/app.js';
 import { createDatabase } from '../../../../src/models/ledger/db.js';
 import { createLedger } from '../../../../src/models/ledger/ledger.js';
+import { computeControlAccountTieOut } from '../../../../src/models/ledger/control-accounts.js';
+import { fetchSubledgerControlBalances } from '../../../../src/models/ledger/subledger-balance-client.js';
 import { createLedgerEventsRouter } from '../../../../src/controllers/ledger-events.js';
 import { createRequireSubroleMiddleware } from '../../../../src/middleware/require-subrole.js';
 import { resolveActorCapabilities } from '../../../../src/models/auth/permission-graph.js';
 
-test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, and fails closed for unsupported historical dates', async (t) => {
+test('#1036 AC-07.1 / #1205 AC-04.7: Stock control balance is ledger-scoped, replay-verified, Books-tied-out, and fails closed for unsupported historical dates', async (t) => {
   const originalBooksUrl = process.env.ENTRY_BOOKS_BASE_URL;
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'entry-stock-control-balance-'));
   let activeSystemSlug = 'default';
@@ -24,7 +26,7 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
   booksDb.prepare("INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'clerk')")
     .run('stock.initiator', 'test-hash');
   const ledger = createLedger(booksDb);
-  const inventoryAccount = ledger.createAccount({ code: 'STK-CB-INV', name: 'Stock Inventory', type: 'asset' }, 1);
+  const inventoryAccount = ledger.createAccount({ code: '1300', name: 'Stock Inventory Asset', type: 'asset' }, 1);
   const cogsAccount = ledger.createAccount({ code: 'STK-CB-COGS', name: 'Stock COGS', type: 'expense' }, 1);
   const offsetAccount = ledger.createAccount({ code: 'STK-CB-OFF', name: 'Stock Purchase Offset', type: 'liability' }, 1);
 
@@ -50,6 +52,7 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
   await new Promise((resolve) => booksServer.once('listening', resolve));
   process.env.ENTRY_BOOKS_BASE_URL = `http://127.0.0.1:${booksServer.address().port}`;
 
+  const stockModuleGuid = '7f8a2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d';
   let activeLedgerId = 1;
   let failBooksDelivery = false;
   const actor = { id: 2, username: 'stock.initiator', permissions: ['journal.create'], capabilities: [] };
@@ -72,7 +75,7 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
     })),
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => activeLedgerId,
-    resolveModuleGuid: () => '7f8a2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d',
+    resolveModuleGuid: () => stockModuleGuid,
     inMemory: false,
     outboxRetryPolicy: { nextRetryAt: () => new Date(0).toISOString() },
     fetchImpl: (...args) => failBooksDelivery
@@ -97,7 +100,7 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
   });
 
   const baseUrl = `http://127.0.0.1:${stockServer.address().port}/api/v1`;
-  const headers = { 'Content-Type': 'application/json', 'X-Module-Guid': '7f8a2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d' };
+  const headers = { 'Content-Type': 'application/json', 'X-Module-Guid': stockModuleGuid };
   const itemResponse = await fetch(`${baseUrl}/items`, {
     method: 'POST',
     headers: { ...headers, 'Idempotency-Key': 'stock-control-balance-item' },
@@ -131,6 +134,33 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
   assert.equal(balance.balances[0].pendingOutboxCount, 0);
   assert.equal(balance.balances[0].pendingOutboxNetCents, 0);
 
+  // Exercise the actual Books -> Stock HTTP bridge and tie-out calculation against
+  // the mounted Stock endpoint response, not a fabricated in-process service result.
+  booksDb.prepare(
+    'UPDATE accounts SET is_control_account = 1, owner_module_key = ?, owner_module_guid = ? WHERE id = ?'
+  ).run('entry.stock', stockModuleGuid, inventoryAccount.id);
+  const fetchStockBalance = (moduleKey, asOfDate) => fetchSubledgerControlBalances({
+    moduleKey,
+    asOfDate,
+    ledgerId: 1,
+    req: {
+      headers: { 'x-entity-id': 'default' },
+      ctx: { system: { modules: [{ moduleType: 'stock', moduleGuid: stockModuleGuid }] } },
+    },
+    env: { ENTRY_STOCK_BASE_URL: `http://127.0.0.1:${stockServer.address().port}` },
+  });
+  const initialTieOut = await computeControlAccountTieOut(booksDb, {
+    ledgerId: 1,
+    asOfDate: '2026-12-30',
+    fetchSubledgerBalances: fetchStockBalance,
+  });
+  const initialStockLine = initialTieOut.items.find((row) => row.ownerModuleKey === 'entry.stock');
+  assert.equal(initialStockLine.glBalanceCents, 3500);
+  assert.equal(initialStockLine.subledgerBalanceCents, 3500);
+  assert.equal(initialStockLine.varianceCents, 0);
+  assert.equal(initialStockLine.status, 'IN_BALANCE');
+  assert.equal(initialTieOut.summary.overallStatus, 'IN_BALANCE');
+
   failBooksDelivery = true;
   const pendingPurchaseResponse = await fetch(`${baseUrl}/items/${item.id}/purchase`, {
     method: 'POST',
@@ -148,6 +178,18 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
   const pendingBalance = await pendingBalanceResponse.json();
   assert.equal(pendingBalance.balances[0].subledgerBalanceCents, 5500);
   assert.equal(pendingBalance.balances[0].pendingOutboxCount, 1);
+
+  const pendingTieOut = await computeControlAccountTieOut(booksDb, {
+    ledgerId: 1,
+    asOfDate: '2026-12-31',
+    fetchSubledgerBalances: fetchStockBalance,
+  });
+  const pendingStockLine = pendingTieOut.items.find((row) => row.ownerModuleKey === 'entry.stock');
+  assert.equal(pendingStockLine.glBalanceCents, 3500);
+  assert.equal(pendingStockLine.subledgerBalanceCents, 5500);
+  assert.equal(pendingStockLine.pendingOutboxCount, 1);
+  assert.equal(pendingStockLine.status, 'OUT_OF_BALANCE');
+  assert.notEqual(pendingTieOut.summary.overallStatus, 'IN_BALANCE');
 
   activeSystemSlug = 'other-entity';
   activeEntityId = 'other-entity';
