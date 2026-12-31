@@ -121,10 +121,15 @@ Every dispatch to `POST /api/v1/ledger-events` carries:
 - **Module Outbox Schema:** `apps/leasing/db.js` (`outbox_events`)
 - **Module Outbox Dispatcher & Recovery:** `apps/leasing/outbox-dispatcher.js`
 - **Module Outbox HTTP Routes:** `apps/leasing/app.js`
+- **Stock Perpetual-Inventory Dispatcher:** `apps/stock/outbox-dispatcher.js` (explicit supported-event allow-list); `apps/stock/app.js` wires it to Stock inventory dispatch and recovery routes.
 - **Books Ledger-Events Inbox:** `src/models/accounting/ledger-events.js`, `src/controllers/ledger-events.js`
 - **Books Outbound Webhook Outbox:** `src/models/integrations/outbox.js`
 - **Automated Tests:** `test/outbox-rejection-replay.test.js`, `test/master-plan-unification.test.js`, `test/control-account-enforcement.test.js`
+- **Stock Dispatcher Regression:** `test/integration/shared/shared-outbox-and-stock-dispatch.test.js`.
 
+### 8.1 Stock perpetual-inventory dispatch eligibility
+
+Stock's `stock_inventory_outbox` uses a Stock-owned dispatcher wrapper with an explicit allow-list. The currently supported posting events are `STOCK_INVENTORY_PURCHASED`, `STOCK_INVENTORY_SOLD`, `STOCK_INVENTORY_COUNT_ADJUSTED` and `STOCK_INVENTORY_MOVEMENT_REVERSED`. The staged `STOCK_INVENTORY_COST_REVALUED` contract is intentionally not eligible for this dispatcher: its durable revaluation-event workflow and Books compensation handler are separate, later work. Do not broaden the allow-list merely because the shared outbox engine can deliver arbitrary event types. The separate consumables `stock_outbox` path retains its own `STOCK_CONSUMABLE_*` event set.
 
 ---
 
