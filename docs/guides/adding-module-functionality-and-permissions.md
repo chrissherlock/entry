@@ -1,7 +1,8 @@
 # Process Guide: Adding New Module Functionality, Permissions & UI/UX
 
 > **Audience:** Developers and AI coding agents adding new capabilities, workflows, or screens to any Entry.ERP module.  
-> **Normative References:** [Entry UX Architecture & Workbench Projection Spec](../specs/entry-ux-dag-projection-dsl-spec.md) · [Resource Subroles Catalogue](../specs/resource-subroles-catalog.md) · [ADR-0033](../adr/0033-custom-role-dag-prerequisite-enforcement.md) · [ADR-0034](../adr/0034-server-side-workbench-projection-and-access-tier-contract.md)
+> **Cross-Module Companion Guide:** [Implementing Cross-Module Functionality & Inter-Module Trust](implementing-cross-module-interactions.md)  
+> **Normative References:** [Entry UX Architecture & Workbench Projection Spec](../specs/entry-ux-dag-projection-dsl-spec.md) · [Resource Subroles Catalogue](../specs/resource-subroles-catalog.md) · [ADR-0033](../adr/0033-custom-role-dag-prerequisite-enforcement.md) · [ADR-0034](../adr/0034-server-side-workbench-projection-and-access-tier-contract.md) · [ADR-0035](../adr/0035-subrole-first-permission-architecture.md) · [ADR-0036](../adr/0036-module-scoped-permission-isolation-and-inter-module-trust.md)
 
 Whenever you add new functionality to an Entry.ERP module that introduces or modifies permissions, **do not start by editing HTML or adding buttons to a workbench**. Entry.ERP is **security-role-driven (DAG-first)**: follow this 9-step process in order so permissions, Resource Subroles, Separation of Duties (SoD), `access_tier` data scoping, SVG wireframes, server enforcement, and v2 UI stay mathematically and visually in sync.
 
@@ -16,7 +17,7 @@ Every permission MUST belong to at least one registered Resource Subrole in `SUB
 1. **Add canonical `module:resource:action` key(s)** to `CAPABILITY_REGISTRY` and verify the resulting Subrole(s) in `SUBROLE_REGISTRY`:
    - Follow the standard action ladder (`lookup → read → create / edit / draft / approve / release / void / manage`).
    - Assign the exact `kind` (`lookup`, `read`, `write`, `approve`, `release`, `admin`) and `controlRole` (`maker`, `checker`, `releaser`, `custodian`, or `null`).
-   - Declare every cross-resource or cross-module prerequisite in `requires` (for example, if a new form has a Tax Code picker or Bank Account selector, add `books:tax_code:lookup` or `treasury:account:lookup`).
+   - Declare **strictly intra-module** cross-resource prerequisites in `RESOURCES` / `requires` (`ADR-0036`). **Never** add a cross-module permission prerequisite — if a form needs foreign reference options (such as Tax Codes, Bank Accounts, Projects, or Stock Items) or triggers an operation in another module, declare a trusted picker in `INTER_MODULE_REFERENCE_PICKERS` and follow [Implementing Cross-Module Functionality & Inter-Module Trust](implementing-cross-module-interactions.md).
    - Never add operational capabilities under `settings:*` (Admin Duty isolation per [ADR-0005](../adr/0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md)).
 2. **Register Separation of Duties (`G_sod`) rules:**
    - Check all 10 baseline conflict areas (Payables, Payroll, Treasury, Receivables, Books/close, Stock, Assets, Privileged Admin, Tax, and Cross-Module chains).
