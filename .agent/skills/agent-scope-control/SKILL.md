@@ -59,7 +59,7 @@ For issues with granular acceptance gates, the agent must:
 - Choose meaningful granularity: split materially independent outcomes; keep coherent invariants together. Do not create artificial per-file/per-test gates or inflate progress.
 - Establish a brief execution plan before implementation, covering inspection, likely change boundary, existing/missing coverage, the dependency DAG, eligible parallel groups, conflict surfaces, integration barriers, actual execution capability and required evidence.
 - Do not assume a total serial order. Classify each granular gate as SEQUENTIAL, PARALLEL, PARALLEL — COORDINATED or INTEGRATION. Execute concurrent lanes only when explicitly declared safe and authorised; use isolated branches/worktrees and one coordinator for issue-body updates.
-- Inspect and plan coherent consecutive gates together; batch related implementation and focused verification when safe. Preserve authored order and record evidence/status independently for every gate.
+- Inspect and plan multiple currently eligible gates together where useful, including their dependencies and conflict surfaces. Implement one granular gate at a time within each lane; do not batch implementation across a sequential gate's pending exact-head CI barrier. Preserve the declared dependency graph and record evidence/status independently for every gate.
 - Complete all work available to the agent before requesting user execution. Request only genuinely unavailable local/platform/device actions and make the handoff minimal and exact.
 - Distinguish implemented, reviewed, executed and verified. Do not mark a gate VERIFIED without its required evidence.
 - Update acceptance wording and progress together when scope or granularity changes.
