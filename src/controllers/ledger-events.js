@@ -97,8 +97,8 @@ export function createLedgerEventsRouter({
     const requestLedger = resolveRequestLedger(db, req.ctx);
     const svc = createLedgerEventsService(db, requestLedger);
     const body = req.body ?? {};
-    const eventVersion = body.eventVersion !== undefined ? Number(body.eventVersion) : 1;
-    if (!SUPPORTED_LEDGER_EVENT_VERSIONS.includes(eventVersion)) {
+    const eventVersion = body.eventVersion !== undefined ? body.eventVersion : 1;
+    if (typeof eventVersion !== 'number' || !Number.isSafeInteger(eventVersion) || eventVersion <= 0 || !SUPPORTED_LEDGER_EVENT_VERSIONS.includes(eventVersion)) {
       return res.status(400).json({
         error: `Unsupported ledger eventVersion "${body.eventVersion}". Supported versions: ${SUPPORTED_LEDGER_EVENT_VERSIONS.join(', ')}.`,
         code: 'UNSUPPORTED_EVENT_VERSION',
@@ -225,6 +225,7 @@ export function createLedgerEventsRouter({
         externalRef: body.externalRef,
         description: body.description,
         payload: body.payload ?? {},
+        eventVersion,
         strictPostingRules: Boolean(body.strictPostingRules),
         requestId: req.requestId || '',
         actor: req.user,

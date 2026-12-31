@@ -112,6 +112,45 @@ test('#1131 AC-03.1: Books ledger-events boundary enforces live eventVersion v1 
   }
 });
 
+test('#1265 AC-03.1: Books validates exact event-version pairs and rejects coercible versions before posting', () => {
+  const base = {
+    eventType: 'operational.expense',
+    sourceSystem: 'external',
+    idempotencyKey: 'lease:version-check:1',
+    ledgerId: 1,
+    effectiveDate: '2026-07-01',
+    payload: { amountCents: 120000, currency: 'AUD' },
+  };
+  for (const eventVersion of [1, '1', true, 1.5, 0, -1, null, 2]) {
+    const result = validateLiveLedgerEventContract(
+      { ...base, eventVersion },
+      { supportedEventTypes: SUPPORTED_LEDGER_EVENT_TYPES },
+    );
+    if (eventVersion === 1) {
+      assert.equal(result.valid, true, result.errors.join('; '));
+      assert.equal(result.schemaId, 'entry://schemas/books/ledger-event/operational.expense/v1');
+    } else {
+      assert.equal(result.valid, false, `eventVersion ${JSON.stringify(eventVersion)} must fail closed`);
+    }
+  }
+
+  const db = createDatabase(':memory:');
+  try {
+    const ledger = createLedger(db);
+    const svc = createLedgerEventsService(db, ledger);
+    assert.throws(() => svc.processLedgerEvent({
+      ...base,
+      eventVersion: 2,
+      actor: OPERATOR_ACTOR,
+    }), (error) => error.status === 400 && error.code === 'EVENT_SCHEMA_VALIDATION_FAILED');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledger_events_inbox').get().count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledger_events_rejections').get().count, 1);
+  } finally {
+    db.close();
+  }
+});
+
 test('#1205 AC-03.1: Stock cost-revaluation v1 contract validates immutable lineage and signed cent deltas', () => {
   const basePayload = {
     correctionId: 7,
