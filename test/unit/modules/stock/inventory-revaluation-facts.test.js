@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { replayInventoryCosting } from '../../../../apps/stock/inventory-replay.js';
-import { deriveStockCostRevaluationFacts } from '../../../../apps/stock/inventory-revaluation-facts.js';
+import { assertStockCostRevaluationConservationProof, deriveStockCostRevaluationFacts } from '../../../../apps/stock/inventory-revaluation-facts.js';
 import { validateLiveLedgerEventContract } from '../../../../src/models/shared/contract-schema-validator.js';
 
 const REPLAY_ID = '3b241101-e2bb-4255-8caf-4136c566a962';
@@ -401,4 +401,50 @@ test('revaluation derivation rejects unsupported or mismatched baseline and corr
     }),
     (error) => error.code === 'STOCK_COST_REVALUATION_REPLAY_INVALID'
   );
+});
+
+
+test('conservation proof validator requires successful exact-cent evidence for the exact correction scope', () => {
+  const data = fixture('fifo', 2000);
+  const result = deriveStockCostRevaluationFacts({
+    correctionId: 106,
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+    movements: data.evidence,
+    baselineReplay: data.baselineReplay,
+    correctedReplay: data.correctedReplay,
+    postingLineage: data.postingLineage,
+  });
+  const expected = {
+    correctionId: 106,
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+  };
+  assert.deepEqual(
+    assertStockCostRevaluationConservationProof(result, expected),
+    result.conservation
+  );
+  const invalidResults = [
+    { ...result, conservation: null },
+    { ...result, conservation: { ...result.conservation, reconciles: false } },
+    { ...result, conservation: { ...result.conservation, downstreamIssueDeltaCents: 1.5 } },
+    { ...result, conservation: { ...result.conservation, endingInventoryValueDeltaCents: Number.MAX_SAFE_INTEGER + 1 } },
+    { ...result, conservation: { ...result.conservation, reconciledDeltaCents: result.conservation.reconciledDeltaCents + 1 } },
+    { ...result, conservation: { ...result.conservation, sourceContributionDeltaCents: result.conservation.sourceContributionDeltaCents + 1 } },
+    { ...result, correctedMovementId: 2 },
+    { ...result, itemId: 32 },
+    { ...result, costingMethod: 'weighted_average' },
+    { ...result, correctionId: 107 },
+    { ...result, replayId: '3b241101-e2bb-4255-8caf-4136c566a963' },
+  ];
+  for (const invalid of invalidResults) {
+    assert.throws(
+      () => assertStockCostRevaluationConservationProof(invalid, expected),
+      (error) => error.code === 'STOCK_COST_REVALUATION_CONSERVATION_FAILED'
+    );
+  }
 });
