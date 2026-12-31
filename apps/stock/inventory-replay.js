@@ -39,7 +39,7 @@ function roundPositive(value) {
 
 /**
  * @param {{ costingMethod: 'fifo'|'weighted_average', movements: Array<object> }} input
- * @returns {object} Deterministic ending valuation and proposed downstream issue costs.
+ * @returns {object} Deterministic ending valuation and active, unreversed downstream issue costs. Reversals restore the original movement's recalculated replay result.
  */
 export function replayInventoryCosting({ costingMethod, movements, correction = null } = {}) {
   if (!['fifo', 'weighted_average'].includes(costingMethod)) {
