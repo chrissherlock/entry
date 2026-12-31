@@ -83,9 +83,9 @@ labels: []
 <!-- Controlled cadence applies per lane: complete one gate, run focused tests, update/re-fetch issue evidence, report, submit for CI, and advance in that lane only after exact-head CI passes. Separate authorised parallel lanes may progress concurrently on isolated branches/worktrees. On failure or flakiness, stop the affected lane and assess whether dependent/shared lanes are invalidated. -->
 | Lane / wave | Gates | Direct prerequisites | Classification / parallel group | Conflict surface and coordination | Acceptance barrier |
 |---|---|---|---|---|---|
-| [Wave 1] | [AC-01.1, AC-01.2] | [None] | [PARALLEL / PG-01] | [Disjoint paths / ownership] | [Both gates verified independently] |
-| [Wave 2] | [AC-02.1] | [AC-01.1] | [SEQUENTIAL / None] | [None] | [AC-01.1 verified] |
-| [Integration] | [AC-03] | [AC-01.1, AC-01.2, AC-02.1] | [INTEGRATION / None] | [Integration owner and combined test] | [All prerequisites verified] |
+| [Wave / lane] | [Gate IDs] | [Direct prerequisite AC IDs or None] | [Classification / parallel-group ID] | [Exact conflict surface and coordination controls, or None] | [Required acceptance barrier] |
+| [Wave / lane] | [Gate IDs] | [Direct prerequisite AC IDs or None] | [Classification / parallel-group ID] | [Exact conflict surface and coordination controls, or None] | [Required acceptance barrier] |
+| [Integration barrier] | [Integration gate IDs] | [All required upstream AC IDs] | [INTEGRATION / None] | [Integration owner and combined verification] | [All upstream gates VERIFIED] |
 
 1. Execute only gates whose direct prerequisites are VERIFIED with required evidence.
 2. Run declared PARALLEL groups concurrently only with explicit user authorisation and the stated conflict controls.
