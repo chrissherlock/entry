@@ -20,6 +20,7 @@ import {
   AUDIT_CONTRACT_VERSION,
   CANONICAL_AUDIT_EVENT_TAXONOMY,
   MODULE_AUDIT_STORE_REGISTRY,
+  buildPairedSodViolationPayload,
   normalizeCommonAuditEvent,
   verifyAuditChainIntegrity,
 } from './cross-module-audit-contract.js';
@@ -155,6 +156,8 @@ export function ensureModuleAuditTable(db) {
       books_journal_entry_id INTEGER,
       governance_mode TEXT NOT NULL DEFAULT 'UNKNOWN',
       sod_mode TEXT NOT NULL DEFAULT 'UNKNOWN',
+      paired_audit_ref TEXT,
+      sod_violation_json TEXT,
       details_json TEXT NOT NULL DEFAULT '{}',
       digest TEXT NOT NULL,
       previous_digest TEXT NOT NULL DEFAULT ''
@@ -170,6 +173,12 @@ export function ensureModuleAuditTable(db) {
   }
   if (!cols.has('sod_mode')) {
     db.exec("ALTER TABLE module_audit_events ADD COLUMN sod_mode TEXT NOT NULL DEFAULT 'UNKNOWN'");
+  }
+  if (!cols.has('paired_audit_ref')) {
+    db.exec('ALTER TABLE module_audit_events ADD COLUMN paired_audit_ref TEXT');
+  }
+  if (!cols.has('sod_violation_json')) {
+    db.exec('ALTER TABLE module_audit_events ADD COLUMN sod_violation_json TEXT');
   }
 }
 
@@ -258,6 +267,14 @@ export function deriveAuthenticatedActorContext(req, {
 }
 
 export function adaptModuleAuditEvent(row) {
+  let sodViolation = null;
+  if (row.sod_violation_json) {
+    try {
+      sodViolation = JSON.parse(row.sod_violation_json);
+    } catch {
+      sodViolation = null;
+    }
+  }
   const normalized = normalizeCommonAuditEvent(
     {
       auditRecordId: row.audit_record_id,
@@ -267,6 +284,7 @@ export function adaptModuleAuditEvent(row) {
       outcome: row.outcome,
       occurredAt: row.occurred_at,
       governanceMode: row.governance_mode || 'UNKNOWN',
+      ...(sodViolation ? { sodViolation } : {}),
       tenantScope: {
         entityId: row.entity_id || 'default',
         ledgerId: row.ledger_id !== null && row.ledger_id !== undefined ? Number(row.ledger_id) : null,
@@ -356,9 +374,9 @@ export function recordModuleAuditEvent(db, input) {
       technical_producer, dispatcher_actor_id, posting_authority,
       source_action_ref, source_record_ref, source_audit_ref, source_event_ref, parent_event_ref,
       idempotency_key, books_event_id, books_journal_entry_id,
-      governance_mode, sod_mode,
+      governance_mode, sod_mode, paired_audit_ref, sod_violation_json,
       details_json, digest, previous_digest
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     sealed.auditRecordId,
     sealed.moduleKey,
@@ -385,12 +403,98 @@ export function recordModuleAuditEvent(db, input) {
     sealed.links.booksJournalEntryId,
     sealed.governanceContext?.governanceMode || 'UNKNOWN',
     sealed.governanceContext?.sodMode || 'UNKNOWN',
+    sealed.sodViolation?.pairedAuditRef || null,
+    sealed.sodViolation ? JSON.stringify(sealed.sodViolation) : null,
     JSON.stringify(input.details || {}),
     sealed.integrity.digest,
     sealed.integrity.previousDigest,
   );
 
   return { deduplicated: false, event: sealed };
+}
+
+/**
+ * Emits a paired SoD violation audit record into `module_audit_events`, linked
+ * durably to `primaryEvent.auditRecordId` (#1218 AC-02.1).
+ */
+export function recordPairedModuleSodViolation(db, {
+  primaryEvent,
+  conflictRuleId,
+  conflictSummary = '',
+  conflictingDuties = [],
+  governanceMode = null,
+  allowanceReason = null,
+  blocked = false,
+  explanation = '',
+  compensatingControlRef = null,
+  waiverRef = null,
+  breakGlassRef = null,
+  details = {},
+} = {}) {
+  const pairedAuditRef = String(primaryEvent?.auditRecordId || '').trim();
+  if (!pairedAuditRef) {
+    throw new AuditAttributionError(
+      'recordPairedModuleSodViolation requires a primaryEvent with a durable auditRecordId.',
+      'MISSING_PAIRED_AUDIT_REF',
+      400,
+    );
+  }
+  const effectiveGovMode =
+    governanceMode ?? primaryEvent?.governanceContext?.governanceMode ?? null;
+  const sodViolation = buildPairedSodViolationPayload({
+    conflictRuleId,
+    conflictSummary,
+    conflictingDuties,
+    pairedAuditRef,
+    governanceMode: effectiveGovMode,
+    allowanceReason,
+    blocked,
+    explanation,
+    compensatingControlRef,
+    waiverRef,
+    breakGlassRef,
+  });
+
+  return recordModuleAuditEvent(db, {
+    moduleKey: primaryEvent.moduleKey,
+    category: 'security.authz',
+    action: sodViolation.blocked ? 'sod.violation.blocked' : 'sod.violation.allowed',
+    outcome: sodViolation.blocked ? 'rejected' : 'success',
+    occurredAt: new Date().toISOString(),
+    governanceMode: effectiveGovMode,
+    sodViolation,
+    tenantScope: primaryEvent.tenantScope,
+    identities: primaryEvent.identities,
+    links: {
+      sourceActionRef: primaryEvent.action,
+      sourceRecordRef: primaryEvent.links?.sourceRecordRef || null,
+      sourceAuditRef: pairedAuditRef,
+    },
+    details: { ...details, sodViolation },
+  });
+}
+
+/**
+ * Atomically records both a primary module audit event and its paired SoD
+ * violation audit record inside a single SQLite savepoint (#1218 AC-02.1).
+ */
+export function recordModuleActionWithSodViolation(db, { primaryInput, sodViolation }) {
+  ensureModuleAuditTable(db);
+  const sp = `sp_mod_sod_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+  db.exec(`SAVEPOINT ${sp}`);
+  try {
+    const primary = recordModuleAuditEvent(db, primaryInput);
+    const paired = recordPairedModuleSodViolation(db, {
+      ...sodViolation,
+      primaryEvent: primary.event,
+    });
+    db.exec(`RELEASE SAVEPOINT ${sp}`);
+    return { primary, paired };
+  } catch (err) {
+    db.exec(`ROLLBACK TO SAVEPOINT ${sp}`);
+    db.exec(`RELEASE SAVEPOINT ${sp}`);
+    throw err;
+  }
 }
 
 /**

@@ -271,6 +271,7 @@ export function renderV2AuditTrail(container) {
     error: '',
     logs: [],
     search: '',
+    sodOnly: false,
     limit: 100,
   };
 
@@ -322,9 +323,16 @@ export function renderV2AuditTrail(container) {
 
   function render() {
     const q = state.search.trim().toLowerCase();
-    const filtered = q
-      ? state.logs.filter((log) => JSON.stringify(log).toLowerCase().includes(q))
-      : state.logs;
+    const filtered = state.logs.filter((log) => {
+      if (state.sodOnly) {
+        const isSodRow =
+          Boolean(log.sodViolation || log.sod_violation_json || log.details?.sodViolation) ||
+          String(log.action || '').startsWith('sod.violation.');
+        if (!isSodRow) return false;
+      }
+      if (!q) return true;
+      return JSON.stringify(log).toLowerCase().includes(q);
+    });
 
     const rowsHtml = state.loading
       ? '<tr><td colspan="6" class="v2-muted">Loading tenant audit trail&hellip;</td></tr>'
@@ -360,9 +368,14 @@ export function renderV2AuditTrail(container) {
                     : rawGov === 'DUAL_DUTY_MAKER_CHECKER' || rawGov === 'TWO_PARTY_FOUR_EYES'
                       ? 'entry-wf-status entry-wf-status--success'
                       : 'entry-wf-status';
+              const sodInfo = log.sodViolation || log.details?.sodViolation || null;
               const rawDetails = log.details_json || log.details || log.metadata || '';
-              const detailText = typeof rawDetails === 'string' ? rawDetails : JSON.stringify(rawDetails);
-              const trimmed = detailText.length > 140 ? `${detailText.slice(0, 139)}…` : detailText;
+              const detailText = sodInfo
+                ? `[${sodInfo.allowanceLabel || sodInfo.allowanceReason}] ${sodInfo.explanation || ''} (Paired: ${sodInfo.pairedAuditRef || '—'})`
+                : typeof rawDetails === 'string'
+                  ? rawDetails
+                  : JSON.stringify(rawDetails);
+              const trimmed = detailText.length > 160 ? `${detailText.slice(0, 159)}…` : detailText;
               return `<tr>
                 <td style="white-space:nowrap;">${esc(formatDateTime(ts))}</td>
                 <td><strong>${esc(actor)}</strong></td>
@@ -378,6 +391,10 @@ export function renderV2AuditTrail(container) {
       <div class="v2-ptree-toolbar">
         <div class="v2-ptree-filters">
           <input type="search" id="v2-audit-search" class="v2-input" style="min-width:250px;" placeholder="Filter by actor, action, or details&hellip;" value="${esc(state.search)}" aria-label="Filter audit trail" />
+          <label class="v2-ptree-filter-select" style="cursor:pointer;">
+            <input type="checkbox" id="v2-audit-sod-only" ${state.sodOnly ? 'checked' : ''} />
+            <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">SoD Violations Only</span>
+          </label>
           <label class="v2-ptree-filter-select">
             <span class="v2-muted" style="font-size:var(--text-xs);font-weight:600;">Rows:</span>
             <select id="v2-audit-limit" class="v2-input">
@@ -422,6 +439,10 @@ export function renderV2AuditTrail(container) {
         restored.focus();
         if (typeof pos === 'number') restored.setSelectionRange(pos, pos);
       }
+    });
+    container.querySelector('#v2-audit-sod-only')?.addEventListener('change', (e) => {
+      state.sodOnly = Boolean(e.target.checked);
+      render();
     });
     container.querySelector('#v2-audit-limit')?.addEventListener('change', (e) => {
       state.limit = Number(e.target.value) || 100;
