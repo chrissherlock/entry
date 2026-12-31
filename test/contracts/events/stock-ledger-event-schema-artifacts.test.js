@@ -91,7 +91,7 @@ test('#1277 AC-01: Stock publishes one immutable schema registration for each of
     assert.equal(entry.lifecycleStatus, 'ACTIVE');
     assert.ok(['IMPLEMENTED', 'PARTIAL', 'DECLARED_ONLY'].includes(entry.implementationStatus));
     assert.ok(entry.schemaArtifact.path.endsWith('/stock.js'));
-    assert.ok(entry.schemaArtifact.exportName.endsWith(`. ${entry.eventType}.schema`.replace('. ', '.')));
+    assert.equal(entry.schemaArtifact.exportName, `STOCK_LEDGER_EVENT_SCHEMA_REGISTRATIONS.${entry.eventType}.schema`);
     assert.equal(entry.schema.$id, entry.schemaId);
     assert.equal(entry.schemaSha256, digest(entry.schema), `${entry.eventType} schema digest mismatch`);
     assert.ok(Object.isFrozen(entry));
