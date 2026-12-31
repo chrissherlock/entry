@@ -461,7 +461,17 @@ export function validateLiveLedgerEventContract(envelope, { supportedEventTypes 
   if (isPlainObject(envelope) &&
       String(envelope.eventType || '').trim().toUpperCase() === 'STOCK_INVENTORY_COST_REVALUED' &&
       isPlainObject(envelope.payload)) {
-    const { recordedCostCents, recalculatedCostCents, costDeltaCents } = envelope.payload;
+    const {
+      correctionId, replayId, affectedIssueMovementId,
+      recordedCostCents, recalculatedCostCents, costDeltaCents,
+    } = envelope.payload;
+    if (Number.isSafeInteger(correctionId) && typeof replayId === 'string' &&
+        Number.isSafeInteger(affectedIssueMovementId)) {
+      const expectedIdempotencyKey = 'stock:cost-revalue:' + correctionId + ':' + replayId + ':' + affectedIssueMovementId;
+      if (envelope.idempotencyKey !== expectedIdempotencyKey) {
+        errors.push('ledgerEvent(STOCK_INVENTORY_COST_REVALUED): idempotencyKey must bind correctionId, replayId and affectedIssueMovementId');
+      }
+    }
     if (Number.isSafeInteger(recordedCostCents) &&
         Number.isSafeInteger(recalculatedCostCents) &&
         Number.isSafeInteger(costDeltaCents)) {
