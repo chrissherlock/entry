@@ -3,7 +3,7 @@
 - **Status:** Accepted & Implementing
 - **Date:** 2026-12-31
 - **Extends:** [ADR-0005](0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0012](0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0033](0033-custom-role-dag-prerequisite-enforcement.md), [ADR-0034](0034-server-side-workbench-projection-and-access-tier-contract.md)
-- **Tracks:** Issue `#1210`
+- **Tracks:** Issues `#1210` (canonical subrole architecture) and `#1211` (Stock-only reversal/recovery authority and UI projection)
 
 ## Context
 
@@ -22,7 +22,7 @@ Entry.ERP adopts a **Subrole-First Permission Architecture** delivered across th
 ### Wave 1 — Canonical Backend `SUBROLE_REGISTRY` & Custom Role Subrole Persistence
 
 1. **Canonical Backend Registry (`src/models/auth/subrole-registry.js`):**
-   - Deterministically builds and exports `SUBROLE_REGISTRY` and `SUBROLE_CATALOG` directly from the Permission DAG (`CAPABILITY_REGISTRY`, `getDirectPrerequisites`, `buildSodEdges`) for all 13 modules and 29 resource groups (149 finite subroles: 120 active + 29 `No Access`).
+   - Deterministically builds and exports `SUBROLE_REGISTRY` and `SUBROLE_CATALOG` directly from the Permission DAG (`CAPABILITY_REGISTRY`, `getDirectPrerequisites`, `buildSodEdges`) for all 13 modules and 30 resource groups (157 finite subroles: 127 active + 30 `No Access`).
    - Each subrole entry has a stable canonical key (`<module>:<resource>:<subrole_slug>`, e.g. `books:journal:preparer`, `payables:bill:approver`, `receivables:credit_limit:override_approver`), human-readable `label`, `module`, `resource`, `capabilities` (intra-resource DAG-closed), `requiresSubroles` (cross-row / cross-module prerequisite subrole keys), `hasIntraSod`, and `intraConflicts`.
 2. **Zero Free-Standing Capabilities Invariant:**
    - `validateSubroleRegistry()` enforces in unit tests and CI that **100% of capabilities in `CAPABILITY_REGISTRY` are owned by at least one registered Subrole**, every `requiresSubroles` reference resolves cleanly, and the Subrole prerequisite graph is strictly acyclic.
@@ -47,3 +47,18 @@ Entry.ERP adopts a **Subrole-First Permission Architecture** delivered across th
 - **Positive:** Single backend source of truth for Subroles, prerequisites, and SoD across API, Admin UI, and CI.
 - **Positive:** Adding new module functionality requires registering its capabilities/subrole in one place; the Admin UI, prerequisite locking, SoD diagnostics, and `requireSubrole()` guard update automatically.
 - **Positive:** Zero breaking changes to existing `erp.db` databases or existing API clients submitting `capabilities`.
+
+
+## Stock module authority boundary (ADR-0035 extension)
+
+Stock operational permissions are not delegated Books permissions. The canonical capabilities `stock:movement:void` and `stock:outbox:release` are distinct:
+
+- `stock:movement:void` (Stock Movement Reverser) permits initiation of a Stock-owned posted-movement correction only.
+- `stock:outbox:read` (Stock Outbox Viewer) permits inspection of Stock outbox events and replay history.
+- `stock:outbox:release` (Stock Outbox Releaser) permits dispatch/replay of eligible immutable Stock outbox events only; it includes the reader prerequisites.
+
+Neither capability implies `books:journal:create`, `books:journal:approve` or `books:journal:void`. The Stock route must enforce the matching Stock subrole with `requireSubrole()`; the Books receiver remains responsible for verifying the signed producer event and constructing or rejecting the compensating journal under Books-owned controls. A Stock correction request is not a direct journal command, and the Stock operator never supplies journal lines or account directions.
+
+The generated Resource Subroles are `stock:movement:reverser` and `stock:outbox:releaser`. Each includes only its own resource capability plus DAG prerequisites; the outbox role is not a movement reversal role. They must remain free of Books journal capabilities in the role editor, API response, permission tree and tests.
+
+Assigned custom-role `accessTiers` and `fieldScopes` are part of the effective request-time projection. `GET /api/v1/me/capabilities` exposes the union of valid user-level and assigned custom-role scopes; removing a role removes scopes that no longer have another grant. Admin Duty remains isolated from operational module capabilities and scopes.

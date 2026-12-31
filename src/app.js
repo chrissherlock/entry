@@ -38,6 +38,7 @@ import {
   getDirectPrerequisites,
   mapModuleGrantToCapabilities,
   resolveActorCapabilities,
+  resolveEffectiveCustomRoleScopes,
   buildPermissionTree,
   hasFullDagPermission,
 } from './models/auth/permission-graph.js';
@@ -1513,15 +1514,22 @@ export function createApp(dbOrCatalog, options = {}) {
     const effectiveUiPrefs = erpStore ? erpStore.getEffectiveUiPreferences(req.user.id) : null;
     const uiProfile = req.user.uiProfile || effectiveUiPrefs?.uiProfile || 'FULL_ACCOUNTING';
     const uiRel = resolveUiRelease(effectiveUiPrefs?.uiVersion) || CURRENT_UI_RELEASE;
-    const accessTiers = Array.isArray(req.user.accessTiers) && req.user.accessTiers.length > 0
-      ? req.user.accessTiers
-      : ['general'];
 
     const isPersonalBook =
       entityContext?.bookPurpose === 'HOUSEHOLD' ||
       entityContext?.entityType === 'INDIVIDUAL_PERSONAL';
     const customRoleAssignment = erpStore ? erpStore.getUserCustomRoles(req.user.id) : null;
     const customCapabilities = customRoleAssignment ? customRoleAssignment.capabilities : [];
+    // Custom-role scope metadata is stored separately from capability grants.
+    const effectiveScopes = resolveEffectiveCustomRoleScopes({
+      userAccessTiers: req.user.accessTiers,
+      customAccessTiers: customRoleAssignment?.accessTiers,
+      userFieldScopes: req.user.fieldScopes,
+      customFieldScopes: customRoleAssignment?.fieldScopes,
+      activeDuty,
+    });
+    const accessTiers = effectiveScopes.accessTiers;
+    const fieldScopes = effectiveScopes.fieldScopes;
 
     const resolvedCaps = resolveActorCapabilities({
       moduleGrants,
@@ -1535,6 +1543,7 @@ export function createApp(dbOrCatalog, options = {}) {
     return {
       ...resolvedCaps,
       subroles: resolveSubrolesFromCapabilities(resolvedCaps.capabilities),
+      fieldScopes,
       customRoles: customRoleAssignment ? customRoleAssignment.roles.map((r) => ({ id: r.id, slug: r.slug, name: r.name })) : [],
       bookType: isPersonalBook ? 'PERSONAL' : 'BUSINESS',
       uiVersion: uiRel.version,
@@ -2694,6 +2703,7 @@ export function createApp(dbOrCatalog, options = {}) {
     resolveAudit: () => audit,
     requireAuth,
     requirePermission,
+    requireSubrole,
     requireAppAccess,
     verifyContextToken: (token) => sharedIdentity.verifyContextToken(token),
     resolveTenantErpGuid: (req) => {

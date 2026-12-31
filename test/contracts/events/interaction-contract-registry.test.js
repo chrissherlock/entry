@@ -13,12 +13,12 @@ import { CROSS_MODULE_CONTRACT_REGISTRY } from '../../../src/models/shared/cross
 test('#1197 & #1131: interaction registry traces every Books command, every supported ledger event, and distinct non-posting interactions with zero drift', () => {
   const result = validateInteractionContractInventory();
   assert.equal(result.valid, true, result.errors.join('\n'));
-  assert.equal(INTERACTION_CONTRACT_REGISTRY_VERSION, '2.0.0');
+  assert.equal(INTERACTION_CONTRACT_REGISTRY_VERSION, '2.1.0');
   assert.equal(result.counts.commands, Object.keys(ACCOUNTING_COMMAND_CONTRACTS).length);
   assert.equal(result.counts.events, SUPPORTED_LEDGER_EVENT_TYPES.length);
   assert.ok(result.counts.nonPosting >= 10, 'Expected distinct non-posting query/acknowledgement/handoff/governance interactions');
   assert.equal(result.counts.total, result.counts.commands + result.counts.events + result.counts.nonPosting);
-  assert.equal(result.counts.verifiedProducers, 47); // Includes the three verified Stock perpetual-inventory outbox producers (#1110).
+  assert.equal(result.counts.verifiedProducers, 48); // Includes the three base Stock outbox producers (#1110) and linked compensation producer (#1202).
   assert.equal(result.counts.handlerOnlyEvents, 19);
   assert.equal(result.counts.schemaGaps, 0, 'Every registered interaction must have a machine-readable payloadSchema');
   assert.equal(result.counts.schemaDefined, result.counts.total);
@@ -28,13 +28,13 @@ test('#1197 & #1131: interaction registry traces every Books command, every supp
   assert.equal(retiredStockDirect?.producer.sourceStatus, 'retired-legacy-in-process-caller');
 
   const coreStockEvents = INTERACTION_CONTRACT_REGISTRY.filter((c) => (
-    ['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'].includes(c.name)
+    ['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED', 'STOCK_INVENTORY_MOVEMENT_REVERSED'].includes(c.name)
   ));
-  assert.equal(coreStockEvents.length, 3);
+  assert.equal(coreStockEvents.length, 4);
   for (const contract of coreStockEvents) {
     assert.equal(contract.producer.outboxTable, 'stock_inventory_outbox');
     assert.equal(contract.disposition, 'PARTIAL');
-    assert.equal(contract.followUpIssue, '#1110');
+    assert.equal(contract.followUpIssue, contract.name === 'STOCK_INVENTORY_MOVEMENT_REVERSED' ? '#1202' : '#1110');
   }
 
   const events = INTERACTION_CONTRACT_REGISTRY.filter((c) => c.contractId.startsWith('books.event.'));

@@ -2,8 +2,8 @@
  * Canonical Backend Subrole Registry (`src/models/auth/subrole-registry.js`, ADR-0035)
  *
  * Single source of truth for Entry.ERP's Subrole-First Permission Architecture:
- * - Deterministically builds all 149 finite DAG-closed Resource Subroles across all
- *   13 modules and 28 resource groups directly from `CAPABILITY_REGISTRY`,
+ * - Deterministically builds all 157 finite DAG-closed Resource Subroles across all
+ *   13 modules and 30 resource groups directly from `CAPABILITY_REGISTRY`,
  *   `getDirectPrerequisites()`, and `buildSodEdges()`.
  * - Enforces the Zero Free-Standing Capabilities invariant (`validateSubroleRegistry()`):
  *   every capability in `CAPABILITY_REGISTRY` MUST be owned by at least one registered
@@ -81,6 +81,7 @@ const RESOURCE_LABELS = Object.freeze({
   item: 'Inventory Items',
   location: 'Locations',
   movement: 'Stock Movements',
+  outbox: 'Stock Outbox Events',
   employee: 'Employees',
   run: 'Pay Runs',
   transfer: 'Bank Transfers',
@@ -112,6 +113,7 @@ const RESOURCE_SINGULAR_LABELS = Object.freeze({
   item: 'Inventory Item',
   location: 'Location',
   movement: 'Stock Movement',
+  outbox: 'Stock Outbox Event',
   employee: 'Employee',
   run: 'Pay Run',
   transfer: 'Bank Transfer',

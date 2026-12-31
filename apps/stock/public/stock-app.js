@@ -9,6 +9,9 @@ const moveForm = document.getElementById('stock-move-form');
 const movementsCard = document.getElementById('stock-movements-card');
 const movementsTitle = document.getElementById('stock-movements-title');
 const movementsTbody = document.getElementById('stock-movements-tbody');
+const reversalForm = document.getElementById('stock-reversal-form');
+const reversalDateInput = document.getElementById('stock-reversal-date');
+const reversalReasonInput = document.getElementById('stock-reversal-reason');
 
 const els = {
   statSkus: document.getElementById('stock-stat-skus'),
@@ -33,6 +36,8 @@ const els = {
 };
 
 let items = [];
+let capabilitySet = new Set();
+let pendingReversalMovementId = null;
 
 function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({
@@ -131,15 +136,18 @@ async function loadItems() {
 async function openMovements(itemId) {
   const item = items.find((i) => Number(i.id) === Number(itemId));
   if (!item) return;
+  movementsCard.dataset.itemId = String(itemId);
   movementsTitle.textContent = `Movements · ${item.sku} (${item.name})`;
-  movementsTbody.innerHTML = '<tr><td colspan="7" class="muted">Loading movements…</td></tr>';
+  movementsTbody.innerHTML = '<tr><td colspan="8" class="muted">Loading movements…</td></tr>';
   movementsCard.classList.remove('hidden');
 
   const res = await fetch(`/stock/api/v1/items/${itemId}/movements`, { credentials: 'same-origin' });
   const data = await res.json();
   const rows = data.movements || [];
+  movementsTbody.dataset.itemId = String(itemId);
+  const latestMovementId = rows.reduce((max, movement) => Math.max(max, Number(movement.id) || 0), 0);
   if (!rows.length) {
-    movementsTbody.innerHTML = '<tr><td colspan="7" class="muted">No movements recorded for this item yet.</td></tr>';
+    movementsTbody.innerHTML = '<tr><td colspan="8" class="muted">No movements recorded for this item yet.</td></tr>';
     return;
   }
   movementsTbody.innerHTML = rows
@@ -153,16 +161,58 @@ async function openMovements(itemId) {
         <td class="num money">${fmtMoney(m.totalCostCents)}</td>
         <td>${m.journalEntryId ? `<a href="/#journal">Entry #${esc(m.journalEntryId)}</a>` : '—'}</td>
         <td>${esc(m.notes)}</td>
+        <td>${capabilitySet.has('stock:movement:void') && Number(m.id) === latestMovementId && m.postingStatus === 'posted' && m.journalEntryId && !m.originalMovementId ? `<button type="button" class="btn btn-ghost btn-sm" data-reverse-movement="${Number(m.id)}" data-reversal-min-date="${esc(m.movementDate)}">Reverse</button>` : '—'}</td>
       </tr>
     `
     )
     .join('');
 }
 
+async function loadCapabilities() {
+  const res = await fetch('/api/v1/me/capabilities', { credentials: 'same-origin' });
+  if (!res.ok) return;
+  const data = await res.json();
+  capabilitySet = new Set(Array.isArray(data.capabilities) ? data.capabilities : []);
+}
+
+async function reverseMovement(movementId, { reversalDate, reason } = {}) {
+  const cleanReason = String(reason || '').trim();
+  if (cleanReason.length < 10 || cleanReason.length > 200) {
+    showMsg('Enter a correction reason between 10 and 200 characters.', true);
+    reversalReasonInput?.focus();
+    return;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(reversalDate || ''))) {
+    showMsg('Enter a valid reversal date.', true);
+    reversalDateInput?.focus();
+    return;
+  }
+  try {
+    const res = await fetch(`/stock/api/v1/inventory-movements/${movementId}/reverse`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': crypto.randomUUID() },
+      credentials: 'same-origin',
+      body: JSON.stringify({ reversalDate, reason: cleanReason }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Stock movement correction was rejected.');
+    reversalForm?.classList.add('hidden');
+    pendingReversalMovementId = null;
+    reversalForm?.reset();
+    showMsg(data.posting?.status === 'posted' ? 'Stock correction acknowledged by Books.' : 'Stock correction request saved; Books acknowledgement is pending. Do not enter a replacement until it is acknowledged.');
+    await loadItems();
+    const itemId = movementsCard.dataset.itemId;
+    if (itemId) await openMovements(itemId);
+  } catch (err) {
+    showMsg(err.message || 'Unable to request Stock correction.', true);
+  }
+}
+
 async function init() {
   els.moveDate.value = new Date().toISOString().slice(0, 10);
   syncMovementFields();
   try {
+    await loadCapabilities();
     const statusRes = await fetch('/stock/api/v1/status', { credentials: 'same-origin' });
     if (statusRes.status === 401) {
       window.location.replace('/');
@@ -204,6 +254,33 @@ document.getElementById('stock-toggle-move-btn')?.addEventListener('click', () =
 document.getElementById('stock-cancel-move-btn')?.addEventListener('click', () => moveForm.classList.add('hidden'));
 document.getElementById('stock-close-movements-btn')?.addEventListener('click', () => movementsCard.classList.add('hidden'));
 els.moveType?.addEventListener('change', syncMovementFields);
+
+movementsTbody?.addEventListener('click', (e) => {
+  const reverseButton = e.target.closest('button[data-reverse-movement]');
+  if (!reverseButton) return;
+  pendingReversalMovementId = Number(reverseButton.dataset.reverseMovement);
+  const minDate = reverseButton.dataset.reversalMinDate || '';
+  const now = new Date();
+  const today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+  reversalDateInput.value = today < minDate ? minDate : today;
+  reversalDateInput.min = minDate;
+  reversalReasonInput.value = '';
+  reversalForm.classList.remove('hidden');
+  reversalReasonInput.focus();
+});
+reversalForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!pendingReversalMovementId) return;
+  await reverseMovement(pendingReversalMovementId, {
+    reversalDate: reversalDateInput.value,
+    reason: reversalReasonInput.value,
+  });
+});
+document.getElementById('stock-cancel-reversal-btn')?.addEventListener('click', () => {
+  pendingReversalMovementId = null;
+  reversalForm?.reset();
+  reversalForm?.classList.add('hidden');
+});
 
 itemsTbody?.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-view-movements]');

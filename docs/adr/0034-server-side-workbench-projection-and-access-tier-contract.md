@@ -98,3 +98,10 @@ Server-side projection MUST NEVER degrade visual craft or accessibility into gen
 - **Positive:** Massive delivery leverage — ~80% of ERP screens share 5 reusable v2 primitives driven by declarative Module Workflow Specs, while bespoke accounting tools (Journal Editor, Bank Reconciliation, Pay Run Calculator) keep hand-crafted UX inside declared escape-hatch slots.
 - **Positive:** Custom Roles and `access_tier` changes take effect immediately without rebuilding static assets, while CI proves every projected state using the exact same engine.
 - **Trade-off:** Requires authoring and versioning one canonical Module Workflow Spec per module before generating its workbench, and adding `access_tiers` persistence/UI to `erp_custom_roles` and user assignments as a prerequisite delivery slice.
+
+
+## Effective custom-role data scopes (ADR-0034 extension)
+
+The live request resolver treats custom-role data scopes as effective grants, not editor-only metadata. On Operational Duty, `GET /api/v1/me/capabilities` returns the deduplicated union of valid user-level and assigned custom-role `accessTiers` and `fieldScopes`. Removing a custom role removes any tier or field scope no longer granted by another assigned role or user-level grant. Unknown scope keys are filtered from effective projection and rejected at role-write validation. Admin Duty receives only the `general` access tier and no operational sensitive-field scopes; operational custom-role scopes never cross the Admin Duty boundary.
+
+The v2 Effective Access UI consumes these resolved values and displays both Data Access tiers and Sensitive Field Groups. This keeps the role editor, effective-access inspector and request-time data-scope projection aligned.

@@ -7,8 +7,8 @@
 | **Canonical Module Key** | `entry.stock` (`stock`) |
 | **Codebase Path** | `apps/stock/` |
 | **Canonical UI / API Mount** | `/stock` (v2 workbench `/v2/#stock`) and `/stock/api/v1/*` |
-| **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0029](../../adr/0029-stock-perpetual-inventory-posting-through-books-api.md) |
-| **Last Source Audit** | 2026-12-22 |
+| **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0029](../../adr/0029-stock-perpetual-inventory-posting-through-books-api.md), [ADR-0034](../../adr/0034-server-side-workbench-projection-and-access-tier-contract.md), [ADR-0035](../../adr/0035-subrole-first-permission-architecture.md) |
+| **Last Source Audit** | 2026-12-31 |
 
 ---
 
@@ -248,8 +248,12 @@ erDiagram
 
 - **Core perpetual inventory (`stock_inventory_outbox` → `Entry.Books`):** Purchase, sale/COGS and count-adjustment operations commit the Stock movement, quantity/value projection and immutable Books event intent in one Stock transaction. The shared dispatcher sends `STOCK_INVENTORY_PURCHASED`, `STOCK_INVENTORY_SOLD` or `STOCK_INVENTORY_COUNT_ADJUSTED` through signed `POST /api/v1/ledger-events`. Stock requires an `Idempotency-Key` for each operation; command idempotency is separate from the stable outbox delivery key. Books validates account IDs/types and control-account ownership and returns both `eventId` and `journalEntryId`.
 - **Consumables (`stock_outbox` → `Entry.Books`):** The separate consumables workflow continues to use the shared resilient dispatcher, idempotency keys, dead-letter recovery (`#496`) and Books journal acknowledgement storage. Its event names remain `STOCK_CONSUMABLE_PURCHASED`, `STOCK_CONSUMABLE_CONSUMED` and `STOCK_CONSUMABLE_ADJUSTED`.
-- **Recovery semantics:** A Stock operation returns `201` only when Books posting and the local acknowledgement are durably recorded; it returns `202` while delivery remains pending/failed/dead-lettered. Retry must reuse the same immutable payload and delivery key. This is recoverable eventual consistency, not a distributed ACID transaction. The initiating-principal envelope is persisted with the Stock outbox and verified by Books; the original initiator is stored separately from the dispatcher actor, and replay history records the recovery operator. Full correction/reversal disposition and control-balance reconciliation remain under #1110.
-- **Dead-letter recovery:** An authorised operator can replay a dead-lettered core inventory event through `POST /stock/api/v1/inventory-outbox/:id/replay`. Replay is ledger-scoped, requires a 10–1000 character reason and a verified human/integration principal, resets only delivery state/attempt counters, and records the prior rejection and replay actor in `stock_inventory_outbox_replays`. The immutable event payload, source identity and Books idempotency key are preserved. A rejection indicating a locked period additionally requires explicit confirmation that Books' period was reopened; the event date is never silently changed. `GET /stock/api/v1/inventory-outbox/:id/replays` exposes the replay history.
+- **Recovery semantics:** A Stock operation returns `201` only when Books posting and the local acknowledgement are durably recorded; it returns `202` while delivery remains pending/failed/dead-lettered. Retry must reuse the same immutable payload and delivery key. This is recoverable eventual consistency, not a distributed ACID transaction. The initiating-principal envelope is persisted with the Stock outbox and verified by Books; the original initiator is stored separately from the dispatcher actor, and replay history records the recovery operator. Posted-movement compensation is a separate operation under #1202; it preserves the original movement/event/journal and creates a linked compensating movement/event.
+- **Posted movement reversal:** `POST /stock/api/v1/inventory-movements/:id/reverse` requires the Stock Movement Reverser subrole (`stock:movement:reverser`), an `Idempotency-Key`, a reversal date on or after the original movement date, and a reason (10–200 characters). It does not require or grant `books:journal.create`. It is limited to a posted original with matching Books event/journal acknowledgement, persisted before/after costing snapshots, and no later movement for that item. The live item state must exactly match the original after-snapshot; Stock restores the before-snapshot and writes a new compensating movement/outbox event atomically. Legacy rows without snapshots, changed costing state, later movements and second reversals fail closed. Books validates the original signed Stock event/journal and posts the exact linked reversing journal. See ADR-0029 and #1202.
+- **Delivery recovery:** An authorised operator can dispatch eligible pending/failed core inventory events through `POST /stock/api/v1/inventory-outbox/dispatch`; delivery always reuses the exact immutable payload and idempotency key.
+- **Dead-letter recovery:** A Stock Outbox Releaser can replay a dead-lettered core inventory event through `POST /stock/api/v1/inventory-outbox/:id/replay`. The `stock:outbox:releaser` subrole grants immutable delivery recovery only; it does not grant Stock movement reversal or Books journal creation. Replay is ledger-scoped, requires a 10–1000 character reason and a verified human/integration principal, resets only delivery state/attempt counters, and records the prior rejection and replay actor in `stock_inventory_outbox_replays`. The immutable event payload, source identity and Books idempotency key are preserved. A rejection indicating a locked period additionally requires explicit confirmation that Books' period was reopened; the event date is never silently changed. `GET /stock/api/v1/inventory-outbox/:id/replays` exposes the replay history.
+
+**Posted-movement correction:** A Stock Movement Reverser uses `POST /stock/api/v1/inventory-movements/:id/reverse` to request a full compensation of the latest fully acknowledged posted movement for the item. The endpoint requires `stock:movement:reverser`, a reversal date no earlier than the original movement, a reason and a fresh `Idempotency-Key`. The operation appends a new compensating movement and immutable correction lineage; it never edits the original. The local costing snapshot is restored immediately, but the correction is not complete until Books acknowledges the compensating event. All further movements for that item are blocked while the correction is pending or dead-lettered; a replacement movement may be entered only after durable Books acknowledgement. The Stock operator cannot provide journal lines or account directions. Books independently validates the original event/journal and creates the reversing journal. A Books rejection keeps the correction unresolved.
 
 **Perpetual inventory — API/outbox posting boundary:**
 ```mermaid
@@ -301,6 +305,15 @@ sequenceDiagram
 | `stock:movement:lookup` / `:read` | `lookup` / `read` | Observer | `stock.tab.movements` |
 | `stock:movement:create` | `write` | Maker | `stock.action.record_movement` |
 | `stock:movement:approve` | `approve` | Checker | `stock.action.approve_stocktake` |
+| `stock:movement:void` | `write` | Checker | `stock.action.reverse_movement` — Stock-only business correction |
+| `stock:outbox:lookup` / `:read` | `lookup` / `read` | Observer | Backend-only outbox scope prerequisites |
+| `stock:outbox:release` | `approve` | Releaser | API-only immutable delivery recovery; no Stock workbench action is currently exposed |
+
+### 8.1.1 Stock correction and delivery-recovery authority
+
+The Stock Movement Reverser subrole (`stock:movement:reverser`) authorises a user to request a Stock-owned correction of an eligible posted movement. Its canonical subrole prerequisite is Stock Item Viewer (`stock:item:viewer`), and its own movement-resource capability closure includes movement lookup/read. This prerequisite permits the operator to inspect the item and movement history without Books `ledger.view`. It does **not** grant Books journal creation, approval or void permissions. Stock emits a signed, typed compensation event. Books independently validates the original Books-owned event/journal, entity and ledger scope, module identity, duplicate-reversal state, accounting period and completed-reconciliation controls, then constructs the inverse journal from its own persisted evidence. The Stock user cannot supply journal lines, account IDs or debit/credit directions. A Books rejection leaves the Stock correction unresolved; the UI must not describe it as posted.
+
+The Stock Outbox Viewer subrole (`stock:outbox:viewer`) authorises inspection of outbox events and replay history. The Stock Outbox Releaser subrole (`stock:outbox:releaser`) authorises dispatch/replay of eligible immutable outbox events only; it includes the reader prerequisites. It reuses the original payload and idempotency identity; it cannot edit an event, create a new movement, or reverse an already-posted event. Reversal and delivery recovery are separate capabilities and must not be bundled with `books:journal:create`.
 
 ### 8.2 Actor & Use-Case Diagram (UML Use-Case)
 
@@ -347,13 +360,17 @@ Base path: `/stock/api/v1`.
 | `GET /items` · `POST /items` | List or create perpetual inventory SKUs | `stock:item:read` / `:manage` |
 | `POST /items/:id/purchase` · `POST /items/:id/sale` | Record stock receipt (with landed cost) or COGS dispatch; require `Idempotency-Key`; response is `201` when posted or `202` while delivery is unresolved | `stock:movement:create` |
 | `POST /items/:id/count` | Submit or approve physical stocktake variance; require `Idempotency-Key` for every submission | `stock:movement:create` / `:approve` |
-| `GET /items/:id/movements` | Inspect immutable movement & cost-layer ledger | `stock:movement:read` |
+| `GET /items/:id/movements` | Inspect immutable movement & cost-layer ledger, including compensating relationships | `stock:movement:read` |
+| `POST /inventory-movements/:id/reverse` | Request a linked Stock-owned compensation for the latest fully acknowledged posted movement only; requires date, reason and `Idempotency-Key` | `stock:movement:reverser` (no Books journal capability) |
+| `POST /inventory-outbox/dispatch` | Retry eligible pending/failed perpetual-inventory outbox deliveries using the original immutable payload and idempotency key | `stock:outbox:releaser` |
 | `POST /warehouses` · `POST /transfers` | Manage warehouses and value-neutral transfers | `stock:item:manage` / `stock:movement:create` |
 | `POST /consumables` · `POST /consumables/:id/{purchase,consume}` | Manage expiry-tracked consumables (FEFO) | `stock:movement:create` |
 | `GET /consumables/alerts` | Low-stock and approaching-expiry alert feed | `stock:item:read` |
-| `GET /outbox` · `POST /outbox/dispatch` | Inspect outbox events and dispatch ready/failed deliveries (`#496`, `#1110`) | `stock:movement:approve` |
-| `POST /inventory-outbox/:id/replay` | Requeue one dead-lettered core inventory event without changing its payload or Books idempotency key; requires a reason and explicit period-reopen confirmation when applicable | `journal.create` |
-| `GET /inventory-outbox/:id/replays` | Inspect append-only replay history, including the authenticated principal, reason and prior rejection | `ledger.view` |
+| `GET /outbox` | Inspect Stock outbox events | `stock:outbox:viewer` |
+| `POST /outbox/dispatch` | Dispatch eligible ready/failed deliveries (`#496`, `#1110`) | `stock:outbox:releaser` |
+| `GET /inventory-outbox/:id/replays` | Inspect replay history for one core inventory event | `stock:outbox:viewer` |
+| `POST /inventory-outbox/:id/replay` | Requeue one dead-lettered core inventory event without changing its payload or Books idempotency key; requires a reason and explicit period-reopen confirmation when applicable | `stock:outbox:releaser` |
+
 | `GET /reconciliation/control-balances?asOf=YYYY-MM-DD` | Tie out total stock valuation to `1300` Inventory Asset | `stock:item:read` |
 
 ---
@@ -394,7 +411,10 @@ Base path: `/stock/api/v1`.
 | :--- | :--- | :--- |
 | **Custodian** | Inventory Items, Warehouses | `+ New SKU`, `Add Warehouse`, `Set Reorder Point` |
 | **Maker (Warehouse Operator)** | All tabs | `Record Receipt`, `Record Dispatch`, `Transfer Stock`, `Submit Count` |
-| **Checker (Stock Controller)** | All tabs | `Approve Stocktake Variance`, `Retry Outbox` |
+| **Stock Movement Reverser** | Inventory Items and Movement History (with Stock read prerequisites) | `Reverse` for the latest fully acknowledged posted movement only; no Books journal authority |
+| **Stock Outbox Viewer** | API-only outbox inspection | Inspect events and replay history; cannot dispatch or reverse |
+| **Stock Outbox Releaser** | API-only recovery | Dispatch/replay eligible immutable events; cannot create or reverse movements |
+| **Checker (Stock Controller)** | All tabs | `Approve Stocktake Variance` |
 | **Auditor / Observer** | All tabs (read-only) | `Export Valuation Report`, `Inspect 1300 Tie-Out` |
 
 ### 12.3 Inline Form Contract: Record Stock Movement
@@ -444,3 +464,11 @@ Base path: `/stock/api/v1`.
 | `0.2` | `2026-12-20` | Audited cross-module inventory and COGS posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+| `1.2` | `2026-12-31` | Added immutable posted-movement compensation, Stock-only reversal and outbox subroles, API-only recovery boundary, explicit Books authority separation, and first-release UI/operational constraints. | `#1202`, `#1211`, ADR-0029, ADR-0035 |
+
+
+### Stock correction permission boundary
+
+The Stock Movement Reverser may request a Stock business correction only. This authority does not grant `books:journal:create`, `books:journal:approve` or `books:journal:void`. Books independently validates the signed typed event and creates the inverse journal from Books-owned original posting evidence. The Stock user cannot supply journal lines or account directions.
+
+The Stock Outbox Releaser may dispatch/replay eligible immutable outbox events only. Replay preserves the original event payload and idempotency key and cannot alter a posted event or initiate a correction. The two roles are independent and must be separately selectable in the role editor and separately enforced by the Stock API.

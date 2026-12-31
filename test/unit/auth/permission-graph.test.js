@@ -6,9 +6,11 @@ import {
   computeTransitiveClosure,
   evaluateCapabilitySod,
   resolveActorCapabilities,
+  resolveEffectiveCustomRoleScopes,
   buildPermissionTree,
   hasFullDagPermission,
 } from '../../../src/models/auth/permission-graph.js';
+import { SUBROLE_REGISTRY } from '../../../src/models/auth/subrole-registry.js';
 
 test('Permission Graph G_dep / G_sod passes schema, dangling-ref, and Kahn acyclicity checks', () => {
   const result = validatePermissionGraph();
@@ -247,4 +249,74 @@ test('settings:dag:read is automatically enabled for Business Owners and Super A
     activeDuty: 'operational',
   });
   assert.equal(operatorResolved.capabilities.includes('settings:dag:read'), false);
+});
+
+
+test('Stock correction and delivery recovery are separate capabilities without Books journal authority', () => {
+  const reverser = resolveActorCapabilities({ moduleGrants: {}, customCapabilities: ['stock:movement:void'], activeDuty: 'operational' });
+  const releaser = resolveActorCapabilities({ moduleGrants: {}, customCapabilities: ['stock:outbox:release'], activeDuty: 'operational' });
+  assert.ok(reverser.capabilities.includes('stock:movement:void'));
+  assert.ok(SUBROLE_REGISTRY['stock:movement:reverser']);
+  assert.ok(SUBROLE_REGISTRY['stock:movement:reverser'].capabilities.includes('stock:movement:void'));
+  assert.ok(SUBROLE_REGISTRY['stock:movement:reverser'].requiresSubroles.includes('stock:item:viewer'));
+  assert.ok(reverser.capabilities.includes('stock:item:read'));
+  assert.ok(SUBROLE_REGISTRY['stock:item:viewer']);
+  assert.ok(SUBROLE_REGISTRY['stock:movement:viewer']);
+  assert.ok(SUBROLE_REGISTRY['stock:movement:reverser'].capabilities.every((key) => !key.startsWith('books:journal:')));
+  assert.ok(releaser.capabilities.includes('stock:outbox:release'));
+  assert.ok(SUBROLE_REGISTRY['stock:outbox:viewer']);
+  assert.ok(SUBROLE_REGISTRY['stock:outbox:viewer'].capabilities.includes('stock:outbox:read'));
+  assert.ok(SUBROLE_REGISTRY['stock:outbox:viewer'].capabilities.every((key) => !key.startsWith('books:journal:')));
+  assert.ok(SUBROLE_REGISTRY['stock:outbox:releaser']);
+  assert.ok(SUBROLE_REGISTRY['stock:outbox:releaser'].capabilities.includes('stock:outbox:release'));
+  assert.ok(SUBROLE_REGISTRY['stock:outbox:releaser'].capabilities.every((key) => !key.startsWith('books:journal:')));
+  for (const capabilities of [reverser.capabilities, releaser.capabilities]) {
+    assert.ok(!capabilities.includes('books:journal:create'));
+    assert.ok(!capabilities.includes('books:journal:void'));
+    assert.ok(!capabilities.includes('books:journal:approve'));
+  }
+});
+
+test('custom-role access tiers and field scopes are unioned and normalised', () => {
+  assert.deepEqual(resolveEffectiveCustomRoleScopes({
+    userAccessTiers: ['general', 'payroll'],
+    customAccessTiers: ['general', 'banking'],
+    userFieldScopes: ['employee.personal_pii'],
+    customFieldScopes: ['counterparty.bank_details'],
+  }), {
+    accessTiers: ['general', 'payroll', 'banking'],
+    fieldScopes: ['employee.personal_pii', 'counterparty.bank_details'],
+  });
+  assert.deepEqual(resolveEffectiveCustomRoleScopes({
+    userAccessTiers: ['general'],
+    customAccessTiers: ['unknown'],
+    userFieldScopes: [],
+    customFieldScopes: ['unknown.scope'],
+  }), { accessTiers: ['general'], fieldScopes: [] });
+});
+
+
+test('Admin Duty never inherits operational custom-role access tiers or sensitive field scopes', () => {
+  assert.deepEqual(resolveEffectiveCustomRoleScopes({
+    userAccessTiers: ['general', 'banking'],
+    customAccessTiers: ['payroll'],
+    userFieldScopes: ['counterparty.bank_details'],
+    customFieldScopes: ['employee.personal_pii'],
+    activeDuty: 'admin',
+  }), { accessTiers: ['general'], fieldScopes: [] });
+});
+
+
+test('Stock movement and outbox subroles retain maker/checker/releaser SoD boundaries', () => {
+  const combinations = [
+    ['stock:movement:create', 'stock:movement:void'],
+    ['stock:movement:create', 'stock:outbox:release'],
+    ['stock:movement:approve', 'stock:outbox:release'],
+    ['stock:movement:void', 'stock:outbox:release'],
+  ];
+  for (const pair of combinations) {
+    const result = evaluateCapabilitySod(pair);
+    assert.equal(result.isValid, false, pair.join(' + '));
+    assert.ok(result.conflicts.some((conflict) => pair.includes(conflict.a) && pair.includes(conflict.b)));
+  }
 });

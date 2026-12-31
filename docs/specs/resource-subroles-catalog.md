@@ -9,7 +9,7 @@
 
 ## 1. Purpose & Architectural Model
 
-Entry's Permission DAG defines **92 capabilities** across **13 modules** (12 ERP modules plus Settings/IAM) grouped into **28 resource rows**. Because every action obeys strict prerequisite edges (`lookup → read → create / edit / approve / release / void / manage`, plus explicit cross-resource `requires` edges), the vast majority of raw checkbox combinations are invalid.
+Entry's Permission DAG defines **96 capabilities** across **13 modules** (12 ERP modules plus Settings/IAM) grouped into **30 resource rows**. Because every action obeys strict prerequisite edges (`lookup → read → create / edit / approve / release / void / manage`, plus explicit cross-resource `requires` edges), the vast majority of raw checkbox combinations are invalid.
 
 Instead of asking administrators to compose roles from raw capability checkboxes, each **resource row** exposes its exact finite set of DAG-closed capability combinations as named **Resource Subroles**:
 
@@ -22,7 +22,7 @@ Instead of asking administrators to compose roles from raw capability checkboxes
 
 ## 2. Summary Index
 
-Across all **13 modules**, the **28 resource groups** yield **149 valid subroles** (**121 active subroles** + 28 `No Access` states): **98 SoD-clean** active subroles and **23 SoD-flagged** combined subroles.
+Across all **13 modules**, the **30 resource groups** yield **157 valid subroles** (**127 active subroles** + 30 `No Access` states): **99 SoD-clean** active subroles and **28 SoD-flagged** combined subroles.
 
 | Module | Resource Group | Total Subroles | Active Subroles | SoD-Clean Active | SoD-Flagged |
 |---|---|---:|---:|---:|---:|
@@ -42,7 +42,8 @@ Across all **13 modules**, the **28 resource groups** yield **149 valid subroles
 | **Entry.Receivables** | Customer Receipts | 4 | 3 | 3 | 0 |
 | **Entry.Stock** | Inventory Items | 4 | 3 | 3 | 0 |
 | **Entry.Stock** | Locations | 2 | 1 | 1 | 0 |
-| **Entry.Stock** | Stock Movements | 6 | 5 | 4 | 1 |
+| **Entry.Stock** | Stock Movements | 10 | 9 | 6 | 3 |
+| **Entry.Stock** | Stock Outbox Events | 4 | 3 | 3 | 0 |
 | **Entry.Pay** | Employees | 4 | 3 | 3 | 0 |
 | **Entry.Pay** | Pay Runs | 6 | 5 | 4 | 1 |
 | **Entry.Assets** | Fixed Assets | 6 | 5 | 4 | 1 |
@@ -55,7 +56,7 @@ Across all **13 modules**, the **28 resource groups** yield **149 valid subroles
 | **Entry.Investments** | Investment Trades | 6 | 5 | 4 | 1 |
 | **Settings / IAM** | Users & Access | 3 | 2 | 2 | 0 |
 | **Settings / IAM** | Permission Graph | 2 | 1 | 1 | 0 |
-| **Total** | **28 resource groups** | **149** | **121** | **98** | **23** |
+| **Total** | **30 resource groups** | **157** | **127** | **99** | **28** |
 
 ---
 
@@ -262,7 +263,7 @@ Across all **13 modules**, the **28 resource groups** yield **149 valid subroles
 | 1 | No Access | `—` | None | Clean | No warehouse/location access |
 | 2 | Location Lookup | `lookup` | None | Clean | Select stock locations/warehouses on stock movements |
 
-#### Stock Movements (`stock:movement`) — 6 Subroles
+#### Stock Movements (`stock:movement`) — 10 Subroles
 
 | # | Subrole Name | Capabilities | External Prerequisite Subroles | SoD Status | Purpose |
 |---:|---|---|---|---|---|
@@ -271,7 +272,11 @@ Across all **13 modules**, the **28 resource groups** yield **149 valid subroles
 | 3 | Stock Movement Viewer | `lookup`, `read` | None | Clean | View stock receipts, issues, transfers, and counts |
 | 4 | Stock Movement Recorder | `lookup`, `read`, `create` | Inventory Item Lookup, Location Lookup | Clean | Record stock movements and counts (Maker) |
 | 5 | Stock Movement Approver | `lookup`, `read`, `approve` | None | Clean | Review and approve stock adjustments/movements (Checker) |
-| 6 | Stock Movement Self-Approver *(SoD)* | `lookup`, `read`, `create`, `approve` | Inventory Item Lookup, Location Lookup | **Conflict** (`create ↔ approve`) | Record and approve own stock movements |
+| 6 | Stock Movement Reverser | `lookup`, `read`, `void` | Inventory Item Viewer | Clean | Initiate a Stock-owned compensation for an eligible posted movement; no Books journal authority |
+| 7 | Stock Movement Approver & Reverser | `lookup`, `read`, `approve`, `void` | Inventory Item Viewer | Clean | Approve stock movements and initiate eligible Stock corrections |
+| 8 | Stock Movement Self-Approver *(SoD)* | `lookup`, `read`, `create`, `approve` | Inventory Item Lookup, Location Lookup | **Conflict** (`create ↔ approve`) | Record and approve own stock movements |
+| 9 | Stock Movement Self-Reverser *(SoD)* | `lookup`, `read`, `create`, `void` | Inventory Item Lookup, Location Lookup, Inventory Item Viewer | **Conflict** (`create ↔ void`) | Record movements and reverse own posted movements |
+| 10 | Stock Movement Full Operator *(SoD)* | `lookup`, `read`, `create`, `approve`, `void` | Inventory Item Lookup, Location Lookup, Inventory Item Viewer | **Conflict** (`create ↔ approve`, `create ↔ void`) | Record, approve, and reverse Stock movements with explicit SoD conflict |
 
 ---
 
@@ -423,3 +428,14 @@ Across all **13 modules**, the **28 resource groups** yield **149 valid subroles
 |---:|---|---|---|---|---|
 | 1 | No Access | `—` | None | Clean | No permission graph diagnostics access |
 | 2 | Permission Graph Auditor | `read` | Access Viewer | Clean | Inspect DAG diagnostics, SoD matrices, and projection traces |
+
+
+### Stock Resource Subroles (ADR-0035)
+
+- `stock:item:viewer` — includes Stock item read/lookup and authorises item inspection.
+- `stock:movement:viewer` — includes Stock movement read/lookup and authorises immutable movement-history inspection.
+- `stock:movement:reverser` — includes `stock:movement:void`, movement read/lookup and Stock item read/lookup prerequisites. It authorises initiation of a supported Stock correction and the Stock reads required to select/inspect the item; it contains no Books journal capabilities.
+- `stock:outbox:viewer` — includes `stock:outbox:read` plus outbox lookup prerequisites. It authorises inspection only.
+- `stock:outbox:releaser` — includes `stock:outbox:release` plus outbox read/lookup prerequisites. It authorises dispatch/replay of eligible immutable Stock outbox events only; it cannot reverse or create movements.
+
+Combined movement subroles remain subject to the normal `G_sod` conflicts. A role combining movement creation with reversal can carry maker/checker conflicts. The outbox releaser is independent of the movement reverser and neither permission adds a cross-module prerequisite on `books:journal:create`.

@@ -200,7 +200,7 @@ flowchart LR
 | Direction | Channel | Payload / Artefact |
 | :--- | :--- | :--- |
 | **Input** | Manual UI (`/v2/#books`) | Expense, Income, Transfer, Multi-line Manual/Adjusting Journal, Recurring Templates, Opening Balances, Period Close |
-| **Input** | Trusted Satellite Modules | Signed `POST /api/v1/ledger-events` (with `Idempotency-Key` + HMAC) |
+| **Input** | Trusted Satellite Modules | Signed `POST /api/v1/ledger-events` (with `Idempotency-Key` + HMAC), including fixed Stock movement compensation events that reverse only the exact original Books journal |
 | **Input** | Canonical Commands | `POST /api/v1/accounting/commands` (`journal.post_external`, `journal.reverse`, etc.) |
 | **Input** | Bank / Receipt Files | CSV / QIF / MT940 statements (`ADR-0017`), PDF/Image receipts via Tesseract OCR |
 | **Output** | Authoritative GL | Balanced `journal_entries` + `journal_lines` in `books.db` |

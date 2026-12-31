@@ -550,7 +550,7 @@
     "/ledger-events": {
       "get": {
         "operationId": "listLedgerEvents",
-        "summary": "List processed authoritative ledger events (ledger-events 1.1)",
+        "summary": "List processed authoritative ledger events (ledger-events 1.2)",
         "parameters": [
           { "$ref": "#/components/parameters/LedgerIdQuery" },
           { "name": "sourceSystem", "in": "query", "schema": { "type": "string" } },
@@ -564,7 +564,7 @@
       },
       "post": {
         "operationId": "postLedgerEvent",
-        "summary": "Post an idempotent first-party module event using signed producer authority and Books Posting Rules (ledger-events 1.1)",
+        "summary": "Post an idempotent first-party module event using signed producer authority and Books Posting Rules (ledger-events 1.2)",
         "parameters": [
           { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string" } },
           { "name": "X-Module-Guid", "in": "header", "required": false, "schema": { "type": "string" } },

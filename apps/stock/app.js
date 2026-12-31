@@ -35,12 +35,29 @@ export function createStockApp({
   resolveAudit,
   requireAuth,
   requirePermission,
+  requireSubrole,
   requireAppAccess,
   getLedgerId,
   inMemory = false,
+  outboxRetryPolicy = null,
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
+  const requireStockItemViewer = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:item:viewer')
+    : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
+  const requireStockMovementViewer = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:movement:viewer')
+    : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
+  const requireStockReverser = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:movement:reverser')
+    : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
+  const requireStockOutboxViewer = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:outbox:viewer')
+    : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
+  const requireStockOutboxReleaser = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:outbox:releaser')
+    : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
   const checkAppAccess = requireAppAccess
     ? requireAppAccess('stock', 'Entry.Stock')
     : (_req, _res, next) => next();
@@ -88,13 +105,23 @@ export function createStockApp({
       moduleGuid: req.headers['x-module-guid'] || req.body?.moduleGuid || null,
       limit,
       ledgerId,
+      retryPolicy: outboxRetryPolicy,
       onPosted: (event, _payload, _body, acknowledgement) => {
         stockDb.prepare("UPDATE inventory_movements SET journal_entry_id = ?, posting_status = 'posted' WHERE id = ? AND ledger_id = ?")
           .run(Number(acknowledgement.journalEntryId), Number(event.aggregate_id), Number(ledgerId));
+        stockDb.prepare(`
+          UPDATE stock_inventory_movement_corrections
+          SET status = 'posted', compensating_ledger_event_id = ?, compensating_journal_entry_id = ?
+          WHERE ledger_id = ? AND compensating_movement_id = ?
+        `).run(Number(acknowledgement.eventId), Number(acknowledgement.journalEntryId), Number(ledgerId), Number(event.aggregate_id));
       },
       onDeadLetter: (event) => {
         stockDb.prepare("UPDATE inventory_movements SET posting_status = 'dead_letter' WHERE id = ? AND ledger_id = ?")
           .run(Number(event.aggregate_id), Number(ledgerId));
+        stockDb.prepare(`
+          UPDATE stock_inventory_movement_corrections SET status = 'dead_letter'
+          WHERE ledger_id = ? AND compensating_movement_id = ?
+        `).run(Number(ledgerId), Number(event.aggregate_id));
       },
     });
   }
@@ -150,7 +177,7 @@ export function createStockApp({
     });
   });
 
-  router.get('/api/v1/items', requireAuth, requirePermission('ledger.view'), (req, res) => {
+  router.get('/api/v1/items', requireAuth, requireStockItemViewer, (req, res) => {
     const ctx = getStockContext(req);
     const ledgerId = requireAuthorizedLedgerId(req);
     res.json({
@@ -209,7 +236,38 @@ export function createStockApp({
     }
   });
 
-  router.get('/api/v1/items/:id/movements', requireAuth, requirePermission('ledger.view'), (req, res) => {
+  router.post('/api/v1/inventory-movements/:id/reverse', requireAuth, requireStockReverser, async (req, res) => {
+    const ctx = getStockContext(req);
+    try {
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const result = ctx.service.reverseInventoryMovement(
+        req.params.id,
+        { reversalDate: req.body?.reversalDate, reason: req.body?.reason },
+        ledgerId,
+        req.user,
+        req.headers['idempotency-key']
+      );
+      const audit = resolveAudit?.(req);
+      audit?.record?.({
+        actor: req.user,
+        action: 'stock.inventory.movement_reverse',
+        targetType: 'system',
+        targetId: ledgerId,
+        targetLabel: `Stock movement #${Number(req.params.id)}`,
+        details: {
+          originalMovementId: Number(req.params.id),
+          compensatingMovementId: result.compensatingMovementId,
+          outboxEventId: result.posting?.outboxEventId,
+          reason: String(req.body?.reason || '').trim(),
+        },
+      });
+      return await finishInventoryOperation(req, ctx, ledgerId, result, res);
+    } catch (err) {
+      return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_MOVEMENT_REVERSAL_FAILED', details: err.details || undefined });
+    }
+  });
+
+  router.get('/api/v1/items/:id/movements', requireAuth, requireStockMovementViewer, (req, res) => {
     const ctx = getStockContext(req);
     const ledgerId = requireAuthorizedLedgerId(req);
     res.json({ movements: ctx.service.listInventoryMovements(req.params.id, ledgerId) });
@@ -310,7 +368,7 @@ export function createStockApp({
     } catch (err) { handleWhErr(res, err); }
   });
 
-  router.get('/api/v1/outbox', requireAuth, (req, res) => {
+  router.get('/api/v1/outbox', requireAuth, requireStockOutboxViewer, (req, res) => {
     const { stockDb } = getStockContext(req);
     const consumables = stockDb.prepare('SELECT * FROM stock_outbox ORDER BY id DESC LIMIT 100').all();
     const perpetualInventory = stockDb.prepare('SELECT * FROM stock_inventory_outbox ORDER BY id DESC LIMIT 100').all();
@@ -325,7 +383,7 @@ export function createStockApp({
     });
   });
 
-  router.get('/api/v1/inventory-outbox/:id/replays', requireAuth, requirePermission('ledger.view'), (req, res) => {
+  router.get('/api/v1/inventory-outbox/:id/replays', requireAuth, requireStockOutboxViewer, (req, res) => {
     try {
       const { stockDb } = getStockContext(req);
       const ledgerId = requireAuthorizedLedgerId(req);
@@ -351,7 +409,7 @@ export function createStockApp({
     }
   });
 
-  router.post('/api/v1/inventory-outbox/:id/replay', requireAuth, requirePermission('journal.create'), async (req, res) => {
+  router.post('/api/v1/inventory-outbox/:id/replay', requireAuth, requireStockOutboxReleaser, async (req, res) => {
     try {
       const { stockDb } = getStockContext(req);
       const ledgerId = requireAuthorizedLedgerId(req);
@@ -389,7 +447,22 @@ export function createStockApp({
     }
   });
 
-  router.post('/api/v1/outbox/dispatch', requireAuth, async (req, res) => {
+  router.post('/api/v1/inventory-outbox/dispatch', requireAuth, requireStockOutboxReleaser, async (req, res) => {
+    try {
+      const ctx = getStockContext(req);
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const out = await dispatchInventoryOutbox(req, ctx.stockDb, ledgerId, req.body?.limit || 25);
+      return res.json(out);
+    } catch (err) {
+      return res.status(Number(err?.status) || 500).json({
+        error: err.message,
+        code: err.code || 'STOCK_INVENTORY_OUTBOX_DISPATCH_FAILED',
+        details: err.details || undefined,
+      });
+    }
+  });
+
+  router.post('/api/v1/outbox/dispatch', requireAuth, requireStockOutboxReleaser, async (req, res) => {
     try {
       const { stockDb } = getStockContext(req);
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
