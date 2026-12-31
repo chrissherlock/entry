@@ -191,13 +191,6 @@ export const MODULE_CONTROL_ACCOUNT_PATTERNS = Object.freeze({
       types: ['liability'],
     },
   ],
-  'entry.books.ar': [
-    {
-      role: 'ACCOUNTS_RECEIVABLE',
-      match: /accounts?\s+receivable|trade\s+receivables?|\bar\s+control\b/i,
-      types: ['asset'],
-    },
-  ],
   'entry.projects': [
     {
       role: 'PROJECT_WIP',

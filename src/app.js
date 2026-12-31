@@ -1201,14 +1201,38 @@ export function createApp(dbOrCatalog, options = {}) {
       req.ctx?.db || ctxStore.getStore()?.db || fallbackCtx?.db || (isMultiDb ? null : dbOrCatalog),
     resolveErpStore: (req) =>
       req.ctx?.erpStore || ctxStore.getStore()?.erpStore || fallbackCtx?.erpStore || null,
-    fetchSubledgerBalances: async (req, moduleKey, asOfDate, ledgerId) =>
-      fetchSubledgerControlBalances({
+    fetchSubledgerBalances: async (req, moduleKey, asOfDate, ledgerId) => {
+      let controlAccountCode = null;
+      if (moduleKey === 'entry.books.ar') {
+        const arControlAccounts = ledger.listAccounts(ledgerId).filter((account) =>
+          account.isActive &&
+          account.isControlAccount &&
+          account.type === 'asset' &&
+          !account.isContra &&
+          account.ownerModuleKey === 'entry.books.ar' &&
+          !/ar cash clearing|unapplied cash clearing|undeposited funds/i.test(
+            `${account.code} ${account.name}`
+          )
+        );
+        if (arControlAccounts.length !== 1) {
+          throw new LedgerError(
+            'Receivables reconciliation requires exactly one active Entry.Books AR-owned asset control account.',
+            422,
+            'AR_CONTROL_ACCOUNT_CONFIGURATION_REQUIRED',
+            { matchingAccountCount: arControlAccounts.length, nonRetryable: true }
+          );
+        }
+        controlAccountCode = arControlAccounts[0].code;
+      }
+      return fetchSubledgerControlBalances({
         req,
         moduleKey,
         asOfDate,
         ledgerId,
+        controlAccountCode,
         fetchImpl: options.subledgerFetchImpl || globalThis.fetch,
-      }),
+      });
+    },
     buildStatePayload,
     shouldIncludeState,
     logoJsonParser,

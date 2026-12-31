@@ -52,6 +52,7 @@ export function resolveSubledgerControlBalanceUrl({
   asOfDate,
   ledgerId = 1,
   moduleGuid = null,
+  controlAccountCode = null,
   env = process.env,
 } = {}) {
   const canonicalKey = resolveCanonicalModuleId(moduleKey, { allowExternal: false });
@@ -65,6 +66,8 @@ export function resolveSubledgerControlBalanceUrl({
   });
   const effectiveGuid = moduleGuid ? String(moduleGuid).trim() : null;
   if (effectiveGuid) params.set('moduleGuid', effectiveGuid);
+  const effectiveCode = controlAccountCode ? String(controlAccountCode).trim() : null;
+  if (effectiveCode) params.set('controlAccountCode', effectiveCode);
 
   const remoteUrl = String(env?.[target.envVar] || '').trim();
   if (remoteUrl) {
@@ -92,6 +95,7 @@ export async function fetchSubledgerControlBalances({
   asOfDate,
   ledgerId = 1,
   moduleGuid = null,
+  controlAccountCode = null,
   fetchImpl = globalThis.fetch,
   timeoutMs = 5000,
   env = process.env,
@@ -126,6 +130,7 @@ export async function fetchSubledgerControlBalances({
     asOfDate,
     ledgerId,
     moduleGuid: resolvedGuid,
+    controlAccountCode,
     env,
   });
 
