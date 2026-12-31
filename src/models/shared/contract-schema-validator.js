@@ -334,7 +334,12 @@ export const LEDGER_EVENT_RESPONSE_SCHEMA = Object.freeze({
  * trust-spoofing attributes, and validates structured monetary/date/currency fields
  * when present while keeping module-owned business rules inside Books handlers.
  */
-export function buildLedgerEventPayloadSchema(eventType) {
+export function buildLedgerEventPayloadSchema(eventType, eventVersion = 1) {
+  // Published schemas are immutable and keyed by the exact (eventType, eventVersion) pair.
+  // Only v1 is currently published; never fall back to a different or latest version.
+  if (typeof eventVersion !== 'number' || !Number.isSafeInteger(eventVersion) || eventVersion <= 0 || eventVersion !== 1) {
+    return null;
+  }
   const slug = String(eventType).toLowerCase().replace(/[^a-z0-9]+/g, '.');
   if (String(eventType).trim().toUpperCase() === 'STOCK_INVENTORY_COST_REVALUED') {
     return Object.freeze({
@@ -423,7 +428,7 @@ export const LIVE_LEDGER_EVENT_ENVELOPE_SCHEMA = Object.freeze({
   required: ['eventVersion', 'eventType', 'sourceSystem', 'idempotencyKey', 'ledgerId', 'effectiveDate', 'payload'],
   forbiddenProperties: FORBIDDEN_TRUST_SPOOF_KEYS,
   properties: {
-    eventVersion: { type: 'integer', enum: [1] },
+    eventVersion: { type: 'integer', minimum: 1, enum: [1] },
     eventType: { type: 'string', minLength: 1, maxLength: 100 },
     sourceSystem: { type: 'string', minLength: 1, maxLength: 80 },
     idempotencyKey: { type: 'string', minLength: 1, maxLength: 256 },
@@ -453,12 +458,16 @@ export function validateLiveLedgerEventContract(envelope, { supportedEventTypes 
 
   let payloadSchemaId = null;
   if (isPlainObject(envelope) && isPlainObject(envelope.payload) && typeof envelope.eventType === 'string' && envelope.eventType.trim()) {
-    const payloadSchema = buildLedgerEventPayloadSchema(envelope.eventType.trim());
-    payloadSchemaId = payloadSchema.$id;
-    const payloadRes = validateAgainstSchema(payloadSchema, envelope.payload, {
+    const payloadSchema = buildLedgerEventPayloadSchema(envelope.eventType.trim(), envelope.eventVersion);
+    if (!payloadSchema) {
+      errors.push(`ledgerEvent(${envelope.eventType.trim()}).eventVersion: no schema is registered for this exact event type/version pair`);
+    } else {
+      payloadSchemaId = payloadSchema.$id;
+      const payloadRes = validateAgainstSchema(payloadSchema, envelope.payload, {
       path: `ledgerEvent(${envelope.eventType.trim()}).payload`,
-    });
-    errors.push(...payloadRes.errors);
+      });
+      errors.push(...payloadRes.errors);
+    }
   }
 
   if (isPlainObject(envelope) &&

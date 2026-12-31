@@ -2074,6 +2074,7 @@ export function createLedgerEventsService(db, ledger) {
     externalRef = '',
     description = '',
     payload = {},
+    eventVersion = 1,
     strictPostingRules = false,
     verifiedModuleProducer = false,
     verifiedProvenance = false,
@@ -2130,7 +2131,7 @@ export function createLedgerEventsService(db, ledger) {
       assertTrustedEventProducer({ sourceSystem: cleanSource, eventType: rawType, verifiedModuleProducer });
       assertNoArbitraryEventLines(rawType, payload);
       const schemaCheck = validateLiveLedgerEventContract({
-        eventVersion: 1,
+        eventVersion,
         eventType: rawType,
         sourceSystem: cleanSource,
         idempotencyKey: cleanKey,
