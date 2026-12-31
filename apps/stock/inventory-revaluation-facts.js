@@ -23,33 +23,19 @@ function positiveId(value, label) {
   return id;
 }
 
-function requirePostingPair(movement, expectedEventTypes, label) {
-  const movementId = positiveId(movement?.movementId, `${label} movement`);
-  const facts = movement?.facts;
-  const eventType = String(facts?.sourceEventType || '');
-  const eventId = Number(movement?.booksEventId);
-  const journalEntryId = Number(movement?.journalEntryId);
-  const outboxJournalEntryId = Number(movement?.outboxJournalEntryId);
-  if (movement.postingStatus !== 'posted' ||
-      movement.outboxStatus !== 'posted' ||
-      !expectedEventTypes.has(eventType) ||
-      movement.outboxEventType !== eventType ||
-      !Number.isSafeInteger(eventId) || eventId <= 0 ||
-      !Number.isSafeInteger(journalEntryId) || journalEntryId <= 0 ||
-      outboxJournalEntryId !== journalEntryId) {
+function requireLineagePair(pair, expectedEventTypes, label, expectedMovementId) {
+  const movementId = positiveId(pair?.movementId, `${label} movement`);
+  const eventType = String(pair?.eventType || '');
+  const booksEventId = positiveId(pair?.booksEventId, `${label} Books event`);
+  const journalEntryId = positiveId(pair?.journalEntryId, `${label} Books journal`);
+  if (movementId !== expectedMovementId || !expectedEventTypes.has(eventType)) {
     fail(
-      `The original Books event/journal evidence for ${label} movement #${movementId} is missing, pending or inconsistent.`,
+      `The verified Books posting lineage for ${label} movement #${expectedMovementId} is inconsistent.`,
       'STOCK_COST_REVALUATION_LINEAGE_INVALID',
-      {
-        movementId,
-        postingStatus: movement.postingStatus || 'missing',
-        outboxStatus: movement.outboxStatus || 'missing',
-        outboxEventType: movement.outboxEventType || null,
-        sourceEventType: eventType || null,
-      }
+      { movementId, expectedMovementId, eventType }
     );
   }
-  return { movementId, eventType, eventId, journalEntryId };
+  return { movementId, eventType, booksEventId, journalEntryId };
 }
 
 /**
@@ -66,10 +52,12 @@ export function deriveStockCostRevaluationFacts({
   replayId,
   itemId,
   correctedMovementId,
+  ledgerId,
   costingMethod,
   movements,
   baselineReplay,
   correctedReplay,
+  postingLineage,
 } = {}) {
   const resolvedCorrectionId = positiveId(correctionId, 'correction');
   const resolvedItemId = positiveId(itemId, 'item');
@@ -82,8 +70,15 @@ export function deriveStockCostRevaluationFacts({
       correctedReplay?.costingMethod !== costingMethod ||
       !Array.isArray(movements) ||
       !Array.isArray(correctedReplay?.issueCosts) ||
-      !Array.isArray(correctedReplay?.movementResults)) {
+      !Array.isArray(correctedReplay?.movementResults) ||
+      !Array.isArray(postingLineage?.affectedIssues)) {
     fail('Stock cost revaluation inputs do not form a complete same-method replay.', 'STOCK_COST_REVALUATION_REPLAY_INVALID');
+  }
+  const resolvedLedgerId = positiveId(ledgerId, 'ledger');
+  if (Number(postingLineage.itemId) !== resolvedItemId ||
+      Number(postingLineage.ledgerId) !== resolvedLedgerId ||
+      Number(postingLineage.correctedMovement?.movementId) !== resolvedCorrectedMovementId) {
+    fail('Verified posting lineage does not belong to the corrected item, ledger and source movement.', 'STOCK_COST_REVALUATION_LINEAGE_INVALID');
   }
 
   const evidenceById = new Map();
@@ -94,16 +89,42 @@ export function deriveStockCostRevaluationFacts({
     }
     evidenceById.set(movementId, movement);
   }
+  const reversedMovementIds = new Set(
+    movements
+      .filter((movement) => movement.facts?.reversalOfMovementId != null)
+      .map((movement) => Number(movement.facts.reversalOfMovementId))
+  );
   const correctedMovement = evidenceById.get(resolvedCorrectedMovementId);
   if (!correctedMovement || correctedMovement.facts?.costingMethod !== costingMethod ||
       Number(correctedMovement.facts?.quantityDelta) === 0) {
     fail('The corrected source movement is absent or does not match the immutable costing method.', 'STOCK_COST_REVALUATION_SOURCE_INVALID', { correctedMovementId: resolvedCorrectedMovementId });
   }
-  const sourcePosting = requirePostingPair(correctedMovement, SOURCE_EVENT_TYPES, 'corrected source');
+  const sourcePosting = requireLineagePair(
+    postingLineage.correctedMovement,
+    SOURCE_EVENT_TYPES,
+    'corrected source',
+    resolvedCorrectedMovementId
+  );
+  if (sourcePosting.eventType !== correctedMovement.facts.sourceEventType) {
+    fail('Corrected source Books lineage does not match its immutable Stock event type.', 'STOCK_COST_REVALUATION_LINEAGE_INVALID', { correctedMovementId: resolvedCorrectedMovementId });
+  }
   const sourceResult = correctedReplay.movementResults.find((result) => Number(result.movementId) === resolvedCorrectedMovementId);
-  if (!sourceResult || !Number.isSafeInteger(Number(sourceResult.costDeltaCents)) ||
+  if (!sourceResult ||
+      !Number.isSafeInteger(Number(sourceResult.recordedCostCents)) ||
+      !Number.isSafeInteger(Number(sourceResult.replayedCostCents)) ||
+      !Number.isSafeInteger(Number(sourceResult.costDeltaCents)) ||
+      Number(sourceResult.recordedCostCents) !== Number(correctedMovement.facts.totalCostCents) ||
       Number(sourceResult.costDeltaCents) !== Number(sourceResult.replayedCostCents) - Number(sourceResult.recordedCostCents)) {
     fail('The corrected source movement has no consistent exact-cent replay result.', 'STOCK_COST_REVALUATION_REPLAY_INVALID', { correctedMovementId: resolvedCorrectedMovementId });
+  }
+
+  const issuePostingById = new Map();
+  for (const pair of postingLineage.affectedIssues) {
+    const resolvedPair = requireLineagePair(pair, ISSUE_EVENT_TYPES, 'affected issue', Number(pair?.movementId));
+    if (issuePostingById.has(resolvedPair.movementId)) {
+      fail('Verified posting lineage contains duplicate affected issue movements.', 'STOCK_COST_REVALUATION_LINEAGE_INVALID', { movementId: resolvedPair.movementId });
+    }
+    issuePostingById.set(resolvedPair.movementId, resolvedPair);
   }
 
   let downstreamIssueDeltaCents = 0;
@@ -118,7 +139,7 @@ export function deriveStockCostRevaluationFacts({
     if (movementId <= resolvedCorrectedMovementId) continue;
     const movement = evidenceById.get(movementId);
     if (!movement || Number(movement.facts?.quantityDelta) >= 0 ||
-        movement.facts?.reversalOfMovementId != null ||
+        movement.facts?.reversalOfMovementId != null || reversedMovementIds.has(movementId) ||
         movement.facts?.costingMethod !== costingMethod) {
       fail('A replayed downstream issue does not resolve to an active, unreversed immutable Stock issue.', 'STOCK_COST_REVALUATION_ISSUE_INVALID', { movementId });
     }
@@ -126,6 +147,7 @@ export function deriveStockCostRevaluationFacts({
     const recalculatedCostCents = Number(issue.replayedCostCents);
     const costDeltaCents = Number(issue.costDeltaCents);
     if (!Number.isSafeInteger(recordedCostCents) || recordedCostCents < 0 ||
+        recordedCostCents !== Number(movement.facts.totalCostCents) ||
         !Number.isSafeInteger(recalculatedCostCents) || recalculatedCostCents < 0 ||
         !Number.isSafeInteger(costDeltaCents) ||
         costDeltaCents !== recalculatedCostCents - recordedCostCents) {
@@ -143,7 +165,10 @@ export function deriveStockCostRevaluationFacts({
       }
       continue;
     }
-    const issuePosting = requirePostingPair(movement, ISSUE_EVENT_TYPES, 'affected issue');
+    const issuePosting = issuePostingById.get(movementId);
+    if (!issuePosting || issuePosting.eventType !== movement.facts.sourceEventType) {
+      fail('Affected issue Books lineage is missing or does not match its immutable Stock event type.', 'STOCK_COST_REVALUATION_LINEAGE_INVALID', { movementId });
+    }
     payloadFacts.push(Object.freeze({
       eventType: 'STOCK_INVENTORY_COST_REVALUED',
       eventVersion: 1,
@@ -154,9 +179,9 @@ export function deriveStockCostRevaluationFacts({
         itemId: resolvedItemId,
         correctedMovementId: sourcePosting.movementId,
         affectedIssueMovementId: issuePosting.movementId,
-        correctedMovementBooksEventId: sourcePosting.eventId,
+        correctedMovementBooksEventId: sourcePosting.booksEventId,
         correctedMovementJournalEntryId: sourcePosting.journalEntryId,
-        affectedIssueBooksEventId: issuePosting.eventId,
+        affectedIssueBooksEventId: issuePosting.booksEventId,
         affectedIssueJournalEntryId: issuePosting.journalEntryId,
         correctedMovementEventType: sourcePosting.eventType,
         affectedIssueEventType: issuePosting.eventType,
@@ -166,6 +191,13 @@ export function deriveStockCostRevaluationFacts({
         costDeltaCents,
       }),
     }));
+  }
+
+  if (issuePostingById.size !== payloadFacts.length) {
+    fail('Verified posting lineage does not exactly match the changed, posted downstream issue facts.', 'STOCK_COST_REVALUATION_LINEAGE_INVALID', {
+      expectedIssueCount: payloadFacts.length,
+      resolvedIssueCount: issuePostingById.size,
+    });
   }
 
   const sourceQuantityDelta = Number(correctedMovement.facts.quantityDelta);
