@@ -1,3 +1,3 @@
 @AGENTS.md
 
-For issue work, apply the mandatory one-independently-testable-behaviour-per-acceptance-criterion rule in AGENTS.md and the canonical issue-tracking standard. Audit and split over-broad existing criteria before implementation.
+For issue work, follow the canonical acceptance dependency DAG. Declare direct AC dependencies, execution class, parallel group and conflict surface. Run only authorised parallel-safe lanes with isolated worktrees and independent evidence/CI.
