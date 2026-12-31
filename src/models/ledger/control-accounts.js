@@ -177,6 +177,34 @@ export const MODULE_CONTROL_ACCOUNT_PATTERNS = Object.freeze({
       types: ['liability'],
     },
   ],
+  'entry.assets': [
+    {
+      role: 'FIXED_ASSETS_NBV',
+      match: /fixed\s+asset|property.*plant.*equipment|\bppe\b/i,
+      types: ['asset'],
+    },
+  ],
+  'entry.books.ap': [
+    {
+      role: 'ACCOUNTS_PAYABLE',
+      match: /accounts?\s+payable|trade\s+payables?|\bap\s+control\b/i,
+      types: ['liability'],
+    },
+  ],
+  'entry.books.ar': [
+    {
+      role: 'ACCOUNTS_RECEIVABLE',
+      match: /accounts?\s+receivable|trade\s+receivables?|\bar\s+control\b/i,
+      types: ['asset'],
+    },
+  ],
+  'entry.projects': [
+    {
+      role: 'PROJECT_WIP',
+      match: /project.*wip|work\s+in\s+progress|\bwip\b/i,
+      types: ['asset'],
+    },
+  ],
 });
 
 /**
@@ -924,6 +952,133 @@ export function assertReversalOrigin(
   return overrideMeta;
 }
 
+const CANONICAL_ROLE_CATALOG_OWNERS = new Set([
+  'entry.lease',
+  'entry.books.ar',
+  'entry.books.ap',
+  'entry.treasury',
+  'entry.pay',
+]);
+
+/**
+ * Deterministic control-account ownership integrity diagnostic (#1119 AC-05.1).
+ * Detects orphaned, drifted, or inactive control-account mappings while
+ * classifying manual non-control accounts separately.
+ */
+export function diagnoseControlAccountOwnershipIntegrity(db, ledgerId) {
+  const numericLedgerId = Number(ledgerId);
+  const accounts = db
+    .prepare(
+      `SELECT id, code, name, type, is_active AS isActive, is_control_account AS isControlAccount,
+              owner_module_key AS ownerModuleKey, owner_module_guid AS ownerModuleGuid
+       FROM accounts
+       WHERE ledger_id = ?`
+    )
+    .all(numericLedgerId);
+
+  const accountById = new Map(accounts.map((a) => [Number(a.id), a]));
+  const activeControlAccounts = accounts.filter((a) => Number(a.isActive) === 1 && Number(a.isControlAccount) === 1);
+  const manualAccountCount = accounts.filter((a) => Number(a.isActive) === 1 && Number(a.isControlAccount) === 0).length;
+
+  let roleAssignments = [];
+  try {
+    roleAssignments = db
+      .prepare(
+        `SELECT id, account_id AS accountId, role_id AS roleId,
+                owner_module_key AS ownerModuleKey, owner_module_guid AS ownerModuleGuid,
+                status
+         FROM control_account_role_assignments
+         WHERE ledger_id = ? AND status = 'ACTIVE'`
+      )
+      .all(numericLedgerId);
+  } catch {
+    roleAssignments = [];
+  }
+
+  const findings = [];
+  const assignedAccountIds = new Set();
+  const driftedAccountIds = new Set();
+
+  for (const row of roleAssignments) {
+    const accountId = Number(row.accountId);
+    assignedAccountIds.add(accountId);
+    const acc = accountById.get(accountId);
+    if (!acc || Number(acc.isActive) !== 1 || Number(acc.isControlAccount) !== 1) {
+      driftedAccountIds.add(accountId);
+      findings.push({
+        severity: 'error',
+        code: 'INACTIVE_OR_NON_CONTROL_ASSIGNED_ACCOUNT',
+        accountId,
+        roleId: row.roleId,
+        message: `Active role assignment "${row.roleId}" points to missing, inactive, or non-control account #${accountId}.`,
+      });
+      continue;
+    }
+    const accOwner = normalizeOwnerModuleKey(acc.ownerModuleKey);
+    const assignOwner = normalizeOwnerModuleKey(row.ownerModuleKey);
+    if (accOwner !== assignOwner) {
+      driftedAccountIds.add(accountId);
+      findings.push({
+        severity: 'error',
+        code: 'OWNER_MODULE_DRIFT',
+        accountId,
+        accountCode: acc.code,
+        roleId: row.roleId,
+        message: `Control account ${acc.code} owner_module_key "${acc.ownerModuleKey || 'EMPTY'}" disagrees with active role assignment owner "${row.ownerModuleKey || 'EMPTY'}".`,
+      });
+    }
+    const accGuid = acc.ownerModuleGuid ? String(acc.ownerModuleGuid).trim().toLowerCase() : null;
+    const assignGuid = row.ownerModuleGuid ? String(row.ownerModuleGuid).trim().toLowerCase() : null;
+    if (accGuid && assignGuid && accGuid !== assignGuid) {
+      driftedAccountIds.add(accountId);
+      findings.push({
+        severity: 'error',
+        code: 'OWNER_GUID_DRIFT',
+        accountId,
+        accountCode: acc.code,
+        roleId: row.roleId,
+        message: `Control account ${acc.code} owner_module_guid disagrees with active role assignment owner_module_guid.`,
+      });
+    }
+  }
+
+  for (const acc of activeControlAccounts) {
+    const ownerKey = normalizeOwnerModuleKey(acc.ownerModuleKey);
+    if (!ownerKey || !CANONICAL_OWNER_MODULES[ownerKey]) {
+      driftedAccountIds.add(Number(acc.id));
+      findings.push({
+        severity: 'error',
+        code: 'MISSING_OWNER_MODULE',
+        accountId: Number(acc.id),
+        accountCode: acc.code,
+        message: `Active control account ${acc.code} has missing or unregistered owner_module_key "${acc.ownerModuleKey || 'EMPTY'}".`,
+      });
+    } else if (CANONICAL_ROLE_CATALOG_OWNERS.has(ownerKey) && !assignedAccountIds.has(Number(acc.id))) {
+      findings.push({
+        severity: 'warning',
+        code: 'MISSING_CANONICAL_ROLE_ASSIGNMENT',
+        accountId: Number(acc.id),
+        accountCode: acc.code,
+        ownerModuleKey: ownerKey,
+        message: `Active control account ${acc.code} (${ownerKey}) has no active canonical role assignment row.`,
+      });
+    }
+  }
+
+  const errorCount = findings.filter((f) => f.severity === 'error').length;
+  const warningCount = findings.filter((f) => f.severity === 'warning').length;
+
+  return {
+    ledgerId: numericLedgerId,
+    healthy: errorCount === 0,
+    errorCount,
+    warningCount,
+    manualAccountCount,
+    driftedAccountIds: [...driftedAccountIds],
+    findings,
+  };
+}
+
 /**
  * Phase 4: Computes the Control Account Tie-Out report comparing Entry.Books GL
  * balances as of `asOfDate` against each owning Tier 3 subledger's reported
@@ -939,6 +1094,8 @@ export async function computeControlAccountTieOut(
 ) {
   const cleanDate = String(asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
   const cutoffIso = `${cleanDate}T23:59:59.999Z`;
+  const integrity = diagnoseControlAccountOwnershipIntegrity(db, ledgerId);
+  const driftedAccountSet = new Set(integrity.driftedAccountIds);
 
   const controlRows = db
     .prepare(
@@ -1031,16 +1188,56 @@ export async function computeControlAccountTieOut(
 
     const role = resolveCanonicalTieOutRole(db, ledgerId, row.id) || inferControlAccountRole(row);
     const subData = subledgerDataByModule.get(ownerKey);
-    const matchedSub =
-      subData && Array.isArray(subData.balances)
-        ? subData.balances.find((b) => b.controlAccountRole === role) || null
-        : null;
 
-    const subledgerBalanceCents = matchedSub
-      ? matchedSub.subledgerBalanceCents !== undefined
-        ? Number(matchedSub.subledgerBalanceCents)
-        : Math.round(Number(matchedSub.subledgerBalance || 0) * 100)
-      : null;
+    let status = 'UNLINKED';
+    let subledgerError = subData?.error || null;
+    let matchedSub = null;
+
+    if (!ownerKey || !CANONICAL_OWNER_MODULES[ownerKey] || driftedAccountSet.has(Number(row.id))) {
+      status = 'INVALID_OWNERSHIP';
+      subledgerError =
+        subledgerError ||
+        'Control account ownership metadata is missing, unregistered, or drifted from its active role assignment.';
+    } else if (subData?.unsupported) {
+      status = 'UNSUPPORTED_MODULE';
+      subledgerError = subData.reason || 'Module does not expose a supported Books control-balance endpoint.';
+    } else if (subData?.error) {
+      status = 'SUBLEDGER_UNAVAILABLE';
+    } else if (subData) {
+      const returnedModuleKey = subData.moduleKey ? normalizeOwnerModuleKey(subData.moduleKey) : null;
+      const returnedAsOfDate = subData.asOfDate ? String(subData.asOfDate).slice(0, 10) : null;
+      const returnedLedgerId =
+        subData.ledgerId !== undefined && subData.ledgerId !== null ? Number(subData.ledgerId) : null;
+      const expectedGuid = row.ownerModuleGuid ? String(row.ownerModuleGuid).trim().toLowerCase() : null;
+      const returnedGuid = subData.moduleGuid ? String(subData.moduleGuid).trim().toLowerCase() : null;
+
+      if (returnedModuleKey && returnedModuleKey !== ownerKey) {
+        status = 'SCOPE_MISMATCH';
+        subledgerError = `Subledger response moduleKey "${subData.moduleKey}" does not match control account owner "${ownerKey}".`;
+      } else if (returnedLedgerId !== null && returnedLedgerId !== Number(ledgerId)) {
+        status = 'SCOPE_MISMATCH';
+        subledgerError = `Subledger response ledgerId ${returnedLedgerId} does not match requested ledger ${Number(ledgerId)}.`;
+      } else if (expectedGuid && returnedGuid && expectedGuid !== returnedGuid) {
+        status = 'SCOPE_MISMATCH';
+        subledgerError = `Subledger response moduleGuid "${returnedGuid}" does not match control account ownerModuleGuid "${expectedGuid}".`;
+      } else if (returnedAsOfDate && returnedAsOfDate !== cleanDate) {
+        status = 'STALE_DATA';
+        subledgerError = `Subledger response asOfDate "${returnedAsOfDate}" does not match requested asOfDate "${cleanDate}".`;
+      } else if (Array.isArray(subData.balances)) {
+        matchedSub = subData.balances.find((b) => b.controlAccountRole === role) || null;
+      }
+    }
+
+    let subledgerBalanceCents = null;
+    if (matchedSub) {
+      if (matchedSub.subledgerBalanceCents !== undefined && matchedSub.subledgerBalanceCents !== null) {
+        const parsed = Number(matchedSub.subledgerBalanceCents);
+        if (Number.isSafeInteger(parsed)) subledgerBalanceCents = parsed;
+      } else if (matchedSub.subledgerBalance !== undefined && matchedSub.subledgerBalance !== null) {
+        const parsed = Math.round(Number(matchedSub.subledgerBalance) * 100);
+        if (Number.isSafeInteger(parsed)) subledgerBalanceCents = parsed;
+      }
+    }
 
     const pendingOutboxCount = matchedSub ? Number(matchedSub.pendingOutboxCount || 0) : 0;
     const pendingOutboxNetCents = matchedSub
@@ -1055,10 +1252,7 @@ export async function computeControlAccountTieOut(
     const unexplainedVarianceCents =
       varianceCents !== null ? varianceCents + pendingOutboxNetCents : null;
 
-    let status = 'UNLINKED';
-    if (subData?.error) {
-      status = 'SUBLEDGER_UNAVAILABLE';
-    } else if (subledgerBalanceCents !== null) {
+    if (status === 'UNLINKED' && subledgerBalanceCents !== null) {
       if (varianceCents === 0) {
         status = 'IN_BALANCE';
       } else if (unexplainedVarianceCents === 0 && pendingOutboxCount > 0) {
@@ -1098,7 +1292,7 @@ export async function computeControlAccountTieOut(
           ? Number((unexplainedVarianceCents / 100).toFixed(2))
           : null,
       status,
-      subledgerError: subData?.error || null,
+      subledgerError,
       overrideCount: overrides.length,
       overrides,
     };
@@ -1107,6 +1301,21 @@ export async function computeControlAccountTieOut(
   const outOfBalanceCount = items.filter((i) => i.status === 'OUT_OF_BALANCE').length;
   const inBalanceCount = items.filter((i) => i.status === 'IN_BALANCE').length;
   const timingDifferenceCount = items.filter((i) => i.status === 'TIMING_DIFFERENCE').length;
+  const unlinkedCount = items.filter((i) => i.status === 'UNLINKED').length;
+  const unavailableCount = items.filter((i) => i.status === 'SUBLEDGER_UNAVAILABLE').length;
+  const scopeMismatchCount = items.filter((i) => i.status === 'SCOPE_MISMATCH').length;
+  const staleDataCount = items.filter((i) => i.status === 'STALE_DATA').length;
+  const unsupportedCount = items.filter((i) => i.status === 'UNSUPPORTED_MODULE').length;
+  const invalidOwnershipCount = items.filter((i) => i.status === 'INVALID_OWNERSHIP').length;
+
+  let overallStatus = 'IN_BALANCE';
+  if (outOfBalanceCount > 0) overallStatus = 'OUT_OF_BALANCE';
+  else if (invalidOwnershipCount > 0 || !integrity.healthy) overallStatus = 'INVALID_OWNERSHIP';
+  else if (scopeMismatchCount > 0) overallStatus = 'SCOPE_MISMATCH';
+  else if (unavailableCount > 0) overallStatus = 'SUBLEDGER_UNAVAILABLE';
+  else if (staleDataCount > 0) overallStatus = 'STALE_DATA';
+  else if (unlinkedCount > 0 || unsupportedCount > 0) overallStatus = 'UNLINKED';
+  else if (timingDifferenceCount > 0) overallStatus = 'TIMING_DIFFERENCE';
 
   return {
     asOfDate: cleanDate,
@@ -1116,9 +1325,17 @@ export async function computeControlAccountTieOut(
       inBalanceCount,
       timingDifferenceCount,
       outOfBalanceCount,
+      unlinkedCount,
+      unavailableCount,
+      scopeMismatchCount,
+      staleDataCount,
+      unsupportedCount,
+      invalidOwnershipCount,
+      manualAccountCount: integrity.manualAccountCount,
       totalOverrideJournals: overrideJournals.length,
-      overallStatus: outOfBalanceCount > 0 ? 'OUT_OF_BALANCE' : 'IN_BALANCE',
+      overallStatus,
     },
+    integrity,
     items,
   };
 }

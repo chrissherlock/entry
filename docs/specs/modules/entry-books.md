@@ -357,7 +357,10 @@ Every configurable rule in `posting_rules` specifies four things:
 ### 5.4 Control Account Tie-Out Formula
 For every module-owned control account (e.g., `ACCOUNTS_PAYABLE`, `ACCOUNTS_RECEIVABLE`, `NOVATED_PACKAGING_POOL` — the fixed Novated opening-pool asset role):
 $$\text{GL Control Balance (Books)} - \text{Subledger Open Balance (Satellite)} = 0 \text{ cents}$$
-Verified via `GET /api/v1/reconciliation/control-tie-out` (`ADR-0006`, `#78`, `#79`). `NOVATED_PACKAGING_POOL` is a fixed opening-balance asset control role, not the operational Leasing profile-pool balance; operational pool rows do not enter this GL tie-out unless a separate accepted accounting contract establishes a corresponding subledger balance.
+Verified via `GET /api/v1/reconciliation/control-tie-out` (`ADR-0006`, `#78`, `#79`, `#1119`). `NOVATED_PACKAGING_POOL` is a fixed opening-balance asset control role, not the operational Leasing profile-pool balance; operational pool rows do not enter this GL tie-out unless a separate accepted accounting contract establishes a corresponding subledger balance.
+
+- **API-only subledger bridge (`#1119`):** Books queries all 10 supported control-account subledgers (`entry.lease`, `entry.books.ar`, `entry.loan`, `entry.treasury`, `entry.investments`, `entry.assets`, `entry.books.ap`, `entry.pay`, `entry.projects`, and `entry.stock`) exclusively over HTTP (`GET /api/v1/reconciliation/control-balances`) via `src/models/ledger/subledger-balance-client.js`. Direct in-process `app.erpApps.*` calls are prohibited. `entry.tax` is explicitly excluded (`UNSUPPORTED_MODULE`) because Tax owns no reconcilable subledger control-balance endpoint.
+- **Fail-closed tie-out & ownership integrity (`#1119`):** `computeControlAccountTieOut` validates returned `moduleKey`, `ledgerId`, `moduleGuid`, `asOfDate`, and finite integer cents, and never fabricates zero for missing or failed adapters. `summary.overallStatus` fails closed (`OUT_OF_BALANCE` > `INVALID_OWNERSHIP` > `SCOPE_MISMATCH` > `SUBLEDGER_UNAVAILABLE` > `STALE_DATA` > `UNLINKED` > `TIMING_DIFFERENCE` > `IN_BALANCE`). `resolvePostingControlAccount` rejects drifted `accounts.owner_module_key` / `owner_module_guid`, and `diagnoseControlAccountOwnershipIntegrity` reports orphaned, drifted, or inactive control-account mappings while classifying manual non-control accounts separately.
 
 ---
 

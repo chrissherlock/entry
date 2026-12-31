@@ -97,7 +97,8 @@ export function resolvePostingControlAccount(
   const account = db
     .prepare(`
       SELECT id, ledger_id AS ledgerId, code, name, type, is_contra AS isContra,
-             is_active AS isActive, is_control_account AS isControlAccount
+             is_active AS isActive, is_control_account AS isControlAccount,
+             owner_module_key AS ownerModuleKey, owner_module_guid AS ownerModuleGuid
       FROM accounts
       WHERE id = ?
     `)
@@ -115,8 +116,22 @@ export function resolvePostingControlAccount(
   if (String(account.type).toLowerCase() !== role.accountType || Boolean(account.isContra) !== role.isContra) {
     throw new ControlAccountRoleError(`Assigned account #${account.id} does not match role "${role.roleId}" accounting semantics.`, 422, 'ROLE_ACCOUNT_TYPE_MISMATCH');
   }
-
+  if (String(account.ownerModuleKey || '').trim().toLowerCase() !== role.canonicalOwner) {
+    throw new ControlAccountRoleError(
+      `Assigned account #${account.id} owner_module_key "${account.ownerModuleKey || 'EMPTY'}" has drifted from canonical role owner "${role.canonicalOwner}".`,
+      422,
+      'ACCOUNT_OWNER_MODULE_DRIFT'
+    );
+  }
   const expectedGuid = assignment.ownerModuleGuid || null;
+  const accountGuid = account.ownerModuleGuid ? String(account.ownerModuleGuid).trim() : null;
+  if (expectedGuid && accountGuid && accountGuid.toLowerCase() !== expectedGuid.toLowerCase()) {
+    throw new ControlAccountRoleError(
+      `Assigned account #${account.id} owner_module_guid "${accountGuid}" has drifted from role assignment ownerModuleGuid "${expectedGuid}".`,
+      422,
+      'ACCOUNT_OWNER_GUID_DRIFT'
+    );
+  }
   const providedGuid = callerModuleGuid ? String(callerModuleGuid).trim() : null;
   if ((role.moduleInstanceGuidRequired || expectedGuid) && expectedGuid !== providedGuid) {
     throw new ControlAccountRoleError(

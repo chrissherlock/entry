@@ -24,6 +24,7 @@ import {
 } from './models/diagnostics/external-support-redactor.js';
 
 import { createApiV1Router } from './controllers/index.js';
+import { fetchSubledgerControlBalances } from './models/ledger/subledger-balance-client.js';
 import {
   MODULE_ROLE_CATALOG,
   JOB_ROLE_TEMPLATES,
@@ -71,7 +72,6 @@ import { createProjectsApp } from '../apps/projects/app.js';
 import { createInvestmentsApp } from '../apps/investments/app.js';
 import { createAssetsApp } from '../apps/assets/app.js';
 import { createLeasingRouter } from '../apps/leasing/app.js';
-import { assertTrustedServiceUrl } from '../packages/shared-config/index.js';
 import { createLedgerEventsRouter } from './controllers/ledger-events.js';
 import { openIdentityDatabase, createSharedIdentity, createTrustedIdentityContext } from '../packages/shared-identity/index.js';
 import { openLoanDatabase } from '../apps/loans/db.js';
@@ -1201,78 +1201,14 @@ export function createApp(dbOrCatalog, options = {}) {
       req.ctx?.db || ctxStore.getStore()?.db || fallbackCtx?.db || (isMultiDb ? null : dbOrCatalog),
     resolveErpStore: (req) =>
       req.ctx?.erpStore || ctxStore.getStore()?.erpStore || fallbackCtx?.erpStore || null,
-    fetchSubledgerBalances: async (req, moduleKey, asOfDate, ledgerId) => {
-      const slug = req.systemSlug || req.ctx?.system?.slug || 'default';
-      if (moduleKey === 'entry.lease') {
-        // Never accept client-supplied req.query.leasingBaseUrl (prevents SSRF & credential exfiltration, #72)
-        const remoteUrl = String(process.env.ENTRY_LEASING_BASE_URL || '').trim();
-        if (remoteUrl) {
-          const cleanBase = assertTrustedServiceUrl(remoteUrl, { allowLoopback: true });
-          const url = `${cleanBase}/api/v1/reconciliation/control-balances?asOf=${encodeURIComponent(asOfDate)}&ledgerId=${encodeURIComponent(String(ledgerId || 1))}`;
-          const headers = {
-            'X-Request-Id': req.requestId || '',
-            ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}),
-            ...(req.headers.cookie ? { Cookie: req.headers.cookie } : {}),
-          };
-          const resp = await fetch(url, { headers });
-          if (!resp.ok) {
-            throw new Error(`Leasing reconciliation HTTP ${resp.status}`);
-          }
-          return resp.json();
-        }
-        if (app.erpApps?.leasingApp?.getLeasingContextForSlug) {
-          const lctx = app.erpApps.leasingApp.getLeasingContextForSlug(slug);
-          const modRow = (req.ctx?.system?.modules || []).find((m) => m.moduleType === 'leases');
-          return lctx.enterprise.getControlBalances({
-            asOfDate,
-            ledgerId,
-            moduleGuid: modRow?.moduleGuid || null,
-          });
-        }
-      }
-      if (moduleKey === 'entry.books.ar' && app.erpApps?.receivablesApp?.getControlBalancesForSlug) {
-        const modRow = (req.ctx?.system?.modules || []).find((m) => m.moduleType === 'receivables');
-        const arControlAccounts = ledger.listAccounts(ledgerId).filter((account) =>
-          account.isActive &&
-          account.isControlAccount &&
-          account.type === 'asset' &&
-          !account.isContra &&
-          account.ownerModuleKey === 'entry.books.ar' &&
-          // Cash clearing is an AR-owned control asset, but it is not the
-          // trade-receivables control balance reconciled to the AR subledger.
-          !/ar cash clearing|unapplied cash clearing|undeposited funds/i.test(
-            `${account.code} ${account.name}`
-          )
-        );
-        if (arControlAccounts.length !== 1) {
-          throw new LedgerError(
-            'Receivables reconciliation requires exactly one active Entry.Books AR-owned asset control account.',
-            422,
-            'AR_CONTROL_ACCOUNT_CONFIGURATION_REQUIRED',
-            { matchingAccountCount: arControlAccounts.length, nonRetryable: true }
-          );
-        }
-        return app.erpApps.receivablesApp.getControlBalancesForSlug(slug, {
-          asOfDate,
-          ledgerId,
-          moduleGuid: modRow?.moduleGuid || null,
-          controlAccountCode: arControlAccounts[0].code,
-        });
-      }
-      if (moduleKey === 'entry.loan' && app.erpApps?.loanApp?.getControlBalancesForSlug) {
-        const modRow = (req.ctx?.system?.modules || []).find((m) => m.moduleType === 'loans');
-        return app.erpApps.loanApp.getControlBalancesForSlug(slug, { asOfDate, moduleGuid: modRow?.moduleGuid || null });
-      }
-      if (moduleKey === 'entry.treasury' && app.erpApps?.treasuryApp?.getControlBalancesForSlug) {
-        const modRow = (req.ctx?.system?.modules || []).find((m) => m.moduleType === 'treasury');
-        return app.erpApps.treasuryApp.getControlBalancesForSlug(slug, { asOfDate, moduleGuid: modRow?.moduleGuid || null });
-      }
-      if (moduleKey === 'entry.investments' && app.erpApps?.investmentsApp?.getControlBalancesForSlug) {
-        const modRow = (req.ctx?.system?.modules || []).find((m) => m.moduleType === 'investments');
-        return app.erpApps.investmentsApp.getControlBalancesForSlug(slug, { asOfDate, moduleGuid: modRow?.moduleGuid || null });
-      }
-      return null;
-    },
+    fetchSubledgerBalances: async (req, moduleKey, asOfDate, ledgerId) =>
+      fetchSubledgerControlBalances({
+        req,
+        moduleKey,
+        asOfDate,
+        ledgerId,
+        fetchImpl: options.subledgerFetchImpl || globalThis.fetch,
+      }),
     buildStatePayload,
     shouldIncludeState,
     logoJsonParser,
