@@ -239,6 +239,10 @@ export function createInventory(db, { entityId = 'default' } = {}) {
          WHERE o.ledger_id = inventory_movements.ledger_id
            AND o.aggregate_id = inventory_movements.id
          ORDER BY o.id DESC LIMIT 1) AS outboxStatus,
+        (SELECT o.event_type FROM stock_inventory_outbox o
+         WHERE o.ledger_id = inventory_movements.ledger_id
+           AND o.aggregate_id = inventory_movements.id
+         ORDER BY o.id DESC LIMIT 1) AS outboxEventType,
         (SELECT o.ledger_event_id FROM stock_inventory_outbox o
          WHERE o.ledger_id = inventory_movements.ledger_id
            AND o.aggregate_id = inventory_movements.id
@@ -308,7 +312,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         const booksEventId = Number(row.booksEventId);
         const outboxJournalEntryId = Number(row.outboxJournalEntryId);
         if (row.postingStatus !== 'posted' || row.correctionStatus !== 'posted' ||
-            row.outboxStatus !== 'posted' ||
+            row.outboxStatus !== 'posted' || row.outboxEventType !== 'STOCK_INVENTORY_MOVEMENT_REVERSED' ||
             !Number.isSafeInteger(journalEntryId) || journalEntryId <= 0 ||
             !Number.isSafeInteger(booksEventId) || booksEventId <= 0 ||
             outboxJournalEntryId !== journalEntryId) {
@@ -372,6 +376,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         journalEntryId: row.journalEntryId == null ? null : Number(row.journalEntryId),
         correctionStatus: row.correctionStatus || null,
         outboxStatus: row.outboxStatus || null,
+        outboxEventType: row.outboxEventType || null,
         booksEventId: row.booksEventId == null ? null : Number(row.booksEventId),
         outboxJournalEntryId: row.outboxJournalEntryId == null ? null : Number(row.outboxJournalEntryId),
         facts,
