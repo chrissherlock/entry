@@ -114,6 +114,55 @@ test('shared outbox rejects malformed event-type eligibility before initializing
   }
 });
 
+test('shared outbox rejects empty, whitespace and non-string event-type eligibility entries before persistence or delivery', async (t) => {
+  const invalidCases = [
+    { label: 'empty string', eligibleEventTypes: [''] },
+    { label: 'whitespace-only string', eligibleEventTypes: ['   '] },
+    { label: 'number entry', eligibleEventTypes: ['STOCK_INVENTORY_PURCHASED', 42] },
+    { label: 'null entry', eligibleEventTypes: [null] },
+    { label: 'object entry', eligibleEventTypes: [{}] },
+  ];
+
+  for (const invalidCase of invalidCases) {
+    await t.test(invalidCase.label, async () => {
+      let initializeCalls = 0;
+      let deliveryCalls = 0;
+      const persistenceAdapter = {
+        supportsEventTypeEligibility: true,
+        initialize() {
+          initializeCalls += 1;
+          return new Set();
+        },
+        recoverExhausted() { throw new Error('must not recover before validating options'); },
+        listCandidates() { throw new Error('must not list candidates before validating options'); },
+        claim() { throw new Error('must not claim before validating options'); },
+        updateClaimed() { throw new Error('must not update rows before validating options'); },
+      };
+      const deliveryAdapter = {
+        name: 'eligibility-validation-test',
+        async deliver() {
+          deliveryCalls += 1;
+          return { ok: true, status: 200, body: {} };
+        },
+        validateAcknowledgement() { return {}; },
+      };
+
+      await assert.rejects(
+        () => dispatchSharedOutbox(openStockDatabase(':memory:'), {
+          tableName: 'stock_inventory_outbox',
+          sourceSystem: 'entry.stock',
+          deliveryAdapter,
+          persistenceAdapter,
+          eligibleEventTypes: invalidCase.eligibleEventTypes,
+        }),
+        /eligibleEventTypes must contain only non-empty event-type strings/i
+      );
+      assert.equal(initializeCalls, 0, 'invalid entries must be rejected before persistence initialization');
+      assert.equal(deliveryCalls, 0, 'invalid entries must be rejected before delivery');
+    });
+  }
+});
+
 test('shared outbox candidate eligibility filters before limit and rechecks the event type at claim', () => {
   const db = openStockDatabase(':memory:');
   try {
