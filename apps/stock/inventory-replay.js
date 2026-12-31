@@ -223,9 +223,9 @@ export function replayInventoryCosting({ costingMethod, movements, correction = 
       }
       quantityOnHand = 0;
       totalValueCents = 0;
-      if (costingMethod === 'fifo') {
-        for (const id of [...layers.keys()]) layers.delete(id);
-      }
+      // Keep zero-balance source layers in the replay state. A later immutable
+      // compensating reversal may need to restore an earlier issue allocation.
+      // remainingLayers filters them from the ending projection.
     }
 
     const unitCostCents = quantityOnHand > EPSILON ? roundPositive(totalValueCents / quantityOnHand) : 0;

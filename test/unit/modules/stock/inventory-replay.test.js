@@ -314,3 +314,28 @@ test('replay rejects a compensating movement without valid original replay linea
     (error) => error.code === 'STOCK_REPLAY_REVERSAL_LINEAGE_INVALID'
   );
 });
+
+
+test('FIFO reversal restores its original layer after the issue fully depletes inventory', () => {
+  const original = movement(2, 'sale', -1, 1000, 1000, {
+    allocations: [{ layerId: 'layer-a', quantity: 1, carryingAmountCents: 1000 }],
+  }, { costingMethod: 'fifo' });
+  const reversal = movement(3, 'sale', 1, 1000, 1000, {}, {
+    costingMethod: 'fifo',
+    facts: {
+      reversalOfMovementId: 2,
+      operationFacts: { originalMovementId: 2, originalReplayFacts: original.facts },
+    },
+  });
+  const result = replayInventoryCosting({
+    costingMethod: 'fifo',
+    movements: [
+      movement(1, 'purchase', 1, 1000, 1000, { receiptLayerId: 'layer-a' }, { costingMethod: 'fifo' }),
+      original,
+      reversal,
+    ],
+  });
+  assert.equal(result.quantityOnHand, 1);
+  assert.equal(result.totalValueCents, 1000);
+  assert.deepEqual(result.remainingLayers, [{ layerId: 'layer-a', quantity: 1, unitCostCents: 1000 }]);
+});
