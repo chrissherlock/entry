@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import os from 'node:os';
+import path from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { openStockDatabase } from '../../../../apps/stock/db.js';
+import { createWarehouseEngine } from '../../../../apps/stock/warehouse-engine.js';
 import { createStockApp } from '../../../../apps/stock/app.js';
 import { createDatabase } from '../../../../src/models/ledger/db.js';
 import { createLedger } from '../../../../src/models/ledger/ledger.js';
@@ -10,6 +15,9 @@ import { resolveActorCapabilities } from '../../../../src/models/auth/permission
 
 test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, and fails closed for unsupported historical dates', async (t) => {
   const originalBooksUrl = process.env.ENTRY_BOOKS_BASE_URL;
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'entry-stock-control-balance-'));
+  let activeSystemSlug = 'default';
+  let activeEntityId = 'default';
   const booksDb = createDatabase(':memory:', {
     initialAdmin: { username: 'books.dispatcher', password: 'BooksPassword123!' },
   });
@@ -49,13 +57,13 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
   stockApp.use(express.json());
   const stockRouter = createStockApp({
     express,
-    dataDir: '/tmp/entry-stock-control-balance-test',
-    resolveSystemSlug: () => 'default',
+    dataDir,
+    resolveSystemSlug: () => activeSystemSlug,
     resolveSourceEntryDb: () => null,
     resolveAudit: () => ({ record() {} }),
     requireAuth: (req, _res, next) => {
       req.user = actor;
-      req.identityContext = { tenantErpGuid: 'default' };
+      req.identityContext = { tenantErpGuid: activeEntityId };
       next();
     },
     requirePermission: () => (_req, _res, next) => next(),
@@ -65,7 +73,7 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
     requireAppAccess: () => (_req, _res, next) => next(),
     getLedgerId: () => activeLedgerId,
     resolveModuleGuid: () => '7f8a2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d',
-    inMemory: true,
+    inMemory: false,
     outboxRetryPolicy: { nextRetryAt: () => new Date(0).toISOString() },
     fetchImpl: (...args) => failBooksDelivery
       ? Promise.reject(new Error('Injected Books acknowledgement failure for pending-outbox coverage.'))
@@ -83,6 +91,7 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
     await new Promise((resolve) => stockServer.close(resolve));
     await new Promise((resolve) => booksServer.close(resolve));
     booksDb.close();
+    await rm(dataDir, { recursive: true, force: true });
     if (originalBooksUrl === undefined) delete process.env.ENTRY_BOOKS_BASE_URL;
     else process.env.ENTRY_BOOKS_BASE_URL = originalBooksUrl;
   });
@@ -140,6 +149,16 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
   assert.equal(pendingBalance.balances[0].subledgerBalanceCents, 5500);
   assert.equal(pendingBalance.balances[0].pendingOutboxCount, 1);
 
+  activeSystemSlug = 'other-entity';
+  activeEntityId = 'other-entity';
+  const otherEntityResponse = await fetch(`${baseUrl}/reconciliation/control-balances?asOf=2026-12-30`, { headers });
+  assert.equal(otherEntityResponse.status, 200);
+  const otherEntity = await otherEntityResponse.json();
+  assert.equal(otherEntity.balances[0].subledgerBalanceCents, 0);
+  assert.equal(otherEntity.balances[0].activeContractCount, 0);
+
+  activeSystemSlug = 'default';
+  activeEntityId = 'default';
   activeLedgerId = 2;
   const otherLedgerResponse = await fetch(`${baseUrl}/reconciliation/control-balances?asOf=2026-12-30`, { headers });
   assert.equal(otherLedgerResponse.status, 200);
@@ -149,6 +168,29 @@ test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, an
   assert.equal(otherLedger.balances[0].activeContractCount, 0);
 
   activeLedgerId = 1;
+
+  const warehouseDbPath = path.join(dataDir, 'apps', 'stock', 'default.db');
+  const warehouseDb = openStockDatabase(warehouseDbPath);
+  try {
+    const warehouse = createWarehouseEngine(warehouseDb);
+    const source = warehouse.createLocation({ code: 'CB-SYD', name: 'Control Balance Sydney' });
+    const destination = warehouse.createLocation({ code: 'CB-MEL', name: 'Control Balance Melbourne' });
+    warehouse.receiveAtLocation({
+      sku: 'WAREHOUSE-ONLY-CB', locationId: source.id, qty: 2, totalCostCents: 4000,
+    });
+    const transfer = warehouse.dispatchTransfer({
+      sku: 'WAREHOUSE-ONLY-CB', fromLocationId: source.id, toLocationId: destination.id, qty: 1,
+    });
+    assert.equal(transfer.status, 'IN_TRANSIT');
+    assert.equal(warehouse.getTotalValuationSummary().inTransitCents, transfer.transfer_value_cents);
+  } finally {
+    warehouseDb.close();
+  }
+
+  const unscopedWarehouseResponse = await fetch(`${baseUrl}/reconciliation/control-balances?asOf=2026-12-31`, { headers });
+  assert.equal(unscopedWarehouseResponse.status, 503);
+  assert.equal((await unscopedWarehouseResponse.json()).code, 'STOCK_CONTROL_BALANCE_SCOPE_UNAVAILABLE');
+
   const unsupportedHistoricalResponse = await fetch(`${baseUrl}/reconciliation/control-balances?asOf=2026-12-29`, { headers });
   assert.equal(unsupportedHistoricalResponse.status, 503);
   assert.equal((await unsupportedHistoricalResponse.json()).code, 'STOCK_CONTROL_BALANCE_AS_OF_UNAVAILABLE');
