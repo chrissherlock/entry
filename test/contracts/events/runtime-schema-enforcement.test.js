@@ -112,6 +112,61 @@ test('#1131 AC-03.1: Books ledger-events boundary enforces live eventVersion v1 
   }
 });
 
+test('#1205 AC-03.1: Stock cost-revaluation v1 contract validates immutable lineage and signed cent deltas', () => {
+  const basePayload = {
+    correctionId: 7,
+    replayId: '2f1c4a10-1f6d-4a10-8a11-123456789abc',
+    itemId: 12,
+    correctedMovementId: 31,
+    affectedIssueMovementId: 42,
+    originalBooksEventId: 501,
+    originalJournalEntryId: 901,
+    originalEventType: 'STOCK_INVENTORY_SOLD',
+    costingMethod: 'fifo',
+    currency: 'AUD',
+    recordedCostCents: 12500,
+    recalculatedCostCents: 13250,
+    costDeltaCents: 750,
+  };
+  const envelope = (payload, eventVersion = 1) => ({
+    eventVersion,
+    eventType: 'STOCK_INVENTORY_COST_REVALUED',
+    sourceSystem: 'entry.stock',
+    idempotencyKey: 'stock:cost-revalue:correction-7:issue-42',
+    ledgerId: 3,
+    effectiveDate: '2026-12-31',
+    payload,
+  });
+
+  const valid = validateLiveLedgerEventContract(envelope(basePayload), {
+    supportedEventTypes: SUPPORTED_LEDGER_EVENT_TYPES,
+  });
+  assert.equal(valid.valid, true, valid.errors.join('; '));
+  assert.equal(valid.schemaId, 'entry://schemas/books/ledger-event/stock.inventory.cost.revalued/v1');
+
+  const invalidPayloads = [
+    { costDeltaCents: -750 }, // signed delta does not reconcile
+    { costDeltaCents: 0 }, // zero deltas must not produce events
+    { originalBooksEventId: 0 }, // invalid original posting identity
+    { originalJournalEntryId: null }, // missing original journal identity
+    { costingMethod: 'last_in_first_out' }, // unsupported costing method
+    { originalEventType: 'STOCK_INVENTORY_PURCHASED' }, // not an affected issue
+    { replayId: 'not-a-uuid' }, // unstable replay identity
+    { entityId: 'caller-selected-entity' }, // scope must come from authenticated context
+    { journalLines: [{ accountId: 1, debit: 100 }] }, // caller-supplied posting instructions
+  ];
+  for (const override of invalidPayloads) {
+    const result = validateLiveLedgerEventContract(envelope({ ...basePayload, ...override }), {
+      supportedEventTypes: SUPPORTED_LEDGER_EVENT_TYPES,
+    });
+    assert.equal(result.valid, false, `Expected rejection for ${JSON.stringify(override)}`);
+  }
+
+  assert.equal(validateLiveLedgerEventContract(envelope(basePayload, 2), {
+    supportedEventTypes: SUPPORTED_LEDGER_EVENT_TYPES,
+  }).valid, false, 'Unsupported event versions must fail closed');
+});
+
 test('#1131 AC-03.1: shared outbox producer adapter rejects forbidden raw posting keys before HTTP dispatch', async () => {
   const db = openPayablesDatabase(':memory:');
   try {
