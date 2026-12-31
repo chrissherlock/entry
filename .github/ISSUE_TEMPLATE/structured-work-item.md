@@ -75,7 +75,10 @@ labels: []
     3. **Dependencies:** [Blocking prerequisite(s), or None.]
     4. **Verification:** [Checks and explicit pass/fail conditions.]
     5. **Required evidence:** [Exact results and artefacts to retain.]
-
+    6. **Required documentation updates:** [Exact canonical document(s) and expected change, or None — reason.]
+    7. **Execution classification:** [SEQUENTIAL / PARALLEL / PARALLEL — COORDINATED / INTEGRATION]
+    8. **Parallel group:** [Stable group ID such as PG-01, or None]
+    9. **Conflict surface / coordination:** [Exact shared files/interfaces/schemas/fixtures/docs and isolation or ownership plan, or None]
 
 ## Acceptance execution order
 <!-- Model granular gates as a dependency DAG. Show direct prerequisite edges, execution waves/parallel groups, conflict surfaces, coordination controls and integration barriers. Do not infer dependencies from numbering. -->
