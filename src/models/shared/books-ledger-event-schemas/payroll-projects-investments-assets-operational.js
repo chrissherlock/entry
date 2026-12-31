@@ -100,7 +100,7 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
     evidence: [
       'apps/projects/service.js::recordCostEntry()',
       'src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()',
-      'test/integration/shared/shared-outbox-and-projects-dispatch.test.js',
+      'test/integration/cross-module/layer4-projects-investments-assets-integration.test.js',
     ],
     schema: schema({
       PROJECT_COST_ALLOCATED: 'PROJECT_COST_ALLOCATED',
@@ -166,7 +166,7 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
     evidence: [
       'apps/investments/service.js::recordBuyTrade()',
       'src/models/accounting/ledger-events.js::buildJournalLines()',
-      'test/integration/modules/investments/investment-trades.test.js',
+      'test/integration/cross-module/tieout-and-investments-accounting.test.js',
     ],
     schema: schema('investment.trade_buy', {
       tradeId: { type: 'integer', minimum: 1 },
