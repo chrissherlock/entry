@@ -1,6 +1,6 @@
 # ADR-0037: Independent Business-Event and Security-Envelope Versioning
 
-- **Status:** Accepted — architecture only (not implemented)
+- **Status:** Accepted — partially implemented (strict event-version validation and independent-version tests merged; explicit per-event schema registry/no-generic-fallback remains open under [#1269](https://github.com/chrissherlock/entry/issues/1269)).
 - **Date:** 2027-01-01
 - **Extends:** [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0018](0018-shared-outbox-delivery-infrastructure.md), [ADR-0031](0031-cross-module-security-envelope-and-transport-convergence.md), [ADR-0032](0032-consolidate-cross-module-security-mechanisms.md)
 - **Tracks:** [#1265](https://github.com/chrissherlock/entry/issues/1265)
@@ -15,7 +15,7 @@ Entry has multiple version domains whose fields and values can look similar but 
 - The accepted cross-module security architecture defines a logical `contractVersion` for the protected security envelope. The current signed wire representation is `v2.<payload>.<signature>`, with `v: 2` inside the signed payload.
 - Other protocols use their own fields, including governance-audit `schemaVersion`, provenance `contractVersion`, command schema identifiers, per-interaction `contractVersion`, registry metadata versions, API versions and database schema versions.
 
-A receiver must not infer business-payload compatibility from a valid security envelope, or infer security-envelope compatibility from a supported business-event version. The current Books validator also selects payload schemas by event type alone rather than by `(eventType, eventVersion)`. The source audit and runtime evidence are recorded in #1265 AC-01 and the companion conformance specification.
+A receiver must not infer business-payload compatibility from a valid security envelope, or infer security-envelope compatibility from a supported business-event version. The current Books receiver strictly validates the raw eventVersion value and supplies the exact `(eventType, eventVersion)` pair to its schema builder. However, that builder still synthesises a generic v1 payload schema for event types without a dedicated schema, rather than requiring an explicit immutable per-pair registration. This remaining deviation from the approved no-generic-fallback rule is tracked by #1269. The source audit and runtime evidence are recorded in #1265 and the companion conformance specification.
 
 ## Decision
 
@@ -73,13 +73,13 @@ A receiver must not infer business-payload compatibility from a valid security e
 
 ### 7. Approval boundary and implementation gates
 
-This ADR approves the target architecture only. It does not change runtime behaviour, enable additional versions, alter current wire formats or authorise a migration. #1265 AC-03 owns runtime enforcement and contract tests. #1265 AC-04 owns final documentation reconciliation after enforcement. #1104 remains authoritative for security identity, grant, signature and receiver-authorisation semantics.
+This ADR remains the normative target architecture. PR #1268 implements strict raw event-version validation, preserves the omitted-field v1 default, and adds independent event/envelope version contract tests without enabling additional versions or changing wire formats. The remaining explicit per-event schema registry and no-generic-fallback requirement is tracked by #1269. #1104 remains authoritative for security identity, grant, signature and receiver-authorisation semantics.
 
 ## Consequences
 
-- Event version support must evolve from a global supported-version list and event-type-only payload schema lookup to an explicit event-type/version registry and receiver support matrix.
-- The current Books v1 request default and signed envelope v2 representation remain intact until the enforcement/migration gates are completed.
+- The controller and receiver now reject malformed/unsupported event versions and the schema builder receives the exact pair; the explicit immutable registry and removal of generic v1 schema synthesis remain outstanding under #1269.
+- The current Books v1 request default and signed envelope v2 representation remain intact; no new event or envelope versions are enabled.
 - API and schema documentation must distinguish logical version identity from wire encoding and avoid presenting historical planning text as live support.
 - Producer and receiver teams gain a deterministic receiver-first rollout and evidence-based retirement process.
 - Future event and envelope changes can be reviewed independently, reducing accidental coupling and preventing an envelope upgrade from changing financial business meaning.
-- Runtime enforcement, strict JSON integer validation, version-pair schema selection, compatibility matrix tests and mixed-version conformance tests remain outstanding under #1265 AC-03.
+- Strict JSON integer validation and independent event/envelope conformance tests are implemented by PR #1268. Explicit immutable per-event schema registration and no-generic-fallback enforcement remain outstanding under #1269; no new event/envelope versions are enabled.
