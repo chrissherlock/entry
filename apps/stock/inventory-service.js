@@ -372,6 +372,36 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     return { ...replay, itemId: item.id, ledgerId: item.ledgerId, reconcilesCurrentProjection: true };
   }
 
+  /**
+   * Preview the exact downstream valuation effects of correcting one immutable
+   * movement. The override exists only in memory; AC-03 owns compensation.
+   */
+  function previewInventoryMovementCostCorrection(itemId, movementId, correction = {}, ledgerId = null) {
+    const item = getInventoryItem(itemId, ledgerId);
+    const resolvedMovementId = requirePositiveId(movementId, 'Stock Movement');
+    const movements = listInventoryMovementReplayFacts(item.id, item.ledgerId);
+    const replay = replayInventoryCosting({
+      costingMethod: item.costingMethod,
+      movements,
+      correction: { ...correction, movementId: resolvedMovementId },
+    });
+    return {
+      ...replay,
+      itemId: item.id,
+      ledgerId: item.ledgerId,
+      originalProjection: {
+        quantityOnHand: item.quantityOnHand,
+        totalValueCents: item.totalValueCents,
+        unitCostCents: item.unitCostCents,
+      },
+      projectionChanges: {
+        quantityDelta: replay.quantityOnHand - item.quantityOnHand,
+        valueDeltaCents: replay.totalValueCents - item.totalValueCents,
+      },
+      readOnly: true,
+    };
+  }
+
   function assertNoUnresolvedMovementCorrection(itemId, ledgerId) {
     const pending = db.prepare(`
       SELECT c.id, c.status
@@ -1029,5 +1059,6 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     reverseInventoryMovement,
     listInventoryMovementReplayFacts,
     replayInventoryMovementCosts,
+    previewInventoryMovementCostCorrection,
   };
 }
