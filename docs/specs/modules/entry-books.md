@@ -207,6 +207,17 @@ flowchart LR
 | **Output** | Financial Statements | Trial Balance, Balance Sheet, Income Statement, Direct/Indirect Cash Flow, Equity, Account Ledger, Dimensional Profitability |
 | **Output** | Statutory & Audit Artefacts | Lodged BAS Snapshot (SHA-256), Tamper-Evident Audit Chain Export, Signed Webhooks |
 
+#### 4.1.1 Stock historical-cost revaluation contract (#1205 AC-03.1)
+
+Books recognises the versioned `STOCK_INVENTORY_COST_REVALUED` contract in the canonical live ledger-event envelope (`eventVersion: 1`), but does not yet post it. Until the dedicated receiver and compensation logic are delivered, Books rejects it with non-retryable `422 STOCK_COST_REVALUATION_NOT_IMPLEMENTED`; it must never fall through to configurable generic Posting Rules.
+
+Each event represents one affected posted issue movement. Its payload carries two distinct original posting pairs:
+- `correctedMovementBooksEventId` / `correctedMovementJournalEntryId`: the original Books inbox event and journal for the Stock movement being corrected.
+- `affectedIssueBooksEventId` / `affectedIssueJournalEntryId`: the original Books inbox event and journal for the affected sale/count-issue movement being revalued.
+
+The event also binds the correction ID, replay UUID, item, both Stock movement IDs, both original event types, costing method, currency, recorded/recalculated integer-cent issue cost and signed delta. The delta must equal recalculated minus recorded; positive increases issue cost, negative decreases it, and zero is forbidden. The envelope idempotency key binds correction ID, replay UUID and affected issue movement ID. Entity, ledger and Stock module-instance scope are established from authenticated Books request context and signed producer proof, never caller-supplied payload fields. Books independently validates both original event/journal pairs and the proposed delta before any future compensation journal can be constructed.
+
+
 ### 4.2 Process Workflow & Lifecycle State Machines
 
 #### End-to-End Journal Posting Activity Workflow (UML Activity)
