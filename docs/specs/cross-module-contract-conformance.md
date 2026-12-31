@@ -76,22 +76,22 @@ Schema classification is based on the actual `buildLedgerEventPayloadSchema()` i
 | `LEASE_CREDIT_ADJUSTMENT` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
 | `LEASE_NOVATED_OPENING_RECORDED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
 | `LEASE_NOVATED_OPENING_REVERSED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
-| `TREASURY_OPENING_RECORDED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1133 | generic v1 |
-| `TREASURY_TRANSFER_SETTLED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | generic v1 |
-| `TREASURY_AR_RECEIPT_SETTLED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | generic v1 |
+| `TREASURY_OPENING_RECORDED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1133 | immutable v1 artifact — not runtime-wired |
+| `TREASURY_TRANSFER_SETTLED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
+| `TREASURY_AR_RECEIPT_SETTLED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | immutable v1 artifact — not runtime-wired |
 | `TREASURY_AP_PAYMENT_RETURNED` | `contractVersion`, `originalSettlement{treasuryEventId,booksSettlementRegisterId,booksLedgerEventId,booksJournalEntryId,payablesPaymentBatchId,payablesPaymentItemId,invoiceId,supplierId,treasuryPaymentId,outgoingTreasuryTransactionId,outgoingStatementImportId,outgoingStatementLineId}`, `returnEvidence{treasuryReturnTransactionId,statementImportId,statementFileSha256,sourceFormat,parserVersion,statementLineId,lineNumber,parsedRecordSha256,signedAmountCents,currency,externalReference,valueDate,matchDecisionId,matchApprovedBy}` | Bank-evidenced return references the original settlement and its Books/Treasury/Payables lineage, plus the independently matched return statement evidence. |
-| `TREASURY_AP_PAYMENT_SETTLED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | generic v1 |
-| `TREASURY_AP_PAYMENT_RETURNED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | generic v1 |
-| `TREASURY_BANK_FEE_POSTED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | generic v1 |
-| `TREASURY_INTEREST_EARNED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | generic v1 |
-| `TREASURY_DEPOSIT_PLACED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | generic v1 |
-| `TREASURY_DEPOSIT_MATURED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | generic v1 |
-| `LOAN_OPENING_RECORDED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | generic v1 |
-| `LOAN_INTEREST_ACCRUED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | generic v1 |
-| `LOAN_REPAYMENT_POSTED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | generic v1 |
-| `LOAN_INTEREST_ADJUSTED` | — (handler/vocabulary only) | DECLARED_ONLY | #1112 | generic v1 |
-| `LOAN_LIABILITY_RECLASSIFIED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | generic v1 |
-| `LOAN_MODIFIED_OR_EXTINGUISHED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | generic v1 |
+| `TREASURY_AP_PAYMENT_SETTLED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | immutable v1 artifact — not runtime-wired |
+| `TREASURY_AP_PAYMENT_RETURNED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | immutable v1 artifact — not runtime-wired |
+| `TREASURY_BANK_FEE_POSTED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
+| `TREASURY_INTEREST_EARNED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
+| `TREASURY_DEPOSIT_PLACED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | immutable v1 artifact — not runtime-wired |
+| `TREASURY_DEPOSIT_MATURED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | immutable v1 artifact — not runtime-wired |
+| `LOAN_OPENING_RECORDED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
+| `LOAN_INTEREST_ACCRUED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
+| `LOAN_REPAYMENT_POSTED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
+| `LOAN_INTEREST_ADJUSTED` | — (handler/vocabulary only) | DECLARED_ONLY | #1112 | immutable v1 artifact — not runtime-wired |
+| `LOAN_LIABILITY_RECLASSIFIED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
+| `LOAN_MODIFIED_OR_EXTINGUISHED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
 | `PAYABLES_INVOICE_POSTED` | apps/payables/service.js · payables_events_outbox | IMPLEMENTED | — | generic v1 |
 | `PAYABLES_PAYMENT_DISPATCHED` | — (handler/vocabulary only) | DECLARED_ONLY | #1030 | generic v1 |
 | `AR_INVOICE_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
@@ -209,6 +209,46 @@ The following field inventories are taken from the producer-side payload constru
 
 **Source references:** `src/models/accounting/ledger-events.js` (`SUPPORTED_LEDGER_EVENT_TYPES`, `resolveEventNamespaceOwner()`); `src/models/shared/interaction-contract-registry.js` (`EVENT_PRODUCER_TRACE`, `eventRecords`); `src/models/shared/contract-schema-validator.js` (`buildLedgerEventPayloadSchema()`, `validateLiveLedgerEventContract()`); `src/controllers/ledger-events.js` (`POST /ledger-events`); Books posting-rule resolution in `src/models/accounting/ledger-events.js` and `src/models/accounting/posting-rules.js`.
 
+### 2.3 Treasury and Loans immutable v1 payload artifacts (#1275)
+
+Issue #1275 publishes fifteen explicit `(eventType, eventVersion: 1)` schema registrations in `src/models/shared/books-ledger-event-schemas/treasury-and-loans.js`. Each has a unique contract ID and schema ID, pinned SHA-256 digest, business owner, Books receiver boundary, producer evidence and truthful implementation disposition. The artifact is not selected by the live validator yet; #1269 AC-03.1 owns exact-pair runtime integration.
+
+| Event | Schema ID suffix | Producer disposition | Payload contract boundary |
+|---|---|---|---|
+| `TREASURY_OPENING_RECORDED` | `treasury.opening.recorded/v1` | source-backed producer; status in artifact | Explicit event-specific v1 schema; see artifact |
+| `TREASURY_TRANSFER_SETTLED` | `treasury.transfer.settled/v1` | source-backed producer; status in artifact | Explicit event-specific v1 schema; see artifact |
+| `TREASURY_AR_RECEIPT_SETTLED` | `treasury.ar.receipt.settled/v1` | source-backed producer; status in artifact | Explicit event-specific v1 schema; see artifact |
+| `TREASURY_AP_PAYMENT_SETTLED` | `treasury.ap.payment.settled/v1` | source-backed producer; status in artifact | Explicit event-specific v1 schema; see artifact |
+| `TREASURY_AP_PAYMENT_RETURNED` | `treasury.ap.payment.returned/v1` | source-backed producer; status in artifact | Explicit event-specific v1 schema; see artifact |
+| `TREASURY_BANK_FEE_POSTED` | `treasury.bank.fee.posted/v1` | source-backed producer; status in artifact | Explicit event-specific v1 schema; see artifact |
+| `TREASURY_INTEREST_EARNED` | `treasury.interest.earned/v1` | source-backed producer; status in artifact | Explicit event-specific v1 schema; see artifact |
+| `TREASURY_DEPOSIT_PLACED` | `treasury.deposit.placed/v1` | DECLARED_ONLY; no verified producer | Explicit event-specific v1 schema; see artifact |
+| `TREASURY_DEPOSIT_MATURED` | `treasury.deposit.matured/v1` | DECLARED_ONLY; no verified producer | Explicit event-specific v1 schema; see artifact |
+| `LOAN_OPENING_RECORDED` | `loan.opening.recorded/v1` | source-backed producer; status in artifact | Explicit event-specific v1 schema; see artifact |
+| `LOAN_INTEREST_ACCRUED` | `loan.interest.accrued/v1` | source-backed producer; status in artifact | Explicit event-specific v1 schema; see artifact |
+| `LOAN_REPAYMENT_POSTED` | `loan.repayment.posted/v1` | source-backed producer; status in artifact | Explicit event-specific v1 schema; see artifact |
+| `LOAN_INTEREST_ADJUSTED` | `loan.interest.adjusted/v1` | DECLARED_ONLY; no verified producer | Explicit event-specific v1 schema; see artifact |
+| `LOAN_LIABILITY_RECLASSIFIED` | `loan.liability.reclassified/v1` | source-backed producer; status in artifact | Explicit event-specific v1 schema; see artifact |
+| `LOAN_MODIFIED_OR_EXTINGUISHED` | `loan.modified.or.extinguished/v1` | source-backed producer; status in artifact | Explicit event-specific v1 schema; see artifact |
+
+**Treasury producer facts and qualifications**
+
+- `TREASURY_OPENING_RECORDED`, `TREASURY_BANK_FEE_POSTED`, `TREASURY_INTEREST_EARNED` and `TREASURY_TRANSFER_SETTLED` share the current `recordTransaction()` constructor: required `accountId`, `transactionId`, `amountCents`, with optional `debitAccountId` and `creditAccountId`. The amount is absolute cents. Statement-backed fee/interest emission supplies only the common three fields.
+- `TREASURY_AR_RECEIPT_SETTLED` links an existing AR receipt to matched bank-statement evidence; it is not an AR receipt creation event.
+- `TREASURY_AP_PAYMENT_SETTLED` retains nested Payables handoff, Books invoice, Treasury execution, outgoing transaction and statement-evidence lineage.
+- `TREASURY_AP_PAYMENT_RETURNED` retains original settlement references and independently matched return evidence, including match decision and approver. It is a compensating event, not mutation of the original settlement.
+- `TREASURY_DEPOSIT_PLACED` and `TREASURY_DEPOSIT_MATURED` have no verified current producer. They are `DECLARED_ONLY`, have empty producer lists and no invented required payload fields; follow-up #1133 owns producer/domain completion.
+
+**Loan producer facts and qualifications**
+
+- `LOAN_OPENING_RECORDED` is the tranche drawdown payload: facility/tranche identity, tranche code, principal amount, establishment fee and original EIR.
+- `LOAN_INTEREST_ACCRUED` currently represents the verified undrawn commitment-fee accrual producer. `amountCents` is that fee; `days` and `undrawnLimitCents` are explicit facts, not a general interest schedule.
+- `LOAN_REPAYMENT_POSTED` carries total cash plus its principal/interest split.
+- `LOAN_LIABILITY_RECLASSIFIED` carries reporting dates, carrying/current/non-current totals, covenant-breach count and the existing two role/side/amount `journalLinesSpec[]` descriptors. Those descriptors remain producer facts, not Books journal authority; this issue does not redesign the event.
+- `LOAN_MODIFIED_OR_EXTINGUISHED` preserves tranche, modification type, substantial-modification result, PV delta, P&L gain/loss, break cost and fee write-off facts.
+- `LOAN_INTEREST_ADJUSTED` has no verified producer and remains `DECLARED_ONLY` with an empty producer list and no invented required payload fields; follow-up #1112 owns the outstanding producer/contract decision.
+
+The three producerless declarations do not imply producer implementation or activation. Artifact publication does not alter producer behaviour, posting rules, accounting treatment, event vocabulary or live runtime validation.
 ### 2.2 Approved independent versioning model (#1265 AC-02)
 
 The normative cross-module versioning decision is [ADR-0037 — Independent Business-Event and Security-Envelope Versioning](../adr/0037-independent-business-event-and-security-envelope-versioning.md). PR #1268 enforces strict raw event-version typing, passes the value through to the schema builder, and rejects unsupported versions while retaining the omitted-field v1 default. The builder receives the exact pair but still has a generic v1 schema fallback for event types without dedicated schemas; [#1269](https://github.com/chrissherlock/entry/issues/1269) tracks completion of the approved explicit registry/no-fallback requirement.

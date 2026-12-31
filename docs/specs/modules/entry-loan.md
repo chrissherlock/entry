@@ -438,3 +438,16 @@ Base path: `/loans/api/v1`.
 | `0.2` | `2026-12-20` | Audited cross-module posting rules for loan interest accrual and repayments. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+
+### Books v1 event payload schema registrations (#1275)
+
+The Books receiver's immutable v1 payload artifacts for Loans are published in `src/models/shared/books-ledger-event-schemas/treasury-and-loans.js`. The producer-backed contracts preserve the current drawdown, undrawn commitment-fee accrual, repayment split, liability reclassification and loan modification facts. `LOAN_INTEREST_ADJUSTED` remains a receiver-vocabulary declaration only, with an empty producer list and no invented required fields. The artifact is not runtime-wired; #1269 AC-03.1 owns exact registry lookup.
+
+| Event | Producer status | Payload boundary |
+|---|---|---|
+| `LOAN_OPENING_RECORDED` | PARTIAL | Facility/tranche, amount, establishment fee and original EIR |
+| `LOAN_INTEREST_ACCRUED` | PARTIAL | Current undrawn commitment-fee facts: facility, fee, days and undrawn limit |
+| `LOAN_REPAYMENT_POSTED` | PARTIAL | Total amount with principal/interest split |
+| `LOAN_INTEREST_ADJUSTED` | DECLARED_ONLY | No verified producer; receiver-observed open-object boundary only |
+| `LOAN_LIABILITY_RECLASSIFIED` | PARTIAL | Reclassification totals and existing `journalLinesSpec[]` descriptors (producer facts, not journal authority) |
+| `LOAN_MODIFIED_OR_EXTINGUISHED` | PARTIAL | Tranche modification/extinguishment and valuation facts |

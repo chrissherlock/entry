@@ -260,3 +260,18 @@ Shared RFC-4180 CSV parser (`ADR-0017`), shared outbox dispatcher (`ADR-0018`), 
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
 | `1.2` | `2026-12-28` | Integrated bank-evidenced provider remittance tables, outbox (`treasury_remittance_outbox`), and Leasing acknowledgement/reversal routes. | `#556`, `#585` |
+
+### Books v1 event payload schema registrations (#1275)
+
+The Books receiver's immutable v1 payload artifacts for Treasury are published in `src/models/shared/books-ledger-event-schemas/treasury-and-loans.js`. The seven producer-backed event contracts preserve the shared transaction shape, AR receipt statement linkage and nested bank-evidenced AP settlement/return lineage. `TREASURY_DEPOSIT_PLACED` and `TREASURY_DEPOSIT_MATURED` are receiver-vocabulary declarations only: they have empty producer lists and no invented required fields. These artifacts are not runtime-wired; #1269 AC-03.1 owns exact registry lookup.
+
+| Event | Producer status | Payload boundary |
+|---|---|---|
+| `TREASURY_OPENING_RECORDED` | PARTIAL | `accountId`, `transactionId`, `amountCents`; optional debit/credit account IDs |
+| `TREASURY_TRANSFER_SETTLED` | IMPLEMENTED | Same shared transaction payload; transfer direction is not an invented root field |
+| `TREASURY_AR_RECEIPT_SETTLED` | PARTIAL | Existing AR event + matched statement and bank-account facts |
+| `TREASURY_AP_PAYMENT_SETTLED` | PARTIAL | Nested Payables, Books invoice, Treasury execution/transaction and statement evidence |
+| `TREASURY_AP_PAYMENT_RETURNED` | PARTIAL | Original settlement lineage plus independently matched return evidence |
+| `TREASURY_BANK_FEE_POSTED` | IMPLEMENTED | Shared transaction payload |
+| `TREASURY_INTEREST_EARNED` | IMPLEMENTED | Shared transaction payload |
+| `TREASURY_DEPOSIT_PLACED`, `TREASURY_DEPOSIT_MATURED` | DECLARED_ONLY | No verified producer; receiver-observed open-object boundary only |
