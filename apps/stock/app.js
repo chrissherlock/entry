@@ -610,7 +610,7 @@ export function createStockApp({
   router.get('/api/v1/reconciliation/control-balances', requireAuth, (req, res) => {
     try {
       const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).trim();
-      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(asOfDate) ||
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(asOfDate) ||
           Number.isNaN(Date.parse(`${asOfDate}T00:00:00.000Z`)) ||
           new Date(`${asOfDate}T00:00:00.000Z`).toISOString().slice(0, 10) !== asOfDate) {
         throw new HttpError('A valid YYYY-MM-DD Stock control-balance as-of date is required.', 400, 'STOCK_CONTROL_BALANCE_AS_OF_INVALID');
