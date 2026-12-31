@@ -3,7 +3,7 @@
 - **Status:** Accepted & Implementing
 - **Date:** 2026-12-31
 - **Extends:** [ADR-0005](0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0012](0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0033](0033-custom-role-dag-prerequisite-enforcement.md), [ADR-0034](0034-server-side-workbench-projection-and-access-tier-contract.md)
-- **Tracks:** Issue `#1210`
+- **Tracks:** Issues `#1210` (canonical subrole architecture) and `#1211` (Stock-only reversal/recovery authority and UI projection)
 
 ## Context
 
