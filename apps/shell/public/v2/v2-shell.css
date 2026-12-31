@@ -1603,6 +1603,162 @@ select.v2-input {
   border-color: var(--ux-link);
 }
 
+.v2-metric-icon--danger {
+  color: var(--ux-danger, #b91c1c);
+  background: rgba(239, 68, 68, 0.12);
+  border-color: var(--ux-danger, #b91c1c);
+}
+
+/* ── Governance & SoD Radio Card Group + Separated Risk Exception Disclosure ─ */
+.v2-gov-fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.v2-gov-legend {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  color: var(--ux-text-primary);
+  margin-bottom: 4px;
+  padding: 0;
+}
+
+.v2-gov-radio-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-12);
+  margin-top: var(--space-12);
+}
+
+.v2-gov-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: var(--space-16);
+  border-radius: 10px;
+  border: 1.5px solid var(--ux-border-strong);
+  background: var(--ux-surface);
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+  box-sizing: border-box;
+  min-height: 112px;
+}
+
+.v2-gov-card:hover {
+  border-color: var(--ux-accent);
+  background: var(--ux-surface-subtle);
+}
+
+.v2-gov-card.is-selected {
+  border-color: var(--ux-accent);
+  box-shadow: 0 0 0 1px var(--ux-accent);
+  background: var(--ux-surface-subtle);
+}
+
+.v2-gov-card:has(input:focus-visible) {
+  outline: 2px solid var(--ux-focus-ring);
+  outline-offset: 2px;
+}
+
+.v2-gov-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.v2-gov-card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.v2-gov-card-title-wrap input[type='radio'] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ux-accent);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.v2-gov-card-title {
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+  color: var(--ux-text-primary);
+}
+
+.v2-gov-card-meta {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ux-text-muted);
+  white-space: nowrap;
+}
+
+.v2-gov-card-desc {
+  margin: 0;
+  padding-left: 28px;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--ux-text-muted);
+}
+
+.v2-danger-disclosure {
+  margin-top: var(--space-8);
+  padding-top: var(--space-16);
+  border-top: 1px solid var(--ux-border);
+}
+
+.v2-danger-disclosure-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--target-min);
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ux-border-strong);
+  background: var(--ux-surface-subtle);
+  color: var(--ux-text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.v2-danger-disclosure-summary::-webkit-details-marker {
+  display: none;
+}
+
+.v2-danger-disclosure-summary:hover {
+  border-color: var(--ux-danger, #b91c1c);
+}
+
+.v2-danger-disclosure-summary:focus-visible {
+  outline: 2px solid var(--ux-focus-ring);
+  outline-offset: 2px;
+}
+
+.v2-danger-disclosure-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ux-danger, #dc2626);
+  flex-shrink: 0;
+}
+
+.v2-danger-disclosure-body {
+  margin-top: var(--space-12);
+}
+
+@media (max-width: 900px) {
+  .v2-gov-radio-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .v2-metric-foot {
   display: flex;
   align-items: center;
