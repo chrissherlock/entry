@@ -160,7 +160,7 @@ A reversal must restore the operational quantity and valuation deterministically
 
 Implementation is tracked by [#1202](https://github.com/chrissherlock/entry/issues/1202), a child of #1110. Its AC-01 contract gate must be verified before implementation. The end-to-end acceptance under #1110 also remains dependent on Stock-owned valuation scope/correctness in #1036 AC-07.1 and the Books bridge/query work in #1119.
 
-### AC-02.1 deterministic replay implementation boundary (PR #1216; verification pending)
+### AC-02.1–AC-02.9 deterministic replay implementation boundary (PR #1216; focused verification passed; final base/review gate pending)
 
 The AC-02.1 implementation adds a pure, read-only replay engine over validated replay_facts_json and immutable movement IDs. It does not change this ADR's append-only correction model and does not enable a posted-event correction by itself.
 
@@ -172,7 +172,7 @@ The AC-02.1 implementation adds a pure, read-only replay engine over validated r
 6. The normal replay operation also compares the reconstructed ending quantity, value and FIFO layer identities/quantities/costs against the current Stock item projection. A mismatch is a conflict, not an invitation to repair or overwrite either side automatically.
 7. Replay is a calculation only. It does not mutate Stock movements, snapshots, replay facts, normalized FIFO layer/allocation rows, outbox events, Books inbox events or journals. AC-03.1 owns the typed STOCK_INVENTORY_COST_REVALUED event, independent Books validation, compensating journal and delivery/recovery lifecycle.
 
-The implementation and focused fixtures are in [PR #1216](https://github.com/chrissherlock/entry/pull/1216). The PR remains unmerged until exact-head focused tests, accounting and compatibility gates, full CI and review pass. This ADR section records the intended boundary and algorithm; it is not evidence that AC-02.1 has been verified or that historical correction is enabled in production.
+The implementation and focused fixtures are in [PR #1216](https://github.com/chrissherlock/entry/pull/1216). The PR's exact head passed the focused replay tests (12/12), the Stock specialist suite (67/67), compatibility gate, and full CI (22/22 jobs). The branch was 20 commits behind main at the time of that run; the current-main reconciliation and independent code review remain outstanding, so the PR is not yet accepted or mergeable as verified work. This ADR section records the intended boundary and algorithm; it is not evidence that AC-02.1 has been verified or that historical correction is enabled in production.
 
 
 ## Consequences

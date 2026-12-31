@@ -319,3 +319,4 @@ All multi-field creation workflows render as **full-page inline views** with `â†
 | `0.3` | `2026-12-22` | Added invoice-backed payment item preparation contract. | `34aae121` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+| `1.2` | `2026-12-31` | Implemented versioned Payables-to-Assets capital purchase hand-off (`PAYABLES_CAPITAL_PURCHASE_REQUESTED` / `PAYABLES_CAPITAL_PURCHASE_REVERSED` v1.0) via `payables_capital_purchase_outbox`, signed dispatch (`X-Entry-Module-Auth`), partial/split/append allocation modes, and credit/reversal propagation. | `#1183` |

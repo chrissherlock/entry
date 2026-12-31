@@ -1380,3 +1380,9 @@ Exact-head verification: PR #973 tested head `cd727e6bfd1c28a23da9ce0cb16bdd523b
 | Test path | Layer | Invariant / scope | Enforcement points | Evidence boundary |
 |---|---|---|---|---|
 | `test/contracts/audit/module-audit-conformance.test.js` | Contract / conformance | All 12 business modules are registered in `MODULE_AUDIT_COVERAGE_MANIFEST`, mount `createModuleMutationAuditMiddleware` / `recordModuleAuditEvent`, reject missing/forged actor provenance, commit/rollback atomically, deduplicate replay, detect SHA-256 chain tampering, and traverse cross-store lifecycle lineage. | `src/models/shared/module-audit-adapter.js`, `src/models/shared/cross-module-audit-contract.js`, all 12 `apps/*/app.js` routers. | Includes negative-control tests proving missing or unaudited modules fail `validateModuleAuditConformance()`. Run with `node --test test/contracts/audit/module-audit-conformance.test.js`. |
+
+## #1204 v2 multi-device responsiveness and live resize
+
+| Test path | Layer | Invariant / scope | Enforcement points | Evidence boundary |
+|---|---|---|---|---|
+| `tests/browser/v2-responsive.spec.js` | Playwright Browser E2E (`Cross-Cutting: Playwright Browser E2E`) | Verifies `/v2/` across 18 Android, iPhone, iPad (portrait/landscape), `800x600`, `1024x768`, and desktop viewports, 6 workbenches, `>= 44x44px` touch targets, zero horizontal overflow, and single-session live resize/orientation transitions without reload. | `apps/shell/public/v2/v2-shell.css`, `apps/shell/public/v2/v2-shell.js`, `apps/shell/public/v2/index.html`. | Run via `./node_modules/.bin/playwright test tests/browser/v2-responsive.spec.js`; pairs with static CSS/JS contract assertions in `test/architecture/accessibility/ui-responsive-and-layout.test.js`. |

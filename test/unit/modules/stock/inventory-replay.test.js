@@ -198,3 +198,72 @@ test('backdated effective dates do not reorder immutable recorded application se
   assert.equal(first.totalValueCents, 1000);
   assert.deepEqual(first, second, 'identical immutable evidence must replay identically');
 });
+
+
+test('historical receipt quantity correction replays downstream FIFO and moving-average costs', () => {
+  const weightedAverage = replayInventoryCosting({
+    costingMethod: 'weighted_average',
+    movements: [
+      movement(1, 'purchase', 2, 1000, 2000),
+      movement(2, 'sale', -1, 1000, 1000),
+      movement(3, 'purchase', 2, 3000, 6000),
+      movement(4, 'sale', -1, 2333, 2333),
+    ],
+    correction: { movementId: 1, quantityDelta: 3 },
+  });
+  assert.deepEqual(weightedAverage.issueCosts.map((issue) => issue.replayedCostCents), [1000, 2000]);
+  assert.equal(weightedAverage.quantityOnHand, 3);
+  assert.equal(weightedAverage.totalValueCents, 6000);
+
+  const fifo = replayInventoryCosting({
+    costingMethod: 'fifo',
+    movements: [
+      movement(1, 'purchase', 2, 1000, 2000, { receiptLayerId: 'layer-a' }, { costingMethod: 'fifo' }),
+      movement(2, 'purchase', 2, 2000, 4000, { receiptLayerId: 'layer-b' }, { costingMethod: 'fifo' }),
+      movement(3, 'sale', -3, 1333, 4000, {
+        allocations: [
+          { layerId: 'layer-a', quantity: 2, carryingAmountCents: 2000 },
+          { layerId: 'layer-b', quantity: 1, carryingAmountCents: 2000 },
+        ],
+      }, { costingMethod: 'fifo' }),
+    ],
+    correction: { movementId: 1, quantityDelta: 3 },
+  });
+  assert.equal(fifo.issueCosts[0].replayedCostCents, 3000);
+  assert.equal(fifo.issueCosts[0].costDeltaCents, -1000);
+  assert.deepEqual(fifo.remainingLayers, [{ layerId: 'layer-b', quantity: 2, unitCostCents: 2000 }]);
+  assert.equal(fifo.totalValueCents, 4000);
+});
+
+test('FIFO partial issues retain the rounding residual until full depletion and replay deterministically', () => {
+  const movements = [
+    movement(1, 'purchase', 3, 33, 100, { receiptLayerId: 'layer-rounding' }, { costingMethod: 'fifo' }),
+    movement(2, 'sale', -1, 33, 33, {
+      allocations: [{ layerId: 'layer-rounding', quantity: 1, carryingAmountCents: 33 }],
+    }, { costingMethod: 'fifo' }),
+    movement(3, 'sale', -2, 34, 67, {
+      allocations: [{ layerId: 'layer-rounding', quantity: 2, carryingAmountCents: 67 }],
+    }, { costingMethod: 'fifo' }),
+  ];
+  const first = replayInventoryCosting({ costingMethod: 'fifo', movements });
+  const second = replayInventoryCosting({ costingMethod: 'fifo', movements });
+  assert.deepEqual(first, second);
+  assert.deepEqual(first.issueCosts.map((issue) => issue.replayedCostCents), [33, 67]);
+  assert.equal(first.issueCosts.reduce((sum, issue) => sum + issue.replayedCostCents, 0), 100);
+  assert.equal(first.quantityOnHand, 0);
+  assert.equal(first.totalValueCents, 0);
+});
+
+test('replay rejects absent and unsupported-version immutable movement facts', () => {
+  assert.throws(
+    () => replayInventoryCosting({ costingMethod: 'weighted_average', movements: [{ movementId: 1, facts: null }] }),
+    (error) => error.code === 'STOCK_REPLAY_EVIDENCE_INVALID'
+  );
+  assert.throws(
+    () => replayInventoryCosting({
+      costingMethod: 'weighted_average',
+      movements: [{ movementId: 1, facts: { ...movement(1, 'purchase', 1, 1000, 1000).facts, schemaVersion: 2 } }],
+    }),
+    (error) => error.code === 'STOCK_REPLAY_EVIDENCE_INVALID'
+  );
+});

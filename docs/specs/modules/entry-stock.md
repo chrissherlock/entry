@@ -111,7 +111,7 @@ The costing rules for a posted movement correction are governed by [ADR-0029](..
 - Replay order and tie-breaking must be deterministic, scoped to the same item/entity/ledger and reproducible in integer minor units.
 - Reject corrections that would create negative stock or make a later issue impossible. Require the affected downstream movement chain to be corrected first.
 
-**Deterministic replay implementation (AC-02.1; PR #1216 pending verification)**
+**Deterministic replay implementation (AC-02.1; PR #1216 focused tests and CI passed; current-main reconciliation/review pending)**
 - The replay engine consumes validated versioned movement facts in strictly increasing immutable movement-ID order. Effective dates remain reportable facts and do not reorder the applied sequence.
 - A correction preview applies an in-memory override to one existing movement and recomputes all later effects. It does not update the original movement, snapshots, replay facts, FIFO allocation rows, outbox events or Books journals.
 - FIFO replay rebuilds source-layer balances, consumes oldest available layers for every issue, applies the existing per-layer cent rounding and full-depletion residual rule, and returns recalculated issue allocations plus remaining layer valuation.

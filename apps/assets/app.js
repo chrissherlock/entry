@@ -11,6 +11,7 @@ import { createAssetsService, AssetsError } from './service.js';
 import {
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
+  verifyModuleDispatchHeader,
 } from '../../packages/shared-config/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -164,6 +165,61 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
       if (err instanceof UntrustedServiceUrlError) {
         return res.status(err.status).json({ error: { code: err.code, message: err.message } });
       }
+      handleError(res, req, err);
+    }
+  });
+
+  // Authenticated Payables-to-Assets capital purchase receiver (#1183 AC-03.1)
+  router.post('/api/v1/capital-purchase-requests', authMw, (req, res) => {
+    try {
+      const payload = req.body ?? {};
+      const verified = verifyModuleDispatchHeader(
+        req.headers['x-entry-module-auth'],
+        {
+          moduleKey: String(req.headers['x-entry-module-key'] || payload.sourceSystem || ''),
+          moduleGuid: String(req.headers['x-module-guid'] || ''),
+          idempotencyKey: String(req.headers['x-idempotency-key'] || payload.idempotencyKey || ''),
+        },
+      );
+      const result = getContext(req).service.receiveCapitalPurchaseRequest(payload, {
+        trustedProducer: verified,
+        actor: req.user,
+      });
+      res.status(result.idempotentReplay ? 200 : 201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/capital-purchase-requests', authMw, (req, res) => {
+    try {
+      res.json({ requests: getContext(req).service.listAcquisitionRequests({ status: req.query.status || '' }) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/capital-purchase-requests/:id/capitalize', authMw, (req, res) => {
+    try {
+      const result = getContext(req).service.capitalizeAcquisitionRequest({
+        ...(req.body ?? {}),
+        requestId: req.params.id,
+        actor: req.user,
+      });
+      res.status(result.idempotentReplay ? 200 : 201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/capital-purchase-requests/:id/reject', authMw, (req, res) => {
+    try {
+      res.json(getContext(req).service.rejectAcquisitionRequest({
+        ...(req.body ?? {}),
+        requestId: req.params.id,
+        actor: req.user,
+      }));
+    } catch (err) {
       handleError(res, req, err);
     }
   });

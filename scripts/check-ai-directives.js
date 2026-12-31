@@ -7,13 +7,13 @@ const ROOT = process.cwd();
 const START = '<!-- ste-writing:start -->';
 const END = '<!-- ste-writing:end -->';
 const POINTERS = {
-  'CLAUDE.md': '@AGENTS.md\n',
-  'GEMINI.md': '@./AGENTS.md\n',
-  '.github/copilot-instructions.md': 'Read and follow [AGENTS.md](../AGENTS.md) and [.ste-dictionary.yaml](../.ste-dictionary.yaml). These files are the repository instruction sources.\n',
-  '.cursor/rules/00-agents.mdc': '---\ndescription: Repository-wide agent instructions\nalwaysApply: true\n---\nRead and follow [AGENTS.md](../../AGENTS.md) and [.ste-dictionary.yaml](../../.ste-dictionary.yaml). Keep all rules in AGENTS.md.\n',
-  '.windsurfrules': 'Read and follow AGENTS.md and .ste-dictionary.yaml. Keep all rules in AGENTS.md.\n',
-  '.clinerules': 'Read and follow AGENTS.md and .ste-dictionary.yaml. Keep all rules in AGENTS.md.\n',
-  '.agent/rules/rules.md': 'Read and follow [AGENTS.md](../../AGENTS.md) and [.ste-dictionary.yaml](../../.ste-dictionary.yaml). Keep all rules in AGENTS.md.\n'
+  'CLAUDE.md': '@AGENTS.md\n\nFor issue work, apply the mandatory one-independently-testable-behaviour-per-acceptance-criterion rule in AGENTS.md and the canonical issue-tracking standard. Audit and split over-broad existing criteria before implementation.\n',
+  'GEMINI.md': '@./AGENTS.md\n\nFor issue work, apply the mandatory one-independently-testable-behaviour-per-acceptance-criterion rule in AGENTS.md and the canonical issue-tracking standard. Audit and split over-broad existing criteria before implementation.\n',
+  '.github/copilot-instructions.md': 'Read and follow [AGENTS.md](../AGENTS.md) and [.ste-dictionary.yaml](../.ste-dictionary.yaml). These files are the repository instruction sources. For issue work, apply the mandatory one-independently-testable-behaviour-per-acceptance-criterion rule in AGENTS.md and the canonical issue-tracking standard. Split independently pass/fail behaviours into separate criteria before implementation.\n',
+  '.cursor/rules/00-agents.mdc': '---\ndescription: Repository-wide agent instructions\nalwaysApply: true\n---\nRead and follow [AGENTS.md](../../AGENTS.md) and [.ste-dictionary.yaml](../../.ste-dictionary.yaml). Keep all rules in AGENTS.md. For issue work, apply its mandatory one-independently-testable-behaviour-per-acceptance-criterion rule and split independently pass/fail behaviours before implementation.\n',
+  '.windsurfrules': 'Read and follow AGENTS.md and .ste-dictionary.yaml. Keep all rules in AGENTS.md. For issue work, apply its mandatory one-independently-testable-behaviour-per-acceptance-criterion rule and split independently pass/fail behaviours before implementation.\n',
+  '.clinerules': 'Read and follow AGENTS.md and .ste-dictionary.yaml. Keep all rules in AGENTS.md. For issue work, apply its mandatory one-independently-testable-behaviour-per-acceptance-criterion rule and split independently pass/fail behaviours before implementation.\n',
+  '.agent/rules/rules.md': 'Read and follow [AGENTS.md](../../AGENTS.md) and [.ste-dictionary.yaml](../../.ste-dictionary.yaml). Keep all rules in AGENTS.md. For issue work, apply its mandatory one-independently-testable-behaviour-per-acceptance-criterion rule and split independently pass/fail behaviours before implementation.\n'
 };
 const SCRIPTS = {
   'lint:ste': 'node scripts/check-ste.js',

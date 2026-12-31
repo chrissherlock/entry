@@ -396,6 +396,35 @@ export function ensurePayablesSchema(db) {
     BEGIN
       SELECT RAISE(ABORT, 'PAYABLES_PAYMENT_BATCH_INVALID_STATE_TRANSITION');
     END;
+
+    CREATE TABLE IF NOT EXISTS payables_capital_purchase_outbox (
+      id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key       TEXT NOT NULL UNIQUE,
+      event_type            TEXT NOT NULL CHECK (event_type IN ('PAYABLES_CAPITAL_PURCHASE_REQUESTED', 'PAYABLES_CAPITAL_PURCHASE_REVERSED')),
+      invoice_id            INTEGER NOT NULL REFERENCES payables_invoices(id) ON DELETE RESTRICT,
+      invoice_line_ref      TEXT NOT NULL,
+      supplier_id           INTEGER NOT NULL REFERENCES payables_suppliers(id) ON DELETE RESTRICT,
+      entity_id             TEXT NOT NULL DEFAULT 'default',
+      ledger_id             INTEGER NOT NULL DEFAULT 1,
+      effective_date        TEXT NOT NULL,
+      currency              TEXT NOT NULL DEFAULT 'AUD',
+      net_amount_cents      INTEGER NOT NULL DEFAULT 0,
+      tax_cents             INTEGER NOT NULL DEFAULT 0,
+      tax_treatment         TEXT NOT NULL DEFAULT 'NONE',
+      asset_class           TEXT NOT NULL DEFAULT 'EQUIPMENT',
+      allocation_mode       TEXT NOT NULL DEFAULT 'SINGLE_ASSET',
+      payload_json          TEXT NOT NULL,
+      status                TEXT NOT NULL DEFAULT 'pending'
+                              CHECK (status IN ('pending', 'acknowledged', 'rejected', 'failed', 'reversed')),
+      attempts              INTEGER NOT NULL DEFAULT 0,
+      last_error            TEXT NOT NULL DEFAULT '',
+      assets_request_id     INTEGER,
+      assets_asset_ids_json TEXT NOT NULL DEFAULT '[]',
+      acknowledged_at       TEXT,
+      created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_payables_capex_outbox_invoice
+      ON payables_capital_purchase_outbox(invoice_id, invoice_line_ref);
   `);
 }
 

@@ -217,3 +217,132 @@ export function validateEventEnvelope(envelope) {
   }
   return { valid: errors.length === 0, errors };
 }
+
+export const PAYABLES_CAPITAL_PURCHASE_CONTRACT_VERSION = '1.0';
+export const PAYABLES_CAPITAL_PURCHASE_EVENT_TYPES = Object.freeze([
+  'PAYABLES_CAPITAL_PURCHASE_REQUESTED',
+  'PAYABLES_CAPITAL_PURCHASE_REVERSED',
+]);
+export const CAPITAL_ALLOCATION_MODES = Object.freeze(['SINGLE_ASSET', 'SPLIT_ASSETS', 'APPEND_TO_ASSET']);
+const VALID_TAX_TREATMENTS = new Set(['NONE', 'GST_FREE', 'TAX_EXCLUSIVE']);
+
+/**
+ * Validate a versioned Payables-to-Assets capital purchase request or reversal
+ * contract payload fail-closed (#1183 AC-02.1).
+ *
+ * @param {Record<string, unknown>} payload
+ * @returns {{ valid: boolean, errors: string[] }}
+ */
+export function validatePayablesCapitalPurchaseRequest(payload) {
+  const errors = [];
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { valid: false, errors: ['Capital purchase payload must be a plain object.'] };
+  }
+  if (String(payload.contractVersion || '') !== PAYABLES_CAPITAL_PURCHASE_CONTRACT_VERSION) {
+    errors.push(`Unsupported contractVersion "${payload.contractVersion}" (expected "${PAYABLES_CAPITAL_PURCHASE_CONTRACT_VERSION}").`);
+  }
+  const eventType = String(payload.eventType || '');
+  if (!PAYABLES_CAPITAL_PURCHASE_EVENT_TYPES.includes(eventType)) {
+    errors.push(`Unsupported eventType "${eventType}".`);
+  }
+  if (String(payload.sourceSystem || '') !== 'entry.books.ap') {
+    errors.push(`Invalid sourceSystem "${payload.sourceSystem}" (expected "entry.books.ap").`);
+  }
+  if (typeof payload.idempotencyKey !== 'string' || payload.idempotencyKey.trim().length < 6) {
+    errors.push('idempotencyKey must be a stable non-empty string (min 6 chars).');
+  }
+  if (typeof payload.entityId !== 'string' || !payload.entityId.trim()) {
+    errors.push('entityId is required.');
+  }
+  if (!Number.isSafeInteger(Number(payload.ledgerId)) || Number(payload.ledgerId) <= 0) {
+    errors.push('ledgerId must be a positive safe integer.');
+  }
+  if (!Number.isSafeInteger(Number(payload.sourceInvoiceId)) || Number(payload.sourceInvoiceId) <= 0) {
+    errors.push('sourceInvoiceId must be a positive safe integer.');
+  }
+  if (typeof payload.sourceInvoiceLineId !== 'string' || !payload.sourceInvoiceLineId.trim()) {
+    errors.push('sourceInvoiceLineId is required.');
+  }
+  if (typeof payload.effectiveDate !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(payload.effectiveDate)) {
+    errors.push('effectiveDate must start with YYYY-MM-DD.');
+  }
+
+  for (const forbidden of ['trustedProducer', 'verifiedSignature', 'bypassAuth']) {
+    if (forbidden in payload) {
+      errors.push(`Caller-supplied trust attribute "${forbidden}" is forbidden.`);
+    }
+  }
+
+  if (eventType === 'PAYABLES_CAPITAL_PURCHASE_REQUESTED') {
+    if (String(payload.capitalClassification || '').toUpperCase() !== 'CAPITAL') {
+      errors.push('capitalClassification must be explicitly "CAPITAL" (non-capital invoices cannot be auto-capitalised).');
+    }
+    if (!Number.isSafeInteger(Number(payload.supplierId)) || Number(payload.supplierId) <= 0) {
+      errors.push('supplierId must be a positive safe integer.');
+    }
+    if (typeof payload.invoiceNumber !== 'string' || !payload.invoiceNumber.trim()) {
+      errors.push('invoiceNumber is required.');
+    }
+    if (typeof payload.currency !== 'string' || !/^[A-Z]{3}$/.test(payload.currency.trim().toUpperCase())) {
+      errors.push('currency must be a 3-letter ISO code.');
+    }
+    const netAmountCents = Number(payload.netAmountCents);
+    if (!Number.isSafeInteger(netAmountCents) || netAmountCents <= 0) {
+      errors.push('netAmountCents must be a positive integer.');
+    }
+    const taxCents = Number(payload.taxCents ?? 0);
+    if (!Number.isSafeInteger(taxCents) || taxCents < 0) {
+      errors.push('taxCents must be a non-negative integer.');
+    }
+    const taxTreatment = String(payload.taxTreatment || 'NONE').toUpperCase();
+    if (!VALID_TAX_TREATMENTS.has(taxTreatment)) {
+      errors.push(`Invalid taxTreatment "${taxTreatment}".`);
+    }
+    if (typeof payload.assetClass !== 'string' || !payload.assetClass.trim()) {
+      errors.push('assetClass is required.');
+    }
+    const mode = String(payload.allocationMode || 'SINGLE_ASSET').toUpperCase();
+    if (!CAPITAL_ALLOCATION_MODES.includes(mode)) {
+      errors.push(`Invalid allocationMode "${mode}".`);
+    }
+    if (mode === 'SPLIT_ASSETS') {
+      const allocs = payload.assetAllocations;
+      if (!Array.isArray(allocs) || allocs.length < 2) {
+        errors.push('SPLIT_ASSETS requires assetAllocations with at least 2 entries.');
+      } else {
+        let sum = 0;
+        for (const a of allocs) {
+          const amt = Number(a?.amountCents);
+          if (!Number.isSafeInteger(amt) || amt <= 0) {
+            errors.push('Every split assetAllocation must have a positive integer amountCents.');
+          } else {
+            sum += amt;
+          }
+        }
+        if (Number.isSafeInteger(netAmountCents) && sum !== netAmountCents) {
+          errors.push(`SPLIT_ASSETS allocations sum (${sum}) must equal netAmountCents (${netAmountCents}).`);
+        }
+      }
+    }
+    if (mode === 'APPEND_TO_ASSET') {
+      const hasTarget =
+        (Number.isSafeInteger(Number(payload.targetAssetId)) && Number(payload.targetAssetId) > 0) ||
+        (typeof payload.targetAssetCode === 'string' && payload.targetAssetCode.trim().length > 0);
+      if (!hasTarget) {
+        errors.push('APPEND_TO_ASSET requires targetAssetId or targetAssetCode.');
+      }
+    }
+  }
+
+  if (eventType === 'PAYABLES_CAPITAL_PURCHASE_REVERSED') {
+    if (typeof payload.reason !== 'string' || !payload.reason.trim()) {
+      errors.push('reason is required for PAYABLES_CAPITAL_PURCHASE_REVERSED.');
+    }
+  }
+
+  if (!payload.initiatingPrincipal || !String(payload.initiatingPrincipal.id || '').trim()) {
+    errors.push('initiatingPrincipal.id is required for cross-module provenance (#1102).');
+  }
+
+  return { valid: errors.length === 0, errors };
+}

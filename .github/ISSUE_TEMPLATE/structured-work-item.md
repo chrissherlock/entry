@@ -58,7 +58,7 @@ labels: []
 ## Acceptance criteria
 <!-- Stable outcome gates and pass conditions only. Put the live completion meter and changing status/evidence in the immediately following Live granular acceptance-gate progress section. -->
 - [ ] **AC-01 — [Outcome group]**
-  - [ ] AC-01.1 — [Independently verifiable outcome]
+  - [ ] AC-01.1 — [One independently testable behaviour]
     1. **Objective:** [Observable result or invariant.]
     2. **Bounded scope:** [Included work and relevant exclusions/ownership boundary.]
     3. **Dependencies:** [Blocking prerequisite(s), or None.]
@@ -66,7 +66,7 @@ labels: []
     5. **Required evidence:** [Exact results and artefacts to retain.]
     6. **Required documentation updates:** [Exact canonical document(s) and expected change, or None — reason.]
 - [ ] **AC-02 — [Outcome group]**
-  - [ ] AC-02.1 — [Independently verifiable outcome]
+  - [ ] AC-02.1 — [One independently testable behaviour]
     1. **Objective:** [Observable result or invariant.]
     2. **Bounded scope:** [Included work and relevant exclusions/ownership boundary.]
     3. **Dependencies:** [Blocking prerequisite(s), or None.]
@@ -81,7 +81,7 @@ labels: []
 3. Keep the next action anchored to the earliest incomplete, unblocked gate.
 4. Record any blocker or necessary out-of-sequence work and its reason; do not silently skip criteria.
 
-<!-- Execution-ready gate quality: Each granular gate must make its objective, bounded scope, dependencies, verification method and required evidence clear (shared details may be stated once at the parent group). Split only materially independent outcomes; do not create per-file/per-test or progress-inflating gates. Plan inspection, coverage, implementation and evidence before starting. Batch coherent consecutive gates and focused verification runs while recording evidence/status separately for each gate. Complete agent-accessible work before asking the user to run anything; hand off only genuinely unavailable local/platform execution. Keep implementation, review, execution and verification distinct. See the canonical issue standard's Execution-ready acceptance gates and efficient verification section. -->
+<!-- Mandatory granularity: one independently testable behaviour per criterion/sub-gate. If one behaviour can pass while another fails, or partial acceptance is possible, split them into separate checkboxes with stable IDs, pass conditions and evidence—even when they share an implementation or test run. Keep together only inseparable cases of one invariant/behaviour. Never create per-file/per-test-assertion micro-gates. Batch implementation and test runs, but assess each gate independently. Audit and split broad existing criteria before work. Follow the canonical issue standard's Execution-ready acceptance gates and efficient verification section. -->
 
 <!-- Closure gate: before marking complete/closing, reconcile every Acceptance criteria checkbox against verified progress evidence. Tick verified and accepted gates/groups; leave incomplete or deferred criteria unchecked with explanations. A VERIFIED progress row with an unchecked matching AC checkbox is a defect. Reconcile the parent Child issues checklist separately, then re-fetch and inspect the final issue Markdown. -->
 

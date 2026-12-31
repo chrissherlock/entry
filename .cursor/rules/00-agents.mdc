@@ -2,4 +2,4 @@
 description: Repository-wide agent instructions
 alwaysApply: true
 ---
-Read and follow [AGENTS.md](../../AGENTS.md) and [.ste-dictionary.yaml](../../.ste-dictionary.yaml). Keep all rules in AGENTS.md.
+Read and follow [AGENTS.md](../../AGENTS.md) and [.ste-dictionary.yaml](../../.ste-dictionary.yaml). Keep all rules in AGENTS.md. For issue work, apply its mandatory one-independently-testable-behaviour-per-acceptance-criterion rule and split independently pass/fail behaviours before implementation.
