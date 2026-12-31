@@ -76,6 +76,8 @@ export function createLeasingRouter({
   requireAppAccess = null,
   verifyContextToken = null,
   resolveTenantErpGuid = null,
+  resolveAudit = null,
+  getLedgerId = null,
   erpBooksBaseUrl: serverErpBooksBaseUrl = null,
 } = {}) {
   const router = express.Router();
