@@ -71,19 +71,21 @@ Seven thin pointer files connect other AI tools to the source:
 
 Keep each pointer short. Put all policy text in `AGENTS.md`. Keep vocabulary data in `.ste-dictionary.yaml`.
 
-## Dependency-driven parallel acceptance-gate execution
+## Parallel work based on dependencies
 
-The authoritative AI rule is in `AGENTS.md`. The canonical issue-resolution standard defines the same dependency-driven policy. One independently testable behaviour per criterion remains mandatory; one-gate-at-a-time implementation does not.
+The main rule is in `AGENTS.md`. The issue standard uses the same approach. Keep one testable behaviour in each acceptance criterion. Independent gates can run at the same time.
 
-1. Map acceptance gates and child issues as a dependency graph. Identify genuine prerequisites, shared files/resources, ownership, branch boundaries and integration checks.
-2. Implement and verify independent, unblocked lanes in parallel where changes can be safely isolated. Use separate branches/PRs where practical; serialize only genuine dependencies or shared-resource conflicts.
-3. Keep each gate's stable ID, pass condition, checkbox and evidence independent, even when implementation or test runs are batched.
-4. Update the issue and its progress dashboard as each gate obtains its own required evidence. Report meaningful gate/PR completions without waiting for unrelated lanes.
-5. Run required CI for every PR's exact current head. Independent PR CI may run concurrently. Rebase/merge-base changes require affected checks to run again.
-6. After integration, run required combined regression, accounting, compatibility and full-suite checks. Do not accept parent outcomes until integration evidence passes.
-7. If a lane fails, is cancelled or reveals flaky tests, stop that lane and its dependants, diagnose and repair it, and obtain green exact-head evidence. Other demonstrably isolated lanes may continue.
+1. Map gates and child issues. List real blockers, shared files, owners, branches and final checks.
+2. Work on independent, ready tasks at the same time when safe. Use separate branches and PRs where practical.
+3. Run tasks in order only when one needs another or they need the same file or resource.
+4. Keep each gate's ID, pass rule, check box and proof separate, even when work or tests run in batches.
+5. Update issue progress as each gate passes its own checks. Report each completed gate or PR. Do not wait for unrelated work.
+6. Run CI for each PR's exact head. Independent PRs can run CI at the same time. Run affected checks again after a rebase or base change.
+7. After merge, run the combined regression, accounting, compatibility and full test suites. Accept parent outcomes only after these checks pass.
+8. If a task fails, is cancelled or has flaky tests, stop it and its dependants. Find and fix the cause. Get green CI for the new exact head. Other isolated tasks can continue.
 
-The report is a transparency update, not a request for another prompt. Do not expand scope, combine independent acceptance behaviours, create conflicting edits to shared files, bypass dependencies or mark gates VERIFIED without their own evidence.
+Report progress as work completes. Do not expand scope, combine independent behaviours, create conflicting edits to shared files, bypass blockers or mark a gate VERIFIED without its own evidence.
+
 ## Checks
 
 Run both checks after edits to documentation, user-facing text or AI directives.
