@@ -1019,3 +1019,43 @@ test('Stock revaluation derivation requires the corrected posting to match the c
     fixture.db.close();
   }
 });
+
+
+test('Stock inventory costing method is immutable and revaluation accepts only the item method', () => {
+  for (const costingMethod of ['fifo', 'weighted_average']) {
+    const fixture = createCostRevaluationFixture(costingMethod, `REVALUE-IMMUTABLE-METHOD-${costingMethod.toUpperCase()}`);
+    try {
+      const before = fixture.db.prepare(
+        'SELECT costing_method AS costingMethod FROM inventory_items WHERE id = ? AND ledger_id = ?'
+      ).get(fixture.itemId, 1);
+      const replacementMethod = costingMethod === 'fifo' ? 'weighted_average' : 'fifo';
+      assert.throws(
+        () => fixture.db.prepare(
+          'UPDATE inventory_items SET costing_method = ? WHERE id = ? AND ledger_id = ?'
+        ).run(replacementMethod, fixture.itemId, 1),
+        /costing method is immutable/i
+      );
+      assert.deepEqual(
+        fixture.db.prepare(
+          'SELECT costing_method AS costingMethod FROM inventory_items WHERE id = ? AND ledger_id = ?'
+        ).get(fixture.itemId, 1),
+        before
+      );
+      const result = fixture.inventory.deriveInventoryCostRevaluationFacts(
+        fixture.itemId,
+        fixture.correctedMovementId,
+        {
+          correctionId: 105,
+          replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+          unitCostCents: 2000,
+          totalCostCents: 4000,
+        },
+        1
+      );
+      assert.equal(result.costingMethod, costingMethod);
+      assert.equal(result.facts.length, 2);
+    } finally {
+      fixture.db.close();
+    }
+  }
+});
