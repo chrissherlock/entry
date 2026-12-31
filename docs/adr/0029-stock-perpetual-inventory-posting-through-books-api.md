@@ -160,6 +160,21 @@ A reversal must restore the operational quantity and valuation deterministically
 
 Implementation is tracked by [#1202](https://github.com/chrissherlock/entry/issues/1202), a child of #1110. Its AC-01 contract gate must be verified before implementation. The end-to-end acceptance under #1110 also remains dependent on Stock-owned valuation scope/correctness in #1036 AC-07.1 and the Books bridge/query work in #1119.
 
+### AC-02.1 deterministic replay implementation boundary (PR #1216; verification pending)
+
+The AC-02.1 implementation adds a pure, read-only replay engine over validated replay_facts_json and immutable movement IDs. It does not change this ADR's append-only correction model and does not enable a posted-event correction by itself.
+
+1. Replay order is strictly increasing immutable movement ID, which represents recorded application sequence. Effective dates remain facts for reporting and period policy; they do not reorder the operational costing replay.
+2. FIFO replay reconstructs source-linked receipt layers, consumes the oldest available layer for each issue, recalculates ordered layer allocations and carrying amounts, and returns the remaining layer projection. The existing per-layer integer-cent rounding and final-depletion residual rule are applied deterministically.
+3. Moving weighted-average replay recalculates carrying value and quantity after each receipt, then prices each issue at the moving average immediately before that issue. Full depletion absorbs the final cent residual so the carrying value returns to zero.
+4. A historical correction preview applies a validated in-memory override to one original movement and replays every later movement. It returns each affected issue's immutable posted amount, recalculated amount and signed cent delta, together with the ending quantity/value. A changed receipt price or quantity can therefore alter later FIFO allocations or moving-average issue costs without rewriting the original facts.
+5. Replay rejects missing/malformed evidence, a costing-method mismatch, a non-monotonic movement sequence, a negative balance, an unfulfillable downstream issue, invalid reversal lineage or a FIFO layer/value reconciliation failure. It does not invent legacy layers or allocations.
+6. The normal replay operation also compares the reconstructed ending quantity, value and FIFO layer identities/quantities/costs against the current Stock item projection. A mismatch is a conflict, not an invitation to repair or overwrite either side automatically.
+7. Replay is a calculation only. It does not mutate Stock movements, snapshots, replay facts, normalized FIFO layer/allocation rows, outbox events, Books inbox events or journals. AC-03.1 owns the typed STOCK_INVENTORY_COST_REVALUED event, independent Books validation, compensating journal and delivery/recovery lifecycle.
+
+The implementation and focused fixtures are in [PR #1216](https://github.com/chrissherlock/entry/pull/1216). The PR remains draft until exact-head focused tests, accounting and compatibility gates, full CI and review pass. This ADR section records the intended boundary and algorithm; it is not evidence that AC-02.1 has been verified or that historical correction is enabled in production.
+
+
 ## Consequences
 
 - Stock no longer knows or reads Books account names/codes at runtime. Books is the final authority for account existence, type, active state and ownership. Invalid account references are rejected at the Books boundary and become visible delivery exceptions.
