@@ -15,7 +15,7 @@ import { createLedgerEventsRouter } from '../../../../src/controllers/ledger-eve
 import { createRequireSubroleMiddleware } from '../../../../src/middleware/require-subrole.js';
 import { resolveActorCapabilities } from '../../../../src/models/auth/permission-graph.js';
 
-test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, and fails closed for unsupported historical dates', async (t) => {
+test('#1036 AC-07.1 / #1205 AC-04.7: Stock control balance is ledger-scoped, replay-verified, Books-tied-out, and fails closed for unsupported historical dates', async (t) => {
   const originalBooksUrl = process.env.ENTRY_BOOKS_BASE_URL;
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'entry-stock-control-balance-'));
   let activeSystemSlug = 'default';
