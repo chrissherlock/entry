@@ -183,6 +183,59 @@ test('shared outbox candidate eligibility filters before limit and rechecks the 
   }
 });
 
+test('shared outbox candidate selection treats explicit null event-type eligibility as unfiltered', () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.exec(`
+      CREATE TABLE explicit_null_eligibility_outbox (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_type TEXT NOT NULL,
+        aggregate_id INTEGER,
+        status TEXT NOT NULL DEFAULT 'pending',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_retry_at TEXT,
+        lease_token TEXT,
+        lease_expires_at TEXT,
+        payload_json TEXT NOT NULL
+      )
+    `);
+    db.prepare(`
+      INSERT INTO explicit_null_eligibility_outbox (event_type, aggregate_id, payload_json)
+      VALUES
+        ('STOCK_INVENTORY_COST_REVALUED', 830, '{}'),
+        ('STOCK_INVENTORY_PURCHASED', 831, '{}')
+    `).run();
+
+    const persistence = createSqliteOutboxPersistenceAdapter({
+      db,
+      tableName: 'explicit_null_eligibility_outbox',
+    });
+    persistence.initialize();
+
+    const now = '2027-01-01T00:00:00.000Z';
+    const omittedOptionCandidates = persistence.listCandidates({ now, limit: 10 });
+    const explicitNullCandidates = persistence.listCandidates({
+      now,
+      limit: 10,
+      eligibleEventTypes: null,
+    });
+
+    const identifyCandidates = (rows) => rows.map(({ id, event_type }) => ({ id, event_type }));
+    assert.deepEqual(
+      identifyCandidates(explicitNullCandidates),
+      identifyCandidates(omittedOptionCandidates),
+      'explicit null must preserve the same all-event candidates as an omitted option'
+    );
+    assert.deepEqual(
+      identifyCandidates(explicitNullCandidates).map((row) => row.event_type),
+      ['STOCK_INVENTORY_COST_REVALUED', 'STOCK_INVENTORY_PURCHASED'],
+      'explicit null must leave every event type eligible'
+    );
+  } finally {
+    db.close();
+  }
+});
+
 test('Stock inventory dispatch filters staged event types before the candidate batch limit', async () => {
   const db = openStockDatabase(':memory:');
   try {
