@@ -4,6 +4,7 @@ import {
   humanizeAuditAction,
   extractBeforeAfterDiffs,
   buildAuditPlainSummary,
+  formatAuditTarget,
   formatGovernanceBadge,
   parseAuditDetails,
 } from '../../../packages/shared-ui/audit-humanizer.js';
@@ -66,4 +67,18 @@ test('#1219 AC-02.1: formatGovernanceBadge maps all 4 modes + legacy with semant
   assert.equal(formatGovernanceBadge({}).label, 'Recorded (Legacy)');
 
   assert.deepEqual(parseAuditDetails({ details_json: '{"isErpAdmin":true}' }), { isErpAdmin: true });
+});
+
+test('#1219: formatAuditTarget handles camelCase and snake_case targets with human-readable labels', () => {
+  assert.equal(formatAuditTarget({ targetType: 'erp_settings', targetId: '1' }), 'Organisation Settings');
+  assert.equal(formatAuditTarget({ targetType: 'user', targetId: '2' }), 'User Account (#2)');
+  assert.equal(
+    formatAuditTarget({ targetType: 'custom_role', targetId: '4' }, { name: 'Senior Bookkeeper' }),
+    'Custom Role: Senior Bookkeeper (#4)',
+  );
+  assert.equal(
+    formatAuditTarget({ target_type: 'account', target_id: '12' }, { code: '1010', name: 'Operating Bank' }),
+    'Ledger Account: 1010 — Operating Bank (#12)',
+  );
+  assert.equal(formatAuditTarget({}), 'Not specified');
 });

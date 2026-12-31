@@ -29,6 +29,7 @@ import {
   GOVERNANCE_MODES,
   UI_PROFILES,
 } from '../shared/book-context-policy.js';
+import { resolveGovernanceAndSodState } from '../shared/cross-module-audit-contract.js';
 import { ensureLegalEntityRegistrySchemaV1 } from './legal-entity-schema.js';
 import { ensureLegalEntityAdminSchemaV1 } from './legal-entity-admin-schema.js';
 import { createLegalEntityAdministrationService } from './legal-entity-admin.js';
@@ -392,10 +393,22 @@ export function openErpDatabase(
         target_type TEXT NOT NULL DEFAULT '',
         target_id TEXT NOT NULL DEFAULT '',
         details_json TEXT NOT NULL DEFAULT '{}',
+        governance_mode TEXT NOT NULL DEFAULT 'UNKNOWN',
+        sod_mode TEXT NOT NULL DEFAULT 'UNKNOWN',
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
       );
     `);
     ensureGovernanceAuditReceiptSchema(db);
+
+    const erpAuditCols = new Set(
+      db.prepare('PRAGMA table_info(erp_audit_logs)').all().map((c) => c.name)
+    );
+    if (!erpAuditCols.has('governance_mode')) {
+      db.exec("ALTER TABLE erp_audit_logs ADD COLUMN governance_mode TEXT NOT NULL DEFAULT 'UNKNOWN'");
+    }
+    if (!erpAuditCols.has('sod_mode')) {
+      db.exec("ALTER TABLE erp_audit_logs ADD COLUMN sod_mode TEXT NOT NULL DEFAULT 'UNKNOWN'");
+    }
 
     // Lossless upgrade for existing erp.db files whose user_module_grants CHECK constraint predates Layer 2-4 modules
     const grantsTableSql =
@@ -559,10 +572,18 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
       actor && typeof actor === 'object'
         ? String(actor.username || 'system')
         : String(actor || 'system');
+    let rawGovernanceMode = null;
+    try {
+      const settingsRow = erpDb.prepare('SELECT governance_mode AS governanceMode FROM erp_settings WHERE id = 1').get();
+      rawGovernanceMode = settingsRow?.governanceMode || null;
+    } catch {
+      rawGovernanceMode = null;
+    }
+    const { governanceMode, sodMode } = resolveGovernanceAndSodState(rawGovernanceMode);
     erpDb
       .prepare(
-        `INSERT INTO erp_audit_logs (actor_user_id, actor_username, action, target_type, target_id, details_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO erp_audit_logs (actor_user_id, actor_username, action, target_type, target_id, details_json, governance_mode, sod_mode, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         actorUserId,
@@ -571,6 +592,8 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
         String(targetType || ''),
         String(targetId ?? ''),
         JSON.stringify(details || {}),
+        governanceMode,
+        sodMode,
         utcNowIso()
       );
   }
@@ -1098,7 +1121,9 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
       .prepare(
         `SELECT id, actor_user_id AS actorUserId, actor_username AS actorUsername,
                 action, target_type AS targetType, target_id AS targetId,
-                details_json AS detailsJson, created_at AS createdAt
+                details_json AS detailsJson,
+                governance_mode AS governanceMode, sod_mode AS sodMode,
+                created_at AS createdAt
          FROM erp_audit_logs
          ORDER BY id DESC LIMIT ?`
       )
@@ -1110,6 +1135,8 @@ export function createErpStore(erpDb, { erpGuid = '', systemSlug = '', systemNam
         action: r.action,
         targetType: r.targetType,
         targetId: r.targetId,
+        governanceMode: r.governanceMode || 'UNKNOWN',
+        sodMode: r.sodMode || 'UNKNOWN',
         details: (() => {
           try {
             return JSON.parse(r.detailsJson || '{}');

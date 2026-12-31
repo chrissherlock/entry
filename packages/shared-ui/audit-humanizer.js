@@ -41,9 +41,19 @@ const ACTION_CATALOG = Object.freeze({
   'user.updated': { title: 'User Account Updated', category: 'iam', categoryLabel: 'Users & Roles', tone: 'info' },
   'user.deleted': { title: 'User Account Deleted', category: 'iam', categoryLabel: 'Users & Roles', tone: 'danger' },
   'user.grants_updated': { title: 'User Access & Roles Updated', category: 'iam', categoryLabel: 'Users & Roles', tone: 'info' },
+  'erp.custom_role.create': { title: 'Custom Role Created', category: 'iam', categoryLabel: 'Users & Roles', tone: 'success' },
   'erp.custom_role.created': { title: 'Custom Role Created', category: 'iam', categoryLabel: 'Users & Roles', tone: 'success' },
+  'erp.custom_role.update': { title: 'Custom Role Updated', category: 'iam', categoryLabel: 'Users & Roles', tone: 'info' },
   'erp.custom_role.updated': { title: 'Custom Role Updated', category: 'iam', categoryLabel: 'Users & Roles', tone: 'info' },
+  'erp.custom_role.delete': { title: 'Custom Role Deleted', category: 'iam', categoryLabel: 'Users & Roles', tone: 'danger' },
   'erp.custom_role.deleted': { title: 'Custom Role Deleted', category: 'iam', categoryLabel: 'Users & Roles', tone: 'danger' },
+  'erp.user_grants.update': { title: 'User Module Access Updated', category: 'iam', categoryLabel: 'Users & Roles', tone: 'info' },
+  'erp.user_custom_roles.update': { title: 'User Custom Roles Updated', category: 'iam', categoryLabel: 'Users & Roles', tone: 'info' },
+  'erp.sod_waiver.granted': { title: 'SoD Waiver Granted', category: 'governance', categoryLabel: 'Governance & SoD', tone: 'warning' },
+  'erp.sod_waiver.revoked': { title: 'SoD Waiver Revoked', category: 'governance', categoryLabel: 'Governance & SoD', tone: 'info' },
+  'erp.settings.update': { title: 'Workspace Settings Updated', category: 'governance', categoryLabel: 'Governance & SoD', tone: 'info' },
+  'erp.ui_default.updated': { title: 'Default UI Preference Updated', category: 'governance', categoryLabel: 'Governance & SoD', tone: 'neutral' },
+  'books.account.access_tier.update': { title: 'Account Access Tier Updated', category: 'financial', categoryLabel: 'Financial Posting', tone: 'info' },
   'journal.create': { title: 'Journal Entry Created', category: 'financial', categoryLabel: 'Financial Posting', tone: 'success' },
   'journal.post': { title: 'Journal Entry Posted', category: 'financial', categoryLabel: 'Financial Posting', tone: 'success' },
   'journal.approve': { title: 'Journal Entry Approved', category: 'financial', categoryLabel: 'Financial Posting', tone: 'success' },
@@ -242,6 +252,65 @@ export function parseAuditDetails(log) {
   } catch {
     return { note: String(raw) };
   }
+}
+
+const TARGET_TYPE_LABELS = Object.freeze({
+  erp_settings: 'Organisation Settings',
+  erp: 'ERP Workspace',
+  user: 'User Account',
+  custom_role: 'Custom Role',
+  account: 'Ledger Account',
+  journal_entry: 'Journal Entry',
+  control_account_role: 'Control Account Role',
+  migration: 'Schema Migration',
+  bill: 'Supplier Bill',
+  invoice: 'Customer Invoice',
+  payment_batch: 'Payment Batch',
+  lease: 'Lease Contract',
+  loan: 'Loan Facility',
+  asset: 'Fixed Asset',
+  project: 'Project',
+});
+
+export function formatAuditTarget(log, details = {}) {
+  const rawType = String(
+    log?.targetType ?? log?.target_type ?? log?.entityType ?? log?.entity_type ?? '',
+  ).trim();
+  const rawId = String(
+    log?.targetId ?? log?.target_id ?? log?.entityId ?? log?.entity_id ?? '',
+  ).trim();
+  const explicitLabel = String(
+    log?.targetLabel ?? log?.target_label ?? '',
+  ).trim();
+
+  const lowerType = rawType.toLowerCase();
+  const typeLabel = TARGET_TYPE_LABELS[lowerType] || (rawType ? humanizeFieldName(rawType) : '');
+
+  const detailName = String(
+    explicitLabel ||
+      (details?.code && details?.name ? `${details.code} — ${details.name}` : '') ||
+      details?.name ||
+      details?.username ||
+      details?.slug ||
+      '',
+  ).trim();
+
+  if (typeLabel && detailName) {
+    return rawId ? `${typeLabel}: ${detailName} (#${rawId})` : `${typeLabel}: ${detailName}`;
+  }
+  if (typeLabel) {
+    if (lowerType === 'erp_settings' && (!rawId || rawId === '1')) {
+      return typeLabel;
+    }
+    return rawId ? `${typeLabel} (#${rawId})` : typeLabel;
+  }
+  if (detailName) {
+    return rawId ? `${detailName} (#${rawId})` : detailName;
+  }
+  if (rawId) {
+    return `Record #${rawId}`;
+  }
+  return 'Not specified';
 }
 
 export function buildAuditPlainSummary(log, details = {}, diffs = []) {

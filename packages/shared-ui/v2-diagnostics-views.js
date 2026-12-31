@@ -10,6 +10,7 @@ import {
   humanizeAuditAction,
   extractBeforeAfterDiffs,
   buildAuditPlainSummary,
+  formatAuditTarget,
   formatGovernanceBadge,
   parseAuditDetails,
 } from './audit-humanizer.js';
@@ -317,11 +318,7 @@ export function renderV2AuditTrail(container) {
     const actor = log.actor_username || log.actorUsername || (log.actor_user_id ? `User #${log.actor_user_id}` : 'System');
     const duty = log.actor_duty || log.actorDuty || '';
     const role = log.actor_role || log.actorRole || '';
-    const target = log.target_type
-      ? `${log.target_type}${log.target_id ? ` #${log.target_id}` : ''}`
-      : log.entity_type
-        ? `${log.entity_type}${log.entity_id ? ` #${log.entity_id}` : ''}`
-        : '—';
+    const target = formatAuditTarget(log, details);
     return { log, rawAction, actionMeta, details, diffs, summary, gov, sodInfo, isSodViolation, ts, tsLocal, actor, duty, role, target };
   }
 
@@ -466,7 +463,7 @@ export function renderV2AuditTrail(container) {
                       <dd class="entry-wf-dd v2-mono">${esc(item.rawAction)}</dd>
                     </div>
                     <div class="entry-wf-dl-row">
-                      <dt class="entry-wf-dt">Target Record</dt>
+                      <dt class="entry-wf-dt">Affected Record</dt>
                       <dd class="entry-wf-dd">${esc(item.target)}</dd>
                     </div>
                     <div class="entry-wf-dl-row">
