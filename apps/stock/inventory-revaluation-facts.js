@@ -9,7 +9,7 @@ const ISSUE_EVENT_TYPES = new Set([
   'STOCK_INVENTORY_SOLD',
   'STOCK_INVENTORY_COUNT_ADJUSTED',
 ]);
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function fail(message, code, details = {}) {
   throw new HttpError(message, 409, code, details);
@@ -41,7 +41,7 @@ export function deriveStockCostRevaluationFacts({
   correctedReplay,
   postingLineage,
 } = {}) {
-  const resolvedCorrectionId = positiveId(correctionId, 'correction');
+  if (!Number.isSafeInteger(correctionId) || correctionId <= 0) {\n    fail('A positive safe-integer correction ID is required for Stock cost revaluation.', 'STOCK_COST_REVALUATION_LINEAGE_INVALID', { label: 'correction' });\n  }\n  const resolvedCorrectionId = correctionId;
   const resolvedItemId = positiveId(itemId, 'item');
   const resolvedCorrectedMovementId = positiveId(correctedMovementId, 'corrected movement');
   if (typeof replayId !== 'string' || !UUID_PATTERN.test(replayId)) {
