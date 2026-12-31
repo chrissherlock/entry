@@ -799,6 +799,100 @@ test('a broken module retry policy dead-letters safely and releases its claim', 
 });
 
 
+test('shared dispatcher rejects a custom persistence adapter without event-type eligibility capability before initialization', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    let initializeCalls = 0;
+    const persistenceAdapter = {
+      initialize() {
+        initializeCalls += 1;
+        throw new Error('must reject capability before initialization');
+      },
+      recoverExhausted() { throw new Error('must reject capability before recovery'); },
+      listCandidates() { throw new Error('must reject capability before candidate selection'); },
+      claim() { throw new Error('must reject capability before claim'); },
+      updateClaimed() { throw new Error('must reject capability before updates'); },
+    };
+
+    await assert.rejects(
+      () => dispatchSharedOutbox(db, {
+        tableName: 'stock_outbox',
+        sourceSystem: 'entry.stock',
+        persistenceAdapter,
+        deliveryAdapter: {
+          name: 'capability-guard-test',
+          async deliver() {
+            throw new Error('must reject capability before delivery');
+          },
+          validateAcknowledgement() { return {}; },
+        },
+        eligibleEventTypes: ['STOCK_INVENTORY_PURCHASED'],
+      }),
+      /persistenceAdapter must declare supportsEventTypeEligibility/i
+    );
+    assert.equal(initializeCalls, 0, 'an undeclared adapter must be rejected before initialization');
+  } finally {
+    db.close();
+  }
+});
+
+test('shared dispatcher passes the normalized eligibility allow-list to custom adapter candidate selection and atomic claim', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.prepare(`INSERT INTO stock_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES
+        ('custom_adapter_excluded', 'STOCK_INVENTORY_COST_REVALUED', 996, '2026-12-22', '{}'),
+        ('custom_adapter_eligible', 'STOCK_INVENTORY_PURCHASED', 997, '2026-12-22', '{}')`).run();
+
+    const sqlite = createSqliteOutboxPersistenceAdapter({
+      db, tableName: 'stock_outbox', includeBooksColumns: true,
+    });
+    const candidateFilters = [];
+    const claimFilters = [];
+    const persistenceAdapter = {
+      supportsEventTypeEligibility: true,
+      initialize() { return sqlite.initialize(); },
+      recoverExhausted(args) { return sqlite.recoverExhausted(args); },
+      listCandidates(args) {
+        candidateFilters.push(args.eligibleEventTypes);
+        return sqlite.listCandidates(args);
+      },
+      claim(args) {
+        claimFilters.push(args.eligibleEventTypes);
+        return sqlite.claim(args);
+      },
+      updateClaimed(args) { return sqlite.updateClaimed(args); },
+    };
+    const deliveredEventTypes = [];
+    const result = await dispatchSharedOutbox(db, {
+      tableName: 'stock_outbox',
+      sourceSystem: 'entry.stock',
+      erpBooksBaseUrl: 'http://books.local',
+      traceContext: { ledgerId: '1' },
+      persistenceAdapter,
+      eligibleEventTypes: ['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_PURCHASED'],
+      fetchImpl: async (_url, options) => {
+        deliveredEventTypes.push(JSON.parse(options.body).eventType);
+        return { ok: true, status: 201, json: async () => ({ eventId: 9970, journalEntryId: 997 }) };
+      },
+    });
+
+    assert.equal(result.posted, 1);
+    assert.deepEqual(candidateFilters, [['STOCK_INVENTORY_PURCHASED']]);
+    assert.deepEqual(claimFilters, [['STOCK_INVENTORY_PURCHASED']]);
+    assert.deepEqual(deliveredEventTypes, ['STOCK_INVENTORY_PURCHASED']);
+    const excluded = db.prepare("SELECT status, attempts, lease_token, lease_expires_at FROM stock_outbox WHERE idempotency_key = 'custom_adapter_excluded'").get();
+    assert.deepEqual({ ...excluded }, {
+      status: 'pending',
+      attempts: 0,
+      lease_token: null,
+      lease_expires_at: null,
+    }, 'the custom adapter must not select or claim the excluded event');
+  } finally {
+    db.close();
+  }
+});
+
 test('shared dispatcher delegates schema, candidate, claim and fenced writes to persistence adapter', async () => {
   const db = openStockDatabase(':memory:');
   try {
