@@ -56,8 +56,8 @@ Lifecycle, implementation status and schema registration status are separate dim
 ### 4. Lifecycle and activation
 
 - PROPOSED and APPROVED schemas are not accepted by the production receiver.
-- Only ACTIVE registrations are eligible for exact runtime schema lookup.
-- DEPRECATED registrations remain accepted only for the documented transition window and existing durable/replay obligations; they do not permit new producers.
+- ACTIVE registrations are eligible for exact runtime schema lookup.
+- DEPRECATED registrations remain eligible only for the documented, bounded transition and existing durable/replay obligations; they do not permit new producers. Their continued acceptance must be explicit in the receiver support policy and end at the recorded retirement gate.
 - RETIRED, DEFERRED and UNSUPPORTED registrations are not accepted.
 - Moving a registration to ACTIVE requires an approved schema, owner, producer/receiver responsibilities, compatibility evidence and deployed receiver support. Producer implementation status remains independently recorded.
 - A handler-only or declared-only event may have a registered schema for a deliberately supported receiver contract, but it must not be labelled as having a verified producer. The registry must distinguish these facts.
