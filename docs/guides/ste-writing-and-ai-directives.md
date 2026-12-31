@@ -73,18 +73,18 @@ Keep each pointer short. Put all policy text in `AGENTS.md`. Keep vocabulary dat
 
 ## Parallel work based on dependencies
 
-The main rule is in `AGENTS.md`. The issue standard uses the same approach. Keep one testable behaviour in each acceptance criterion. Independent gates can run at the same time.
+Follow `AGENTS.md` and the issue standard. Keep one testable behaviour per criterion. Run independent gates in parallel when safe.
 
-1. Map gates and child issues. List real blockers, shared files, owners, branches and final checks.
-2. Work on independent, ready tasks at the same time when safe. Use separate branches and PRs where practical.
-3. Run tasks in order only when one needs another or they need the same file or resource.
-4. Keep each gate's ID, pass rule, check box and proof separate, even when work or tests run in batches.
-5. Update issue progress as each gate passes its own checks. Report each completed gate or PR. Do not wait for unrelated work.
-6. Run CI for each PR's exact head. Independent PRs can run CI at the same time. Run affected checks again after a rebase or base change.
-7. After merge, run the combined regression, accounting, compatibility and full test suites. Accept parent outcomes only after these checks pass.
-8. If a task fails, is cancelled or has flaky tests, stop it and its dependants. Find and fix the cause. Get green CI for the new exact head. Other isolated tasks can continue.
+1. Map gates, blockers, shared files, owners and final checks.
+2. Run independent tasks in parallel when safe. Use separate branches and PRs.
+3. Keep dependent tasks in order. Give shared files one owner.
+4. Keep each gate's ID, pass rule, checkbox and proof separate.
+5. Update progress as each gate passes. Report each finished gate or PR.
+6. Run CI for every exact PR head. Recheck after each rebase or base change.
+7. After merge, run combined regression, accounting, compatibility and full test suites.
+8. Stop a failed lane and its dependants. Fix it and rerun CI. Other safe lanes may continue.
 
-Report progress as work completes. Do not expand scope, combine independent behaviours, create conflicting edits to shared files, bypass blockers or mark a gate VERIFIED without its own evidence.
+Report progress as work completes. Do not expand scope, combine independent behaviours or bypass blockers. Do not mark a gate VERIFIED without its own evidence.
 
 ## Checks
 
