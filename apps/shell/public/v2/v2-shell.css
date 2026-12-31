@@ -601,6 +601,7 @@ a {
 .v2-metric-cell {
   display: flex;
   flex-direction: column;
+  gap: 10px;
   background: var(--ux-surface);
   border: 1px solid var(--ux-border);
   border-radius: 10px;
