@@ -106,6 +106,20 @@ For the complete HMAC producer-proof lifecycle, initiating-actor separation, int
 - `GET /api/v1/ledger-events` — List processed inbox events (`?sourceSystem=&requestId=&limit=`; `ledger.view`).
 - `POST /api/v1/ledger-events` — Authenticates the initiating principal and resolves its entity/ledger scope. First-party namespaced events additionally require the server-generated HMAC `X-Entry-Module-Auth` proof for the canonical producer key, optional module GUID and idempotency key; this narrow producer authority is independent of the actor's `journal.create` permission. Direct/manual event submissions still require `journal.create`. Books validates the event namespace, canonical live envelope and payload schema (`400 EVENT_SCHEMA_VALIDATION_FAILED`, `details.nonRetryable: true`, recorded in `ledger_events_rejections`), posting rules (`(moduleKey, eventType, roleScope, taxTreatment)`), `eventVersion` (currently `[1]`), period locks, control-account ownership (`403 CONTROL_ACCOUNT_OWNER_MISMATCH`), and idempotency before atomically posting a balanced journal. The initiating actor remains recorded on the journal/audit trail. Returns `403 UNTRUSTED_EVENT_PRODUCER` for unsigned or cross-namespace module events and `422 UNMAPPED_EVENT_TYPE` (`details.nonRetryable: true`) for unmapped custom events or when `strictPostingRules: true`.
 
+#### Ledger-event version fields and compatibility
+
+The REST route version and the event/security contract versions are independent:
+
+- `/api/v1/ledger-events` is the Books REST API path.
+- The request body's `eventVersion` identifies the business-event payload version for its `eventType`. The contract identity is the pair `(eventType, eventVersion)`; only integer version `1` is currently supported.
+- The protected cross-module security envelope has its own logical `contractVersion`. The current internal signed representation encodes version 2 as both the `v2.` wire prefix and signed payload member `v: 2`. It does not use the business event's `eventVersion`.
+- For compatibility, an omitted `eventVersion` on the current Books v1 route defaults to exactly `1`; it does not mean “latest”. Future event versions must be sent explicitly and will not be enabled until Books has deployed receiver support for the exact event-type/version pair.
+- Unsupported event versions return `400 UNSUPPORTED_EVENT_VERSION`. A payload that fails the selected event contract is rejected as `400 EVENT_SCHEMA_VALIDATION_FAILED` before posting. No automatic downgrade or reinterpretation is permitted.
+
+**Implementation caveat:** the current controller applies JavaScript `Number()` coercion before checking `eventVersion`, so some non-number JSON values (including `"1"` and `true`) currently coerce to version 1. These are not supported client representations; strict JSON-integer enforcement is an outstanding #1265 AC-03 requirement. The current receiver also selects payload schema by event type alone; pair-keyed schema selection is part of the approved target model, not yet a live runtime guarantee.
+
+See [ADR-0037](../adr/0037-independent-business-event-and-security-envelope-versioning.md) for the canonical independent versioning, rollout, schema immutability and retirement rules.
+
 ### Stock posted-movement correction events
 
 - `STOCK_INVENTORY_MOVEMENT_REVERSED` — **supported by the Books receiver in the #1202 first-release correction workflow**. Books loads the original trusted inbox event and journal, verifies Stock ownership, original event identity, entity/ledger/module-instance scope, quantity, amount, currency, account-role mapping, unreversed state and period controls, then constructs the reversing journal from the original persisted journal lines. Stock supplies business facts and original references, never journal lines. The event is a full reversal of the latest eligible posted movement only; it is not a general historical-cost replay operation.
