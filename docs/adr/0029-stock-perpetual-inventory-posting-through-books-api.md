@@ -172,7 +172,7 @@ The AC-02.1 implementation adds a pure, read-only replay engine over validated r
 6. The normal replay operation also compares the reconstructed ending quantity, value and FIFO layer identities/quantities/costs against the current Stock item projection. A mismatch is a conflict, not an invitation to repair or overwrite either side automatically.
 7. Replay is a calculation only. It does not mutate Stock movements, snapshots, replay facts, normalized FIFO layer/allocation rows, outbox events, Books inbox events or journals. AC-03.1 owns the typed STOCK_INVENTORY_COST_REVALUED event, independent Books validation, compensating journal and delivery/recovery lifecycle.
 
-The implementation and focused fixtures are in [PR #1216](https://github.com/chrissherlock/entry/pull/1216). The PR remains draft until exact-head focused tests, accounting and compatibility gates, full CI and review pass. This ADR section records the intended boundary and algorithm; it is not evidence that AC-02.1 has been verified or that historical correction is enabled in production.
+The implementation and focused fixtures are in [PR #1216](https://github.com/chrissherlock/entry/pull/1216). The PR remains unmerged until exact-head focused tests, accounting and compatibility gates, full CI and review pass. This ADR section records the intended boundary and algorithm; it is not evidence that AC-02.1 has been verified or that historical correction is enabled in production.
 
 
 ## Consequences
