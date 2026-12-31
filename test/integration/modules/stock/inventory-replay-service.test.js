@@ -613,6 +613,13 @@ test('Stock fails closed for missing, ambiguous or inconsistent original Books p
       },
     },
     {
+      name: 'mismatched entity scope',
+      configure: (db, sourceId) => {
+        db.exec('DROP TRIGGER IF EXISTS trg_stock_inventory_outbox_facts_immutable');
+        db.prepare("UPDATE stock_inventory_outbox SET entity_id = 'other-entity' WHERE aggregate_id = ? AND ledger_id = 1").run(sourceId);
+      },
+    },
+    {
       name: 'ambiguous source outbox evidence',
       configure: (db, sourceId) => {
         const original = db.prepare("SELECT * FROM stock_inventory_outbox WHERE aggregate_id = ? AND ledger_id = 1").get(sourceId);
