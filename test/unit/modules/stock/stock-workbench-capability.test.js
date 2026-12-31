@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const stockWorkbench = fs.readFileSync(path.join(repoRoot, 'apps/stock/public/stock-app.js'), 'utf8');
+const stockHtml = fs.readFileSync(path.join(repoRoot, 'apps/stock/public/index.html'), 'utf8');
 
 test('Stock reversal action is hidden unless the caller has Stock movement void capability', () => {
   assert.match(stockWorkbench, /capabilitySet\.has\('stock:movement:void'\)/);
@@ -22,5 +23,15 @@ test('Stock reversal action is limited to the latest acknowledged posted movemen
 test('Stock workbench loads server-resolved capabilities before projecting controls', () => {
   assert.match(stockWorkbench, /fetch\('\/api\/v1\/me\/capabilities'/);
   assert.match(stockWorkbench, /await loadCapabilities\(\)/);
-  assert.match(stockWorkbench, /Books will independently validate/);
+  assert.match(stockHtml, /Books independently validates the original posting/);
+});
+
+
+test('Stock correction uses an accessible in-page form rather than raw browser dialogs', () => {
+  assert.match(stockHtml, /id="stock-reversal-form"/);
+  assert.match(stockHtml, /id="stock-reversal-date"/);
+  assert.match(stockHtml, /id="stock-reversal-reason"/);
+  assert.match(stockHtml, /does not create or void a Books journal/);
+  assert.doesNotMatch(stockWorkbench, /window\.(?:prompt|confirm)\(/);
+  assert.match(stockWorkbench, /stock-cancel-reversal-btn/);
 });
