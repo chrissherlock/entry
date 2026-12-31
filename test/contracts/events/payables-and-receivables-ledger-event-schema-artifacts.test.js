@@ -41,7 +41,7 @@ test('#1276 AC-01: Payables and Receivables publish exactly ten immutable v1 eve
     assert.equal(entry.schema.$id, entry.schemaId);
     assert.equal(entry.schemaArtifact.path, 'src/models/shared/books-ledger-event-schemas/payables-and-receivables.js');
     assert.equal(entry.schemaArtifact.exportName, `PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS.${entry.eventType}.schema`);
-    assert.equal(entry.schemaSha256, digest(entry.schema), `${entry.eventType} digest mismatch`);
+    assert.equal(entry.schemaSha256, digest(entry.schema), `${entry.eventType} digest mismatch; computed=${digest(entry.schema)}`);
     assert.ok(Object.isFrozen(entry)); assert.ok(Object.isFrozen(entry.schema));
     const pair = `${entry.eventType}\\u0000${entry.eventVersion}`;
     assert.equal(pairs.has(pair), false, `duplicate pair ${pair}`);
