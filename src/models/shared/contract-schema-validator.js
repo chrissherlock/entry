@@ -358,7 +358,14 @@ export function buildLedgerEventPayloadSchema(eventType) {
         originalJournalEntryId: { type: 'integer', minimum: 1 },
         originalEventType: { type: 'string', enum: ['STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'] },
         costingMethod: { type: 'string', enum: ['fifo', 'weighted_average'] },
-        currency: { type: 'string', pattern: '^[A-Z]{3}
+        currency: { type: 'string', minLength: 3, maxLength: 3, pattern: '^[A-Z]{3}' },
+        recordedCostCents: { type: 'integer', minimum: 0 },
+        recalculatedCostCents: { type: 'integer', minimum: 0 },
+        costDeltaCents: { type: 'integer' },
+      },
+    });
+  }
+  return Object.freeze({
       $id: `entry://schemas/books/ledger-event/${slug}/v1`,
       type: 'object',
       required: ['originalMovementId', 'originalBooksEventId', 'originalJournalEntryId', 'compensatingMovementId', 'originalEventType', 'reason', 'reversalDate'],
