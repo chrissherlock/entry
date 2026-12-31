@@ -607,3 +607,29 @@ test('Stock service refuses revaluation fact derivation when a changed posted is
     fixture.db.close();
   }
 });
+
+test('Stock service rejects inconsistent pending movement state with a posted Books outbox acknowledgement', () => {
+  const fixture = createCostRevaluationFixture('fifo', 'REVALUE-POSTING-STATE-MISMATCH');
+  try {
+    fixture.db.prepare(
+      "UPDATE inventory_movements SET posting_status = 'pending', journal_entry_id = NULL WHERE id = ? AND ledger_id = 1"
+    ).run(fixture.issueIds[0]);
+    assert.throws(
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(
+        fixture.itemId,
+        fixture.correctedMovementId,
+        {
+          correctionId: 93,
+          replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+          unitCostCents: 2000,
+          totalCostCents: 4000,
+        },
+        1
+      ),
+      (error) => error.code === 'STOCK_COST_REVALUATION_LINEAGE_INVALID'
+    );
+  } finally {
+    fixture.db.close();
+  }
+});
+
