@@ -250,6 +250,90 @@ test('shared outbox exhausted recovery leaves excluded event types completely un
   }
 });
 
+test('shared outbox recovery preserves the established transition for eligible exhausted events', () => {
+  const { db, persistence } = createEligibilityTestOutbox('eligible_recovery_outbox', [
+    {
+      idempotencyKey: 'eligible_pending_exhausted',
+      eventType: 'STOCK_INVENTORY_PURCHASED',
+      aggregateId: 831,
+      status: 'pending',
+      attempts: 5,
+      nextRetryAt: '2026-12-31T23:59:00.000Z',
+      leaseToken: 'expired-pending-lease',
+      leaseExpiresAt: '2026-12-31T23:59:30.000Z',
+      lastError: null,
+    },
+    {
+      idempotencyKey: 'eligible_failed_exhausted',
+      eventType: 'STOCK_INVENTORY_PURCHASED',
+      aggregateId: 832,
+      status: 'failed',
+      attempts: 7,
+      nextRetryAt: '2026-12-31T23:58:00.000Z',
+      leaseToken: 'expired-failed-lease',
+      leaseExpiresAt: '2026-12-31T23:58:30.000Z',
+      lastError: 'Books returned a permanent rejection.',
+    },
+  ]);
+  try {
+    const before = db.prepare(
+      'SELECT idempotency_key, status, attempts, lease_token, lease_expires_at, next_retry_at, last_error FROM eligible_recovery_outbox ORDER BY id'
+    ).all().map((row) => ({ ...row }));
+    const recovered = persistence.recoverExhausted({
+      now: '2027-01-01T00:00:00.000Z',
+      maxAttempts: 5,
+      eligibleEventTypes: ['STOCK_INVENTORY_PURCHASED'],
+    });
+    const after = db.prepare(
+      'SELECT idempotency_key, status, attempts, lease_token, lease_expires_at, next_retry_at, last_error FROM eligible_recovery_outbox ORDER BY id'
+    ).all().map((row) => ({ ...row }));
+
+    assert.equal(recovered, 2, 'both eligible exhausted rows must be recovered');
+    assert.deepEqual(before, [
+      {
+        idempotency_key: 'eligible_pending_exhausted',
+        status: 'pending',
+        attempts: 5,
+        lease_token: 'expired-pending-lease',
+        lease_expires_at: '2026-12-31T23:59:30.000Z',
+        next_retry_at: '2026-12-31T23:59:00.000Z',
+        last_error: null,
+      },
+      {
+        idempotency_key: 'eligible_failed_exhausted',
+        status: 'failed',
+        attempts: 7,
+        lease_token: 'expired-failed-lease',
+        lease_expires_at: '2026-12-31T23:58:30.000Z',
+        next_retry_at: '2026-12-31T23:58:00.000Z',
+        last_error: 'Books returned a permanent rejection.',
+      },
+    ]);
+    assert.deepEqual(after, [
+      {
+        idempotency_key: 'eligible_pending_exhausted',
+        status: 'dead_letter',
+        attempts: 5,
+        lease_token: null,
+        lease_expires_at: null,
+        next_retry_at: null,
+        last_error: 'Maximum delivery attempts exhausted.',
+      },
+      {
+        idempotency_key: 'eligible_failed_exhausted',
+        status: 'dead_letter',
+        attempts: 7,
+        lease_token: null,
+        lease_expires_at: null,
+        next_retry_at: null,
+        last_error: 'Books returned a permanent rejection.',
+      },
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
 test('shared outbox passes event-type eligibility to custom exhausted-recovery adapters', async () => {
   const db = openStockDatabase(':memory:');
   const requestedEligibility = ['STOCK_INVENTORY_PURCHASED'];
