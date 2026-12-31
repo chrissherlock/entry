@@ -13,7 +13,7 @@ API compatibility versions and SQLite database migration versions are **related 
 | :--- | :---: | :--- | :--- |
 | **Books REST API (`books-api`)** | `1.2` | Semver (`major.minor`, served at `/api/v1/*`) | `MODULE_MANIFESTS.books.provides['books-api']` |
 | **OpenAPI 3.1 Specification** | `1.2.0` | Semver (`major.minor.patch`) | `docs/openapi/v1.json` (`info.version`) |
-| **Ledger Events Contract (`ledger-events`)** | `1.2` (Payload `eventVersion: 1`; additive Stock compensation event) | Semver contract + integer payload version | `MODULE_MANIFESTS.books.provides['ledger-events']`, `SUPPORTED_LEDGER_EVENT_VERSIONS` |
+| **Ledger Events Contract (`ledger-events`)** | `1.2` (only live payload `eventVersion: 1`; additive Stock compensation event) | Capability semver plus per-event-type integer payload version; security envelope `contractVersion: 2` is independent | `MODULE_MANIFESTS.books.provides['ledger-events']`, current `SUPPORTED_LEDGER_EVENT_VERSIONS`; target pair registry under ADR-0037 |
 | **Books SQLite Schema (`books.db`)** | `v9` (v7 currency anchor + v8 supplier-payment settlement/return registers + v9 same-ledger & no-delete journal integrity triggers) | Monotonic integer `PRAGMA user_version` | `MODULE_MANIFESTS.books.dbSchemaVersion`, `src/models/ledger/db.js` |
 | **Catalog SQLite Schema (`catalog.db`)** | `v1` | Idempotent schema initialisation; no empty migration ledger | `MODULE_MANIFESTS.catalog.dbSchemaVersion` |
 | **ERP Governance Schema (`erp.db`)** | `v1` | Idempotent schema initialisation; no empty migration ledger | `MODULE_MANIFESTS.erp.dbSchemaVersion` |
@@ -53,6 +53,20 @@ Major Entry UI/UX generations carry an Australian landmark/region product name a
    - All first-party modules and external integrations (`int:*`, `ext:*`) must target `books-api ^1.0` and `ledger-events ^1.0` (`eventVersion: 1`).
    - Clients targeting control-account tie-out must implement `control-reconciliation ^1.1`.
    - Clients targeting posting-rules intent resolution without hardcoded account IDs require `books-api >=1.2`.
+
+### 2.1 Cross-module ledger-event and security-envelope versions (ADR-0037)
+
+The general Books API semver and endpoint deprecation rules above do not replace the independent cross-module version contract:
+
+- **Books API version:** `books-api 1.2` and the `/api/v1/*` route describe the REST surface.
+- **Business-event version:** `eventVersion` is a positive integer scoped to one `eventType`; the business contract is identified by `(eventType, eventVersion)`. Only version `1` is currently supported for live Books ledger events.
+- **Security-envelope version:** logical `contractVersion` is independent of event version. The current signed wire form `v2.<payload>.<signature>` and signed payload member `v: 2` encode logical `contractVersion: 2`; the two markers must agree.
+- The current Books v1 route defaults an omitted `eventVersion` to `1`. Omission means v1 only, never the latest supported version. A producer using any future event version must send it explicitly.
+- Receivers must declare support for the exact envelope version and each `(eventType, eventVersion)` pair independently. Roll out receiver validation before producers emit a new version. Unsupported or unknown versions fail closed; no implicit downgrade or schema fallback is allowed.
+- A breaking change to an event's meaning or structural contract requires a new version of that event type. A new business fact requires a new event type. Published versions remain immutable. The precise extension, schema-selection and retirement rules are in [ADR-0037](../adr/0037-independent-business-event-and-security-envelope-versioning.md).
+- The 90-day endpoint deprecation window above applies to deprecated HTTP/API endpoints. It is not an automatic 90-day expiry for durable event-version acceptance. Event-version retirement depends on producer inventory and whether queued, retryable, replayable or correction-dependent events still require the version.
+
+The current implementation does not yet enforce every approved target rule: the Books validator still selects payload schemas by event type alone, and the controller applies JavaScript `Number()` coercion to a supplied event version. #1265 AC-03 owns those enforcement and test changes. Do not treat this target policy as proof that runtime enforcement is already complete.
 
 ---
 
