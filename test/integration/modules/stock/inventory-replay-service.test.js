@@ -1059,3 +1059,52 @@ test('Stock inventory costing method is immutable and revaluation accepts only t
     }
   }
 });
+
+
+test('Stock revaluation service returns a stable canonical request fingerprint without mutating Stock state', () => {
+  const fixture = createCostRevaluationFixture('weighted_average', 'REVALUE-REQUEST-FINGERPRINT');
+  try {
+    const before = snapshotStockState(fixture.db);
+    const first = fixture.inventory.deriveInventoryCostRevaluationFacts(
+      fixture.itemId,
+      fixture.correctedMovementId,
+      {
+        correctionId: 110,
+        replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+        unitCostCents: 2000,
+        totalCostCents: 4000,
+      },
+      1
+    );
+    const reordered = fixture.inventory.deriveInventoryCostRevaluationFacts(
+      fixture.itemId,
+      fixture.correctedMovementId,
+      {
+        correctionId: 110,
+        replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+        totalCostCents: 4000,
+        unitCostCents: 2000,
+      },
+      1
+    );
+    const changed = fixture.inventory.deriveInventoryCostRevaluationFacts(
+      fixture.itemId,
+      fixture.correctedMovementId,
+      {
+        correctionId: 110,
+        replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+        unitCostCents: 2100,
+        totalCostCents: 4200,
+      },
+      1
+    );
+    assert.equal(first.requestFingerprintVersion, 1);
+    assert.equal(first.requestFingerprintAlgorithm, 'sha256');
+    assert.match(first.requestFingerprint, /^[0-9a-f]{64}$/);
+    assert.equal(reordered.requestFingerprint, first.requestFingerprint);
+    assert.notEqual(changed.requestFingerprint, first.requestFingerprint);
+    assert.deepEqual(snapshotStockState(fixture.db), before, 'request fingerprint derivation must not mutate Stock persistence');
+  } finally {
+    fixture.db.close();
+  }
+});
