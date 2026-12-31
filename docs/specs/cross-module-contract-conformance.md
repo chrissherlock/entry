@@ -332,6 +332,11 @@ Keep contract, payload schema, transport/API, module/database and release versio
 
 The exact machine-readable version form belongs to #1131. Do not silently change an existing wire format.
 
+For Books ledger events, #1269 / ADR-0038 defines the stricter registry contract: one source-controlled immutable schema artifact for each exact `(eventType, eventVersion)` pair, with a stable contract ID, unique schema ID, schema digest, accountable business owner, producer evidence, receiver boundary, lifecycle state, implementation disposition and supporting evidence. Registry identity is exact and case-sensitive; array position, generated generic schemas and database Posting Rule rows are not schema registrations.
+
+Custom Posting Rule event names require an explicit source-controlled event/schema registration before use. The required namespace is `custom.<canonical-module-id>.<event-name>`. A Posting Rule only maps a registered business event to Books accounting treatment; it cannot create or activate an event contract. Schema acceptance and Posting Rule resolution remain separate receiver controls. See [ADR-0038](../adr/0038-books-ledger-event-schema-registration-and-custom-event-policy.md) and catalogue §9.2.
+
+
 A deprecation requires an owner, replacement or rationale, affected producers and receivers, migration plan, effective date and sunset gate. Bound dual acceptance. Retire only after migration and recovery obligations are complete.
 
 ### 7.3 Required change evidence

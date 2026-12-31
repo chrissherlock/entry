@@ -182,6 +182,44 @@ Before implementation, register the proposed interaction in the catalogue. Add i
 
 Lifecycle state is separate from implementation and conformance status.
 
+#### Books ledger-event schema registration
+
+For each Books ledger-event contract, the machine-readable registry MUST record:
+
+| Field | Requirement |
+|---|---|
+| `contractId` | Stable, deterministic identifier for the exact event contract version; never derived from array position or display order. |
+| `eventType` | Exact canonical wire event-type string. Matching is case-sensitive; do not silently trim, case-fold or alias it during registry lookup. |
+| `eventVersion` | Positive safe JSON integer. The registry key is the exact pair `(eventType, eventVersion)`. |
+| `schemaId` | Stable, globally unique immutable identifier for the payload schema. It MUST resolve to one artifact and MUST NOT be reassigned. |
+| `schemaArtifact` | Source-controlled artifact path and exported schema symbol. A registry row MUST NOT synthesize a schema from a generic template or accept a schema supplied by a Posting Rule/database row. |
+| `schemaSha256` | SHA-256 digest of the canonical serialized schema artifact, used to detect in-place schema mutation. Canonical serialization rules are defined with the artifact implementation. |
+| `businessOwner` | Canonical module/domain owner accountable for the event's business meaning; not the registry steward or transport sender by default. |
+| `producers` | Zero or more source-verified producer identities and source/outbox references. Empty means no verified producer, not that a producer may be inferred. |
+| `receiver` | Receiver owner and exact Books ingestion boundary. |
+| `lifecycleStatus` | One of the lifecycle states below; independent of producer implementation/conformance status. |
+| `implementationStatus` | Evidence-backed producer/receiver disposition (for example IMPLEMENTED, PARTIAL or DECLARED_ONLY); never inferred from lifecycle or schema existence. |
+| `evidence` | Source, tests and owning issue references supporting the registration. |
+| `replacement` | Required replacement pair and migration reference when deprecated/retired; otherwise null. |
+
+**Identity and uniqueness rules**
+
+1. Exactly one registration MUST exist for each accepted `(eventType, eventVersion)` pair. The pair is unique across the Books receiver, not per ledger, producer, module or Posting Rule.
+2. `contractId` and `schemaId` are each independently unique. Slug collisions MUST be detected; a collision requires an explicit stable identifier, never silent aliasing.
+3. Registry identity uses the exact canonical `eventType` string and integer `eventVersion`. Case variants are distinct names and MUST NOT be treated as aliases. Invalid whitespace/non-canonical names are rejected at the boundary rather than normalised into another contract.
+4. A published schema artifact and its `schemaId` are immutable. Any change to field meaning, type, requiredness, constraints, enum domain, units, authority, idempotency identity or receiver effect requires a new event version and schema ID, consistent with ADR-0037.
+5. The Books registry is source-controlled and reviewable. Runtime database configuration may select a Posting Rule for an already registered event; it cannot create, amend, approve or activate a payload schema.
+
+**Custom Posting Rule event policy**
+
+- A Posting Rule is an accounting mapping, not an event-contract registration. Creating or activating a Posting Rule MUST NOT make an otherwise unknown event type valid.
+- A custom event MUST use the canonical namespace `custom.<canonical-module-id>.<event-name>`, with a registered business owner from that module. The suffix is a stable lower-case identifier; the complete event name must satisfy the Books event-name length/character constraints.
+- Before a custom event can be emitted or accepted, a source-controlled registration MUST provide its exact event/version pair, immutable schema artifact and digest, owner, producer/receiver references, lifecycle state and contract evidence. Registration is delivered through the normal reviewed code/documentation/test change process, not a tenant-editable JSON schema or Posting Rule form.
+- Posting Rules remain ledger-scoped accounting configuration. Multiple ledger/module/role/tax-treatment rules may map the same registered event contract; they do not create separate payload schemas or alter its identity.
+- A custom event with a Posting Rule but no active schema registration is rejected before inbox or journal mutation. A schema registration without a required active Posting Rule may pass schema validation but remains subject to the existing independent Books posting-rule rejection. Neither control substitutes for the other.
+- Existing database rows cannot be assumed present or absent from repository source. Before enforcement, inspect any available deployed/configuration database and explicitly reconcile each custom name. Unregistered rows are not grandfathered into schema acceptance.
+
+
 | State | Meaning |
 |---|---|
 | PROPOSED | Design under review. Not a production contract. |
