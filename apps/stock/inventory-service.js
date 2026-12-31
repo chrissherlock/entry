@@ -38,6 +38,18 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     return id;
   }
 
+  function requireStrictPositiveId(value, label) {
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new HttpError(
+        `${label} must be a positive safe-integer number.`,
+        400,
+        'STOCK_COST_REVALUATION_SCOPE_INVALID',
+        { field: label }
+      );
+    }
+    return value;
+  }
+
   function enqueueBooksEvent({
     ledgerId,
     movementId,
@@ -572,8 +584,23 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     { correctionId, replayId, ...correction } = {},
     ledgerId = null
   ) {
-    const item = getInventoryItem(itemId, ledgerId);
-    const resolvedMovementId = requirePositiveId(movementId, 'Stock Movement');
+    const resolvedItemId = requireStrictPositiveId(itemId, 'Inventory Item');
+    const resolvedMovementId = requireStrictPositiveId(movementId, 'Corrected Stock Movement');
+    const resolvedLedgerId = requireStrictPositiveId(ledgerId, 'Ledger');
+    const item = getInventoryItem(resolvedItemId, resolvedLedgerId);
+    const sourceMovement = db.prepare(`
+      SELECT id
+      FROM inventory_movements
+      WHERE id = ? AND item_id = ? AND ledger_id = ?
+    `).get(resolvedMovementId, item.id, item.ledgerId);
+    if (!sourceMovement) {
+      throw new HttpError(
+        'The corrected Stock movement must belong to the supplied item and ledger.',
+        409,
+        'STOCK_COST_REVALUATION_SCOPE_INVALID',
+        { itemId: item.id, movementId: resolvedMovementId, ledgerId: item.ledgerId }
+      );
+    }
     const baseline = replayInventoryMovementCosts(item.id, item.ledgerId);
     const movements = listInventoryMovementReplayFacts(item.id, item.ledgerId);
     const correctedReplay = replayInventoryCosting({
