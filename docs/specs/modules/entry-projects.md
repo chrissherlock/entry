@@ -414,6 +414,10 @@ Base path: `/projects/api/v1`.
 
 ---
 
+### Books v1 event payload schema registrations (#1278)
+
+The Books receiver's immutable v1 schema registrations for Projects are published in `src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js`. `PROJECT_COST_ALLOCATED` preserves the current producer facts: project, WBS element, cost entry, cost type, effective treatment and integer-cent amount. `PROJECT_WIP_RECOGNIZED` and `PROJECT_ASSET_CAPITALIZED` remain `DECLARED_ONLY` because no current producer call site was verified. This publication does not decide or change the unresolved #1181 WIP/cost accounting treatment, nor does it introduce a Projects asset-commissioning producer. These artifacts are not runtime-wired; #1269 AC-03.1 owns exact registry lookup.
+
 ## 16. Document History
 
 | Version | Date | Summary of Changes | Reference |
