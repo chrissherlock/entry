@@ -89,8 +89,16 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
     evidence: ["src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
       "additionalProperties": false,
-      "required": [],
-      "properties": {},
+      "required": [
+        "debitAccountId",
+        "creditAccountId",
+        "amountCents"
+      ],
+      "properties": {
+        "debitAccountId": { "type": "integer", "minimum": 1 },
+        "creditAccountId": { "type": "integer", "minimum": 1 },
+        "amountCents": { "type": "integer", "minimum": 1 }
+      },
       "forbiddenProperties": [
         "journalLines",
         "postingLines",
