@@ -21,10 +21,16 @@ export function ensureAuditChainSchema(db) {
   if (!cols.has('row_hash')) {
     db.exec('ALTER TABLE audit_logs ADD COLUMN row_hash TEXT');
   }
+  if (!cols.has('governance_mode')) {
+    db.exec('ALTER TABLE audit_logs ADD COLUMN governance_mode TEXT');
+  }
+  if (!cols.has('sod_mode')) {
+    db.exec('ALTER TABLE audit_logs ADD COLUMN sod_mode TEXT');
+  }
 }
 
 export function computeAuditRowHash(row, prevHash = GENESIS_HASH) {
-  const canonical = JSON.stringify({
+  const payload = {
     prevHash: String(prevHash || GENESIS_HASH),
     id: Number(row.id),
     createdAt: String(row.created_at || ''),
@@ -34,7 +40,12 @@ export function computeAuditRowHash(row, prevHash = GENESIS_HASH) {
     targetType: String(row.target_type || ''),
     targetId: row.target_id === null || row.target_id === undefined ? '' : String(row.target_id),
     details: String(row.details_json ?? row.details ?? ''),
-  });
+  };
+  if (row.governance_mode || row.sod_mode) {
+    payload.governanceMode = String(row.governance_mode || '');
+    payload.sodMode = String(row.sod_mode || '');
+  }
+  const canonical = JSON.stringify(payload);
   return crypto.createHash('sha256').update(canonical).digest('hex');
 }
 

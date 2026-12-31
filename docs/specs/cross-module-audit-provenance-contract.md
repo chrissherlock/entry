@@ -75,3 +75,18 @@ All 12 business modules (`entry.books`, `entry.books.ar`, `entry.books.ap`, `ent
 - **Authenticated actor attribution:** `deriveAuthenticatedActorContext()` derives `initiatingPrincipal` strictly from server-authenticated `req.user`, rejects missing actor provenance (`401 MISSING_ACTOR_PROVENANCE`) and spoofed header/body claims (`403 FORGED_ACTOR_PROVENANCE`), and records autonomous system/scheduled runs as `system:<moduleKey>` without inventing human initiators.
 - **Transactional atomicity & async lifecycle:** `recordModuleAuditEvent()` commits inside the module's local SQLite transaction (rollback reverts both business state and audit evidence) and deduplicates replays via `idempotency_key`; `recordIntegrationLifecycleEvent()` captures outbox attempts, rejections, retries, replays, and operator recovery (preserving original `initiatingPrincipal` alongside `dispatcherActorId`).
 - **Enforceable CI gate:** `validateModuleAuditConformance()` (`test/contracts/audit/module-audit-conformance.test.js`) fails CI if any of the 12 business modules is missing from the manifest or lacks mounted audit wiring.
+
+## Governance & SoD Mode Attribution (`#1217`)
+
+Every audit entry across `audit_logs`, `module_audit_events` (all 12 ERP modules), and Core `audit_log_entries` MUST durably record the active organisation governance mode (`governance_mode`) and derived Separation of Duties posture (`sod_mode`) at the exact moment the entry was written, using `resolveGovernanceAndSodState()` in `src/models/shared/cross-module-audit-contract.js`:
+
+| `governance_mode` | `sod_mode` | Meaning |
+|---|---|---|
+| `SINGLE_OWNER` | `SOLO_ADVISORY` | Solo operator; direct posting permitted with residual-risk advisories. |
+| `TWO_PARTY_FOUR_EYES` | `FOUR_EYES` | 2-person organisation; self-approval blocked via Four-Eyes rules. |
+| `DUAL_DUTY_MAKER_CHECKER` | `STRICT_MAKER_CHECKER` | Strict static Maker / Checker / Releaser separation across distinct users. |
+| `SOD_DISABLED` | `DISABLED_OVERRIDE` | Deliberate administrator override turning off SoD enforcement (highlighted in Tenant Diagnostics). |
+| `UNKNOWN` | `UNKNOWN` | Legacy pre-migration row or unattached standalone test context. |
+
+- **Tamper-Evident Hash Binding:** `governance_mode` and `sod_mode` are cryptographically included in the SHA-256 hash chain for `audit_logs` (`computeAuditRowHash`), `module_audit_events` (`computeAuditRecordIntegrityHash`), and `audit_log_entries` (`createCoreAuditService`), so out-of-band attempts to disguise an `SOD_DISABLED` entry as `DUAL_DUTY_MAKER_CHECKER` fail chain verification immediately.
+- **Verification:** `test/contracts/audit/audit-governance-mode-attribution.test.js` verifies canonical mapping, automatic resolution across all 3 stores, and out-of-band tamper detection.

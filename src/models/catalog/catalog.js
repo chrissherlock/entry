@@ -2625,6 +2625,9 @@ export function createCatalog(dataDir = DEFAULT_DATA_DIR, options = {}) {
           booksDb: ctx.db,
           modules: sys.modules,
         });
+        ctx.audit?.setGovernanceModeProvider?.(
+          () => ctx.erpStore?.getEntityContext?.()?.governanceMode || null,
+        );
         if (!sys.erpMigrated) {
           catalogDb.prepare('UPDATE systems SET erp_migrated = 1 WHERE id = ?').run(sys.id);
           sys.erpMigrated = true;

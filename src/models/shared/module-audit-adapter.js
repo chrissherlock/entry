@@ -153,6 +153,8 @@ export function ensureModuleAuditTable(db) {
       idempotency_key TEXT,
       books_event_id INTEGER,
       books_journal_entry_id INTEGER,
+      governance_mode TEXT NOT NULL DEFAULT 'UNKNOWN',
+      sod_mode TEXT NOT NULL DEFAULT 'UNKNOWN',
       details_json TEXT NOT NULL DEFAULT '{}',
       digest TEXT NOT NULL,
       previous_digest TEXT NOT NULL DEFAULT ''
@@ -160,6 +162,15 @@ export function ensureModuleAuditTable(db) {
     CREATE INDEX IF NOT EXISTS idx_module_audit_events_module ON module_audit_events(module_key, id);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_module_audit_events_idem ON module_audit_events(idempotency_key) WHERE idempotency_key IS NOT NULL AND idempotency_key != '';
   `);
+  const cols = new Set(
+    db.prepare('PRAGMA table_info(module_audit_events)').all().map((c) => String(c.name)),
+  );
+  if (!cols.has('governance_mode')) {
+    db.exec("ALTER TABLE module_audit_events ADD COLUMN governance_mode TEXT NOT NULL DEFAULT 'UNKNOWN'");
+  }
+  if (!cols.has('sod_mode')) {
+    db.exec("ALTER TABLE module_audit_events ADD COLUMN sod_mode TEXT NOT NULL DEFAULT 'UNKNOWN'");
+  }
 }
 
 /**
@@ -255,6 +266,7 @@ export function adaptModuleAuditEvent(row) {
       action: row.action,
       outcome: row.outcome,
       occurredAt: row.occurred_at,
+      governanceMode: row.governance_mode || 'UNKNOWN',
       tenantScope: {
         entityId: row.entity_id || 'default',
         ledgerId: row.ledger_id !== null && row.ledger_id !== undefined ? Number(row.ledger_id) : null,
@@ -344,8 +356,9 @@ export function recordModuleAuditEvent(db, input) {
       technical_producer, dispatcher_actor_id, posting_authority,
       source_action_ref, source_record_ref, source_audit_ref, source_event_ref, parent_event_ref,
       idempotency_key, books_event_id, books_journal_entry_id,
+      governance_mode, sod_mode,
       details_json, digest, previous_digest
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     sealed.auditRecordId,
     sealed.moduleKey,
@@ -370,6 +383,8 @@ export function recordModuleAuditEvent(db, input) {
     sealed.links.idempotencyKey,
     sealed.links.booksEventId,
     sealed.links.booksJournalEntryId,
+    sealed.governanceContext?.governanceMode || 'UNKNOWN',
+    sealed.governanceContext?.sodMode || 'UNKNOWN',
     JSON.stringify(input.details || {}),
     sealed.integrity.digest,
     sealed.integrity.previousDigest,
@@ -399,6 +414,7 @@ export function recordIntegrationLifecycleEvent(db, {
   idempotencyKey = null,
   booksEventId = null,
   booksJournalEntryId = null,
+  governanceMode = null,
   details = {},
 } = {}) {
   const mod = String(moduleKey || 'entry.unknown').trim();
@@ -427,6 +443,7 @@ export function recordIntegrationLifecycleEvent(db, {
     action: `${mod}.lifecycle.${stage}`,
     outcome,
     occurredAt: now,
+    governanceMode,
     tenantScope: { entityId, ledgerId },
     identities: {
       initiatingPrincipal: principal,
@@ -481,6 +498,10 @@ export function createModuleMutationAuditMiddleware({
         const routePath = String(req.path || req.originalUrl || '/').split('?')[0];
         const action = `${moduleKey}.${String(req.method).toLowerCase()}.${routePath.replace(/^\/+/, '').replace(/\//g, '.') || 'root'}`;
         const db = typeof getDb === 'function' ? getDb(req) : null;
+        const governanceMode =
+          req?.ctx?.erpStore?.getEntityContext?.()?.governanceMode ||
+          req?.governanceMode ||
+          null;
 
         let auditRef = null;
         if (db) {
@@ -489,6 +510,7 @@ export function createModuleMutationAuditMiddleware({
             category: routePath.includes('outbox') ? 'integration.delivery' : 'operational.mutation',
             action,
             outcome,
+            governanceMode,
             tenantScope: { entityId: String(req.system?.slug || 'default'), ledgerId },
             identities,
             links: {
@@ -508,6 +530,7 @@ export function createModuleMutationAuditMiddleware({
             targetType: moduleKey,
             targetId: auditRef || routePath,
             targetLabel: `${req.method} ${routePath}`,
+            governanceMode,
             details: { moduleKey, auditRecordId: auditRef, ledgerId, statusCode: status },
           });
         }

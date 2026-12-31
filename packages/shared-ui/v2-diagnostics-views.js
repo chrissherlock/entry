@@ -327,9 +327,9 @@ export function renderV2AuditTrail(container) {
       : state.logs;
 
     const rowsHtml = state.loading
-      ? '<tr><td colspan="5" class="v2-muted">Loading tenant audit trail&hellip;</td></tr>'
+      ? '<tr><td colspan="6" class="v2-muted">Loading tenant audit trail&hellip;</td></tr>'
       : filtered.length === 0
-        ? '<tr><td colspan="5" class="v2-muted">No audit events match your filter.</td></tr>'
+        ? '<tr><td colspan="6" class="v2-muted">No audit events match your filter.</td></tr>'
         : filtered
             .map((log) => {
               const ts = log.created_at || log.createdAt || log.timestamp || '';
@@ -340,6 +340,26 @@ export function renderV2AuditTrail(container) {
                 : log.entity_type
                   ? `${log.entity_type}${log.entity_id ? ` #${log.entity_id}` : ''}`
                   : '—';
+              const rawGov = String(log.governance_mode || log.governanceMode || log.governanceContext?.governanceMode || 'UNKNOWN').toUpperCase();
+              const rawSod = String(log.sod_mode || log.sodMode || log.governanceContext?.sodMode || 'UNKNOWN').toUpperCase();
+              const govDisplay =
+                rawGov === 'SOD_DISABLED'
+                  ? 'SoD Disabled'
+                  : rawGov === 'SINGLE_OWNER'
+                    ? 'Single Owner (Solo)'
+                    : rawGov === 'TWO_PARTY_FOUR_EYES'
+                      ? 'Two-Party (Four-Eyes)'
+                      : rawGov === 'DUAL_DUTY_MAKER_CHECKER'
+                        ? 'Maker / Checker'
+                        : 'Recorded (Legacy)';
+              const govPillClass =
+                rawGov === 'SOD_DISABLED'
+                  ? 'entry-wf-status entry-wf-status--danger'
+                  : rawGov === 'SINGLE_OWNER'
+                    ? 'entry-wf-status entry-wf-status--warning'
+                    : rawGov === 'DUAL_DUTY_MAKER_CHECKER' || rawGov === 'TWO_PARTY_FOUR_EYES'
+                      ? 'entry-wf-status entry-wf-status--success'
+                      : 'entry-wf-status';
               const rawDetails = log.details_json || log.details || log.metadata || '';
               const detailText = typeof rawDetails === 'string' ? rawDetails : JSON.stringify(rawDetails);
               const trimmed = detailText.length > 140 ? `${detailText.slice(0, 139)}…` : detailText;
@@ -347,6 +367,7 @@ export function renderV2AuditTrail(container) {
                 <td style="white-space:nowrap;">${esc(formatDateTime(ts))}</td>
                 <td><strong>${esc(actor)}</strong></td>
                 <td><span class="entry-status-pill entry-status-pill--draft">${esc(action)}</span></td>
+                <td><span class="${govPillClass}" title="${esc(`${rawGov} / ${rawSod}`)}"><span class="entry-wf-status-dot" aria-hidden="true"></span><span>${esc(govDisplay)}</span></span></td>
                 <td>${esc(target)}</td>
                 <td class="v2-mono" style="font-size:var(--text-xs);word-break:break-word;" title="${esc(detailText)}">${esc(trimmed || '—')}</td>
               </tr>`;
@@ -381,6 +402,7 @@ export function renderV2AuditTrail(container) {
               <th scope="col">Timestamp</th>
               <th scope="col">Actor</th>
               <th scope="col">Action</th>
+              <th scope="col">Governance / SoD</th>
               <th scope="col">Target</th>
               <th scope="col">Details</th>
             </tr>

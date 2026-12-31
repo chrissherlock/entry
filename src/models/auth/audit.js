@@ -9,10 +9,31 @@ import {
   formatLocalTimestampWithOffset,
   normalizeUtcTimestamp,
 } from '../ledger/db.js';
+import { resolveGovernanceAndSodState } from '../shared/cross-module-audit-contract.js';
 
 const ADMIN_ROLE_KEYS = new Set(['admin', 'it_admin', 'security_admin', 'compliance_officer']);
 
-export function createAuditLog(db) {
+function ensureAuditGovernanceColumns(db) {
+  const cols = new Set(
+    db.prepare('PRAGMA table_info(audit_logs)').all().map((c) => String(c.name))
+  );
+  if (!cols.has('governance_mode')) {
+    db.exec('ALTER TABLE audit_logs ADD COLUMN governance_mode TEXT');
+  }
+  if (!cols.has('sod_mode')) {
+    db.exec('ALTER TABLE audit_logs ADD COLUMN sod_mode TEXT');
+  }
+}
+
+export function createAuditLog(db, options = {}) {
+  ensureAuditGovernanceColumns(db);
+  let governanceModeProvider =
+    typeof options?.getGovernanceMode === 'function' ? options.getGovernanceMode : null;
+
+  function setGovernanceModeProvider(fn) {
+    governanceModeProvider = typeof fn === 'function' ? fn : null;
+  }
+
   const selectUserTimezone = db.prepare('SELECT timezone FROM users WHERE id = ?');
 
   const insertStmt = db.prepare(`
@@ -28,9 +49,11 @@ export function createAuditLog(db) {
       target_id,
       target_label,
       details_json,
+      governance_mode,
+      sod_mode,
       created_at_local,
       created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   function resolveActorTimezone(actor) {
@@ -67,6 +90,7 @@ export function createAuditLog(db) {
     targetId = '',
     targetLabel = '',
     details = {},
+    governanceMode = null,
   }) {
     const actorUserId = resolveLocalActorUserId(actor);
     const actorUsername = actor?.username || 'system';
@@ -74,6 +98,18 @@ export function createAuditLog(db) {
     const actorRole = actor?.role ? String(actor.role) : '';
     const createdAt = utcNowIso();
     const localStamp = formatLocalTimestampWithOffset(createdAt, resolveActorTimezone(actor));
+    let resolvedRawGov = governanceMode;
+    if (!resolvedRawGov && governanceModeProvider) {
+      try {
+        resolvedRawGov = governanceModeProvider();
+      } catch {
+        resolvedRawGov = null;
+      }
+    }
+    if (!resolvedRawGov && actor?.governanceMode) {
+      resolvedRawGov = actor.governanceMode;
+    }
+    const govState = resolveGovernanceAndSodState(resolvedRawGov);
 
     const info = insertStmt.run(
       actorUserId,
@@ -87,6 +123,8 @@ export function createAuditLog(db) {
       String(targetId ?? ''),
       String(targetLabel ?? ''),
       JSON.stringify(details ?? {}),
+      govState.governanceMode,
+      govState.sodMode,
       localStamp.localIso,
       createdAt
     );
@@ -104,6 +142,8 @@ export function createAuditLog(db) {
       targetId: String(targetId ?? ''),
       targetLabel: String(targetLabel ?? ''),
       details: details ?? {},
+      governanceMode: govState.governanceMode,
+      sodMode: govState.sodMode,
       createdAt,
       createdAtLocal: localStamp.localIso,
     };
@@ -131,6 +171,8 @@ export function createAuditLog(db) {
               target_id AS targetId,
               target_label AS targetLabel,
               details_json AS detailsJson,
+              governance_mode AS governanceMode,
+              sod_mode AS sodMode,
               created_at_local AS createdAtLocal,
               created_at AS createdAt
             FROM audit_logs
@@ -155,6 +197,8 @@ export function createAuditLog(db) {
               target_id AS targetId,
               target_label AS targetLabel,
               details_json AS detailsJson,
+              governance_mode AS governanceMode,
+              sod_mode AS sodMode,
               created_at_local AS createdAtLocal,
               created_at AS createdAt
             FROM audit_logs
@@ -178,6 +222,8 @@ export function createAuditLog(db) {
               target_id AS targetId,
               target_label AS targetLabel,
               details_json AS detailsJson,
+              governance_mode AS governanceMode,
+              sod_mode AS sodMode,
               created_at_local AS createdAtLocal,
               created_at AS createdAt
             FROM audit_logs
@@ -200,6 +246,8 @@ export function createAuditLog(db) {
           ? formatLocalTimestampWithOffset(createdAt, actorTimezone)
           : null;
 
+      const govState = resolveGovernanceAndSodState(row.governanceMode);
+
       return {
         id: Number(row.id),
         actorUserId: row.actorUserId !== null ? Number(row.actorUserId) : null,
@@ -213,6 +261,8 @@ export function createAuditLog(db) {
         targetId: row.targetId,
         targetLabel: row.targetLabel,
         details,
+        governanceMode: row.governanceMode || govState.governanceMode,
+        sodMode: row.sodMode || govState.sodMode,
         createdAt,
         createdAtLocal: row.createdAtLocal || fallback.localIso,
       };
@@ -222,5 +272,6 @@ export function createAuditLog(db) {
   return {
     record,
     list,
+    setGovernanceModeProvider,
   };
 }

@@ -15,6 +15,31 @@ import {
 
 export const AUDIT_CONTRACT_VERSION = 1;
 
+export const GOVERNANCE_TO_SOD_MODE = Object.freeze({
+  SINGLE_OWNER: 'SOLO_ADVISORY',
+  TWO_PARTY_FOUR_EYES: 'FOUR_EYES',
+  DUAL_DUTY_MAKER_CHECKER: 'STRICT_MAKER_CHECKER',
+  SOD_DISABLED: 'DISABLED_OVERRIDE',
+});
+
+/**
+ * Resolves the canonical governance mode and derived Separation of Duties (SoD)
+ * enforcement posture at the moment an audit event is recorded (#1217).
+ */
+export function resolveGovernanceAndSodState(governanceMode) {
+  const normalized = String(governanceMode || '').trim().toUpperCase();
+  if (Object.prototype.hasOwnProperty.call(GOVERNANCE_TO_SOD_MODE, normalized)) {
+    return Object.freeze({
+      governanceMode: normalized,
+      sodMode: GOVERNANCE_TO_SOD_MODE[normalized],
+    });
+  }
+  return Object.freeze({
+    governanceMode: 'UNKNOWN',
+    sodMode: 'UNKNOWN',
+  });
+}
+
 export const CANONICAL_AUDIT_EVENT_TAXONOMY = Object.freeze({
   'financial.posting': {
     description: 'Journal creation, subledger-to-Books event posting, reversal, period close',
@@ -77,7 +102,7 @@ function safeParseJson(raw, fallback = null) {
 }
 
 export function computeAuditRecordIntegrityHash(record, previousDigest = '') {
-  const canonical = JSON.stringify({
+  const payload = {
     contractVersion: record.contractVersion,
     auditRecordId: record.auditRecordId,
     moduleKey: record.moduleKey,
@@ -89,7 +114,15 @@ export function computeAuditRecordIntegrityHash(record, previousDigest = '') {
     identities: record.identities,
     links: record.links,
     previousDigest: String(previousDigest || ''),
-  });
+  };
+  if (
+    record.governanceContext &&
+    (record.governanceContext.governanceMode !== 'UNKNOWN' ||
+      record.governanceContext.sodMode !== 'UNKNOWN')
+  ) {
+    payload.governanceContext = record.governanceContext;
+  }
+  const canonical = JSON.stringify(payload);
   return crypto.createHash('sha256').update(canonical).digest('hex');
 }
 
@@ -115,6 +148,10 @@ export function normalizeCommonAuditEvent(input, { previousDigest = '' } = {}) {
     ? new Date(Date.parse(occurredAtRaw)).toISOString()
     : new Date().toISOString();
 
+  const governanceContext = resolveGovernanceAndSodState(
+    input.governanceContext?.governanceMode ?? input.governanceMode,
+  );
+
   const normalized = {
     contractVersion: AUDIT_CONTRACT_VERSION,
     auditRecordId: String(input.auditRecordId || '').trim(),
@@ -123,6 +160,7 @@ export function normalizeCommonAuditEvent(input, { previousDigest = '' } = {}) {
     action: String(input.action || '').trim(),
     outcome,
     occurredAt,
+    governanceContext,
     tenantScope: {
       entityId: String(input.tenantScope?.entityId || 'default').trim(),
       ledgerId: input.tenantScope?.ledgerId !== undefined && input.tenantScope?.ledgerId !== null

@@ -544,6 +544,8 @@ export function ensureCoreSchema(db) {
       occurred_at       TEXT NOT NULL,
       actor_id          TEXT NOT NULL,
       profile_mode      TEXT NOT NULL,
+      governance_mode   TEXT NOT NULL DEFAULT 'UNKNOWN',
+      sod_mode          TEXT NOT NULL DEFAULT 'UNKNOWN',
       self_attested     INTEGER NOT NULL DEFAULT 0 CHECK (self_attested IN (0, 1)),
       module_key        TEXT NOT NULL,
       action_type       TEXT NOT NULL,

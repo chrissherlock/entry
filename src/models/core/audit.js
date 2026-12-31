@@ -6,9 +6,22 @@
 import crypto from 'node:crypto';
 import { utcNowIso, withTransaction } from '../../../packages/shared-runtime/index.js';
 import { CoreError } from './db.js';
+import { resolveGovernanceAndSodState } from '../shared/cross-module-audit-contract.js';
+
+function ensureCoreAuditGovernanceColumns(db) {
+  const cols = new Set(
+    db.prepare('PRAGMA table_info(audit_log_entries)').all().map((c) => String(c.name)),
+  );
+  if (!cols.has('governance_mode')) {
+    db.exec("ALTER TABLE audit_log_entries ADD COLUMN governance_mode TEXT NOT NULL DEFAULT 'UNKNOWN'");
+  }
+  if (!cols.has('sod_mode')) {
+    db.exec("ALTER TABLE audit_log_entries ADD COLUMN sod_mode TEXT NOT NULL DEFAULT 'UNKNOWN'");
+  }
+}
 
 function computeAuditRowHash(fields) {
-  const payload = JSON.stringify({
+  const base = {
     auditEntryId: fields.auditEntryId,
     bookId: fields.bookId,
     occurredAt: fields.occurredAt,
@@ -26,15 +39,26 @@ function computeAuditRowHash(fields) {
     beforeStateJson: fields.beforeStateJson ?? null,
     afterStateJson: fields.afterStateJson ?? null,
     prevHash: fields.prevHash || '',
-  });
+  };
+  if (
+    (fields.governanceMode && fields.governanceMode !== 'UNKNOWN') ||
+    (fields.sodMode && fields.sodMode !== 'UNKNOWN')
+  ) {
+    base.governanceMode = String(fields.governanceMode || 'UNKNOWN');
+    base.sodMode = String(fields.sodMode || 'UNKNOWN');
+  }
+  const payload = JSON.stringify(base);
   return crypto.createHash('sha256').update(payload).digest('hex');
 }
 
 export function createCoreAuditService(db) {
+  ensureCoreAuditGovernanceColumns(db);
+
   function appendAuditEntry({
     bookId,
     actorId,
     profileMode = 'MULTI_USER_SOD',
+    governanceMode = null,
     selfAttested = false,
     moduleKey = 'entry.core',
     actionType,
@@ -65,12 +89,17 @@ export function createCoreAuditService(db) {
       const beforeStateJson = beforeState !== null && beforeState !== undefined ? JSON.stringify(beforeState) : null;
       const afterStateJson = afterState !== null && afterState !== undefined ? JSON.stringify(afterState) : null;
 
+      const govState = resolveGovernanceAndSodState(
+        governanceMode || (profileMode === 'SOLO_OWNER' ? 'SINGLE_OWNER' : profileMode === 'MULTI_USER_SOD' ? 'DUAL_DUTY_MAKER_CHECKER' : null),
+      );
       const fields = {
         auditEntryId,
         bookId: String(bookId),
         occurredAt,
         actorId: String(actorId),
         profileMode: String(profileMode),
+        governanceMode: govState.governanceMode,
+        sodMode: govState.sodMode,
         selfAttested: Boolean(selfAttested),
         moduleKey: String(moduleKey),
         actionType: String(actionType).toUpperCase(),
@@ -89,16 +118,19 @@ export function createCoreAuditService(db) {
       db.prepare(`
         INSERT INTO audit_log_entries (
           audit_entry_id, book_id, occurred_at, actor_id, profile_mode,
+          governance_mode, sod_mode,
           self_attested, module_key, action_type, entity_type, entity_id,
           request_id, correlation_id, batch_id, idempotency_key,
           before_state_json, after_state_json, prev_hash, row_hash
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         fields.auditEntryId,
         fields.bookId,
         fields.occurredAt,
         fields.actorId,
         fields.profileMode,
+        fields.governanceMode,
+        fields.sodMode,
         fields.selfAttested ? 1 : 0,
         fields.moduleKey,
         fields.actionType,
@@ -122,7 +154,9 @@ export function createCoreAuditService(db) {
     return db
       .prepare(`
         SELECT audit_entry_id AS auditEntryId, book_id AS bookId, occurred_at AS occurredAt,
-               actor_id AS actorId, profile_mode AS profileMode, self_attested AS selfAttested,
+               actor_id AS actorId, profile_mode AS profileMode,
+               governance_mode AS governanceMode, sod_mode AS sodMode,
+               self_attested AS selfAttested,
                module_key AS moduleKey, action_type AS actionType, entity_type AS entityType,
                entity_id AS entityId, request_id AS requestId, correlation_id AS correlationId,
                batch_id AS batchId, idempotency_key AS idempotencyKey,
