@@ -1042,7 +1042,7 @@ select.v2-input {
     max-width: clamp(56px, calc(100cqi - 270px), 150px);
   }
   .v2-topbar-region--context {
-    justify-content: space-between;
+    justify-content: flex-start;
     padding-right: 0;
     padding-top: 6px;
     border-top: 1px solid var(--ux-border);
