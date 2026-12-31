@@ -11,7 +11,7 @@ import { normalizeUtcTimestamp } from '../../src/models/ledger/db.js';
 import { parsePositiveCents } from '../../src/models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 import { replayInventoryCosting } from './inventory-replay.js';
-import { deriveStockCostRevaluationFacts } from './inventory-revaluation-facts.js';
+import { assertStockCostRevaluationConservationProof, deriveStockCostRevaluationFacts } from './inventory-revaluation-facts.js';
 
 export const COSTING_METHODS = ['weighted_average', 'fifo'];
 
@@ -660,6 +660,13 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       baselineReplay: baseline,
       correctedReplay,
       postingLineage,
+    });
+    assertStockCostRevaluationConservationProof(derived, {
+      correctionId,
+      replayId,
+      itemId: item.id,
+      correctedMovementId: resolvedMovementId,
+      costingMethod: item.costingMethod,
     });
     return Object.freeze({
       ...derived,
