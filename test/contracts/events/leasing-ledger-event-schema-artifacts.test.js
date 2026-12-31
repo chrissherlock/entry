@@ -237,8 +237,10 @@ test('#1274 AC-01: Casualty/termination is constrained to the current EARLY_TERM
 test('#1274 AC-01: Novated opening and reversal schemas match the dedicated Books-owned handlers', () => {
   const opening = LEASE_LEDGER_EVENT_SCHEMA_REGISTRATIONS.LEASE_NOVATED_OPENING_RECORDED.schema;
   const reversal = LEASE_LEDGER_EVENT_SCHEMA_REGISTRATIONS.LEASE_NOVATED_OPENING_REVERSED.schema;
-  assert.equal(validateAgainstSchema(opening, sourceBackedPayloads.LEASE_NOVATED_OPENING_RECORDED).valid, true);
-  assert.equal(validateAgainstSchema(reversal, sourceBackedPayloads.LEASE_NOVATED_OPENING_REVERSED).valid, true);
+  const openingResult = validateAgainstSchema(opening, sourceBackedPayloads.LEASE_NOVATED_OPENING_RECORDED);
+  assert.equal(openingResult.valid, true, openingResult.errors.join('; '));
+  const reversalResult = validateAgainstSchema(reversal, sourceBackedPayloads.LEASE_NOVATED_OPENING_REVERSED);
+  assert.equal(reversalResult.valid, true, reversalResult.errors.join('; '));
 
   const missingDeeds = { ...sourceBackedPayloads.LEASE_NOVATED_OPENING_RECORDED };
   delete missingDeeds.deeds;
