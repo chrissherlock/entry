@@ -212,7 +212,7 @@ For a breaking change, use this rollout order:
 4. Prove that old-version traffic has stopped.
 5. Remove old-version acceptance.
 
-Do not change a live wire format in place. Do not silently reinterpret an existing version. #1131 established the canonical schema-validation baseline; [#1265 / ADR-0037](../adr/0037-independent-business-event-and-security-envelope-versioning.md) now owns the independent business-event and security-envelope version model and the exact `(eventType, eventVersion)` identity. The model does not authorise runtime version expansion; Books receiver enforcement and pair-keyed schema selection remain gated by #1265 AC-03.
+Do not change a live wire format in place. Do not silently reinterpret an existing version. #1131 established the canonical schema-validation baseline; [#1265 / ADR-0037](../adr/0037-independent-business-event-and-security-envelope-versioning.md) owns the independent business-event and security-envelope version model and exact `(eventType, eventVersion)` identity. PR #1268 implements strict raw event-version validation and independent event/envelope conformance tests without enabling new versions. The remaining explicit immutable per-event schema registry and no-generic-fallback requirement is tracked by [#1269](https://github.com/chrissherlock/entry/issues/1269).
 
 ### 9.4 Deprecation and retirement
 
@@ -267,7 +267,7 @@ The target CI contract gate MUST fail when:
 
 The current `npm run check:compatibility` runs the contract suite and compatibility drift tests. Those tests check module-role parity and selected contract mechanisms. They do not prove complete interaction coverage or production use of `validateEventEnvelope()`. They do not prove schema parity for every producer and receiver.
 
-#129 owns the existing CI test foundation. #1131 owns the machine-readable registry, schemas, runtime enforcement and automated drift checks. This section defines the target. It does not claim that target is implemented.
+#129 owns the existing CI test foundation. #1131 established the canonical schema-validation baseline; #1269 owns the remaining explicit Books event-schema registry and fail-closed exact-pair enforcement. This section defines the target and does not claim complete interaction-schema coverage until that follow-up is verified.
 
 ### 9.7 Change workflow
 
