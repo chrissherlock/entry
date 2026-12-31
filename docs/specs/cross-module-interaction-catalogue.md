@@ -212,7 +212,7 @@ For a breaking change, use this rollout order:
 4. Prove that old-version traffic has stopped.
 5. Remove old-version acceptance.
 
-Do not change a live wire format in place. Do not silently reinterpret an existing version. #1131 owns the machine-readable version representation. This policy does not authorise changes to Books `eventVersion` or existing event names.
+Do not change a live wire format in place. Do not silently reinterpret an existing version. #1131 established the canonical schema-validation baseline; [#1265 / ADR-0037](../adr/0037-independent-business-event-and-security-envelope-versioning.md) now owns the independent business-event and security-envelope version model and the exact `(eventType, eventVersion)` identity. The model does not authorise runtime version expansion; Books receiver enforcement and pair-keyed schema selection remain gated by #1265 AC-03.
 
 ### 9.4 Deprecation and retirement
 
