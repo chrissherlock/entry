@@ -14,7 +14,7 @@ test('Stock service replays and previews weighted-average correction without mut
       inventoryAccountId: 1300,
       cogsAccountId: 5100,
     }, 1);
-    const first = inventory.recordInventoryPurchase(item.id, {
+    inventory.recordInventoryPurchase(item.id, {
       movementDate: '2026-12-30', quantity: 2, unitCostCents: 1000, offsetAccountId: 1100,
     }, 1, null, 'replay-wa-purchase-1');
     inventory.recordInventorySale(item.id, {
