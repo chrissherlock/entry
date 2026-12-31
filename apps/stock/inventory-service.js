@@ -211,12 +211,17 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       catch {
         throw new HttpError('Stock movement replay facts are malformed; historical costing replay is unavailable.', 409, 'STOCK_REPLAY_EVIDENCE_INVALID', { movementId: Number(row.id) });
       }
+      const expectedEventType = facts.reversalOfMovementId != null
+        ? 'STOCK_INVENTORY_MOVEMENT_REVERSED'
+        : ({ purchase: 'STOCK_INVENTORY_PURCHASED', sale: 'STOCK_INVENTORY_SOLD', count_adjustment: 'STOCK_INVENTORY_COUNT_ADJUSTED' })[row.movementType];
       if (facts.schemaVersion !== 1 || !COSTING_METHODS.includes(facts.costingMethod) ||
           facts.movementType !== row.movementType || facts.movementDate !== row.movementDate ||
           Number(facts.quantityDelta) !== Number(row.quantityDelta) ||
           Number(facts.unitCostCents) !== Number(row.unitCostCents) ||
-          Number(facts.totalCostCents) !== Number(row.totalCostCents)) {
-        throw new HttpError('Stock movement replay facts do not match the immutable movement row.', 409, 'STOCK_REPLAY_EVIDENCE_MISMATCH', { movementId: Number(row.id) });
+          Number(facts.totalCostCents) !== Number(row.totalCostCents) ||
+          facts.sourceEventType !== expectedEventType || !facts.sourceActionRef ||
+          !facts.operationFacts || typeof facts.operationFacts !== 'object') {
+        throw new HttpError('Stock movement replay facts do not match the immutable movement row or canonical event contract.', 409, 'STOCK_REPLAY_EVIDENCE_MISMATCH', { movementId: Number(row.id) });
       }
       const allocations = db.prepare(`
         SELECT a.layer_id AS layerId, a.allocation_sequence AS allocationSequence,
