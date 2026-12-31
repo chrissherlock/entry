@@ -120,6 +120,9 @@ The REST route version and the event/security contract versions are independent:
 
 See [ADR-0037](../adr/0037-independent-business-event-and-security-envelope-versioning.md) for the canonical independent versioning, rollout, schema immutability and retirement rules.
 
+**Published Stock v1 schema artifacts (#1277):** Source-controlled payload registrations now exist for all eight `STOCK_*` event names, with exact schema IDs and pinned digests in `src/models/shared/books-ledger-event-schemas/stock.js`. This is artifact publication only: the live validator still uses its existing selection path until #1269 AC-03.1 integrates the complete 68-pair registry. Publishing the `STOCK_INVENTORY_COST_REVALUED` schema does not enable its production dispatcher.
+
+
 ### Stock posted-movement correction events
 
 - `STOCK_INVENTORY_MOVEMENT_REVERSED` — **supported by the Books receiver in the #1202 first-release correction workflow**. Books loads the original trusted inbox event and journal, verifies Stock ownership, original event identity, entity/ledger/module-instance scope, quantity, amount, currency, account-role mapping, unreversed state and period controls, then constructs the reversing journal from the original persisted journal lines. Stock supplies business facts and original references, never journal lines. The event is a full reversal of the latest eligible posted movement only; it is not a general historical-cost replay operation.
