@@ -1324,3 +1324,230 @@ test('shared dispatcher delegates schema, candidate, claim and fenced writes to 
     db.close();
   }
 });
+
+test('shared outbox atomic claim rechecks aggregate predecessors before claiming a scanned successor (#1234 AC-04.2.3)', () => {
+  const { db, persistence } = createEligibilityTestOutbox('claim_recheck_predecessor_outbox', [
+    { idempotencyKey: 'pred_1', eventType: 'STOCK_INVENTORY_PURCHASED', aggregateId: 910, status: 'posted', attempts: 1 },
+    { idempotencyKey: 'succ_1', eventType: 'STOCK_INVENTORY_PURCHASED', aggregateId: 910, status: 'pending', attempts: 0 },
+  ]);
+  try {
+    const now = '2027-01-01T00:00:00.000Z';
+    const leaseExpiresAt = '2027-01-01T00:02:00.000Z';
+    const eligibleEventTypes = ['STOCK_INVENTORY_PURCHASED'];
+
+    const candidates = persistence.listCandidates({ now, limit: 2, eligibleEventTypes });
+    assert.deepEqual(candidates.map((row) => row.idempotency_key), ['succ_1']);
+
+    // Mutate predecessor back to unresolved after candidate scan and before atomic claim
+    db.prepare("UPDATE claim_recheck_predecessor_outbox SET status = 'failed' WHERE idempotency_key = 'pred_1'").run();
+
+    const blockedClaim = persistence.claim({
+      candidate: candidates[0],
+      now,
+      leaseExpiresAt,
+      eligibleEventTypes,
+    });
+    assert.equal(blockedClaim, null, 'atomic claim must fail closed when a same-aggregate predecessor becomes unresolved');
+
+    const unchanged = db.prepare(
+      "SELECT status, attempts, lease_token, lease_expires_at FROM claim_recheck_predecessor_outbox WHERE idempotency_key = 'succ_1'"
+    ).get();
+    assert.deepEqual({ ...unchanged }, {
+      status: 'pending',
+      attempts: 0,
+      lease_token: null,
+      lease_expires_at: null,
+    });
+
+    // Once the predecessor returns to a terminal state, claiming the successor succeeds
+    db.prepare("UPDATE claim_recheck_predecessor_outbox SET status = 'posted' WHERE idempotency_key = 'pred_1'").run();
+    const claimed = persistence.claim({
+      candidate: candidates[0],
+      now,
+      leaseExpiresAt,
+      eligibleEventTypes,
+    });
+    assert.ok(claimed, 'successor must become claimable once predecessor is terminal again');
+    assert.equal(claimed.attempts, 1);
+  } finally {
+    db.close();
+  }
+});
+
+test('shared outbox atomic claim acquires exactly one lease and attempt and rejects duplicate active claims (#1234 AC-04.2.4)', () => {
+  const { db, persistence } = createEligibilityTestOutbox('claim_single_lease_outbox', [
+    { idempotencyKey: 'lease_once_1', eventType: 'STOCK_INVENTORY_PURCHASED', aggregateId: 911, status: 'pending', attempts: 0 },
+  ]);
+  try {
+    const now = '2027-01-01T00:00:00.000Z';
+    const leaseExpiresAt = '2027-01-01T00:02:00.000Z';
+    const eligibleEventTypes = ['STOCK_INVENTORY_PURCHASED'];
+
+    const [candidate] = persistence.listCandidates({ now, limit: 1, eligibleEventTypes });
+    assert.ok(candidate);
+
+    const firstClaim = persistence.claim({
+      candidate,
+      now,
+      leaseExpiresAt,
+      eligibleEventTypes,
+    });
+    assert.ok(firstClaim);
+    assert.equal(firstClaim.attempts, 1);
+    assert.ok(typeof firstClaim._leaseToken === 'string' && firstClaim._leaseToken.length > 0);
+    assert.equal(firstClaim.lease_token, firstClaim._leaseToken);
+    assert.equal(firstClaim.lease_expires_at, leaseExpiresAt);
+
+    const duplicateClaim = persistence.claim({
+      candidate,
+      now: '2027-01-01T00:00:30.000Z',
+      leaseExpiresAt: '2027-01-01T00:03:00.000Z',
+      eligibleEventTypes,
+    });
+    assert.equal(duplicateClaim, null, 'a second claim while the lease is active must return null');
+
+    const row = db.prepare(
+      "SELECT status, attempts, lease_token, lease_expires_at FROM claim_single_lease_outbox WHERE idempotency_key = 'lease_once_1'"
+    ).get();
+    assert.deepEqual({ ...row }, {
+      status: 'pending',
+      attempts: 1,
+      lease_token: firstClaim._leaseToken,
+      lease_expires_at: leaseExpiresAt,
+    });
+  } finally {
+    db.close();
+  }
+});
+
+test('shared outbox preserves deterministic retry backoff, exhaustion, and permanent rejection for eligible events under filtering (#1234 AC-04.3)', async () => {
+  const { db } = createEligibilityTestOutbox('retry_filtered_outbox', [
+    { idempotencyKey: 'retry_excl_1', eventType: 'STOCK_INVENTORY_COST_REVALUED', aggregateId: 920 },
+    { idempotencyKey: 'retry_transient_1', eventType: 'STOCK_TEST_TRANSIENT', aggregateId: 921 },
+    { idempotencyKey: 'retry_perm_1', eventType: 'STOCK_TEST_PERM', aggregateId: 922 },
+  ]);
+  db.exec("ALTER TABLE retry_filtered_outbox ADD COLUMN effective_date TEXT NOT NULL DEFAULT '2027-01-01'");
+  try {
+    const t0 = new Date('2027-01-01T00:00:00.000Z');
+    const eligibleEventTypes = ['STOCK_TEST_TRANSIENT', 'STOCK_TEST_PERM'];
+    const firstRun = await dispatchSharedOutbox(db, {
+      tableName: 'retry_filtered_outbox',
+      sourceSystem: 'entry.stock',
+      erpBooksBaseUrl: 'http://books.local',
+      traceContext: { ledgerId: '1' },
+      eligibleEventTypes,
+      maxAttempts: 2,
+      nowProvider: () => t0,
+      randomProvider: () => 0,
+      fetchImpl: async (_url, options) => {
+        const key = options.headers['Idempotency-Key'];
+        if (key === 'retry_perm_1') {
+          return { ok: false, status: 422, json: async () => ({ code: 'VALIDATION_FAILED', error: 'Permanent rejection' }) };
+        }
+        return { ok: false, status: 503, json: async () => ({ error: 'Transient failure' }) };
+      },
+    });
+    assert.equal(firstRun.failed, 1);
+    assert.equal(firstRun.deadLettered, 1);
+
+    const transientAfterFirst = db.prepare("SELECT status, attempts, next_retry_at FROM retry_filtered_outbox WHERE idempotency_key = 'retry_transient_1'").get();
+    assert.equal(transientAfterFirst.status, 'failed');
+    assert.equal(transientAfterFirst.attempts, 1);
+    assert.ok(transientAfterFirst.next_retry_at > t0.toISOString(), 'transient failure must schedule deterministic backoff');
+
+    const permAfterFirst = db.prepare("SELECT status, attempts FROM retry_filtered_outbox WHERE idempotency_key = 'retry_perm_1'").get();
+    assert.equal(permAfterFirst.status, 'dead_letter');
+    assert.equal(permAfterFirst.attempts, 1);
+
+    // Second attempt after backoff hits maxAttempts (2) and dead-letters the eligible transient row
+    const t1 = new Date(Date.parse(transientAfterFirst.next_retry_at) + 1000);
+    const secondRun = await dispatchSharedOutbox(db, {
+      tableName: 'retry_filtered_outbox',
+      sourceSystem: 'entry.stock',
+      erpBooksBaseUrl: 'http://books.local',
+      traceContext: { ledgerId: '1' },
+      eligibleEventTypes,
+      maxAttempts: 2,
+      nowProvider: () => t1,
+      randomProvider: () => 0,
+      fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({ error: 'Still unavailable' }) }),
+    });
+    assert.equal(secondRun.deadLettered, 1);
+    const transientExhausted = db.prepare("SELECT status, attempts FROM retry_filtered_outbox WHERE idempotency_key = 'retry_transient_1'").get();
+    assert.equal(transientExhausted.status, 'dead_letter');
+    assert.equal(transientExhausted.attempts, 2);
+
+    // Excluded row remained completely untouched across both runs
+    const excluded = db.prepare("SELECT status, attempts, next_retry_at, lease_token FROM retry_filtered_outbox WHERE idempotency_key = 'retry_excl_1'").get();
+    assert.deepEqual({ ...excluded }, { status: 'pending', attempts: 0, next_retry_at: null, lease_token: null });
+  } finally {
+    db.close();
+  }
+});
+
+test('shared outbox preserves acknowledgement fencing and Stock domain callbacks under event-type filtering (#1234 AC-04.4)', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.prepare(`
+      INSERT INTO stock_outbox (idempotency_key, event_type, aggregate_id, effective_date, payload_json)
+      VALUES
+        ('fence_excl_1', 'STOCK_INVENTORY_COST_REVALUED', 930, '2027-01-01', '{}'),
+        ('fence_ok_1', 'STOCK_INVENTORY_PURCHASED', 931, '2027-01-01', '{}')
+    `).run();
+
+    const postedEvents = [];
+    const t0 = new Date('2027-01-01T00:00:00.000Z');
+    const eligibleEventTypes = ['STOCK_INVENTORY_PURCHASED'];
+
+    let releaseStale;
+    let signalStale;
+    const staleStarted = new Promise((resolve) => { signalStale = resolve; });
+    const staleHeld = new Promise((resolve) => { releaseStale = resolve; });
+
+    const staleWorker = dispatchSharedOutbox(db, {
+      tableName: 'stock_outbox',
+      sourceSystem: 'entry.stock',
+      erpBooksBaseUrl: 'http://books.local',
+      traceContext: { ledgerId: '1' },
+      eligibleEventTypes,
+      leaseTtlSeconds: 5,
+      nowProvider: () => t0,
+      fetchImpl: async () => { signalStale(); return staleHeld; },
+      onPosted: (ev, _payload, _body, ack) => { postedEvents.push({ worker: 'stale', key: ev.idempotency_key, ack }); },
+    });
+
+    await waitForOutboxSignal(staleStarted, {
+      label: 'stale worker entering fetchImpl under filtering',
+      diagnostics: () => db.prepare("SELECT status, attempts, lease_token FROM stock_outbox WHERE idempotency_key = 'fence_ok_1'").get(),
+    });
+
+    const freshWorker = await dispatchSharedOutbox(db, {
+      tableName: 'stock_outbox',
+      sourceSystem: 'entry.stock',
+      erpBooksBaseUrl: 'http://books.local',
+      traceContext: { ledgerId: '1' },
+      eligibleEventTypes,
+      leaseTtlSeconds: 5,
+      nowProvider: () => new Date(t0.getTime() + 6000),
+      fetchImpl: async () => ({ ok: true, status: 201, json: async () => ({ eventId: 4401, journalEntryId: 8801 }) }),
+      onPosted: (ev, _payload, _body, ack) => { postedEvents.push({ worker: 'fresh', key: ev.idempotency_key, ack }); },
+    });
+    assert.equal(freshWorker.posted, 1);
+
+    releaseStale({ ok: true, status: 201, json: async () => ({ eventId: 9999, journalEntryId: 9999 }) });
+    const staleResult = await staleWorker;
+    assert.equal(staleResult.results[0].status, 'claim_lost');
+
+    assert.equal(postedEvents.length, 1, 'stale worker must not invoke onPosted callback');
+    assert.equal(postedEvents[0].worker, 'fresh');
+    assert.deepEqual(postedEvents[0].ack, { eventId: 4401, journalEntryId: 8801, idempotentReplay: false });
+
+    const okRow = db.prepare("SELECT status, ledger_event_id, journal_entry_id, lease_token FROM stock_outbox WHERE idempotency_key = 'fence_ok_1'").get();
+    assert.deepEqual({ ...okRow }, { status: 'posted', ledger_event_id: 4401, journal_entry_id: 8801, lease_token: null });
+
+    const exclRow = db.prepare("SELECT status, attempts, ledger_event_id, journal_entry_id FROM stock_outbox WHERE idempotency_key = 'fence_excl_1'").get();
+    assert.deepEqual({ ...exclRow }, { status: 'pending', attempts: 0, ledger_event_id: null, journal_entry_id: null });
+  } finally {
+    db.close();
+  }
+});
