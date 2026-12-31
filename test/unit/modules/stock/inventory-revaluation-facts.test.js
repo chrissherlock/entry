@@ -368,3 +368,37 @@ test('revaluation derivation requires a canonical lowercase UUID replay ID', () 
   }
   assert.equal(deriveStockCostRevaluationFacts({ ...base, replayId: REPLAY_ID }).replayId, REPLAY_ID);
 });
+
+
+test('revaluation derivation rejects unsupported or mismatched baseline and corrected costing methods', () => {
+  const data = fixture('fifo', 2000);
+  const base = {
+    correctionId: 104,
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+    movements: data.evidence,
+    baselineReplay: data.baselineReplay,
+    correctedReplay: data.correctedReplay,
+    postingLineage: data.postingLineage,
+  };
+  assert.throws(
+    () => deriveStockCostRevaluationFacts({ ...base, costingMethod: 'last_in_first_out' }),
+    (error) => error.code === 'STOCK_COST_REVALUATION_REPLAY_INVALID'
+  );
+  assert.throws(
+    () => deriveStockCostRevaluationFacts({
+      ...base,
+      baselineReplay: { ...data.baselineReplay, costingMethod: 'weighted_average' },
+    }),
+    (error) => error.code === 'STOCK_COST_REVALUATION_REPLAY_INVALID'
+  );
+  assert.throws(
+    () => deriveStockCostRevaluationFacts({
+      ...base,
+      correctedReplay: { ...data.correctedReplay, costingMethod: 'weighted_average' },
+    }),
+    (error) => error.code === 'STOCK_COST_REVALUATION_REPLAY_INVALID'
+  );
+});
