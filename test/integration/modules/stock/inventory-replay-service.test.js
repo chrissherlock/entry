@@ -425,6 +425,13 @@ test('Stock replay fails closed until a reversal has a complete Books acknowledg
       },
     },
     {
+      name: 'missing source outbox row',
+      configure: (db, sourceId) => {
+        db.exec('DROP TRIGGER IF EXISTS trg_stock_inventory_outbox_no_delete');
+        db.prepare("DELETE FROM stock_inventory_outbox WHERE aggregate_id = ? AND ledger_id = 1").run(sourceId);
+      },
+    },
+    {
       name: 'missing Books event ID',
       configure: (db, reversalId) => {
         db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 6301 WHERE id = ?").run(reversalId);
