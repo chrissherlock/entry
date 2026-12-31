@@ -126,7 +126,6 @@ test('#1205 AC-03.1: Stock cost-revaluation v1 contract validates immutable line
     correctedMovementEventType: 'STOCK_INVENTORY_PURCHASED',
     affectedIssueEventType: 'STOCK_INVENTORY_SOLD',
     costingMethod: 'fifo',
-    currency: 'AUD',
     recordedCostCents: 12500,
     recalculatedCostCents: 13250,
     costDeltaCents: 750,
@@ -170,8 +169,7 @@ test('#1205 AC-03.1: Stock cost-revaluation v1 contract validates immutable line
     { affectedIssueJournalEntryId: null }, // missing affected issue journal identity
     { correctedMovementEventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED' }, // unsupported corrected movement type
     { costingMethod: 'last_in_first_out' }, // unsupported costing method
-    { currency: 'aud' }, // currency must be uppercase ISO-style code
-    { currency: 'AUDX' }, // currency must be exactly three characters
+    { currency: 'AUD' }, // currency is derived from authenticated Books ledger, not caller payload
     { affectedIssueEventType: 'STOCK_INVENTORY_PURCHASED' }, // not an affected issue
     { replayId: 'not-a-uuid' }, // unstable replay identity
     { entityId: 'caller-selected-entity' }, // scope must come from authenticated context
@@ -211,7 +209,6 @@ test('#1205 AC-03.1: Books fails closed until the dedicated cost-revaluation com
       correctedMovementEventType: 'STOCK_INVENTORY_PURCHASED',
       affectedIssueEventType: 'STOCK_INVENTORY_SOLD',
       costingMethod: 'fifo',
-      currency: 'AUD',
       recordedCostCents: 12500,
       recalculatedCostCents: 13250,
       costDeltaCents: 750,
