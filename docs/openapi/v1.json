@@ -90,8 +90,9 @@
         "additionalProperties": false,
         "required": [
           "correctionId", "replayId", "itemId", "correctedMovementId",
-          "affectedIssueMovementId", "originalBooksEventId", "originalJournalEntryId",
-          "originalEventType", "costingMethod", "currency",
+          "affectedIssueMovementId", "correctedMovementBooksEventId", "correctedMovementJournalEntryId",
+          "affectedIssueBooksEventId", "affectedIssueJournalEntryId",
+          "correctedMovementEventType", "affectedIssueEventType", "costingMethod", "currency",
           "recordedCostCents", "recalculatedCostCents", "costDeltaCents"
         ],
         "properties": {
@@ -100,16 +101,19 @@
           "itemId": { "type": "integer", "minimum": 1 },
           "correctedMovementId": { "type": "integer", "minimum": 1 },
           "affectedIssueMovementId": { "type": "integer", "minimum": 1 },
-          "originalBooksEventId": { "type": "integer", "minimum": 1 },
-          "originalJournalEntryId": { "type": "integer", "minimum": 1 },
-          "originalEventType": { "type": "string", "enum": ["STOCK_INVENTORY_SOLD", "STOCK_INVENTORY_COUNT_ADJUSTED"] },
+          "correctedMovementBooksEventId": { "type": "integer", "minimum": 1 },
+          "correctedMovementJournalEntryId": { "type": "integer", "minimum": 1 },
+          "affectedIssueBooksEventId": { "type": "integer", "minimum": 1 },
+          "affectedIssueJournalEntryId": { "type": "integer", "minimum": 1 },
+          "correctedMovementEventType": { "type": "string", "enum": ["STOCK_INVENTORY_PURCHASED", "STOCK_INVENTORY_SOLD", "STOCK_INVENTORY_COUNT_ADJUSTED"] },
+          "affectedIssueEventType": { "type": "string", "enum": ["STOCK_INVENTORY_SOLD", "STOCK_INVENTORY_COUNT_ADJUSTED"] },
           "costingMethod": { "type": "string", "enum": ["fifo", "weighted_average"] },
           "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
           "recordedCostCents": { "type": "integer", "minimum": 0 },
           "recalculatedCostCents": { "type": "integer", "minimum": 0 },
           "costDeltaCents": { "type": "integer", "description": "Must equal recalculatedCostCents minus recordedCostCents and must be non-zero." }
         },
-        "description": "Payload for STOCK_INVENTORY_COST_REVALUED. One event per affected posted issue movement. Entity and module-instance identity are authenticated out-of-band; caller-supplied scope and journal instructions are forbidden."
+        "description": "Payload for STOCK_INVENTORY_COST_REVALUED. One event per affected posted issue movement. correctedMovementBooksEventId/correctedMovementJournalEntryId link the corrected source movement's original Books posting; affectedIssueBooksEventId/affectedIssueJournalEntryId link the affected issue's original Books posting. Entity and module-instance identity are authenticated out-of-band; caller-supplied scope and journal instructions are forbidden."
       },
       "Account": {
         "type": "object",
