@@ -86,6 +86,11 @@ test('#1276 AC-01: Receivables line/tax variants preserve source identities', ()
   const adjustmentWithoutQuantity = structuredClone(validPayloads.AR_DEBIT_MEMO_POSTED);
   delete adjustmentWithoutQuantity.lines[0].quantityMilli;
   assert.equal(validateAgainstSchema(REGISTRATIONS.AR_DEBIT_MEMO_POSTED.schema, adjustmentWithoutQuantity).valid, false);
+  const adjustmentWithoutTaxVersion = structuredClone(validPayloads.AR_DEBIT_MEMO_POSTED);
+  delete adjustmentWithoutTaxVersion.lines[0].taxCodeVersionId;
+  assert.equal(validateAgainstSchema(REGISTRATIONS.AR_DEBIT_MEMO_POSTED.schema, adjustmentWithoutTaxVersion).valid, false);
+  const zeroAdjustmentTotal = { ...validPayloads.AR_DEBIT_MEMO_POSTED, amountCents: 0 };
+  assert.equal(validateAgainstSchema(REGISTRATIONS.AR_DEBIT_MEMO_POSTED.schema, zeroAdjustmentTotal).valid, false);
   const adjustmentWithZeroUnitPrice = structuredClone(validPayloads.AR_DEBIT_MEMO_POSTED);
   adjustmentWithZeroUnitPrice.lines[0].unitPriceCents = 0;
   assert.equal(validateAgainstSchema(REGISTRATIONS.AR_DEBIT_MEMO_POSTED.schema, adjustmentWithZeroUnitPrice).valid, false);
@@ -115,6 +120,7 @@ test('#1276 AC-01: invalid IDs, amount types, enums, periods, nested fields and 
     ['AR_INVOICE_POSTED', { ...validPayloads.AR_INVOICE_POSTED, lines: [{ ...taxLine, taxRateBps: -1 }] }],
     ['AR_CASH_RECEIVED', { ...validPayloads.AR_CASH_RECEIVED, method: 'CHEQUE' }],
     ['AR_BAD_DEBT_PROVISION', { ...validPayloads.AR_BAD_DEBT_PROVISION, period: '2026-13' }],
+    ['AR_BAD_DEBT_PROVISION', { ...validPayloads.AR_BAD_DEBT_PROVISION, riskClass: 'MODERATE' }],
     ['AR_WRITE_OFF', { ...validPayloads.AR_WRITE_OFF, writeOffId: -1 }],
     ['AR_CASH_APPLIED', { ...validPayloads.AR_CASH_APPLIED, unexpected: true }],
   ];
