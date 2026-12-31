@@ -496,6 +496,62 @@ export function createCrossStoreAuditTraverser({
           if (row) pushUnique(adaptReceivablesOperationalAudit(row));
         }
       }
+
+      if (operationalAuditTable === 'module_audit_events') {
+        const clauses = [];
+        const params = [];
+        if (keys.sourceAuditRef?.startsWith('module_audit_events:')) {
+          clauses.push('audit_record_id = ?');
+          params.push(keys.sourceAuditRef);
+        }
+        if (keys.idempotencyKey) {
+          clauses.push('idempotency_key = ?');
+          params.push(keys.idempotencyKey);
+        }
+        if (keys.sourceEventRef) {
+          clauses.push('source_event_ref = ?');
+          params.push(keys.sourceEventRef);
+        }
+        if (clauses.length > 0) {
+          try {
+            const rows = db.prepare(`SELECT * FROM module_audit_events WHERE ${clauses.join(' OR ')} ORDER BY id ASC`).all(...params);
+            for (const r of rows) {
+              pushUnique(normalizeCommonAuditEvent({
+                auditRecordId: r.audit_record_id,
+                moduleKey: r.module_key,
+                category: r.category,
+                action: r.action,
+                outcome: r.outcome,
+                occurredAt: r.occurred_at,
+                tenantScope: { entityId: r.entity_id || 'default', ledgerId: r.ledger_id ?? null },
+                identities: {
+                  initiatingPrincipal: {
+                    id: r.initiating_actor_id,
+                    type: r.initiating_actor_type,
+                    label: r.initiating_actor_label,
+                    initiatedAt: r.initiated_at,
+                  },
+                  technicalProducer: r.technical_producer || null,
+                  dispatcherActorId: r.dispatcher_actor_id || null,
+                  postingAuthority: r.posting_authority || null,
+                },
+                links: {
+                  sourceActionRef: r.source_action_ref || null,
+                  sourceRecordRef: r.source_record_ref || null,
+                  sourceAuditRef: r.source_audit_ref || r.audit_record_id,
+                  sourceEventRef: r.source_event_ref || null,
+                  parentEventRef: r.parent_event_ref || null,
+                  idempotencyKey: r.idempotency_key || null,
+                  booksEventId: r.books_event_id ? Number(r.books_event_id) : null,
+                  booksJournalEntryId: r.books_journal_entry_id ? Number(r.books_journal_entry_id) : null,
+                },
+              }));
+            }
+          } catch {
+            // module_audit_events table may not exist in older fixture DBs
+          }
+        }
+      }
     }
 
     // 3. Order causally (source operational -> outbox -> Books inbox -> Books audit) and seal integrity chain

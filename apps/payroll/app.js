@@ -9,6 +9,7 @@
  */
 
 import path from 'node:path';
+import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { fileURLToPath } from 'node:url';
 import { createPayroll, parsePayrollCsv } from './payroll-service.js';
 import { openPayrollDatabase } from './db.js';
@@ -105,7 +106,12 @@ export function createPayrollApp({
     res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
   });
 
-  router.use('/api/v1', requireAuth, checkAppAccess);
+  router.use('/api/v1', requireAuth, checkAppAccess, createModuleMutationAuditMiddleware({
+    moduleKey: 'entry.pay',
+    getDb: (req) => getPayrollContext(req).payrollDb,
+    resolveAudit,
+    getLedgerId,
+  }));
 
   mountStandardModuleEndpoints(router, {
     appKey: 'payroll',

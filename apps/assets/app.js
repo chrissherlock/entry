@@ -3,6 +3,7 @@
  */
 
 import path from 'node:path';
+import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
 import { fileURLToPath } from 'node:url';
 import { openAssetsDatabase } from './db.js';
@@ -56,7 +57,10 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
     res.json({ ok: true, service: 'Entry.Assets', moduleKey: 'entry.assets', status: 'ok', timestamp: new Date().toISOString() });
   });
 
-  router.use('/api/v1', authMw, appAccessMw);
+  router.use('/api/v1', authMw, appAccessMw, createModuleMutationAuditMiddleware({
+    moduleKey: 'entry.assets',
+    getDb: (req) => getContext(req).assetsDb,
+  }));
 
   router.get('/api/v1/assets', authMw, (req, res) => {
     try {

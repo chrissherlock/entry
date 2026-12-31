@@ -8,6 +8,7 @@
  */
 
 import path from 'node:path';
+import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { fileURLToPath } from 'node:url';
 import { createLoanAudit } from './loan-audit-service.js';
 import { openLoanDatabase } from './db.js';
@@ -106,7 +107,12 @@ export function createLoanApp({
     res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
   });
 
-  router.use('/api/v1', requireAuth, checkAppAccess);
+  router.use('/api/v1', requireAuth, checkAppAccess, createModuleMutationAuditMiddleware({
+    moduleKey: 'entry.loan',
+    getDb: (req) => getLoanContext(req).loanDb,
+    resolveAudit,
+    getLedgerId,
+  }));
 
   mountStandardModuleEndpoints(router, {
     appKey: 'loans',

@@ -12,6 +12,7 @@
 
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { fileURLToPath } from 'node:url';
 import expressPkg from 'express';
 import { createTrustedIdentityContext, isTrustedIdentityContext } from '../../packages/shared-identity/index.js';
@@ -396,7 +397,12 @@ export function createLeasingRouter({
       });
     }
   });
-  router.use('/api/v1', authGuard, checkAppAccess);
+  router.use('/api/v1', authGuard, checkAppAccess, createModuleMutationAuditMiddleware({
+    moduleKey: 'entry.lease',
+    getDb: (req) => getLeasingContext(req).leasingDb,
+    resolveAudit,
+    getLedgerId,
+  }));
 
   router.get('/api/v1/contracts', (req, res) => {
     const ctx = getLeasingContext(req);

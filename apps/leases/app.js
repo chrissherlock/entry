@@ -8,6 +8,7 @@
  */
 
 import path from 'node:path';
+import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { fileURLToPath } from 'node:url';
 import { createNovatedLease } from '../../src/models/finance/novated-lease.js';
 import { estimateAtoMinimumResidual } from '../leasing/ato-residual.js';
@@ -97,7 +98,12 @@ export function createLeaseApp({
     res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
   });
 
-  router.use('/api/v1', requireAuth, checkAppAccess);
+  router.use('/api/v1', requireAuth, checkAppAccess, createModuleMutationAuditMiddleware({
+    moduleKey: 'entry.lease',
+    getDb: (req) => getLeaseContext(req).leaseDb,
+    resolveAudit,
+    getLedgerId,
+  }));
 
   mountStandardModuleEndpoints(router, {
     appKey: 'leases',

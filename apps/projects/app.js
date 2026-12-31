@@ -3,6 +3,7 @@
  */
 
 import path from 'node:path';
+import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
 import { fileURLToPath } from 'node:url';
 import { openProjectsDatabase } from './db.js';
@@ -61,7 +62,10 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
     res.json({ ok: true, service: 'Entry.Projects', moduleKey: 'entry.projects', status: 'ok', timestamp: new Date().toISOString() });
   });
 
-  router.use('/api/v1', authMw, appAccessMw);
+  router.use('/api/v1', authMw, appAccessMw, createModuleMutationAuditMiddleware({
+    moduleKey: 'entry.projects',
+    getDb: (req) => getContext(req).projectsDb,
+  }));
 
   router.get('/api/v1/projects', authMw, (req, res) => {
     try {

@@ -3,6 +3,7 @@
  */
 
 import path from 'node:path';
+import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { fileURLToPath } from 'node:url';
 import { openInvestmentsDatabase } from './db.js';
 import { createInvestmentsService, InvestmentsError } from './service.js';
@@ -55,7 +56,10 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
     res.json({ ok: true, service: 'Entry.Investments', moduleKey: 'entry.investments', status: 'ok', timestamp: new Date().toISOString() });
   });
 
-  router.use('/api/v1', authMw, appAccessMw);
+  router.use('/api/v1', authMw, appAccessMw, createModuleMutationAuditMiddleware({
+    moduleKey: 'entry.investments',
+    getDb: (req) => getContext(req).investmentsDb,
+  }));
 
   router.get('/api/v1/securities', authMw, (req, res) => {
     try {

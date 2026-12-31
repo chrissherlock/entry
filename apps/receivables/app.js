@@ -2,6 +2,7 @@
  * Entry.Receivables Express application (`apps/receivables/app.js`).
  */
 import path from 'node:path';
+import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { fileURLToPath } from 'node:url';
 import { openReceivablesDatabase } from './db.js';
 import { createReceivablesService, ReceivablesError } from './service.js';
@@ -237,7 +238,10 @@ export function createReceivablesApp({
     });
   });
 
-  router.use('/api/v1', authMw, appAccessMw);
+  router.use('/api/v1', authMw, appAccessMw, createModuleMutationAuditMiddleware({
+    moduleKey: 'entry.books.ar',
+    getDb: (req) => getContext(req).receivablesDb,
+  }));
 
   router.get('/api/v1/workbench/capabilities', (req, res) => {
     res.json({

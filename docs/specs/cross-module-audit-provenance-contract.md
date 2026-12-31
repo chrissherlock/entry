@@ -65,4 +65,13 @@ Every adapted or newly emitted cross-module audit record projects to the followi
 1. Traversal begins from any durable anchor (`journalEntryId`, `booksEventId`, `idempotencyKey`, `sourceEventRef`, `sourceAuditRef`, or `promotionCorrelationId`) and gathers all matching records across registered authoritative stores.
 2. Every adapted record is deterministically digested (`sha256`) and validated via `verifyAuditChainIntegrity()`. Tampering with any identity, link, or payload field invalidates the digest.
 3. Access control: cross-store traversal requires tenant/ledger scoping (`ledgerId` / `entityId`) and must never expose records belonging to another tenant or ledger.
-4. Implementation reference: `src/models/shared/cross-module-audit-contract.js` and `test/contracts/audit/cross-module-audit-contract.test.js`.
+4. Implementation reference: `src/models/shared/cross-module-audit-contract.js`, `src/models/shared/module-audit-adapter.js`, `test/contracts/audit/cross-module-audit-contract.test.js`, and `test/contracts/audit/module-audit-conformance.test.js`.
+
+## 6. 12-Module Adoption, Atomicity & CI Conformance Gate (`#1128`)
+
+All 12 business modules (`entry.books`, `entry.books.ar`, `entry.books.ap`, `entry.treasury`, `entry.stock`, `entry.pay`, `entry.assets`, `entry.lease`, `entry.loan`, `entry.tax`, `entry.projects`, `entry.investments`) are registered in `MODULE_AUDIT_COVERAGE_MANIFEST` (`src/models/shared/module-audit-adapter.js`):
+
+- **Durable module-local audit store:** Every satellite module mounts `createModuleMutationAuditMiddleware` on `/api/v1` and persists hash-chained `module_audit_events` rows inside its own SQLite database (bridging to tenant `resolveAudit` where available).
+- **Authenticated actor attribution:** `deriveAuthenticatedActorContext()` derives `initiatingPrincipal` strictly from server-authenticated `req.user`, rejects missing actor provenance (`401 MISSING_ACTOR_PROVENANCE`) and spoofed header/body claims (`403 FORGED_ACTOR_PROVENANCE`), and records autonomous system/scheduled runs as `system:<moduleKey>` without inventing human initiators.
+- **Transactional atomicity & async lifecycle:** `recordModuleAuditEvent()` commits inside the module's local SQLite transaction (rollback reverts both business state and audit evidence) and deduplicates replays via `idempotency_key`; `recordIntegrationLifecycleEvent()` captures outbox attempts, rejections, retries, replays, and operator recovery (preserving original `initiatingPrincipal` alongside `dispatcherActorId`).
+- **Enforceable CI gate:** `validateModuleAuditConformance()` (`test/contracts/audit/module-audit-conformance.test.js`) fails CI if any of the 12 business modules is missing from the manifest or lacks mounted audit wiring.

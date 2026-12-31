@@ -3,6 +3,7 @@
  */
 
 import path from 'node:path';
+import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
 import { fileURLToPath } from 'node:url';
 import { openPayablesDatabase } from './db.js';
@@ -64,7 +65,10 @@ export function createPayablesApp({
     res.json({ ok: true, service: 'Entry.Payables', moduleKey: 'entry.books.ap', status: 'ok', timestamp: new Date().toISOString() });
   });
 
-  router.use('/api/v1', authMw, appAccessMw);
+  router.use('/api/v1', authMw, appAccessMw, createModuleMutationAuditMiddleware({
+    moduleKey: 'entry.books.ap',
+    getDb: (req) => getContext(req).payablesDb,
+  }));
 
   router.get('/api/v1/suppliers', authMw, (req, res) => {
     try {

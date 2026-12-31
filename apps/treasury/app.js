@@ -9,6 +9,7 @@
  */
 
 import path from 'node:path';
+import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
 import { fileURLToPath } from 'node:url';
 import { openTreasuryDatabase } from './db.js';
@@ -138,7 +139,10 @@ export function createTreasuryApp({
     });
   });
 
-  router.use('/api/v1', authMw, appAccessMw);
+  router.use('/api/v1', authMw, appAccessMw, createModuleMutationAuditMiddleware({
+    moduleKey: 'entry.treasury',
+    getDb: (req) => getTreasuryContext(req).treasuryDb,
+  }));
 
   router.get('/api/v1/accounts', authMw, (req, res) => {
     try {

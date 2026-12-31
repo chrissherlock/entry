@@ -8,6 +8,7 @@
  */
 
 import path from 'node:path';
+import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { fileURLToPath } from 'node:url';
 import { HttpError } from '../../packages/shared-runtime/index.js';
 import { createInventory } from './inventory-service.js';
@@ -154,7 +155,12 @@ export function createStockApp({
     res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
   });
 
-  router.use('/api/v1', requireAuth, checkAppAccess);
+  router.use('/api/v1', requireAuth, checkAppAccess, createModuleMutationAuditMiddleware({
+    moduleKey: 'entry.stock',
+    getDb: (req) => getStockContext(req).stockDb,
+    resolveAudit,
+    getLedgerId,
+  }));
 
   mountStandardModuleEndpoints(router, {
     appKey: 'stock',

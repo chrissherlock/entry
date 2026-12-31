@@ -1373,3 +1373,9 @@ Exact-head verification: PR #973 tested head `cd727e6bfd1c28a23da9ce0cb16bdd523b
 | Test path | Layer | Invariant / scope | Enforcement points | Evidence boundary |
 |---|---|---|---|---|
 | `test/unit/shared/satellite-module-boundaries.test.js` | Pure unit / architecture | Fifteen Core, Catalog, ERP identity and shared middleware consumers import generic transaction/time/money primitives from shared-runtime; Core controller does not import Books accounting formatting. | Source imports in the fifteen consumers; `packages/shared-runtime/index.js`; Core controller formatter call sites. | Static source-boundary regression only. It does not replace transaction/savepoint, timestamp or monetary formatter behaviour tests. Run with `node --test test/unit/shared/satellite-module-boundaries.test.js`. |
+
+## #1128 cross-module audit and actor attribution conformance
+
+| Test path | Layer | Invariant / scope | Enforcement points | Evidence boundary |
+|---|---|---|---|---|
+| `test/contracts/audit/module-audit-conformance.test.js` | Contract / conformance | All 12 business modules are registered in `MODULE_AUDIT_COVERAGE_MANIFEST`, mount `createModuleMutationAuditMiddleware` / `recordModuleAuditEvent`, reject missing/forged actor provenance, commit/rollback atomically, deduplicate replay, detect SHA-256 chain tampering, and traverse cross-store lifecycle lineage. | `src/models/shared/module-audit-adapter.js`, `src/models/shared/cross-module-audit-contract.js`, all 12 `apps/*/app.js` routers. | Includes negative-control tests proving missing or unaudited modules fail `validateModuleAuditConformance()`. Run with `node --test test/contracts/audit/module-audit-conformance.test.js`. |

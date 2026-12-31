@@ -3,6 +3,7 @@
  */
 
 import path from 'node:path';
+import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { fileURLToPath } from 'node:url';
 import { openTaxDatabase } from './db.js';
 import { createTaxService, TaxError } from './service.js';
@@ -58,7 +59,10 @@ export function createTaxApp({
     res.json({ ok: true, service: 'Entry.Tax', moduleKey: 'entry.tax', status: 'ok', timestamp: new Date().toISOString() });
   });
 
-  router.use('/api/v1', authMw, appAccessMw);
+  router.use('/api/v1', authMw, appAccessMw, createModuleMutationAuditMiddleware({
+    moduleKey: 'entry.tax',
+    getDb: (req) => getContext(req).taxDb,
+  }));
 
   router.get('/api/v1/periods', authMw, (req, res) => {
     try {
