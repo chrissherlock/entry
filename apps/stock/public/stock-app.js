@@ -9,6 +9,9 @@ const moveForm = document.getElementById('stock-move-form');
 const movementsCard = document.getElementById('stock-movements-card');
 const movementsTitle = document.getElementById('stock-movements-title');
 const movementsTbody = document.getElementById('stock-movements-tbody');
+const reversalForm = document.getElementById('stock-reversal-form');
+const reversalDateInput = document.getElementById('stock-reversal-date');
+const reversalReasonInput = document.getElementById('stock-reversal-reason');
 
 const els = {
   statSkus: document.getElementById('stock-stat-skus'),
@@ -34,6 +37,7 @@ const els = {
 
 let items = [];
 let capabilitySet = new Set();
+let pendingReversalMovementId = null;
 
 function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({
@@ -157,7 +161,7 @@ async function openMovements(itemId) {
         <td class="num money">${fmtMoney(m.totalCostCents)}</td>
         <td>${m.journalEntryId ? `<a href="/#journal">Entry #${esc(m.journalEntryId)}</a>` : '—'}</td>
         <td>${esc(m.notes)}</td>
-        <td>${capabilitySet.has('stock:movement:void') && Number(m.id) === latestMovementId && m.postingStatus === 'posted' && m.journalEntryId && !m.originalMovementId ? `<button type="button" class="btn btn-ghost btn-sm" data-reverse-movement="${Number(m.id)}">Reverse</button>` : '—'}</td>
+        <td>${capabilitySet.has('stock:movement:void') && Number(m.id) === latestMovementId && m.postingStatus === 'posted' && m.journalEntryId && !m.originalMovementId ? `<button type="button" class="btn btn-ghost btn-sm" data-reverse-movement="${Number(m.id)}" data-reversal-min-date="${esc(m.movementDate)}">Reverse</button>` : '—'}</td>
       </tr>
     `
     )
@@ -171,35 +175,36 @@ async function loadCapabilities() {
   capabilitySet = new Set(Array.isArray(data.capabilities) ? data.capabilities : []);
 }
 
-async function reverseMovement(movementId) {
-  const reason = window.prompt('Why is this Stock movement being reversed? (Enter at least 10 characters)');
-  if (reason === null) return;
-  if (reason.trim().length < 10) {
-    showMsg('A correction reason of at least 10 characters is required.', true);
+async function reverseMovement(movementId, { reversalDate, reason } = {}) {
+  const cleanReason = String(reason || '').trim();
+  if (cleanReason.length < 10 || cleanReason.length > 200) {
+    showMsg('Enter a correction reason between 10 and 200 characters.', true);
+    reversalReasonInput?.focus();
     return;
   }
-  const reversalDate = window.prompt('Reversal date (YYYY-MM-DD)', new Date().toISOString().slice(0, 10));
-  if (reversalDate === null) return;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(reversalDate)) {
-    showMsg('Enter the reversal date as YYYY-MM-DD.', true);
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(reversalDate || ''))) {
+    showMsg('Enter a valid reversal date.', true);
+    reversalDateInput?.focus();
     return;
   }
-  if (!window.confirm('This creates a new immutable Stock compensation request. Books will independently validate and may reject it. Continue?')) return;
   try {
     const res = await fetch(`/stock/api/v1/inventory-movements/${movementId}/reverse`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', 'Idempotency-Key': crypto.randomUUID() },
       credentials: 'same-origin',
-      body: JSON.stringify({ reversalDate, reason: reason.trim() }),
+      body: JSON.stringify({ reversalDate, reason: cleanReason }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Stock movement reversal was rejected.');
-    showMsg(data.posting?.status === 'posted' ? 'Stock movement reversed and Books acknowledgement received.' : 'Stock reversal request saved; Books acknowledgement is still pending. Do not enter a replacement until the reversal is acknowledged.');
+    if (!res.ok) throw new Error(data.error || 'Stock movement correction was rejected.');
+    reversalForm?.classList.add('hidden');
+    pendingReversalMovementId = null;
+    reversalForm?.reset();
+    showMsg(data.posting?.status === 'posted' ? 'Stock correction acknowledged by Books.' : 'Stock correction request saved; Books acknowledgement is pending. Do not enter a replacement until it is acknowledged.');
     await loadItems();
     const itemId = movementsCard.dataset.itemId;
     if (itemId) await openMovements(itemId);
   } catch (err) {
-    showMsg(err.message || 'Unable to reverse Stock movement.', true);
+    showMsg(err.message || 'Unable to request Stock correction.', true);
   }
 }
 
@@ -252,7 +257,28 @@ els.moveType?.addEventListener('change', syncMovementFields);
 
 movementsTbody?.addEventListener('click', (e) => {
   const reverseButton = e.target.closest('button[data-reverse-movement]');
-  if (reverseButton) reverseMovement(Number(reverseButton.dataset.reverseMovement));
+  if (!reverseButton) return;
+  pendingReversalMovementId = Number(reverseButton.dataset.reverseMovement);
+  const minDate = reverseButton.dataset.reversalMinDate || '';
+  const today = new Date().toISOString().slice(0, 10);
+  reversalDateInput.value = today < minDate ? minDate : today;
+  reversalDateInput.min = minDate;
+  reversalReasonInput.value = '';
+  reversalForm.classList.remove('hidden');
+  reversalReasonInput.focus();
+});
+reversalForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!pendingReversalMovementId) return;
+  await reverseMovement(pendingReversalMovementId, {
+    reversalDate: reversalDateInput.value,
+    reason: reversalReasonInput.value,
+  });
+});
+document.getElementById('stock-cancel-reversal-btn')?.addEventListener('click', () => {
+  pendingReversalMovementId = null;
+  reversalForm?.reset();
+  reversalForm?.classList.add('hidden');
 });
 
 itemsTbody?.addEventListener('click', (e) => {
