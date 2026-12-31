@@ -465,17 +465,9 @@ For substantial work, retain stable high-level acceptance groups (for example AC
 
 The ordinary user instruction **“Fix issue #N”** authorises the agent to begin fixing that issue. Before changing code, the agent must bring the existing issue up to this standard: inspect its current scope and dependencies; organise its acceptance criteria into stable, hierarchical outcome groups with granular sub-gates where warranted; add visible acceptance checkboxes; and create or refresh the `## Live granular acceptance-gate progress` section in the issue description for substantial work. Preserve valid existing criteria and IDs where possible, and retain useful history and evidence.
 
-The agent must follow the parent-first, depth-first workflow in section 2.4: assess and attempt the current parent's own work first; only then reuse/create justified children for independent deliverables; resolve one child branch at a time; update and reassess the immediate parent after each completed child; and pause for the user's “continue” before the next sibling. Apply the acceptance-gate standard separately at every level.
+The agent must follow the parent-first, dependency-aware workflow in section 2.4: assess parent-owned work and required child deliverables; reuse/create justified child issues for separately owned deliverables; build the dependency graph; execute independent, unblocked child/gate lanes in parallel where their change boundaries and verification can be safely isolated; and serialize only genuine dependencies or shared-file/resource conflicts. Reconcile each completed child with its immediate parent promptly, but do not block unrelated independent lanes on that bookkeeping. Apply the acceptance-gate standard separately at every level.
 
-If the issue is very large but cannot reasonably be divided into child issues, explain that the work is cohesive but substantial, ensure the issue has been converted to the hierarchical acceptance-gate format, and ask the user to authorise batched progression using this prompt:
-
-> **Progress this issue by at least 8 acceptance gates.**
-
-The user may change the minimum, for example:
-
-> **Progress this issue by at least 12 acceptance gates.**
-
-That explicit progression instruction authorises a batch of at least the stated number of outstanding acceptance gates. The number is a minimum, not a cap or a reason to stop at an arbitrary boundary. Ordinary “fix issue” wording does not itself authorise a multi-gate batch.
+A normal request such as **“Fix issue #N”** authorises bounded execution of all currently unblocked, in-scope work needed to resolve that issue, including independent gates that can safely proceed in parallel. Do not require a special “progress by N gates” phrase. A user request naming a single gate, specifying sequential execution, or asking to pause narrows that authorization. If a large issue contains separately owned deliverables, create or reuse justified child issues; if it is cohesive, retain granular gates in the issue and execute them in dependency-aware waves. In either case, never bundle independently testable behaviours, expand scope, bypass dependencies or weaken evidence requirements.
 
 For every explicitly authorised progression batch, the agent must:
 1. Refresh the issue, parent/child hierarchy, progress dashboard, linked PRs, dependencies, current source and relevant domain/security documents; establish the real current state rather than trusting chat history.
