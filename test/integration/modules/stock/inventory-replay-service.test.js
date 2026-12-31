@@ -44,9 +44,11 @@ test('Stock service replays and previews weighted-average correction without mut
       movementDate: '2026-12-31', quantity: 1,
     }, 1, null, 'replay-wa-sale-2');
 
+    const beforeReplayState = snapshotStockState(db);
     const baseline = inventory.replayInventoryMovementCosts(item.id, 1);
     assert.equal(baseline.reconcilesCurrentProjection, true);
     assert.equal(baseline.totalValueCents, inventory.getInventoryItem(item.id, 1).totalValueCents);
+    assert.deepEqual(snapshotStockState(db), beforeReplayState, 'baseline replay must not mutate Stock persistence');
 
     const beforeState = snapshotStockState(db);
     const before = db.prepare('SELECT replay_facts_json AS facts, total_cost_cents AS cost FROM inventory_movements WHERE id = ?').get(
@@ -91,6 +93,11 @@ test('Stock service previews FIFO correction with reallocated layer consumption 
     inventory.recordInventorySale(item.id, {
       movementDate: '2026-12-31', quantity: 3,
     }, 1, null, 'replay-fifo-sale-1');
+
+    const beforeReplayState = snapshotStockState(db);
+    const baseline = inventory.replayInventoryMovementCosts(item.id, 1);
+    assert.equal(baseline.reconcilesCurrentProjection, true);
+    assert.deepEqual(snapshotStockState(db), beforeReplayState, 'FIFO baseline replay must not mutate Stock persistence');
 
     const beforeState = snapshotStockState(db);
     const preview = inventory.previewInventoryMovementCostCorrection(item.id, 1, {
@@ -164,6 +171,68 @@ test('Stock service refuses a replay when the current valuation projection is in
     assert.throws(
       () => inventory.replayInventoryMovementCosts(item.id, 1),
       (error) => error.code === 'STOCK_REPLAY_CURRENT_PROJECTION_MISMATCH'
+    );
+  } finally {
+    db.close();
+  }
+});
+
+
+test('replay rejects quantity, value and unit-cost projection mismatches independently', () => {
+  for (const [column, expression, expectedFlag] of [
+    ['quantity_on_hand', 'quantity_on_hand + 1', 'quantityMatches'],
+    ['total_value_cents', 'total_value_cents + 1', 'valueMatches'],
+    ['unit_cost_cents', 'unit_cost_cents + 1', 'unitCostMatches'],
+  ]) {
+    const db = openStockDatabase(':memory:');
+    try {
+      const inventory = createInventory(db);
+      const item = inventory.createInventoryItem({
+        sku: `REPLAY-PROJECTION-${column}`,
+        name: 'Replay projection mismatch fixture',
+        costingMethod: 'weighted_average',
+        inventoryAccountId: 1300,
+        cogsAccountId: 5100,
+      }, 1);
+      inventory.recordInventoryPurchase(item.id, {
+        movementDate: '2026-12-30', quantity: 2, unitCostCents: 1000, offsetAccountId: 1100,
+      }, 1, null, `replay-projection-${column}`);
+      db.prepare(`UPDATE inventory_items SET ${column} = ${expression} WHERE id = ? AND ledger_id = ?`)
+        .run(item.id, 1);
+      assert.throws(
+        () => inventory.replayInventoryMovementCosts(item.id, 1),
+        (error) => error.code === 'STOCK_REPLAY_CURRENT_PROJECTION_MISMATCH' &&
+          error.details[expectedFlag] === false
+      );
+    } finally {
+      db.close();
+    }
+  }
+});
+
+test('FIFO replay rejects a persisted allocation that conflicts with immutable movement facts', () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventory = createInventory(db);
+    const item = inventory.createInventoryItem({
+      sku: 'REPLAY-FIFO-EVIDENCE-01',
+      name: 'Replay FIFO allocation evidence fixture',
+      costingMethod: 'fifo',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 1);
+    inventory.recordInventoryPurchase(item.id, {
+      movementDate: '2026-12-30', quantity: 2, unitCostCents: 1000, offsetAccountId: 1100,
+    }, 1, null, 'replay-fifo-evidence-purchase');
+    inventory.recordInventorySale(item.id, {
+      movementDate: '2026-12-31', quantity: 1,
+    }, 1, null, 'replay-fifo-evidence-sale');
+    db.exec('DROP TRIGGER IF EXISTS trg_stock_inventory_fifo_allocations_no_update');
+    db.prepare('UPDATE stock_inventory_fifo_allocations SET quantity = quantity + 0.5 WHERE ledger_id = ? AND item_id = ?')
+      .run(1, item.id);
+    assert.throws(
+      () => inventory.replayInventoryMovementCosts(item.id, 1),
+      (error) => error.code === 'STOCK_REPLAY_EVIDENCE_MISMATCH'
     );
   } finally {
     db.close();

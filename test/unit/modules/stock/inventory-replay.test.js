@@ -267,3 +267,50 @@ test('replay rejects absent and unsupported-version immutable movement facts', (
     (error) => error.code === 'STOCK_REPLAY_EVIDENCE_INVALID'
   );
 });
+
+
+test('moving weighted-average partial issues assign the final cent residual on depletion', () => {
+  const movements = [
+    movement(1, 'purchase', 3, 33, 100),
+    movement(2, 'sale', -1, 33, 33),
+    movement(3, 'sale', -2, 34, 67),
+  ];
+  const first = replayInventoryCosting({ costingMethod: 'weighted_average', movements });
+  const second = replayInventoryCosting({ costingMethod: 'weighted_average', movements });
+  assert.deepEqual(first, second);
+  assert.deepEqual(first.issueCosts.map((issue) => issue.replayedCostCents), [33, 67]);
+  assert.equal(first.issueCosts.reduce((sum, issue) => sum + issue.replayedCostCents, 0), 100);
+  assert.equal(first.quantityOnHand, 0);
+  assert.equal(first.totalValueCents, 0);
+});
+
+test('replay rejects a costing-method mismatch and duplicate FIFO source-layer identity', () => {
+  assert.throws(
+    () => replayInventoryCosting({
+      costingMethod: 'weighted_average',
+      movements: [movement(1, 'purchase', 1, 1000, 1000, {}, { costingMethod: 'fifo' })],
+    }),
+    (error) => error.code === 'STOCK_REPLAY_COSTING_METHOD_MISMATCH'
+  );
+  assert.throws(
+    () => replayInventoryCosting({
+      costingMethod: 'fifo',
+      movements: [
+        movement(1, 'purchase', 1, 1000, 1000, { receiptLayerId: 'duplicate-layer' }, { costingMethod: 'fifo' }),
+        movement(2, 'purchase', 1, 1000, 1000, { receiptLayerId: 'duplicate-layer' }, { costingMethod: 'fifo' }),
+      ],
+    }),
+    (error) => error.code === 'STOCK_FIFO_LAYER_EVIDENCE_INVALID'
+  );
+});
+
+test('replay rejects a compensating movement without valid original replay lineage', () => {
+  const original = movement(1, 'purchase', 1, 1000, 1000);
+  const reversal = movement(2, 'purchase', -1, 1000, 1000, {}, {
+    facts: { reversalOfMovementId: 1, operationFacts: { originalMovementId: 1 } },
+  });
+  assert.throws(
+    () => replayInventoryCosting({ costingMethod: 'weighted_average', movements: [original, reversal] }),
+    (error) => error.code === 'STOCK_REPLAY_REVERSAL_LINEAGE_INVALID'
+  );
+});

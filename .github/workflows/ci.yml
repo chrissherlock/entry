@@ -153,6 +153,11 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/run-ci-test-shard.mjs --suite=main --group=${{ matrix.group }}
+      # Keep the dedicated accounting release gate explicit as well as covered by the main suite.
+      - name: Run accounting correctness gate
+        if: ${{ matrix.group == 'core-books' }}
+        run: npm run test:accounting
+
       # Keep the cross-module compatibility command explicit and run it once.
       - name: Run cross-module compatibility gate
         if: ${{ matrix.group == 'cross-cutting-contracts' }}
