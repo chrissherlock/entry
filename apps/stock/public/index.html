@@ -111,6 +111,24 @@
           </div>
           <button type="button" id="stock-close-movements-btn" class="btn btn-ghost btn-sm">Close</button>
         </div>
+        <form id="stock-reversal-form" class="hidden" novalidate style="margin:0 0 16px;padding:14px;border:1px solid var(--border);border-radius:10px;" aria-describedby="stock-reversal-help">
+          <h3 style="margin:0 0 8px;">Request Stock correction</h3>
+          <p id="stock-reversal-help" class="muted">This creates a new immutable Stock compensation request; it does not create or void a Books journal. Books independently validates the original posting and constructs or rejects the reversing journal. The item remains blocked from further movements until Books durably acknowledges the compensation.</p>
+          <div class="form-row">
+            <div class="field">
+              <label for="stock-reversal-date">Reversal date</label>
+              <input id="stock-reversal-date" type="date" required />
+            </div>
+            <div class="field field-grow">
+              <label for="stock-reversal-reason">Reason (10–200 characters)</label>
+              <textarea id="stock-reversal-reason" rows="2" minlength="10" maxlength="200" required placeholder="Explain why this posted Stock movement must be corrected."></textarea>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button type="button" id="stock-cancel-reversal-btn" class="btn btn-ghost btn-sm">Cancel</button>
+            <button type="submit" class="btn btn-primary btn-sm">Request compensation</button>
+          </div>
+        </form>
         <div class="table-wrap">
           <table class="ledger-table">
             <thead>
