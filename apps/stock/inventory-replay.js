@@ -39,7 +39,7 @@ function roundPositive(value) {
 
 /**
  * @param {{ costingMethod: 'fifo'|'weighted_average', movements: Array<object> }} input
- * @returns {object} Deterministic ending valuation and proposed downstream issue costs.
+ * @returns {object} Deterministic ending valuation and active, unreversed downstream issue costs. Reversals restore the original movement's recalculated replay result.
  */
 export function replayInventoryCosting({ costingMethod, movements, correction = null } = {}) {
   if (!['fifo', 'weighted_average'].includes(costingMethod)) {
@@ -53,6 +53,8 @@ export function replayInventoryCosting({ costingMethod, movements, correction = 
   const layerOrder = [];
   const issueCosts = [];
   const movementResults = [];
+  const movementResultsById = new Map();
+  const reversedMovementIds = new Set();
   let previousId = 0;
   let correctionApplied = correction == null;
   if (correction != null && (!Number.isSafeInteger(Number(correction.movementId)) || Number(correction.movementId) <= 0)) {
@@ -147,11 +149,17 @@ export function replayInventoryCosting({ costingMethod, movements, correction = 
       if (!originalFacts || originalFacts.schemaVersion !== 1 || originalFacts.costingMethod !== costingMethod) {
         fail('A reversal is missing its original versioned costing facts.', 'STOCK_REPLAY_REVERSAL_LINEAGE_INVALID', movementId);
       }
+      const originalMovementId = Number(facts.reversalOfMovementId);
       const originalQty = Math.abs(Number(originalFacts.quantityDelta));
-      const originalCost = cents(originalFacts.totalCostCents, 'original reversal cost', movementId);
-      if (Math.abs(originalQty - absoluteQty) > EPSILON) {
-        fail('A reversal quantity does not exactly invert its original movement.', 'STOCK_REPLAY_REVERSAL_LINEAGE_INVALID', movementId);
+      const originalResult = movementResultsById.get(originalMovementId);
+      if (!originalResult || Math.abs(originalQty - absoluteQty) > EPSILON) {
+        fail('A reversal must reference an earlier replayed movement with the exact inverse quantity.', 'STOCK_REPLAY_REVERSAL_LINEAGE_INVALID', movementId);
       }
+      // A reversal cancels the original movement as it was recalculated in this
+      // replay, not at its immutable pre-correction cost. Otherwise a corrected
+      // historical receipt can leave phantom value behind when a later issue
+      // and its already-posted reversal are replayed together.
+      const originalCost = cents(originalResult.replayedCostCents, 'replayed original reversal cost', movementId);
       if (costingMethod === 'fifo') {
         if (Number(originalFacts.quantityDelta) > 0) {
           const layerId = originalFacts.fifo?.receiptLayerId;
@@ -163,11 +171,11 @@ export function replayInventoryCosting({ costingMethod, movements, correction = 
           if (layer.quantity <= EPSILON) layers.delete(layerId);
           totalValueCents -= originalCost;
         } else {
-          const originalAllocations = originalFacts.fifo?.allocations;
-          if (!Array.isArray(originalAllocations) || !originalAllocations.length) {
-            fail('A reversed FIFO issue lacks its exact original layer allocations.', 'STOCK_FIFO_ALLOCATION_EVIDENCE_UNAVAILABLE', movementId);
+          const replayedAllocations = originalResult.fifoAllocations;
+          if (!Array.isArray(replayedAllocations) || !replayedAllocations.length) {
+            fail('A reversed FIFO issue lacks its replayed source-layer allocations.', 'STOCK_FIFO_ALLOCATION_EVIDENCE_UNAVAILABLE', movementId);
           }
-          for (const allocation of originalAllocations) {
+          for (const allocation of replayedAllocations) {
             const layer = layers.get(allocation.layerId);
             const restoredQty = quantity(allocation.quantity, 'reversal allocation quantity', movementId);
             if (!layer || restoredQty <= EPSILON) {
@@ -177,7 +185,7 @@ export function replayInventoryCosting({ costingMethod, movements, correction = 
             allocations.push({
               layerId: allocation.layerId,
               quantity: restoredQty,
-              carryingAmountCents: cents(allocation.carryingAmountCents, 'reversal allocation carrying amount', movementId),
+              carryingAmountCents: cents(allocation.carryingAmountCents, 'replayed reversal allocation carrying amount', movementId),
             });
           }
           totalValueCents += originalCost;
@@ -191,6 +199,7 @@ export function replayInventoryCosting({ costingMethod, movements, correction = 
         totalValueCents += originalCost;
       }
       replayedCostCents = originalCost;
+      reversedMovementIds.add(originalMovementId);
     } else if (delta > 0) {
       if (costingMethod === 'fifo') {
         const layerId = facts.fifo?.receiptLayerId;
@@ -240,6 +249,7 @@ export function replayInventoryCosting({ costingMethod, movements, correction = 
       fifoAllocations: allocations,
     };
     movementResults.push(result);
+    movementResultsById.set(movementId, result);
     if (delta < -EPSILON && facts.reversalOfMovementId == null) {
       issueCosts.push({
         movementId,
@@ -274,7 +284,7 @@ export function replayInventoryCosting({ costingMethod, movements, correction = 
     totalValueCents,
     unitCostCents: quantityOnHand > EPSILON ? roundPositive(totalValueCents / quantityOnHand) : 0,
     remainingLayers,
-    issueCosts,
+    issueCosts: issueCosts.filter((issue) => !reversedMovementIds.has(issue.movementId)),
     movementResults,
   };
 }

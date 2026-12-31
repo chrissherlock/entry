@@ -230,6 +230,27 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       SELECT id, movement_date AS movementDate, movement_type AS movementType,
         quantity_delta AS quantityDelta, unit_cost_cents AS unitCostCents,
         total_cost_cents AS totalCostCents, replay_facts_json AS replayFactsJson,
+        posting_status AS postingStatus, journal_entry_id AS journalEntryId,
+        (SELECT c.status FROM stock_inventory_movement_corrections c
+         WHERE c.ledger_id = inventory_movements.ledger_id
+           AND c.compensating_movement_id = inventory_movements.id
+         ORDER BY c.id DESC LIMIT 1) AS correctionStatus,
+        (SELECT o.status FROM stock_inventory_outbox o
+         WHERE o.ledger_id = inventory_movements.ledger_id
+           AND o.aggregate_id = inventory_movements.id
+         ORDER BY o.id DESC LIMIT 1) AS outboxStatus,
+        (SELECT o.event_type FROM stock_inventory_outbox o
+         WHERE o.ledger_id = inventory_movements.ledger_id
+           AND o.aggregate_id = inventory_movements.id
+         ORDER BY o.id DESC LIMIT 1) AS outboxEventType,
+        (SELECT o.ledger_event_id FROM stock_inventory_outbox o
+         WHERE o.ledger_id = inventory_movements.ledger_id
+           AND o.aggregate_id = inventory_movements.id
+         ORDER BY o.id DESC LIMIT 1) AS booksEventId,
+        (SELECT o.journal_entry_id FROM stock_inventory_outbox o
+         WHERE o.ledger_id = inventory_movements.ledger_id
+           AND o.aggregate_id = inventory_movements.id
+         ORDER BY o.id DESC LIMIT 1) AS outboxJournalEntryId,
         created_at AS createdAt
       FROM inventory_movements
       WHERE item_id = ? AND ledger_id = ?
@@ -286,6 +307,28 @@ export function createInventory(db, { entityId = 'default' } = {}) {
           throw new HttpError('Stock reversal replay facts do not identify an earlier movement for the same item and ledger.', 409, 'STOCK_REPLAY_REVERSAL_LINEAGE_INVALID', { movementId: Number(row.id) });
         }
       }
+      if (facts.reversalOfMovementId != null) {
+        const journalEntryId = Number(row.journalEntryId);
+        const booksEventId = Number(row.booksEventId);
+        const outboxJournalEntryId = Number(row.outboxJournalEntryId);
+        if (row.postingStatus !== 'posted' || row.correctionStatus !== 'posted' ||
+            row.outboxStatus !== 'posted' || row.outboxEventType !== 'STOCK_INVENTORY_MOVEMENT_REVERSED' ||
+            !Number.isSafeInteger(journalEntryId) || journalEntryId <= 0 ||
+            !Number.isSafeInteger(booksEventId) || booksEventId <= 0 ||
+            outboxJournalEntryId !== journalEntryId) {
+          throw new HttpError(
+            'Stock reversal is not fully acknowledged by Books; historical replay is blocked until its compensating event and journal are durably posted.',
+            409,
+            'STOCK_REPLAY_REVERSAL_NOT_POSTED',
+            {
+              movementId: Number(row.id),
+              postingStatus: row.postingStatus || 'unknown',
+              correctionStatus: row.correctionStatus || 'missing',
+              outboxStatus: row.outboxStatus || 'missing',
+            }
+          );
+        }
+      }
       if (facts.costingMethod === 'fifo' && !facts.fifo) {
         throw new HttpError('FIFO movement is missing its immutable layer evidence envelope.', 409, 'STOCK_FIFO_ALLOCATION_EVIDENCE_UNAVAILABLE', { movementId: Number(row.id) });
       }
@@ -329,6 +372,13 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         movementSequence: Number(row.id),
         movementDate: row.movementDate,
         recordedAt: row.createdAt,
+        postingStatus: row.postingStatus || 'pending',
+        journalEntryId: row.journalEntryId == null ? null : Number(row.journalEntryId),
+        correctionStatus: row.correctionStatus || null,
+        outboxStatus: row.outboxStatus || null,
+        outboxEventType: row.outboxEventType || null,
+        booksEventId: row.booksEventId == null ? null : Number(row.booksEventId),
+        outboxJournalEntryId: row.outboxJournalEntryId == null ? null : Number(row.outboxJournalEntryId),
         facts,
         fifoAllocations: allocations,
       };

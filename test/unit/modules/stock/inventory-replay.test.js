@@ -83,6 +83,78 @@ test('FIFO reversal restores the exact original issue layer quantities and carry
   assert.deepEqual(result.remainingLayers, [{ layerId: 'layer-a', quantity: 2, unitCostCents: 1000 }]);
 });
 
+test('FIFO correction replay restores recalculated allocations for a later reversed issue and excludes it from active issue costs', () => {
+  const originalIssue = movement(2, 'sale', -1, 1000, 1000, {
+    allocations: [{ layerId: 'layer-a', quantity: 1, carryingAmountCents: 1000 }],
+  }, { costingMethod: 'fifo' });
+  const reversal = movement(3, 'sale', 1, 1000, 1000, {}, {
+    costingMethod: 'fifo',
+    facts: {
+      reversalOfMovementId: 2,
+      operationFacts: { originalMovementId: 2, originalReplayFacts: originalIssue.facts },
+    },
+  });
+  const result = replayInventoryCosting({
+    costingMethod: 'fifo',
+    movements: [
+      movement(1, 'purchase', 2, 1000, 2000, { receiptLayerId: 'layer-a' }, { costingMethod: 'fifo' }),
+      originalIssue,
+      reversal,
+      movement(4, 'purchase', 2, 3000, 6000, { receiptLayerId: 'layer-b' }, { costingMethod: 'fifo' }),
+      movement(5, 'sale', -1, 1000, 1000, {
+        allocations: [{ layerId: 'layer-a', quantity: 1, carryingAmountCents: 1000 }],
+      }, { costingMethod: 'fifo' }),
+    ],
+    correction: { movementId: 1, unitCostCents: 2000, totalCostCents: 4000 },
+  });
+
+  assert.equal(result.movementResults.find((row) => row.movementId === 2).replayedCostCents, 2000);
+  assert.equal(result.movementResults.find((row) => row.movementId === 3).replayedCostCents, 2000);
+  assert.deepEqual(result.movementResults.find((row) => row.movementId === 3).fifoAllocations, [
+    { layerId: 'layer-a', quantity: 1, carryingAmountCents: 2000 },
+  ]);
+  assert.deepEqual(result.issueCosts.map((issue) => issue.movementId), [5]);
+  assert.equal(result.issueCosts[0].recordedCostCents, 1000);
+  assert.equal(result.issueCosts[0].replayedCostCents, 2000);
+  assert.equal(result.issueCosts[0].costDeltaCents, 1000);
+  assert.equal(result.quantityOnHand, 3);
+  assert.equal(result.totalValueCents, 8000);
+  assert.deepEqual(result.remainingLayers, [
+    { layerId: 'layer-a', quantity: 1, unitCostCents: 2000 },
+    { layerId: 'layer-b', quantity: 2, unitCostCents: 3000 },
+  ]);
+});
+
+test('moving weighted-average correction replay restores recalculated cost for a later reversed issue and excludes it from active issue costs', () => {
+  const originalIssue = movement(2, 'sale', -1, 1000, 1000);
+  const reversal = movement(3, 'sale', 1, 1000, 1000, {}, {
+    facts: {
+      reversalOfMovementId: 2,
+      operationFacts: { originalMovementId: 2, originalReplayFacts: originalIssue.facts },
+    },
+  });
+  const result = replayInventoryCosting({
+    costingMethod: 'weighted_average',
+    movements: [
+      movement(1, 'purchase', 2, 1000, 2000),
+      originalIssue,
+      reversal,
+      movement(4, 'purchase', 2, 3000, 6000),
+      movement(5, 'sale', -1, 2000, 2000),
+    ],
+    correction: { movementId: 1, unitCostCents: 2000, totalCostCents: 4000 },
+  });
+
+  assert.equal(result.movementResults.find((row) => row.movementId === 2).replayedCostCents, 2000);
+  assert.equal(result.movementResults.find((row) => row.movementId === 3).replayedCostCents, 2000);
+  assert.deepEqual(result.issueCosts.map((issue) => issue.movementId), [5]);
+  assert.equal(result.issueCosts[0].recordedCostCents, 2000);
+  assert.equal(result.issueCosts[0].replayedCostCents, 2500);
+  assert.equal(result.issueCosts[0].costDeltaCents, 500);
+  assert.equal(result.quantityOnHand, 3);
+  assert.equal(result.totalValueCents, 7500);
+});
+
 test('replay rejects a downstream weighted-average issue that becomes unfulfillable', () => {
   assert.throws(
     () => replayInventoryCosting({
