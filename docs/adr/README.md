@@ -68,6 +68,7 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0034](0034-server-side-workbench-projection-and-access-tier-contract.md) | Server-Side Workbench Projection & Configurable `access_tier` Data-Scoping Contract | Accepted & Implementing |
 | [ADR-0035](0035-subrole-first-permission-architecture.md) | Subrole-First Permission Architecture & Zero Free-Standing Capabilities | Accepted & Implementing |
 | [ADR-0036](0036-module-scoped-permission-isolation-and-inter-module-trust.md) | Module-Scoped Permission Isolation & Inter-Module Trust Boundary | Accepted & Implemented |
+| [ADR-0037](0037-independent-business-event-and-security-envelope-versioning.md) | Independent Business-Event & Security-Envelope Versioning | Accepted — architecture only (not implemented) |
 
 ---
 
