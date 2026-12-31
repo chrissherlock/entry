@@ -32,7 +32,7 @@ A **project** (or **job**) is a time-bounded piece of work with a defined budget
 
 ### 1.2 Where `Entry.Projects` Fits in Entry.ERP
 
-`Entry.Projects` is the **authoritative job-costing, WBS, CapEx-gate, and project-profitability subledger**. It records project costs and emits cost-allocation and PoC revenue-recognition events via `project_events_outbox` to `Entry.Books`. The specification declares target workflows with Payables (contractor-bill attribution), Stock (consumed materials), Assets (CIP commissioning) and Receivables (billing hand-off); each must be distinguished from current production adapters in the implementation-status notes below.
+`Entry.Projects` is the **authoritative job-costing, WBS, CapEx-gate, and project-profitability subledger**. The currently verified Books producer is `PROJECT_COST_ALLOCATED`, written to `project_events_outbox` and dispatched to the mounted Books ledger-event receiver. Although Projects computes EVM/PoC metrics, no current Projects producer for `PROJECT_WIP_RECOGNIZED` or an equivalent revenue-recognition event was located. Payables supplier-cost attribution, Stock material-consumption attribution, Assets CIP commissioning and Receivables invoice hand-off are separate boundaries; none is implied by a local Projects record or a Books handler declaration.
 
 ```mermaid
 flowchart LR
@@ -45,11 +45,15 @@ flowchart LR
 
     PAYABLES -.->|"Project / WBS bill lines"| PROJ
     STOCK -.->|"Material cost allocations"| PROJ
-    PROJ -->|"Transactional Outbox<br/>(PROJECT_COST_ALLOCATED,<br/>revenue_recognized)"| BOOKS
+    PROJ -->|"Transactional Outbox<br/>(PROJECT_COST_ALLOCATED only)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| PROJ
     PROJ -.->|"Target CIP commissioning<br/>(not production-wired; #1114)"| ASSETS
     PROJ -.->|"Billable WIP / Milestones"| RECV
 ```
+
+### Current implementation status — Books WIP / PoC recognition
+
+`computeProjectEvmAndPoc()` calculates and returns EVM/PoC metrics; it does not persist a WIP-recognition transition or enqueue `PROJECT_WIP_RECOGNIZED` (or another revenue-recognition event). The Books ledger-event namespace and journal builder accept `PROJECT_WIP_RECOGNIZED`, but those receiver-side declarations are not a Projects producer. The mounted `POST /api/v1/projects/:id/evm-poc` route invokes the calculation and returns metrics only. Therefore Projects → Books project-cost allocation is production-reachable, while Projects → Books WIP/revenue recognition is **not currently production-wired**. The specification's PoC revenue workflow below is a target workflow, not current behaviour. Broader Projects PoC/revenue lifecycle work remains with #1039 AC-05; the Projects-to-Books source/handler reconciliation is also recorded in #1045 AC-03.
 
 ### Current implementation status — Assets commissioning
 
@@ -117,7 +121,7 @@ Projects has a `linked_asset_id` field, and Assets can persist a `sourceProjectI
 ### 4.1 Core Inputs & Outputs
 
 - **Inputs:** Project headers (client/internal type, contract value, estimated total cost, start/target dates), WBS tree nodes, CapEx Gate evidence & approvals, time/material/subcontractor cost entries, and PoC/EVM period evaluation triggers.
-- **Outputs:** Budget-vs-actual WBS rollups, EVM metrics (CPI, SPI, EAC, PoC %), Books-facing idempotent `project.*` outbox events, and source-cost/CIP data that can support a future Assets commissioning packet. An automated CIP commissioning packet/hand-off to `Entry.Assets` is not currently emitted; see [#1114](https://github.com/chrissherlock/entry/issues/1114).
+- **Outputs:** Budget-vs-actual WBS rollups, EVM metrics (CPI, SPI, EAC, PoC %), the currently verified Books-facing `PROJECT_COST_ALLOCATED` outbox event, and source-cost/CIP data that can support a future Assets commissioning packet. No PoC/WIP revenue-recognition event is currently emitted to Books. An automated CIP commissioning packet/hand-off to `Entry.Assets` is not currently emitted; see [#1114](https://github.com/chrissherlock/entry/issues/1114).
 
 ### 4.2 Precision, Rounding & Period Lock
 
@@ -242,11 +246,9 @@ sequenceDiagram
     participant Books as Entry.Books
 
     Checker->>Proj: POST /projects/api/v1/projects/:id/evm-poc
-    Proj->>Proj: Compute PoC % & incremental earned revenue cents
-    Proj->>Outbox: Persist milestone + enqueue project.revenue_recognized
-    Outbox->>Books: POST /api/v1/ledger-events (Idempotency-Key)
-    Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
-    Proj-->>Checker: 200 OK (EVM Summary + Books Journal ID)
+    Proj->>Proj: Compute and return EVM / PoC metrics
+    Note over Proj,Books: No WIP / revenue-recognition outbox event or Books posting is currently emitted
+    Proj-->>Checker: 200 OK (EVM metrics only)
 ```
 
 ---
