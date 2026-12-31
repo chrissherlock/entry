@@ -133,6 +133,7 @@ export function replayInventoryCosting({ costingMethod, movements } = {}) {
           }
           layer.quantity -= originalQty;
           if (layer.quantity <= EPSILON) layers.delete(layerId);
+          totalValueCents -= originalCost;
         } else {
           const originalAllocations = originalFacts.fifo?.allocations;
           if (!Array.isArray(originalAllocations) || !originalAllocations.length) {
@@ -151,6 +152,7 @@ export function replayInventoryCosting({ costingMethod, movements } = {}) {
               carryingAmountCents: cents(allocation.carryingAmountCents, 'reversal allocation carrying amount', movementId),
             });
           }
+          totalValueCents += originalCost;
         }
       } else if (Number(originalFacts.quantityDelta) > 0) {
         if (quantityOnHand + EPSILON < originalQty || totalValueCents < originalCost) {
