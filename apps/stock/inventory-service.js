@@ -786,7 +786,8 @@ export function createInventory(db, { entityId = 'default' } = {}) {
                movement_date AS movementDate, quantity_delta AS quantityDelta,
                unit_cost_cents AS unitCostCents, total_cost_cents AS totalCostCents,
                journal_entry_id AS journalEntryId, posting_status AS postingStatus,
-               costing_before_json AS costingBeforeJson, costing_after_json AS costingAfterJson
+               costing_before_json AS costingBeforeJson, costing_after_json AS costingAfterJson,
+               replay_facts_json AS replayFactsJson
         FROM inventory_movements WHERE id = ? AND ledger_id = ?
       `).get(originalId, activeLedger.id);
       if (!original) throw new HttpError('Original Stock inventory movement was not found in this ledger.', 404, 'STOCK_MOVEMENT_NOT_FOUND');
@@ -829,15 +830,30 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         WHERE id = ? AND ledger_id = ?
       `).run(Number(before.quantityOnHand), Number(before.totalValueCents), Number(before.unitCostCents), JSON.stringify(before.fifoLayers), Number(original.itemId), activeLedger.id);
       const now = utcNowIso();
+      let originalReplayFacts = null;
+      if (original.replayFactsJson) {
+        try { originalReplayFacts = JSON.parse(original.replayFactsJson); }
+        catch { throw new HttpError('The original movement replay facts are malformed; reversal cannot create valid replay lineage.', 409, 'STOCK_REPLAY_EVIDENCE_INVALID'); }
+      }
+      const reversalQuantityDelta = -Number(original.quantityDelta);
+      const reversalReplayFactsJson = createReplayFacts({
+        item, movementType: original.movementType, movementDate: validDate,
+        quantityDelta: reversalQuantityDelta, unitCostCents: Number(original.unitCostCents),
+        totalCostCents: Number(original.totalCostCents),
+        sourceActionRef: 'stock.inventory.movement_reverse',
+        operationFacts: { originalMovementId: originalId, originalReplayFacts, reason: cleanReason, reversalDate: validDate },
+        reversalOfMovementId: originalId,
+      });
       const movementInfo = db.prepare(`
         INSERT INTO inventory_movements (
           item_id, ledger_id, movement_type, movement_date, quantity_delta, unit_cost_cents,
           total_cost_cents, journal_entry_id, posting_status, costing_before_json, costing_after_json,
-          notes, created_by_username, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'pending', ?, ?, ?, ?, ?)
+          replay_facts_json, notes, created_by_username, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'pending', ?, ?, ?, ?, ?, ?)
       `).run(Number(original.itemId), activeLedger.id, original.movementType, validDate,
-        -Number(original.quantityDelta), Number(original.unitCostCents), Number(original.totalCostCents),
-        JSON.stringify(after), JSON.stringify(before), `Reversal of Stock movement #${originalId}: ${cleanReason}`.slice(0, 300),
+        reversalQuantityDelta, Number(original.unitCostCents), Number(original.totalCostCents),
+        JSON.stringify(after), JSON.stringify(before), reversalReplayFactsJson,
+        `Reversal of Stock movement #${originalId}: ${cleanReason}`.slice(0, 300),
         actor?.username || 'system', now);
       const compensatingMovementId = Number(movementInfo.lastInsertRowid);
       const posting = enqueueBooksEvent({
@@ -876,5 +892,6 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     recordInventorySale,
     recordPhysicalCount,
     reverseInventoryMovement,
+    listInventoryMovementReplayFacts,
   };
 }
