@@ -446,8 +446,16 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
             "required": [
               "sourceLineId",
               "lineNumber",
+              "quantityMilli",
+              "unitPriceCents",
               "amountCents",
-              "taxCode"
+              "taxCode",
+              "taxCodeId",
+              "taxCodeVersionId",
+              "taxRateBps",
+              "taxAppliesTo",
+              "taxIsRecoverable",
+              "taxReportCategory"
             ],
             "properties": {
               "sourceLineId": {
@@ -597,8 +605,16 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
             "required": [
               "sourceLineId",
               "lineNumber",
+              "quantityMilli",
+              "unitPriceCents",
               "amountCents",
-              "taxCode"
+              "taxCode",
+              "taxCodeId",
+              "taxCodeVersionId",
+              "taxRateBps",
+              "taxAppliesTo",
+              "taxIsRecoverable",
+              "taxReportCategory"
             ],
             "properties": {
               "sourceLineId": {
