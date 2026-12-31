@@ -32,7 +32,7 @@ A **project** (or **job**) is a time-bounded piece of work with a defined budget
 
 ### 1.2 Where `Entry.Projects` Fits in Entry.ERP
 
-`Entry.Projects` is the **authoritative job-costing, WBS, CapEx-gate, and project-profitability subledger**. It records project costs and emits cost-allocation and PoC revenue-recognition events via `project_events_outbox` to `Entry.Books`. The specification declares target workflows with Payables (contractor-bill attribution), Stock (consumed materials), Assets (CIP commissioning) and Receivables (billing hand-off); each must be distinguished from current production adapters in the implementation-status notes below.
+`Entry.Projects` is the **authoritative job-costing, WBS, CapEx-gate, and project-profitability subledger**. It currently emits `PROJECT_COST_ALLOCATED` to `Entry.Books` through `project_events_outbox`. Its EVM/PoC endpoint computes metrics, including earned-revenue and under/over-billing figures, but the inspected producer does not persist a WIP-recognition transition or enqueue a Books revenue-recognition event. The Payables, Stock, Assets and Receivables interactions below are separate hand-offs with their own owners and implementation status.
 
 ```mermaid
 flowchart LR
@@ -242,12 +242,36 @@ sequenceDiagram
     participant Books as Entry.Books
 
     Checker->>Proj: POST /projects/api/v1/projects/:id/evm-poc
-    Proj->>Proj: Compute PoC % & incremental earned revenue cents
-    Proj->>Outbox: Persist milestone + enqueue project.revenue_recognized
-    Outbox->>Books: POST /api/v1/ledger-events (Idempotency-Key)
-    Books-->>Outbox: 200 OK { books_event_id, books_journal_entry_id }
-    Proj-->>Checker: 200 OK (EVM Summary + Books Journal ID)
+    Proj->>Proj: Read project/WBS/cost state and calculate EVM/PoC metrics
+    Proj-->>Checker: 200 OK (metrics only; no WIP transition or Books event)
+    Note over Proj,Books: PROJECT_WIP_RECOGNIZED is a Books handler only on reviewed source
 ```
+
+
+### 7.1 Source-audited Projects-to-Books WIP recognition status (2027-01-01)
+
+**Disposition: NOT IMPLEMENTED as a production-reachable WIP-recognition producer.** The existence of EVM/PoC calculations, a Books handler, a contract-registry declaration or a target workflow is not evidence of a persisted recognition decision or emitted event.
+
+- `apps/projects/app.js` mounts `POST /api/v1/projects/:id/evm-poc` and calls `computeProjectEvmAndPoc()`.
+- `apps/projects/service.js::computeProjectEvmAndPoc()` reads project/WBS budgets, `project_cost_entries`, CIP cost and caller-supplied billing/estimate inputs. It calculates EVM/PoC metrics and returns an object. It does not write a recognition journal intent, update a WIP-recognition lifecycle record, insert `PROJECT_WIP_RECOGNIZED` into `project_events_outbox`, or call the dispatcher.
+- The Projects service's inspected event-emission path is `recordCostEntry()`, which emits `PROJECT_COST_ALLOCATED`. The mounted `/api/v1/outbox/dispatch` route dispatches the existing outbox; it does not create a recognition fact.
+- `src/models/accounting/ledger-events.js` accepts `PROJECT_WIP_RECOGNIZED` and shares the project cost/WIP journal-line builder for it. This is receiver capability only, not producer evidence.
+- `test/integration/modules/projects/projects-profitability-service.test.js` verifies local job quote, billable time/expense, `billUnbilledWip()` and profitability calculations. It does not test Books WIP recognition. `test/integration/cross-module/layer4-projects-investments-assets-integration.test.js` verifies mounted Projects cost allocation to Books, then manually creates an Assets record; it does not exercise WIP recognition. No reviewed Projects test establishes a mounted WIP-recognition event delivery.
+
+The EVM/PoC result currently computes `earnedRevenueCents`, `underbillingAssetCents` and `overbillingLiabilityCents` as returned metrics. These figures must not be treated as posted revenue, recognised contract assets/liabilities, or a Books acknowledgement. The business trigger, persisted state transition, event semantics, eligibility and accounting treatment remain to be defined under #1181 AC-02.2 and the wider Projects lifecycle work in #1039. CIP commissioning to Assets and billable-WIP invoicing to Receivables remain separate interactions (#1114 and #1117).
+
+### 7.2 Projects cross-module ownership boundary (source-audited 2027-01-01)
+
+| Business fact / interaction | Authoritative producer / owner | Receiver / financial effect | Current status and owner |
+|---|---|---|---|
+| Project/WBS cost entry and allocation to Books | Projects owns project/WBS attribution and local cost fact. | Books independently validates and derives the journal. | Mounted `PROJECT_COST_ALLOCATED` producer path verified under #1181 AC-01.1; delivery/retry/idempotency lifecycle remains subject to AC-02/AC-03. |
+| WIP / PoC revenue recognition | Projects must own the recognition decision and source facts; Books owns journal derivation. | Books `PROJECT_WIP_RECOGNIZED` handler exists. | No production Projects producer verified; #1181 AC-01.2 and AC-02.2. |
+| CIP commissioning / fixed-asset creation | Projects owns approved CIP/WBS source costs and commissioning approval; Assets owns fixed-asset identity/register and acceptance. | Assets creates the asset; Books handles the distinct accounting effect under its own controls. | No automatic Projects→Assets path; #1114. A test/manual API call is not a producer. |
+| Supplier invoice cost attribution | Payables owns supplier invoice and invoice-line identity/approval; Projects owns accepted WBS cost attribution and project treatment. | Projects receives the attributable source cost; Books remains authoritative for AP journal. | No line-level Payables→Projects path verified; #1115. |
+| Material request and actual consumption | Projects owns project/WBS demand; Stock owns inventory availability, physical issue and FIFO/WAC actual cost. | Stock validates/records issue and returns actual cost to Projects; Projects records WBS attribution. | Neither direction has a production adapter/source identity verified; #1116. |
+| Billable WIP invoicing | Projects owns billable source time/expense/milestone facts; Receivables owns customer invoice, tax and AR lifecycle. | Receivables creates invoice and returns authoritative invoice identity. | Current Projects `billUnbilledWip()` only changes local rows and stores a caller-supplied/default reference; no AR request/acknowledgement; #1117. |
+
+**Non-duplication rule:** a Books posting for a project cost is not supplier invoice attribution, Stock material issue, CIP commissioning, WIP revenue recognition or customer invoicing. Each is a distinct business fact with one authoritative producer and an explicit receiver acknowledgement where applicable. Do not count the same source cost again merely because it crosses another module boundary.
 
 ---
 
@@ -308,7 +332,7 @@ Base path: `/projects/api/v1`.
 | `POST /projects/:id/wbs` | Add WBS work-package elements | `projects:entry:create` |
 | `POST /wbs/:id/approve-capex-gate` | Independently approve OpEx → CapEx CIP gate | `projects:entry:approve` |
 | `POST /projects/:id/costs` | Record time, material, or subcontractor cost entry | `projects:entry:create` |
-| `POST /projects/:id/evm-poc` | Compute EVM metrics and recognise incremental PoC revenue | `projects:entry:approve` |
+| `POST /projects/:id/evm-poc` | Compute and return EVM/PoC metrics; does not persist a WIP-recognition decision or dispatch a Books event | `projects:entry:approve` |
 | `GET /outbox` · `POST /outbox/dispatch` | Inspect and recover outbox events (`#496`) | `projects:entry:approve` |
 
 ---
@@ -378,7 +402,7 @@ Base path: `/projects/api/v1`.
 | Test Layer | Suite / File Focus | Key Assertions |
 | :--- | :--- | :--- |
 | **Unit — Job Costing & EVM** | `apps/projects/job-costing.js`, `service.js` | Exact PoC % scaling, 100% cap on overrun, non-retroactive CapEx Gate enforcement. |
-| **Integration — Outbox & Books** | `apps/projects/app.js` | Atomic cost/revenue persistence + outbox enqueue, idempotent replay, Books journal acks. |
+| **Integration — Outbox & Books** | `test/integration/cross-module/layer4-projects-investments-assets-integration.test.js` | Mounted cost-entry → Projects outbox → Books delivery is exercised; this does not cover WIP recognition. |
 | **Architecture & SoD** | `test/architecture/module-registry/*`, `permission-graph.js` | `SOD-MED-03`, `SOD-HIGH-03`, and `SOD-CRIT-02` enforcement. |
 
 ---

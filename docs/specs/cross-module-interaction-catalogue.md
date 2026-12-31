@@ -3032,3 +3032,23 @@ Per [ADR-0036](../adr/0036-module-scoped-permission-isolation-and-inter-module-t
 - **Module-owned route guards:** Local module API routes must authorise exclusively via their own module's subrole/capability rather than foreign Books permissions (`apps/loans/app.js` uses `loans:facility:viewer`; `apps/leases/app.js` uses `leases:contract:viewer`; Stock reversal/recovery is tracked separately in `#1211`).
 - **Trusted reference pickers:** Foreign reference lookups (`books:tax_code`, `treasury:account`, `projects:project`, `stock:item`) are exposed through `GET /api/v1/modules/:module/pickers/:pickerKey` (`src/models/auth/reference-pickers.js`), backed by inter-module trust and minimal non-sensitive field projection.
 - **Payables → Assets capital purchases (`#1183`):** Upgraded from `DECLARED ONLY / MANUAL-OR-PLANNED` to **IMPLEMENTED & VERIFIED** (`PAYABLES_CAPITAL_PURCHASE_REQUESTED` / `PAYABLES_CAPITAL_PURCHASE_REVERSED` v1.0, signed `X-Entry-Module-Auth` receiver at `POST /assets/api/v1/capital-purchase-requests`, `asset_acquisition_requests` & `asset_source_links`, downstream `ASSET_CAPITALIZED` Books outbox linkage; verified by `test/integration/cross-module/payables-assets-capital-purchase.test.js`).
+
+
+### Projects ↔ Books WIP-recognition source audit — 2027-01-01
+
+**AC-01.2 disposition: NOT IMPLEMENTED as a production-reachable producer.** `apps/projects/app.js` mounts `POST /api/v1/projects/:id/evm-poc` and calls `computeProjectEvmAndPoc()`. `apps/projects/service.js::computeProjectEvmAndPoc()` reads project/WBS/cost state and returns EVM/PoC calculations (`earnedRevenueCents`, `underbillingAssetCents`, `overbillingLiabilityCents`); it performs no recognition-state persistence and emits no `PROJECT_WIP_RECOGNIZED` outbox row. `recordCostEntry()` is the reviewed Projects producer for `PROJECT_COST_ALLOCATED`. `src/models/accounting/ledger-events.js` accepts `PROJECT_WIP_RECOGNIZED` as a Books receiver event, but handler presence does not establish a producer. `projects-profitability-service.test.js` covers local billable-WIP calculations/billing; the mounted Layer 4 test covers cost allocation to Books and manually creates an Asset, not WIP recognition. No reviewed test demonstrates a mounted WIP-recognition producer-to-Books path.
+
+The EVM/PoC metrics are not posted revenue or recognised contract-asset/liability balances. The recognition trigger, durable state transition, distinct business fact, eligibility and accounting treatment remain open for #1181 AC-02.2 and #1039. Keep CIP commissioning (#1114) and billable-WIP invoicing (#1117) separate.
+
+### Projects ownership boundary confirmed for AC-01.3
+
+| Fact / hand-off | Source authority | Receiver authority | Current production disposition | Owner |
+|---|---|---|---|---|
+| Project/WBS cost allocation to Books | Projects owns project/WBS attribution and cost entry. | Books validates and derives the journal. | `PROJECT_COST_ALLOCATED` mounted producer path verified under #1181 AC-01.1. | #1181 |
+| WIP / PoC revenue recognition to Books | Projects owns recognition decision and source facts. | Books owns journal derivation. | Books handler exists; no Projects producer verified. | #1181 AC-01.2 / #1039 |
+| CIP commissioning to Assets | Projects owns approved CIP source costs and commissioning decision. | Assets owns fixed-asset record; Books owns accounting effect. | No automatic Projects→Assets producer; manual Assets API call in Layer 4 test only. | #1114 |
+| Supplier invoice cost attribution to Projects | Payables owns invoice/line and approval; Projects owns accepted WBS attribution. | Projects receives source cost; Books retains AP journal authority. | No line-level adapter/source identity. | #1115 |
+| Project material request and actual Stock consumption | Projects owns WBS demand; Stock owns physical issue and actual FIFO/WAC cost. | Stock validates/records issue; Projects records returned WBS cost. | No request or actual-cost producer path. | #1116 |
+| Billable WIP to Receivables | Projects owns billable time/expense/milestone facts. | Receivables owns customer invoice, tax and AR lifecycle. | Local `billUnbilledWip()` marks rows BILLED and stores `invoiceRef`; no AR API call/acknowledgement. | #1117 |
+
+These are separate facts, not alternate descriptions of one “project cost” event. A source cost must not be double-counted when attributed, consumed, capitalised, recognised or invoiced across module boundaries. Books remains the sole journal authority.
