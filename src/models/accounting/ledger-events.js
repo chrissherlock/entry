@@ -2138,7 +2138,16 @@ export function createLedgerEventsService(db, ledger) {
         ledgerId: Number(resolvedLedger.id),
         effectiveDate: validDate,
         payload,
-      }, { supportedEventTypes: SUPPORTED_LEDGER_EVENT_TYPES });
+      }, {
+        // Configured posting-rule event types are explicit Books registrations too;
+        // keep those ledger-scoped extensions while rejecting unregistered names.
+        supportedEventTypes: [
+          ...SUPPORTED_LEDGER_EVENT_TYPES,
+          ...db.prepare(
+            'SELECT DISTINCT event_type FROM posting_rules WHERE ledger_id = ? AND is_active = 1'
+          ).all(Number(resolvedLedger.id)).map((row) => row.event_type),
+        ],
+      });
       if (!schemaCheck.valid) {
         throw new LedgerError(
           `Ledger event "${rawType}" failed schema validation: ${schemaCheck.errors.join('; ')}`,
