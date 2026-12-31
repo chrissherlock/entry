@@ -161,7 +161,7 @@ export const STOCK_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
     contractId: 'books.event.stock.inventory.purchased.v1',
     eventType: 'STOCK_INVENTORY_PURCHASED',
     schemaId: 'entry://schemas/books/ledger-event/stock.inventory.purchased/v1',
-    schemaSha256: '42a2ca68b54504d2cdfded512ae73368b92cf817d4aeb1f25081be6427ebfad4',
+    schemaSha256: '5a539b1a0da3110f0721557d1fab8441b71bf25ebfac654487244c6f0c87a1ab',
     implementationStatus: 'PARTIAL',
     producers: [{
       module: 'entry.stock',
@@ -185,7 +185,7 @@ export const STOCK_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
         movementId: { type: 'integer', minimum: 1 },
         itemId: { type: 'integer', minimum: 1 },
         sku: { type: 'string', minLength: 1 },
-        quantity: { type: 'number', minimum: 0.0000001 },
+        quantity: { type: 'number', exclusiveMinimum: 0 },
         unitCostCents: { type: 'integer', minimum: 1 },
         amountCents: { type: 'integer', minimum: 1 },
         inventoryAccountId: { type: 'integer', minimum: 1 },
@@ -197,7 +197,7 @@ export const STOCK_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
     contractId: 'books.event.stock.inventory.sold.v1',
     eventType: 'STOCK_INVENTORY_SOLD',
     schemaId: 'entry://schemas/books/ledger-event/stock.inventory.sold/v1',
-    schemaSha256: '2785ccb5fa99b51736e43ca95a430cad797ac5b67d8d3506e000806cb16e602f',
+    schemaSha256: '66716b3893ab5ae7165106c2f8754b4aa11ef12e166f9334d5d584fdb254d83c',
     implementationStatus: 'PARTIAL',
     producers: [{
       module: 'entry.stock',
