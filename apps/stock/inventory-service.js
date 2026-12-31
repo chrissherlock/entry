@@ -588,6 +588,14 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     const resolvedMovementId = requireStrictPositiveId(movementId, 'Corrected Stock Movement');
     const resolvedLedgerId = requireStrictPositiveId(ledgerId, 'Ledger');
     const item = getInventoryItem(resolvedItemId, resolvedLedgerId);
+    if (!COSTING_METHODS.includes(item.costingMethod)) {
+      throw new HttpError(
+        'The corrected Stock item has an unsupported immutable costing method.',
+        409,
+        'STOCK_COST_REVALUATION_COSTING_METHOD_INVALID',
+        { itemId: item.id, costingMethod: item.costingMethod }
+      );
+    }
     const sourceMovement = db.prepare(`
       SELECT id
       FROM inventory_movements
@@ -608,6 +616,19 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       movements,
       correction: { ...correction, movementId: resolvedMovementId },
     });
+    if (baseline.costingMethod !== item.costingMethod ||
+        correctedReplay.costingMethod !== item.costingMethod) {
+      throw new HttpError(
+        'Baseline and corrected Stock replays must use the item\'s immutable costing method.',
+        409,
+        'STOCK_COST_REVALUATION_COSTING_METHOD_INVALID',
+        {
+          itemCostingMethod: item.costingMethod,
+          baselineCostingMethod: baseline.costingMethod,
+          correctedCostingMethod: correctedReplay.costingMethod,
+        }
+      );
+    }
     const movementById = new Map(movements.map((movement) => [movement.movementId, movement]));
     const affectedIssueMovementIds = [];
     for (const issue of correctedReplay.issueCosts) {
