@@ -57,7 +57,9 @@ These rules include the immediate stop-work and root-cause response for flaky or
 
 For issue work, `AGENTS.md` and the canonical issue-tracking standard require one independently testable behaviour per acceptance criterion. If two behaviours can pass or fail separately, agents must create separate criteria and checkboxes. This applies to all agents, including Claude, Gemini, GitHub Copilot, Cursor, Cline, Windsurf and Antigravity. Agents must audit existing criteria for over-bundling before implementation.
 
-Use one granular gate per execution cycle. Complete it, update the GitHub issue, and record its evidence. Then report the changes, tests, and results. Continue with the next authorised gate. Do not mark a gate VERIFIED until all required CI checks pass. While CI runs, prepare the next gate through read-only review. Start later implementation only when it is independent and isolated on another branch or worktree. See [AGENTS.md](../../AGENTS.md) and the [issue-tracking and AI workflow standard](../../devdocs/development/issue-tracking-and-ai-workflow.md) for full rules.
+Use one granular gate per execution cycle. Complete it, update the GitHub issue, and record its evidence. Then report the changes, tests, and results. Continue with the next authorised gate.
+
+Do not mark a gate VERIFIED until all required CI checks pass. While CI runs, prepare the next gate through read-only review. Start later implementation only when it is independent and isolated on another branch or worktree. See [AGENTS.md](../../AGENTS.md) and the [issue-tracking and AI workflow standard](../../devdocs/development/issue-tracking-and-ai-workflow.md) for full rules.
 
 The test must return to required CI after repair. Every AI tool must follow these rules through its `AGENTS.md` pointer. Do not copy policy text into another instruction file.
 
