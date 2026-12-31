@@ -239,6 +239,7 @@ test('#1274 AC-01: Novated opening and reversal schemas match the dedicated Book
   const reversal = LEASE_LEDGER_EVENT_SCHEMA_REGISTRATIONS.LEASE_NOVATED_OPENING_REVERSED.schema;
   const openingResult = validateAgainstSchema(opening, sourceBackedPayloads.LEASE_NOVATED_OPENING_RECORDED);
   assert.equal(openingResult.valid, true, openingResult.errors.join('; '));
+  assert.equal(validateAgainstSchema(opening, { ...sourceBackedPayloads.LEASE_NOVATED_OPENING_RECORDED, openingPoolCents: 0, poolAssetAccountId: null }).valid, true);
   const reversalResult = validateAgainstSchema(reversal, sourceBackedPayloads.LEASE_NOVATED_OPENING_REVERSED);
   assert.equal(reversalResult.valid, true, reversalResult.errors.join('; '));
 
