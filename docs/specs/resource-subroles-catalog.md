@@ -430,7 +430,9 @@ Across all **13 modules**, the **30 resource groups** yield **157 valid subroles
 | 2 | Permission Graph Auditor | `read` | Access Viewer | Clean | Inspect DAG diagnostics, SoD matrices, and projection traces |
 
 
-### Stock Resource Subroles (ADR-0035)
+### Stock Resource Subroles
+
+**Current enforcement boundary:** The canonical catalogue defines available Stock subroles, but this does not mean every Stock endpoint enforces them. Current route enforcement covers item/movement reads, posted-movement reversal and outbox inspection/recovery. Item creation and purchase/sale/count retain the legacy `journal.create` guard; consumables, warehouse, adjustment, landed-cost and reconciliation routes are authenticated-only. See the Entry.Stock API route-gate table for the exact current state. (ADR-0035)
 
 - `stock:item:viewer` — includes Stock item read/lookup and authorises item inspection.
 - `stock:movement:viewer` — includes Stock movement read/lookup and authorises immutable movement-history inspection.
