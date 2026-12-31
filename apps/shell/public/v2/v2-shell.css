@@ -510,17 +510,10 @@ a {
   color: var(--ux-text-secondary);
 }
 
-/* ── Zero-Orphan Balanced Card Grids (.v2-metrics-strip & .v2-balanced-card-grid) ──
- * Uses a 6-column CSS Grid on desktop (> 900px) so ANY card count N >= 1 is
- * mathematically balanced with zero trailing empty holes:
- *   N=1 -> 1 full-width (span 6)
- *   N=2 -> 2 equal halves (span 3)
- *   N=3 -> 3 equal thirds (span 2)
- *   N=4 -> 2x2 equal grid (span 3)
- *   3n+2 (5, 8, 11...) -> full 3-card rows + 2 equal half-width cards on last row
- *   3n+1 (7, 10...)    -> full 3-card rows + 1 full-width card on last row
- * Tablet (561px–900px): 2-column grid with last odd card spanning 1 / -1.
- * Phone  (<= 560px):    1-column stacked full-width cards.
+/* ── Equal-Weight Zero-Orphan Card Grids (.v2-metrics-strip & .v2-balanced-card-grid) ──
+ * 3-card strips transition cleanly from 3-across (> 760px) straight to 1-across (<= 760px)
+ * so every card keeps identical width and visual weight with zero 2+1 orphan holes.
+ * 2-card and 4-card strips stay 2-across / 2x2 down to 560px, then 1-across.
  */
 .v2-metrics-strip,
 .v2-balanced-card-grid {
@@ -534,13 +527,11 @@ a {
   grid-column: span 2;
 }
 
-/* N = 1: single card fills full width */
 .v2-metrics-strip > :first-child:last-child,
 .v2-balanced-card-grid > :first-child:last-child {
   grid-column: 1 / -1;
 }
 
-/* N = 2 or N = 4: 2 equal halves per row (2x1 or 2x2) */
 .v2-metrics-strip:has(> :nth-child(2):last-child) > *,
 .v2-metrics-strip:has(> :nth-child(4):last-child) > *,
 .v2-balanced-card-grid:has(> :nth-child(2):last-child) > *,
@@ -548,39 +539,24 @@ a {
   grid-column: span 3;
 }
 
-/* N = 5, 8, 11... (3n+2): last two cards split the final row evenly (3 + 3) */
-.v2-metrics-strip > :nth-child(3n + 1):nth-last-child(2),
-.v2-metrics-strip > :nth-child(3n + 2):last-child,
-.v2-balanced-card-grid > :nth-child(3n + 1):nth-last-child(2),
-.v2-balanced-card-grid > :nth-child(3n + 2):last-child {
-  grid-column: span 3;
-}
-
-/* N = 7, 10, 13... (3n+1, excluding N=4 above): final card spans full width */
-.v2-metrics-strip:not(:has(> :nth-child(4):last-child)) > :nth-child(3n + 1):last-child,
-.v2-balanced-card-grid:not(:has(> :nth-child(4):last-child)) > :nth-child(3n + 1):last-child {
-  grid-column: 1 / -1;
-}
-
 @media (max-width: 900px) {
-  .v2-metrics-strip,
-  .v2-balanced-card-grid {
+  .v2-metrics-strip:not(:has(> :nth-child(3):last-child)),
+  .v2-balanced-card-grid:not(:has(> :nth-child(3):last-child)) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .v2-metrics-strip > *,
-  .v2-metrics-strip:has(> :nth-child(2):last-child) > *,
-  .v2-metrics-strip:has(> :nth-child(4):last-child) > *,
-  .v2-metrics-strip > :nth-child(3n + 1):nth-last-child(2),
-  .v2-metrics-strip > :nth-child(3n + 2):last-child,
-  .v2-balanced-card-grid > *,
-  .v2-balanced-card-grid:has(> :nth-child(2):last-child) > *,
-  .v2-balanced-card-grid:has(> :nth-child(4):last-child) > *,
-  .v2-balanced-card-grid > :nth-child(3n + 1):nth-last-child(2),
-  .v2-balanced-card-grid > :nth-child(3n + 2):last-child {
+  .v2-metrics-strip:not(:has(> :nth-child(3):last-child)) > *,
+  .v2-balanced-card-grid:not(:has(> :nth-child(3):last-child)) > * {
     grid-column: span 1;
   }
-  .v2-metrics-strip > :nth-child(odd):last-child,
-  .v2-balanced-card-grid > :nth-child(odd):last-child {
+}
+
+@media (max-width: 760px) {
+  .v2-metrics-strip:has(> :nth-child(3):last-child),
+  .v2-balanced-card-grid:has(> :nth-child(3):last-child) {
+    grid-template-columns: 1fr;
+  }
+  .v2-metrics-strip:has(> :nth-child(3):last-child) > *,
+  .v2-balanced-card-grid:has(> :nth-child(3):last-child) > * {
     grid-column: 1 / -1;
   }
 }
@@ -591,9 +567,7 @@ a {
     grid-template-columns: 1fr;
   }
   .v2-metrics-strip > *,
-  .v2-metrics-strip > :nth-child(odd):last-child,
-  .v2-balanced-card-grid > *,
-  .v2-balanced-card-grid > :nth-child(odd):last-child {
+  .v2-balanced-card-grid > * {
     grid-column: 1 / -1;
   }
 }
@@ -1898,14 +1872,14 @@ select.v2-input {
 
 .v2-metric-foot {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  flex: 1 1 auto;
+  margin-top: 2px;
   padding-top: 10px;
   border-top: 1px solid var(--ux-border);
   font-size: var(--text-xs);
-  flex-wrap: wrap;
 }
 
 .v2-metric-sub {
@@ -1913,6 +1887,7 @@ select.v2-input {
 }
 
 .v2-metric-link {
+  margin-top: auto;
   border: none;
   background: transparent;
   padding: 0;

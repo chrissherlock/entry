@@ -415,15 +415,10 @@ All 16 Canonical Screens and utility views reuse [`packages/shared-ui/`](../../p
   2. One concise line of **grounding context** (e.g., account/bill/supplier counts, variance status, or GL tie-out note).
   3. One **functional drill-down link** (e.g., `Chart of Accounts →`, `POs & Receipts →`, `View Ledger →`) that jumps straight to the relevant tab or ledger.
   *Careful enrichment constraint:* never overload cards with multi-row tables, sparkline clutter, redundant metrics (`Total Records`), or pills — every extra element must directly serve orientation or navigation.
-- **Zero-Orphan Card Grid Balancing (`.v2-metrics-strip` & `.v2-balanced-card-grid`):** Odd-count card grids MUST NEVER leave an awkward trailing orphan card with an empty hole beside it. All KPI strips and summary card grids use a **6-column CSS Grid** on desktop (`> 900px`) with automatic span balancing:
-  - `N = 1`: single full-width card (`1 / -1`).
-  - `N = 2` or `N = 4`: equal half-width cards (`span 3` → `2×1` or `2×2`).
-  - `N = 3, 6, 9...`: equal third-width cards (`span 2` → 3 per row).
-  - `N = 5, 8, 11...` (`3n + 2`): full 3-card rows followed by **two equal half-width cards** (`span 3` each) on the final row.
-  - `N = 7, 10, 13...` (`3n + 1`): full 3-card rows followed by **one full-width summary card** (`1 / -1`) on the final row.
-  - **Tablet (`561px – 900px`):** `2-column` grid where any final odd card (`:nth-child(odd):last-child`) spans full width (`1 / -1`).
-  - **Phone (`<= 560px`):** `1-column` stacked full-width cards.
-  - All card footers (`.v2-metric-foot`) pin to the bottom baseline (`margin-top: auto`) so adjacent cards align evenly regardless of content wrapping.
+- **Equal-Weight Zero-Orphan Card Grid Balancing (`.v2-metrics-strip` & `.v2-balanced-card-grid`):** Card strips MUST maintain equal visual weight across peer cards without trailing `2 + 1` orphan holes or staggered divider lines:
+  - **3-card strips:** Transition directly from `3-across` (`> 760px`) to `1-across` stacked (`<= 760px`) so all 3 equal-peer cards always keep identical width and visual weight (never stretching a 3rd peer card to `2×` hero width).
+  - **2-card & 4-card strips:** `2-across` / `2×2` down to `560px`, then `1-across` stacked.
+  - **Aligned Card Hairlines:** `.v2-metric-foot` stacks vertically (`flex-direction: column`) with its `border-top` positioned immediately below the headline value so horizontal hairlines line up pixel-for-pixel across adjacent cards, while `.v2-metric-link` pins cleanly to the bottom (`margin-top: auto`).
 
 ### 12.6 Role-to-UI Mapping Matrix
 | Persona / Duty | Visible Shell & Sidebar | Top Action Bar & Domain Tabs | Consequential Action UX |
