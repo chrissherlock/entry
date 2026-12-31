@@ -836,6 +836,87 @@ test('shared outbox refuses reserved header overrides before dispatch', async ()
   } finally { db.close(); }
 });
 
+test('shared outbox keeps unresolved aggregate predecessors blocking later unfiltered candidates', () => {
+  const { db, persistence } = createEligibilityTestOutbox('unfiltered_aggregate_order_outbox', [
+    { idempotencyKey: 'predecessor', eventType: 'STOCK_INVENTORY_PURCHASED', aggregateId: 901, status: 'failed', attempts: 1 },
+    { idempotencyKey: 'successor', eventType: 'STOCK_INVENTORY_PURCHASED', aggregateId: 901 },
+  ]);
+  try {
+    const now = '2027-01-01T00:00:00.000Z';
+    const candidates = persistence.listCandidates({ now, limit: 2 });
+    assert.deepEqual(candidates.map(row => row.idempotency_key), ['predecessor', 'successor']);
+    const successor = candidates[1];
+    const before = db.prepare('SELECT status, attempts, lease_token, lease_expires_at FROM unfiltered_aggregate_order_outbox WHERE id = ?').get(successor.id);
+
+    assert.equal(persistence.claim({
+      candidate: successor,
+      now,
+      leaseExpiresAt: '2027-01-01T00:02:00.000Z',
+    }), null, 'an unresolved predecessor must block a later unfiltered candidate');
+    assert.deepEqual(
+      db.prepare('SELECT status, attempts, lease_token, lease_expires_at FROM unfiltered_aggregate_order_outbox WHERE id = ?').get(successor.id),
+      before,
+      'a blocked successor must not acquire a lease or consume an attempt'
+    );
+
+    db.prepare("UPDATE unfiltered_aggregate_order_outbox SET status = 'posted' WHERE idempotency_key = 'predecessor'").run();
+    assert.ok(persistence.claim({
+      candidate: successor,
+      now,
+      leaseExpiresAt: '2027-01-01T00:02:00.000Z',
+    }), 'the successor becomes claimable after its predecessor reaches a terminal state');
+  } finally {
+    db.close();
+  }
+});
+
+test('shared outbox event-type filtering does not bypass an excluded unresolved aggregate predecessor', () => {
+  const { db, persistence } = createEligibilityTestOutbox('filtered_aggregate_order_outbox', [
+    { idempotencyKey: 'excluded_predecessor', eventType: 'STOCK_INVENTORY_COST_REVALUED', aggregateId: 902, status: 'failed', attempts: 2 },
+    { idempotencyKey: 'eligible_successor', eventType: 'STOCK_INVENTORY_PURCHASED', aggregateId: 902 },
+  ]);
+  try {
+    const now = '2027-01-01T00:00:00.000Z';
+    const eligibleEventTypes = ['STOCK_INVENTORY_PURCHASED'];
+    const candidates = persistence.listCandidates({ now, limit: 1, eligibleEventTypes });
+    assert.deepEqual(
+      candidates.map(row => row.idempotency_key),
+      ['eligible_successor'],
+      'the filtered scan must return the eligible successor without returning the excluded predecessor'
+    );
+    const successor = candidates[0];
+    const before = db.prepare('SELECT status, attempts, lease_token, lease_expires_at FROM filtered_aggregate_order_outbox WHERE id = ?').get(successor.id);
+    const predecessorBefore = db.prepare('SELECT status, attempts, lease_token, lease_expires_at FROM filtered_aggregate_order_outbox WHERE idempotency_key = ?').get('excluded_predecessor');
+
+    assert.equal(persistence.claim({
+      candidate: successor,
+      now,
+      leaseExpiresAt: '2027-01-01T00:02:00.000Z',
+      eligibleEventTypes,
+    }), null, 'an excluded but unresolved predecessor must still block the eligible successor');
+    assert.deepEqual(
+      db.prepare('SELECT status, attempts, lease_token, lease_expires_at FROM filtered_aggregate_order_outbox WHERE id = ?').get(successor.id),
+      before,
+      'a blocked successor must not acquire a lease or consume an attempt'
+    );
+    assert.deepEqual(
+      db.prepare('SELECT status, attempts, lease_token, lease_expires_at FROM filtered_aggregate_order_outbox WHERE idempotency_key = ?').get('excluded_predecessor'),
+      predecessorBefore,
+      'filtering and the blocked claim must not mutate the excluded predecessor'
+    );
+
+    db.prepare("UPDATE filtered_aggregate_order_outbox SET status = 'posted' WHERE idempotency_key = 'excluded_predecessor'").run();
+    assert.ok(persistence.claim({
+      candidate: successor,
+      now,
+      leaseExpiresAt: '2027-01-01T00:02:00.000Z',
+      eligibleEventTypes,
+    }), 'the eligible successor becomes claimable after its excluded predecessor reaches a terminal state');
+  } finally {
+    db.close();
+  }
+});
+
 test('shared outbox preserves aggregate order and does not pre-lease later batch rows', async () => {
   const db = openStockDatabase(':memory:');
   try {
