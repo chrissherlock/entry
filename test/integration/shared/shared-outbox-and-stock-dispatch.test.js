@@ -7,6 +7,7 @@ import { createBooksOutboxAdapter, createSqliteOutboxPersistenceAdapter, dispatc
 import { createRequestTracing } from '../../../src/middleware/request-tracing.js';
 import { openLeasingDatabase } from '../../../apps/leasing/db.js';
 import { dispatchLeasingOutbox } from '../../../apps/leasing/outbox-dispatcher.js';
+import { dispatchStockInventoryOutbox, STOCK_INVENTORY_SUPPORTED_EVENT_TYPES } from '../../../apps/stock/outbox-dispatcher.js';
 
 function waitForOutboxSignal(signal, { label, timeoutMs = 5000, diagnostics }) {
   let timeout;
@@ -502,45 +503,62 @@ test('shared outbox candidate selection treats explicit null event-type eligibil
   }
 });
 
-test('Stock inventory dispatch filters staged event types before the candidate batch limit', async () => {
+test('Stock production inventory dispatcher delivers every currently supported posting event type', async () => {
   const db = openStockDatabase(':memory:');
   try {
-    db.prepare(`
+    assert.deepEqual(STOCK_INVENTORY_SUPPORTED_EVENT_TYPES, [
+      'STOCK_INVENTORY_PURCHASED',
+      'STOCK_INVENTORY_SOLD',
+      'STOCK_INVENTORY_COUNT_ADJUSTED',
+      'STOCK_INVENTORY_MOVEMENT_REVERSED',
+    ]);
+
+    const insert = db.prepare(`
       INSERT INTO stock_inventory_outbox (
         idempotency_key, request_key, request_payload_hash, event_type, entity_id, ledger_id,
         aggregate_id, effective_date, external_ref, description, payload_json
-      ) VALUES
-        ('stock_staged_revaluation', 'stock_req_revaluation', 'hash-revaluation', 'STOCK_INVENTORY_COST_REVALUED', 'default', 1, 820, '2026-12-31', 'ref-revaluation', 'Staged revaluation', '{}'),
-        ('stock_enabled_purchase', 'stock_req_purchase', 'hash-purchase', 'STOCK_INVENTORY_PURCHASED', 'default', 1, 821, '2026-12-31', 'ref-purchase', 'Purchase', '{}')
-    `).run();
+      ) VALUES (?, ?, ?, ?, 'default', 1, ?, '2026-12-31', ?, ?, '{}')
+    `);
+    STOCK_INVENTORY_SUPPORTED_EVENT_TYPES.forEach((eventType, index) => {
+      const suffix = String(index + 1);
+      insert.run(
+        `stock_supported_${suffix}`,
+        `stock_req_supported_${suffix}`,
+        `hash-supported-${suffix}`,
+        eventType,
+        821 + index,
+        `ref-supported-${suffix}`,
+        `Supported ${eventType}`,
+      );
+    });
 
-    const excludedBefore = db.prepare("SELECT * FROM stock_inventory_outbox WHERE idempotency_key = 'stock_staged_revaluation'").get();
     const sentEventTypes = [];
-    const result = await dispatchSharedOutbox(db, {
-      tableName: 'stock_inventory_outbox',
-      sourceSystem: 'entry.stock',
+    let acknowledgementId = 8200;
+    const result = await dispatchStockInventoryOutbox(db, {
       erpBooksBaseUrl: 'http://books.local',
+      ledgerId: 1,
       traceContext: { ledgerId: '1' },
-      limit: 1,
-      eligibleEventTypes: ['STOCK_INVENTORY_PURCHASED'],
+      limit: STOCK_INVENTORY_SUPPORTED_EVENT_TYPES.length,
       fetchImpl: async (_url, options) => {
         sentEventTypes.push(JSON.parse(options.body).eventType);
-        return { ok: true, status: 201, json: async () => ({ eventId: 8201, journalEntryId: 9201 }) };
+        acknowledgementId += 1;
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({ eventId: acknowledgementId, journalEntryId: acknowledgementId + 1000 }),
+        };
       },
     });
 
-    assert.equal(result.processed, 1);
-    assert.equal(result.posted, 1);
-    assert.deepEqual(sentEventTypes, ['STOCK_INVENTORY_PURCHASED']);
-    const excludedAfter = db.prepare("SELECT * FROM stock_inventory_outbox WHERE idempotency_key = 'stock_staged_revaluation'").get();
-    assert.deepEqual({ ...excludedAfter }, { ...excludedBefore }, 'excluded event remains byte-for-byte unchanged');
-    const delivered = db.prepare("SELECT status, attempts, ledger_event_id, journal_entry_id FROM stock_inventory_outbox WHERE idempotency_key = 'stock_enabled_purchase'").get();
-    assert.deepEqual({ ...delivered }, {
-      status: 'posted',
-      attempts: 1,
-      ledger_event_id: 8201,
-      journal_entry_id: 9201,
-    });
+    assert.equal(result.processed, STOCK_INVENTORY_SUPPORTED_EVENT_TYPES.length);
+    assert.equal(result.posted, STOCK_INVENTORY_SUPPORTED_EVENT_TYPES.length);
+    assert.deepEqual(sentEventTypes, STOCK_INVENTORY_SUPPORTED_EVENT_TYPES);
+    const delivered = db.prepare(
+      'SELECT event_type, status, attempts, ledger_event_id, journal_entry_id FROM stock_inventory_outbox ORDER BY id'
+    ).all();
+    assert.deepEqual(delivered.map((row) => row.event_type), STOCK_INVENTORY_SUPPORTED_EVENT_TYPES);
+    assert.ok(delivered.every((row) => row.status === 'posted' && row.attempts === 1));
+    assert.ok(delivered.every((row) => Number.isSafeInteger(row.ledger_event_id) && Number.isSafeInteger(row.journal_entry_id)));
   } finally {
     db.close();
   }
