@@ -56,10 +56,10 @@ Schema classification is based on the actual `buildLedgerEventPayloadSchema()` i
 
 | Event type | Producer / outbox (source-audited registry) | Current disposition | Follow-up | Current payload-schema behaviour |
 |---|---|---|---|---|
-| `lease.accepted` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.commenced` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.schedule_posted` | apps/leasing/public/leasing-app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.modified` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `lease.accepted` | apps/leasing/app.js · shared /api/v1/contracts/:id/events route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `lease.commenced` | apps/leasing/app.js · shared /api/v1/contracts/:id/events route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `lease.schedule_posted` | apps/leasing/public/leasing-app.js → apps/leasing/app.js shared event route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `lease.modified` | apps/leasing/app.js · shared /api/v1/contracts/:id/events route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
 | `lease.rate_adjusted` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
 | `lease.casualty_settled` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
 | `lease.terminated_early` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
