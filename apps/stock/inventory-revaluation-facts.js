@@ -108,8 +108,13 @@ export function deriveStockCostRevaluationFacts({
 
   let downstreamIssueDeltaCents = 0;
   const payloadFacts = [];
+  const seenIssueMovementIds = new Set();
   for (const issue of correctedReplay.issueCosts) {
     const movementId = Number(issue.movementId);
+    if (seenIssueMovementIds.has(movementId)) {
+      fail('Stock replay returned duplicate issue-cost results.', 'STOCK_COST_REVALUATION_REPLAY_INVALID', { movementId });
+    }
+    seenIssueMovementIds.add(movementId);
     if (movementId <= resolvedCorrectedMovementId) continue;
     const movement = evidenceById.get(movementId);
     if (!movement || Number(movement.facts?.quantityDelta) >= 0 ||
@@ -131,7 +136,13 @@ export function deriveStockCostRevaluationFacts({
       fail('The aggregate downstream issue delta exceeds safe integer-cent precision.', 'STOCK_COST_REVALUATION_CONSERVATION_FAILED');
     }
 
-    if (costDeltaCents === 0 || movement.postingStatus !== 'posted') continue;
+    if (costDeltaCents === 0) continue;
+    if (movement.postingStatus !== 'posted') {
+      if (movement.outboxStatus === 'posted' || movement.booksEventId != null || movement.journalEntryId != null) {
+        fail('Stock movement and Books acknowledgement disagree about whether a downstream issue is posted.', 'STOCK_COST_REVALUATION_LINEAGE_INVALID', { movementId });
+      }
+      continue;
+    }
     const issuePosting = requirePostingPair(movement, ISSUE_EVENT_TYPES, 'affected issue');
     payloadFacts.push(Object.freeze({
       eventType: 'STOCK_INVENTORY_COST_REVALUED',
