@@ -71,18 +71,19 @@ Seven thin pointer files connect other AI tools to the source:
 
 Keep each pointer short. Put all policy text in `AGENTS.md`. Keep vocabulary data in `.ste-dictionary.yaml`.
 
-## Granular acceptance-gate execution
+## Dependency-driven parallel acceptance-gate execution
 
-The authoritative AI rule is in `AGENTS.md`. The canonical issue-resolution standard defines the same controlled cadence. Complete one granular gate at a time:
+The authoritative AI rule is in `AGENTS.md`. The canonical issue-resolution standard defines the same dependency-driven policy. One independently testable behaviour per criterion remains mandatory; one-gate-at-a-time implementation does not.
 
-1. Complete the current gate and run focused tests.
-2. Update and re-fetch the GitHub issue and its progress evidence.
-3. Pause and report exactly what changed, what was tested, the result, the evidence and CI state. Then submit the change for CI.
-4. While CI runs, inspect dependencies and prepare a bounded plan for the next gate, but do not implement it.
-5. Advance only after all required CI passes for the exact current commit/PR head.
-6. On failure, cancellation or flaky tests, stop and resolve/rerun the current gate before advancing.
+1. Map acceptance gates and child issues as a dependency graph. Identify genuine prerequisites, shared files/resources, ownership, branch boundaries and integration checks.
+2. Implement and verify independent, unblocked lanes in parallel where changes can be safely isolated. Use separate branches/PRs where practical; serialize only genuine dependencies or shared-resource conflicts.
+3. Keep each gate's stable ID, pass condition, checkbox and evidence independent, even when implementation or test runs are batched.
+4. Update the issue and its progress dashboard as each gate obtains its own required evidence. Report meaningful gate/PR completions without waiting for unrelated lanes.
+5. Run required CI for every PR's exact current head. Independent PR CI may run concurrently. Rebase/merge-base changes require affected checks to run again.
+6. After integration, run required combined regression, accounting, compatibility and full-suite checks. Do not accept parent outcomes until integration evidence passes.
+7. If a lane fails, is cancelled or reveals flaky tests, stop that lane and its dependants, diagnose and repair it, and obtain green exact-head evidence. Other demonstrably isolated lanes may continue.
 
-The report is a transparency pause, not a request for another prompt. Parallel CI jobs are appropriate when they validate the same unchanged commit. Overlapping implementation of successive gates is not.
+The report is a transparency update, not a request for another prompt. Do not expand scope, combine independent acceptance behaviours, create conflicting edits to shared files, bypass dependencies or mark gates VERIFIED without their own evidence.
 ## Checks
 
 Run both checks after edits to documentation, user-facing text or AI directives.
