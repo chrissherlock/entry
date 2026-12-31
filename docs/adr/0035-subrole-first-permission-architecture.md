@@ -22,7 +22,7 @@ Entry.ERP adopts a **Subrole-First Permission Architecture** delivered across th
 ### Wave 1 — Canonical Backend `SUBROLE_REGISTRY` & Custom Role Subrole Persistence
 
 1. **Canonical Backend Registry (`src/models/auth/subrole-registry.js`):**
-   - Deterministically builds and exports `SUBROLE_REGISTRY` and `SUBROLE_CATALOG` directly from the Permission DAG (`CAPABILITY_REGISTRY`, `getDirectPrerequisites`, `buildSodEdges`) for all 13 modules and 29 resource groups (149 finite subroles: 120 active + 29 `No Access`).
+   - Deterministically builds and exports `SUBROLE_REGISTRY` and `SUBROLE_CATALOG` directly from the Permission DAG (`CAPABILITY_REGISTRY`, `getDirectPrerequisites`, `buildSodEdges`) for all 13 modules and 30 resource groups (157 finite subroles: 127 active + 30 `No Access`).
    - Each subrole entry has a stable canonical key (`<module>:<resource>:<subrole_slug>`, e.g. `books:journal:preparer`, `payables:bill:approver`, `receivables:credit_limit:override_approver`), human-readable `label`, `module`, `resource`, `capabilities` (intra-resource DAG-closed), `requiresSubroles` (cross-row / cross-module prerequisite subrole keys), `hasIntraSod`, and `intraConflicts`.
 2. **Zero Free-Standing Capabilities Invariant:**
    - `validateSubroleRegistry()` enforces in unit tests and CI that **100% of capabilities in `CAPABILITY_REGISTRY` are owned by at least one registered Subrole**, every `requiresSubroles` reference resolves cleanly, and the Subrole prerequisite graph is strictly acyclic.
