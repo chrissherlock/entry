@@ -100,8 +100,20 @@ test('#1204 AC-03.1: v2 UI renders cleanly across Android, iPhone, iPad, 800x600
       await expect(toggleBtn, `${vp.label}: sidebar should auto-collapse in compact mode`).toHaveAttribute('aria-expanded', 'false');
     } else {
       await expect(toggleBtn, `${vp.label}: sidebar should remain expanded on desktop`).toHaveAttribute('aria-expanded', 'true');
+    }
+
+    // Container-queried CSS Grid invariants:
+    // > 1080px: strictly single-row topbar (height <= 68px)
+    // <= 1080px: context region strictly sits on Row 2 below the primary bar (never jammed beside user menu)
+    const contextBox = await page.locator('#v2-system-context').boundingBox();
+    if (vp.width > 1080) {
       const topbarBox = await page.locator('.v2-topbar').boundingBox();
-      expect(topbarBox.height, `${vp.label}: desktop topbar must stay single-row`).toBeLessThanOrEqual(68);
+      expect(topbarBox.height, `${vp.label}: wide desktop topbar must stay single-row`).toBeLessThanOrEqual(68);
+    } else {
+      expect(
+        contextBox.y,
+        `${vp.label}: context region (y=${contextBox.y}) must sit cleanly on Row 2 below primary bar (bottom=${toggleBox.y + toggleBox.height})`,
+      ).toBeGreaterThanOrEqual(toggleBox.y + toggleBox.height - 2);
     }
   }
 
