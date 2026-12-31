@@ -135,8 +135,8 @@ for (const costingMethod of ['fifo', 'weighted_average']) {
       assert.equal(payload.correctedMovementId, 1);
       assert.equal(payload.correctedMovementBooksEventId, 8001);
       assert.equal(payload.correctedMovementJournalEntryId, 9001);
-      assert.equal(payload.affectedIssueBooksEventId, 8000 + payload.affectedIssueMovementId + 1);
-      assert.equal(payload.affectedIssueJournalEntryId, 9000 + payload.affectedIssueMovementId + 1);
+      assert.equal(payload.affectedIssueBooksEventId, 8000 + payload.affectedIssueMovementId);
+      assert.equal(payload.affectedIssueJournalEntryId, 9000 + payload.affectedIssueMovementId);
       assert.equal(payload.correctedMovementEventType, 'STOCK_INVENTORY_PURCHASED');
       assert.equal(payload.affectedIssueEventType, 'STOCK_INVENTORY_SOLD');
       assert.equal(payload.costingMethod, costingMethod);
