@@ -246,6 +246,10 @@ export function createInventory(db, { entityId = 'default' } = {}) {
          WHERE o.ledger_id = inventory_movements.ledger_id
            AND o.aggregate_id = inventory_movements.id
          ORDER BY o.id DESC LIMIT 1) AS outboxEventType,
+        (SELECT o.entity_id FROM stock_inventory_outbox o
+         WHERE o.ledger_id = inventory_movements.ledger_id
+           AND o.aggregate_id = inventory_movements.id
+         ORDER BY o.id DESC LIMIT 1) AS outboxEntityId,
         (SELECT o.ledger_event_id FROM stock_inventory_outbox o
          WHERE o.ledger_id = inventory_movements.ledger_id
            AND o.aggregate_id = inventory_movements.id
@@ -372,6 +376,8 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       }
       return {
         movementId: Number(row.id),
+        itemId: resolvedItemId,
+        ledgerId: activeLedger.id,
         movementSequence: Number(row.id),
         movementDate: row.movementDate,
         recordedAt: row.createdAt,
@@ -381,6 +387,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         outboxRowCount: Number(row.outboxRowCount),
         outboxStatus: row.outboxStatus || null,
         outboxEventType: row.outboxEventType || null,
+        outboxEntityId: row.outboxEntityId || null,
         booksEventId: row.booksEventId == null ? null : Number(row.booksEventId),
         outboxJournalEntryId: row.outboxJournalEntryId == null ? null : Number(row.outboxJournalEntryId),
         facts,
@@ -423,6 +430,8 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const outboxJournalEntryId = Number(movement.outboxJournalEntryId);
       const sourceEventType = movement.facts.sourceEventType;
       if (movement.postingStatus !== 'posted' || movement.outboxStatus !== 'posted' ||
+          movement.itemId !== item.id || movement.ledgerId !== item.ledgerId ||
+          movement.outboxEntityId !== cleanEntityId ||
           movement.outboxRowCount !== 1 || movement.outboxEventType !== sourceEventType ||
           !allowedEventTypes.includes(sourceEventType) ||
           !Number.isSafeInteger(booksEventId) || booksEventId <= 0 ||
@@ -440,6 +449,9 @@ export function createInventory(db, { entityId = 'default' } = {}) {
             outboxRowCount: movement.outboxRowCount,
             sourceEventType,
             outboxEventType: movement.outboxEventType,
+            outboxEntityId: movement.outboxEntityId,
+            itemId: movement.itemId,
+            ledgerId: movement.ledgerId,
           }
         );
       }
