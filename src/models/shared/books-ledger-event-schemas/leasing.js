@@ -7,17 +7,6 @@
  */
 
 const ARTIFACT_PATH = 'src/models/shared/books-ledger-event-schemas/leasing.js';
-const FORBIDDEN_PAYLOAD_PROPERTIES = Object.freeze([
-  "journalLines",
-  "postingLines",
-  "glLines",
-  "debits",
-  "credits",
-  "trustedProducer",
-  "verifiedSignature",
-  "bypassAuth"
-]);
-
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     Object.freeze(value);
