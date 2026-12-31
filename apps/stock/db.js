@@ -254,6 +254,12 @@ export function ensureStockAppSchema(db) {
     db.exec('ALTER TABLE inventory_movements ADD COLUMN replay_facts_json TEXT');
   }
   db.exec(`
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_items_costing_method_immutable
+    BEFORE UPDATE OF costing_method ON inventory_items
+    WHEN NEW.costing_method IS NOT OLD.costing_method
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock inventory item costing method is immutable.');
+    END;
     CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_costing_snapshots_immutable
     BEFORE UPDATE OF costing_before_json, costing_after_json ON inventory_movements
     WHEN OLD.costing_before_json IS NOT NULL OR OLD.costing_after_json IS NOT NULL
