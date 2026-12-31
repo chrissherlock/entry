@@ -10,7 +10,7 @@ function registration({ contractId, eventType, schemaId, schemaSha256, businessO
 }
 export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
  TREASURY_OPENING_RECORDED: registration({
-  contractId: 'books.event.treasury.treasury.opening.recorded.v1', eventType: 'TREASURY_OPENING_RECORDED',
+  contractId: 'books.event.treasury.opening.recorded.v1', eventType: 'TREASURY_OPENING_RECORDED',
   schemaId: 'entry://schemas/books/ledger-event/treasury.opening.recorded/v1', schemaSha256: '2f6cbd4e30102d9d36d5b8cf6f89c7655dd24b0478cf1285bc193a53df2ba56b',
   businessOwner: 'entry.treasury', implementationStatus: 'PARTIAL', producers: [{"module":"entry.treasury","sourcePath":"apps/treasury/service.js","sourceActionRef":"recordTransaction()","outboxTable":"treasury_events_outbox"}],
   evidence: ["apps/treasury/service.js::recordTransaction()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","test/integration/modules/treasury/treasury-balances.test.js"], schema: {
@@ -57,7 +57,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   },
  }),
  TREASURY_TRANSFER_SETTLED: registration({
-  contractId: 'books.event.treasury.treasury.transfer.settled.v1', eventType: 'TREASURY_TRANSFER_SETTLED',
+  contractId: 'books.event.treasury.transfer.settled.v1', eventType: 'TREASURY_TRANSFER_SETTLED',
   schemaId: 'entry://schemas/books/ledger-event/treasury.transfer.settled/v1', schemaSha256: '37d72c66149d360b62868042c50e370e5ab483aa07a13a7c1d3aafb5dcd33aef',
   businessOwner: 'entry.treasury', implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.treasury","sourcePath":"apps/treasury/service.js","sourceActionRef":"recordTransaction()","outboxTable":"treasury_events_outbox"}],
   evidence: ["apps/treasury/service.js::recordTransaction()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","test/integration/modules/treasury/treasury-balances.test.js"], schema: {
@@ -104,7 +104,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   },
  }),
  TREASURY_AR_RECEIPT_SETTLED: registration({
-  contractId: 'books.event.treasury.treasury.ar.receipt.settled.v1', eventType: 'TREASURY_AR_RECEIPT_SETTLED',
+  contractId: 'books.event.treasury.ar.receipt.settled.v1', eventType: 'TREASURY_AR_RECEIPT_SETTLED',
   schemaId: 'entry://schemas/books/ledger-event/treasury.ar.receipt.settled/v1', schemaSha256: 'd8b3440b44b13ecfe790f509e9f6293f290cfaade297f46e4e09ea9a7b5f3184',
   businessOwner: 'entry.treasury', implementationStatus: 'PARTIAL', producers: [{"module":"entry.treasury","sourcePath":"apps/treasury/service.js","sourceActionRef":"settleReceivablesReceipt()","outboxTable":"treasury_events_outbox"}],
   evidence: ["apps/treasury/service.js::settleReceivablesReceipt()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","docs/adr/0016-receivables-cash-settlement-across-treasury-and-books.md","test/integration/cross-module/payables-treasury-books-settlement-return.test.js"], schema: {
@@ -180,7 +180,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   },
  }),
  TREASURY_AP_PAYMENT_SETTLED: registration({
-  contractId: 'books.event.treasury.treasury.ap.payment.settled.v1', eventType: 'TREASURY_AP_PAYMENT_SETTLED',
+  contractId: 'books.event.treasury.ap.payment.settled.v1', eventType: 'TREASURY_AP_PAYMENT_SETTLED',
   schemaId: 'entry://schemas/books/ledger-event/treasury.ap.payment.settled/v1', schemaSha256: '0403f580aa13cfb1480c7e454f67e1fb35c4c4310724908ed67ecd80f3fc452a',
   businessOwner: 'entry.treasury', implementationStatus: 'PARTIAL', producers: [{"module":"entry.treasury","sourcePath":"apps/treasury/service.js","sourceActionRef":"settlePayablesPaymentWithBankEvidence()","outboxTable":"treasury_events_outbox"}],
   evidence: ["apps/treasury/service.js::settlePayablesPaymentWithBankEvidence()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","docs/adr/0027-supplier-payment-settlement-across-payables-treasury-and-books.md","test/integration/accounting/treasury-ap-payment-settlement.test.js"], schema: {
@@ -471,7 +471,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   },
  }),
  TREASURY_AP_PAYMENT_RETURNED: registration({
-  contractId: 'books.event.treasury.treasury.ap.payment.returned.v1', eventType: 'TREASURY_AP_PAYMENT_RETURNED',
+  contractId: 'books.event.treasury.ap.payment.returned.v1', eventType: 'TREASURY_AP_PAYMENT_RETURNED',
   schemaId: 'entry://schemas/books/ledger-event/treasury.ap.payment.returned/v1', schemaSha256: '5618f5d84806525459ebcf1722f4caa77bf10213ac4b26b65397a15912b5e355',
   businessOwner: 'entry.treasury', implementationStatus: 'PARTIAL', producers: [{"module":"entry.treasury","sourcePath":"apps/treasury/service.js","sourceActionRef":"returnSettledPayablesPaymentWithBankEvidence()","outboxTable":"treasury_events_outbox"}],
   evidence: ["apps/treasury/service.js::returnSettledPayablesPaymentWithBankEvidence()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","docs/adr/0027-supplier-payment-settlement-across-payables-treasury-and-books.md","test/integration/cross-module/payables-treasury-books-settlement-return.test.js"], schema: {
@@ -672,7 +672,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   },
  }),
  TREASURY_BANK_FEE_POSTED: registration({
-  contractId: 'books.event.treasury.treasury.bank.fee.posted.v1', eventType: 'TREASURY_BANK_FEE_POSTED',
+  contractId: 'books.event.treasury.bank.fee.posted.v1', eventType: 'TREASURY_BANK_FEE_POSTED',
   schemaId: 'entry://schemas/books/ledger-event/treasury.bank.fee.posted/v1', schemaSha256: '4b45d3725aa33518ae648b8c7257a17b265bce9c442cfc44c1aaf75ba7c6b85d',
   businessOwner: 'entry.treasury', implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.treasury","sourcePath":"apps/treasury/service.js","sourceActionRef":"recordTransaction()","outboxTable":"treasury_events_outbox"}],
   evidence: ["apps/treasury/service.js::recordTransaction()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","test/integration/modules/treasury/treasury-balances.test.js"], schema: {
@@ -719,7 +719,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   },
  }),
  TREASURY_INTEREST_EARNED: registration({
-  contractId: 'books.event.treasury.treasury.interest.earned.v1', eventType: 'TREASURY_INTEREST_EARNED',
+  contractId: 'books.event.treasury.interest.earned.v1', eventType: 'TREASURY_INTEREST_EARNED',
   schemaId: 'entry://schemas/books/ledger-event/treasury.interest.earned/v1', schemaSha256: 'ad50441f04c7908f8b33979e34f592fdd918a4b8834f09ed80600f4c199f676d',
   businessOwner: 'entry.treasury', implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.treasury","sourcePath":"apps/treasury/service.js","sourceActionRef":"recordTransaction()","outboxTable":"treasury_events_outbox"}],
   evidence: ["apps/treasury/service.js::recordTransaction()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","test/integration/modules/treasury/treasury-balances.test.js"], schema: {
@@ -766,7 +766,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   },
  }),
  TREASURY_DEPOSIT_PLACED: registration({
-  contractId: 'books.event.treasury.treasury.deposit.placed.v1', eventType: 'TREASURY_DEPOSIT_PLACED',
+  contractId: 'books.event.treasury.deposit.placed.v1', eventType: 'TREASURY_DEPOSIT_PLACED',
   schemaId: 'entry://schemas/books/ledger-event/treasury.deposit.placed/v1', schemaSha256: '66342a2f4177eca563c085fc266f67eabd267c62f4c5ba75d49c928c0b382810',
   businessOwner: 'entry.treasury', implementationStatus: 'DECLARED_ONLY', producers: [],
   evidence: ["src/models/accounting/ledger-events.js::SUPPORTED_LEDGER_EVENT_TYPES","docs/specs/accounting-posting-rules-register.md"], schema: {
@@ -787,7 +787,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   },
  }),
  TREASURY_DEPOSIT_MATURED: registration({
-  contractId: 'books.event.treasury.treasury.deposit.matured.v1', eventType: 'TREASURY_DEPOSIT_MATURED',
+  contractId: 'books.event.treasury.deposit.matured.v1', eventType: 'TREASURY_DEPOSIT_MATURED',
   schemaId: 'entry://schemas/books/ledger-event/treasury.deposit.matured/v1', schemaSha256: 'fdde1f387f525e2cf32d1d9d00e0d0f7a5e785606cdefd33dc33d943fdaf8979',
   businessOwner: 'entry.treasury', implementationStatus: 'DECLARED_ONLY', producers: [],
   evidence: ["src/models/accounting/ledger-events.js::SUPPORTED_LEDGER_EVENT_TYPES","docs/specs/accounting-posting-rules-register.md"], schema: {
@@ -808,7 +808,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   },
  }),
  LOAN_OPENING_RECORDED: registration({
-  contractId: 'books.event.loan.loan.opening.recorded.v1', eventType: 'LOAN_OPENING_RECORDED',
+  contractId: 'books.event.loan.opening.recorded.v1', eventType: 'LOAN_OPENING_RECORDED',
   schemaId: 'entry://schemas/books/ledger-event/loan.opening.recorded/v1', schemaSha256: 'fa4c8758c125843b127b497830ad5f2c3c3a3fc371e02085bc80653a94397135',
   businessOwner: 'entry.loan', implementationStatus: 'PARTIAL', producers: [{"module":"entry.loan","sourcePath":"apps/loans/corporate-debt-service.js","sourceActionRef":"drawdownTranche()","outboxTable":"loan_events_outbox"}],
   evidence: ["apps/loans/corporate-debt-service.js::drawdownTranche()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js"], schema: {
@@ -862,7 +862,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   },
  }),
  LOAN_INTEREST_ACCRUED: registration({
-  contractId: 'books.event.loan.loan.interest.accrued.v1', eventType: 'LOAN_INTEREST_ACCRUED',
+  contractId: 'books.event.loan.interest.accrued.v1', eventType: 'LOAN_INTEREST_ACCRUED',
   schemaId: 'entry://schemas/books/ledger-event/loan.interest.accrued/v1', schemaSha256: 'ebb9caafe8faeada1c751884126c6134dc6c1aed6b02e678c6afe7431540ec30',
   businessOwner: 'entry.loan', implementationStatus: 'PARTIAL', producers: [{"module":"entry.loan","sourcePath":"apps/loans/corporate-debt-service.js","sourceActionRef":"accrueUndrawnCommitmentFee()","outboxTable":"loan_events_outbox"}],
   evidence: ["apps/loans/corporate-debt-service.js::accrueUndrawnCommitmentFee()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js"], schema: {
@@ -906,7 +906,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   },
  }),
  LOAN_REPAYMENT_POSTED: registration({
-  contractId: 'books.event.loan.loan.repayment.posted.v1', eventType: 'LOAN_REPAYMENT_POSTED',
+  contractId: 'books.event.loan.repayment.posted.v1', eventType: 'LOAN_REPAYMENT_POSTED',
   schemaId: 'entry://schemas/books/ledger-event/loan.repayment.posted/v1', schemaSha256: '393581d5818c1a4f68fa05901db56306f7a94ff84aa4846fac210f1850b1d4b3',
   businessOwner: 'entry.loan', implementationStatus: 'PARTIAL', producers: [{"module":"entry.loan","sourcePath":"apps/loans/corporate-debt-service.js","sourceActionRef":"repayTranchePrincipal()","outboxTable":"loan_events_outbox"}],
   evidence: ["apps/loans/corporate-debt-service.js::repayTranchePrincipal()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js"], schema: {
@@ -955,7 +955,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   },
  }),
  LOAN_INTEREST_ADJUSTED: registration({
-  contractId: 'books.event.loan.loan.interest.adjusted.v1', eventType: 'LOAN_INTEREST_ADJUSTED',
+  contractId: 'books.event.loan.interest.adjusted.v1', eventType: 'LOAN_INTEREST_ADJUSTED',
   schemaId: 'entry://schemas/books/ledger-event/loan.interest.adjusted/v1', schemaSha256: '4bd7f21681269df23e6ea477947b31e8cf612c73950b8b6ed79f85fe0e21a648',
   businessOwner: 'entry.loan', implementationStatus: 'DECLARED_ONLY', producers: [],
   evidence: ["src/models/accounting/ledger-events.js::SUPPORTED_LEDGER_EVENT_TYPES","docs/specs/accounting-posting-rules-register.md"], schema: {
@@ -976,7 +976,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   },
  }),
  LOAN_LIABILITY_RECLASSIFIED: registration({
-  contractId: 'books.event.loan.loan.liability.reclassified.v1', eventType: 'LOAN_LIABILITY_RECLASSIFIED',
+  contractId: 'books.event.loan.liability.reclassified.v1', eventType: 'LOAN_LIABILITY_RECLASSIFIED',
   schemaId: 'entry://schemas/books/ledger-event/loan.liability.reclassified/v1', schemaSha256: '6123aa9a1c88e1587bc22082708908dff3eca9c4f95c8bc4e2709e53e1bf3289',
   businessOwner: 'entry.loan', implementationStatus: 'PARTIAL', producers: [{"module":"entry.loan","sourcePath":"apps/loans/corporate-debt-service.js","sourceActionRef":"reclassifyLoanLiabilities()","outboxTable":"loan_events_outbox"}],
   evidence: ["apps/loans/corporate-debt-service.js::reclassifyLoanLiabilities()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js"], schema: {
@@ -1080,7 +1080,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
   },
  }),
  LOAN_MODIFIED_OR_EXTINGUISHED: registration({
-  contractId: 'books.event.loan.loan.modified.or.extinguished.v1', eventType: 'LOAN_MODIFIED_OR_EXTINGUISHED',
+  contractId: 'books.event.loan.modified.or.extinguished.v1', eventType: 'LOAN_MODIFIED_OR_EXTINGUISHED',
   schemaId: 'entry://schemas/books/ledger-event/loan.modified.or.extinguished/v1', schemaSha256: 'bd8345d98fba61374e8da0f9d933bc71ae02fb6cf84c06bb9a068ab33c96a51d',
   businessOwner: 'entry.loan', implementationStatus: 'PARTIAL', producers: [{"module":"entry.loan","sourcePath":"apps/loans/corporate-debt-service.js","sourceActionRef":"applyLoanModification()","outboxTable":"loan_events_outbox"}],
   evidence: ["apps/loans/corporate-debt-service.js::applyLoanModification()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js"], schema: {
