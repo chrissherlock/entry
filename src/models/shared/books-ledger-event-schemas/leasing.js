@@ -1361,7 +1361,6 @@ const schemaDefinitions = {
       "profileId",
       "openingVersion",
       "openingPoolCents",
-      "poolAssetAccountId",
       "openingBalanceEquityAccountId",
       "deeds"
     ],
@@ -1409,8 +1408,7 @@ const schemaDefinitions = {
           "additionalProperties": false,
           "required": [
             "deedId",
-            "residualSavingsCents",
-            "residualAssetAccountId"
+            "residualSavingsCents"
           ],
           "properties": {
             "deedId": {
@@ -1776,7 +1774,7 @@ const registrationMetadata = [
     "contractId": "books.event.leasing.novated.lease_novated_opening_recorded.v1",
     "eventType": "LEASE_NOVATED_OPENING_RECORDED",
     "schemaId": "entry://schemas/books/ledger-event/leasing/novated/LEASE_NOVATED_OPENING_RECORDED/v1",
-    "schemaSha256": "5643fb719946be4c26a410bca830cedd9aba55bcbd794af2b509705853083d3f",
+    "schemaSha256": "7e70202c4efe7f3844509403e7a1d7e33cd2a60255313fc84c26b571cd039ffa",
     "implementationStatus": "IMPLEMENTED",
     "producers": [
       {
