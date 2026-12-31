@@ -506,7 +506,7 @@ Ten explicit source-controlled Books schema registrations are published in `src/
 | `PAYABLES_PAYMENT_DISPATCHED` | `books.event.payables.payment.dispatched.v1` | `entry://schemas/books/ledger-event/payables.payment.dispatched/v1` | `7e0565eaa939b29f4b541de09c5bb48dfc2c466f149acd861f0214ee2531ed50` | DECLARED_ONLY |
 | `AR_INVOICE_POSTED` | `books.event.ar.invoice.posted.v1` | `entry://schemas/books/ledger-event/ar.invoice.posted/v1` | `e6d69ecba878893bb94117b370f421f0987301b86557af08399868696d063b64` | IMPLEMENTED |
 | `AR_CREDIT_MEMO_POSTED` | `books.event.ar.credit.memo.posted.v1` | `entry://schemas/books/ledger-event/ar.credit.memo.posted/v1` | `e6ff3a19d30d0587dc5800a9d6a6a569d70ded668380351e978c24e4644cce70` | IMPLEMENTED |
-| `AR_DEBIT_MEMO_POSTED` | `books.event.ar.debit.memo.posted.v1` | `entry://schemas/books/ledger-event/ar.debit.memo.posted/v1` | `17627b30babe5259a888a4da96e231f4e58db239a614836261e4cb5a4382ede0` | IMPLEMENTED |
+| `AR_DEBIT_MEMO_POSTED` | `books.event.ar.debit.memo.posted.v1` | `entry://schemas/books/ledger-event/ar.debit.memo.posted/v1` | `9095e7b93ec0628cd351870f0f94a0670d21b0427df3201b58bbbf04264fdf3a` | IMPLEMENTED |
 | `AR_LATE_FEE_POSTED` | `books.event.ar.late.fee.posted.v1` | `entry://schemas/books/ledger-event/ar.late.fee.posted/v1` | `9a53aaa5b82ba4eab07baac6fa1ac95c8bcad6ad0ece86307b8f909090a25f21` | IMPLEMENTED |
 | `AR_CASH_RECEIVED` | `books.event.ar.cash.received.v1` | `entry://schemas/books/ledger-event/ar.cash.received/v1` | `2632468eef90bb885b690699bb95fdd1a09c1ef9d4cca4d96395e4ddaff5a002` | IMPLEMENTED |
 | `AR_CASH_APPLIED` | `books.event.ar.cash.applied.v1` | `entry://schemas/books/ledger-event/ar.cash.applied/v1` | `1965a0662c5b58fbb77f2ae46830241675e47eb7b98dd77aa9976265fb7bafbe4` | IMPLEMENTED |
