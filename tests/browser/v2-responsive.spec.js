@@ -103,13 +103,13 @@ test('#1204 AC-03.1: v2 UI renders cleanly across Android, iPhone, iPad, 800x600
     }
 
     // Container-queried CSS Grid invariants:
-    // > 1080px: strictly single-row topbar (height <= 68px)
-    // <= 1080px: context region strictly sits on Row 2 below the primary bar (never jammed beside user menu)
-    const contextBox = await page.locator('#v2-system-context').boundingBox();
-    if (vp.width > 1080) {
+    // > 1080px (desktop) and <= 640px (Option A single-row mobile): strictly single-row topbar (height <= 68px)
+    // 641px..1080px (tablet/compact): 2-row Grid with context strictly below Row 1
+    if (vp.width > 1080 || vp.width <= 640) {
       const topbarBox = await page.locator('.v2-topbar').boundingBox();
-      expect(topbarBox.height, `${vp.label}: wide desktop topbar must stay single-row`).toBeLessThanOrEqual(68);
+      expect(topbarBox.height, `${vp.label}: topbar must stay single-row`).toBeLessThanOrEqual(68);
     } else {
+      const contextBox = await page.locator('#v2-system-context').boundingBox();
       expect(
         contextBox.y,
         `${vp.label}: context region (y=${contextBox.y}) must sit cleanly on Row 2 below primary bar (bottom=${toggleBox.y + toggleBox.height})`,
