@@ -339,6 +339,7 @@ a {
 
 .v2-card-header > :last-child:not(:first-child) {
   flex-shrink: 0;
+  max-width: 100%;
 }
 
 .v2-card h1,

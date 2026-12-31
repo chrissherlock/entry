@@ -149,6 +149,7 @@
 .entry-status-pill--awaiting {
   background: var(--ux-pill-awaiting-bg);
   color: var(--ux-pill-awaiting-fg);
+  border: 1px solid var(--ux-pill-awaiting-border, transparent);
 }
 
 .entry-status-pill--delayed {

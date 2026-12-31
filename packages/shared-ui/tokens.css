@@ -141,8 +141,9 @@
   /* Dark-theme high-contrast status pills (>= 7:1 contrast) */
   --ux-pill-draft-bg: hsl(220, 26%, 22%);
   --ux-pill-draft-fg: hsl(210, 40%, 96%);
-  --ux-pill-awaiting-bg: hsl(28, 62%, 18%);
-  --ux-pill-awaiting-fg: hsl(44, 96%, 84%);
+  --ux-pill-awaiting-bg: hsl(222, 32%, 18%);
+  --ux-pill-awaiting-fg: hsl(45, 96%, 76%);
+  --ux-pill-awaiting-border: hsla(42, 92%, 62%, 0.45);
   --ux-pill-delayed-bg: hsl(220, 56%, 20%);
   --ux-pill-delayed-fg: hsl(214, 96%, 88%);
   --ux-pill-posted-bg: hsl(148, 52%, 16%);
@@ -150,9 +151,9 @@
   --ux-pill-failed-bg: hsl(0, 56%, 20%);
   --ux-pill-failed-fg: hsl(0, 92%, 88%);
 
-  --ux-env-nonprod-bg: hsl(28, 66%, 18%);
-  --ux-env-nonprod-fg: hsl(44, 96%, 86%);
-  --ux-env-nonprod-border: hsl(34, 88%, 58%);
+  --ux-env-nonprod-bg: hsl(222, 32%, 18%);
+  --ux-env-nonprod-fg: hsl(45, 96%, 78%);
+  --ux-env-nonprod-border: hsl(38, 92%, 58%);
 
   --ux-warning: hsl(38, 95%, 60%);
   --ux-warning-bg: hsl(222, 30%, 16%);
