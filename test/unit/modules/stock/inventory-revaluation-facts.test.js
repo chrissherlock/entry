@@ -554,6 +554,10 @@ for (const costingMethod of ['fifo', 'weighted_average']) {
       () => createStockCostRevaluationFactsFingerprint({ ...result, facts: [...result.facts, result.facts[0]] }),
       (error) => error.code === 'STOCK_COST_REVALUATION_FACTS_INVALID'
     );
+    assert.throws(
+      () => createStockCostRevaluationFactsFingerprint({ ...result, facts: [{ ...result.facts[0], payload: null }] }),
+      (error) => error.code === 'STOCK_COST_REVALUATION_FACTS_INVALID'
+    );
   });
 }
 
