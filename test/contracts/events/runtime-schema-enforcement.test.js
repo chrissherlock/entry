@@ -170,6 +170,8 @@ test('#1205 AC-03.1: Stock cost-revaluation v1 contract validates immutable line
     { affectedIssueJournalEntryId: null }, // missing affected issue journal identity
     { correctedMovementEventType: 'STOCK_INVENTORY_MOVEMENT_REVERSED' }, // unsupported corrected movement type
     { costingMethod: 'last_in_first_out' }, // unsupported costing method
+    { currency: 'aud' }, // currency must be uppercase ISO-style code
+    { currency: 'AUDX' }, // currency must be exactly three characters
     { affectedIssueEventType: 'STOCK_INVENTORY_PURCHASED' }, // not an affected issue
     { replayId: 'not-a-uuid' }, // unstable replay identity
     { entityId: 'caller-selected-entity' }, // scope must come from authenticated context
