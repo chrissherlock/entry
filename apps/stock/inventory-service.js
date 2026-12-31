@@ -11,6 +11,7 @@ import { normalizeUtcTimestamp } from '../../src/models/ledger/db.js';
 import { parsePositiveCents } from '../../src/models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 import { replayInventoryCosting } from './inventory-replay.js';
+import { deriveStockCostRevaluationFacts } from './inventory-revaluation-facts.js';
 
 export const COSTING_METHODS = ['weighted_average', 'fifo'];
 
@@ -558,6 +559,69 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       baselineReconcilesCurrentProjection: baseline.reconcilesCurrentProjection,
       readOnly: true,
     };
+  }
+
+  /**
+   * Derive exact, read-only Books revaluation facts for one historical movement
+   * correction. Original posting lineage is resolved by the canonical AC-01
+   * boundary; this method does not persist events or dispatch to Books.
+   */
+  function deriveInventoryCostRevaluationFacts(
+    itemId,
+    movementId,
+    { correctionId, replayId, ...correction } = {},
+    ledgerId = null
+  ) {
+    const item = getInventoryItem(itemId, ledgerId);
+    const resolvedMovementId = requirePositiveId(movementId, 'Stock Movement');
+    const baseline = replayInventoryMovementCosts(item.id, item.ledgerId);
+    const movements = listInventoryMovementReplayFacts(item.id, item.ledgerId);
+    const correctedReplay = replayInventoryCosting({
+      costingMethod: item.costingMethod,
+      movements,
+      correction: { ...correction, movementId: resolvedMovementId },
+    });
+    const movementById = new Map(movements.map((movement) => [movement.movementId, movement]));
+    const affectedIssueMovementIds = [];
+    for (const issue of correctedReplay.issueCosts) {
+      const issueMovementId = Number(issue.movementId);
+      if (issueMovementId <= resolvedMovementId || Number(issue.costDeltaCents) === 0) continue;
+      const evidence = movementById.get(issueMovementId);
+      if (!evidence) {
+        throw new HttpError('A changed downstream issue is missing immutable Stock movement evidence.', 409, 'STOCK_COST_REVALUATION_REPLAY_INVALID', { movementId: issueMovementId });
+      }
+      if (evidence.postingStatus === 'posted') {
+        affectedIssueMovementIds.push(issueMovementId);
+      } else if (evidence.outboxStatus === 'posted' || evidence.booksEventId != null || evidence.journalEntryId != null) {
+        throw new HttpError('Stock movement and Books acknowledgement disagree about whether a downstream issue is posted.', 409, 'STOCK_COST_REVALUATION_LINEAGE_INVALID', { movementId: issueMovementId });
+      }
+    }
+    const postingLineage = resolveInventoryCostRevaluationPostingLineage(
+      item.id,
+      resolvedMovementId,
+      affectedIssueMovementIds,
+      item.ledgerId
+    );
+    const derived = deriveStockCostRevaluationFacts({
+      correctionId,
+      replayId,
+      itemId: item.id,
+      correctedMovementId: resolvedMovementId,
+      costingMethod: item.costingMethod,
+      movements,
+      baselineReplay: baseline,
+      correctedReplay,
+      postingLineage,
+    });
+    return Object.freeze({
+      ...derived,
+      ledgerId: item.ledgerId,
+      originalProjection: Object.freeze({
+        quantityOnHand: item.quantityOnHand,
+        totalValueCents: item.totalValueCents,
+        unitCostCents: item.unitCostCents,
+      }),
+    });
   }
 
   function assertNoUnresolvedMovementCorrection(itemId, ledgerId) {
@@ -1219,5 +1283,6 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     replayInventoryMovementCosts,
     previewInventoryMovementCostCorrection,
     resolveInventoryCostRevaluationPostingLineage,
+    deriveInventoryCostRevaluationFacts,
   };
 }
