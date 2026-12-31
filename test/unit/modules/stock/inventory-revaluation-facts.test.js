@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { replayInventoryCosting } from '../../../../apps/stock/inventory-replay.js';
-import { assertStockCostRevaluationConservationProof, createStockCostRevaluationRequestFingerprint, deriveStockCostRevaluationFacts } from '../../../../apps/stock/inventory-revaluation-facts.js';
+import { assertStockCostRevaluationConservationProof, createStockCostRevaluationFactsFingerprint, createStockCostRevaluationRequestFingerprint, deriveStockCostRevaluationFacts } from '../../../../apps/stock/inventory-revaluation-facts.js';
 import { validateLiveLedgerEventContract } from '../../../../src/models/shared/contract-schema-validator.js';
 
 const REPLAY_ID = '3b241101-e2bb-4255-8caf-4136c566a962';
@@ -516,4 +516,72 @@ test('request fingerprint rejects unsupported and non-canonical correction value
       (error) => error.code === 'STOCK_COST_REVALUATION_REQUEST_INVALID'
     );
   }
+});
+
+
+for (const costingMethod of ['fifo', 'weighted_average']) {
+  test(`${costingMethod} derived-facts fingerprint is stable across fact/property order and changes with fact content or membership`, () => {
+    const data = fixture(costingMethod, 2000);
+    const result = deriveStockCostRevaluationFacts({
+      correctionId: 111,
+      replayId: REPLAY_ID,
+      itemId: 31,
+      correctedMovementId: 1,
+      costingMethod,
+      movements: data.evidence,
+      baselineReplay: data.baselineReplay,
+      correctedReplay: data.correctedReplay,
+      postingLineage: data.postingLineage,
+    });
+    const first = createStockCostRevaluationFactsFingerprint(result);
+    const reordered = {
+      ...result,
+      facts: [...result.facts].reverse().map((fact) => ({
+        payload: Object.fromEntries(Object.entries(fact.payload).reverse()),
+        idempotencyKey: fact.idempotencyKey,
+        eventVersion: fact.eventVersion,
+        eventType: fact.eventType,
+      })),
+    };
+    assert.deepEqual(createStockCostRevaluationFactsFingerprint(reordered), first);
+    assert.match(first.fingerprint, /^[0-9a-f]{64}$/);
+    const changedContent = structuredClone(result);
+    changedContent.facts[0].payload.costDeltaCents += 1;
+    assert.notEqual(createStockCostRevaluationFactsFingerprint(changedContent).fingerprint, first.fingerprint);
+    const changedMembership = { ...result, facts: result.facts.slice(0, 1) };
+    assert.notEqual(createStockCostRevaluationFactsFingerprint(changedMembership).fingerprint, first.fingerprint);
+    assert.throws(
+      () => createStockCostRevaluationFactsFingerprint({ ...result, facts: [...result.facts, result.facts[0]] }),
+      (error) => error.code === 'STOCK_COST_REVALUATION_FACTS_INVALID'
+    );
+  });
+}
+
+test('zero-event Stock revaluation facts still produce a deterministic derived-facts fingerprint', () => {
+  const movements = [
+    movement(1, 'purchase', 2, 1000, 2000, 'fifo', { receiptLayerId: 'layer-1' }),
+  ];
+  const baselineReplay = replayInventoryCosting({ costingMethod: 'fifo', movements });
+  const correctedReplay = replayInventoryCosting({
+    costingMethod: 'fifo',
+    movements,
+    correction: { movementId: 1, unitCostCents: 2000, totalCostCents: 4000 },
+  });
+  const evidence = movements.map((row, index) => postedEvidence(row, index + 1));
+  const result = deriveStockCostRevaluationFacts({
+    correctionId: 112,
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+    movements: evidence,
+    baselineReplay,
+    correctedReplay,
+    postingLineage: postingLineage(evidence, []),
+  });
+  assert.deepEqual(result.facts, []);
+  const first = createStockCostRevaluationFactsFingerprint(result);
+  const second = createStockCostRevaluationFactsFingerprint(result);
+  assert.deepEqual(first, second);
+  assert.match(first.fingerprint, /^[0-9a-f]{64}$/);
 });
