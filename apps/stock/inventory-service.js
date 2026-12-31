@@ -519,7 +519,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const nextQty = item.quantityOnHand + qty;
       const nextVal = item.totalValueCents + totalCostCents;
       const nextUnit = nextQty > 0 ? Math.round(nextVal / nextQty) : 0;
-      const fifoLayerId = item.costingMethod === 'fifo' ? `stock-fifo:${item.ledgerId}:${operationKey}` : null;
+      const fifoLayerId = item.costingMethod === 'fifo' ? `stock-fifo:${item.ledgerId}:${hashOperation({ itemId: item.id, requestKey: operationKey })}` : null;
       const layers = item.costingMethod === 'fifo'
         ? [...item.fifoLayers, { layerId: fifoLayerId, qty, unitCostCents: resolvedUnitCents }]
         : item.fifoLayers;
