@@ -1023,6 +1023,16 @@ test('#1205 AC-01.1: FIFO receipts, exact issue allocations and replay facts are
       }, 1, null, 'fifo-evidence-legacy-issue-001'),
       (error) => error.code === 'STOCK_FIFO_LAYER_EVIDENCE_UNAVAILABLE'
     );
+    db.prepare(`
+      INSERT INTO inventory_movements (
+        item_id, ledger_id, movement_type, movement_date, quantity_delta,
+        unit_cost_cents, total_cost_cents, posting_status, notes, created_by_username, created_at
+      ) VALUES (?, ?, 'purchase', '2026-11-30', 5, 1000, 5000, 'posted', 'legacy row without replay facts', 'legacy', '2026-11-30T00:00:00.000Z')
+    `).run(legacyItem.id, 1);
+    assert.throws(
+      () => inventory.listInventoryMovementReplayFacts(legacyItem.id, 1),
+      (error) => error.code === 'STOCK_REPLAY_EVIDENCE_UNAVAILABLE'
+    );
 
     const wacItem = inventory.createInventoryItem({
       sku: 'WAC-REPLAY-FACTS-01',
