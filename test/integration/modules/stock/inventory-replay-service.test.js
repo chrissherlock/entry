@@ -23,33 +23,6 @@ function latestMovementId(db, itemId) {
   ).get(itemId, 1).id);
 }
 
-function createPostedReversalReplayFixture(sku) {
-  const db = openStockDatabase(':memory:');
-  const inventory = createInventory(db);
-  const item = inventory.createInventoryItem({
-    sku,
-    name: 'Reversal acknowledgement replay fixture',
-    costingMethod: 'weighted_average',
-    inventoryAccountId: 1300,
-    cogsAccountId: 5100,
-  }, 1);
-  inventory.recordInventoryPurchase(item.id, {
-    movementDate: '2026-12-30', quantity: 2, unitCostCents: 1000, offsetAccountId: 1100,
-  }, 1, null, `${sku}-purchase`);
-  markMovementPosted(db, latestMovementId(db, item.id), 4301, 5301);
-  inventory.recordInventorySale(item.id, {
-    movementDate: '2026-12-30', quantity: 1,
-  }, 1, null, `${sku}-sale`);
-  const issueId = latestMovementId(db, item.id);
-  markMovementPosted(db, issueId, 4302, 5302);
-  const reversal = inventory.reverseInventoryMovement(issueId, {
-    reversalDate: '2026-12-30',
-    reason: 'Reversal acknowledgement replay fixture',
-  }, 1, null, `${sku}-reversal`);
-  markMovementPosted(db, reversal.compensatingMovementId, 4303, 5303);
-  return { db, inventory, itemId: item.id, reversalMovementId: reversal.compensatingMovementId };
-}
-
 function snapshotStockState(db) {
   const tables = [
     'inventory_items',
@@ -436,6 +409,14 @@ test('Stock replay fails closed until a reversal has a complete Books acknowledg
       },
     },
     {
+      name: 'missing Books journal ID',
+      configure: (db, reversalId) => {
+        db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 6301 WHERE id = ?").run(reversalId);
+        db.prepare("UPDATE stock_inventory_outbox SET status = 'posted', ledger_event_id = 7301, journal_entry_id = 0 WHERE aggregate_id = ? AND ledger_id = 1").run(reversalId);
+        db.prepare("UPDATE stock_inventory_movement_corrections SET status = 'posted' WHERE compensating_movement_id = ? AND ledger_id = 1").run(reversalId);
+      },
+    },
+    {
       name: 'mismatched Books journal ID',
       configure: (db, reversalId) => {
         db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 6301 WHERE id = ?").run(reversalId);
@@ -458,7 +439,7 @@ test('Stock replay fails closed until a reversal has a complete Books acknowledg
       }, 1);
       inventory.recordInventoryPurchase(item.id, {
         movementDate: '2026-12-30', quantity: 2, unitCostCents: 1000, offsetAccountId: 1100,
-      }, 1, null, `replay-reversal-ack-purchase-${scenario.name}`);
+      }, 1, null, `replay-reversal-ack-purchase-${scenario.name.replace(/[^a-z0-9]+/gi, '-')}`);
       markMovementPosted(db, latestMovementId(db, item.id), 6101, 6201);
       inventory.recordInventorySale(item.id, {
         movementDate: '2026-12-30', quantity: 1,
@@ -513,52 +494,3 @@ test('Stock replay fails closed until a reversal has a complete Books acknowledg
     db.close();
   }
 });
-
-
-for (const scenario of [
-  {
-    name: 'pending acknowledgement',
-    apply(db, movementId) {
-      db.prepare("UPDATE stock_inventory_movement_corrections SET status = 'pending' WHERE compensating_movement_id = ? AND ledger_id = 1").run(movementId);
-      db.prepare("UPDATE stock_inventory_outbox SET status = 'pending' WHERE aggregate_id = ? AND ledger_id = 1").run(movementId);
-    },
-  },
-  {
-    name: 'dead-lettered acknowledgement',
-    apply(db, movementId) {
-      db.prepare("UPDATE stock_inventory_movement_corrections SET status = 'dead_letter' WHERE compensating_movement_id = ? AND ledger_id = 1").run(movementId);
-      db.prepare("UPDATE stock_inventory_outbox SET status = 'dead_letter' WHERE aggregate_id = ? AND ledger_id = 1").run(movementId);
-    },
-  },
-  {
-    name: 'missing Books event ID',
-    apply(db, movementId) {
-      db.prepare('UPDATE stock_inventory_outbox SET ledger_event_id = 0 WHERE aggregate_id = ? AND ledger_id = 1').run(movementId);
-    },
-  },
-  {
-    name: 'missing Books journal ID',
-    apply(db, movementId) {
-      db.prepare('UPDATE stock_inventory_outbox SET journal_entry_id = 0 WHERE aggregate_id = ? AND ledger_id = 1').run(movementId);
-    },
-  },
-  {
-    name: 'mismatched Books journal ID',
-    apply(db, movementId) {
-      db.prepare('UPDATE stock_inventory_outbox SET journal_entry_id = 5399 WHERE aggregate_id = ? AND ledger_id = 1').run(movementId);
-    },
-  },
-]) {
-  test(`Stock historical replay rejects a reversed issue with ${scenario.name}`, () => {
-    const fixture = createPostedReversalReplayFixture(`REPLAY-ACK-${scenario.name.toUpperCase().replace(/[^A-Z0-9]+/g, '-')}`);
-    try {
-      scenario.apply(fixture.db, fixture.reversalMovementId);
-      assert.throws(
-        () => fixture.inventory.replayInventoryMovementCosts(fixture.itemId, 1),
-        (error) => error.code === 'STOCK_REPLAY_REVERSAL_NOT_POSTED'
-      );
-    } finally {
-      fixture.db.close();
-    }
-  });
-}
