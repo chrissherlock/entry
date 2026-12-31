@@ -33,7 +33,12 @@ test('UX Stage 5.2: Tenant Settings /v2/#settings implements 5-tab split with em
   assert.match(settingsJs, /People & Access/);
   assert.match(settingsJs, /Accounting Configuration/);
   assert.match(settingsJs, /Tenant Diagnostics/);
-  assert.match(settingsJs, /renderPermissionDagExplorer/);
+  const effectiveAccessJs = fs.readFileSync(
+    path.join(rootDir, 'packages/shared-ui/v2-effective-access.js'),
+    'utf8'
+  );
+  assert.match(settingsJs, /renderV2EffectiveAccess/);
+  assert.match(effectiveAccessJs, /renderPermissionDagExplorer/);
   assert.doesNotMatch(settingsJs, /onclick=/i);
   assert.doesNotMatch(settingsJs, /\/api\/v1\/catalog\//);
 });
