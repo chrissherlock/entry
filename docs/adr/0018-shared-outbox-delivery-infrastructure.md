@@ -64,8 +64,9 @@ A dispatcher may provide `eligibleEventTypes`, an explicit array of event-type s
 - Pass an empty array to select no event types.
 - Pass one or more exact event-type strings to select only those types.
 - Values are parameterized SQL inputs. Invalid non-array values and empty/non-string entries are rejected.
-- A custom persistence adapter used with this option must declare `supportsEventTypeEligibility: true` and enforce the filter in both `listCandidates()` and `claim()`.
-- This candidate/claim filter does not change exhausted-attempt recovery. Recovery filtering is a separate acceptance gate under #1234 AC-02.
+- A custom persistence adapter used with this option must declare `supportsEventTypeEligibility: true` and enforce the same filter in `recoverExhausted()`, `listCandidates()` and `claim()`.
+- Exhausted-attempt recovery applies the event-type predicate to the recovery `UPDATE` itself. An excluded exhausted event remains unchanged: recovery must not dead-letter it, clear its lease, reset its retry timestamp, alter its attempt count or replace its last error.
+- Eligibility filtering at exhausted recovery is a distinct lifecycle boundary from candidate selection and atomic claim; it is tracked under #1234 AC-02.
 
 A claim transaction must:
 1. Re-check eligibility and retry time.

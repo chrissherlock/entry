@@ -181,20 +181,106 @@ function createEligibilityTestOutbox(tableName, rows) {
       next_retry_at TEXT,
       lease_token TEXT,
       lease_expires_at TEXT,
+      last_error TEXT,
       payload_json TEXT NOT NULL
     )
   `);
   const insert = db.prepare(`
-    INSERT INTO ${tableName} (idempotency_key, event_type, aggregate_id, payload_json)
-    VALUES (?, ?, ?, ?)
+    INSERT INTO ${tableName} (
+      idempotency_key, event_type, aggregate_id, payload_json,
+      status, attempts, next_retry_at, lease_token, lease_expires_at, last_error
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   for (const row of rows) {
-    insert.run(row.idempotencyKey, row.eventType, row.aggregateId, row.payloadJson || '{}');
+    insert.run(
+      row.idempotencyKey,
+      row.eventType,
+      row.aggregateId,
+      row.payloadJson || '{}',
+      row.status || 'pending',
+      row.attempts ?? 0,
+      row.nextRetryAt ?? null,
+      row.leaseToken ?? null,
+      row.leaseExpiresAt ?? null,
+      row.lastError ?? null
+    );
   }
   const persistence = createSqliteOutboxPersistenceAdapter({ db, tableName });
   persistence.initialize();
   return { db, persistence };
 }
+
+test('shared outbox exhausted recovery leaves excluded event types completely unchanged', async () => {
+  const { db } = createEligibilityTestOutbox('recovery_filter_outbox', [{
+    idempotencyKey: 'staged_revaluation_exhausted',
+    eventType: 'STOCK_INVENTORY_COST_REVALUED',
+    aggregateId: 830,
+    status: 'failed',
+    attempts: 5,
+    nextRetryAt: '2026-12-31T23:59:00.000Z',
+    leaseToken: 'expired-staged-lease',
+    leaseExpiresAt: '2026-12-31T23:59:30.000Z',
+    lastError: 'Books compensation handler is not enabled.',
+  }]);
+  let deliveryCalls = 0;
+  try {
+    const before = db.prepare('SELECT * FROM recovery_filter_outbox').get();
+    const result = await dispatchSharedOutbox(db, {
+      tableName: 'recovery_filter_outbox',
+      sourceSystem: 'entry.stock',
+      requestPrefix: 'req_recovery_filter',
+      eligibleEventTypes: ['STOCK_INVENTORY_PURCHASED'],
+      maxAttempts: 5,
+      nowProvider: () => new Date('2027-01-01T00:00:00.000Z'),
+      deliveryAdapter: {
+        name: 'recovery-eligibility-test',
+        async deliver() {
+          deliveryCalls += 1;
+          return { ok: true, status: 200, body: {} };
+        },
+        validateAcknowledgement() { return {}; },
+      },
+    });
+    const after = db.prepare('SELECT * FROM recovery_filter_outbox').get();
+    assert.deepEqual({ ...after }, { ...before }, 'excluded exhausted row must retain status, attempts, lease, retry and error fields');
+    assert.equal(result.recoveredDeadLetters, 0);
+    assert.equal(deliveryCalls, 0);
+  } finally {
+    db.close();
+  }
+});
+
+test('shared outbox passes event-type eligibility to custom exhausted-recovery adapters', async () => {
+  const db = openStockDatabase(':memory:');
+  const requestedEligibility = ['STOCK_INVENTORY_PURCHASED'];
+  let recoveryOptions = null;
+  const persistenceAdapter = {
+    supportsEventTypeEligibility: true,
+    initialize() { return new Set(); },
+    recoverExhausted(options) { recoveryOptions = options; return 0; },
+    listCandidates() { return []; },
+    claim() { throw new Error('no candidates should be claimed'); },
+    updateClaimed() { throw new Error('no candidates should be updated'); },
+  };
+  try {
+    await dispatchSharedOutbox(db, {
+      tableName: 'custom_recovery_outbox',
+      sourceSystem: 'entry.stock',
+      eligibleEventTypes: requestedEligibility,
+      persistenceAdapter,
+      deliveryAdapter: {
+        name: 'custom-recovery-eligibility-test',
+        async deliver() { throw new Error('no event should be delivered'); },
+        validateAcknowledgement() { return {}; },
+      },
+      nowProvider: () => new Date('2027-01-01T00:00:00.000Z'),
+    });
+    assert.deepEqual(recoveryOptions.eligibleEventTypes, requestedEligibility);
+    assert.equal(recoveryOptions.maxAttempts, 5);
+  } finally {
+    db.close();
+  }
+});
 
 test('shared outbox candidate selection filters eligible event types before applying the batch limit', () => {
   const { db, persistence } = createEligibilityTestOutbox('candidate_filter_outbox', [

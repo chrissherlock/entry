@@ -290,9 +290,10 @@ export function createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCo
  *
  * updateClaimed() must fence every write by the current lease token and must
  * run the supplied callback in the same transaction as the durable update.
- * When eligibleEventTypes is supplied, listCandidates() and claim() must both
- * enforce that allow-list. A filtered custom adapter declares
- * supportsEventTypeEligibility: true.
+ * When eligibleEventTypes is supplied, recoverExhausted(), listCandidates()
+ * and claim() must all enforce that allow-list. A filtered custom adapter
+ * declares supportsEventTypeEligibility: true only when all three operations
+ * apply the same event-type eligibility contract.
  */
 export function createSqliteOutboxPersistenceAdapter({
   db,
@@ -321,12 +322,18 @@ export function createSqliteOutboxPersistenceAdapter({
       hasAggregateId = columns.has('aggregate_id');
       return new Set(columns);
     },
-    recoverExhausted({ now, maxAttempts }) {
+    recoverExhausted({ now, maxAttempts, eligibleEventTypes = null }) {
+      const eventTypeFilter = buildEligibleEventTypePredicate(eligibleEventTypes);
+      if (eventTypeFilter.sql && !columns.has('event_type')) {
+        throw new Error(`Outbox table ${tableName} does not support event-type eligibility filtering.`);
+      }
       const assignments = ["status = 'dead_letter'", `${leaseTokenColumn} = NULL`, `${leaseExpiresAtColumn} = NULL`];
       if (columns.has('next_retry_at')) assignments.push('next_retry_at = NULL');
       if (columns.has('last_error')) assignments.push("last_error = COALESCE(NULLIF(last_error, ''), 'Maximum delivery attempts exhausted.')");
-      const result = db.prepare(`UPDATE ${tableName} SET ${assignments.join(', ')} WHERE status IN ('pending', 'failed') AND attempts >= ? AND (${leaseTokenColumn} IS NULL OR ${leaseExpiresAtColumn} IS NULL OR ${leaseExpiresAtColumn} <= ?)`).run(
-        Math.max(1, Number(maxAttempts) || 5), now
+      const result = db.prepare(`UPDATE ${tableName} SET ${assignments.join(', ')} WHERE status IN ('pending', 'failed') AND attempts >= ? AND (${leaseTokenColumn} IS NULL OR ${leaseExpiresAtColumn} IS NULL OR ${leaseExpiresAtColumn} <= ?)${eventTypeFilter.sql}`).run(
+        Math.max(1, Number(maxAttempts) || 5),
+        now,
+        ...eventTypeFilter.params
       );
       return Number(result.changes || 0);
     },
@@ -498,7 +505,11 @@ async function dispatchSharedOutboxInContext(
   const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
   // Recover attempts exhausted by a worker crash before selecting new work.
   const candidateNow = new Date(nowProvider()).toISOString();
-  const recoveredDeadLetters = Number(activePersistence.recoverExhausted({ now: candidateNow, maxAttempts: attemptLimit }) || 0);
+  const recoveredDeadLetters = Number(activePersistence.recoverExhausted({
+    now: candidateNow,
+    maxAttempts: attemptLimit,
+    eligibleEventTypes,
+  }) || 0);
   // Snapshot candidate rows only; persistence adapter acquires each lease just before sending.
   const candidates = activePersistence.listCandidates({
     now: candidateNow,
