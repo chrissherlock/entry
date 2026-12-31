@@ -464,7 +464,7 @@ export function validateLiveLedgerEventContract(envelope, { supportedEventTypes 
     } else {
       payloadSchemaId = payloadSchema.$id;
       const payloadRes = validateAgainstSchema(payloadSchema, envelope.payload, {
-      path: `ledgerEvent(${envelope.eventType.trim()}).payload`,
+        path: `ledgerEvent(${envelope.eventType.trim()}).payload`,
       });
       errors.push(...payloadRes.errors);
     }

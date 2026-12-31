@@ -2138,7 +2138,7 @@ export function createLedgerEventsService(db, ledger) {
         ledgerId: Number(resolvedLedger.id),
         effectiveDate: validDate,
         payload,
-      });
+      }, { supportedEventTypes: SUPPORTED_LEDGER_EVENT_TYPES });
       if (!schemaCheck.valid) {
         throw new LedgerError(
           `Ledger event "${rawType}" failed schema validation: ${schemaCheck.errors.join('; ')}`,
