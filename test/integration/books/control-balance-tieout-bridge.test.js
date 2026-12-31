@@ -391,7 +391,7 @@ test('#1205 AC-04.7: FIFO and moving-average correction compensation reconcile t
     const moduleGuid = '11111111-1111-4111-8111-111111111111';
 
     db.prepare(
-      'UPDATE accounts SET is_control_account = 1, owner_module_key = ?, owner_module_guid = ? WHERE id = ?'
+      'UPDATE accounts SET owner_module_key = ?, owner_module_guid = ? WHERE id = ?'
     ).run('entry.stock', moduleGuid, inventory.id);
     db.prepare(`
       INSERT INTO posting_rules (
@@ -520,6 +520,10 @@ test('#1205 AC-04.7: FIFO and moving-average correction compensation reconcile t
     assert.equal(75 + 100, 175);
     assert.ok(fifoRevaluation.journalEntryId > 0);
     assert.ok(weightedAverageRevaluation.journalEntryId > 0);
+
+    // Mark the Inventory Asset as the Stock-owned control account after the
+    // trusted source and compensation journals have been constructed.
+    db.prepare('UPDATE accounts SET is_control_account = 1 WHERE id = ?').run(inventory.id);
 
     // Final Stock value = FIFO (500 + 125) + moving average (1000 + 100) = 1,725 cents.
     const stockResponse = {
