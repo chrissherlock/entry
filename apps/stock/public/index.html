@@ -107,7 +107,7 @@
         <div class="card-header">
           <div>
             <h2 id="stock-movements-title">Stock Movements</h2>
-            <p class="muted">Chronological ledger of purchases, COGS sales, and physical count adjustments. Automatic reversal is limited to the latest fully acknowledged movement for an item; it creates a new Stock compensation request, while Books independently validates and constructs the reversing journal.</p>
+            <p class="muted">Chronological ledger of purchases, COGS sales, and physical count adjustments. A Stock Movement Reverser can request compensation only for the latest fully acknowledged posted movement. This is Stock business authority, not Books journal authority: you cannot choose journal lines or accounts, and Books independently validates the request and constructs or rejects the reversing journal.</p>
           </div>
           <button type="button" id="stock-close-movements-btn" class="btn btn-ghost btn-sm">Close</button>
         </div>
