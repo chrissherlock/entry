@@ -464,6 +464,7 @@ Base path: `/stock/api/v1`.
 | `0.2` | `2026-12-20` | Audited cross-module inventory and COGS posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+| `1.2` | `2026-12-31` | Added immutable posted-movement compensation, Stock-only reversal and outbox subroles, API-only recovery boundary, explicit Books authority separation, and first-release UI/operational constraints. | `#1202`, `#1211`, ADR-0029, ADR-0035 |
 
 
 ### Stock correction permission boundary
