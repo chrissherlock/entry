@@ -67,7 +67,14 @@ As you select subroles, Entry automatically checks for both intra-resource and c
 
 ## Stock reversal and outbox recovery permissions
 
-- **Stock Movement Reverser** (`stock:movement:reverser`): may initiate the supported Stock correction workflow for an eligible posted movement. This does not grant any Books journal capability. The user cannot choose journal lines or accounts; Books independently validates the signed compensation event and owns the reversing journal.
-- **Stock Outbox Viewer** (`stock:outbox:viewer`): may inspect Stock outbox events and replay history.
-- **Stock Outbox Releaser** (`stock:outbox:releaser`): may dispatch/replay eligible immutable Stock outbox events using their original payload and idempotency identity. It includes reader prerequisites but cannot create or reverse a movement.
-- Assign these as separate Resource Subroles. Do not grant `books:journal:create` to solve a Stock workflow permission failure.
+These are three distinct authorities on two different Stock resources. They are not aliases for Books journal permissions, and they must remain separate in role assignment, effective capability projection, API middleware and UI controls.
+
+| Resource Subrole | What it authorises | What it does not authorise |
+|---|---|---|
+| **Stock Movement Reverser** (`stock:movement:reverser`) | Initiating a full Stock-owned compensation for an eligible, latest, fully acknowledged posted movement. It requires Stock Item Viewer (`stock:item:viewer`) as a cross-resource prerequisite and includes movement lookup/read prerequisites. | Creating, editing, approving or voiding arbitrary Books journals; choosing journal lines, accounts, debit/credit directions or posting amounts; replaying outbox events; reversing a movement with later activity or without complete Books acknowledgement. |
+| **Stock Outbox Viewer** (`stock:outbox:viewer`) | Inspecting Stock outbox events and append-only replay history. | Dispatching/replaying events, creating Stock movements or initiating a posted-movement correction. |
+| **Stock Outbox Releaser** (`stock:outbox:releaser`) | Dispatching or replaying only eligible immutable Stock outbox events with their original payload and idempotency identity. | Editing event content, manufacturing a new business fact, reversing a posted movement, or exercising Books journal authority. |
+
+**Why Books journal permission is not required:** the Stock operator submits a signed, typed business correction that references the original Stock movement and Books event/journal. Stock does not accept caller-supplied journal lines. The Books receiver independently verifies the signed producer, original posting, entity/ledger/module scope, one-reversal invariant, period lock and completed-reconciliation restrictions. Books then constructs the reversing journal from its own persisted original journal lines or rejects the request. A rejected or unacknowledged compensation remains unresolved in Stock; it is not reported as posted.
+
+The Stock workbench obtains effective capabilities from `GET /api/v1/me/capabilities` and shows **Reverse** only to a Stock Movement Reverser for an eligible latest posted movement. The API independently enforces `stock:movement:reverser`; hiding the button is not the security control. Outbox inspection and recovery remain API-only in this release and use their separate Viewer and Releaser subroles. Never grant `books:journal.create` to solve a Stock workflow permission failure.
