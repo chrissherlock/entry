@@ -48,6 +48,94 @@ The following inventory records the current runtime contract. These fields are n
 | Contract-registry metadata versions | `INTERACTION_CONTRACT_REGISTRY_VERSION = '2.1.0'` versions the interaction inventory; `CROSS_MODULE_CONTRACT_VERSION = '1.0.0'` versions the coarse module-role registry. Neither versions a business event, command or security envelope. | These constants are reported/checked by their respective registry and conformance tests. Interaction records separately carry event version `'1'`, command version `null` and governance-audit version `'2'`. | Registry stewards own inventory completeness; business meaning remains with each interaction's accountable domain owner. Sources: `src/models/shared/interaction-contract-registry.js`, `src/models/shared/cross-module-contracts.js`. |
 | Books API / database versions | Books API capability is `1.2`; live API path is `/api/v1/*`; Books database schema is `9`. These version the API surface and persisted database schema, not a ledger-event payload or security proof. | Published by `MODULE_MANIFESTS.books` and documented in the Books compatibility matrix. | Books platform compatibility owner; source: `src/models/shared/compatibility.js` and `docs/specs/books-api-and-db-compatibility-matrix.md`. |
 
+#### Complete live Books event inventory — AC-01.1 source audit (#1269)
+
+The runtime vocabulary contains **68 event-type names**, all currently presented as event version `1`. This is an inventory of the receiver's declared vocabulary, not a claim that all 68 are production-emitted. Producer/disposition data is reconciled from `EVENT_PRODUCER_TRACE` in `src/models/shared/interaction-contract-registry.js`; receiver boundary is `POST /api/v1/ledger-events` in `src/controllers/ledger-events.js`, with processing in `src/models/accounting/ledger-events.js::processLedgerEvent()`.
+
+Schema classification is based on the actual `buildLedgerEventPayloadSchema()` implementation in `src/models/shared/contract-schema-validator.js`: only `STOCK_INVENTORY_MOVEMENT_REVERSED` and `STOCK_INVENTORY_COST_REVALUED` have dedicated event-specific branches. The other 66 names receive the same permissive generic v1 object schema with optional common money/date/currency fields. A generated slug-based `$id` does **not** make that generic schema an event-specific contract. `validateLiveLedgerEventContract()` does not receive `supportedEventTypes` from the production service call. Posting Rule lookup is a later, separate control; it does not validate event payload shape.
+
+| Event type | Producer / outbox (source-audited registry) | Current disposition | Follow-up | Current payload-schema behaviour |
+|---|---|---|---|---|
+| `lease.accepted` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | generic v1 |
+| `lease.commenced` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | generic v1 |
+| `lease.schedule_posted` | apps/leasing/public/leasing-app.js · outbox_events | PARTIAL | #1178 | generic v1 |
+| `lease.modified` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | generic v1 |
+| `lease.rate_adjusted` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | generic v1 |
+| `lease.casualty_settled` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | generic v1 |
+| `lease.terminated_early` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | generic v1 |
+| `lease.expired` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | generic v1 |
+| `lease.asset_disposed` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | generic v1 |
+| `LEASE_COMMENCED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | generic v1 |
+| `LEASE_RENT_BILLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | generic v1 |
+| `LEASE_PERIOD_ACCRUAL` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | generic v1 |
+| `LEASE_PAYMENT_SETTLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | generic v1 |
+| `LEASE_MODIFIED_OR_REMEASURED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | generic v1 |
+| `LEASE_LIABILITY_RECLASSIFIED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | generic v1 |
+| `LEASE_CASUALTY_OR_TERMINATED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | generic v1 |
+| `LEASE_RESIDUAL_DISPOSED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | generic v1 |
+| `LEASE_CREDIT_ADJUSTMENT` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | generic v1 |
+| `LEASE_NOVATED_OPENING_RECORDED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | generic v1 |
+| `LEASE_NOVATED_OPENING_REVERSED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | generic v1 |
+| `TREASURY_OPENING_RECORDED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1133 | generic v1 |
+| `TREASURY_TRANSFER_SETTLED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | generic v1 |
+| `TREASURY_AR_RECEIPT_SETTLED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | generic v1 |
+| `TREASURY_AP_PAYMENT_SETTLED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | generic v1 |
+| `TREASURY_AP_PAYMENT_RETURNED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | generic v1 |
+| `TREASURY_BANK_FEE_POSTED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | generic v1 |
+| `TREASURY_INTEREST_EARNED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | generic v1 |
+| `TREASURY_DEPOSIT_PLACED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | generic v1 |
+| `TREASURY_DEPOSIT_MATURED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | generic v1 |
+| `LOAN_OPENING_RECORDED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | generic v1 |
+| `LOAN_INTEREST_ACCRUED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | generic v1 |
+| `LOAN_REPAYMENT_POSTED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | generic v1 |
+| `LOAN_INTEREST_ADJUSTED` | — (handler/vocabulary only) | DECLARED_ONLY | #1112 | generic v1 |
+| `LOAN_LIABILITY_RECLASSIFIED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | generic v1 |
+| `LOAN_MODIFIED_OR_EXTINGUISHED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | generic v1 |
+| `PAYABLES_INVOICE_POSTED` | apps/payables/service.js · payables_events_outbox | IMPLEMENTED | — | generic v1 |
+| `PAYABLES_PAYMENT_DISPATCHED` | — (handler/vocabulary only) | DECLARED_ONLY | #1030 | generic v1 |
+| `AR_INVOICE_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
+| `AR_CREDIT_MEMO_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
+| `AR_DEBIT_MEMO_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
+| `AR_LATE_FEE_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
+| `AR_CASH_RECEIVED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
+| `AR_CASH_APPLIED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
+| `AR_BAD_DEBT_PROVISION` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
+| `AR_WRITE_OFF` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
+| `STOCK_CONSUMABLE_PURCHASED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | generic v1 |
+| `STOCK_CONSUMABLE_CONSUMED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | generic v1 |
+| `STOCK_CONSUMABLE_ADJUSTED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | generic v1 |
+| `STOCK_INVENTORY_PURCHASED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | generic v1 |
+| `STOCK_INVENTORY_SOLD` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | generic v1 |
+| `STOCK_INVENTORY_COUNT_ADJUSTED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | generic v1 |
+| `STOCK_INVENTORY_MOVEMENT_REVERSED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1202 | dedicated v1 |
+| `STOCK_INVENTORY_COST_REVALUED` | — (contract-only; no producer) | DECLARED_ONLY | #1205 | dedicated v1 |
+| `PAYROLL_RUN_POSTED` | — (handler/vocabulary only; Payroll uses journal.post_external) | DECLARED_ONLY | #1179 | generic v1 |
+| `PROJECT_COST_ALLOCATED` | apps/projects/service.js · project_events_outbox | IMPLEMENTED | — | generic v1 |
+| `PROJECT_WIP_RECOGNIZED` | — (handler/vocabulary only) | DECLARED_ONLY | #1181 | generic v1 |
+| `PROJECT_ASSET_CAPITALIZED` | — (handler/vocabulary only) | DECLARED_ONLY | #1114 | generic v1 |
+| `INVESTMENT_TRADE_SETTLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1040 | generic v1 |
+| `investment.trade_buy` | apps/investments/service.js · investment_events_outbox | IMPLEMENTED | — | generic v1 |
+| `investment.trade_sell` | apps/investments/service.js · investment_events_outbox | IMPLEMENTED | — | generic v1 |
+| `investment.dividend_received` | — (handler/vocabulary only) | DECLARED_ONLY | #1040 | generic v1 |
+| `investment.realized_gain` | — (handler/vocabulary only) | DECLARED_ONLY | #1040 | generic v1 |
+| `ASSET_CAPITALIZED` | apps/assets/service.js · asset_events_outbox | IMPLEMENTED | — | generic v1 |
+| `ASSET_DEPRECIATION_POSTED` | apps/assets/service.js · asset_events_outbox | IMPLEMENTED | — | generic v1 |
+| `ASSET_DISPOSED` | apps/assets/service.js · asset_events_outbox | IMPLEMENTED | — | generic v1 |
+| `operational.expense` | — (Books/API caller; no first-party satellite producer) | DECLARED_ONLY | #1131 | generic v1 |
+| `operational.revenue` | — (Books/API caller; no first-party satellite producer) | DECLARED_ONLY | #1131 | generic v1 |
+| `operational.transfer` | — (Books/API caller; no first-party satellite producer) | DECLARED_ONLY | #1131 | generic v1 |
+
+**Inventory interpretation and limitations**
+
+- **68 declared names ≠ 68 active producers.** The source registry records verified producer paths for active/partial paths; `DECLARED_ONLY` rows are handler/vocabulary declarations or contract-only/API-level entries and must not be counted as live producer emissions.
+- **Payload semantics are producer-owned.** For rows with a producer path, the producer service and outbox construction are the source of business facts; Books receiver handlers and Posting Rules derive accounting effects. The inventory identifies the authoritative producer file and transport table, but the current generic schema does not capture each producer's complete required-field, enum, units, ownership or cross-field invariants. Those payload details must be transcribed into immutable schemas in AC-02.2 after registry shape/custom-event policy is approved in AC-02.1; do not infer them from event names.
+- **Custom Posting Rule event types are not a second supported-event vocabulary.** `SUPPORTED_LEDGER_EVENT_TYPES` is the 68-name receiver vocabulary; Posting Rule records separately map configured event types to accounting rules. The current live validator does not pass the allow-list, and the generic builder can create a v1 schema for an arbitrary non-empty event name. Thus a custom Posting Rule name can reach payload validation without an explicit event-schema registration; Posting Rule resolution may reject it later if no rule exists, but that is not schema registration.
+- **Receiver:** every row is delivered to `POST /api/v1/ledger-events`; the service dispatches to Books-owned event handlers and Posting Rule resolution. `entry.books` is the receiver/schema enforcement owner. The producer/domain owner is the namespace owner where `resolveEventNamespaceOwner()` identifies one; generic operational events are external/Books-internal.
+- **Dedicated schemas:** the two Stock event schemas have schema IDs `entry://schemas/books/ledger-event/stock.inventory.movement.reversed/v1` and `entry://schemas/books/ledger-event/stock.inventory.cost.revalued/v1`. All other current rows are generic fallback, even where the registry currently reports `schemaStatus: 'schema-defined'`; that metadata is therefore overstated and must be corrected by the registry work.
+- **No new versions are enabled.** The only supported Books event version remains `1`; this inventory makes no change to the omitted-field v1 default, wire format, event meaning or producer activation.
+
+**Source references:** `src/models/accounting/ledger-events.js` (`SUPPORTED_LEDGER_EVENT_TYPES`, `resolveEventNamespaceOwner()`); `src/models/shared/interaction-contract-registry.js` (`EVENT_PRODUCER_TRACE`, `eventRecords`); `src/models/shared/contract-schema-validator.js` (`buildLedgerEventPayloadSchema()`, `validateLiveLedgerEventContract()`); `src/controllers/ledger-events.js` (`POST /ledger-events`); Books posting-rule resolution in `src/models/accounting/ledger-events.js` and `src/models/accounting/posting-rules.js`.
+
 ### 2.2 Approved independent versioning model (#1265 AC-02)
 
 The normative cross-module versioning decision is [ADR-0037 — Independent Business-Event and Security-Envelope Versioning](../adr/0037-independent-business-event-and-security-envelope-versioning.md). PR #1268 enforces strict raw event-version typing, passes the value through to the schema builder, and rejects unsupported versions while retaining the omitted-field v1 default. The builder receives the exact pair but still has a generic v1 schema fallback for event types without dedicated schemas; [#1269](https://github.com/chrissherlock/entry/issues/1269) tracks completion of the approved explicit registry/no-fallback requirement.
