@@ -4,7 +4,6 @@
  * Producerless declarations preserve only the receiver-observed open-object boundary; no producer fields are invented.
  */
 const ARTIFACT_PATH = 'src/models/shared/books-ledger-event-schemas/treasury-and-loans.js';
-const FORBIDDEN_PAYLOAD_PROPERTIES = Object.freeze(["journalLines","postingLines","glLines","debits","credits","trustedProducer","verifiedSignature","bypassAuth"]);
 function deepFreeze(value) { if (value && typeof value === 'object' && !Object.isFrozen(value)) { Object.freeze(value); for (const child of Object.values(value)) deepFreeze(child); } return value; }
 function registration({ contractId, eventType, schemaId, schemaSha256, businessOwner, implementationStatus, producers, evidence, schema }) {
  return deepFreeze({ contractId, eventType, eventVersion: 1, schemaId, schemaArtifact: { path: ARTIFACT_PATH, exportName: `TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS.${eventType}.schema` }, schemaSha256, businessOwner, producers, receiver: { module: 'entry.books', boundary: 'POST /api/v1/ledger-events', source: 'src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()' }, lifecycleStatus: 'ACTIVE', implementationStatus, evidence, replacement: null, schema });
