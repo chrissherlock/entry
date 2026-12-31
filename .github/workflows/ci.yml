@@ -158,6 +158,11 @@ jobs:
         if: ${{ matrix.group == 'core-books' }}
         run: npm run test:accounting
 
+      # Keep the historical costing replay's unit and service contract explicit.
+      - name: Run Stock costing replay focused tests
+        if: ${{ matrix.group == 'core-books' }}
+        run: node --test test/unit/modules/stock/inventory-replay.test.js test/integration/modules/stock/inventory-replay-service.test.js
+
       # The main CI matrix uses production-only dependencies. Install test tooling before
       # invoking npm test, whose discovery also loads the Playwright fixture helper.
       - name: Install full test dependencies
