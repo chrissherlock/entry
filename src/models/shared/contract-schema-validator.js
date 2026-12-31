@@ -365,7 +365,8 @@ export function buildLedgerEventPayloadSchema(eventType) {
       },
     });
   }
-  return Object.freeze({
+  if (String(eventType).trim().toUpperCase() === 'STOCK_INVENTORY_MOVEMENT_REVERSED') {
+    return Object.freeze({
       $id: `entry://schemas/books/ledger-event/${slug}/v1`,
       type: 'object',
       required: ['originalMovementId', 'originalBooksEventId', 'originalJournalEntryId', 'compensatingMovementId', 'originalEventType', 'reason', 'reversalDate'],
