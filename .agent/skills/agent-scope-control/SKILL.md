@@ -37,7 +37,7 @@ A change is not "necessary" merely because it is beneficial, prudent, nearby or 
 
 ## 3. Preserve autonomy inside the boundary
 
-Agents should batch related work and follow the issue's dependency DAG. Execute declared parallel-safe lanes concurrently only with explicit user authorisation and the documented isolation/coordination plan. Keep one granular gate per lane, run relevant tests and maintain evidence independently. Scope control is not a requirement to ask permission at every step.
+Agents should batch related work, follow parent/child issue dependencies depth-first, run relevant tests, make coherent changes and maintain existing progress records without asking for permission at every step. For acceptance gates within an issue, follow its dependency DAG and execute declared parallel-safe lanes concurrently only with explicit user authorisation and the documented isolation/coordination plan. Keep one granular gate per lane and maintain evidence independently. Scope control is not a requirement to stop after each acceptance criterion.
 
 ### 3.1 Allocate execution by actual capability
 
