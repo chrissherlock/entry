@@ -70,8 +70,13 @@
             aria-label="Switch Theme"
             title="Switch Theme"
           ></button>
-          <button type="button" class="v2-btn v2-btn--secondary" id="v2-user-menu-btn" aria-haspopup="menu" aria-expanded="false">
-            <span id="v2-user-label">Account</span> ▾
+          <button type="button" class="v2-btn v2-btn--secondary" id="v2-user-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">
+            <svg class="v2-user-menu-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="4"></circle>
+              <path d="M20 21a8 8 0 0 0-16 0"></path>
+            </svg>
+            <span id="v2-user-label">Account</span>
+            <span class="v2-user-menu-caret" aria-hidden="true">▾</span>
           </button>
           <div id="v2-user-menu" class="v2-popover" role="menu" hidden>
             <a href="#settings" role="menuitem" id="v2-menu-settings">My Preferences</a>
