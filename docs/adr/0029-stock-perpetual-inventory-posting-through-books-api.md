@@ -297,6 +297,7 @@ The canonical v1 payload is defined by [#1205 AC-03.1](https://github.com/chriss
 | `costDeltaCents` | Signed integer-cent difference, exactly `recalculatedCostCents - recordedCostCents`; zero is forbidden. |
 
 All amounts are in the authenticated Books ledger's functional currency. Currency is deliberately absent from the payload: Books derives it from the resolved ledger, and Stock must not guess it from module defaults or accept a caller-supplied assertion. The envelope idempotency key is exactly `stock:cost-revalue:<correctionId>:<replayId>:<affectedIssueMovementId>`. Entity, ledger and Stock module-instance identity come from authenticated Books request context and signed producer proof, not payload claims.
+
 #### AC-03.2 Stock-side fact derivation and conservation
 
 Stock derives the v1 facts from the immutable movement evidence and the baseline/corrected deterministic replay outputs. The derivation is read-only and requires the caller's durable correction ID and replay UUID; it does not allocate an ID, persist an event, enqueue delivery or contact Books.
@@ -312,6 +313,7 @@ For both FIFO and perpetual moving weighted average, Stock proves the following 
 `sum(all downstream active issue cost deltas) + ending inventory value delta = sign(corrected source quantity delta) × corrected source movement cost delta`.
 
 The sum includes all active downstream issue deltas from replay, including unposted issues, because those movements still affect the ending Stock valuation. The returned Books facts remain limited to changed, posted issues. FIFO layer allocation and moving-average rounding are already resolved by the costing replay; the derivation layer does not recalculate either method or round the resulting deltas. Any non-integer-cent input, inconsistent lineage, duplicate issue result or conservation mismatch fails closed. This boundary implements #1205 AC-03.2; immutable event persistence and delivery remain AC-03.3.
+ Before a fact is constructed, Stock resolves each original posting from exactly one acknowledged `stock_inventory_outbox` row and the immutable movement journal reference. The movement and outbox must both be `posted`, the outbox event type must match the immutable replay event type, the outbox entity must match the Stock entity context, the movement must belong to the resolved item/ledger, the Books event/journal IDs must be positive, and the outbox journal ID must equal the movement journal ID. Missing, duplicate or inconsistent evidence fails closed; Stock does not query the Books database.
 
 Books must load both original trusted event/journal pairs, verify Stock source identity, entity/ledger, costing method, original affected-issue amount and exact signed delta, and construct the balanced compensating journal using the original issue event's validated account roles. Stock must not provide journal lines or choose a different account mapping. Duplicate adjustment events are idempotent; the same affected issue and correction/replay lineage cannot be adjusted twice. Reconciliation must pair the original posting and every adjustment separately.
 
