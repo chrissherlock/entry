@@ -34,7 +34,7 @@ test('Stock service replays and previews weighted-average correction without mut
     const before = db.prepare('SELECT replay_facts_json AS facts, total_cost_cents AS cost FROM inventory_movements WHERE id = ?').get(
       db.prepare('SELECT id FROM inventory_movements WHERE item_id = ? ORDER BY id LIMIT 1').get(item.id).id
     );
-    const preview = inventory.previewInventoryMovementCostCorrection(item.id, first.item.id ? 1 : 1, {
+    const preview = inventory.previewInventoryMovementCostCorrection(item.id, 1, {
       unitCostCents: 2000,
       totalCostCents: 4000,
     }, 1);
