@@ -1901,7 +1901,8 @@ select.v2-input {
   gap: 8px;
   flex: 1 1 auto;
   margin-top: 0;
-  padding-top: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--ux-border);
   font-size: var(--text-xs);
 }
 
