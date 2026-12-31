@@ -445,6 +445,34 @@ Use the granularity required by the work, not an arbitrary checkbox target. A sm
 
 For substantial work, retain stable high-level acceptance groups (for example AC-01 through AC-33) and give executable sub-gates hierarchical IDs (for example AC-01.1, AC-01.2). The high-level groups preserve the outcome contract; sub-gates are the normal implementation/verification work units. Agents must support bounded-batch instructions such as “implement at least 8 outstanding gates”, execute in dependency order, and continue beyond the minimum when the next gate is a natural continuation.
 
+### One-granular-gate execution, issue update and report loop (mandatory)
+
+Execute and close out granular acceptance gates one at a time. This rule applies to every issue, including an explicitly authorised multi-gate progression batch. A batch authorises continued work; it does not authorise combining several granular gates into one opaque implementation or reporting cycle.
+
+For each next authorised, unblocked granular gate, perform this exact loop:
+
+1. **Complete one granular acceptance gate.** Implement only the behaviour and supporting changes required by that gate. Keep independently testable behaviours separate, even when they share files or a test suite.
+2. **Update the GitHub issue and its progress evidence.** Update the gate's status and evidence in the issue body. Check its acceptance box and count it in the meter only when every required verification condition has passed. Recalculate the overall and group progress. Refresh the current status, next action, PR/commit register, evidence/verification and update log as applicable. If verification is still running, record **VERIFICATION PENDING** and leave the acceptance checkbox unchecked.
+3. **Pause and report.** Before beginning another gate, send the user a concise but exact report stating:
+   - the gate ID and outcome;
+   - what behaviour changed and the material files/contracts/docs changed;
+   - what tests and checks actually ran, with exact commands or workflow links where available;
+   - pass/fail results, commit/PR identity, CI state, and any skips, limitations or residual uncertainty.
+   Do not describe authored tests as executed tests, a pending workflow as a pass, or an implementation as verified without its required evidence.
+4. **Continue with the next authorised gate.** After the report, continue autonomously when the user's existing instruction authorises the issue/gate progression. Do not wait for a new “continue” merely because the reporting pause occurred. Stop only at a genuine blocker, a scope/approval boundary, the authorised stopping point, or when the next action requires a user decision.
+
+The report is a real user-visible checkpoint, not a progress comment. Keep the GitHub issue as the durable progress/evidence record. Before each issue-body update, apply the whole-issue readability review in section 12; after saving, re-fetch and inspect the complete issue.
+
+### CI-aware progression and safe overlap (mandatory)
+
+The goal is to reduce elapsed time without weakening the validity of acceptance evidence. Distinguish gate-specific local verification from required PR/branch CI and other platform checks.
+
+- **Default sequence:** Do not start implementation of a dependent next gate while required CI for the current gate is unresolved. Do not mark the current gate VERIFIED, check its acceptance box, or advance a dependency that relies on it until all required checks pass.
+- **Useful overlap while CI runs:** Continue read-only preparation for the next authorised gate: inspect its source boundary and dependencies, identify likely files, review existing tests, map coverage gaps, and prepare a gate-specific test/verification plan. This shortens the next cycle without creating unverified code dependencies.
+- **Exceptional independent implementation:** Implementation of a later gate while CI runs is permitted only when independence is demonstrated before work begins, the gate does not rely on the current unverified change, and work is isolated on a separate branch/worktree so it cannot change the exact commit being tested. Record the out-of-sequence work as ahead of sequence; do not merge it or count it as accepted until the prerequisite gate passes. Then reconcile/rebase the work and run all required checks against the combined final head.
+- **Failure response:** If CI fails, stop progression on any dependent work. Determine whether the failure is caused by the current gate, a regression, an existing/flaky test or infrastructure. Follow the repository flakiness rule where applicable. Fix the earliest affected gate, update its status/evidence, and rerun required checks. Do not stack further dependent changes on top of a failing or unexplained result.
+- **Efficiency rule:** Do not wait idly for CI when safe preparation is possible, but do not trade away causal attribution, clean rollback, reproducibility or trustworthy evidence for apparent parallelism. The default is sequential implementation with parallel read-only preparation; isolated independent implementation is an exception, not the normal path.
+
 ### Standard AI progress command
 
 The ordinary user instruction **“Fix issue #N”** authorises the agent to begin fixing that issue. Before changing code, the agent must bring the existing issue up to this standard: inspect its current scope and dependencies; organise its acceptance criteria into stable, hierarchical outcome groups with granular sub-gates where warranted; add visible acceptance checkboxes; and create or refresh the `## Live granular acceptance-gate progress` section in the issue description for substantial work. Preserve valid existing criteria and IDs where possible, and retain useful history and evidence.
