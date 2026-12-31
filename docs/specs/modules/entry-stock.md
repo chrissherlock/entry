@@ -110,6 +110,15 @@ The costing rules for a posted movement correction are governed by [ADR-0029](..
 **Common controls**
 - Replay order and tie-breaking must be deterministic, scoped to the same item/entity/ledger and reproducible in integer minor units.
 - Reject corrections that would create negative stock or make a later issue impossible. Require the affected downstream movement chain to be corrected first.
+
+**Deterministic replay implementation (AC-02.1; PR #1216 pending verification)**
+- The replay engine consumes validated versioned movement facts in strictly increasing immutable movement-ID order. Effective dates remain reportable facts and do not reorder the applied sequence.
+- A correction preview applies an in-memory override to one existing movement and recomputes all later effects. It does not update the original movement, snapshots, replay facts, FIFO allocation rows, outbox events or Books journals.
+- FIFO replay rebuilds source-layer balances, consumes oldest available layers for every issue, applies the existing per-layer cent rounding and full-depletion residual rule, and returns recalculated issue allocations plus remaining layer valuation.
+- Moving-average replay recomputes carrying value after each receipt and calculates each issue at the moving average immediately before that issue. A full depletion absorbs the remaining cent balance.
+- The preview returns each affected issue's immutable recorded amount, recalculated amount and signed cent delta, plus ending quantity/value and any FIFO remaining-layer projection. A mismatch or missing evidence fails closed.
+- A replay that makes a downstream issue unfulfillable, produces negative stock/value, violates source-layer evidence, or cannot reconcile FIFO layer quantity to on-hand quantity is rejected. AC-03 owns durable cost-revaluation events and Books compensation; AC-02 is read-only.
+- The current item projection can be independently replayed and checked for quantity, value and FIFO-layer equality. Historical correction preview results are proposals and must not be treated as posted or acknowledged financial outcomes.
 - Do not complete the reversal or permit replacement until all required Books compensation acknowledgements are durable. Closed-period treatment remains subject to Books period locks and the authorised accounting correction policy.
 
 ### 2.5 Design Decisions Grounded in Completed & Active Devdocs Plans
