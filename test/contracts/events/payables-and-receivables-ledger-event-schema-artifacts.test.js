@@ -80,6 +80,15 @@ test('#1276 AC-01: Receivables line/tax variants preserve source identities', ()
   delete adjustment.relatedInvoiceId; adjustment.originalInvoiceId = 21;
   assert.equal(validateAgainstSchema(REGISTRATIONS.AR_DEBIT_MEMO_POSTED.schema, adjustment).valid, false, 'adjustment uses relatedInvoiceId');
   assert.equal(validateAgainstSchema(REGISTRATIONS.AR_LATE_FEE_POSTED.schema, validPayloads.AR_LATE_FEE_POSTED).valid, true);
+  const bothApplicable = structuredClone(validPayloads.AR_INVOICE_POSTED);
+  bothApplicable.lines[0].taxAppliesTo = 'both';
+  assert.equal(validateAgainstSchema(REGISTRATIONS.AR_INVOICE_POSTED.schema, bothApplicable).valid, true);
+  const adjustmentWithoutQuantity = structuredClone(validPayloads.AR_DEBIT_MEMO_POSTED);
+  delete adjustmentWithoutQuantity.lines[0].quantityMilli;
+  assert.equal(validateAgainstSchema(REGISTRATIONS.AR_DEBIT_MEMO_POSTED.schema, adjustmentWithoutQuantity).valid, false);
+  const adjustmentWithZeroUnitPrice = structuredClone(validPayloads.AR_DEBIT_MEMO_POSTED);
+  adjustmentWithZeroUnitPrice.lines[0].unitPriceCents = 0;
+  assert.equal(validateAgainstSchema(REGISTRATIONS.AR_DEBIT_MEMO_POSTED.schema, adjustmentWithZeroUnitPrice).valid, false);
 });
 
 test('#1276 AC-01: nullable customer scope and receiver-only payment vocabulary are explicit', () => {
