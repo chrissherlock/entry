@@ -92,16 +92,16 @@ Schema classification is based on the actual `buildLedgerEventPayloadSchema()` i
 | `LOAN_INTEREST_ADJUSTED` | — (handler/vocabulary only) | DECLARED_ONLY | #1112 | immutable v1 artifact — not runtime-wired |
 | `LOAN_LIABILITY_RECLASSIFIED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
 | `LOAN_MODIFIED_OR_EXTINGUISHED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
-| `PAYABLES_INVOICE_POSTED` | apps/payables/service.js · payables_events_outbox | IMPLEMENTED | — | generic v1 |
-| `PAYABLES_PAYMENT_DISPATCHED` | — (handler/vocabulary only) | DECLARED_ONLY | #1030 | generic v1 |
-| `AR_INVOICE_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
-| `AR_CREDIT_MEMO_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
-| `AR_DEBIT_MEMO_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
-| `AR_LATE_FEE_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
-| `AR_CASH_RECEIVED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
-| `AR_CASH_APPLIED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
-| `AR_BAD_DEBT_PROVISION` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
-| `AR_WRITE_OFF` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | generic v1 |
+| `PAYABLES_INVOICE_POSTED` | apps/payables/service.js · payables_events_outbox | IMPLEMENTED | — | immutable v1 schema |
+| `PAYABLES_PAYMENT_DISPATCHED` | — (handler/vocabulary only) | DECLARED_ONLY | #1030 | immutable v1 schema |
+| `AR_INVOICE_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
+| `AR_CREDIT_MEMO_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
+| `AR_DEBIT_MEMO_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
+| `AR_LATE_FEE_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
+| `AR_CASH_RECEIVED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
+| `AR_CASH_APPLIED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
+| `AR_BAD_DEBT_PROVISION` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
+| `AR_WRITE_OFF` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
 | `STOCK_CONSUMABLE_PURCHASED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | generic v1 |
 | `STOCK_CONSUMABLE_CONSUMED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | generic v1 |
 | `STOCK_CONSUMABLE_ADJUSTED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | generic v1 |
@@ -158,13 +158,13 @@ The following field inventories are taken from the producer-side payload constru
 | `LOAN_LIABILITY_RECLASSIFIED` | `asOfDate`, `autoReverseDate`, `amountCents`, `totalCarryingCents`, `totalCurrentCents`, `totalNonCurrentCents`, `covenantBreachReclassifiedCount`, `journalLinesSpec[]` | Reclassification includes two producer-supplied role/side/amount line descriptors. This is an existing payload shape; whether journal instructions belong in the domain event is not re-decided in AC-01. |
 | `LOAN_MODIFIED_OR_EXTINGUISHED` | `trancheId`, `modificationType`, `isSubstantialModification`, `pvDeltaPct`, `amountCents`, `pnlGainLossCents`, `breakCostCents`, `feeWriteoffCents` | Modification/extinguishment producer facts; preserve current semantics in v1 schema. |
 | `PAYABLES_INVOICE_POSTED` | `invoiceId`, `supplierId`, `subtotalCents`, `taxCents`, `taxTreatment`, `amountCents` | Emitted only on the matched invoice path (`emitOutboxOnMatch && matchStatus === 'MATCHED'`). The separate Payables-to-Treasury batch handoff and Payables-to-Assets capital-purchase request are different interactions, not additional Books ledger-event payloads. |
-| `AR_INVOICE_POSTED` | `lines[]` (source line, line number, quantity milli, unit price/amount cents, tax code and optional tax-version facts), `invoiceId`, `invoiceType`, `invoiceNumber`, `customerId`, `currency` | Invoice lines carry the tax code/version snapshot where available; not merely an invoice total. |
+| `AR_INVOICE_POSTED` | `amountCents`, `subtotalCents`, `taxCents`, `taxTreatment: TAX_EXCLUSIVE`, `lines[]` (`sourceLineId`, `lineNumber`, `amountCents`, `taxCode`, optional tax-code/version/rate/applicability/recoverability/report snapshots), `invoiceId`, `invoiceType: INVOICE`, `invoiceNumber`, `customerId`, `currency` | Invoice producer does not emit quantity/unit-price fields in this event payload. Tax snapshot fields are included when a source line has a tax-code version; the Books schema preserves that optional variant. |
 | `AR_DEBIT_MEMO_POSTED`, `AR_LATE_FEE_POSTED` | `amountCents`, `subtotalCents`, `taxCents`, `taxTreatment`, `lines[]`, `invoiceId`, `relatedInvoiceId`, `invoiceType`, `invoiceNumber`, `customerId` | Same adjustment producer branches by `invoiceType`; each line carries quantity, unit price, tax code/version/rate and tax reporting attributes. |
 | `AR_CASH_RECEIVED` | `amountCents`, `receiptId`, `customerId`, `receiptReference`, `method` | Receipt creation. `customerId` is nullable; method is constrained to ACH/EFT/CHECK/CARD/WIRE/CASH/OTHER. |
 | `AR_CASH_APPLIED` | `amountCents`, `receiptId`, `invoiceId`, `applicationId`, `customerId` | Application of a receipt to one invoice; one event per resolved application. |
 | `AR_CREDIT_MEMO_POSTED` | `lines[]`, `invoiceId`, `originalInvoiceId`, `invoiceType`, `invoiceNumber`, `customerId` | Credit memo carries line/tax facts and an explicit original-invoice reference. |
 | `AR_WRITE_OFF` | `amountCents`, `invoiceId`, `writeOffId` | Emitted after approval; preparer/approver separation is enforced in the producer workflow, while actor provenance is attached separately to the outbox record. |
-| `AR_BAD_DEBT_PROVISION` | `amountCents`, `provisionId`, `period`, `riskClass`, `customerId` | Period is `YYYY-MM`; risk class is a bounded enum; customer scope may be null. |
+| `AR_BAD_DEBT_PROVISION` | `amountCents`, `provisionId`, `period`, `riskClass`, `customerId` | Period is `YYYY-MM`; risk class is `''`, `LOW`, `STANDARD`, `ELEVATED`, `HIGH` or `UNRATED`; customer scope may be null. |
 | `STOCK_CONSUMABLE_PURCHASED` | `itemId`, `batchId`, `units`, `amountCents` | Consumable purchase from `stock_consumable_movements`; amount is converted total cost in cents. |
 | `STOCK_CONSUMABLE_CONSUMED`, `STOCK_CONSUMABLE_ADJUSTED` | `itemId`, `units`, `amountCents`, `movementType` | Shared depletion path; `movementType` distinguishes `CONSUME_OUT` from `WASTE_OR_SPOILAGE`. |
 | `STOCK_INVENTORY_PURCHASED` | `movementId`, `itemId`, `sku`, `quantity`, `unitCostCents`, `amountCents`, `inventoryAccountId`, `offsetAccountId` | Purchase movement facts; quantity and unit cost are separate from extended amount. |
@@ -493,3 +493,32 @@ The twenty Leasing-owned Books event names now have explicit source-controlled v
 - **Six receiver-only names:** `LEASE_COMMENCED`, `LEASE_RENT_BILLED`, `LEASE_PERIOD_ACCRUAL`, `LEASE_PAYMENT_SETTLED`, `LEASE_RESIDUAL_DISPOSED` and `LEASE_CREDIT_ADJUSTMENT` have empty producer lists and `DECLARED_ONLY` status. Their schemas preserve the current receiver-observed generic payload surface; no unverified producer fields are invented.
 
 Schema artifacts and positive/negative tests are in `src/models/shared/books-ledger-event-schemas/leasing.js` and `test/contracts/events/leasing-ledger-event-schema-artifacts.test.js`. This publication does not change producer code, Posting Rules, accounting treatment, event delivery, or runtime validation.
+
+
+## Payables and Receivables immutable v1 payload-schema registrations — #1276
+
+Ten explicit source-controlled Books schema registrations are published in `src/models/shared/books-ledger-event-schemas/payables-and-receivables.js`. Each is keyed by the exact case-sensitive `(eventType, eventVersion: 1)` pair and carries a stable contract ID, schema ID, pinned SHA-256 digest, business owner, producer evidence and Books receiver boundary. Positive/negative fixtures are in `test/contracts/events/payables-and-receivables-ledger-event-schema-artifacts.test.js`.
+
+| Event type | Contract ID | Schema ID | SHA-256 | Producer disposition |
+|---|---|---|---|---|
+| `PAYABLES_INVOICE_POSTED` | `books.event.payables.invoice.posted.v1` | `entry://schemas/books/ledger-event/payables.invoice.posted/v1` | `39ed744948be9fbd6439a86f1d2bcacf4499f1f6150d52f4fd99491cce127401` | IMPLEMENTED |
+| `PAYABLES_PAYMENT_DISPATCHED` | `books.event.payables.payment.dispatched.v1` | `entry://schemas/books/ledger-event/payables.payment.dispatched/v1` | `f68c974bd3fbdde42b98c6fd2e7ec608f15be19f855745c956c2a639cde799eb` | DECLARED_ONLY |
+| `AR_INVOICE_POSTED` | `books.event.ar.invoice.posted.v1` | `entry://schemas/books/ledger-event/ar.invoice.posted/v1` | `5fd1efef48a2f419a22ed08e527460713efe1059e4a2199c662ce3e26a518df8` | IMPLEMENTED |
+| `AR_CREDIT_MEMO_POSTED` | `books.event.ar.credit.memo.posted.v1` | `entry://schemas/books/ledger-event/ar.credit.memo.posted/v1` | `690ffd9025a27c7e5155b303df0af0516926f9266b3e83558702d3de89e4106e` | IMPLEMENTED |
+| `AR_DEBIT_MEMO_POSTED` | `books.event.ar.debit.memo.posted.v1` | `entry://schemas/books/ledger-event/ar.debit.memo.posted/v1` | `882b647008f92dfafa158e8fd606f4be7e5f8c267b6b6197fecbbec5ba172b51` | IMPLEMENTED |
+| `AR_LATE_FEE_POSTED` | `books.event.ar.late.fee.posted.v1` | `entry://schemas/books/ledger-event/ar.late.fee.posted/v1` | `2b732e3d63d08324d546929422512f6d81068ffda4fd1deb67c7ffafbe114763` | IMPLEMENTED |
+| `AR_CASH_RECEIVED` | `books.event.ar.cash.received.v1` | `entry://schemas/books/ledger-event/ar.cash.received/v1` | `cf8ac22ada5d68f7891b36192483e213acfff0b37a901f951988c1710ecd0446` | IMPLEMENTED |
+| `AR_CASH_APPLIED` | `books.event.ar.cash.applied.v1` | `entry://schemas/books/ledger-event/ar.cash.applied/v1` | `1965a0662c5b58fbb77f2ae46830241675e47eb7b98dd77aa9976265fb7bafbe4` | IMPLEMENTED |
+| `AR_BAD_DEBT_PROVISION` | `books.event.ar.bad.debt.provision.v1` | `entry://schemas/books/ledger-event/ar.bad.debt.provision/v1` | `0b09c58b4f0e49d1463377981d97334b6e0ecee14fc37837bf868cc48cdf6b22` | IMPLEMENTED |
+| `AR_WRITE_OFF` | `books.event.ar.write.off.v1` | `entry://schemas/books/ledger-event/ar.write.off/v1` | `2dcc978145110d346c27cb0a30fbf332fb559351990a3eab8b0d4e2981df7823` | IMPLEMENTED |
+
+### Payload semantics preserved
+
+- `PAYABLES_INVOICE_POSTED` is emitted only for the matched supplier-invoice path. Its live payload uses `amountCents` for gross total (not `totalCents`); payment-batch handoff to Treasury is a separate interaction.
+- `PAYABLES_PAYMENT_DISPATCHED` remains `DECLARED_ONLY` with no producer fields. Payables' current payment handoff is not a Books ledger event.
+- Receivables invoice lines preserve source-line ID, line number, amount and tax code, plus optional immutable tax-code/version/rate/applicability/recoverability/report snapshots. The invoice event does not invent quantity/unit-price fields.
+- Credit memos require `originalInvoiceId`; debit memos and late fees require `relatedInvoiceId` and retain their distinct `invoiceType` values.
+- Receipt and bad-debt provision `customerId` values are nullable. Receipt methods and bad-debt risk classes retain producer allow-lists.
+- Cash application, provision and write-off schemas preserve their exact source record IDs and integer-cent amount fields.
+
+Publication does not change producer code, Posting Rules, accounting treatment, delivery or runtime validation. Runtime exact-pair lookup and generic-fallback removal remain #1269 AC-03.1.
