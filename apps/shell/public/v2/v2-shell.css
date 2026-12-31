@@ -132,6 +132,25 @@ a {
   vertical-align: bottom;
 }
 
+.v2-user-menu-icon {
+  display: none;
+  flex-shrink: 0;
+}
+
+#v2-user-menu-btn.v2-user-menu-btn--icon-only {
+  min-width: var(--target-min);
+  padding: 0 10px;
+  gap: 4px;
+}
+
+#v2-user-menu-btn.v2-user-menu-btn--icon-only .v2-user-menu-icon {
+  display: inline-block;
+}
+
+#v2-user-menu-btn.v2-user-menu-btn--icon-only #v2-user-label {
+  display: none;
+}
+
 .v2-user-menu-wrap {
   position: relative;
 }

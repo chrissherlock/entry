@@ -103,7 +103,7 @@ The numbered items below match callout pins **①–⑨** in [`topbar-anatomy-de
 
 ### ⑨ User Account Menu Button & Popover (`#v2-user-menu-btn`, `#v2-user-menu`)
 - **Elements:** `<button type="button" id="v2-user-menu-btn" class="v2-btn v2-btn--secondary" aria-haspopup="menu" aria-expanded="false">` + `<div id="v2-user-menu" class="v2-popover" role="menu" hidden>`
-- **Visual:** Minimum `44px` height button displaying `<span id="v2-user-label">` (with responsive `max-width` + ellipsis) and a disclosure caret (`▾`).
+- **Visual:** Minimum `44px` height button displaying `<span id="v2-user-label">` (with fluid `cqi` width + ellipsis) and a disclosure caret (`▾`). Whenever available space would cut off **more than 50% of the user's display name** (`effectiveAvailable < fullWidth * 0.5`), `v2-shell.js` automatically switches `#v2-user-menu-btn` to `.v2-user-menu-btn--icon-only` — rendering a `20×20` user-circle icon + `▾` while preserving the full name in `aria-label` and `title` (WCAG 4.1.2).
 - **Popover Menu Items (`role="menuitem"`, each `min-height: 44px`):**
   1. **My Preferences** (`#settings`)
   2. **Switch to v1.0 Kosciuszko (Classic)** (`/erp`)

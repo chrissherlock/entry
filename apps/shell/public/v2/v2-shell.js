@@ -536,6 +536,43 @@ function initSidebarResizer() {
       }
     };
 
+    const syncUserMenuCompactMode = () => {
+      const btn = document.getElementById('v2-user-menu-btn');
+      const label = document.getElementById('v2-user-label');
+      const topbar = document.querySelector('.v2-topbar');
+      if (!btn || !label || !topbar) return;
+
+      // Measure natural full text width once per display-name value
+      let fullWidth = Number(label.dataset.fullWidth || 0);
+      if (!fullWidth) {
+        const wasIconOnly = btn.classList.contains('v2-user-menu-btn--icon-only');
+        if (wasIconOnly) btn.classList.remove('v2-user-menu-btn--icon-only');
+        fullWidth = label.scrollWidth;
+        if (fullWidth > 0) label.dataset.fullWidth = String(fullWidth);
+        if (wasIconOnly) btn.classList.add('v2-user-menu-btn--icon-only');
+      }
+      if (!fullWidth) return;
+
+      const topbarWidth = topbar.clientWidth || window.innerWidth;
+      const brandRegion = topbar.querySelector('.v2-topbar-region--brand');
+      const helpBtn = document.getElementById('v2-help-btn');
+      const themeBtn = topbar.querySelector('[data-theme-toggle]');
+      const brandW = brandRegion ? brandRegion.getBoundingClientRect().width : 0;
+      const helpW = helpBtn && getComputedStyle(helpBtn).display !== 'none'
+        ? helpBtn.getBoundingClientRect().width + 8
+        : 0;
+      const themeW = themeBtn ? themeBtn.getBoundingClientRect().width + 8 : 0;
+      const availableByRow = topbarWidth - brandW - helpW - themeW - 68;
+      const cssMaxW = parseFloat(getComputedStyle(label).maxWidth);
+      const effectiveAvailable = Number.isFinite(cssMaxW)
+        ? Math.min(availableByRow, cssMaxW)
+        : availableByRow;
+
+      btn.classList.toggle('v2-user-menu-btn--icon-only', effectiveAvailable < fullWidth * 0.5);
+    };
+
+    window.__v2SyncUserMenuCompactMode = syncUserMenuCompactMode;
+
     const syncResponsiveViewport = () => {
       const width = document.documentElement.clientWidth || window.innerWidth;
       const band = width <= 520 ? 'phone' : width <= 960 ? 'tablet' : width <= 1120 ? 'compact' : 'desktop';
@@ -552,6 +589,7 @@ function initSidebarResizer() {
       document.querySelectorAll('.v2-table-wrap').forEach((wrap) => {
         wrap.dataset.scrollable = wrap.scrollWidth > wrap.clientWidth + 2 ? 'true' : 'false';
       });
+      syncUserMenuCompactMode();
     };
 
     syncResponsiveViewport();
@@ -572,6 +610,7 @@ function initSidebarResizer() {
         document.querySelectorAll('.v2-table-wrap').forEach((wrap) => {
           wrap.dataset.scrollable = wrap.scrollWidth > wrap.clientWidth + 2 ? 'true' : 'false';
         });
+        syncUserMenuCompactMode();
       });
       ro.observe(document.documentElement);
     }
@@ -709,8 +748,18 @@ async function boot() {
       }
     }
     const userLabel = document.getElementById('v2-user-label');
+    const userMenuBtn = document.getElementById('v2-user-menu-btn');
     if (userLabel) {
-      userLabel.textContent = capPayload.user?.displayName || capPayload.user?.username || 'Account';
+      const displayName = capPayload.user?.displayName || capPayload.user?.username || 'Account';
+      userLabel.textContent = displayName;
+      delete userLabel.dataset.fullWidth;
+      if (userMenuBtn) {
+        userMenuBtn.setAttribute('aria-label', `${displayName} — Account menu`);
+        userMenuBtn.title = displayName;
+      }
+      if (typeof window.__v2SyncUserMenuCompactMode === 'function') {
+        window.__v2SyncUserMenuCompactMode();
+      }
     }
 
     const renderRoute = () => {
