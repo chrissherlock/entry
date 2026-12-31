@@ -987,7 +987,7 @@ export async function renderV2RolesManager(container, capPayload = {}) {
         </div>
         <button type="button" class="v2-btn v2-btn--ghost" id="v2-role-cancel-btn" style="flex-shrink:0;">Cancel</button>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:12px;">
+      <div class="v2-balanced-card-grid" style="margin-bottom:12px;">
         <label class="v2-stack" style="gap:4px;">
           <span style="font-weight:600;font-size:var(--text-sm);">Role Name</span>
           <input id="v2-role-name" class="v2-input" type="text" maxlength="80" required placeholder="e.g. Supplier Coordinator" value="${esc(draftName)}" />

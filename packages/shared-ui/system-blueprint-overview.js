@@ -642,7 +642,7 @@ export function renderSystemBlueprintOverview(container) {
       ${
         isAdminBlocked
           ? ''
-          : `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;font-size:var(--text-xs);">
+          : `<div class="v2-balanced-card-grid" style="font-size:var(--text-xs);">
               <div class="v2-ptree-ux-box">
                 <div class="v2-ptree-ux-title">Screen Tabs Shown</div>
                 <div>${esc(ctx.tabs.join(', ') || 'None (Hidden from sidebar)')}</div>
@@ -725,7 +725,7 @@ export function renderSystemBlueprintOverview(container) {
         </div>
         <button type="button" class="v2-btn v2-btn--ghost" id="v2-bp-slot-clear">Close Inspector</button>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;font-size:var(--text-xs);">
+      <div class="v2-balanced-card-grid" style="font-size:var(--text-xs);">
         <div class="v2-ptree-ux-box">
           <div class="v2-ptree-ux-title">Unlocked By Permission(s)</div>
           <div class="v2-ptree-ux-chips">
@@ -805,7 +805,7 @@ export function renderSystemBlueprintOverview(container) {
 
       const conflictNotes = (chosen.conflicts || []).map((c) => `${c.withLabel} (${c.withModuleLabel})`);
 
-      resultHtml = `<div style="margin-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;font-size:var(--text-xs);">
+      resultHtml = `<div class="v2-balanced-card-grid" style="margin-top:10px;font-size:var(--text-xs);">
         <div class="v2-ptree-ux-box">
           <div class="v2-ptree-ux-title">Directly Enables</div>
           ${

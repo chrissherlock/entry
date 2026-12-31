@@ -214,7 +214,7 @@ export async function renderSettingsWorkbench(root, capPayload, initialTab = nul
             <button type="button" role="tab" class="v2-seg-tab" aria-selected="${paletteEditMode === 'light' ? 'true' : 'false'}" data-palette-mode="light">Light Mode Theme (${esc(lightName)})</button>
             <button type="button" role="tab" class="v2-seg-tab" aria-selected="${paletteEditMode === 'dark' ? 'true' : 'false'}" data-palette-mode="dark">Dark Mode Theme (${esc(darkName)})</button>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;" role="group" aria-label="Choose colour scheme">
+          <div class="v2-balanced-card-grid" role="group" aria-label="Choose colour scheme">
             ${paletteCardsHtml}
           </div>
         </div>

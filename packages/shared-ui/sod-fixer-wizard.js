@@ -373,7 +373,7 @@ export async function renderSodFixerWizard(container, { onChanged, onOpenUsers }
       }
 
       const twoPartyHtml = finding.twoPartyMatrix
-        ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:16px;">
+        ? `<div class="v2-balanced-card-grid" style="margin-bottom:16px;">
             <div class="v2-card" style="padding:14px 16px;margin:0;">
               <strong style="display:block;margin-bottom:6px;">What CAN be separated (2 people)</strong>
               <ul class="v2-muted" style="margin:0;padding-left:18px;font-size:var(--text-sm);">
