@@ -128,11 +128,15 @@ test('#1205 AC-03.1: Stock cost-revaluation v1 contract validates immutable line
     recalculatedCostCents: 13250,
     costDeltaCents: 750,
   };
-  const envelope = (payload, eventVersion = 1) => ({
+  const envelope = (
+    payload,
+    eventVersion = 1,
+    idempotencyKey = 'stock:cost-revalue:' + payload.correctionId + ':' + payload.replayId + ':' + payload.affectedIssueMovementId,
+  ) => ({
     eventVersion,
     eventType: 'STOCK_INVENTORY_COST_REVALUED',
     sourceSystem: 'entry.stock',
-    idempotencyKey: 'stock:cost-revalue:correction-7:issue-42',
+    idempotencyKey,
     ledgerId: 3,
     effectiveDate: '2026-12-31',
     payload,
@@ -161,6 +165,10 @@ test('#1205 AC-03.1: Stock cost-revaluation v1 contract validates immutable line
     });
     assert.equal(result.valid, false, `Expected rejection for ${JSON.stringify(override)}`);
   }
+
+  assert.equal(validateLiveLedgerEventContract(envelope(basePayload, 1, 'stock:cost-revalue:wrong-key'), {
+    supportedEventTypes: SUPPORTED_LEDGER_EVENT_TYPES,
+  }).valid, false, 'Idempotency identity must bind correction, replay and affected issue');
 
   assert.equal(validateLiveLedgerEventContract(envelope(basePayload, 2), {
     supportedEventTypes: SUPPORTED_LEDGER_EVENT_TYPES,
