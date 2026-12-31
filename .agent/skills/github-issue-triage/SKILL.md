@@ -79,8 +79,9 @@ After saving, re-fetch and inspect the entire issue from top to bottom. Confirm 
 
 ## Workflow B: Executing a Wave
 
-When asked to fix/execute a wave (e.g., *"Execute Wave 1"*):
+When asked to fix/execute a wave (e.g., *"Execute Wave 1"*) or work on any single issue:
 
+0. **Mandatory pre-work full-standard gate (hard stop before code/docs):** Before writing any code, tests, or docs for an issue, audit the complete live issue against `.github/ISSUE_TEMPLATE/structured-work-item.md` (canonical 2-column metadata table first, all canonical sections in exact order, canonical Markdown tables for `PR / commit register`, `Evidence / verification`, and `Update log`, two-level six-part ACs, 20-cell Unicode progress bar, `priority:*`/`scope:*`/`wave:*`/`impact:*`/`urgency:*` labels, parent `## Child issues` reconciliation, and native GitHub `blocked_by` relationships). Upgrade and save the issue on GitHub and re-fetch to confirm 100% compliance **before** starting any implementation work.
 1. Filter open issues with label `wave:<N>` and verify all `Depends on` issues are closed (warn and skip any blocked issue).
 2. Group the wave's issues by shared files/modules and read each target file once.
 3. Implement clean, minimal, idiomatic fixes across the batch.
