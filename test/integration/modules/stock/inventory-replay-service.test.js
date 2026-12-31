@@ -911,3 +911,111 @@ test('Stock service rejects pending movement state when its Books outbox is alre
   }
 });
 
+
+
+test('Stock revaluation derivation requires positive safe-integer item, movement and ledger IDs', () => {
+  const fixture = createCostRevaluationFixture('fifo', 'REVALUE-STRICT-SCOPE-IDS');
+  try {
+    const before = snapshotStockState(fixture.db);
+    const request = {
+      correctionId: 101,
+      replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+      unitCostCents: 2000,
+      totalCostCents: 4000,
+    };
+    const invalidCalls = [
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(String(fixture.itemId), fixture.correctedMovementId, request, 1),
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(fixture.itemId, String(fixture.correctedMovementId), request, 1),
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(fixture.itemId, fixture.correctedMovementId, request, String(1)),
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(0, fixture.correctedMovementId, request, 1),
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(fixture.itemId, -1, request, 1),
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(fixture.itemId, fixture.correctedMovementId, request, Number.MAX_SAFE_INTEGER + 1),
+    ];
+    for (const call of invalidCalls) {
+      assert.throws(call, (error) => error.code === 'STOCK_COST_REVALUATION_SCOPE_INVALID');
+      assert.deepEqual(snapshotStockState(fixture.db), before, 'invalid scope identifiers must not mutate Stock persistence');
+    }
+  } finally {
+    fixture.db.close();
+  }
+});
+
+test('Stock revaluation derivation rejects corrected movements from another item or ledger', () => {
+  const fixture = createCostRevaluationFixture('fifo', 'REVALUE-CROSS-SCOPE');
+  try {
+    const otherItem = fixture.inventory.createInventoryItem({
+      sku: 'REVALUE-CROSS-SCOPE-OTHER-ITEM',
+      name: 'Other item scope fixture',
+      costingMethod: 'fifo',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 1);
+    fixture.inventory.recordInventoryPurchase(otherItem.id, {
+      movementDate: '2026-12-30', quantity: 2, unitCostCents: 1000, offsetAccountId: 1100,
+    }, 1, null, 'revalue-cross-scope-other-item-purchase');
+    const otherItemMovementId = latestMovementId(fixture.db, otherItem.id);
+
+    const otherLedgerItem = fixture.inventory.createInventoryItem({
+      sku: 'REVALUE-CROSS-SCOPE-OTHER-LEDGER',
+      name: 'Other ledger scope fixture',
+      costingMethod: 'fifo',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 2);
+    fixture.inventory.recordInventoryPurchase(otherLedgerItem.id, {
+      movementDate: '2026-12-30', quantity: 2, unitCostCents: 1000, offsetAccountId: 1100,
+    }, 2, null, 'revalue-cross-scope-other-ledger-purchase');
+    const otherLedgerMovementId = Number(fixture.db.prepare(
+      'SELECT id FROM inventory_movements WHERE item_id = ? AND ledger_id = ? ORDER BY id DESC LIMIT 1'
+    ).get(otherLedgerItem.id, 2).id);
+
+    const before = snapshotStockState(fixture.db);
+    const request = {
+      correctionId: 102,
+      replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+      unitCostCents: 2000,
+      totalCostCents: 4000,
+    };
+    assert.throws(
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(fixture.itemId, otherItemMovementId, request, 1),
+      (error) => error.code === 'STOCK_COST_REVALUATION_SCOPE_INVALID'
+    );
+    assert.throws(
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(fixture.itemId, otherLedgerMovementId, request, 1),
+      (error) => error.code === 'STOCK_COST_REVALUATION_SCOPE_INVALID'
+    );
+    assert.throws(
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(otherLedgerItem.id, otherLedgerMovementId, request, 1),
+      (error) => error.status === 404
+    );
+    assert.deepEqual(snapshotStockState(fixture.db), before, 'cross-item and cross-ledger movement IDs must not mutate Stock persistence');
+  } finally {
+    fixture.db.close();
+  }
+});
+
+test('Stock revaluation derivation requires the corrected posting to match the configured Stock entity', () => {
+  const fixture = createCostRevaluationFixture('fifo', 'REVALUE-ENTITY-SCOPE');
+  try {
+    const before = snapshotStockState(fixture.db);
+    const otherEntityInventory = createInventory(fixture.db, { entityId: 'another-stock-entity' });
+    assert.throws(
+      () => otherEntityInventory.deriveInventoryCostRevaluationFacts(
+        fixture.itemId,
+        fixture.correctedMovementId,
+        {
+          correctionId: 103,
+          replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+          unitCostCents: 2000,
+          totalCostCents: 4000,
+        },
+        1
+      ),
+      (error) => error.code === 'STOCK_REVALUATION_POSTING_LINEAGE_UNAVAILABLE' &&
+        error.details.outboxEntityId === 'default'
+    );
+    assert.deepEqual(snapshotStockState(fixture.db), before, 'entity-scope rejection must not mutate Stock persistence');
+  } finally {
+    fixture.db.close();
+  }
+});
