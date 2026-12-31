@@ -1005,16 +1005,14 @@ select.v2-input {
   }
 }
 
-@container topbar (max-width: 480px) {
+@container topbar (max-width: 640px) {
   .v2-topbar {
     grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      "brand   .       user"
-      "context context context"
-      "duty    duty    duty";
-    row-gap: 6px;
+    grid-template-areas: "brand . user";
+    row-gap: 0;
     column-gap: 0;
     padding: 6px var(--space-12);
+    min-height: 56px;
   }
   .v2-topbar-region--brand {
     gap: 6px;
@@ -1027,6 +1025,10 @@ select.v2-input {
   .v2-brand .entry-brand-logo {
     width: 24px;
     height: 24px;
+  }
+  .v2-topbar-region--context,
+  .v2-topbar-region--duty {
+    display: none;
   }
   .v2-topbar-region--user {
     gap: 6px;
@@ -1041,17 +1043,51 @@ select.v2-input {
   #v2-user-label {
     max-width: clamp(56px, calc(100cqi - 270px), 150px);
   }
-  .v2-topbar-region--context {
-    justify-content: flex-start;
-    padding-right: 0;
-    padding-top: 6px;
-    border-top: 1px solid var(--ux-border);
+}
+
+.v2-sidebar-context,
+.v2-popover-context {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .v2-sidebar-context {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px 12px;
+    margin-bottom: 12px;
+    border-radius: 8px;
+    background: var(--ux-surface);
+    border: 1px solid var(--ux-border);
   }
-  .v2-topbar-region--duty {
-    justify-content: flex-start;
+  .v2-sidebar-context-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .v2-sidebar-context-name {
+    font-size: var(--text-sm);
+    font-weight: 700;
+    color: var(--ux-text-primary);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .v2-sidebar-context-actions {
+    display: flex;
     flex-wrap: wrap;
-    padding-top: 0;
-    border-top: none;
+    gap: 6px;
+  }
+  .v2-popover-context {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px 10px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--ux-border);
   }
 }
 

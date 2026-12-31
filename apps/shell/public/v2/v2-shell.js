@@ -762,6 +762,62 @@ async function boot() {
       }
     }
 
+    // Populate compact/mobile workspace context & duty switchers in the sidebar drawer & account menu
+    const syncCompactContextSlots = () => {
+      const sysText = document.getElementById('v2-system-name')?.textContent || '';
+      const envEl = document.getElementById('v2-env-badge');
+      const dutyEl = document.getElementById('v2-duty-badge');
+      const viewEl = document.getElementById('v2-view-indicator');
+      const slots = [
+        document.getElementById('v2-sidebar-context'),
+        document.getElementById('v2-menu-context'),
+      ].filter(Boolean);
+
+      slots.forEach((slot) => {
+        slot.textContent = '';
+        const head = document.createElement('div');
+        head.className = 'v2-sidebar-context-head';
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'v2-sidebar-context-name';
+        nameSpan.textContent = sysText;
+        head.appendChild(nameSpan);
+
+        if (envEl) {
+          const envClone = document.createElement('span');
+          envClone.className = envEl.className;
+          envClone.textContent = envEl.textContent;
+          head.appendChild(envClone);
+        }
+        slot.appendChild(head);
+
+        const actions = document.createElement('div');
+        actions.className = 'v2-sidebar-context-actions';
+        if (dutyEl && !dutyEl.hidden) {
+          const dutyBtn = document.createElement('button');
+          dutyBtn.type = 'button';
+          dutyBtn.className = dutyEl.className;
+          dutyBtn.textContent = dutyEl.textContent;
+          dutyBtn.title = dutyEl.title;
+          dutyBtn.addEventListener('click', () => dutyEl.click());
+          actions.appendChild(dutyBtn);
+        }
+        if (viewEl && !viewEl.hidden) {
+          const viewBtn = document.createElement('button');
+          viewBtn.type = 'button';
+          viewBtn.className = viewEl.className;
+          viewBtn.textContent = viewEl.textContent;
+          viewBtn.title = viewEl.title;
+          viewBtn.addEventListener('click', () => viewEl.click());
+          actions.appendChild(viewBtn);
+        }
+        if (actions.childElementCount > 0) {
+          slot.appendChild(actions);
+        }
+      });
+    };
+    syncCompactContextSlots();
+
     const renderRoute = () => {
       const hash = String(window.location.hash || '').replace(/^#/, '').toLowerCase();
       if (isCurrentlyAdmin) {
