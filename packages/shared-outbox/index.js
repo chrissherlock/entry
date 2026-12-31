@@ -143,11 +143,12 @@ function normalizeEligibleEventTypes(value) {
 }
 
 function buildEligibleEventTypePredicate(eligibleEventTypes) {
-  if (eligibleEventTypes === null) return { sql: '', params: [] };
-  if (eligibleEventTypes.length === 0) return { sql: ' AND 1 = 0', params: [] };
+  const normalized = normalizeEligibleEventTypes(eligibleEventTypes);
+  if (normalized === null) return { sql: '', params: [] };
+  if (normalized.length === 0) return { sql: ' AND 1 = 0', params: [] };
   return {
-    sql: ` AND event_type IN (${eligibleEventTypes.map(() => '?').join(', ')})`,
-    params: eligibleEventTypes,
+    sql: ` AND event_type IN (${normalized.map(() => '?').join(', ')})`,
+    params: normalized,
   };
 }
 
@@ -417,6 +418,8 @@ export function createSqliteOutboxPersistenceAdapter({
  * - nextRetryAt({ attempt, now, error, event, random }) -> Date|string;
  * - isPermanentFailure({ error, attempt, event }) -> boolean.
  * Outbox schemas with response_json/request_id columns retain destination evidence.
+ * eligibleEventTypes optionally limits candidate selection and each atomic claim;
+ * omit it or pass null to preserve the existing all-event behaviour.
  *
  * The adapter owns destination URL, request envelope, authentication and
  * acknowledgement semantics. The shared lifecycle never invents destination IDs.
@@ -449,6 +452,7 @@ async function dispatchSharedOutboxInContext(
     eligibleEventTypes: requestedEligibleEventTypes = null,
   } = {}
 ) {
+  const eligibleEventTypes = normalizeEligibleEventTypes(requestedEligibleEventTypes);
   const activeAdapter = deliveryAdapter || createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCodes });
   if (typeof activeAdapter.deliver !== 'function' || typeof activeAdapter.validateAcknowledgement !== 'function') throw new Error('deliveryAdapter must provide deliver() and validateAcknowledgement() functions.');
   const adapterName = String(activeAdapter.name || 'unnamed');
@@ -461,7 +465,6 @@ async function dispatchSharedOutboxInContext(
   for (const method of ['initialize', 'recoverExhausted', 'listCandidates', 'claim', 'updateClaimed']) {
     if (typeof activePersistence[method] !== 'function') throw new Error(`persistenceAdapter must provide ${method}().`);
   }
-  const eligibleEventTypes = normalizeEligibleEventTypes(requestedEligibleEventTypes);
   if (eligibleEventTypes !== null && activePersistence.supportsEventTypeEligibility !== true) {
     throw new Error('persistenceAdapter must declare supportsEventTypeEligibility to use eligibleEventTypes.');
   }
