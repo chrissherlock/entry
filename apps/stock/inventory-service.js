@@ -236,6 +236,9 @@ export function createInventory(db, { entityId = 'default' } = {}) {
          WHERE c.ledger_id = inventory_movements.ledger_id
            AND c.compensating_movement_id = inventory_movements.id
          ORDER BY c.id DESC LIMIT 1) AS correctionStatus,
+        (SELECT COUNT(*) FROM stock_inventory_outbox o
+         WHERE o.ledger_id = inventory_movements.ledger_id
+           AND o.aggregate_id = inventory_movements.id) AS outboxRowCount,
         (SELECT o.status FROM stock_inventory_outbox o
          WHERE o.ledger_id = inventory_movements.ledger_id
            AND o.aggregate_id = inventory_movements.id
@@ -244,6 +247,10 @@ export function createInventory(db, { entityId = 'default' } = {}) {
          WHERE o.ledger_id = inventory_movements.ledger_id
            AND o.aggregate_id = inventory_movements.id
          ORDER BY o.id DESC LIMIT 1) AS outboxEventType,
+        (SELECT o.entity_id FROM stock_inventory_outbox o
+         WHERE o.ledger_id = inventory_movements.ledger_id
+           AND o.aggregate_id = inventory_movements.id
+         ORDER BY o.id DESC LIMIT 1) AS outboxEntityId,
         (SELECT o.ledger_event_id FROM stock_inventory_outbox o
          WHERE o.ledger_id = inventory_movements.ledger_id
            AND o.aggregate_id = inventory_movements.id
@@ -370,20 +377,118 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       }
       return {
         movementId: Number(row.id),
+        itemId: resolvedItemId,
+        ledgerId: activeLedger.id,
         movementSequence: Number(row.id),
         movementDate: row.movementDate,
         recordedAt: row.createdAt,
         postingStatus: row.postingStatus || 'pending',
         journalEntryId: row.journalEntryId == null ? null : Number(row.journalEntryId),
         correctionStatus: row.correctionStatus || null,
+        outboxRowCount: Number(row.outboxRowCount),
         outboxStatus: row.outboxStatus || null,
         outboxEventType: row.outboxEventType || null,
+        outboxEntityId: row.outboxEntityId || null,
         booksEventId: row.booksEventId == null ? null : Number(row.booksEventId),
         outboxJournalEntryId: row.outboxJournalEntryId == null ? null : Number(row.outboxJournalEntryId),
         facts,
         fifoAllocations: allocations,
       };
     });
+  }
+
+  /**
+   * Resolve the original Books postings required by a future cost-revaluation fact.
+   * Only acknowledged, unambiguous, immutable Stock outbox evidence is accepted.
+   */
+  function resolveInventoryCostRevaluationPostingLineage(itemId, correctedMovementId, affectedIssueMovementIds = [], ledgerId = null) {
+    const item = getInventoryItem(itemId, ledgerId);
+    const sourceId = requirePositiveId(correctedMovementId, 'Corrected Stock Movement');
+    if (!Array.isArray(affectedIssueMovementIds)) {
+      throw new HttpError('Affected issue movement IDs must be an array.', 400, 'STOCK_REVALUATION_ISSUE_IDS_INVALID');
+    }
+    const issueIds = affectedIssueMovementIds.map((id) => requirePositiveId(id, 'Affected Issue Movement'));
+    if (new Set(issueIds).size !== issueIds.length || issueIds.includes(sourceId)) {
+      throw new HttpError('Affected issue movement IDs must be unique and must not include the corrected source movement.', 400, 'STOCK_REVALUATION_ISSUE_IDS_INVALID');
+    }
+
+    const movements = listInventoryMovementReplayFacts(item.id, item.ledgerId);
+    const byId = new Map(movements.map((movement) => [movement.movementId, movement]));
+    const reversedMovementIds = new Set(
+      movements
+        .filter((movement) => movement.facts.reversalOfMovementId != null)
+        .map((movement) => Number(movement.facts.reversalOfMovementId))
+    );
+    const source = byId.get(sourceId);
+    if (!source || source.facts.reversalOfMovementId != null ||
+        !['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'].includes(source.facts.sourceEventType)) {
+      throw new HttpError('Corrected source movement is missing or is not a canonical original Stock movement.', 409, 'STOCK_REVALUATION_SOURCE_NOT_ELIGIBLE', { movementId: sourceId });
+    }
+
+    function resolvePostedEvidence(movement, role, allowedEventTypes) {
+      const journalEntryId = Number(movement.journalEntryId);
+      const booksEventId = Number(movement.booksEventId);
+      const outboxJournalEntryId = Number(movement.outboxJournalEntryId);
+      const sourceEventType = movement.facts.sourceEventType;
+      if (movement.postingStatus !== 'posted' || movement.outboxStatus !== 'posted' ||
+          movement.itemId !== item.id || movement.ledgerId !== item.ledgerId ||
+          movement.outboxEntityId !== cleanEntityId ||
+          movement.outboxRowCount !== 1 || movement.outboxEventType !== sourceEventType ||
+          !allowedEventTypes.includes(sourceEventType) ||
+          !Number.isSafeInteger(booksEventId) || booksEventId <= 0 ||
+          !Number.isSafeInteger(journalEntryId) || journalEntryId <= 0 ||
+          outboxJournalEntryId !== journalEntryId) {
+        throw new HttpError(
+          `Original Books posting evidence for the ${role} movement is missing, ambiguous or inconsistent.`,
+          409,
+          'STOCK_REVALUATION_POSTING_LINEAGE_UNAVAILABLE',
+          {
+            movementId: movement.movementId,
+            role,
+            postingStatus: movement.postingStatus,
+            outboxStatus: movement.outboxStatus,
+            outboxRowCount: movement.outboxRowCount,
+            sourceEventType,
+            outboxEventType: movement.outboxEventType,
+            outboxEntityId: movement.outboxEntityId,
+            itemId: movement.itemId,
+            ledgerId: movement.ledgerId,
+          }
+        );
+      }
+      return {
+        movementId: movement.movementId,
+        booksEventId,
+        journalEntryId,
+        eventType: sourceEventType,
+      };
+    }
+
+    const correctedMovement = resolvePostedEvidence(
+      source,
+      'corrected source',
+      ['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED']
+    );
+    const affectedIssues = issueIds.map((issueId) => {
+      const issue = byId.get(issueId);
+      if (!issue || issueId <= sourceId || issue.facts.reversalOfMovementId != null ||
+          reversedMovementIds.has(issueId) || Number(issue.facts.quantityDelta) >= 0 ||
+          !['STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'].includes(issue.facts.sourceEventType)) {
+        throw new HttpError('Affected issue movement is not an active, unreversed downstream Stock issue.', 409, 'STOCK_REVALUATION_ISSUE_NOT_ELIGIBLE', { movementId: issueId, correctedMovementId: sourceId });
+      }
+      return resolvePostedEvidence(
+        issue,
+        'affected issue',
+        ['STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED']
+      );
+    });
+
+    return {
+      itemId: item.id,
+      ledgerId: item.ledgerId,
+      correctedMovement,
+      affectedIssues,
+    };
   }
 
   /**
@@ -456,11 +561,6 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     };
   }
 
-  /**
-   * Derive exact, read-only Books revaluation facts for one historical movement
-   * correction. The caller supplies the durable correction ID and replay UUID;
-   * this method neither persists events nor dispatches to Books.
-   */
   function deriveInventoryCostRevaluationFacts(
     itemId,
     movementId,
@@ -476,15 +576,47 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       movements,
       correction: { ...correction, movementId: resolvedMovementId },
     });
+    const movementEvidenceById = new Map(movements.map((movement) => [movement.movementId, movement]));
+    const affectedIssueMovementIds = correctedReplay.issueCosts
+      .filter((issue) => Number(issue.movementId) > resolvedMovementId && Number(issue.costDeltaCents) !== 0)
+      .filter((issue) => {
+        const movement = movementEvidenceById.get(Number(issue.movementId));
+        if (!movement) {
+          throw new HttpError('A changed downstream issue is missing immutable Stock movement evidence.', 409, 'STOCK_COST_REVALUATION_REPLAY_INVALID', { movementId: Number(issue.movementId) });
+        }
+        const hasBooksEvidence = movement.booksEventId != null ||
+          movement.journalEntryId != null ||
+          movement.outboxJournalEntryId != null;
+        if (movement.postingStatus === 'posted' || movement.outboxStatus === 'posted' || hasBooksEvidence) return true;
+        if (movement.outboxRowCount === 1 &&
+            ['pending', 'dead_letter', 'failed'].includes(movement.postingStatus) &&
+            ['pending', 'dead_letter', 'failed'].includes(movement.outboxStatus) &&
+            !hasBooksEvidence) return false;
+        throw new HttpError(
+          'Stock movement and outbox posting states are inconsistent for a downstream issue.',
+          409,
+          'STOCK_REVALUATION_POSTING_LINEAGE_UNAVAILABLE',
+          { movementId: movement.movementId, postingStatus: movement.postingStatus, outboxStatus: movement.outboxStatus, outboxRowCount: movement.outboxRowCount }
+        );
+      })
+      .map((issue) => Number(issue.movementId));
+    const postingLineage = resolveInventoryCostRevaluationPostingLineage(
+      item.id,
+      resolvedMovementId,
+      affectedIssueMovementIds,
+      item.ledgerId
+    );
     const derived = deriveStockCostRevaluationFacts({
       correctionId,
       replayId,
       itemId: item.id,
+      ledgerId: item.ledgerId,
       correctedMovementId: resolvedMovementId,
       costingMethod: item.costingMethod,
       movements,
       baselineReplay: baseline,
       correctedReplay,
+      postingLineage,
     });
     return Object.freeze({
       ...derived,
@@ -1155,6 +1287,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     listInventoryMovementReplayFacts,
     replayInventoryMovementCosts,
     previewInventoryMovementCostCorrection,
+    resolveInventoryCostRevaluationPostingLineage,
     deriveInventoryCostRevaluationFacts,
   };
 }
