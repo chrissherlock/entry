@@ -66,6 +66,34 @@ The general Books API semver and endpoint deprecation rules above do not replace
 - A breaking change to an event's meaning or structural contract requires a new version of that event type. A new business fact requires a new event type. Published versions remain immutable. The precise extension, schema-selection and retirement rules are in [ADR-0037](../adr/0037-independent-business-event-and-security-envelope-versioning.md).
 - The 90-day endpoint deprecation window above applies to deprecated HTTP/API endpoints. It is not an automatic 90-day expiry for durable event-version acceptance. Event-version retirement depends on producer inventory and whether queued, retryable, replayable or correction-dependent events still require the version.
 
+**Illustrative receiver compatibility matrix**
+
+Here `E` denotes one registered event type. The matrix is evaluated independently at both version layers; acceptance requires both checks to pass.
+
+| Receiver declares support | Producer sends | Result | Reason |
+|---|---|---|---|
+| Envelope `[2]`; `E: [1]` | Envelope `2`; `E: 1` | ACCEPT | Both exact versions are supported. This is the current live combination. |
+| Envelope `[2]`; `E: [1]` | Envelope `2`; `E: 2` | REJECT | Event version unsupported even though the envelope is valid. |
+| Envelope `[2]`; `E: [1]` | Envelope `3`; `E: 1` | REJECT | Envelope version unsupported even though the business event is valid. |
+| Envelope `[2, 3]`; `E: [1]` | Envelope `3`; `E: 1` | ACCEPT | Envelope-only evolution; event meaning/schema remains v1. |
+| Envelope `[2]`; `E: [1, 2]` | Envelope `2`; `E: 2` | ACCEPT | Event-only evolution; security envelope remains v2. |
+| Envelope `[2, 3]`; `E: [1, 2]` | Envelope `3`; `E: 2` | ACCEPT | Both layers have independently deployed support. |
+| Envelope `[2, 3]`; `E: [1]` | Envelope `3`; `E: 2` | REJECT | Event version is not supported; no fallback to v1. |
+| Envelope `[2]`; `E: [1, 2]` | Envelope `3`; `E: 2` | REJECT | Envelope version is not supported; no fallback to v2. |
+
+The v3 combinations above are illustrative future states, not currently implemented or enabled versions.
+
+**Producer/receiver rollout and rollback cases**
+
+| Producer / receiver state | Required outcome |
+|---|---|
+| Old producer emits envelope 2 / event v1; new receiver supports both old and new versions | Accept old producer traffic while new support is deployed. |
+| New producer emits envelope 2 / event v2; old receiver supports only event v1 | Reject before side effects. Deploy receiver support first; do not downgrade the event. |
+| New producer emits envelope 3 / event v1; old receiver supports envelope 2 only | Reject before side effects. Deploy envelope receiver support first. |
+| New receiver supports envelope 2 and 3 plus event v1 and v2; producer is rolled back to envelope 2 / event v1 | Accept, provided that pair remains explicitly supported. |
+| New receiver has removed envelope 2 or event v1; old producer is rolled back | Reject. Restore receiver compatibility before rolling back the producer. |
+| A v2 event contains a business fact that cannot be represented faithfully as v1 | Do not roll back by relabelling or rewriting the event. Use a separately authorised correction/compensation path. |
+
 The current implementation does not yet enforce every approved target rule: the Books validator still selects payload schemas by event type alone, and the controller applies JavaScript `Number()` coercion to a supplied event version. #1265 AC-03 owns those enforcement and test changes. Do not treat this target policy as proof that runtime enforcement is already complete.
 
 ---
