@@ -1014,18 +1014,32 @@ select.v2-input {
   .v2-topbar {
     padding: 6px var(--space-12);
     row-gap: 6px;
+    column-gap: 6px;
+  }
+  .v2-topbar-region--brand {
+    gap: 6px;
   }
   .v2-brand {
-    font-size: var(--text-md);
+    gap: 6px;
+    font-size: 0.95rem;
+  }
+  .v2-brand .entry-brand-logo {
+    width: 24px;
+    height: 24px;
+  }
+  .v2-topbar-region--user {
+    flex: 0 1 auto;
+    min-width: 0;
   }
   #v2-help-btn {
     display: none;
   }
   #v2-user-menu-btn {
-    padding: 0 10px;
+    min-width: 44px;
+    padding: 0 8px;
   }
   #v2-user-label {
-    max-width: 82px;
+    max-width: 56px;
   }
   .v2-topbar-region--context {
     flex: 1 0 100%;
