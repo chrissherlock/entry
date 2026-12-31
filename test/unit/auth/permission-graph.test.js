@@ -259,7 +259,7 @@ test('Stock correction and delivery recovery are separate capabilities without B
   assert.ok(SUBROLE_REGISTRY['stock:movement:reverser']);
   assert.ok(SUBROLE_REGISTRY['stock:movement:reverser'].capabilities.includes('stock:movement:void'));
   assert.ok(SUBROLE_REGISTRY['stock:movement:reverser'].requiresSubroles.includes('stock:item:viewer'));
-  assert.ok(reversers.capabilities.includes('stock:item:read'));
+  assert.ok(reverser.capabilities.includes('stock:item:read'));
   assert.ok(SUBROLE_REGISTRY['stock:item:viewer']);
   assert.ok(SUBROLE_REGISTRY['stock:movement:viewer']);
   assert.ok(SUBROLE_REGISTRY['stock:movement:reverser'].capabilities.every((key) => !key.startsWith('books:journal:')));
