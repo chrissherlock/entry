@@ -75,6 +75,31 @@ The normative cross-module versioning decision is [ADR-0037 — Independent Busi
 - A published pair is immutable. Changes to field meaning, units/currency/sign, requiredness, type, enum domain, ownership, idempotency or correction/reversal semantics require a new version. A genuinely different business fact requires a new event type.
 - An additive optional field may stay within an existing version only when that version explicitly defines a safe extension point and old receivers are required to ignore it. A permissive validator alone does not establish such an extension policy.
 
+**Current event-type/version inventory and target schema key**
+
+The current runtime supports event version `1` for each supported Books event type. The following rows are representative current contracts; the registry must cover every supported event type, not only these examples.
+
+| Event type | Current supported version | Current schema identifier | Approved target lookup |
+|---|---:|---|---|
+| `PROJECT_COST_ALLOCATED` | `1` | `entry://schemas/books/ledger-event/project.cost.allocated/v1` | `(PROJECT_COST_ALLOCATED, 1)` |
+| `STOCK_INVENTORY_MOVEMENT_REVERSED` | `1` | `entry://schemas/books/ledger-event/stock.inventory.movement.reversed/v1` | `(STOCK_INVENTORY_MOVEMENT_REVERSED, 1)` |
+| `STOCK_INVENTORY_COST_REVALUED` | `1` | `entry://schemas/books/ledger-event/stock.inventory.cost.revalued/v1` | `(STOCK_INVENTORY_COST_REVALUED, 1)` |
+| Any unregistered/unknown event type | — | No schema | Reject; no generic fallback |
+| A registered event type with an unregistered version | — | No schema for that pair | Reject; do not select the nearest/latest schema |
+
+**Receiver validation decision matrix**
+
+| Condition | Required receiver outcome |
+|---|---|
+| Security envelope has unsupported/malformed logical `contractVersion`, or its wire prefix and signed `v` disagree | Reject before trusting envelope claims or performing side effects. |
+| Security envelope is valid, but `eventType` is unknown | Reject; do not infer a schema from payload shape. |
+| `eventType` is known, but `eventVersion` is malformed or unsupported for that type | Reject; do not coerce, default to latest or select another version. The existing omitted-field v1 route default is the explicit legacy exception. |
+| Exact event-type/version pair is supported, but payload fails its immutable schema | Reject before mutation/posting and record the non-retryable schema rejection. |
+| Event schema is valid, but producer authority, tenant/ledger scope, idempotency or Books business/accounting controls fail | Reject under the independent failing control; schema validity is not authorisation or posting approval. |
+| Envelope and exact event schema both validate and all independent authority/scope/business controls pass | Continue to the receiver-owned business handler and posting lifecycle. |
+
+The current validator does not yet implement this pair-keyed selection or all of these strict version checks. These tables define the approved target; #1265 AC-03 owns runtime implementation and conformance tests.
+
 **Separate protocol domains**
 
 Accounting command schema IDs (and any future `commandVersion`), governance-audit `schemaVersion`, Catalog audit-chain `eventVersion`, provenance and shared-audit `contractVersion`, per-interaction contract versions, Books API/OpenAPI versions, registry metadata and database schema versions retain their existing independent owners. This ADR does not implement #1206 or #1207.
