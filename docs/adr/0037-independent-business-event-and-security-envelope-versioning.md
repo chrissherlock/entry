@@ -6,6 +6,7 @@
 - **Tracks:** [#1265](https://github.com/chrissherlock/entry/issues/1265)
 - **Coordinates with:** [#1104](https://github.com/chrissherlock/entry/issues/1104), [#1206](https://github.com/chrissherlock/entry/issues/1206), [#1207](https://github.com/chrissherlock/entry/issues/1207)
 - **Companion specifications:** [Cross-Module Contract Conformance](../specs/cross-module-contract-conformance.md), [Cross-Module Security Architecture](../specs/cross-module-security-architecture.md)
+- **Companion decision:** [ADR-0038 — Books Ledger-Event Schema Registration and Custom-Event Policy](0038-books-ledger-event-schema-registration-and-custom-event-policy.md)
 
 ## Context
 
