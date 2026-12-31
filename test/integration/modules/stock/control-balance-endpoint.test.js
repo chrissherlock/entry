@@ -1,0 +1,137 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import { createStockApp } from '../../../../apps/stock/app.js';
+import { createDatabase } from '../../../../src/models/ledger/db.js';
+import { createLedger } from '../../../../src/models/ledger/ledger.js';
+import { createLedgerEventsRouter } from '../../../../src/controllers/ledger-events.js';
+import { createRequireSubroleMiddleware } from '../../../../src/middleware/require-subrole.js';
+import { resolveActorCapabilities } from '../../../../src/models/auth/permission-graph.js';
+
+test('#1036 AC-07.1: Stock control balance is ledger-scoped, replay-verified, and fails closed for unsupported historical dates', async (t) => {
+  const originalBooksUrl = process.env.ENTRY_BOOKS_BASE_URL;
+  const booksDb = createDatabase(':memory:', {
+    initialAdmin: { username: 'books.dispatcher', password: 'BooksPassword123!' },
+  });
+  booksDb.prepare("INSERT INTO users (username, password_hash, role) VALUES (?, ?, 'clerk')")
+    .run('stock.initiator', 'test-hash');
+  const ledger = createLedger(booksDb);
+  const inventoryAccount = ledger.createAccount({ code: 'STK-CB-INV', name: 'Stock Inventory', type: 'asset' }, 1);
+  const cogsAccount = ledger.createAccount({ code: 'STK-CB-COGS', name: 'Stock COGS', type: 'expense' }, 1);
+  const offsetAccount = ledger.createAccount({ code: 'STK-CB-OFF', name: 'Stock Purchase Offset', type: 'liability' }, 1);
+
+  const booksApp = express();
+  booksApp.use(express.json());
+  booksApp.use('/api/v1', createLedgerEventsRouter({
+    resolveDb: () => booksDb,
+    ledger,
+    audit: { record() {} },
+    requireAuth: (req, _res, next) => {
+      req.user = { id: 1, username: 'books.dispatcher', permissions: [] };
+      req.ctx = { db: booksDb, ledger };
+      next();
+    },
+    requirePermission: () => (_req, _res, next) => next(),
+    getLedgerId: () => 1,
+    resolveAuthorizedLedgerId: (_user, ledgerId) => ledgerId,
+  }));
+  booksApp.use((error, _req, res, _next) => res.status(error.status || 500).json({
+    error: error.message, code: error.code || 'INTERNAL_ERROR', details: error.details || null,
+  }));
+  const booksServer = booksApp.listen(0);
+  await new Promise((resolve) => booksServer.once('listening', resolve));
+  process.env.ENTRY_BOOKS_BASE_URL = `http://127.0.0.1:${booksServer.address().port}`;
+
+  let activeLedgerId = 1;
+  const actor = { id: 2, username: 'stock.initiator', permissions: ['journal.create'], capabilities: [] };
+  const stockApp = express();
+  stockApp.use(express.json());
+  const stockRouter = createStockApp({
+    express,
+    dataDir: '/tmp/entry-stock-control-balance-test',
+    resolveSystemSlug: () => 'default',
+    resolveSourceEntryDb: () => null,
+    resolveAudit: () => ({ record() {} }),
+    requireAuth: (req, _res, next) => {
+      req.user = actor;
+      req.identityContext = { tenantErpGuid: 'default' };
+      next();
+    },
+    requirePermission: () => (_req, _res, next) => next(),
+    requireSubrole: createRequireSubroleMiddleware((req) => resolveActorCapabilities({
+      customCapabilities: req.user?.capabilities || [], activeDuty: 'operational',
+    })),
+    requireAppAccess: () => (_req, _res, next) => next(),
+    getLedgerId: () => activeLedgerId,
+    resolveModuleGuid: () => '7f8a2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d',
+    inMemory: true,
+    outboxRetryPolicy: { nextRetryAt: () => new Date(0).toISOString() },
+  });
+  stockApp.use('/api/v1', stockRouter);
+  stockApp.use((error, _req, res, _next) => res.status(error.status || 500).json({
+    error: error.message, code: error.code || 'INTERNAL_ERROR', details: error.details || null,
+  }));
+  const stockServer = stockApp.listen(0);
+  await new Promise((resolve) => stockServer.once('listening', resolve));
+
+  t.after(async () => {
+    stockRouter.closeAll();
+    await new Promise((resolve) => stockServer.close(resolve));
+    await new Promise((resolve) => booksServer.close(resolve));
+    booksDb.close();
+    if (originalBooksUrl === undefined) delete process.env.ENTRY_BOOKS_BASE_URL;
+    else process.env.ENTRY_BOOKS_BASE_URL = originalBooksUrl;
+  });
+
+  const baseUrl = `http://127.0.0.1:${stockServer.address().port}/api/v1`;
+  const headers = { 'Content-Type': 'application/json', 'X-Module-Guid': '7f8a2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d' };
+  const itemResponse = await fetch(`${baseUrl}/items`, {
+    method: 'POST',
+    headers: { ...headers, 'Idempotency-Key': 'stock-control-balance-item' },
+    body: JSON.stringify({
+      sku: 'STK-CB-001', name: 'Control Balance Item', costingMethod: 'fifo',
+      inventoryAccountId: inventoryAccount.id, cogsAccountId: cogsAccount.id,
+    }),
+  });
+  assert.equal(itemResponse.status, 201, JSON.stringify(await itemResponse.clone().json()));
+  const item = (await itemResponse.json()).item;
+
+  const purchaseResponse = await fetch(`${baseUrl}/items/${item.id}/purchase`, {
+    method: 'POST',
+    headers: { ...headers, 'Idempotency-Key': 'stock-control-balance-purchase' },
+    body: JSON.stringify({
+      movementDate: '2026-12-30', quantity: 2, unitCostCents: 1750,
+      offsetAccountId: offsetAccount.id,
+    }),
+  });
+  assert.equal(purchaseResponse.status, 201, JSON.stringify(await purchaseResponse.clone().json()));
+  assert.equal((await purchaseResponse.json()).posting.status, 'posted');
+
+  const balanceResponse = await fetch(`${baseUrl}/reconciliation/control-balances?asOf=2026-12-30`, { headers });
+  assert.equal(balanceResponse.status, 200, JSON.stringify(await balanceResponse.clone().json()));
+  const balance = await balanceResponse.json();
+  assert.equal(balance.moduleKey, 'entry.stock');
+  assert.equal(balance.ledgerId, 1);
+  assert.equal(balance.balances[0].controlAccountRole, 'INVENTORY_ASSET');
+  assert.equal(balance.balances[0].subledgerBalanceCents, 3500);
+  assert.equal(balance.balances[0].activeContractCount, 1);
+  assert.equal(balance.balances[0].pendingOutboxCount, 0);
+  assert.equal(balance.balances[0].pendingOutboxNetCents, 0);
+
+  activeLedgerId = 2;
+  const otherLedgerResponse = await fetch(`${baseUrl}/reconciliation/control-balances?asOf=2026-12-30`, { headers });
+  assert.equal(otherLedgerResponse.status, 200);
+  const otherLedger = await otherLedgerResponse.json();
+  assert.equal(otherLedger.ledgerId, 2);
+  assert.equal(otherLedger.balances[0].subledgerBalanceCents, 0);
+  assert.equal(otherLedger.balances[0].activeContractCount, 0);
+
+  activeLedgerId = 1;
+  const unsupportedHistoricalResponse = await fetch(`${baseUrl}/reconciliation/control-balances?asOf=2026-12-29`, { headers });
+  assert.equal(unsupportedHistoricalResponse.status, 503);
+  assert.equal((await unsupportedHistoricalResponse.json()).code, 'STOCK_CONTROL_BALANCE_AS_OF_UNAVAILABLE');
+
+  const invalidDateResponse = await fetch(`${baseUrl}/reconciliation/control-balances?asOf=2026-02-30`, { headers });
+  assert.equal(invalidDateResponse.status, 400);
+  assert.equal((await invalidDateResponse.json()).code, 'STOCK_CONTROL_BALANCE_AS_OF_INVALID');
+});
