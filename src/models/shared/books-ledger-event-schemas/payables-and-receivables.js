@@ -179,14 +179,6 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
                 "type": "string",
                 "minLength": 1
               },
-              "quantityMilli": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "unitPriceCents": {
-                "type": "integer",
-                "minimum": 0
-              },
               "taxCodeId": {
                 "type": "integer",
                 "minimum": 1
@@ -329,14 +321,6 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
               "taxCode": {
                 "type": "string",
                 "minLength": 1
-              },
-              "quantityMilli": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "unitPriceCents": {
-                "type": "integer",
-                "minimum": 0
               },
               "taxCodeId": {
                 "type": "integer",
