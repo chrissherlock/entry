@@ -159,6 +159,21 @@ Execute each issue's acceptance contract sequentially, in the order authored in 
 
 A safety or data-integrity concern may require a bounded containment action before the normal sequence continues. Record the reason and resume at the earliest incomplete gate. The live progress dashboard must make the current execution position and approved exceptions clear.
 
+### One-gate execution and user reporting loop (mandatory)
+
+For every authorised issue progression, execute one granular acceptance gate at a time:
+
+1. Complete one granular gate.
+2. Update the GitHub issue body and live progress evidence. Mark it VERIFIED and check its box only after all required evidence, including required CI, has passed; otherwise record VERIFICATION PENDING and leave it unchecked.
+3. Pause and report the exact change, tests actually executed, results, commit/PR and CI state, limitations and outstanding evidence.
+4. Continue to the next authorised gate after the report when the user's instruction already authorises continued progression; do not wait for a new prompt solely because a report was sent.
+
+Do not combine multiple granular gates into one unreported implementation cycle. Re-fetch and review the whole issue after every issue-body update. Keep the issue body—not a comment—as the durable progress record.
+
+### CI-aware progression (mandatory)
+
+While required CI runs, prepare the next gate through read-only inspection, dependency analysis, test review and verification planning. By default, do not implement a dependent next gate until the current gate's required CI passes. A later gate may be implemented ahead only if its independence is demonstrated and it is isolated on a separate branch/worktree without changing the exact commit under test. Do not merge or count such work as accepted until prerequisites pass; reconcile it and rerun required checks on the combined final head. On failure, stop dependent progression, diagnose and repair the earliest affected gate, update issue evidence, and rerun required checks. Optimise elapsed time without stacking unverified dependencies or weakening evidence.
+
 ### Execution-ready acceptance gates and efficient verification (mandatory)
 
 When creating, restructuring or executing acceptance criteria:
