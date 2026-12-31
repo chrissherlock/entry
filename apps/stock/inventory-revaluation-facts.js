@@ -137,6 +137,68 @@ export function createStockCostRevaluationRequestFingerprint({
 }
 
 /**
+ * Create the versioned fingerprint of the exact canonical revaluation fact set.
+ * Fact order is normalized by affected issue movement ID; all fact fields and
+ * the correction scope remain part of the digest.
+ */
+export function createStockCostRevaluationFactsFingerprint(result) {
+  if (!result ||
+      !Number.isSafeInteger(result.correctionId) || result.correctionId <= 0 ||
+      typeof result.replayId !== 'string' || !UUID_PATTERN.test(result.replayId) ||
+      !Number.isSafeInteger(result.itemId) || result.itemId <= 0 ||
+      !Number.isSafeInteger(result.correctedMovementId) || result.correctedMovementId <= 0 ||
+      !['fifo', 'weighted_average'].includes(result.costingMethod) ||
+      !Array.isArray(result.facts)) {
+    fail('Stock revaluation facts are missing a valid correction scope or fact array.', 'STOCK_COST_REVALUATION_FACTS_INVALID');
+  }
+  assertStockCostRevaluationConservationProof(result, {
+    correctionId: result.correctionId,
+    replayId: result.replayId,
+    itemId: result.itemId,
+    correctedMovementId: result.correctedMovementId,
+    costingMethod: result.costingMethod,
+  });
+  const normalizedFacts = result.facts.map((fact) => {
+    const issueMovementId = fact?.payload?.affectedIssueMovementId;
+    if (fact?.eventType !== 'STOCK_INVENTORY_COST_REVALUED' ||
+        fact?.eventVersion !== 1 ||
+        typeof fact?.idempotencyKey !== 'string' ||
+        !Number.isSafeInteger(issueMovementId) || issueMovementId <= result.correctedMovementId ||
+        fact.idempotencyKey !== `stock:cost-revalue:${result.correctionId}:${result.replayId}:${issueMovementId}` ||
+        fact.payload.correctionId !== result.correctionId ||
+        fact.payload.replayId !== result.replayId ||
+        fact.payload.itemId !== result.itemId ||
+        fact.payload.correctedMovementId !== result.correctedMovementId ||
+        fact.payload.costingMethod !== result.costingMethod) {
+      fail('Stock revaluation fact identity or payload scope is invalid.', 'STOCK_COST_REVALUATION_FACTS_INVALID', { issueMovementId });
+    }
+    return { issueMovementId, fact };
+  }).sort((a, b) => a.issueMovementId - b.issueMovementId);
+  for (let index = 1; index < normalizedFacts.length; index += 1) {
+    if (normalizedFacts[index - 1].issueMovementId === normalizedFacts[index].issueMovementId) {
+      fail('Stock revaluation facts contain a duplicate affected issue identity.', 'STOCK_COST_REVALUATION_FACTS_INVALID', {
+        issueMovementId: normalizedFacts[index].issueMovementId,
+      });
+    }
+  }
+  const canonicalFacts = {
+    schemaVersion: 1,
+    correctionId: result.correctionId,
+    replayId: result.replayId,
+    itemId: result.itemId,
+    correctedMovementId: result.correctedMovementId,
+    costingMethod: result.costingMethod,
+    facts: normalizedFacts.map(({ fact }) => fact),
+  };
+  const canonicalJson = JSON.stringify(canonicalizeStockRevaluationValue(canonicalFacts));
+  return Object.freeze({
+    version: 1,
+    algorithm: 'sha256',
+    fingerprint: crypto.createHash('sha256').update(canonicalJson).digest('hex'),
+  });
+}
+
+/**
  * Validate that a derived revaluation result carries a successful, exact-cent
  * conservation proof for the expected Stock correction scope. This is the
  * fail-closed precondition the persistence boundary must call before writing
