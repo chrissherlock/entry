@@ -896,3 +896,172 @@ test('#1202: legacy Stock movements without immutable costing snapshots fail clo
     db.close();
   }
 });
+
+
+
+test('#1205 AC-01.1: FIFO receipts, exact issue allocations and replay facts are immutable and survive restart', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-stock-fifo-evidence-'));
+  const databasePath = path.join(tempDir, 'stock.db');
+  let db = openStockDatabase(databasePath);
+  try {
+    const inventory = createInventory(db, { entityId: 'entity-stock-fifo-evidence' });
+    const item = inventory.createInventoryItem({
+      sku: 'FIFO-EVIDENCE-01',
+      name: 'FIFO Evidence Item',
+      costingMethod: 'fifo',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+      shrinkageAccountId: 5150,
+    }, 1);
+
+    const firstReceipt = inventory.recordInventoryPurchase(item.id, {
+      movementDate: '2026-12-01', quantity: 10, unitCostCents: 1000, offsetAccountId: 1100,
+    }, 1, null, 'fifo-evidence-receipt-001');
+    const secondReceipt = inventory.recordInventoryPurchase(item.id, {
+      movementDate: '2026-12-02', quantity: 10, unitCostCents: 2000, offsetAccountId: 1100,
+    }, 1, null, 'fifo-evidence-receipt-002');
+    const issue = inventory.recordInventorySale(item.id, {
+      movementDate: '2026-12-03', quantity: 12,
+    }, 1, null, 'fifo-evidence-issue-001');
+    const shrinkage = inventory.recordPhysicalCount(item.id, {
+      movementDate: '2026-12-04', countedQuantity: 7,
+    }, 1, null, 'fifo-evidence-count-shrink-001');
+    const overage = inventory.recordPhysicalCount(item.id, {
+      movementDate: '2026-12-05', countedQuantity: 9, unitCostCents: 2500,
+    }, 1, null, 'fifo-evidence-count-overage-001');
+
+    const receiptLayers = db.prepare(`
+      SELECT layer_id AS layerId, source_movement_id AS sourceMovementId,
+        original_quantity AS originalQuantity, unit_cost_cents AS unitCostCents,
+        original_cost_cents AS originalCostCents
+      FROM stock_inventory_fifo_layers
+      WHERE ledger_id = ? AND item_id = ?
+      ORDER BY source_movement_id ASC
+    `).all(1, item.id);
+    assert.equal(receiptLayers.length, 3);
+    assert.deepEqual(receiptLayers.map((row) => [Number(row.originalQuantity), Number(row.unitCostCents), Number(row.originalCostCents)]), [
+      [10, 1000, 10000], [10, 2000, 20000], [2, 2500, 5000],
+    ]);
+    assert.equal(Number(receiptLayers[0].sourceMovementId), Number(db.prepare('SELECT aggregate_id FROM stock_inventory_outbox WHERE id = ?').get(firstReceipt.posting.outboxEventId).aggregate_id));
+    assert.equal(Number(receiptLayers[1].sourceMovementId), Number(db.prepare('SELECT aggregate_id FROM stock_inventory_outbox WHERE id = ?').get(secondReceipt.posting.outboxEventId).aggregate_id));
+
+    const issueMovementId = Number(db.prepare('SELECT aggregate_id FROM stock_inventory_outbox WHERE id = ?').get(issue.posting.outboxEventId).aggregate_id);
+    const shrinkageMovementId = Number(db.prepare('SELECT aggregate_id FROM stock_inventory_outbox WHERE id = ?').get(shrinkage.posting.outboxEventId).aggregate_id);
+    const allocations = db.prepare(`
+      SELECT issue_movement_id AS issueMovementId, layer_id AS layerId,
+        allocation_sequence AS allocationSequence, quantity, carrying_amount_cents AS carryingAmountCents
+      FROM stock_inventory_fifo_allocations
+      WHERE ledger_id = ? AND item_id = ?
+      ORDER BY issue_movement_id ASC, allocation_sequence ASC
+    `).all(1, item.id);
+    assert.equal(allocations.length, 3);
+    assert.deepEqual(allocations.filter((row) => Number(row.issueMovementId) === issueMovementId).map((row) => [
+      Number(row.quantity), Number(row.carryingAmountCents),
+    ]), [[10, 10000], [2, 4000]]);
+    assert.deepEqual(allocations.filter((row) => Number(row.issueMovementId) === shrinkageMovementId).map((row) => [
+      Number(row.quantity), Number(row.carryingAmountCents),
+    ]), [[1, 2000]]);
+    assert.equal(issue.cogsCents, 14000);
+    assert.equal(shrinkage.adjustmentCents, 2000);
+    assert.equal(overage.adjustmentCents, 5000);
+
+    const evidence = inventory.listInventoryMovementReplayFacts(item.id, 1);
+    assert.equal(evidence.length, 5);
+    assert.deepEqual(evidence.map((entry) => entry.movementSequence), evidence.map((entry) => entry.movementId));
+    assert.equal(evidence[0].facts.schemaVersion, 1);
+    assert.equal(evidence[0].facts.costingMethod, 'fifo');
+    assert.equal(evidence[0].facts.operationFacts.offsetAccountId, 1100);
+    assert.equal(evidence[0].facts.fifo.receiptLayerId, receiptLayers[0].layerId);
+    assert.equal(evidence[2].facts.movementType, 'sale');
+    assert.deepEqual(evidence[2].fifoAllocations.map((row) => [row.layerId, row.quantity, row.carryingAmountCents]), [
+      [receiptLayers[0].layerId, 10, 10000],
+      [receiptLayers[1].layerId, 2, 4000],
+    ]);
+    assert.equal(evidence[3].facts.operationFacts.adjustmentDirection, 'decrease');
+    assert.equal(evidence[4].facts.fifo.receiptLayerId, receiptLayers[2].layerId);
+    assert.deepEqual(inventory.getInventoryItem(item.id, 1).fifoLayers.map((layer) => [layer.layerId, layer.qty]), [
+      [receiptLayers[1].layerId, 7],
+      [receiptLayers[2].layerId, 2],
+    ]);
+
+    assert.throws(
+      () => db.prepare('UPDATE stock_inventory_fifo_layers SET original_quantity = 99 WHERE layer_id = ?').run(receiptLayers[0].layerId),
+      /Stock FIFO receipt-layer facts are immutable/
+    );
+    assert.throws(
+      () => db.prepare('DELETE FROM stock_inventory_fifo_layers WHERE layer_id = ?').run(receiptLayers[0].layerId),
+      /Stock FIFO receipt-layer history is append-only/
+    );
+    assert.throws(
+      () => db.prepare('UPDATE stock_inventory_fifo_allocations SET quantity = 99 WHERE issue_movement_id = ?').run(issueMovementId),
+      /Stock FIFO issue allocations are immutable/
+    );
+    assert.throws(
+      () => db.prepare('DELETE FROM stock_inventory_fifo_allocations WHERE issue_movement_id = ?').run(issueMovementId),
+      /Stock FIFO allocation history is append-only/
+    );
+    assert.throws(
+      () => db.prepare('UPDATE inventory_movements SET replay_facts_json = ? WHERE id = ?').run('{}', issueMovementId),
+      /Stock movement business facts are immutable/
+    );
+
+    const legacyItem = inventory.createInventoryItem({
+      sku: 'FIFO-LEGACY-UNLINKED',
+      name: 'Legacy FIFO Layer Item',
+      costingMethod: 'fifo',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 1);
+    db.prepare(`
+      UPDATE inventory_items SET quantity_on_hand = 5, total_value_cents = 5000,
+        unit_cost_cents = 1000, fifo_layers_json = ?
+      WHERE id = ? AND ledger_id = ?
+    `).run(JSON.stringify([{ qty: 5, unitCostCents: 1000 }]), legacyItem.id, 1);
+    assert.throws(
+      () => inventory.recordInventorySale(legacyItem.id, {
+        movementDate: '2026-12-06', quantity: 1,
+      }, 1, null, 'fifo-evidence-legacy-issue-001'),
+      (error) => error.code === 'STOCK_FIFO_LAYER_EVIDENCE_UNAVAILABLE'
+    );
+    db.prepare(`
+      INSERT INTO inventory_movements (
+        item_id, ledger_id, movement_type, movement_date, quantity_delta,
+        unit_cost_cents, total_cost_cents, posting_status, notes, created_by_username, created_at
+      ) VALUES (?, ?, 'purchase', '2026-11-30', 5, 1000, 5000, 'posted', 'legacy row without replay facts', 'legacy', '2026-11-30T00:00:00.000Z')
+    `).run(legacyItem.id, 1);
+    assert.throws(
+      () => inventory.listInventoryMovementReplayFacts(legacyItem.id, 1),
+      (error) => error.code === 'STOCK_REPLAY_EVIDENCE_UNAVAILABLE'
+    );
+
+    const wacItem = inventory.createInventoryItem({
+      sku: 'WAC-REPLAY-FACTS-01',
+      name: 'Moving Average Replay Facts Item',
+      costingMethod: 'weighted_average',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 1);
+    inventory.recordInventoryPurchase(wacItem.id, {
+      movementDate: '2026-12-01', quantity: 4, unitCostCents: 500, offsetAccountId: 1100,
+    }, 1, null, 'wac-evidence-receipt-001');
+    inventory.recordInventorySale(wacItem.id, {
+      movementDate: '2026-12-02', quantity: 1,
+    }, 1, null, 'wac-evidence-issue-001');
+    const wacEvidence = inventory.listInventoryMovementReplayFacts(wacItem.id, 1);
+    assert.equal(wacEvidence.length, 2);
+    assert.equal(wacEvidence[0].facts.costingMethod, 'weighted_average');
+    assert.equal(wacEvidence[1].facts.operationFacts.requestedQuantity, 1);
+    assert.equal(wacEvidence[1].facts.totalCostCents, 500);
+
+    db.close();
+    db = openStockDatabase(databasePath);
+    const restartedInventory = createInventory(db, { entityId: 'entity-stock-fifo-evidence' });
+    const restartedEvidence = restartedInventory.listInventoryMovementReplayFacts(item.id, 1);
+    assert.deepEqual(restartedEvidence, evidence);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_fifo_layers WHERE item_id = ?').get(item.id).count, 3);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_fifo_allocations WHERE item_id = ?').get(item.id).count, 3);
+  } finally {
+    db.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

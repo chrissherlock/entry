@@ -139,7 +139,7 @@ const CLASSIFICATION_RULES = [
   {
     group: 'cross-cutting-security-ux',
     match: (file) => (
-      /^test\/(integration\/(security|shared|api|accounting)|unit\/(auth|security|shared|ui)|architecture\/(accessibility|ux))\//.test(file)
+      /^test\/(integration\/(security|shared|api|accounting|auth)|unit\/(auth|security|shared|ui)|architecture\/(accessibility|ux))\//.test(file)
       && file !== 'test/integration/accounting/treasury-ap-payment-settlement.test.js'
     ),
   },
