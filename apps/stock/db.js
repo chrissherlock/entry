@@ -162,6 +162,65 @@ export function ensureStockAppSchema(db) {
       UNIQUE (ledger_id, replay_id)
     );
 
+    CREATE TABLE IF NOT EXISTS stock_inventory_cost_revaluation_batch_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      batch_id INTEGER NOT NULL REFERENCES stock_inventory_cost_revaluation_batches(id) ON DELETE RESTRICT,
+      ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
+      affected_issue_movement_id INTEGER NOT NULL CHECK (affected_issue_movement_id > 0),
+      outbox_event_id INTEGER NOT NULL UNIQUE REFERENCES stock_inventory_outbox(id) ON DELETE RESTRICT,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (batch_id, affected_issue_movement_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_stock_reval_batch_events_batch
+      ON stock_inventory_cost_revaluation_batch_events(batch_id, affected_issue_movement_id);
+
+    CREATE TRIGGER IF NOT EXISTS trg_stock_cost_reval_batches_no_update
+    BEFORE UPDATE ON stock_inventory_cost_revaluation_batches
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock cost-revaluation batch manifests are immutable.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_cost_reval_batches_no_delete
+    BEFORE DELETE ON stock_inventory_cost_revaluation_batches
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock cost-revaluation batch manifests are immutable.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_cost_reval_batch_events_no_update
+    BEFORE UPDATE ON stock_inventory_cost_revaluation_batch_events
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock cost-revaluation batch-event links are immutable.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_cost_reval_batch_events_no_delete
+    BEFORE DELETE ON stock_inventory_cost_revaluation_batch_events
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock cost-revaluation batch-event links are immutable.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_outbox_reval_immutable_facts
+    BEFORE UPDATE ON stock_inventory_outbox
+    WHEN OLD.event_type = 'STOCK_INVENTORY_COST_REVALUED' AND (
+      NEW.idempotency_key IS NOT OLD.idempotency_key OR
+      NEW.request_key IS NOT OLD.request_key OR
+      NEW.request_payload_hash IS NOT OLD.request_payload_hash OR
+      NEW.event_type IS NOT OLD.event_type OR
+      NEW.entity_id IS NOT OLD.entity_id OR
+      NEW.ledger_id IS NOT OLD.ledger_id OR
+      NEW.aggregate_id IS NOT OLD.aggregate_id OR
+      NEW.effective_date IS NOT OLD.effective_date OR
+      NEW.external_ref IS NOT OLD.external_ref OR
+      NEW.description IS NOT OLD.description OR
+      NEW.payload_json IS NOT OLD.payload_json OR
+      NEW.initiating_provenance_json IS NOT OLD.initiating_provenance_json
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'Immutable Stock cost-revaluation event facts cannot be modified.');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_stock_outbox_reval_no_delete
+    BEFORE DELETE ON stock_inventory_outbox
+    WHEN OLD.event_type = 'STOCK_INVENTORY_COST_REVALUED'
+    BEGIN
+      SELECT RAISE(ABORT, 'Persisted Stock cost-revaluation outbox events cannot be deleted.');
+    END;
+
     CREATE TABLE IF NOT EXISTS stock_inventory_fifo_layers (
       layer_id TEXT PRIMARY KEY,
       ledger_id INTEGER NOT NULL,
