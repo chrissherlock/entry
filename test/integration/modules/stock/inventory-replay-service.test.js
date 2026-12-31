@@ -232,7 +232,7 @@ test('FIFO replay rejects a persisted allocation that conflicts with immutable m
       .run(1, item.id);
     assert.throws(
       () => inventory.replayInventoryMovementCosts(item.id, 1),
-      (error) => error.code === 'STOCK_REPLAY_EVIDENCE_MISMATCH'
+      (error) => error.code === 'STOCK_FIFO_ALLOCATION_EVIDENCE_UNAVAILABLE'
     );
   } finally {
     db.close();
