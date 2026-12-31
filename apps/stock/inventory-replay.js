@@ -114,11 +114,13 @@ export function replayInventoryCosting({ costingMethod, movements, correction = 
       }
       const correctedDelta = correction.quantityDelta == null ? Number(facts.quantityDelta) : Number(correction.quantityDelta);
       const correctedCost = correction.totalCostCents == null
-        ? (correction.unitCostCents == null || correctedDelta < 0 ? Number(facts.totalCostCents) : roundPositive(Math.abs(correctedDelta) * Number(correction.unitCostCents)))
+        ? (correctedDelta > 0 && (correction.quantityDelta != null || correction.unitCostCents != null)
+          ? roundPositive(Math.abs(correctedDelta) * correctedUnitCost)
+          : Number(facts.totalCostCents))
         : Number(correction.totalCostCents);
       const correctedUnitCost = correction.unitCostCents == null ? Number(facts.unitCostCents) : Number(correction.unitCostCents);
       if (!Number.isFinite(correctedDelta) || Math.abs(correctedDelta) <= EPSILON || Math.sign(correctedDelta) !== Math.sign(Number(facts.quantityDelta)) ||
-          !Number.isSafeInteger(correctedCost) || correctedCost < 0 || !Number.isSafeInteger(correctedUnitCost) || correctedUnitCost < 0) {
+          !Number.isSafeInteger(correctedCost) || correctedCost < 0 || !Number.isSafeInteger(correctedUnitCost) || correctedUnitCost < 0 || (correctedDelta > 0 && correctedUnitCost <= 0)) {
         fail('Historical correction must preserve movement direction and supply non-negative cent-exact costs.', 'STOCK_REPLAY_CORRECTION_INVALID', movementId);
       }
       if (correctedDelta > 0 && roundPositive(correctedDelta * correctedUnitCost) !== correctedCost) {
