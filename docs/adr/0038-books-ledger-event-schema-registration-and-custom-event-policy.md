@@ -1,6 +1,6 @@
 # ADR-0038: Books Ledger-Event Schema Registration and Custom-Event Policy
 
-- **Status:** Accepted — registry contract and registration policy; runtime implementation remains under [#1269](https://github.com/chrissherlock/entry/issues/1269).
+- **Status:** Accepted — architecture only (not implemented); runtime implementation remains under [#1269](https://github.com/chrissherlock/entry/issues/1269).
 - **Date:** 2027-01-01
 - **Tracks:** [#1269](https://github.com/chrissherlock/entry/issues/1269)
 - **Depends on:** [ADR-0037](0037-independent-business-event-and-security-envelope-versioning.md), [#1131](https://github.com/chrissherlock/entry/issues/1131)
