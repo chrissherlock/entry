@@ -443,13 +443,13 @@ test('Stock replay fails closed until a reversal has a complete Books acknowledg
       markMovementPosted(db, latestMovementId(db, item.id), 6101, 6201);
       inventory.recordInventorySale(item.id, {
         movementDate: '2026-12-30', quantity: 1,
-      }, 1, null, `replay-reversal-ack-sale-${scenario.name}`);
+      }, 1, null, `replay-reversal-ack-sale-${scenario.name.replace(/[^a-z0-9]+/gi, '-')}`);
       const originalIssueId = latestMovementId(db, item.id);
       markMovementPosted(db, originalIssueId, 6102, 6202);
       const reversal = inventory.reverseInventoryMovement(originalIssueId, {
         reversalDate: '2026-12-30',
         reason: 'Reverse issue for acknowledgement test',
-      }, 1, null, `replay-reversal-ack-command-${scenario.name}`);
+      }, 1, null, `replay-reversal-ack-command-${scenario.name.replace(/[^a-z0-9]+/gi, '-')}`);
       scenario.configure(db, reversal.compensatingMovementId);
 
       assert.throws(
