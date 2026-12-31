@@ -56,26 +56,26 @@ Schema classification is based on the actual `buildLedgerEventPayloadSchema()` i
 
 | Event type | Producer / outbox (source-audited registry) | Current disposition | Follow-up | Current payload-schema behaviour |
 |---|---|---|---|---|
-| `lease.accepted` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | generic v1 |
-| `lease.commenced` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | generic v1 |
-| `lease.schedule_posted` | apps/leasing/public/leasing-app.js · outbox_events | PARTIAL | #1178 | generic v1 |
-| `lease.modified` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | generic v1 |
-| `lease.rate_adjusted` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | generic v1 |
-| `lease.casualty_settled` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | generic v1 |
-| `lease.terminated_early` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | generic v1 |
-| `lease.expired` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | generic v1 |
-| `lease.asset_disposed` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | generic v1 |
-| `LEASE_COMMENCED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | generic v1 |
-| `LEASE_RENT_BILLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | generic v1 |
-| `LEASE_PERIOD_ACCRUAL` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | generic v1 |
-| `LEASE_PAYMENT_SETTLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | generic v1 |
-| `LEASE_MODIFIED_OR_REMEASURED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | generic v1 |
-| `LEASE_LIABILITY_RECLASSIFIED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | generic v1 |
-| `LEASE_CASUALTY_OR_TERMINATED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | generic v1 |
-| `LEASE_RESIDUAL_DISPOSED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | generic v1 |
-| `LEASE_CREDIT_ADJUSTMENT` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | generic v1 |
-| `LEASE_NOVATED_OPENING_RECORDED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | generic v1 |
-| `LEASE_NOVATED_OPENING_REVERSED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | generic v1 |
+| `lease.accepted` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `lease.commenced` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `lease.schedule_posted` | apps/leasing/public/leasing-app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `lease.modified` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `lease.rate_adjusted` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `lease.casualty_settled` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `lease.terminated_early` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `lease.expired` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `lease.asset_disposed` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `LEASE_COMMENCED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
+| `LEASE_RENT_BILLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
+| `LEASE_PERIOD_ACCRUAL` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
+| `LEASE_PAYMENT_SETTLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
+| `LEASE_MODIFIED_OR_REMEASURED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `LEASE_LIABILITY_RECLASSIFIED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `LEASE_CASUALTY_OR_TERMINATED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
+| `LEASE_RESIDUAL_DISPOSED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
+| `LEASE_CREDIT_ADJUSTMENT` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
+| `LEASE_NOVATED_OPENING_RECORDED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
+| `LEASE_NOVATED_OPENING_REVERSED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
 | `TREASURY_OPENING_RECORDED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1133 | generic v1 |
 | `TREASURY_TRANSFER_SETTLED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | generic v1 |
 | `TREASURY_AR_RECEIPT_SETTLED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | generic v1 |
@@ -414,3 +414,42 @@ Per [ADR-0036](../adr/0036-module-scoped-permission-isolation-and-inter-module-t
 - **Producer & receiver:** Payables (`apps/payables/service.js` `requestCapitalPurchaseForAsset` / `dispatchCapitalPurchaseOutbox`, `payables_capital_purchase_outbox`) dispatches HMAC-signed requests (`X-Entry-Module-Auth`) to Assets (`POST /assets/api/v1/capital-purchase-requests`, `apps/assets/service.js` `receiveCapitalPurchaseRequest` / `capitalizeAcquisitionRequest` / `rejectAcquisitionRequest`).
 - **Ownership boundary:** Payables supplies approved invoice-line facts and explicit `CAPITAL` classification; Assets owns acquisition-request validation, fixed-asset identity (`fixed_assets`, `asset_source_links`), and capitalisation; Books owns downstream journal posting via `ASSET_CAPITALIZED` outbox events carrying durable `sourceInvoiceId`, `sourceInvoiceLineId`, and `acquisitionRequestId`.
 - **Verification:** `test/integration/cross-module/payables-assets-capital-purchase.test.js`.
+
+
+## Leasing immutable v1 payload-schema registrations — #1274
+
+The twenty Leasing-owned Books event names now have explicit source-controlled v1 registrations in `src/models/shared/books-ledger-event-schemas/leasing.js`. The registrations are keyed by the exact case-sensitive `(eventType, eventVersion: 1)` pair, use collision-safe stable contract/schema IDs, pin SHA-256 over canonical schema JSON, and identify the owning module, receiver boundary, producer disposition and evidence. These artifacts are **not yet wired into the production validator**; runtime exact lookup and generic-fallback removal remain #1269 AC-03.1.
+
+| Event type | Contract ID | Schema ID | SHA-256 | Producer disposition |
+|---|---|---|---|---|
+| `lease.accepted` | `books.event.leasing.legacy.lease.accepted.v1` | `entry://schemas/books/ledger-event/leasing/legacy/lease.accepted/v1` | `c4fe80fd24b29df64ad85a33f59c0ac0097ab91e3833253a630ae21f1815660b` | PARTIAL |
+| `lease.commenced` | `books.event.leasing.legacy.lease.commenced.v1` | `entry://schemas/books/ledger-event/leasing/legacy/lease.commenced/v1` | `8ffc31323825cca5e24b4e1cc948238edccada903ed76ffe206a4d913d6a0c17` | PARTIAL |
+| `lease.schedule_posted` | `books.event.leasing.legacy.lease.schedule_posted.v1` | `entry://schemas/books/ledger-event/leasing/legacy/lease.schedule_posted/v1` | `cdb053254cc1edb40b2f53d7daad91367421dbe61be98bc972c98b0d5bdd58d5` | PARTIAL |
+| `lease.modified` | `books.event.leasing.legacy.lease.modified.v1` | `entry://schemas/books/ledger-event/leasing/legacy/lease.modified/v1` | `1732925cadecaacadc8466f1bed657ff1a79d5fd12ed611437ccf767111bd62d` | PARTIAL |
+| `lease.rate_adjusted` | `books.event.leasing.legacy.lease.rate_adjusted.v1` | `entry://schemas/books/ledger-event/leasing/legacy/lease.rate_adjusted/v1` | `c937629b9d021e4c31c2cb93090959077bfe2a4b235191d02a2418b242c3ce58` | PARTIAL |
+| `lease.casualty_settled` | `books.event.leasing.legacy.lease.casualty_settled.v1` | `entry://schemas/books/ledger-event/leasing/legacy/lease.casualty_settled/v1` | `cd89b5fed9d8e9c8b9ecdd6e51491067adc44b33c78918419ee75bd7f40fcd1a` | PARTIAL |
+| `lease.terminated_early` | `books.event.leasing.legacy.lease.terminated_early.v1` | `entry://schemas/books/ledger-event/leasing/legacy/lease.terminated_early/v1` | `e0b9b5cfd0045610de48871fd98d618fce26d13da0b8b3a6e82a67e46e4ae872` | PARTIAL |
+| `lease.expired` | `books.event.leasing.legacy.lease.expired.v1` | `entry://schemas/books/ledger-event/leasing/legacy/lease.expired/v1` | `34a66b9bd9e47e378c225074fdaf56d0a0009ec7d28fc9f1a0345f2c5e782adb` | PARTIAL |
+| `lease.asset_disposed` | `books.event.leasing.legacy.lease.asset_disposed.v1` | `entry://schemas/books/ledger-event/leasing/legacy/lease.asset_disposed/v1` | `065d1b9abc8c9694d7fb29bb7ff264501f6015b188e9efaa1433ba4227d0b297` | PARTIAL |
+| `LEASE_COMMENCED` | `books.event.leasing.declared.lease_commenced.v1` | `entry://schemas/books/ledger-event/leasing/declared/LEASE_COMMENCED/v1` | `b51fdacb81798f7b1c93a5b857d8aea6858a67d836f8462280fc8337ab517551` | DECLARED_ONLY |
+| `LEASE_RENT_BILLED` | `books.event.leasing.declared.lease_rent_billed.v1` | `entry://schemas/books/ledger-event/leasing/declared/LEASE_RENT_BILLED/v1` | `cd7d8c1184824b5bd978c7879da93c25b6885b87ecc3f8c8781004e9a0db9dd4` | DECLARED_ONLY |
+| `LEASE_PERIOD_ACCRUAL` | `books.event.leasing.declared.lease_period_accrual.v1` | `entry://schemas/books/ledger-event/leasing/declared/LEASE_PERIOD_ACCRUAL/v1` | `470a340b3f9508d440fac9c15ba852aeec23fb762320389d9cc5992987453fc9` | DECLARED_ONLY |
+| `LEASE_PAYMENT_SETTLED` | `books.event.leasing.declared.lease_payment_settled.v1` | `entry://schemas/books/ledger-event/leasing/declared/LEASE_PAYMENT_SETTLED/v1` | `5b5dd0cef9efaad0331052cd74afc998c09b076474e2c596e5084e367dedb39d` | DECLARED_ONLY |
+| `LEASE_RESIDUAL_DISPOSED` | `books.event.leasing.declared.lease_residual_disposed.v1` | `entry://schemas/books/ledger-event/leasing/declared/LEASE_RESIDUAL_DISPOSED/v1` | `b1a80a256a4f0abb1db6bcb13516c0a0e18b22efb23448292866bdd211a369fb` | DECLARED_ONLY |
+| `LEASE_CREDIT_ADJUSTMENT` | `books.event.leasing.declared.lease_credit_adjustment.v1` | `entry://schemas/books/ledger-event/leasing/declared/LEASE_CREDIT_ADJUSTMENT/v1` | `0e7f6f45915cc4a2f0423290c024a6f27ff1cfae188805ef0342c2db7a8f5316` | DECLARED_ONLY |
+| `LEASE_MODIFIED_OR_REMEASURED` | `books.event.leasing.remeasurement.lease_modified_or_remeasured.v1` | `entry://schemas/books/ledger-event/leasing/remeasurement/LEASE_MODIFIED_OR_REMEASURED/v1` | `c6c9d52b52aaff80e25a2d79c982c0da991e95c205aadcaffe85d815d09c478d` | PARTIAL |
+| `LEASE_LIABILITY_RECLASSIFIED` | `books.event.leasing.reclassification.lease_liability_reclassified.v1` | `entry://schemas/books/ledger-event/leasing/reclassification/LEASE_LIABILITY_RECLASSIFIED/v1` | `0b80221caa599b0b7ef100fee361af15098f432780f4ca2f4e29cad765cc48f5` | PARTIAL |
+| `LEASE_CASUALTY_OR_TERMINATED` | `books.event.leasing.modification.lease_casualty_or_terminated.v1` | `entry://schemas/books/ledger-event/leasing/modification/LEASE_CASUALTY_OR_TERMINATED/v1` | `c925db502f3b59bbe3372f90b913df5c763f68f20e1d290820ff58b1ff63b1ff` | PARTIAL |
+| `LEASE_NOVATED_OPENING_RECORDED` | `books.event.leasing.novated.lease_novated_opening_recorded.v1` | `entry://schemas/books/ledger-event/leasing/novated/LEASE_NOVATED_OPENING_RECORDED/v1` | `5643fb719946be4c26a410bca830cedd9aba55bcbd794af2b509705853083d3f` | IMPLEMENTED |
+| `LEASE_NOVATED_OPENING_REVERSED` | `books.event.leasing.novated.lease_novated_opening_reversed.v1` | `entry://schemas/books/ledger-event/leasing/novated/LEASE_NOVATED_OPENING_REVERSED/v1` | `1cd2fb3b2638006626f4be10c1f1fd3d1f51dd565e33c613480534b23baa1035` | IMPLEMENTED |
+
+### Payload semantics preserved
+
+- **Nine legacy `lease.*` events:** all use `POST /api/v1/contracts/:id/events` → `transitionAndEmitEvent()` → `enqueueOutboxEvent()`. The route requires positive integer `amountCents`, resolves optional debit/credit account IDs from the request or contract, adds contract `role`, `leaseType`, `contractId` and `contractNumber`, may add `taxTreatment`, and spreads arbitrary request `payload` properties into the root outbox payload. Their schema therefore deliberately allows additional properties while typing known fields and forbidding raw journal/posting and trust-spoof fields. It does not pretend the nine names have nine independent closed producer constructors. `lease.schedule_posted` is the public schedule-payment UI caller of the same route.
+- **`LEASE_MODIFIED_OR_REMEASURED`:** the single event has three closed variants: modification (`contractId`, `modificationType`, `scheduleVersion`, `amountCents`, and the three adjustment facts); CPI remeasurement (the exact `applyCpiRentReset()` result); and FX remeasurement (currency/rate facts, amount and unrealised FX difference). CPI only enters the outbox when `remeasured` is true. The CPI result does not contain `amountCents` or `amount`, although the current generic Books Posting Rule path requires one of those fields to derive a posting amount. That existing producer/receiver mismatch remains with #1178; this schema records the producer truth and does not repair or disguise it.
+- **`LEASE_LIABILITY_RECLASSIFIED`:** the producer sends `asOfDate`, `autoReverseDate`, carrying/current/non-current totals, `contractCount`, `amountCents`, and exactly two `journalLinesSpec[]` descriptors: `{ role, side, amountCents }`, with roles `LEASE_LIABILITY_NON_CURRENT` / `LEASE_LIABILITY_CURRENT` and sides `DEBIT` / `CREDIT`. The current generic Books Posting Rule path reads the amount for mapping; it does not consume `journalLinesSpec` as journal authority. The descriptors are recorded as producer facts, not permission for Leasing to prescribe Books journal lines.
+- **`LEASE_CASUALTY_OR_TERMINATED`:** currently emitted by the modification producer only for `modificationType: EARLY_TERMINATION`, with the modification amount and liability/ROU/P&L adjustment facts.
+- **Novated opening and reversal:** exact structured payloads are matched to `buildNovatedOpeningBalancePosting()` and `buildNovatedOpeningBalanceReversal()`; the two event types retain their dedicated Books-owned posting handlers and are marked IMPLEMENTED.
+- **Six receiver-only names:** `LEASE_COMMENCED`, `LEASE_RENT_BILLED`, `LEASE_PERIOD_ACCRUAL`, `LEASE_PAYMENT_SETTLED`, `LEASE_RESIDUAL_DISPOSED` and `LEASE_CREDIT_ADJUSTMENT` have empty producer lists and `DECLARED_ONLY` status. Their schemas preserve the current receiver-observed generic payload surface; no unverified producer fields are invented.
+
+Schema artifacts and positive/negative tests are in `src/models/shared/books-ledger-event-schemas/leasing.js` and `test/contracts/events/leasing-ledger-event-schema-artifacts.test.js`. This publication does not change producer code, Posting Rules, accounting treatment, event delivery, or runtime validation.
