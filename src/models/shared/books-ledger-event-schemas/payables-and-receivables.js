@@ -106,7 +106,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   AR_INVOICE_POSTED: registration({
     contractId: 'books.event.ar.invoice.posted.v1', eventType: 'AR_INVOICE_POSTED',
-    schemaId: 'entry://schemas/books/ledger-event/ar.invoice.posted/v1', schemaSha256: '04ff94d26530480c9c3a191055cc2dc198994c81ef0ca9bbb7849405b4928a90',
+    schemaId: 'entry://schemas/books/ledger-event/ar.invoice.posted/v1', schemaSha256: '5fd1efef48a2f419a22ed08e527460713efe1059e4a2199c662ce3e26a518df8',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"createInvoice()","outboxTable":"ar_events_outbox"}],
     evidence: ["apps/receivables/service.js::createInvoice()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
@@ -137,14 +137,11 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
           "minimum": 0
         },
         "taxTreatment": {
-          "type": "string",
-          "enum": [
-            "TAX_EXCLUSIVE",
-            "TAX_INCLUSIVE",
-            "NONE",
-            "GST_FREE"
-          ]
-        },
+        "type": "string",
+        "enum": [
+          "TAX_EXCLUSIVE"
+        ]
+      },
         "lines": {
           "type": "array",
           "minItems": 1,
@@ -226,14 +223,11 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
           "minimum": 1
         },
         "invoiceType": {
-          "type": "string",
-          "enum": [
-            "INVOICE",
-            "CREDIT_MEMO",
-            "DEBIT_MEMO",
-            "LATE_FEE"
-          ]
-        },
+        "type": "string",
+        "enum": [
+          "INVOICE"
+        ]
+      },
         "invoiceNumber": {
           "type": "string",
           "minLength": 1
@@ -263,7 +257,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   AR_CREDIT_MEMO_POSTED: registration({
     contractId: 'books.event.ar.credit.memo.posted.v1', eventType: 'AR_CREDIT_MEMO_POSTED',
-    schemaId: 'entry://schemas/books/ledger-event/ar.credit.memo.posted/v1', schemaSha256: '13dde08f2250356df193e12faabbef9209fb3023ed9e158d71f1db3868104b07',
+    schemaId: 'entry://schemas/books/ledger-event/ar.credit.memo.posted/v1', schemaSha256: '690ffd9025a27c7e5155b303df0af0516926f9266b3e83558702d3de89e4106e',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"approveCreditMemo()","outboxTable":"ar_events_outbox"}],
     evidence: ["apps/receivables/service.js::approveCreditMemo()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
@@ -294,14 +288,11 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
           "minimum": 0
         },
         "taxTreatment": {
-          "type": "string",
-          "enum": [
-            "TAX_EXCLUSIVE",
-            "TAX_INCLUSIVE",
-            "NONE",
-            "GST_FREE"
-          ]
-        },
+        "type": "string",
+        "enum": [
+          "TAX_EXCLUSIVE"
+        ]
+      },
         "lines": {
           "type": "array",
           "minItems": 1,
@@ -383,14 +374,11 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
           "minimum": 1
         },
         "invoiceType": {
-          "type": "string",
-          "enum": [
-            "INVOICE",
-            "CREDIT_MEMO",
-            "DEBIT_MEMO",
-            "LATE_FEE"
-          ]
-        },
+        "type": "string",
+        "enum": [
+          "CREDIT_MEMO"
+        ]
+      },
         "invoiceNumber": {
           "type": "string",
           "minLength": 1
@@ -419,7 +407,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   AR_DEBIT_MEMO_POSTED: registration({
     contractId: 'books.event.ar.debit.memo.posted.v1', eventType: 'AR_DEBIT_MEMO_POSTED',
-    schemaId: 'entry://schemas/books/ledger-event/ar.debit.memo.posted/v1', schemaSha256: 'd3b2f9d04a9e6f0bf96f008e00f59ebd26d524a1ff3a134f9b663490dcb2119a',
+    schemaId: 'entry://schemas/books/ledger-event/ar.debit.memo.posted/v1', schemaSha256: '882b647008f92dfafa158e8fd606f4be7e5f8c267b6b6197fecbbec5ba172b51',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"approveAdjustment()","outboxTable":"ar_events_outbox"}],
     evidence: ["apps/receivables/service.js::approveAdjustment()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
@@ -450,14 +438,11 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
           "minimum": 0
         },
         "taxTreatment": {
-          "type": "string",
-          "enum": [
-            "TAX_EXCLUSIVE",
-            "TAX_INCLUSIVE",
-            "NONE",
-            "GST_FREE"
-          ]
-        },
+        "type": "string",
+        "enum": [
+          "TAX_EXCLUSIVE"
+        ]
+      },
         "lines": {
           "type": "array",
           "minItems": 1,
@@ -539,14 +524,11 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
           "minimum": 1
         },
         "invoiceType": {
-          "type": "string",
-          "enum": [
-            "INVOICE",
-            "CREDIT_MEMO",
-            "DEBIT_MEMO",
-            "LATE_FEE"
-          ]
-        },
+        "type": "string",
+        "enum": [
+          "DEBIT_MEMO"
+        ]
+      },
         "invoiceNumber": {
           "type": "string",
           "minLength": 1
@@ -575,7 +557,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   AR_LATE_FEE_POSTED: registration({
     contractId: 'books.event.ar.late.fee.posted.v1', eventType: 'AR_LATE_FEE_POSTED',
-    schemaId: 'entry://schemas/books/ledger-event/ar.late.fee.posted/v1', schemaSha256: '436f9d26dc3a4e313e535f43d581fc61aadf631a33d023d1c464a73f77b8ff3e',
+    schemaId: 'entry://schemas/books/ledger-event/ar.late.fee.posted/v1', schemaSha256: '2b732e3d63d08324d546929422512f6d81068ffda4fd1deb67c7ffafbe114763',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"approveAdjustment()","outboxTable":"ar_events_outbox"}],
     evidence: ["apps/receivables/service.js::approveAdjustment()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
@@ -606,14 +588,11 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
           "minimum": 0
         },
         "taxTreatment": {
-          "type": "string",
-          "enum": [
-            "TAX_EXCLUSIVE",
-            "TAX_INCLUSIVE",
-            "NONE",
-            "GST_FREE"
-          ]
-        },
+        "type": "string",
+        "enum": [
+          "TAX_EXCLUSIVE"
+        ]
+      },
         "lines": {
           "type": "array",
           "minItems": 1,
@@ -695,14 +674,11 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
           "minimum": 1
         },
         "invoiceType": {
-          "type": "string",
-          "enum": [
-            "INVOICE",
-            "CREDIT_MEMO",
-            "DEBIT_MEMO",
-            "LATE_FEE"
-          ]
-        },
+        "type": "string",
+        "enum": [
+          "LATE_FEE"
+        ]
+      },
         "invoiceNumber": {
           "type": "string",
           "minLength": 1
@@ -840,7 +816,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   AR_BAD_DEBT_PROVISION: registration({
     contractId: 'books.event.ar.bad.debt.provision.v1', eventType: 'AR_BAD_DEBT_PROVISION',
-    schemaId: 'entry://schemas/books/ledger-event/ar.bad.debt.provision/v1', schemaSha256: '666c65e5cb3d411fd9ffc54987744c2563538c67d19c64d55b9cfdd1837021ca',
+    schemaId: 'entry://schemas/books/ledger-event/ar.bad.debt.provision/v1', schemaSha256: '0b09c58b4f0e49d1463377981d97334b6e0ecee14fc37837bf868cc48cdf6b22',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"createBadDebtProvision()","outboxTable":"ar_events_outbox"}],
     evidence: ["apps/receivables/service.js::createBadDebtProvision()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
