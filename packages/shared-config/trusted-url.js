@@ -11,13 +11,218 @@ import crypto from 'node:crypto';
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const PROCESS_DISPATCH_SECRET = crypto.randomBytes(32).toString('hex');
 
-function getDispatchSecret(overrideSecret = null) {
-  return String(
-    overrideSecret ||
-      process.env.ENTRY_INTERNAL_DISPATCH_SECRET ||
-      process.env.ENTRY_IDENTITY_SECRET ||
-      PROCESS_DISPATCH_SECRET
+function isNodeTestRunner() {
+  return Boolean(
+    process.env.NODE_TEST_CONTEXT ||
+      (Array.isArray(process.execArgv) && process.execArgv.includes('--test'))
   );
+}
+
+function getDispatchSecret(
+  overrideSecret = null,
+  { nodeEnv = process.env.NODE_ENV, allowTestFallback = isNodeTestRunner() } = {}
+) {
+  const explicit = String(overrideSecret || process.env.ENTRY_INTERNAL_DISPATCH_SECRET || '').trim();
+  const isProd = String(nodeEnv || '').trim().toLowerCase() === 'production';
+  if (explicit) {
+    const identitySecret = String(process.env.ENTRY_IDENTITY_SECRET || '').trim();
+    if (isProd && identitySecret && explicit === identitySecret) {
+      throw new Error(
+        'ENTRY_INTERNAL_DISPATCH_SECRET must be distinct from ENTRY_IDENTITY_SECRET in production (ADR-0028).'
+      );
+    }
+    return explicit;
+  }
+  if (isProd && !allowTestFallback) {
+    throw new Error(
+      'ENTRY_INTERNAL_DISPATCH_SECRET is required in production; fallback to identity or ephemeral secret is forbidden (ADR-0028).'
+    );
+  }
+  // Isolated per-process dispatch secret — never falls back to ENTRY_IDENTITY_SECRET.
+  return PROCESS_DISPATCH_SECRET;
+}
+
+export function assertCrossModuleKeyDomainSeparation({
+  identitySecret = process.env.ENTRY_IDENTITY_SECRET,
+  dispatchSecret = process.env.ENTRY_INTERNAL_DISPATCH_SECRET,
+  nodeEnv = process.env.NODE_ENV,
+} = {}) {
+  const idSec = String(identitySecret || '').trim();
+  const dispSec = String(dispatchSecret || '').trim();
+  const isProd = String(nodeEnv || '').trim().toLowerCase() === 'production';
+  if (isProd && !idSec) {
+    throw new Error('ENTRY_IDENTITY_SECRET is required in production (ADR-0028).');
+  }
+  if (isProd && !dispSec) {
+    throw new Error('ENTRY_INTERNAL_DISPATCH_SECRET is required in production (ADR-0028).');
+  }
+  if (idSec && dispSec && idSec === dispSec) {
+    throw new Error(
+      'ENTRY_INTERNAL_DISPATCH_SECRET and ENTRY_IDENTITY_SECRET must use distinct key material (ADR-0028).'
+    );
+  }
+  return { separated: true, mode: isProd ? 'production' : 'non-production' };
+}
+
+export const CROSS_MODULE_ENVELOPE_HEADER = 'x-entry-security-envelope';
+
+function b64UrlEncode(value) {
+  return Buffer.from(value)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
+
+function b64UrlDecode(str) {
+  const padded = String(str).replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  return Buffer.from(padded + '='.repeat(padLen), 'base64').toString('utf8');
+}
+
+/**
+ * Signs a unified v2 cross-module security envelope (ADR-0031, #1104) binding
+ * acting producer, recipient module, delegated capability, tenant/ledger scope,
+ * idempotency key, transport, timestamp/expiry, nonce, and initiating-principal provenance.
+ */
+export function signCrossModuleEnvelope({
+  producerModule = '',
+  producerGuid = '',
+  recipientModule = '',
+  capability = '',
+  idempotencyKey = '',
+  tenantErpGuid = '',
+  ledgerId = null,
+  transport = 'sync',
+  provenance = null,
+  issuedAt = null,
+  ttlSeconds = 300,
+  nonce = null,
+  secret = null,
+  nodeEnv = process.env.NODE_ENV,
+} = {}) {
+  const prod = String(producerModule || '').trim().toLowerCase();
+  const recip = String(recipientModule || '').trim().toLowerCase();
+  const cap = String(capability || '').trim();
+  const idem = String(idempotencyKey || '').trim();
+  if (!prod || !recip || !cap || !idem) {
+    throw new TypeError('producerModule, recipientModule, capability, and idempotencyKey are required to sign a v2 cross-module envelope.');
+  }
+  const normalizedProv = provenance ? normalizeProvenanceEnvelope(provenance) : null;
+  if (provenance && !normalizedProv) {
+    throw new TypeError('Invalid initiating-principal provenance envelope supplied to signCrossModuleEnvelope.');
+  }
+  const iatMs = issuedAt ? Date.parse(String(issuedAt)) : Date.now();
+  if (!Number.isFinite(iatMs)) {
+    throw new TypeError('Invalid issuedAt timestamp.');
+  }
+  const ttlMs = Math.max(30, Number(ttlSeconds || 300)) * 1000;
+  const payload = {
+    v: 2,
+    nonce: String(nonce || crypto.randomUUID()),
+    producerModule: prod,
+    producerGuid: String(producerGuid || '').trim(),
+    recipientModule: recip,
+    capability: cap,
+    idempotencyKey: idem,
+    tenantErpGuid: String(tenantErpGuid || '').trim().toLowerCase(),
+    ledgerId: ledgerId == null || ledgerId === '' ? null : Number(ledgerId),
+    transport: transport === 'async' ? 'async' : 'sync',
+    issuedAt: new Date(iatMs).toISOString(),
+    expiresAt: new Date(iatMs + ttlMs).toISOString(),
+    ...(normalizedProv ? { provenance: normalizedProv } : {}),
+  };
+  const encoded = b64UrlEncode(JSON.stringify(payload));
+  const sig = b64UrlEncode(
+    crypto.createHmac('sha256', getDispatchSecret(secret, { nodeEnv })).update(`v2.${encoded}`).digest()
+  );
+  return `v2.${encoded}.${sig}`;
+}
+
+export function verifyCrossModuleEnvelope(
+  envelopeValue,
+  {
+    expectedRecipientModule = '',
+    expectedCapability = '',
+    expectedProducerModule = '',
+    expectedTenantErpGuid = '',
+    expectedLedgerId = null,
+    expectedIdempotencyKey = '',
+    maxClockSkewSeconds = 60,
+    isRevoked = null,
+    nowMs = Date.now(),
+    secret = null,
+    nodeEnv = process.env.NODE_ENV,
+  } = {}
+) {
+  const raw = String(envelopeValue || '').trim();
+  const parts = raw.split('.');
+  if (parts.length !== 3 || parts[0] !== 'v2') {
+    return { valid: false, code: 'INVALID_ENVELOPE_FORMAT', reason: 'Envelope must use v2.<payload>.<sig> format.' };
+  }
+  const [, encoded, sig] = parts;
+  if (!/^[A-Za-z0-9_-]+$/.test(encoded) || !/^[A-Za-z0-9_-]+$/.test(sig)) {
+    return { valid: false, code: 'INVALID_ENVELOPE_ENCODING', reason: 'Envelope contains invalid base64url characters.' };
+  }
+  let expectedSig;
+  try {
+    expectedSig = b64UrlEncode(
+      crypto.createHmac('sha256', getDispatchSecret(secret, { nodeEnv })).update(`v2.${encoded}`).digest()
+    );
+  } catch (err) {
+    return { valid: false, code: 'ENVELOPE_SECRET_UNAVAILABLE', reason: err.message };
+  }
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return { valid: false, code: 'INVALID_ENVELOPE_SIGNATURE', reason: 'Envelope HMAC signature verification failed.' };
+  }
+  let payload;
+  try {
+    payload = JSON.parse(b64UrlDecode(encoded));
+  } catch {
+    return { valid: false, code: 'INVALID_ENVELOPE_PAYLOAD', reason: 'Envelope payload is not valid JSON.' };
+  }
+  if (!payload || typeof payload !== 'object' || payload.v !== 2) {
+    return { valid: false, code: 'UNSUPPORTED_ENVELOPE_VERSION', reason: 'Envelope version must be 2.' };
+  }
+  const iatMs = Date.parse(String(payload.issuedAt || ''));
+  const expMs = Date.parse(String(payload.expiresAt || ''));
+  const skewMs = Math.max(0, Number(maxClockSkewSeconds || 60)) * 1000;
+  if (!Number.isFinite(iatMs) || !Number.isFinite(expMs) || expMs <= iatMs) {
+    return { valid: false, code: 'INVALID_ENVELOPE_TIMESTAMPS', reason: 'Envelope timestamps are missing or malformed.' };
+  }
+  if (iatMs > nowMs + skewMs) {
+    return { valid: false, code: 'ENVELOPE_NOT_YET_VALID', reason: 'Envelope issuedAt exceeds allowed clock skew.' };
+  }
+  if (expMs <= nowMs) {
+    return { valid: false, code: 'ENVELOPE_EXPIRED', reason: 'Cross-module security envelope has expired.' };
+  }
+  if (payload.nonce && typeof isRevoked === 'function' && isRevoked(payload.nonce)) {
+    return { valid: false, code: 'ENVELOPE_REVOKED', reason: 'Cross-module security envelope nonce has been revoked.' };
+  }
+  if (expectedRecipientModule && payload.recipientModule !== String(expectedRecipientModule).trim().toLowerCase()) {
+    return { valid: false, code: 'ENVELOPE_AUDIENCE_MISMATCH', reason: 'Envelope recipientModule does not match this receiver.' };
+  }
+  if (expectedCapability && payload.capability !== String(expectedCapability).trim()) {
+    return { valid: false, code: 'ENVELOPE_CAPABILITY_MISMATCH', reason: 'Envelope capability does not match the requested operation.' };
+  }
+  if (expectedProducerModule && payload.producerModule !== String(expectedProducerModule).trim().toLowerCase()) {
+    return { valid: false, code: 'ENVELOPE_PRODUCER_MISMATCH', reason: 'Envelope producerModule does not match the declared sender.' };
+  }
+  if (expectedTenantErpGuid && payload.tenantErpGuid !== String(expectedTenantErpGuid).trim().toLowerCase()) {
+    return { valid: false, code: 'ENVELOPE_TENANT_MISMATCH', reason: 'Envelope tenantErpGuid does not match the active tenant.' };
+  }
+  if (expectedLedgerId != null && expectedLedgerId !== '' && Number(payload.ledgerId) !== Number(expectedLedgerId)) {
+    return { valid: false, code: 'ENVELOPE_LEDGER_MISMATCH', reason: 'Envelope ledgerId does not match the target ledger.' };
+  }
+  if (expectedIdempotencyKey && payload.idempotencyKey !== String(expectedIdempotencyKey).trim()) {
+    return { valid: false, code: 'ENVELOPE_IDEMPOTENCY_MISMATCH', reason: 'Envelope idempotencyKey does not match the request.' };
+  }
+  if (payload.provenance && !normalizeProvenanceEnvelope(payload.provenance)) {
+    return { valid: false, code: 'INVALID_ENVELOPE_PROVENANCE', reason: 'Envelope initiating-principal provenance is malformed.' };
+  }
+  return { valid: true, envelope: Object.freeze(payload) };
 }
 
 /**

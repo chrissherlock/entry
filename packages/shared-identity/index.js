@@ -154,17 +154,53 @@ function normalizeTypedIdentityEnvelope(identityContext) {
   return Object.freeze({ tenantErpGuid, principalType, principalId });
 }
 
+function isNodeTestRunner() {
+  return Boolean(
+    process.env.NODE_TEST_CONTEXT ||
+      (Array.isArray(process.execArgv) && process.execArgv.includes('--test'))
+  );
+}
+
+export function resolveIdentitySigningSecret({
+  signingSecret = '',
+  nodeEnv = process.env.NODE_ENV,
+  allowTestFallback = false,
+} = {}) {
+  const configured = String(signingSecret || process.env.ENTRY_IDENTITY_SECRET || '').trim();
+  if (configured) return configured;
+  if (String(nodeEnv || '').trim().toLowerCase() === 'production' && !allowTestFallback) {
+    throw new Error(
+      'ENTRY_IDENTITY_SECRET is required in production; deterministic fallback is forbidden (ADR-0028).'
+    );
+  }
+  return crypto.createHash('sha256').update('entry-erp-local-identity-secret').digest('hex');
+}
+
 /**
  * Create the shared identity service for user management, sessions, and signed `erp2` context tokens.
  *
  * @param {import('node:sqlite').DatabaseSync} db - Shared identity SQLite database handle.
- * @param {{ signingSecret?: string }} [options={}] - Optional HMAC signing secret override.
+ * @param {{ signingSecret?: string, nodeEnv?: string, allowTestFallback?: boolean }} [options={}] - Optional HMAC signing secret override.
  * @returns {Record<string, Function>} Shared identity operations API.
  */
-export function createSharedIdentity(db, { signingSecret = '' } = {}) {
-  const secret =
-    String(signingSecret || process.env.ENTRY_IDENTITY_SECRET || '').trim() ||
-    crypto.createHash('sha256').update('entry-erp-local-identity-secret').digest('hex');
+export function createSharedIdentity(
+  db,
+  { signingSecret = '', nodeEnv = process.env.NODE_ENV, allowTestFallback = isNodeTestRunner() } = {}
+) {
+  const secret = resolveIdentitySigningSecret({ signingSecret, nodeEnv, allowTestFallback });
+  const revokedJtis = new Set();
+
+  function revokeContextToken(jti) {
+    const clean = String(jti || '').trim();
+    if (!clean) return false;
+    revokedJtis.add(clean);
+    return true;
+  }
+
+  function isContextTokenRevoked(jti) {
+    const clean = String(jti || '').trim();
+    return Boolean(clean && revokedJtis.has(clean));
+  }
 
   const ROLE_TOKEN_RE = /^[a-z0-9._:-]{1,64}$/i;
 
@@ -295,7 +331,7 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
     return `erp2.${encoded}.${sig}`;
   }
 
-  function verifyContextToken(token) {
+  function verifyContextToken(token, options = {}) {
     if (typeof token !== 'string' || token.length > 16_384) return null;
     const parts = token.split('.');
     if (parts.length !== 3 || parts[0] !== 'erp2') return null;
@@ -331,6 +367,17 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
         payload.exp <= nowSec ||
         payload.exp <= payload.iat
       ) return null;
+      const expectedAudience = options?.expectedAudience ? String(options.expectedAudience).trim() : '';
+      const requireAudience = Boolean(options?.requireAudience || expectedAudience);
+      if (requireAudience) {
+        const tokenAudience = typeof payload.audience === 'string' ? payload.audience.trim() : '';
+        if (!tokenAudience || tokenAudience === '*') return null;
+        if (expectedAudience && tokenAudience !== expectedAudience) return null;
+      }
+      const jti = typeof payload.jti === 'string' ? payload.jti.trim() : '';
+      if (jti && (revokedJtis.has(jti) || (typeof options?.isRevoked === 'function' && options.isRevoked(jti)))) {
+        return null;
+      }
       return payload;
     } catch {
       return null;
@@ -606,6 +653,8 @@ export function createSharedIdentity(db, { signingSecret = '' } = {}) {
     switchContext,
     issueContextToken,
     verifyContextToken,
+    revokeContextToken,
+    isContextTokenRevoked,
     verifyAccountingScopeToken,
   };
 }

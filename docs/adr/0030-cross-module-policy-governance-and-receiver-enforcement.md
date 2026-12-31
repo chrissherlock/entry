@@ -1,7 +1,7 @@
 # ADR-0030: Cross-Module Policy Governance and Receiver Enforcement
 
-- **Status:** Accepted — module-owned authorization decision and enforcement boundary; policy governance/distribution details remain subject to the open questions below
-- **Date:** 2026-12-29
+- **Status:** Accepted
+- **Date:** 2027-01-01 (proposed 2026-12-29)
 - **Extends:** [ADR-0005](0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0012](0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md)
 - **Tracks:** [#1104](https://github.com/chrissherlock/entry/issues/1104)
 - **Companion specification:** [Cross-Module Security Architecture](../specs/cross-module-security-architecture.md)

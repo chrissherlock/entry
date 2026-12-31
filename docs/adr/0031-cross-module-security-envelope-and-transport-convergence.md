@@ -1,7 +1,7 @@
 # ADR-0031: Cross-Module Security Envelope and Transport Convergence
 
-- **Status:** Proposed
-- **Date:** 2026-12-29
+- **Status:** Accepted
+- **Date:** 2027-01-01 (proposed 2026-12-29)
 - **Extends:** [ADR-0010](0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0014](0014-correlated-request-tracing-and-execution-diagnostics.md), [ADR-0018](0018-shared-outbox-delivery-infrastructure.md)
 - **Tracks:** [#1104](https://github.com/chrissherlock/entry/issues/1104), [#1102](https://github.com/chrissherlock/entry/issues/1102)
 - **Companion specification:** [Cross-Module Security Architecture](../specs/cross-module-security-architecture.md)

@@ -10,6 +10,10 @@ import {
   normalizeProvenanceEnvelope,
   verifyModuleProvenanceHeader,
 } from '../../packages/shared-config/index.js';
+import {
+  CROSS_MODULE_ENVELOPE_HEADER,
+  evaluateCrossModuleAuthority,
+} from '../models/shared/cross-module-security.js';
 import { createLedger } from '../models/ledger/ledger.js';
 import { actorHasPermission } from '../models/auth/permissions.js';
 import { resolveCanonicalModuleId } from '../models/shared/module-registry.js';
@@ -127,6 +131,27 @@ export function createLedgerEventsRouter({
       ledgerId: Number(targetLedgerId),
       eventVersion,
     });
+    const rawSecurityEnvelope = req.headers[CROSS_MODULE_ENVELOPE_HEADER];
+    if (rawSecurityEnvelope) {
+      const pepDecision = evaluateCrossModuleAuthority({
+        envelopeHeader: rawSecurityEnvelope,
+        expectedRecipientModule: 'entry.books',
+        expectedCapability: 'books:ledger_events:post',
+        producerModule: sourceSystem,
+        producerGuid: sourceModuleGuid || '',
+        idempotencyKey,
+        ledgerId: Number(targetLedgerId),
+        transport: 'async',
+        allowLegacyV1: false,
+      });
+      if (!pepDecision.allowed) {
+        return res.status(403).json({
+          error: pepDecision.reason,
+          code: pepDecision.code,
+        });
+      }
+    }
+
     const verifiedModuleProducer = verifyModuleDispatchHeader(
       req.headers['x-entry-module-auth'],
       {

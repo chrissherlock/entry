@@ -15,6 +15,8 @@ import {
   runWithTraceContext,
 } from '../shared-runtime/index.js';
 import {
+  CROSS_MODULE_ENVELOPE_HEADER,
+  signCrossModuleEnvelope,
   signModuleDispatchHeader,
   normalizeProvenanceEnvelope,
   serializeProvenanceEnvelope,
@@ -237,6 +239,16 @@ export function createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCo
             }),
           }
         : {};
+      const securityEnvelope = signCrossModuleEnvelope({
+        producerModule: sourceSystem,
+        producerGuid: moduleGuid || '',
+        recipientModule: 'entry.books',
+        capability: 'books:ledger_events:post',
+        idempotencyKey,
+        ledgerId,
+        transport: 'async',
+        provenance,
+      });
       const response = await fetchImpl(endpoint, {
         method: 'POST',
         headers: {
@@ -249,6 +261,7 @@ export function createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCo
           'X-Entity-Id': entityId,
           'X-Ledger-Id': String(ledgerId),
           'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: sourceSystem, moduleGuid: moduleGuid || '', idempotencyKey }),
+          [CROSS_MODULE_ENVELOPE_HEADER]: securityEnvelope,
           ...provenanceAuthHeader,
           ...(moduleGuid ? { 'X-Module-Guid': String(moduleGuid) } : {}),
         },

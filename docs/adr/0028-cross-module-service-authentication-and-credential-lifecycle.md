@@ -1,8 +1,8 @@
 # ADR-0028: Cross-Module Service Authentication and Credential Lifecycle
 
-- **Status:** Proposed
-- **Date:** 2026-12-29
-- **Extends:** [ADR-0005](0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0007](0007-canonical-module-registry-and-identity.md)
+- **Status:** Accepted
+- **Date:** 2027-01-01 (proposed 2026-12-29)
+- **Extends:** [ADR-0005](0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0007](0007-canonical-module-registry-and-identity.md), [ADR-0036](0036-module-scoped-permission-isolation-and-inter-module-trust.md)
 - **Tracks:** [#1104](https://github.com/chrissherlock/entry/issues/1104)
 - **Companion specification:** [Cross-Module Security Architecture](../specs/cross-module-security-architecture.md)
 

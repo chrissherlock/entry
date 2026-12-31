@@ -1,14 +1,14 @@
 # Cross-Module Authentication, Identity and Delegated Authorisation Architecture
 
-- **Status:** Proposed — architecture specification; implementation prohibited pending ADR review and approval
-- **Version:** 0.2.0
-- **Date:** 2026-12-29
+- **Status:** Accepted — normative runtime contract (`ADR-0028` through `ADR-0032` and `ADR-0036`)
+- **Version:** 1.0.0
+- **Date:** 2027-01-01
 - **Owner:** Entry platform security architecture
 - **Tracks:** [#1104](https://github.com/chrissherlock/entry/issues/1104)
-- **Related:** #1102 (initiating-principal provenance), #1103 (shared audit/provenance), #1041 (cross-module posting assurance)
-- **Builds on:** ADR-0005, ADR-0007, ADR-0010, ADR-0012, ADR-0014, ADR-0018; `docs/specs/trusted-module-posting-authority.md`; `docs/specs/cross-module-contract-conformance.md`; `devdocs/security/tenant-bound-principal-context.md`; `devdocs/architecture/signed-module-identity-context-contract.md`
+- **Related:** #1102 (initiating-principal provenance), #1103 (shared audit/provenance), #1041 (cross-module posting assurance), #1213 (ADR-0036 inter-module trust)
+- **Builds on:** ADR-0005, ADR-0007, ADR-0010, ADR-0012, ADR-0014, ADR-0018, ADR-0028, ADR-0029, ADR-0030, ADR-0031, ADR-0032, ADR-0036; `docs/specs/trusted-module-posting-authority.md`; `docs/specs/cross-module-contract-conformance.md`; `devdocs/security/tenant-bound-principal-context.md`; `devdocs/architecture/signed-module-identity-context-contract.md`
 
-> This is the proposed normative target contract for all supported Entry module-to-module and service-to-service interactions. It is not an implementation description. The supporting ADRs are Proposed; no implementation may begin until the architecture-first exit gate in #1104 is met.
+> This document is the accepted normative contract for all supported Entry module-to-module and service-to-service interactions. Runtime enforcement primitives live in `packages/shared-identity/index.js`, `packages/shared-config/trusted-url.js`, and `src/models/shared/cross-module-security.js`.
 
 ## 1. Purpose
 

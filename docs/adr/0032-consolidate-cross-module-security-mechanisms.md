@@ -1,7 +1,7 @@
 # ADR-0032: Consolidate Cross-Module Security Mechanisms
 
-- **Status:** Proposed
-- **Date:** 2026-12-29
+- **Status:** Accepted
+- **Date:** 2027-01-01 (proposed 2026-12-29)
 - **Extends:** [ADR-0005](0005-erp-guid-per-erp-identity-db-and-three-tier-sod.md), [ADR-0007](0007-canonical-module-registry-and-identity.md), [ADR-0012](0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0018](0018-shared-outbox-delivery-infrastructure.md)
 - **Tracks:** [#1104](https://github.com/chrissherlock/entry/issues/1104)
 - **Companion specification:** [Cross-Module Security Architecture](../specs/cross-module-security-architecture.md)
