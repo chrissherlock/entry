@@ -879,7 +879,7 @@ test('Stock service refuses revaluation fact derivation when a changed posted is
         },
         1
       ),
-      (error) => error.code === 'STOCK_COST_REVALUATION_LINEAGE_INVALID'
+      (error) => error.code === 'STOCK_REVALUATION_POSTING_LINEAGE_UNAVAILABLE'
     );
   } finally {
     fixture.db.close();
