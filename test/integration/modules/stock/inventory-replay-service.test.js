@@ -425,6 +425,13 @@ test('Stock replay fails closed until a reversal has a complete Books acknowledg
       },
     },
     {
+      name: 'missing source outbox row',
+      configure: (db, sourceId) => {
+        db.exec('DROP TRIGGER IF EXISTS trg_stock_inventory_outbox_no_delete');
+        db.prepare("DELETE FROM stock_inventory_outbox WHERE aggregate_id = ? AND ledger_id = 1").run(sourceId);
+      },
+    },
+    {
       name: 'missing Books event ID',
       configure: (db, reversalId) => {
         db.prepare("UPDATE inventory_movements SET posting_status = 'posted', journal_entry_id = 6301 WHERE id = ?").run(reversalId);
@@ -514,6 +521,214 @@ test('Stock replay fails closed until a reversal has a complete Books acknowledg
     const replay = inventory.replayInventoryMovementCosts(item.id, 1);
     assert.equal(replay.reconcilesCurrentProjection, true);
     assert.deepEqual(replay.issueCosts, [], 'the fully reversed issue is not an active revaluation candidate');
+  } finally {
+    db.close();
+  }
+});
+
+
+test('Stock resolves separate acknowledged Books posting pairs for the corrected source and affected issue', () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventory = createInventory(db);
+    const item = inventory.createInventoryItem({
+      sku: 'REVALUATION-LINEAGE-POSITIVE-01',
+      name: 'Revaluation lineage positive fixture',
+      costingMethod: 'fifo',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 1);
+    inventory.recordInventoryPurchase(item.id, {
+      movementDate: '2026-12-30', quantity: 2, unitCostCents: 1000, offsetAccountId: 1100,
+    }, 1, null, 'revaluation-lineage-source-purchase');
+    const sourceMovementId = latestMovementId(db, item.id);
+    markMovementPosted(db, sourceMovementId, 8101, 8201);
+
+    inventory.recordInventorySale(item.id, {
+      movementDate: '2026-12-31', quantity: 1,
+    }, 1, null, 'revaluation-lineage-affected-sale');
+    const issueMovementId = latestMovementId(db, item.id);
+    markMovementPosted(db, issueMovementId, 8102, 8202);
+
+    const beforeState = snapshotStockState(db);
+    const lineage = inventory.resolveInventoryCostRevaluationPostingLineage(
+      item.id,
+      sourceMovementId,
+      [issueMovementId],
+      1
+    );
+
+    assert.equal(lineage.itemId, item.id);
+    assert.equal(lineage.ledgerId, 1);
+    assert.deepEqual(lineage.correctedMovement, {
+      movementId: sourceMovementId,
+      booksEventId: 8101,
+      journalEntryId: 8201,
+      eventType: 'STOCK_INVENTORY_PURCHASED',
+    });
+    assert.deepEqual(lineage.affectedIssues, [{
+      movementId: issueMovementId,
+      booksEventId: 8102,
+      journalEntryId: 8202,
+      eventType: 'STOCK_INVENTORY_SOLD',
+    }]);
+    assert.deepEqual(snapshotStockState(db), beforeState, 'lineage resolution must be read-only');
+  } finally {
+    db.close();
+  }
+});
+
+test('Stock fails closed for missing, ambiguous or inconsistent original Books posting lineage', () => {
+  const scenarios = [
+    {
+      name: 'pending source movement',
+      configure: (db, sourceId) => {
+        db.prepare("UPDATE inventory_movements SET posting_status = 'pending' WHERE id = ?").run(sourceId);
+      },
+    },
+    {
+      name: 'dead-lettered affected issue',
+      configure: (db, sourceId, issueId) => {
+        db.prepare("UPDATE inventory_movements SET posting_status = 'dead_letter' WHERE id = ?").run(issueId);
+        db.prepare("UPDATE stock_inventory_outbox SET status = 'dead_letter' WHERE aggregate_id = ? AND ledger_id = 1").run(issueId);
+      },
+    },
+    {
+      name: 'missing Books event ID',
+      configure: (db, sourceId) => {
+        db.prepare("UPDATE stock_inventory_outbox SET ledger_event_id = NULL WHERE aggregate_id = ? AND ledger_id = 1").run(sourceId);
+      },
+    },
+    {
+      name: 'missing Books journal ID',
+      configure: (db, sourceId, issueId) => {
+        db.prepare("UPDATE inventory_movements SET journal_entry_id = NULL WHERE id = ?").run(issueId);
+        db.prepare("UPDATE stock_inventory_outbox SET journal_entry_id = NULL WHERE aggregate_id = ? AND ledger_id = 1").run(issueId);
+      },
+    },
+    {
+      name: 'mismatched Books journal ID',
+      configure: (db, sourceId, issueId) => {
+        db.prepare("UPDATE stock_inventory_outbox SET journal_entry_id = 9999 WHERE aggregate_id = ? AND ledger_id = 1").run(issueId);
+      },
+    },
+    {
+      name: 'mismatched Books event type',
+      configure: (db, sourceId, issueId) => {
+        db.exec('DROP TRIGGER IF EXISTS trg_stock_inventory_outbox_facts_immutable');
+        db.prepare("UPDATE stock_inventory_outbox SET event_type = 'STOCK_INVENTORY_PURCHASED' WHERE aggregate_id = ? AND ledger_id = 1").run(issueId);
+      },
+    },
+    {
+      name: 'mismatched entity scope',
+      configure: (db, sourceId) => {
+        db.exec('DROP TRIGGER IF EXISTS trg_stock_inventory_outbox_facts_immutable');
+        db.prepare("UPDATE stock_inventory_outbox SET entity_id = 'other-entity' WHERE aggregate_id = ? AND ledger_id = 1").run(sourceId);
+      },
+    },
+    {
+      name: 'ambiguous source outbox evidence',
+      configure: (db, sourceId) => {
+        const original = db.prepare("SELECT * FROM stock_inventory_outbox WHERE aggregate_id = ? AND ledger_id = 1").get(sourceId);
+        db.prepare(`
+          INSERT INTO stock_inventory_outbox (
+            idempotency_key, request_key, request_payload_hash, event_type, entity_id,
+            ledger_id, aggregate_id, effective_date, external_ref, description, payload_json,
+            status, journal_entry_id, ledger_event_id, posted_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?, '2026-12-31T00:00:00.000Z')
+        `).run(
+          `${original.idempotency_key}:duplicate`,
+          `${original.request_key}:duplicate`,
+          original.request_payload_hash,
+          original.event_type,
+          original.entity_id,
+          original.ledger_id,
+          original.aggregate_id,
+          original.effective_date,
+          original.external_ref,
+          original.description,
+          original.payload_json,
+          original.journal_entry_id,
+          original.ledger_event_id
+        );
+      },
+    },
+  ];
+
+  for (const scenario of scenarios) {
+    const db = openStockDatabase(':memory:');
+    try {
+      const inventory = createInventory(db);
+      const item = inventory.createInventoryItem({
+        sku: `REVALUATION-LINEAGE-${scenario.name.replace(/[^a-z0-9]+/gi, '-').toUpperCase()}`,
+        name: 'Revaluation lineage negative fixture',
+        costingMethod: 'fifo',
+        inventoryAccountId: 1300,
+        cogsAccountId: 5100,
+      }, 1);
+      inventory.recordInventoryPurchase(item.id, {
+        movementDate: '2026-12-30', quantity: 2, unitCostCents: 1000, offsetAccountId: 1100,
+      }, 1, null, `revaluation-lineage-source-${scenario.name.replace(/[^a-z0-9]+/gi, '-')}`);
+      const sourceMovementId = latestMovementId(db, item.id);
+      markMovementPosted(db, sourceMovementId, 9101, 9201);
+      inventory.recordInventorySale(item.id, {
+        movementDate: '2026-12-31', quantity: 1,
+      }, 1, null, `revaluation-lineage-issue-${scenario.name.replace(/[^a-z0-9]+/gi, '-')}`);
+      const issueMovementId = latestMovementId(db, item.id);
+      markMovementPosted(db, issueMovementId, 9102, 9202);
+
+      scenario.configure(db, sourceMovementId, issueMovementId);
+      assert.throws(
+        () => inventory.resolveInventoryCostRevaluationPostingLineage(item.id, sourceMovementId, [issueMovementId], 1),
+        (error) => error.code === 'STOCK_REVALUATION_POSTING_LINEAGE_UNAVAILABLE' && error.status === 409,
+        scenario.name
+      );
+    } finally {
+      db.close();
+    }
+  }
+});
+
+test('Stock rejects corrected-source self references, reversed issues and non-downstream issue candidates', () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const inventory = createInventory(db);
+    const item = inventory.createInventoryItem({
+      sku: 'REVALUATION-LINEAGE-ELIGIBILITY-01',
+      name: 'Revaluation lineage eligibility fixture',
+      costingMethod: 'weighted_average',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 1);
+    inventory.recordInventoryPurchase(item.id, {
+      movementDate: '2026-12-30', quantity: 2, unitCostCents: 1000, offsetAccountId: 1100,
+    }, 1, null, 'revaluation-lineage-eligibility-source');
+    const sourceMovementId = latestMovementId(db, item.id);
+    markMovementPosted(db, sourceMovementId, 10101, 10201);
+    inventory.recordInventorySale(item.id, {
+      movementDate: '2026-12-30', quantity: 1,
+    }, 1, null, 'revaluation-lineage-eligibility-sale');
+    const issueMovementId = latestMovementId(db, item.id);
+    markMovementPosted(db, issueMovementId, 10102, 10202);
+
+    assert.throws(
+      () => inventory.resolveInventoryCostRevaluationPostingLineage(item.id, sourceMovementId, [sourceMovementId], 1),
+      (error) => error.code === 'STOCK_REVALUATION_ISSUE_IDS_INVALID'
+    );
+    assert.throws(
+      () => inventory.resolveInventoryCostRevaluationPostingLineage(item.id, issueMovementId, [sourceMovementId], 1),
+      (error) => error.code === 'STOCK_REVALUATION_ISSUE_NOT_ELIGIBLE'
+    );
+
+    const reversal = inventory.reverseInventoryMovement(issueMovementId, {
+      reversalDate: '2026-12-30',
+      reason: 'Reverse issue for lineage test',
+    }, 1, null, 'revaluation-lineage-eligibility-reversal');
+    markMovementPosted(db, reversal.compensatingMovementId, 10103, 10203);
+    assert.throws(
+      () => inventory.resolveInventoryCostRevaluationPostingLineage(item.id, sourceMovementId, [issueMovementId], 1),
+      (error) => error.code === 'STOCK_REVALUATION_ISSUE_NOT_ELIGIBLE'
+    );
   } finally {
     db.close();
   }
