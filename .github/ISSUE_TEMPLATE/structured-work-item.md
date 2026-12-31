@@ -53,7 +53,7 @@ labels: []
 
 <!-- Mandatory issue-level inventory. List every affected canonical specification, ADR, API/event contract, operational/security guide, user manual, test inventory or plan. Do not write only “update docs as needed”. Every acceptance criterion also has point 6: Required documentation updates. -->
 
-<!-- Existing-issue fixing follows the parent-first, depth-first workflow in the standard. -->
+<!-- Existing-issue fixing follows the parent-first, dependency-aware workflow in the standard. Independent unblocked child issues/gates may proceed in parallel when safely isolated; serialize only genuine dependencies or shared-resource conflicts. -->
 
 ## Acceptance criteria
 <!-- Stable outcome gates and pass conditions only. Put the live completion meter and changing status/evidence in the immediately following Live granular acceptance-gate progress section. -->
