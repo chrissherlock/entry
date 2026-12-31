@@ -94,6 +94,107 @@ test('#80 & #94: Shared outbox dispatches Entry.Stock events, dead-letters malfo
   }
 });
 
+test('shared outbox candidate eligibility filters before limit and rechecks the event type at claim', () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.prepare(`
+      INSERT INTO stock_inventory_outbox (
+        idempotency_key, request_key, request_payload_hash, event_type, entity_id, ledger_id,
+        aggregate_id, effective_date, external_ref, description, payload_json
+      ) VALUES
+        ('staged_revaluation', 'request_revaluation', 'hash-revaluation', 'STOCK_INVENTORY_COST_REVALUED', 'default', 1, 810, '2026-12-31', 'ref-revaluation', 'Staged revaluation', '{}'),
+        ('eligible_purchase', 'request_purchase', 'hash-purchase', 'STOCK_INVENTORY_PURCHASED', 'default', 1, 811, '2026-12-31', 'ref-purchase', 'Purchase', '{}')
+    `).run();
+
+    const persistence = createSqliteOutboxPersistenceAdapter({ db, tableName: 'stock_inventory_outbox' });
+    persistence.initialize();
+    const now = '2027-01-01T00:00:00.000Z';
+    const allCandidates = persistence.listCandidates({ now, limit: 10 });
+    assert.deepEqual(allCandidates.map((row) => row.event_type), [
+      'STOCK_INVENTORY_COST_REVALUED',
+      'STOCK_INVENTORY_PURCHASED',
+    ], 'omitting the allow-list preserves the existing all-event candidate behaviour');
+
+    const eligible = persistence.listCandidates({
+      now,
+      limit: 1,
+      eligibleEventTypes: ['STOCK_INVENTORY_PURCHASED'],
+    });
+    assert.equal(eligible.length, 1, 'filtering must happen before LIMIT');
+    assert.equal(eligible[0].event_type, 'STOCK_INVENTORY_PURCHASED');
+
+    const candidate = eligible[0];
+    db.prepare('UPDATE stock_inventory_outbox SET event_type = ? WHERE id = ?')
+      .run('STOCK_INVENTORY_COST_REVALUED', candidate.id);
+    const claim = persistence.claim({
+      candidate,
+      now,
+      leaseExpiresAt: '2027-01-01T00:02:00.000Z',
+      eligibleEventTypes: ['STOCK_INVENTORY_PURCHASED'],
+    });
+    assert.equal(claim, null, 'claim must re-check the allow-list after candidate selection');
+    const row = db.prepare('SELECT status, attempts, lease_token, lease_expires_at FROM stock_inventory_outbox WHERE id = ?').get(candidate.id);
+    assert.deepEqual(row, {
+      status: 'pending',
+      attempts: 0,
+      lease_token: null,
+      lease_expires_at: null,
+    }, 'a row that becomes ineligible after selection must not be claimed or mutated');
+
+    assert.deepEqual(
+      persistence.listCandidates({ now, limit: 10, eligibleEventTypes: [] }),
+      [],
+      'an explicitly empty allow-list must select no events'
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('Stock inventory dispatch filters staged event types before the candidate batch limit', async () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    db.prepare(`
+      INSERT INTO stock_inventory_outbox (
+        idempotency_key, request_key, request_payload_hash, event_type, entity_id, ledger_id,
+        aggregate_id, effective_date, external_ref, description, payload_json
+      ) VALUES
+        ('stock_staged_revaluation', 'stock_req_revaluation', 'hash-revaluation', 'STOCK_INVENTORY_COST_REVALUED', 'default', 1, 820, '2026-12-31', 'ref-revaluation', 'Staged revaluation', '{}'),
+        ('stock_enabled_purchase', 'stock_req_purchase', 'hash-purchase', 'STOCK_INVENTORY_PURCHASED', 'default', 1, 821, '2026-12-31', 'ref-purchase', 'Purchase', '{}')
+    `).run();
+
+    const excludedBefore = db.prepare("SELECT * FROM stock_inventory_outbox WHERE idempotency_key = 'stock_staged_revaluation'").get();
+    const sentEventTypes = [];
+    const result = await dispatchSharedOutbox(db, {
+      tableName: 'stock_inventory_outbox',
+      sourceSystem: 'entry.stock',
+      erpBooksBaseUrl: 'http://books.local',
+      traceContext: { ledgerId: '1' },
+      limit: 1,
+      eligibleEventTypes: ['STOCK_INVENTORY_PURCHASED'],
+      fetchImpl: async (_url, options) => {
+        sentEventTypes.push(JSON.parse(options.body).eventType);
+        return { ok: true, status: 201, json: async () => ({ eventId: 8201, journalEntryId: 9201 }) };
+      },
+    });
+
+    assert.equal(result.processed, 1);
+    assert.equal(result.posted, 1);
+    assert.deepEqual(sentEventTypes, ['STOCK_INVENTORY_PURCHASED']);
+    const excludedAfter = db.prepare("SELECT * FROM stock_inventory_outbox WHERE idempotency_key = 'stock_staged_revaluation'").get();
+    assert.deepEqual(excludedAfter, excludedBefore, 'excluded event remains byte-for-byte unchanged');
+    const delivered = db.prepare("SELECT status, attempts, ledger_event_id, journal_entry_id FROM stock_inventory_outbox WHERE idempotency_key = 'stock_enabled_purchase'").get();
+    assert.deepEqual(delivered, {
+      status: 'posted',
+      attempts: 1,
+      ledger_event_id: 8201,
+      journal_entry_id: 9201,
+    });
+  } finally {
+    db.close();
+  }
+});
+
 test('#113: Entry.Lease outbox transitions exhausted retries to dead_letter', async () => {
   const db = openLeasingDatabase(':memory:');
   try {
