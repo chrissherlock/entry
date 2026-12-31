@@ -237,6 +237,17 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         carryingAmountCents: Number(allocation.carryingAmountCents),
         sourceMovementId: Number(allocation.sourceMovementId),
       }));
+      if (facts.reversalOfMovementId != null) {
+        const originalMovementId = Number(facts.reversalOfMovementId);
+        const original = db.prepare(`
+          SELECT id FROM inventory_movements
+          WHERE id = ? AND item_id = ? AND ledger_id = ?
+        `).get(originalMovementId, resolvedItemId, activeLedger.id);
+        if (!original || Number(facts.operationFacts.originalMovementId) !== originalMovementId ||
+            originalMovementId >= Number(row.id)) {
+          throw new HttpError('Stock reversal replay facts do not identify an earlier movement for the same item and ledger.', 409, 'STOCK_REPLAY_REVERSAL_LINEAGE_INVALID', { movementId: Number(row.id) });
+        }
+      }
       if (facts.costingMethod === 'fifo' && !facts.fifo) {
         throw new HttpError('FIFO movement is missing its immutable layer evidence envelope.', 409, 'STOCK_FIFO_ALLOCATION_EVIDENCE_UNAVAILABLE', { movementId: Number(row.id) });
       }
@@ -563,7 +574,13 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       }
       if (isFullDepletion) {
         const difference = Number(item.totalValueCents) - cogsCents;
-        if (fifoAllocations.length > 0 && difference !== 0) fifoAllocations[fifoAllocations.length - 1].carryingAmountCents += difference;
+        if (fifoAllocations.length > 0 && difference !== 0) {
+          const adjustedFinalAllocation = fifoAllocations[fifoAllocations.length - 1].carryingAmountCents + difference;
+          if (!Number.isSafeInteger(adjustedFinalAllocation) || adjustedFinalAllocation < 0) {
+            throw new HttpError('FIFO final-layer rounding cannot be allocated without a negative carrying amount.', 409, 'STOCK_FIFO_ALLOCATION_ROUNDING_UNSAFE');
+          }
+          fifoAllocations[fifoAllocations.length - 1].carryingAmountCents = adjustedFinalAllocation;
+        }
         cogsCents = item.totalValueCents;
       }
       const nextQty = isFullDepletion ? 0 : item.quantityOnHand - qtyToConsume;
