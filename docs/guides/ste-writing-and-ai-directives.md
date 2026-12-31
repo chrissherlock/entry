@@ -73,16 +73,16 @@ Keep each pointer short. Put all policy text in `AGENTS.md`. Keep vocabulary dat
 
 ## Granular acceptance-gate execution
 
-The authoritative AI rule is in `AGENTS.md`; the canonical issue-resolution standard defines the same controlled cadence. Complete one granular gate at a time:
+The authoritative AI rule is in `AGENTS.md`. The canonical issue-resolution standard defines the same controlled cadence. Complete one granular gate at a time:
 
 1. Complete the current gate and run focused tests.
 2. Update and re-fetch the GitHub issue and its progress evidence.
-3. Pause and report exactly what changed, what was tested, the result, the evidence and CI state; then submit the change for CI.
+3. Pause and report exactly what changed, what was tested, the result, the evidence and CI state. Then submit the change for CI.
 4. While CI runs, inspect dependencies and prepare a bounded plan for the next gate, but do not implement it.
 5. Advance only after all required CI passes for the exact current commit/PR head.
 6. On failure, cancellation or flaky tests, stop and resolve/rerun the current gate before advancing.
 
-The report is a transparency pause, not a request for another prompt. Parallel CI jobs are appropriate when they validate the same unchanged commit; overlapping implementation of successive gates is not.
+The report is a transparency pause, not a request for another prompt. Parallel CI jobs are appropriate when they validate the same unchanged commit. Overlapping implementation of successive gates is not.
 ## Checks
 
 Run both checks after edits to documentation, user-facing text or AI directives.
