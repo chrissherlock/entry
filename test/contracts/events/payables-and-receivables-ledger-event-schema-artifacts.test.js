@@ -79,7 +79,13 @@ test('#1276 AC-01: Receivables line/tax variants preserve source identities', ()
 
 test('#1276 AC-01: nullable customer scope and receiver-only payment vocabulary are explicit', () => {
   assert.equal(validateAgainstSchema(REGISTRATIONS.AR_CASH_RECEIVED.schema, validPayloads.AR_CASH_RECEIVED).valid, true);
+  const receiptWithoutCustomer = { ...validPayloads.AR_CASH_RECEIVED };
+  delete receiptWithoutCustomer.customerId;
+  assert.equal(validateAgainstSchema(REGISTRATIONS.AR_CASH_RECEIVED.schema, receiptWithoutCustomer).valid, true);
   assert.equal(validateAgainstSchema(REGISTRATIONS.AR_BAD_DEBT_PROVISION.schema, validPayloads.AR_BAD_DEBT_PROVISION).valid, true);
+  const unscopedProvision = { ...validPayloads.AR_BAD_DEBT_PROVISION, riskClass: '' };
+  delete unscopedProvision.customerId;
+  assert.equal(validateAgainstSchema(REGISTRATIONS.AR_BAD_DEBT_PROVISION.schema, unscopedProvision).valid, true);
   const payment = REGISTRATIONS.PAYABLES_PAYMENT_DISPATCHED;
   assert.equal(payment.implementationStatus, 'DECLARED_ONLY');
   assert.deepEqual(payment.producers, []);
