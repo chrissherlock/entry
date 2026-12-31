@@ -168,70 +168,112 @@ test('shared outbox rejects empty, whitespace and non-string event-type eligibil
   }
 });
 
-test('shared outbox candidate eligibility filters before limit and rechecks the event type at claim', () => {
+function createEligibilityTestOutbox(tableName, rows) {
   const db = openStockDatabase(':memory:');
+  db.exec(`
+    CREATE TABLE ${tableName} (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      aggregate_id INTEGER,
+      status TEXT NOT NULL DEFAULT 'pending',
+      attempts INTEGER NOT NULL DEFAULT 0,
+      next_retry_at TEXT,
+      lease_token TEXT,
+      lease_expires_at TEXT,
+      payload_json TEXT NOT NULL
+    )
+  `);
+  const insert = db.prepare(`
+    INSERT INTO ${tableName} (idempotency_key, event_type, aggregate_id, payload_json)
+    VALUES (?, ?, ?, ?)
+  `);
+  for (const row of rows) {
+    insert.run(row.idempotencyKey, row.eventType, row.aggregateId, row.payloadJson || '{}');
+  }
+  const persistence = createSqliteOutboxPersistenceAdapter({ db, tableName });
+  persistence.initialize();
+  return { db, persistence };
+}
+
+test('shared outbox candidate selection filters eligible event types before applying the batch limit', () => {
+  const { db, persistence } = createEligibilityTestOutbox('candidate_filter_outbox', [
+    { idempotencyKey: 'staged_revaluation', eventType: 'STOCK_INVENTORY_COST_REVALUED', aggregateId: 810 },
+    { idempotencyKey: 'eligible_purchase', eventType: 'STOCK_INVENTORY_PURCHASED', aggregateId: 811 },
+  ]);
   try {
-    db.exec(`
-      CREATE TABLE eligibility_test_outbox (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        idempotency_key TEXT NOT NULL,
-        event_type TEXT NOT NULL,
-        aggregate_id INTEGER,
-        status TEXT NOT NULL DEFAULT 'pending',
-        attempts INTEGER NOT NULL DEFAULT 0,
-        next_retry_at TEXT,
-        lease_token TEXT,
-        lease_expires_at TEXT,
-        payload_json TEXT NOT NULL
-      )
-    `);
-    db.prepare(`
-      INSERT INTO eligibility_test_outbox (idempotency_key, event_type, aggregate_id, payload_json)
-      VALUES
-        ('staged_revaluation', 'STOCK_INVENTORY_COST_REVALUED', 810, '{}'),
-        ('eligible_purchase', 'STOCK_INVENTORY_PURCHASED', 811, '{}')
-    `).run();
-
-    const persistence = createSqliteOutboxPersistenceAdapter({ db, tableName: 'eligibility_test_outbox' });
-    persistence.initialize();
-    const now = '2027-01-01T00:00:00.000Z';
-    const allCandidates = persistence.listCandidates({ now, limit: 10 });
-    assert.deepEqual(allCandidates.map((row) => row.event_type), [
-      'STOCK_INVENTORY_COST_REVALUED',
-      'STOCK_INVENTORY_PURCHASED',
-    ], 'omitting the allow-list preserves the existing all-event candidate behaviour');
-
-    const eligible = persistence.listCandidates({
-      now,
+    const candidates = persistence.listCandidates({
+      now: '2027-01-01T00:00:00.000Z',
       limit: 1,
       eligibleEventTypes: ['STOCK_INVENTORY_PURCHASED'],
     });
-    assert.equal(eligible.length, 1, 'filtering must happen before LIMIT');
-    assert.equal(eligible[0].event_type, 'STOCK_INVENTORY_PURCHASED');
+    assert.equal(candidates.length, 1);
+    assert.equal(candidates[0].event_type, 'STOCK_INVENTORY_PURCHASED');
+    assert.equal(candidates[0].idempotency_key, 'eligible_purchase');
+  } finally {
+    db.close();
+  }
+});
 
-    const candidate = eligible[0];
-    db.prepare('UPDATE eligibility_test_outbox SET event_type = ? WHERE id = ?')
+test('shared outbox atomic claim rechecks event-type eligibility after candidate selection', () => {
+  const { db, persistence } = createEligibilityTestOutbox('claim_eligibility_outbox', [
+    { idempotencyKey: 'candidate_becomes_excluded', eventType: 'STOCK_INVENTORY_PURCHASED', aggregateId: 812 },
+  ]);
+  try {
+    const now = '2027-01-01T00:00:00.000Z';
+    const eligibleEventTypes = ['STOCK_INVENTORY_PURCHASED'];
+    const [candidate] = persistence.listCandidates({ now, limit: 1, eligibleEventTypes });
+    assert.ok(candidate, 'the event must be eligible during candidate selection');
+
+    db.prepare('UPDATE claim_eligibility_outbox SET event_type = ? WHERE id = ?')
       .run('STOCK_INVENTORY_COST_REVALUED', candidate.id);
     const claim = persistence.claim({
       candidate,
       now,
       leaseExpiresAt: '2027-01-01T00:02:00.000Z',
-      eligibleEventTypes: ['STOCK_INVENTORY_PURCHASED'],
+      eligibleEventTypes,
     });
-    assert.equal(claim, null, 'claim must re-check the allow-list after candidate selection');
-    const row = db.prepare('SELECT status, attempts, lease_token, lease_expires_at FROM eligibility_test_outbox WHERE id = ?').get(candidate.id);
+    assert.equal(claim, null, 'claim must reject an event that became ineligible after selection');
+    const row = db.prepare('SELECT status, attempts, lease_token, lease_expires_at FROM claim_eligibility_outbox WHERE id = ?').get(candidate.id);
     assert.deepEqual({ ...row }, {
       status: 'pending',
       attempts: 0,
       lease_token: null,
       lease_expires_at: null,
-    }, 'a row that becomes ineligible after selection must not be claimed or mutated');
+    }, 'an ineligible event must not be claimed or mutated');
+  } finally {
+    db.close();
+  }
+});
 
-    assert.deepEqual(
-      persistence.listCandidates({ now, limit: 10, eligibleEventTypes: [] }),
-      [],
-      'an explicitly empty allow-list must select no events'
-    );
+test('shared outbox candidate selection preserves all event types when eligibility is omitted', () => {
+  const { db, persistence } = createEligibilityTestOutbox('omitted_eligibility_outbox', [
+    { idempotencyKey: 'omitted_revaluation', eventType: 'STOCK_INVENTORY_COST_REVALUED', aggregateId: 813 },
+    { idempotencyKey: 'omitted_purchase', eventType: 'STOCK_INVENTORY_PURCHASED', aggregateId: 814 },
+  ]);
+  try {
+    const candidates = persistence.listCandidates({ now: '2027-01-01T00:00:00.000Z', limit: 10 });
+    assert.deepEqual(candidates.map((row) => row.event_type), [
+      'STOCK_INVENTORY_COST_REVALUED',
+      'STOCK_INVENTORY_PURCHASED',
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
+test('shared outbox candidate selection returns no events for an empty eligibility allow-list', () => {
+  const { db, persistence } = createEligibilityTestOutbox('empty_eligibility_outbox', [
+    { idempotencyKey: 'empty_revaluation', eventType: 'STOCK_INVENTORY_COST_REVALUED', aggregateId: 815 },
+    { idempotencyKey: 'empty_purchase', eventType: 'STOCK_INVENTORY_PURCHASED', aggregateId: 816 },
+  ]);
+  try {
+    const candidates = persistence.listCandidates({
+      now: '2027-01-01T00:00:00.000Z',
+      limit: 10,
+      eligibleEventTypes: [],
+    });
+    assert.deepEqual(candidates, []);
   } finally {
     db.close();
   }
