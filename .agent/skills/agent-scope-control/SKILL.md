@@ -37,7 +37,7 @@ A change is not "necessary" merely because it is beneficial, prudent, nearby or 
 
 ## 3. Preserve autonomy inside the boundary
 
-Agents should batch related work, follow dependencies depth-first, run relevant tests, make coherent changes and maintain existing progress records without asking for permission at every step. Scope control is not a requirement to stop after each acceptance criterion.
+Agents should batch related work and follow the issue's dependency DAG. Execute declared parallel-safe lanes concurrently only with explicit user authorisation and the documented isolation/coordination plan. Keep one granular gate per lane, run relevant tests and maintain evidence independently. Scope control is not a requirement to ask permission at every step.
 
 ### 3.1 Allocate execution by actual capability
 
@@ -57,7 +57,8 @@ Keep *implemented*, *reviewed*, *executed* and *verified* as distinct states. Co
 For issues with granular acceptance gates, the agent must:
 - Ensure each gate has the six required points: objective, bounded scope, dependencies, verification method, required evidence and exact required documentation updates (or a reasoned `None`). Ensure the issue-level documentation register appears immediately before Acceptance criteria. State shared details once at the parent group when appropriate.
 - Choose meaningful granularity: split materially independent outcomes; keep coherent invariants together. Do not create artificial per-file/per-test gates or inflate progress.
-- Establish a brief execution plan before implementation, covering inspection, likely change boundary, existing/missing coverage, dependencies, actual execution capability and required evidence.
+- Establish a brief execution plan before implementation, covering inspection, likely change boundary, existing/missing coverage, the dependency DAG, eligible parallel groups, conflict surfaces, integration barriers, actual execution capability and required evidence.
+- Do not assume a total serial order. Classify each granular gate as SEQUENTIAL, PARALLEL, PARALLEL — COORDINATED or INTEGRATION. Execute concurrent lanes only when explicitly declared safe and authorised; use isolated branches/worktrees and one coordinator for issue-body updates.
 - Inspect and plan coherent consecutive gates together; batch related implementation and focused verification when safe. Preserve authored order and record evidence/status independently for every gate.
 - Complete all work available to the agent before requesting user execution. Request only genuinely unavailable local/platform/device actions and make the handoff minimal and exact.
 - Distinguish implemented, reviewed, executed and verified. Do not mark a gate VERIFIED without its required evidence.
