@@ -87,7 +87,7 @@
               <li>Receipt layers retain their source movement, quantity and cost basis.</li>
               <li>Issues retain the exact layer allocations consumed (layer identity, quantity and carrying amount).</li>
               <li>A later receipt does not change the cost already assigned to earlier issues.</li>
-              <li>A reversal of an issue restores its original layer allocations; it is not treated as a new receipt at today's cost.</li>
+              <li>A posted reversal is replayed using the issue's recalculated FIFO layer allocations, not a stale pre-correction allocation snapshot. The issue and its reversal remain a net-zero pair in quantity and carrying value; the reversed issue is not revalued again.</li>
             </ul>
 
             <h3>4.2 Moving Weighted Average (Perpetual Weighted Average)</h3>
@@ -98,18 +98,30 @@
               <li>Issues reduce quantity and carrying value at the average cost in force immediately before that issue; they do not select individual receipt layers.</li>
               <li>Entry applies its documented symmetric half-away-from-zero rounding policy at each movement boundary. When quantity reaches zero, the final-unit rounding remainder is absorbed so inventory value returns to exactly zero cents.</li>
               <li>Recalculating a historical movement may change the cost of later issues and the ending inventory valuation.</li>
+              <li>A posted reversal restores the issue's recalculated moving-average carrying-value effect, not its immutable pre-correction cost snapshot. The issue and its reversal remain a net-zero pair and are not separate revaluation candidates.</li>
             </ul>
 
             <h3>4.3 Correcting a Posted Movement</h3>
             <p><strong>Important:</strong> A posted movement and its Books journal are immutable. A correction is not made by editing the old movement, deleting its journal, or simply subtracting its original amount from today's inventory balance. The approved design uses a linked compensating movement and replays the affected item's costing history from the corrected movement forward. The correction and downstream cost adjustments are separately auditable.</p>
+            <h4>How downstream costs are reconciled</h4>
+            <p>Historical correction replay follows the immutable movement sequence for the item. It recalculates each affected issue using the selected costing method; it does not rewrite the original movement, allocation or Books journal.</p>
+            <ul>
+              <li>Each active, unreversed, already-posted downstream issue with a non-zero cost difference produces one revaluation fact. An issue whose cost is unchanged produces no fact.</li>
+              <li>A positive cost difference means the issue's recorded cost/COGS increases; a negative difference means it decreases. The signed difference is the recalculated issue cost minus its immutable recorded cost, in whole cents.</li>
+              <li>Unposted issues do not produce Books revaluation facts. Their replayed cost differences still participate in the ending-inventory reconciliation because those issues affect the quantity and value remaining on hand.</li>
+              <li>Reversed issues are excluded. Replay applies the recalculated issue cost and the matching reversal together, so the pair remains net zero and is not revalued a second time.</li>
+            </ul>
+            <p>For both FIFO and moving weighted average, the calculation must reconcile exactly in cents:</p>
+            <p><code>all downstream issue-cost deltas + ending inventory value delta = sign(corrected source quantity delta) × corrected source movement total-cost delta</code></p>
+            <p>This fact calculation is read-only. It does not change the posted movement or journal and does not itself deliver a compensating journal to Books. Durable revaluation-event delivery and Books compensation remain unavailable until the remaining implementation gates are complete.</p>
             <ul>
               <li><strong>FIFO correction:</strong> Reconstruct the affected receipt layers and replay subsequent issue-to-layer allocations. Re-cost issues that consumed an affected layer and recalculate any remaining on-hand value in that layer. If the corrected layer history cannot fulfil a later issue, the correction must fail until the affected downstream issue is separately corrected.</li>
               <li><strong>Moving-average correction:</strong> Replay every subsequent movement for the item, recalculating the moving average after receipts and the cost of each later issue. Compare recalculated costs with immutable posted amounts. Record resulting COGS and on-hand valuation differences as linked compensating adjustments.</li>
               <li><strong>Both methods:</strong> Never create negative or unavailable stock to force a correction through. Preserve original movements, allocations, outbox events and journals. Use deterministic cent-exact calculations and retain links between the original, correction, affected movements and Books entries.</li>
-              <li>A replacement transaction must not proceed until all required reversal and cost-revaluation acknowledgements are durably accepted by Books.</li>
+              <li>When the complete correction workflow is enabled, a replacement transaction must not proceed until all required reversal and cost-revaluation acknowledgements are durably accepted by Books.</li>
               <li>Books period locks still apply. A correction affecting a closed or prior reporting period must follow the authorised accounting correction policy; it cannot silently backdate, shift periods or bypass a lock.</li>
             </ul>
-            <p><strong>Implementation status:</strong> AC-01.1 persists source-linked immutable FIFO receipt layers, exact ordered allocations for FIFO sale and count-shrinkage issues, and versioned immutable replay facts for new perpetual-inventory purchase, sale and count-adjustment movements. AC-02 deterministic replay implementation is in PR <a href="https://github.com/chrissherlock/entry/pull/1216">#1216</a>: a read-only replay engine reconstructs FIFO layers and moving-average valuation in immutable movement-ID order, previews a corrected movement in memory, reports downstream issue cost deltas and rejects unfulfillable/negative stock. The original movement facts, allocation rows, outbox events and Books journals are not modified. AC-02.1–AC-02.11 are verified in PR #1216, including FIFO full-depletion reversal, focused unit/service tests and full CI. This remains a read-only replay/preview capability; historical correction dispatch and Books compensation are not enabled until AC-03 is implemented and verified. AC-03 remains responsible for durable cost-revaluation events and Books compensation. Legacy rows without source-linked layer or replay evidence are not backfilled with guessed facts and fail closed.</p>
+            <p><strong>Implementation status:</strong> Source-linked FIFO layers and deterministic FIFO/moving weighted-average historical replay are implemented. The replay and cost-revaluation fact calculation are read-only: they preserve the original movements, allocations, outbox events and Books journals. The versioned cost-revaluation contract, separate original Books posting lineage, per-issue FIFO and moving weighted-average facts, and exact-cent conservation checks are implemented and verified. Durable revaluation-event persistence/delivery and Books receiver validation/compensation are not yet enabled; those remain later implementation gates. Legacy rows without source-linked layer or replay evidence are not backfilled with guessed facts and fail closed.</p>
 
             <h3>4.4 Accounting Standards and Consistency</h3>
             <p>IAS 2 / AASB 102 governs the FIFO and weighted-average cost formulas. The moving-average replay and compensating-event process above is Entry's method for preserving immutable posted history while applying those formulas to a correction. Material prior-period error treatment is governed separately by IAS 8 / AASB 108 and the entity's authorised accounting policy. A transaction cancellation is not automatically a prior-period error; the reason and reporting-period circumstances matter.</p>

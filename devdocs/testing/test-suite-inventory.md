@@ -223,7 +223,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/shared/core-onboarding-frequency-normalization.test.js`
 - `test/unit/shared/trusted-event-producer-boundary.test.js` — includes Books recognition of the Receivables event namespace and cross-module producer authorization.
 
-### Payroll, Stock and Tax (11)
+### Payroll, Stock and Tax (12)
 
 - `test/unit/modules/payroll/payroll-gross-to-net.test.js` — Wave 0.5 adds exact casual-loading/OTE, PAYG/HELP, priority garnishment, protected-floor, super, payroll-tax, leave and full journal vectors; ATO tax-table and remittance workflows remain outside this calculator. — the gross-to-net worked example now independently asserts accrued leave hours/value and every synthesized GL line (wages, PAYG, packaging, deductions, super and leave liability), not merely the balanced flag.
 - `test/unit/shared/shared-csv.test.js`
@@ -233,7 +233,8 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/modules/stock/stock-workbench-capability.test.js` — Stock reversal UI action is capability-gated and restricted to the latest acknowledged posted movement.
 - `test/integration/modules/stock/stock-consumables-engine.test.js`
 - `test/integration/modules/stock/perpetual-inventory-outbox.test.js` — #1110 core purchase/sale/count outbox atomicity, command idempotency, uncertain-ack retry, ledger isolation and audited dead-letter replay; #1202 costing snapshot immutability, latest-movement compensation and safe rejection cases; #1205 AC-01.1 source-linked FIFO receipt layers, exact ordered issue allocations, replay-fact validation, immutable layer/allocation triggers, restart durability and legacy evidence fail-closed behavior.
-- `test/unit/modules/stock/inventory-replay.test.js` and `test/integration/modules/stock/inventory-replay-service.test.js` — #1205 AC-02.1–AC-02.11 deterministic FIFO and moving weighted-average replay, historical receipt correction previews, immutable recorded-sequence ordering despite backdated effective dates, cent-exact rounding/residuals, full-depletion FIFO reversal restoration, fail-closed evidence/projection checks and proof that replay/preview does not mutate original movement evidence.
+- `test/unit/modules/stock/inventory-revaluation-facts.test.js` — #1227 AC-02–AC-06 pure FIFO and perpetual moving weighted-average per-issue fact derivation, signed integer-cent deltas, distinct original Books posting pairs, zero-delta/unposted/reversed issue exclusion, FIFO and weighted-average aggregate conservation (including one-cent failure fixtures), and deterministic repeat-run equality.
+- `test/unit/modules/stock/inventory-replay.test.js` and `test/integration/modules/stock/inventory-replay-service.test.js` — #1205 AC-02.1–AC-02.11 deterministic FIFO and moving weighted-average replay, historical receipt correction previews, immutable recorded-sequence ordering despite backdated effective dates, cent-exact rounding/residuals, recalculated FIFO/weighted-average reversal pairs that remain net zero, fail-closed reversal acknowledgement and posting-lineage checks, per-issue revaluation fact service integration, and proof that replay/preview/fact derivation does not mutate original movement, valuation, allocation, outbox or correction evidence.
 - `test/integration/modules/stock/perpetual-inventory-reversal-http.test.js` — #1202 real Stock HTTP command → signed Books HTTP event delivery, original/reversal journal linkage, actor provenance, and duplicate-reversal rejection.
 - `test/integration/modules/stock/multi-location-warehouse-workflow.test.js`
 - `test/integration/modules/stock/warehouse-landed-cost.test.js`

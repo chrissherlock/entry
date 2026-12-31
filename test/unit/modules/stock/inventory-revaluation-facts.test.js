@@ -299,3 +299,19 @@ test('revaluation facts are deterministic and do not mutate replay inputs or mov
   assert.deepEqual(first, second);
   assert.deepEqual(data, before);
 });
+
+test('moving weighted-average revaluation derivation rejects a one-cent aggregate conservation discrepancy', () => {
+  const data = fixture('weighted_average', 2000);
+  const correctedReplay = { ...data.correctedReplay, totalValueCents: data.correctedReplay.totalValueCents + 1 };
+  assert.throws(() => deriveStockCostRevaluationFacts({
+    correctionId: 76,
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'weighted_average',
+    movements: data.evidence,
+    baselineReplay: data.baselineReplay,
+    correctedReplay,
+    postingLineage: data.postingLineage,
+  }), (error) => error.code === 'STOCK_COST_REVALUATION_CONSERVATION_FAILED');
+});
