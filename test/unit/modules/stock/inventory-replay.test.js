@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { replayInventoryCosting } from '../../../apps/stock/inventory-replay.js';
+import { replayInventoryCosting } from '../../../../apps/stock/inventory-replay.js';
 
 function movement(movementId, movementType, quantityDelta, unitCostCents, totalCostCents, fifo = {}, extra = {}) {
   return {
