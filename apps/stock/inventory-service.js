@@ -345,6 +345,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     const replay = replayInventoryCosting({ costingMethod: item.costingMethod, movements });
     const quantityMatches = Math.abs(replay.quantityOnHand - item.quantityOnHand) <= 1e-9;
     const valueMatches = replay.totalValueCents === item.totalValueCents;
+    const unitCostMatches = replay.unitCostCents === item.unitCostCents;
     let layersMatch = true;
     if (item.costingMethod === 'fifo') {
       const currentLayers = item.fifoLayers
@@ -361,12 +362,12 @@ export function createInventory(db, { entityId = 'default' } = {}) {
           layer.unitCostCents === replay.remainingLayers[index].unitCostCents
         );
     }
-    if (!quantityMatches || !valueMatches || !layersMatch) {
+    if (!quantityMatches || !valueMatches || !unitCostMatches || !layersMatch) {
       throw new HttpError(
         'Historical Stock costing replay does not reconcile to the current item projection; no state was changed.',
         409,
         'STOCK_REPLAY_CURRENT_PROJECTION_MISMATCH',
-        { itemId: item.id, ledgerId: item.ledgerId, quantityMatches, valueMatches, layersMatch }
+        { itemId: item.id, ledgerId: item.ledgerId, quantityMatches, valueMatches, unitCostMatches, layersMatch }
       );
     }
     return { ...replay, itemId: item.id, ledgerId: item.ledgerId, reconcilesCurrentProjection: true };
@@ -379,6 +380,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
   function previewInventoryMovementCostCorrection(itemId, movementId, correction = {}, ledgerId = null) {
     const item = getInventoryItem(itemId, ledgerId);
     const resolvedMovementId = requirePositiveId(movementId, 'Stock Movement');
+    const baseline = replayInventoryMovementCosts(item.id, item.ledgerId);
     const movements = listInventoryMovementReplayFacts(item.id, item.ledgerId);
     const replay = replayInventoryCosting({
       costingMethod: item.costingMethod,
@@ -398,6 +400,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         quantityDelta: replay.quantityOnHand - item.quantityOnHand,
         valueDeltaCents: replay.totalValueCents - item.totalValueCents,
       },
+      baselineReconcilesCurrentProjection: baseline.reconcilesCurrentProjection,
       readOnly: true,
     };
   }
