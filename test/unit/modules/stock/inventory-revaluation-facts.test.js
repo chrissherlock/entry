@@ -315,3 +315,56 @@ test('moving weighted-average revaluation derivation rejects a one-cent aggregat
     postingLineage: data.postingLineage,
   }), (error) => error.code === 'STOCK_COST_REVALUATION_CONSERVATION_FAILED');
 });
+
+
+test('revaluation derivation requires a positive safe-integer numeric correction ID', () => {
+  const data = fixture('fifo', 2000);
+  const base = {
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+    movements: data.evidence,
+    baselineReplay: data.baselineReplay,
+    correctedReplay: data.correctedReplay,
+    postingLineage: data.postingLineage,
+  };
+  for (const correctionId of [undefined, null, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '71', '']) {
+    assert.throws(
+      () => deriveStockCostRevaluationFacts({ ...base, correctionId }),
+      (error) => error.code === 'STOCK_COST_REVALUATION_LINEAGE_INVALID',
+      `correction ID ${String(correctionId)} must be rejected`
+    );
+  }
+  assert.equal(deriveStockCostRevaluationFacts({ ...base, correctionId: 71 }).correctionId, 71);
+});
+
+test('revaluation derivation requires a canonical lowercase UUID replay ID', () => {
+  const data = fixture('fifo', 2000);
+  const base = {
+    correctionId: 71,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+    movements: data.evidence,
+    baselineReplay: data.baselineReplay,
+    correctedReplay: data.correctedReplay,
+    postingLineage: data.postingLineage,
+  };
+  for (const replayId of [
+    undefined,
+    null,
+    '',
+    '3B241101-E2BB-4255-8CAF-4136C566A962',
+    '3b241101-e2bb-4255-8caf-4136c566a96z',
+    '3b241101-e2bb-4255-8caf-4136c566a962-extra',
+    '3b241101e2bb42558caf4136c566a962',
+  ]) {
+    assert.throws(
+      () => deriveStockCostRevaluationFacts({ ...base, replayId }),
+      (error) => error.code === 'STOCK_COST_REVALUATION_REPLAY_ID_INVALID',
+      `replay ID ${String(replayId)} must be rejected`
+    );
+  }
+  assert.equal(deriveStockCostRevaluationFacts({ ...base, replayId: REPLAY_ID }).replayId, REPLAY_ID);
+});
