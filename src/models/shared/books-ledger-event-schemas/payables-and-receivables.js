@@ -114,7 +114,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   AR_INVOICE_POSTED: registration({
     contractId: 'books.event.ar.invoice.posted.v1', eventType: 'AR_INVOICE_POSTED',
-    schemaId: 'entry://schemas/books/ledger-event/ar.invoice.posted/v1', schemaSha256: '5fd1efef48a2f419a22ed08e527460713efe1059e4a2199c662ce3e26a518df8',
+    schemaId: 'entry://schemas/books/ledger-event/ar.invoice.posted/v1', schemaSha256: '119d15b38557f0bde589e19278b50462e0654b64eb1281a030c0f219fee74465',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"createInvoice()","outboxTable":"ar_events_outbox"}],
     evidence: ["apps/receivables/service.js::createInvoice()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
@@ -265,7 +265,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   AR_CREDIT_MEMO_POSTED: registration({
     contractId: 'books.event.ar.credit.memo.posted.v1', eventType: 'AR_CREDIT_MEMO_POSTED',
-    schemaId: 'entry://schemas/books/ledger-event/ar.credit.memo.posted/v1', schemaSha256: '690ffd9025a27c7e5155b303df0af0516926f9266b3e83558702d3de89e4106e',
+    schemaId: 'entry://schemas/books/ledger-event/ar.credit.memo.posted/v1', schemaSha256: '60ce01129e3392d0dc93fc2f5de08a8a7028ca1e3f11baf259446141bcc7ac7d',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"approveCreditMemo()","outboxTable":"ar_events_outbox"}],
     evidence: ["apps/receivables/service.js::approveCreditMemo()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
@@ -415,7 +415,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   AR_DEBIT_MEMO_POSTED: registration({
     contractId: 'books.event.ar.debit.memo.posted.v1', eventType: 'AR_DEBIT_MEMO_POSTED',
-    schemaId: 'entry://schemas/books/ledger-event/ar.debit.memo.posted/v1', schemaSha256: '882b647008f92dfafa158e8fd606f4be7e5f8c267b6b6197fecbbec5ba172b51',
+    schemaId: 'entry://schemas/books/ledger-event/ar.debit.memo.posted/v1', schemaSha256: 'b4595b3af8575639535a09a5f50c5d8d0ddd0da97442cad568b4b66c0243c5db',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"approveAdjustment()","outboxTable":"ar_events_outbox"}],
     evidence: ["apps/receivables/service.js::approveAdjustment()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
@@ -565,7 +565,7 @@ export const PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFr
   }),
   AR_LATE_FEE_POSTED: registration({
     contractId: 'books.event.ar.late.fee.posted.v1', eventType: 'AR_LATE_FEE_POSTED',
-    schemaId: 'entry://schemas/books/ledger-event/ar.late.fee.posted/v1', schemaSha256: '2b732e3d63d08324d546929422512f6d81068ffda4fd1deb67c7ffafbe114763',
+    schemaId: 'entry://schemas/books/ledger-event/ar.late.fee.posted/v1', schemaSha256: 'e34cb681544be397c88d1c9af6643cf4d9494929a5602bd9e9101d5941105a36',
     implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.books.ar","sourcePath":"apps/receivables/service.js","sourceActionRef":"approveAdjustment()","outboxTable":"ar_events_outbox"}],
     evidence: ["apps/receivables/service.js::approveAdjustment()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
       "type": "object",
