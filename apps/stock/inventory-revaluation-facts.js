@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { HttpError } from '../../packages/shared-runtime/index.js';
 
 const SOURCE_EVENT_TYPES = new Set([
@@ -9,7 +10,7 @@ const ISSUE_EVENT_TYPES = new Set([
   'STOCK_INVENTORY_SOLD',
   'STOCK_INVENTORY_COUNT_ADJUSTED',
 ]);
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function fail(message, code, details = {}) {
   throw new HttpError(message, 409, code, details);
@@ -21,6 +22,229 @@ function positiveId(value, label) {
     fail(`A positive immutable ${label} ID is required for Stock cost revaluation.`, 'STOCK_COST_REVALUATION_LINEAGE_INVALID', { label });
   }
   return id;
+}
+
+function canonicalizeStockRevaluationValue(value, ancestors = new WeakSet()) {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      fail('Stock revaluation request fingerprint cannot contain non-finite numbers.', 'STOCK_COST_REVALUATION_REQUEST_INVALID');
+    }
+    return Object.is(value, -0) ? 0 : value;
+  }
+  if (Array.isArray(value)) {
+    if (ancestors.has(value)) {
+      fail('Stock revaluation request fingerprint cannot contain circular values.', 'STOCK_COST_REVALUATION_REQUEST_INVALID');
+    }
+    ancestors.add(value);
+    const result = value.map((entry) => canonicalizeStockRevaluationValue(entry, ancestors));
+    ancestors.delete(value);
+    return result;
+  }
+  if (typeof value === 'object') {
+    const prototype = Object.getPrototypeOf(value);
+    if ((prototype !== Object.prototype && prototype !== null) || ancestors.has(value) ||
+        Object.getOwnPropertySymbols(value).length > 0) {
+      fail('Stock revaluation request fingerprint accepts only acyclic plain JSON objects.', 'STOCK_COST_REVALUATION_REQUEST_INVALID');
+    }
+    ancestors.add(value);
+    const result = Object.create(null);
+    for (const key of Object.keys(value).sort()) {
+      if (value[key] === undefined) {
+        fail('Stock revaluation request fingerprint cannot contain undefined values.', 'STOCK_COST_REVALUATION_REQUEST_INVALID', { key });
+      }
+      result[key] = canonicalizeStockRevaluationValue(value[key], ancestors);
+    }
+    ancestors.delete(value);
+    return result;
+  }
+  fail('Stock revaluation request fingerprint contains an unsupported value.', 'STOCK_COST_REVALUATION_REQUEST_INVALID');
+}
+
+/**
+ * Create the versioned canonical fingerprint for one Stock correction/replay request.
+ * Durable manifest insertion is performed later in the same transaction as its
+ * other immutable manifest and event fields.
+ */
+export function createStockCostRevaluationRequestFingerprint({
+  correctionId,
+  replayId,
+  itemId,
+  correctedMovementId,
+  ledgerId,
+  entityId,
+  costingMethod,
+  correction = {},
+} = {}) {
+  for (const [label, value] of [
+    ['correction', correctionId],
+    ['item', itemId],
+    ['corrected movement', correctedMovementId],
+    ['ledger', ledgerId],
+  ]) {
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      fail(`A positive safe-integer ${label} ID is required for the Stock revaluation request fingerprint.`, 'STOCK_COST_REVALUATION_REQUEST_INVALID', { label });
+    }
+  }
+  if (typeof replayId !== 'string' || !UUID_PATTERN.test(replayId) ||
+      typeof entityId !== 'string' || !entityId.trim() ||
+      !['fifo', 'weighted_average'].includes(costingMethod)) {
+    fail('Stock revaluation request fingerprint identity, entity or costing method is invalid.', 'STOCK_COST_REVALUATION_REQUEST_INVALID');
+  }
+  if (!correction || typeof correction !== 'object' || Array.isArray(correction) ||
+      (Object.getPrototypeOf(correction) !== Object.prototype && Object.getPrototypeOf(correction) !== null)) {
+    fail('Stock revaluation correction inputs must be a plain object.', 'STOCK_COST_REVALUATION_REQUEST_INVALID');
+  }
+  const allowedCorrectionKeys = new Set(['quantityDelta', 'unitCostCents', 'totalCostCents']);
+  for (const key of Object.keys(correction)) {
+    if (!allowedCorrectionKeys.has(key)) {
+      fail('Stock revaluation request contains an unsupported correction input.', 'STOCK_COST_REVALUATION_REQUEST_INVALID', { key });
+    }
+  }
+  if (correction.quantityDelta != null &&
+      (typeof correction.quantityDelta !== 'number' || !Number.isFinite(correction.quantityDelta))) {
+    fail('Corrected movement quantity must be a finite numeric value.', 'STOCK_COST_REVALUATION_REQUEST_INVALID');
+  }
+  for (const [key, value] of [
+    ['unitCostCents', correction.unitCostCents],
+    ['totalCostCents', correction.totalCostCents],
+  ]) {
+    if (value != null && (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)) {
+      fail(`Corrected ${key} must be a non-negative safe-integer number.`, 'STOCK_COST_REVALUATION_REQUEST_INVALID');
+    }
+  }
+  const request = {
+    schemaVersion: 1,
+    correctionId,
+    replayId,
+    ledgerId,
+    entityId,
+    itemId,
+    correctedMovementId,
+    costingMethod,
+    correction: {
+      quantityDelta: correction.quantityDelta ?? null,
+      unitCostCents: correction.unitCostCents ?? null,
+      totalCostCents: correction.totalCostCents ?? null,
+    },
+  };
+  const canonicalJson = JSON.stringify(canonicalizeStockRevaluationValue(request));
+  return Object.freeze({
+    version: 1,
+    algorithm: 'sha256',
+    fingerprint: crypto.createHash('sha256').update(canonicalJson).digest('hex'),
+  });
+}
+
+/**
+ * Create the versioned fingerprint of the exact canonical revaluation fact set.
+ * Fact order is normalized by affected issue movement ID; all fact fields and
+ * the correction scope remain part of the digest.
+ */
+export function createStockCostRevaluationFactsFingerprint(result) {
+  if (!result ||
+      !Number.isSafeInteger(result.correctionId) || result.correctionId <= 0 ||
+      typeof result.replayId !== 'string' || !UUID_PATTERN.test(result.replayId) ||
+      !Number.isSafeInteger(result.itemId) || result.itemId <= 0 ||
+      !Number.isSafeInteger(result.correctedMovementId) || result.correctedMovementId <= 0 ||
+      !['fifo', 'weighted_average'].includes(result.costingMethod) ||
+      !Array.isArray(result.facts)) {
+    fail('Stock revaluation facts are missing a valid correction scope or fact array.', 'STOCK_COST_REVALUATION_FACTS_INVALID');
+  }
+  assertStockCostRevaluationConservationProof(result, {
+    correctionId: result.correctionId,
+    replayId: result.replayId,
+    itemId: result.itemId,
+    correctedMovementId: result.correctedMovementId,
+    costingMethod: result.costingMethod,
+  });
+  const normalizedFacts = result.facts.map((fact) => {
+    const payload = fact?.payload;
+    const issueMovementId = payload?.affectedIssueMovementId;
+    if (!fact || !payload || typeof payload !== 'object' || Array.isArray(payload) ||
+        fact.eventType !== 'STOCK_INVENTORY_COST_REVALUED' ||
+        fact.eventVersion !== 1 ||
+        typeof fact.idempotencyKey !== 'string' ||
+        !Number.isSafeInteger(issueMovementId) || issueMovementId <= result.correctedMovementId ||
+        fact.idempotencyKey !== `stock:cost-revalue:${result.correctionId}:${result.replayId}:${issueMovementId}` ||
+        payload.correctionId !== result.correctionId ||
+        payload.replayId !== result.replayId ||
+        payload.itemId !== result.itemId ||
+        payload.correctedMovementId !== result.correctedMovementId ||
+        payload.costingMethod !== result.costingMethod) {
+      fail('Stock revaluation fact identity or payload scope is invalid.', 'STOCK_COST_REVALUATION_FACTS_INVALID', { issueMovementId });
+    }
+    return { issueMovementId, fact };
+  }).sort((a, b) => a.issueMovementId - b.issueMovementId);
+  for (let index = 1; index < normalizedFacts.length; index += 1) {
+    if (normalizedFacts[index - 1].issueMovementId === normalizedFacts[index].issueMovementId) {
+      fail('Stock revaluation facts contain a duplicate affected issue identity.', 'STOCK_COST_REVALUATION_FACTS_INVALID', {
+        issueMovementId: normalizedFacts[index].issueMovementId,
+      });
+    }
+  }
+  const canonicalFacts = {
+    schemaVersion: 1,
+    correctionId: result.correctionId,
+    replayId: result.replayId,
+    itemId: result.itemId,
+    correctedMovementId: result.correctedMovementId,
+    costingMethod: result.costingMethod,
+    facts: normalizedFacts.map(({ fact }) => fact),
+  };
+  const canonicalJson = JSON.stringify(canonicalizeStockRevaluationValue(canonicalFacts));
+  return Object.freeze({
+    version: 1,
+    algorithm: 'sha256',
+    fingerprint: crypto.createHash('sha256').update(canonicalJson).digest('hex'),
+  });
+}
+
+/**
+ * Validate that a derived revaluation result carries a successful, exact-cent
+ * conservation proof for the expected Stock correction scope. This is the
+ * fail-closed precondition the persistence boundary must call before writing
+ * a batch manifest or any event intent.
+ */
+export function assertStockCostRevaluationConservationProof(
+  result,
+  { correctionId, replayId, itemId, correctedMovementId, costingMethod } = {}
+) {
+  if (!result ||
+      result.correctionId !== correctionId ||
+      result.replayId !== replayId ||
+      result.itemId !== itemId ||
+      result.correctedMovementId !== correctedMovementId ||
+      result.costingMethod !== costingMethod ||
+      !['fifo', 'weighted_average'].includes(costingMethod)) {
+    fail(
+      'Stock revaluation conservation proof does not match the expected correction scope.',
+      'STOCK_COST_REVALUATION_CONSERVATION_FAILED'
+    );
+  }
+  const proof = result.conservation;
+  const fields = [
+    proof?.downstreamIssueDeltaCents,
+    proof?.endingInventoryValueDeltaCents,
+    proof?.sourceContributionDeltaCents,
+    proof?.reconciledDeltaCents,
+  ];
+  if (proof?.reconciles !== true || fields.some((value) => !Number.isSafeInteger(value))) {
+    fail(
+      'Stock revaluation requires a successful conservation proof with exact integer-cent values.',
+      'STOCK_COST_REVALUATION_CONSERVATION_FAILED'
+    );
+  }
+  const independentlyReconciled = proof.downstreamIssueDeltaCents + proof.endingInventoryValueDeltaCents;
+  if (!Number.isSafeInteger(independentlyReconciled) ||
+      independentlyReconciled !== proof.reconciledDeltaCents ||
+      proof.reconciledDeltaCents !== proof.sourceContributionDeltaCents) {
+    fail(
+      'Stock revaluation conservation proof does not reconcile its exact integer-cent components.',
+      'STOCK_COST_REVALUATION_CONSERVATION_FAILED'
+    );
+  }
+  return proof;
 }
 
 /**
@@ -41,7 +265,10 @@ export function deriveStockCostRevaluationFacts({
   correctedReplay,
   postingLineage,
 } = {}) {
-  const resolvedCorrectionId = positiveId(correctionId, 'correction');
+  if (!Number.isSafeInteger(correctionId) || correctionId <= 0) {
+    fail('A positive safe-integer correction ID is required for Stock cost revaluation.', 'STOCK_COST_REVALUATION_LINEAGE_INVALID', { label: 'correction' });
+  }
+  const resolvedCorrectionId = correctionId;
   const resolvedItemId = positiveId(itemId, 'item');
   const resolvedCorrectedMovementId = positiveId(correctedMovementId, 'corrected movement');
   if (typeof replayId !== 'string' || !UUID_PATTERN.test(replayId)) {

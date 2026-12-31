@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { replayInventoryCosting } from '../../../../apps/stock/inventory-replay.js';
-import { deriveStockCostRevaluationFacts } from '../../../../apps/stock/inventory-revaluation-facts.js';
+import { assertStockCostRevaluationConservationProof, createStockCostRevaluationFactsFingerprint, createStockCostRevaluationRequestFingerprint, deriveStockCostRevaluationFacts } from '../../../../apps/stock/inventory-revaluation-facts.js';
 import { validateLiveLedgerEventContract } from '../../../../src/models/shared/contract-schema-validator.js';
 
 const REPLAY_ID = '3b241101-e2bb-4255-8caf-4136c566a962';
@@ -314,4 +314,278 @@ test('moving weighted-average revaluation derivation rejects a one-cent aggregat
     correctedReplay,
     postingLineage: data.postingLineage,
   }), (error) => error.code === 'STOCK_COST_REVALUATION_CONSERVATION_FAILED');
+});
+
+
+test('revaluation derivation requires a positive safe-integer numeric correction ID', () => {
+  const data = fixture('fifo', 2000);
+  const base = {
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+    movements: data.evidence,
+    baselineReplay: data.baselineReplay,
+    correctedReplay: data.correctedReplay,
+    postingLineage: data.postingLineage,
+  };
+  for (const correctionId of [undefined, null, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '71', '']) {
+    assert.throws(
+      () => deriveStockCostRevaluationFacts({ ...base, correctionId }),
+      (error) => error.code === 'STOCK_COST_REVALUATION_LINEAGE_INVALID',
+      `correction ID ${String(correctionId)} must be rejected`
+    );
+  }
+  assert.equal(deriveStockCostRevaluationFacts({ ...base, correctionId: 71 }).correctionId, 71);
+});
+
+test('revaluation derivation requires a canonical lowercase UUID replay ID', () => {
+  const data = fixture('fifo', 2000);
+  const base = {
+    correctionId: 71,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+    movements: data.evidence,
+    baselineReplay: data.baselineReplay,
+    correctedReplay: data.correctedReplay,
+    postingLineage: data.postingLineage,
+  };
+  for (const replayId of [
+    undefined,
+    null,
+    '',
+    '3B241101-E2BB-4255-8CAF-4136C566A962',
+    '3b241101-e2bb-4255-8caf-4136c566a96z',
+    '3b241101-e2bb-4255-8caf-4136c566a962-extra',
+    '3b241101e2bb42558caf4136c566a962',
+  ]) {
+    assert.throws(
+      () => deriveStockCostRevaluationFacts({ ...base, replayId }),
+      (error) => error.code === 'STOCK_COST_REVALUATION_REPLAY_ID_INVALID',
+      `replay ID ${String(replayId)} must be rejected`
+    );
+  }
+  assert.equal(deriveStockCostRevaluationFacts({ ...base, replayId: REPLAY_ID }).replayId, REPLAY_ID);
+});
+
+
+test('revaluation derivation rejects unsupported or mismatched baseline and corrected costing methods', () => {
+  const data = fixture('fifo', 2000);
+  const base = {
+    correctionId: 104,
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+    movements: data.evidence,
+    baselineReplay: data.baselineReplay,
+    correctedReplay: data.correctedReplay,
+    postingLineage: data.postingLineage,
+  };
+  assert.throws(
+    () => deriveStockCostRevaluationFacts({ ...base, costingMethod: 'last_in_first_out' }),
+    (error) => error.code === 'STOCK_COST_REVALUATION_REPLAY_INVALID'
+  );
+  assert.throws(
+    () => deriveStockCostRevaluationFacts({
+      ...base,
+      baselineReplay: { ...data.baselineReplay, costingMethod: 'weighted_average' },
+    }),
+    (error) => error.code === 'STOCK_COST_REVALUATION_REPLAY_INVALID'
+  );
+  assert.throws(
+    () => deriveStockCostRevaluationFacts({
+      ...base,
+      correctedReplay: { ...data.correctedReplay, costingMethod: 'weighted_average' },
+    }),
+    (error) => error.code === 'STOCK_COST_REVALUATION_REPLAY_INVALID'
+  );
+});
+
+
+test('conservation proof validator requires successful exact-cent evidence for the exact correction scope', () => {
+  const data = fixture('fifo', 2000);
+  const result = deriveStockCostRevaluationFacts({
+    correctionId: 106,
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+    movements: data.evidence,
+    baselineReplay: data.baselineReplay,
+    correctedReplay: data.correctedReplay,
+    postingLineage: data.postingLineage,
+  });
+  const expected = {
+    correctionId: 106,
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+  };
+  assert.deepEqual(
+    assertStockCostRevaluationConservationProof(result, expected),
+    result.conservation
+  );
+  const invalidResults = [
+    { ...result, conservation: null },
+    { ...result, conservation: { ...result.conservation, reconciles: false } },
+    { ...result, conservation: { ...result.conservation, downstreamIssueDeltaCents: 1.5 } },
+    { ...result, conservation: { ...result.conservation, endingInventoryValueDeltaCents: Number.MAX_SAFE_INTEGER + 1 } },
+    { ...result, conservation: { ...result.conservation, reconciledDeltaCents: result.conservation.reconciledDeltaCents + 1 } },
+    { ...result, conservation: { ...result.conservation, sourceContributionDeltaCents: result.conservation.sourceContributionDeltaCents + 1 } },
+    { ...result, correctedMovementId: 2 },
+    { ...result, itemId: 32 },
+    { ...result, costingMethod: 'weighted_average' },
+    { ...result, correctionId: 107 },
+    { ...result, replayId: '3b241101-e2bb-4255-8caf-4136c566a963' },
+  ];
+  for (const invalid of invalidResults) {
+    assert.throws(
+      () => assertStockCostRevaluationConservationProof(invalid, expected),
+      (error) => error.code === 'STOCK_COST_REVALUATION_CONSERVATION_FAILED'
+    );
+  }
+});
+
+
+test('request fingerprint is stable across object property order and changes with every replay-determining input', () => {
+  const base = {
+    correctionId: 107,
+    replayId: REPLAY_ID,
+    ledgerId: 1,
+    entityId: 'default',
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+    correction: { quantityDelta: 2, unitCostCents: 2000, totalCostCents: 4000 },
+  };
+  const first = createStockCostRevaluationRequestFingerprint(base);
+  const reordered = createStockCostRevaluationRequestFingerprint({
+    ...base,
+    correction: { totalCostCents: 4000, unitCostCents: 2000, quantityDelta: 2 },
+  });
+  assert.deepEqual(first, reordered);
+  assert.match(first.fingerprint, /^[0-9a-f]{64}$/);
+  assert.equal(first.version, 1);
+  assert.equal(first.algorithm, 'sha256');
+
+  const changedInputs = [
+    { correctionId: 108 },
+    { replayId: '3b241101-e2bb-4255-8caf-4136c566a963' },
+    { ledgerId: 2 },
+    { entityId: 'another-entity' },
+    { itemId: 32 },
+    { correctedMovementId: 2 },
+    { costingMethod: 'weighted_average' },
+    { correction: { quantityDelta: 3, unitCostCents: 2000, totalCostCents: 4000 } },
+    { correction: { quantityDelta: 2, unitCostCents: 2100, totalCostCents: 4000 } },
+    { correction: { quantityDelta: 2, unitCostCents: 2000, totalCostCents: 4200 } },
+  ];
+  for (const change of changedInputs) {
+    const changed = createStockCostRevaluationRequestFingerprint({ ...base, ...change });
+    assert.notEqual(changed.fingerprint, first.fingerprint);
+  }
+});
+
+test('request fingerprint rejects unsupported and non-canonical correction values', () => {
+  const base = {
+    correctionId: 109,
+    replayId: REPLAY_ID,
+    ledgerId: 1,
+    entityId: 'default',
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+  };
+  const circular = {};
+  circular.self = circular;
+  for (const correction of [
+    { quantityDelta: Number.NaN },
+    { quantityDelta: Number.POSITIVE_INFINITY },
+    { quantityDelta: '2' },
+    { unitCostCents: '2000' },
+    { totalCostCents: Number.MAX_SAFE_INTEGER + 1 },
+    { unexpected: 1 },
+    { extra: undefined },
+    { quantityDelta: circular },
+  ]) {
+    assert.throws(
+      () => createStockCostRevaluationRequestFingerprint({ ...base, correction }),
+      (error) => error.code === 'STOCK_COST_REVALUATION_REQUEST_INVALID'
+    );
+  }
+});
+
+
+for (const costingMethod of ['fifo', 'weighted_average']) {
+  test(`${costingMethod} derived-facts fingerprint is stable across fact/property order and changes with fact content or membership`, () => {
+    const data = fixture(costingMethod, 2000);
+    const result = deriveStockCostRevaluationFacts({
+      correctionId: 111,
+      replayId: REPLAY_ID,
+      itemId: 31,
+      correctedMovementId: 1,
+      costingMethod,
+      movements: data.evidence,
+      baselineReplay: data.baselineReplay,
+      correctedReplay: data.correctedReplay,
+      postingLineage: data.postingLineage,
+    });
+    const first = createStockCostRevaluationFactsFingerprint(result);
+    const reordered = {
+      ...result,
+      facts: [...result.facts].reverse().map((fact) => ({
+        payload: Object.fromEntries(Object.entries(fact.payload).reverse()),
+        idempotencyKey: fact.idempotencyKey,
+        eventVersion: fact.eventVersion,
+        eventType: fact.eventType,
+      })),
+    };
+    assert.deepEqual(createStockCostRevaluationFactsFingerprint(reordered), first);
+    assert.match(first.fingerprint, /^[0-9a-f]{64}$/);
+    const changedContent = structuredClone(result);
+    changedContent.facts[0].payload.costDeltaCents += 1;
+    assert.notEqual(createStockCostRevaluationFactsFingerprint(changedContent).fingerprint, first.fingerprint);
+    const changedMembership = { ...result, facts: result.facts.slice(0, 1) };
+    assert.notEqual(createStockCostRevaluationFactsFingerprint(changedMembership).fingerprint, first.fingerprint);
+    assert.throws(
+      () => createStockCostRevaluationFactsFingerprint({ ...result, facts: [...result.facts, result.facts[0]] }),
+      (error) => error.code === 'STOCK_COST_REVALUATION_FACTS_INVALID'
+    );
+    assert.throws(
+      () => createStockCostRevaluationFactsFingerprint({ ...result, facts: [{ ...result.facts[0], payload: null }] }),
+      (error) => error.code === 'STOCK_COST_REVALUATION_FACTS_INVALID'
+    );
+  });
+}
+
+test('zero-event Stock revaluation facts still produce a deterministic derived-facts fingerprint', () => {
+  const movements = [
+    movement(1, 'purchase', 2, 1000, 2000, 'fifo', { receiptLayerId: 'layer-1' }),
+  ];
+  const baselineReplay = replayInventoryCosting({ costingMethod: 'fifo', movements });
+  const correctedReplay = replayInventoryCosting({
+    costingMethod: 'fifo',
+    movements,
+    correction: { movementId: 1, unitCostCents: 2000, totalCostCents: 4000 },
+  });
+  const evidence = movements.map((row, index) => postedEvidence(row, index + 1));
+  const result = deriveStockCostRevaluationFacts({
+    correctionId: 112,
+    replayId: REPLAY_ID,
+    itemId: 31,
+    correctedMovementId: 1,
+    costingMethod: 'fifo',
+    movements: evidence,
+    baselineReplay,
+    correctedReplay,
+    postingLineage: postingLineage(evidence, []),
+  });
+  assert.deepEqual(result.facts, []);
+  const first = createStockCostRevaluationFactsFingerprint(result);
+  const second = createStockCostRevaluationFactsFingerprint(result);
+  assert.deepEqual(first, second);
+  assert.match(first.fingerprint, /^[0-9a-f]{64}$/);
 });

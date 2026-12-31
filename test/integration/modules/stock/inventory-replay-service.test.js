@@ -911,3 +911,314 @@ test('Stock service rejects pending movement state when its Books outbox is alre
   }
 });
 
+
+
+test('Stock revaluation derivation requires positive safe-integer item, movement and ledger IDs', () => {
+  const fixture = createCostRevaluationFixture('fifo', 'REVALUE-STRICT-SCOPE-IDS');
+  try {
+    const before = snapshotStockState(fixture.db);
+    const request = {
+      correctionId: 101,
+      replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+      unitCostCents: 2000,
+      totalCostCents: 4000,
+    };
+    const invalidCalls = [
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(String(fixture.itemId), fixture.correctedMovementId, request, 1),
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(fixture.itemId, String(fixture.correctedMovementId), request, 1),
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(fixture.itemId, fixture.correctedMovementId, request, String(1)),
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(0, fixture.correctedMovementId, request, 1),
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(fixture.itemId, -1, request, 1),
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(fixture.itemId, fixture.correctedMovementId, request, Number.MAX_SAFE_INTEGER + 1),
+    ];
+    for (const call of invalidCalls) {
+      assert.throws(call, (error) => error.code === 'STOCK_COST_REVALUATION_SCOPE_INVALID');
+      assert.deepEqual(snapshotStockState(fixture.db), before, 'invalid scope identifiers must not mutate Stock persistence');
+    }
+  } finally {
+    fixture.db.close();
+  }
+});
+
+test('Stock revaluation derivation rejects corrected movements from another item or ledger', () => {
+  const fixture = createCostRevaluationFixture('fifo', 'REVALUE-CROSS-SCOPE');
+  try {
+    const otherItem = fixture.inventory.createInventoryItem({
+      sku: 'REVALUE-CROSS-SCOPE-OTHER-ITEM',
+      name: 'Other item scope fixture',
+      costingMethod: 'fifo',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 1);
+    fixture.inventory.recordInventoryPurchase(otherItem.id, {
+      movementDate: '2026-12-30', quantity: 2, unitCostCents: 1000, offsetAccountId: 1100,
+    }, 1, null, 'revalue-cross-scope-other-item-purchase');
+    const otherItemMovementId = latestMovementId(fixture.db, otherItem.id);
+
+    const otherLedgerItem = fixture.inventory.createInventoryItem({
+      sku: 'REVALUE-CROSS-SCOPE-OTHER-LEDGER',
+      name: 'Other ledger scope fixture',
+      costingMethod: 'fifo',
+      inventoryAccountId: 1300,
+      cogsAccountId: 5100,
+    }, 2);
+    fixture.inventory.recordInventoryPurchase(otherLedgerItem.id, {
+      movementDate: '2026-12-30', quantity: 2, unitCostCents: 1000, offsetAccountId: 1100,
+    }, 2, null, 'revalue-cross-scope-other-ledger-purchase');
+    const otherLedgerMovementId = Number(fixture.db.prepare(
+      'SELECT id FROM inventory_movements WHERE item_id = ? AND ledger_id = ? ORDER BY id DESC LIMIT 1'
+    ).get(otherLedgerItem.id, 2).id);
+
+    const before = snapshotStockState(fixture.db);
+    const request = {
+      correctionId: 102,
+      replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+      unitCostCents: 2000,
+      totalCostCents: 4000,
+    };
+    assert.throws(
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(fixture.itemId, otherItemMovementId, request, 1),
+      (error) => error.code === 'STOCK_COST_REVALUATION_SCOPE_INVALID'
+    );
+    assert.throws(
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(fixture.itemId, otherLedgerMovementId, request, 1),
+      (error) => error.code === 'STOCK_COST_REVALUATION_SCOPE_INVALID'
+    );
+    assert.throws(
+      () => fixture.inventory.deriveInventoryCostRevaluationFacts(otherLedgerItem.id, otherLedgerMovementId, request, 1),
+      (error) => error.status === 404
+    );
+    assert.deepEqual(snapshotStockState(fixture.db), before, 'cross-item and cross-ledger movement IDs must not mutate Stock persistence');
+  } finally {
+    fixture.db.close();
+  }
+});
+
+test('Stock revaluation derivation requires the corrected posting to match the configured Stock entity', () => {
+  const fixture = createCostRevaluationFixture('fifo', 'REVALUE-ENTITY-SCOPE');
+  try {
+    const before = snapshotStockState(fixture.db);
+    const otherEntityInventory = createInventory(fixture.db, { entityId: 'another-stock-entity' });
+    assert.throws(
+      () => otherEntityInventory.deriveInventoryCostRevaluationFacts(
+        fixture.itemId,
+        fixture.correctedMovementId,
+        {
+          correctionId: 103,
+          replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+          unitCostCents: 2000,
+          totalCostCents: 4000,
+        },
+        1
+      ),
+      (error) => error.code === 'STOCK_REVALUATION_POSTING_LINEAGE_UNAVAILABLE' &&
+        error.details.outboxEntityId === 'default'
+    );
+    assert.deepEqual(snapshotStockState(fixture.db), before, 'entity-scope rejection must not mutate Stock persistence');
+  } finally {
+    fixture.db.close();
+  }
+});
+
+
+test('Stock inventory costing method is immutable and revaluation accepts only the item method', () => {
+  for (const costingMethod of ['fifo', 'weighted_average']) {
+    const fixture = createCostRevaluationFixture(costingMethod, `REVALUE-IMMUTABLE-METHOD-${costingMethod.toUpperCase()}`);
+    try {
+      const before = fixture.db.prepare(
+        'SELECT costing_method AS costingMethod FROM inventory_items WHERE id = ? AND ledger_id = ?'
+      ).get(fixture.itemId, 1);
+      const replacementMethod = costingMethod === 'fifo' ? 'weighted_average' : 'fifo';
+      assert.throws(
+        () => fixture.db.prepare(
+          'UPDATE inventory_items SET costing_method = ? WHERE id = ? AND ledger_id = ?'
+        ).run(replacementMethod, fixture.itemId, 1),
+        /costing method is immutable/i
+      );
+      assert.deepEqual(
+        fixture.db.prepare(
+          'SELECT costing_method AS costingMethod FROM inventory_items WHERE id = ? AND ledger_id = ?'
+        ).get(fixture.itemId, 1),
+        before
+      );
+      const result = fixture.inventory.deriveInventoryCostRevaluationFacts(
+        fixture.itemId,
+        fixture.correctedMovementId,
+        {
+          correctionId: 105,
+          replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+          unitCostCents: 2000,
+          totalCostCents: 4000,
+        },
+        1
+      );
+      assert.equal(result.costingMethod, costingMethod);
+      assert.equal(result.facts.length, 2);
+    } finally {
+      fixture.db.close();
+    }
+  }
+});
+
+
+test('Stock revaluation service returns a stable canonical request fingerprint without mutating Stock state', () => {
+  const fixture = createCostRevaluationFixture('weighted_average', 'REVALUE-REQUEST-FINGERPRINT');
+  try {
+    const before = snapshotStockState(fixture.db);
+    const first = fixture.inventory.deriveInventoryCostRevaluationFacts(
+      fixture.itemId,
+      fixture.correctedMovementId,
+      {
+        correctionId: 110,
+        replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+        unitCostCents: 2000,
+        totalCostCents: 4000,
+      },
+      1
+    );
+    const reordered = fixture.inventory.deriveInventoryCostRevaluationFacts(
+      fixture.itemId,
+      fixture.correctedMovementId,
+      {
+        correctionId: 110,
+        replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+        totalCostCents: 4000,
+        unitCostCents: 2000,
+      },
+      1
+    );
+    const changed = fixture.inventory.deriveInventoryCostRevaluationFacts(
+      fixture.itemId,
+      fixture.correctedMovementId,
+      {
+        correctionId: 110,
+        replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+        unitCostCents: 2100,
+        totalCostCents: 4200,
+      },
+      1
+    );
+    assert.equal(first.requestFingerprintVersion, 1);
+    assert.equal(first.requestFingerprintAlgorithm, 'sha256');
+    assert.equal(first.derivedFactsFingerprintVersion, 1);
+    assert.equal(first.derivedFactsFingerprintAlgorithm, 'sha256');
+    assert.match(first.derivedFactsFingerprint, /^[0-9a-f]{64}$/);
+    assert.equal(first.eligibleAffectedIssueEventCount, first.facts.length);
+    assert.match(first.requestFingerprint, /^[0-9a-f]{64}$/);
+    assert.equal(reordered.requestFingerprint, first.requestFingerprint);
+    assert.notEqual(changed.requestFingerprint, first.requestFingerprint);
+    assert.deepEqual(snapshotStockState(fixture.db), before, 'request fingerprint derivation must not mutate Stock persistence');
+  } finally {
+    fixture.db.close();
+  }
+});
+
+
+test('Stock revaluation service returns exact eligible event counts for zero, one and multiple FIFO and weighted-average facts', () => {
+  for (const costingMethod of ['fifo', 'weighted_average']) {
+    for (const expectedCount of [0, 1, 2]) {
+      const db = openStockDatabase(':memory:');
+      try {
+        const inventory = createInventory(db);
+        const item = inventory.createInventoryItem({
+          sku: `REVALUE-COUNT-${costingMethod.toUpperCase()}-${expectedCount}`,
+          name: 'Revaluation event-count fixture',
+          costingMethod,
+          inventoryAccountId: 1300,
+          cogsAccountId: 5100,
+        }, 1);
+        inventory.recordInventoryPurchase(item.id, {
+          movementDate: '2026-12-30',
+          quantity: 4,
+          unitCostCents: 1000,
+          offsetAccountId: 1100,
+        }, 1, null, `revalue-count-${costingMethod}-${expectedCount}-purchase`);
+        const correctedMovementId = latestMovementId(db, item.id);
+        markMovementPosted(db, correctedMovementId, 9101, 9201);
+        for (let index = 0; index < expectedCount; index += 1) {
+          inventory.recordInventorySale(item.id, {
+            movementDate: '2026-12-31',
+            quantity: 1,
+          }, 1, null, `revalue-count-${costingMethod}-${expectedCount}-sale-${index + 1}`);
+          markMovementPosted(db, latestMovementId(db, item.id), 9102 + index, 9202 + index);
+        }
+        const before = snapshotStockState(db);
+        const result = inventory.deriveInventoryCostRevaluationFacts(
+          item.id,
+          correctedMovementId,
+          {
+            correctionId: 120 + expectedCount + (costingMethod === 'fifo' ? 0 : 10),
+            replayId: '3b241101-e2bb-4255-8caf-4136c566a962',
+            unitCostCents: 2000,
+            totalCostCents: 8000,
+          },
+          1
+        );
+        assert.equal(result.facts.length, expectedCount);
+        assert.equal(result.eligibleAffectedIssueEventCount, expectedCount);
+        assert.deepEqual(snapshotStockState(db), before, 'event-count derivation must not mutate Stock persistence');
+      } finally {
+        db.close();
+      }
+    }
+  }
+});
+
+
+test('Stock cost-revaluation batch manifest enforces independent ledger-scoped correction and replay uniqueness', () => {
+  const db = openStockDatabase(':memory:');
+  try {
+    const insertBatch = ({ ledgerId, correctionId, replayId }) => db.prepare(`
+      INSERT INTO stock_inventory_cost_revaluation_batches (
+        ledger_id, entity_id, item_id, corrected_movement_id, correction_id, replay_id,
+        costing_method, request_fingerprint_version, request_fingerprint_algorithm,
+        request_fingerprint, derived_facts_fingerprint_version, derived_facts_fingerprint_algorithm,
+        derived_facts_fingerprint, conservation_json, eligible_affected_issue_event_count
+      ) VALUES (?, 'default', 31, 41, ?, ?, 'fifo', 1, 'sha256', ?, 1, 'sha256', ?, ?, 0)
+    `).run(
+      ledgerId,
+      correctionId,
+      replayId,
+      'a'.repeat(64),
+      'b'.repeat(64),
+      JSON.stringify({
+        downstreamIssueDeltaCents: 0,
+        endingInventoryValueDeltaCents: 1000,
+        sourceContributionDeltaCents: 1000,
+        reconciledDeltaCents: 1000,
+        reconciles: true,
+      })
+    );
+
+    const replayA = '3b241101-e2bb-4255-8caf-4136c566a962';
+    const replayB = '3b241101-e2bb-4255-8caf-4136c566a963';
+    insertBatch({ ledgerId: 1, correctionId: 71, replayId: replayA });
+    assert.throws(
+      () => insertBatch({ ledgerId: 1, correctionId: 71, replayId: replayB }),
+      /UNIQUE constraint failed: stock_inventory_cost_revaluation_batches\.ledger_id, stock_inventory_cost_revaluation_batches\.correction_id/
+    );
+    assert.throws(
+      () => insertBatch({ ledgerId: 1, correctionId: 72, replayId: replayA }),
+      /UNIQUE constraint failed: stock_inventory_cost_revaluation_batches\.ledger_id, stock_inventory_cost_revaluation_batches\.replay_id/
+    );
+    insertBatch({ ledgerId: 1, correctionId: 72, replayId: replayB });
+    insertBatch({ ledgerId: 2, correctionId: 71, replayId: replayA });
+
+    assert.equal(
+      Number(db.prepare('SELECT COUNT(*) AS count FROM stock_inventory_cost_revaluation_batches').get().count),
+      3
+    );
+    assert.deepEqual(
+      db.prepare('SELECT ledger_id AS ledgerId, correction_id AS correctionId, replay_id AS replayId FROM stock_inventory_cost_revaluation_batches ORDER BY ledger_id, correction_id')
+        .all()
+        .map((row) => ({ ...row })),
+      [
+        { ledgerId: 1, correctionId: 71, replayId: replayA },
+        { ledgerId: 1, correctionId: 72, replayId: replayB },
+        { ledgerId: 2, correctionId: 71, replayId: replayA },
+      ]
+    );
+  } finally {
+    db.close();
+  }
+});

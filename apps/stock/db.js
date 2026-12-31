@@ -140,6 +140,28 @@ export function ensureStockAppSchema(db) {
       UNIQUE (ledger_id, request_key)
     );
 
+    CREATE TABLE IF NOT EXISTS stock_inventory_cost_revaluation_batches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL CHECK (ledger_id > 0),
+      entity_id TEXT NOT NULL CHECK (length(trim(entity_id)) > 0),
+      item_id INTEGER NOT NULL CHECK (item_id > 0),
+      corrected_movement_id INTEGER NOT NULL CHECK (corrected_movement_id > 0),
+      correction_id INTEGER NOT NULL CHECK (correction_id > 0),
+      replay_id TEXT NOT NULL CHECK (length(replay_id) = 36),
+      costing_method TEXT NOT NULL CHECK (costing_method IN ('fifo', 'weighted_average')),
+      request_fingerprint_version INTEGER NOT NULL CHECK (request_fingerprint_version = 1),
+      request_fingerprint_algorithm TEXT NOT NULL CHECK (request_fingerprint_algorithm = 'sha256'),
+      request_fingerprint TEXT NOT NULL CHECK (length(request_fingerprint) = 64 AND request_fingerprint NOT GLOB '*[^0-9a-f]*'),
+      derived_facts_fingerprint_version INTEGER NOT NULL CHECK (derived_facts_fingerprint_version = 1),
+      derived_facts_fingerprint_algorithm TEXT NOT NULL CHECK (derived_facts_fingerprint_algorithm = 'sha256'),
+      derived_facts_fingerprint TEXT NOT NULL CHECK (length(derived_facts_fingerprint) = 64 AND derived_facts_fingerprint NOT GLOB '*[^0-9a-f]*'),
+      conservation_json TEXT NOT NULL CHECK (json_valid(conservation_json)),
+      eligible_affected_issue_event_count INTEGER NOT NULL CHECK (eligible_affected_issue_event_count >= 0),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (ledger_id, correction_id),
+      UNIQUE (ledger_id, replay_id)
+    );
+
     CREATE TABLE IF NOT EXISTS stock_inventory_fifo_layers (
       layer_id TEXT PRIMARY KEY,
       ledger_id INTEGER NOT NULL,
@@ -254,6 +276,12 @@ export function ensureStockAppSchema(db) {
     db.exec('ALTER TABLE inventory_movements ADD COLUMN replay_facts_json TEXT');
   }
   db.exec(`
+    CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_items_costing_method_immutable
+    BEFORE UPDATE OF costing_method ON inventory_items
+    WHEN NEW.costing_method IS NOT OLD.costing_method
+    BEGIN
+      SELECT RAISE(ABORT, 'Stock inventory item costing method is immutable.');
+    END;
     CREATE TRIGGER IF NOT EXISTS trg_stock_inventory_costing_snapshots_immutable
     BEFORE UPDATE OF costing_before_json, costing_after_json ON inventory_movements
     WHEN OLD.costing_before_json IS NOT NULL OR OLD.costing_after_json IS NOT NULL

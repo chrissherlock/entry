@@ -11,7 +11,7 @@ import { normalizeUtcTimestamp } from '../../src/models/ledger/db.js';
 import { parsePositiveCents } from '../../src/models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 import { replayInventoryCosting } from './inventory-replay.js';
-import { deriveStockCostRevaluationFacts } from './inventory-revaluation-facts.js';
+import { assertStockCostRevaluationConservationProof, createStockCostRevaluationFactsFingerprint, createStockCostRevaluationRequestFingerprint, deriveStockCostRevaluationFacts } from './inventory-revaluation-facts.js';
 
 export const COSTING_METHODS = ['weighted_average', 'fifo'];
 
@@ -36,6 +36,18 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     const id = Number(value);
     if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(`${label} must be a positive account ID.`, 400);
     return id;
+  }
+
+  function requireStrictPositiveId(value, label) {
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new HttpError(
+        `${label} must be a positive safe-integer number.`,
+        400,
+        'STOCK_COST_REVALUATION_SCOPE_INVALID',
+        { field: label }
+      );
+    }
+    return value;
   }
 
   function enqueueBooksEvent({
@@ -572,8 +584,41 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     { correctionId, replayId, ...correction } = {},
     ledgerId = null
   ) {
-    const item = getInventoryItem(itemId, ledgerId);
-    const resolvedMovementId = requirePositiveId(movementId, 'Stock Movement');
+    const resolvedItemId = requireStrictPositiveId(itemId, 'Inventory Item');
+    const resolvedMovementId = requireStrictPositiveId(movementId, 'Corrected Stock Movement');
+    const resolvedLedgerId = requireStrictPositiveId(ledgerId, 'Ledger');
+    const item = getInventoryItem(resolvedItemId, resolvedLedgerId);
+    if (!COSTING_METHODS.includes(item.costingMethod)) {
+      throw new HttpError(
+        'The corrected Stock item has an unsupported immutable costing method.',
+        409,
+        'STOCK_COST_REVALUATION_COSTING_METHOD_INVALID',
+        { itemId: item.id, costingMethod: item.costingMethod }
+      );
+    }
+    const sourceMovement = db.prepare(`
+      SELECT id
+      FROM inventory_movements
+      WHERE id = ? AND item_id = ? AND ledger_id = ?
+    `).get(resolvedMovementId, item.id, item.ledgerId);
+    if (!sourceMovement) {
+      throw new HttpError(
+        'The corrected Stock movement must belong to the supplied item and ledger.',
+        409,
+        'STOCK_COST_REVALUATION_SCOPE_INVALID',
+        { itemId: item.id, movementId: resolvedMovementId, ledgerId: item.ledgerId }
+      );
+    }
+    const requestFingerprint = createStockCostRevaluationRequestFingerprint({
+      correctionId,
+      replayId,
+      ledgerId: item.ledgerId,
+      entityId: cleanEntityId,
+      itemId: item.id,
+      correctedMovementId: resolvedMovementId,
+      costingMethod: item.costingMethod,
+      correction,
+    });
     const baseline = replayInventoryMovementCosts(item.id, item.ledgerId);
     const movements = listInventoryMovementReplayFacts(item.id, item.ledgerId);
     const correctedReplay = replayInventoryCosting({
@@ -581,6 +626,19 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       movements,
       correction: { ...correction, movementId: resolvedMovementId },
     });
+    if (baseline.costingMethod !== item.costingMethod ||
+        correctedReplay.costingMethod !== item.costingMethod) {
+      throw new HttpError(
+        'Baseline and corrected Stock replays must use the item\'s immutable costing method.',
+        409,
+        'STOCK_COST_REVALUATION_COSTING_METHOD_INVALID',
+        {
+          itemCostingMethod: item.costingMethod,
+          baselineCostingMethod: baseline.costingMethod,
+          correctedCostingMethod: correctedReplay.costingMethod,
+        }
+      );
+    }
     const movementById = new Map(movements.map((movement) => [movement.movementId, movement]));
     const affectedIssueMovementIds = [];
     for (const issue of correctedReplay.issueCosts) {
@@ -613,9 +671,25 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       correctedReplay,
       postingLineage,
     });
+    assertStockCostRevaluationConservationProof(derived, {
+      correctionId,
+      replayId,
+      itemId: item.id,
+      correctedMovementId: resolvedMovementId,
+      costingMethod: item.costingMethod,
+    });
+    const derivedFactsFingerprint = createStockCostRevaluationFactsFingerprint(derived);
+    const eligibleAffectedIssueEventCount = derived.facts.length;
     return Object.freeze({
       ...derived,
       ledgerId: item.ledgerId,
+      requestFingerprint: requestFingerprint.fingerprint,
+      requestFingerprintVersion: requestFingerprint.version,
+      requestFingerprintAlgorithm: requestFingerprint.algorithm,
+      derivedFactsFingerprint: derivedFactsFingerprint.fingerprint,
+      derivedFactsFingerprintVersion: derivedFactsFingerprint.version,
+      derivedFactsFingerprintAlgorithm: derivedFactsFingerprint.algorithm,
+      eligibleAffectedIssueEventCount,
       originalProjection: Object.freeze({
         quantityOnHand: item.quantityOnHand,
         totalValueCents: item.totalValueCents,
