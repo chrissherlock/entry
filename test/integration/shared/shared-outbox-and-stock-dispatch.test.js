@@ -836,6 +836,60 @@ test('shared outbox refuses reserved header overrides before dispatch', async ()
   } finally { db.close(); }
 });
 
+test('shared outbox candidate selection preserves unfiltered aggregate predecessor ordering', () => {
+  const { db, persistence } = createEligibilityTestOutbox('unfiltered_aggregate_order_outbox', [
+    { idempotencyKey: 'predecessor', eventType: 'STOCK_INVENTORY_PURCHASED', aggregateId: 901, status: 'failed', attempts: 1 },
+    { idempotencyKey: 'successor', eventType: 'STOCK_INVENTORY_PURCHASED', aggregateId: 901 },
+  ]);
+  try {
+    const now = '2027-01-01T00:00:00.000Z';
+    assert.deepEqual(
+      persistence.listCandidates({ now, limit: 2 }).map(row => row.idempotency_key),
+      ['predecessor'],
+      'an unresolved predecessor must prevent a later event for the same aggregate from entering the candidate set'
+    );
+
+    db.prepare("UPDATE unfiltered_aggregate_order_outbox SET status = 'posted' WHERE idempotency_key = 'predecessor'").run();
+    const candidates = persistence.listCandidates({ now, limit: 2 });
+    assert.deepEqual(candidates.map(row => row.idempotency_key), ['successor']);
+    assert.ok(persistence.claim({
+      candidate: candidates[0],
+      now,
+      leaseExpiresAt: '2027-01-01T00:02:00.000Z',
+    }), 'the successor becomes claimable after its predecessor reaches a terminal state');
+  } finally {
+    db.close();
+  }
+});
+
+test('shared outbox event-type filtering preserves blocking by an excluded unresolved aggregate predecessor', () => {
+  const { db, persistence } = createEligibilityTestOutbox('filtered_aggregate_order_outbox', [
+    { idempotencyKey: 'excluded_predecessor', eventType: 'STOCK_INVENTORY_COST_REVALUED', aggregateId: 902, status: 'failed', attempts: 2 },
+    { idempotencyKey: 'eligible_successor', eventType: 'STOCK_INVENTORY_PURCHASED', aggregateId: 902 },
+  ]);
+  try {
+    const now = '2027-01-01T00:00:00.000Z';
+    const eligibleEventTypes = ['STOCK_INVENTORY_PURCHASED'];
+    assert.deepEqual(
+      persistence.listCandidates({ now, limit: 1, eligibleEventTypes }),
+      [],
+      'filtering out an unresolved predecessor must not allow its eligible successor to overtake it'
+    );
+
+    db.prepare("UPDATE filtered_aggregate_order_outbox SET status = 'posted' WHERE idempotency_key = 'excluded_predecessor'").run();
+    const candidates = persistence.listCandidates({ now, limit: 1, eligibleEventTypes });
+    assert.deepEqual(candidates.map(row => row.idempotency_key), ['eligible_successor']);
+    assert.ok(persistence.claim({
+      candidate: candidates[0],
+      now,
+      leaseExpiresAt: '2027-01-01T00:02:00.000Z',
+      eligibleEventTypes,
+    }), 'the eligible successor becomes claimable after its excluded predecessor reaches a terminal state');
+  } finally {
+    db.close();
+  }
+});
+
 test('shared outbox preserves aggregate order and does not pre-lease later batch rows', async () => {
   const db = openStockDatabase(':memory:');
   try {
