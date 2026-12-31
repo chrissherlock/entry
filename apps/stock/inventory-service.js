@@ -662,63 +662,88 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       let nextVal = item.totalValueCents;
       let nextUnit = item.unitCostCents;
       let nextLayers = item.fifoLayers;
+      let fifoAllocations = [];
+      let fifoLayerId = null;
+      let overageUnitCostCents = null;
 
       if (delta < 0) {
-        // Shrinkage: Dr Inventory Shrinkage / Cr Inventory
+        // Shrinkage: Dr Inventory Shrinkage / Cr Inventory.
         const consumed = consumeInventoryCost(item, -delta);
         adjustmentCents = consumed.cogsCents;
         nextQty = consumed.nextQty;
         nextVal = consumed.nextVal;
         nextUnit = consumed.nextUnit;
         nextLayers = consumed.nextLayers;
+        fifoAllocations = consumed.fifoAllocations || [];
       } else {
-        // Overage: Dr Inventory / Cr Inventory Shrinkage
+        // Overage: Dr Inventory / Cr Inventory Shrinkage.
         const hasExplicitCost =
           (unitCostCents !== undefined && unitCostCents !== null && unitCostCents !== '') ||
           (unitCost !== undefined && unitCost !== null && unitCost !== '');
-        let unitCents = 0;
         if (hasExplicitCost) {
-          unitCents = parsePositiveCents(
+          overageUnitCostCents = parsePositiveCents(
             unitCostCents !== undefined ? unitCostCents : unitCost,
             'Overage unit cost'
           );
         } else if (item.unitCostCents > 0) {
-          unitCents = item.unitCostCents;
+          overageUnitCostCents = item.unitCostCents;
         } else {
           throw new HttpError(
             'Unit cost is required when recording an inventory count overage for an item with zero current unit cost.',
             400
           );
         }
-        adjustmentCents = Math.round(delta * unitCents);
+        adjustmentCents = Math.round(delta * overageUnitCostCents);
         nextVal = item.totalValueCents + adjustmentCents;
         nextUnit = nextQty > 0 ? Math.round(nextVal / nextQty) : 0;
-        nextLayers = [...item.fifoLayers, { qty: delta, unitCostCents: unitCents }];
+        if (item.costingMethod === 'fifo') {
+          fifoLayerId = `stock-fifo:${item.ledgerId}:${operationKey}`;
+          nextLayers = [...item.fifoLayers, { layerId: fifoLayerId, qty: delta, unitCostCents: overageUnitCostCents }];
+        }
       }
       if (!Number.isSafeInteger(adjustmentCents) || adjustmentCents <= 0) {
         throw new HttpError('Stock count adjustment must produce a positive cent value before it can be posted.', 400);
       }
 
+      const movementUnitCostCents = Math.round(adjustmentCents / Math.abs(delta));
+      const now = utcNowIso();
+      const replayFactsJson = createReplayFacts({
+        item, movementType: 'count_adjustment', movementDate: validDate, quantityDelta: delta,
+        unitCostCents: movementUnitCostCents, totalCostCents: adjustmentCents,
+        sourceActionRef: 'stock.inventory.count_adjustment',
+        operationFacts: {
+          countedQuantity: counted,
+          adjustmentDirection: delta < 0 ? 'decrease' : 'increase',
+          shrinkageAccountId: shrinkAccId,
+          inventoryAccountId: item.inventoryAccountId,
+          overageUnitCostCents,
+        },
+        fifoLayerId,
+        fifoAllocations,
+      });
+      const movementInfo = db.prepare(`
+        INSERT INTO inventory_movements (
+          item_id, ledger_id, movement_type, movement_date, quantity_delta,
+          unit_cost_cents, total_cost_cents, journal_entry_id, posting_status,
+          costing_before_json, costing_after_json, replay_facts_json, notes, created_by_username, created_at
+        ) VALUES (?, ?, 'count_adjustment', ?, ?, ?, ?, NULL, 'pending', ?, ?, ?, ?, ?, ?)
+      `).run(
+        item.id, item.ledgerId, validDate, delta, movementUnitCostCents, adjustmentCents,
+        JSON.stringify(costingSnapshot(item)),
+        JSON.stringify(costingSnapshot({ quantityOnHand: nextQty, totalValueCents: nextVal, unitCostCents: nextUnit, fifoLayers: nextLayers })),
+        replayFactsJson, String(notes || '').trim().slice(0, 300), actor?.username || 'system', now
+      );
+      const movementId = Number(movementInfo.lastInsertRowid);
+      if (fifoLayerId) {
+        persistFifoReceiptLayer({ layerId: fifoLayerId, item, movementId, quantity: delta, unitCostCents: overageUnitCostCents, totalCostCents: adjustmentCents, createdAt: now });
+      }
+      if (fifoAllocations.length) persistFifoAllocations({ item, movementId, allocations: fifoAllocations, createdAt: now });
       db.prepare(`
         UPDATE inventory_items
         SET quantity_on_hand = ?, total_value_cents = ?, unit_cost_cents = ?, fifo_layers_json = ?
         WHERE id = ? AND ledger_id = ?
       `).run(nextQty, nextVal, nextUnit, JSON.stringify(nextLayers), item.id, item.ledgerId);
 
-      const movementInfo = db.prepare(`
-        INSERT INTO inventory_movements (
-          item_id, ledger_id, movement_type, movement_date, quantity_delta,
-          unit_cost_cents, total_cost_cents, journal_entry_id, posting_status,
-          costing_before_json, costing_after_json, notes, created_by_username, created_at
-        ) VALUES (?, ?, 'count_adjustment', ?, ?, ?, ?, NULL, 'pending', ?, ?, ?, ?, ?)
-      `).run(
-        item.id, item.ledgerId, validDate, delta,
-        Math.round(adjustmentCents / Math.abs(delta)), adjustmentCents,
-        JSON.stringify(costingSnapshot(item)),
-        JSON.stringify(costingSnapshot({ quantityOnHand: nextQty, totalValueCents: nextVal, unitCostCents: nextUnit, fifoLayers: nextLayers })),
-        String(notes || '').trim().slice(0, 300), actor?.username || 'system', utcNowIso()
-      );
-      const movementId = Number(movementInfo.lastInsertRowid);
       const posting = enqueueBooksEvent({
         ledgerId: item.ledgerId, movementId, eventType: 'STOCK_INVENTORY_COUNT_ADJUSTED',
         effectiveDate: validDate, idempotencyKey: operationKey, payloadHash,
