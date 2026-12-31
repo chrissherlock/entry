@@ -106,15 +106,6 @@ export function deriveStockCostRevaluationFacts({
     fail('The corrected source movement has no consistent exact-cent replay result.', 'STOCK_COST_REVALUATION_REPLAY_INVALID', { correctedMovementId: resolvedCorrectedMovementId });
   }
 
-  const issueCostsById = new Map();
-  for (const issue of correctedReplay.issueCosts) {
-    const movementId = positiveId(issue?.movementId, 'affected issue movement');
-    if (issueCostsById.has(movementId)) {
-      fail('Stock replay returned duplicate issue-cost results.', 'STOCK_COST_REVALUATION_REPLAY_INVALID', { movementId });
-    }
-    issueCostsById.set(movementId, issue);
-  }
-
   let downstreamIssueDeltaCents = 0;
   const payloadFacts = [];
   for (const issue of correctedReplay.issueCosts) {
