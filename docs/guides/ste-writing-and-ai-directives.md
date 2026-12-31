@@ -55,7 +55,7 @@ Do not change identifiers, API paths, CLI commands, SQL, version strings or quot
 
 These rules include the immediate stop-work and root-cause response for flaky or suspected-flaky tests. A temporary quarantine may be used only when needed to restore momentum. The quarantine must be narrow and tracked.
 
-For issue work, `AGENTS.md` and the canonical issue-tracking standard require one independently testable behaviour per acceptance criterion. If two behaviours can pass or fail separately, agents must create separate criteria and checkboxes. This applies to all agents, including Claude, Gemini, GitHub Copilot, Cursor, Cline, Windsurf and Antigravity. Agents must audit existing criteria for over-bundling before implementation.
+For issue work, `AGENTS.md` and the canonical issue-tracking standard require one independently testable behaviour per acceptance criterion. Agents must also declare direct AC dependencies, execution classification, parallel-group membership and conflict surfaces. The dependency graph must distinguish sequential gates, safe parallel lanes, coordinated parallel lanes and integration barriers. This applies to all agents, including Claude, Gemini, GitHub Copilot, Cursor, Cline, Windsurf and Antigravity. Agents must audit existing criteria for over-bundling and incorrect sequencing before implementation.
 
 The test must return to required CI after repair. Every AI tool must follow these rules through its `AGENTS.md` pointer. Do not copy policy text into another instruction file.
 
@@ -82,7 +82,7 @@ The authoritative AI rule is in `AGENTS.md`. The canonical issue-resolution stan
 5. Advance only after all required CI passes for the exact current commit/PR head.
 6. On failure, cancellation or flaky tests, stop and resolve/rerun the current gate before advancing.
 
-The report is a transparency pause, not a request for another prompt. Parallel CI jobs are appropriate when they validate the same unchanged commit. Overlapping implementation of successive gates is not.
+The report is a transparency pause, not a request for another prompt. Keep one-gate-at-a-time cadence within each lane. Separate lanes may progress concurrently only when the issue declares them parallel-safe, the user authorises concurrency, and branches/worktrees and shared-resource ownership are isolated. Each lane requires independent exact-head CI. Integration gates wait for every declared prerequisite. Parallel CI jobs may also validate the same unchanged commit.
 ## Checks
 
 Run both checks after edits to documentation, user-facing text or AI directives.
