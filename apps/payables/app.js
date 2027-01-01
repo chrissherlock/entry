@@ -244,31 +244,94 @@ export function createPayablesApp({
 
   router.get('/api/v1/reconciliation/control-balances', authMw, (req, res) => {
     try {
-      const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
-      const { payablesDb } = getContext(req);
-      const openRow = payablesDb
-        .prepare("SELECT COALESCE(SUM(total_cents), 0) AS bal, COUNT(*) AS cnt FROM payables_invoices WHERE posting_status != 'REVERSED' AND invoice_date <= ?")
-        .get(asOfDate);
-      const pendRow = payablesDb
-        .prepare("SELECT COUNT(*) AS cnt FROM payables_events_outbox WHERE status IN ('pending', 'failed') AND effective_date <= ?")
-        .get(asOfDate);
-      const balCents = Number(openRow?.bal || 0);
-      res.json({
-        asOfDate,
-        moduleKey: 'entry.books.ap',
-        moduleGuid: req.query.moduleGuid || req.headers['x-module-guid'] || null,
-        balances: [
-          {
-            controlAccountRole: 'ACCOUNTS_PAYABLE',
-            subledgerBalanceCents: balCents,
-            subledgerBalance: Number((balCents / 100).toFixed(2)),
-            activeContractCount: Number(openRow?.cnt || 0),
-            pendingOutboxCount: Number(pendRow?.cnt || 0),
-            pendingOutboxNetCents: 0,
-            pendingOutboxNetAmount: 0,
-          },
-        ],
-      });
+      const rawAsOf = req.query.asOf !== undefined && req.query.asOf !== ''
+        ? String(req.query.asOf).trim()
+        : new Date().toISOString().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(rawAsOf)) {
+        return res.status(400).json({
+          error: 'Query parameter "asOf" must be a valid YYYY-MM-DD date.',
+          code: 'PAYABLES_INVALID_AS_OF_DATE',
+        });
+      }
+      const parsedDate = new Date(`${rawAsOf}T00:00:00.000Z`);
+      if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== rawAsOf) {
+        return res.status(400).json({
+          error: 'Query parameter "asOf" is not a calendar-valid date.',
+          code: 'PAYABLES_INVALID_AS_OF_DATE',
+        });
+      }
+      const rawGuid = req.query.moduleGuid || req.headers['x-module-guid'] || null;
+      const moduleGuid = rawGuid ? String(rawGuid).trim() : null;
+      if (moduleGuid && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(moduleGuid)) {
+        return res.status(400).json({
+          error: 'moduleGuid must be a valid UUID when provided.',
+          code: 'PAYABLES_INVALID_MODULE_GUID',
+        });
+      }
+
+      const rawLedger = req.query.ledgerId ?? req.headers['x-ledger-id'] ?? null;
+      if (rawLedger === null || rawLedger === undefined || String(rawLedger).trim() === '') {
+        return res.status(400).json({
+          error: 'An explicit authorized ledgerId is required for Payables reconciliation.',
+          code: 'PAYABLES_SCOPE_REQUIRED',
+        });
+      }
+      const parsedLedgerId = Number(rawLedger);
+      if (!Number.isSafeInteger(parsedLedgerId) || parsedLedgerId <= 0) {
+        return res.status(400).json({
+          error: 'ledgerId must be a positive integer.',
+          code: 'PAYABLES_SCOPE_REQUIRED',
+        });
+      }
+      let ledgerId;
+      try {
+        ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : parsedLedgerId;
+      } catch (err) {
+        return res.status(Number.isInteger(err?.status) ? err.status : 403).json({
+          error: err?.message || 'The requested Payables ledger scope is not authorized.',
+          code: err?.code || 'PAYABLES_LEDGER_SCOPE_FORBIDDEN',
+        });
+      }
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0 || ledgerId !== parsedLedgerId) {
+        return res.status(403).json({
+          error: 'The requested Payables ledger scope is not authorized.',
+          code: 'PAYABLES_LEDGER_SCOPE_FORBIDDEN',
+        });
+      }
+
+      const trustedBookId = String(resolveSystemSlug?.(req) || req?.system?.slug || 'default').trim();
+      const queryBookId = req.query.bookId !== undefined && req.query.bookId !== '' ? String(req.query.bookId).trim() : null;
+      const queryEntityId = req.query.entityId !== undefined && req.query.entityId !== '' ? String(req.query.entityId).trim() : null;
+      const headerBookId = req.headers['x-book-id'] ? String(req.headers['x-book-id']).trim() : null;
+      const headerEntityId = req.headers['x-entity-id'] ? String(req.headers['x-entity-id']).trim() : null;
+      const suppliedScopes = [queryBookId, queryEntityId, headerBookId, headerEntityId].filter(Boolean);
+      if (suppliedScopes.length === 0) {
+        return res.status(400).json({
+          error: 'An explicit bookId or entityId scope is required for Payables reconciliation.',
+          code: 'PAYABLES_SCOPE_REQUIRED',
+        });
+      }
+      if (new Set(suppliedScopes.map((scope) => scope.toLowerCase())).size > 1) {
+        return res.status(422).json({
+          error: 'Supplied Payables book and entity scopes do not match.',
+          code: 'PAYABLES_SCOPE_MISMATCH',
+        });
+      }
+      const requestedBookId = suppliedScopes[0];
+      if (requestedBookId.toLowerCase() !== trustedBookId.toLowerCase()) {
+        return res.status(403).json({
+          error: 'The requested Payables book scope is not authorized.',
+          code: 'PAYABLES_BOOK_SCOPE_FORBIDDEN',
+        });
+      }
+
+      res.json(getContext(req).service.getControlBalances({
+        asOfDate: rawAsOf,
+        moduleGuid,
+        bookId: trustedBookId,
+        ledgerId,
+        entityId: trustedBookId,
+      }));
     } catch (err) {
       handleError(res, req, err);
     }
