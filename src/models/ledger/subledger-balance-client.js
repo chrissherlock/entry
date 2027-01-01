@@ -53,6 +53,7 @@ export function resolveSubledgerControlBalanceUrl({
   ledgerId = 1,
   moduleGuid = null,
   controlAccountCode = null,
+  bookId = null,
   env = process.env,
 } = {}) {
   const canonicalKey = resolveCanonicalModuleId(moduleKey, { allowExternal: false });
@@ -68,6 +69,8 @@ export function resolveSubledgerControlBalanceUrl({
   if (effectiveGuid) params.set('moduleGuid', effectiveGuid);
   const effectiveCode = controlAccountCode ? String(controlAccountCode).trim() : null;
   if (effectiveCode) params.set('controlAccountCode', effectiveCode);
+  const effectiveBookId = bookId ? String(bookId).trim() : null;
+  if (canonicalKey === 'entry.investments' && effectiveBookId) params.set('bookId', effectiveBookId);
 
   const remoteUrl = String(env?.[target.envVar] || '').trim();
   if (remoteUrl) {
@@ -123,6 +126,15 @@ export async function fetchSubledgerControlBalances({
   const resolvedGuid = moduleGuid
     ? String(moduleGuid).trim().toLowerCase()
     : resolveTrustedServerModuleGuid(req, target.moduleType);
+  const effectiveBookId = canonicalKey === 'entry.investments'
+    ? String(
+        req?.headers?.['x-entity-id']
+        || req?.headers?.['x-book-id']
+        || req?.system?.slug
+        || req?.ctx?.system?.slug
+        || 'default'
+      ).trim()
+    : null;
 
   const url = resolveSubledgerControlBalanceUrl({
     moduleKey: canonicalKey,
@@ -131,6 +143,7 @@ export async function fetchSubledgerControlBalances({
     ledgerId,
     moduleGuid: resolvedGuid,
     controlAccountCode,
+    bookId: effectiveBookId,
     env,
   });
 
@@ -152,7 +165,9 @@ export async function fetchSubledgerControlBalances({
     );
   }
 
-  const explicitEntityId = req?.headers?.['x-entity-id'] ? String(req.headers['x-entity-id']).trim() : null;
+  const explicitEntityId = req?.headers?.['x-entity-id']
+    ? String(req.headers['x-entity-id']).trim()
+    : effectiveBookId;
   const headers = {
     Accept: 'application/json',
     'X-Ledger-Id': String(Number(ledgerId) || 1),

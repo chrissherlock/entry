@@ -27,6 +27,7 @@ export function ensureInvestmentsSchema(db) {
     CREATE TABLE IF NOT EXISTS investment_trades (
       id                   INTEGER PRIMARY KEY AUTOINCREMENT,
       book_id              TEXT NOT NULL DEFAULT 'default',
+      ledger_id            INTEGER NOT NULL DEFAULT 1,
       security_id          INTEGER NOT NULL REFERENCES investment_securities(id) ON DELETE RESTRICT,
       side                 TEXT NOT NULL CHECK (side IN ('BUY', 'SELL')),
       trade_date           TEXT NOT NULL,
@@ -86,6 +87,13 @@ export function ensureInvestmentsSchema(db) {
       created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
   `);
+
+  const tradeColumns = db.prepare('PRAGMA table_info(investment_trades)').all();
+  if (!tradeColumns.some((column) => column.name === 'ledger_id')) {
+    db.exec('ALTER TABLE investment_trades ADD COLUMN ledger_id INTEGER NOT NULL DEFAULT 1');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_investment_trades_scope ON investment_trades(book_id, ledger_id, trade_date)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_investment_outbox_scope ON investment_events_outbox(entity_id, ledger_id, effective_date, status)');
 }
 
 export function openInvestmentsDatabase(dbPath = ':memory:') {

@@ -114,8 +114,67 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
 
   router.get('/api/v1/reconciliation/control-balances', authMw, (req, res) => {
     try {
-      const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
-      res.json(getContext(req).service.getControlBalances({ asOfDate, moduleGuid: req.headers['x-module-guid'] || null }));
+      const rawAsOf = req.query.asOf !== undefined && req.query.asOf !== ''
+        ? String(req.query.asOf).trim()
+        : new Date().toISOString().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(rawAsOf)) {
+        return res.status(400).json({ error: 'Query parameter "asOf" must be a valid YYYY-MM-DD date.', code: 'INVESTMENTS_INVALID_AS_OF_DATE' });
+      }
+      const parsedDate = new Date(`${rawAsOf}T00:00:00.000Z`);
+      if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== rawAsOf) {
+        return res.status(400).json({ error: 'Query parameter "asOf" is not a calendar-valid date.', code: 'INVESTMENTS_INVALID_AS_OF_DATE' });
+      }
+      const rawGuid = req.query.moduleGuid || req.headers['x-module-guid'] || null;
+      const moduleGuid = rawGuid ? String(rawGuid).trim() : null;
+      if (moduleGuid && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(moduleGuid)) {
+        return res.status(400).json({ error: 'moduleGuid must be a valid UUID when provided.', code: 'INVESTMENTS_INVALID_MODULE_GUID' });
+      }
+
+      const rawLedger = req.query.ledgerId ?? req.headers['x-ledger-id'] ?? null;
+      if (rawLedger === null || rawLedger === undefined || String(rawLedger).trim() === '') {
+        return res.status(400).json({ error: 'An explicit authorized ledgerId is required for Investments reconciliation.', code: 'INVESTMENTS_SCOPE_REQUIRED' });
+      }
+      const parsedLedgerId = Number(rawLedger);
+      if (!Number.isSafeInteger(parsedLedgerId) || parsedLedgerId <= 0) {
+        return res.status(400).json({ error: 'ledgerId must be a positive integer.', code: 'INVESTMENTS_SCOPE_REQUIRED' });
+      }
+      let ledgerId;
+      try {
+        ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : parsedLedgerId;
+      } catch (err) {
+        return res.status(Number.isInteger(err?.status) ? err.status : 403).json({
+          error: err?.message || 'The requested Investments ledger scope is not authorized.',
+          code: err?.code || 'INVESTMENTS_LEDGER_SCOPE_FORBIDDEN',
+        });
+      }
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0 || ledgerId !== parsedLedgerId) {
+        return res.status(403).json({ error: 'The requested Investments ledger scope is not authorized.', code: 'INVESTMENTS_LEDGER_SCOPE_FORBIDDEN' });
+      }
+
+      const trustedBookId = String(resolveSystemSlug?.(req) || req?.system?.slug || 'default').trim();
+      const queryBookId = req.query.bookId !== undefined && req.query.bookId !== '' ? String(req.query.bookId).trim() : null;
+      const queryEntityId = req.query.entityId !== undefined && req.query.entityId !== '' ? String(req.query.entityId).trim() : null;
+      const headerBookId = req.headers['x-book-id'] ? String(req.headers['x-book-id']).trim() : null;
+      const headerEntityId = req.headers['x-entity-id'] ? String(req.headers['x-entity-id']).trim() : null;
+      const suppliedScopes = [queryBookId, queryEntityId, headerBookId, headerEntityId].filter(Boolean);
+      if (suppliedScopes.length === 0) {
+        return res.status(400).json({ error: 'An explicit bookId or entityId scope is required for Investments reconciliation.', code: 'INVESTMENTS_SCOPE_REQUIRED' });
+      }
+      if (new Set(suppliedScopes.map((s) => s.toLowerCase())).size > 1) {
+        return res.status(422).json({ error: 'Supplied Investments book and entity scopes do not match.', code: 'INVESTMENTS_SCOPE_MISMATCH' });
+      }
+      const requestedBookId = suppliedScopes[0];
+      if (requestedBookId.toLowerCase() !== trustedBookId.toLowerCase()) {
+        return res.status(403).json({ error: 'The requested Investments book scope is not authorized.', code: 'INVESTMENTS_BOOK_SCOPE_FORBIDDEN' });
+      }
+
+      res.json(getContext(req).service.getControlBalances({
+        asOfDate: rawAsOf,
+        moduleGuid,
+        bookId: trustedBookId,
+        ledgerId,
+        entityId: trustedBookId,
+      }));
     } catch (err) {
       handleError(res, req, err);
     }
@@ -139,9 +198,9 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
     }
   });
 
-  router.getControlBalancesForSlug = (slug, { asOfDate, moduleGuid = null } = {}) => {
+  router.getControlBalancesForSlug = (slug, { asOfDate, moduleGuid = null, bookId = slug, ledgerId = 1 } = {}) => {
     const ctx = getContext({ _forcedSlug: slug });
-    return ctx.service.getControlBalances({ asOfDate, moduleGuid });
+    return ctx.service.getControlBalances({ asOfDate, moduleGuid, bookId, ledgerId, entityId: bookId });
   };
 
   router.closeAll = () => {

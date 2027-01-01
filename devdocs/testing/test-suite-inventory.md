@@ -141,6 +141,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/treasury/provider-payment-books-posting.test.js` — #1133 provider PAYMENT Books posting, posting-rule ownership, mounted statement route, retry acknowledgement and real Books IDs for provider remittance.
 - `test/integration/modules/assets/assets-outbox-dispatch-authority.test.js` — #1108 AC-03.1 mounted Assets dispatch authority.
 - `test/integration/modules/investments/investments-outbox-dispatch-authority.test.js` — #1108 AC-03.2 mounted Investments dispatch authority.
+- `test/integration/modules/investments/investments-control-balance-scope.test.js` — #1126 required book/ledger scope, multi-book isolation, pending outbox scope and Books bridge failure semantics.
 - `test/integration/modules/projects/projects-outbox-dispatch-authority.test.js` — #1108 AC-03.3 mounted Projects dispatch authority.
 - `test/integration/modules/payables/payables-outbox-dispatch-authority.test.js` — #1108 AC-03.4 mounted Payables dispatch authority.
 - `test/integration/modules/receivables/receivables-outbox-dispatch-authority.test.js` — #1108 AC-03.5 mounted Receivables dispatch authority.

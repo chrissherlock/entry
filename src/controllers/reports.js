@@ -218,6 +218,9 @@ export function createReportsRouter(deps) {
       try {
         ledgerId = getLedgerId(req);
         asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+        const requestedEntityId = req.headers['x-entity-id']
+          ? String(req.headers['x-entity-id']).trim()
+          : (req.query.entityId ? String(req.query.entityId).trim() : null);
         const report = await runWithCurrentTraceSpan(
           'accounting.control_account_reconciliation',
           { ledgerId: Number(ledgerId), asOfDate },
@@ -227,6 +230,7 @@ export function createReportsRouter(deps) {
             const result = await computeControlAccountTieOut(db, {
               ledgerId,
               asOfDate,
+              requestedEntityId,
               fetchSubledgerBalances:
                 typeof fetchSubledgerBalances === 'function'
                   ? async (moduleKey, date) => runWithCurrentTraceSpan(

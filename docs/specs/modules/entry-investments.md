@@ -52,7 +52,7 @@ flowchart LR
 ### Current implementation status — module edges
 
 - **Leases, Stock, Payroll, Receivables, Payables, Assets and Projects:** No direct Investments module client, route, event, query or service injection was found in current supported source. Books is the shared accounting receiver; that does not create cross-module integrations among these operational modules.
-- **Books↔Investments:** Implemented in both directions for the current Stage 1 scope. Investments emits `investment.trade_buy` and `investment.trade_sell` through `investment_events_outbox`; Books independently validates and derives the journal. Books also queries Investments control balances for subledger reconciliation. The Books handler/preset for `investment.dividend_received` does not establish an Investments producer; dividend/distribution and corporate-action producers remain planned under [#1040 AC-03](https://github.com/chrissherlock/entry/issues/1040).
+- **Books↔Investments:** Implemented in both directions for the current Stage 1 scope. Investments emits `investment.trade_buy` and `investment.trade_sell` through `investment_events_outbox`; Books independently validates and derives the journal. Books queries Investments control balances with explicit authorized book/entity and ledger scope (#1126). The route rejects missing, malformed, unauthorized or mismatched scope. Investments `book_id` maps to the response `bookId` and `entityId`; `ledgerId` scopes trades, tax lots, disposals and pending outbox rows. Control balance is reconstructed in ledger functional currency as of the requested date. Pending outbox projection uses the same scope and as-of date. The Books handler/preset for `investment.dividend_received` does not establish an Investments producer; dividend/distribution and corporate-action producers remain planned under [#1040 AC-03](https://github.com/chrissherlock/entry/issues/1040).
 - **Loans↔Investments:** No instrument validation or lifecycle contract is currently wired. Loan stores a local `hedge_instrument_ref`; it is not validated against Investments. See [#1124](https://github.com/chrissherlock/entry/issues/1124).
 - **Investments→Books:** Implemented through `investment_events_outbox`; Books derives the journal from the business event and returns Books event/journal identifiers to the Investments outbox.
 - **Investments↔Treasury:** No Investments client or Treasury receiver/acknowledgement is currently wired. `investment_trades` stores `trade_date`, `settlement_date` and `net_settlement_cents`; the Books event posts against the Books account role `treasury.cash_at_bank`. This does not create a Treasury transaction, bind a Treasury account ID, match an imported bank statement line or prove brokerage settlement. The Treasury relationship remains a target-only settlement integration, owned by [#1040 AC-07](https://github.com/chrissherlock/entry/issues/1040).
@@ -334,7 +334,7 @@ Base path: `/investments/api/v1`.
 | `POST /trades/buy` | Record buy trade (8-dp units, 6-dp price/FX) and open tax lot | `investments:trade:create` |
 | `POST /trades/sell` | Execute FIFO lot disposal, compute realised CGT, handle negative net settlement | `investments:trade:create` |
 | `POST /dividends` · `POST /corporate-actions` (Stage 2 target; not currently mounted) | Record cash/DRP dividends or approve corporate actions | `investments:trade:create` / `:approve` |
-| `GET /reconciliation/control-balances?asOf=YYYY-MM-DD` | Tie out total open tax-lot cost base to `1450` in Books | `investments:security:read` |
+| `GET /reconciliation/control-balances?asOf=YYYY-MM-DD&ledgerId=<id>&bookId=<book>` | Tie out scoped open tax-lot cost base and pending outbox projection to `1450` in Books. Requires an explicit book/entity scope and authorized ledger; response echoes `bookId`, `entityId`, `ledgerId`, `moduleGuid` and `asOfDate`. | `investments:security:read` |
 | `POST /outbox/dispatch` | Dispatch and recover eligible immutable Books outbox events (`#496`, `#1108`) | `investments:outbox:releaser` |
 
 ---
@@ -397,6 +397,12 @@ Base path: `/investments/api/v1`.
 | `INVESTMENTS_PRECISION_OVERFLOW` | `422` | Input exceeds 8 decimal places for units or 6 decimal places for price/FX | Trim input to the supported precision boundary (`precision-boundary.js`). |
 | `INVESTMENTS_PERIOD_LOCKED` | `409` | Trade settlement date falls inside a closed `Entry.Books` period | Unlock the period in Books or record an opening-balance calibration adjustment. |
 | `INVESTMENTS_OUTBOX_DEAD_LETTERED` | `502` | `Entry.Books` rejected an investment event after max retries | Inspect and replay in Outbox Recovery once account mapping or period lock is resolved. |
+| `INVESTMENTS_SCOPE_REQUIRED` | `400` | Reconciliation request omits book/entity or ledger scope | Supply `bookId` or `entityId` and authorized `ledgerId`. |
+| `INVESTMENTS_SCOPE_MISMATCH` | `422` | Supplied book/entity values differ or service entityId differs from bookId | Use one consistent book/entity scope. |
+| `INVESTMENTS_BOOK_SCOPE_FORBIDDEN` | `403` | Requested book does not match the authenticated trusted book scope | Request a book authorized by the current tenant/system scope. |
+| `INVESTMENTS_LEDGER_SCOPE_FORBIDDEN` | `403` | Requested ledger is not authorized or differs from the resolved ledger | Select an authorized ledger. |
+| `INVESTMENTS_INVALID_AS_OF_DATE` | `400` | `asOf` is not a valid calendar `YYYY-MM-DD` date | Correct the date parameter. |
+| `INVESTMENTS_INVALID_MODULE_GUID` | `400` | `moduleGuid` is not a valid UUID | Supply the registered UUID or omit the optional value. |
 
 ---
 
@@ -407,6 +413,7 @@ Base path: `/investments/api/v1`.
 | **Unit — Precision Boundary** | `src/models/investments/precision-boundary.js` | Exact BigInt 8-dp unit & 6-dp price/FX math; zero drift on partial disposals; final-unit remainder absorption. |
 | **Integration — Trades & Negative Settlement** | `apps/investments/service.js`, `app.js` | FIFO lot matching, > 12-month CGT flag, negative net sell settlement (`a77c1489`), `1450` tie-out. |
 | **Architecture & SoD** | `test/architecture/module-registry/*`, `permission-graph.js` | `entry.investments` control account ownership and `SOD-HIGH-03` / `SOD-CRIT-02` enforcement. |
+| **Integration — Scoped Reconciliation** | `test/integration/modules/investments/investments-control-balance-scope.test.js` | Required book/ledger scope, multi-book isolation, as-of cost basis, scoped pending outbox, mounted route fail-closed errors and Books bridge `IN_BALANCE`/`TIMING_DIFFERENCE`/failure statuses. |
 
 ---
 
@@ -427,3 +434,4 @@ Base path: `/investments/api/v1`.
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
 | `1.2` | `2027-01-01` | Published immutable Books v1 schema registrations for buy/sell trades and declared-only trade-settled/dividend/realised-gain vocabulary. | `#1278` |
+| `1.3` | `2027-01-02` | Documented required book/ledger scope, scoped calculation and pending outbox semantics and Books bridge failure behaviour. | `#1126` |
