@@ -13,7 +13,7 @@ import { CROSS_MODULE_CONTRACT_REGISTRY } from '../../../src/models/shared/cross
 test('#1197 & #1131: interaction registry traces every Books command, every supported ledger event, and distinct non-posting interactions with zero drift', () => {
   const result = validateInteractionContractInventory();
   assert.equal(result.valid, true, result.errors.join('\n'));
-  assert.equal(INTERACTION_CONTRACT_REGISTRY_VERSION, '2.2.0');
+  assert.equal(INTERACTION_CONTRACT_REGISTRY_VERSION, '2.3.0');
   assert.equal(result.counts.commands, Object.keys(ACCOUNTING_COMMAND_CONTRACTS).length);
   assert.equal(result.counts.events, SUPPORTED_LEDGER_EVENT_TYPES.length);
   assert.ok(result.counts.nonPosting >= 10, 'Expected distinct non-posting query/acknowledgement/handoff/governance interactions');
@@ -57,6 +57,7 @@ test('#1197 & #1131: interaction registry traces every Books command, every supp
     assert.equal(event.schemaSha256, event.schemaRegistration.schemaSha256);
     assert.equal(event.payloadSchema, event.schemaRegistration.schema);
     assert.equal(event.schemaLifecycleStatus, 'ACTIVE');
+    assert.match(event.currentValidation, /exact ACTIVE immutable \(eventType, eventVersion\) registration/);
     assert.equal(event.currentValidation.includes('pending #1269 AC-03.1'), true);
   }
   assert.ok(INTERACTION_CONTRACT_REGISTRY.some((c) => c.contractId === 'books.governance_audit.v2' && c.version === '2'));
