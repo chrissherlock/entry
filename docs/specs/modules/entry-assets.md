@@ -240,6 +240,10 @@ sequenceDiagram
 
 ---
 
+### Books v1 event payload schema registrations (#1278)
+
+The Books receiver's immutable v1 schema registrations for Assets are published in `src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js`. `ASSET_CAPITALIZED` retains both current producers: direct asset capitalisation and capitalisation of a Payables-originated acquisition request. The latter preserves acquisition-request, source-system, invoice and invoice-line references. `ASSET_DEPRECIATION_POSTED` preserves asset, period and integer-cent amount facts. `ASSET_DISPOSED` preserves cost, accumulated depreciation, proceeds, disposal costs, net book value and gain/loss facts required by the full Books disposal handler. The focused artifact test is `test/contracts/events/payroll-projects-investments-assets-operational-ledger-event-schema-artifacts.test.js`. These artifacts are not runtime-wired; #1269 AC-03.1 owns exact registry lookup.
+
 ## 8. Permissions, Permission Sets, Capability Graph & Actor/Use-Case Diagram
 
 ### 8.1 Capability Catalogue (from `src/models/auth/permission-graph.js`)
@@ -376,6 +380,7 @@ Base path: `/assets/api/v1`.
 
 ---
 
+
 ## 16. Document History
 
 | Version | Date | Summary of Changes | Reference |
@@ -385,3 +390,4 @@ Base path: `/assets/api/v1`.
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
 | `1.2` | `2026-12-31` | Added authenticated Payables capital-purchase receiver (`POST /assets/api/v1/capital-purchase-requests` with `X-Entry-Module-Auth` HMAC verification), Assets-owned `asset_acquisition_requests` & `asset_source_links`, `SINGLE_ASSET`/`SPLIT_ASSETS`/`APPEND_TO_ASSET` capitalisation, rejection/reversal handling, and durable source linkage into downstream `ASSET_CAPITALIZED` Books outbox events. | `#1183` |
+| `1.3` | `2027-01-01` | Published immutable Books v1 event schema registrations for direct and Payables-originated asset capitalisation, depreciation and disposal. | `#1278` |

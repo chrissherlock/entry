@@ -271,6 +271,10 @@ sequenceDiagram
 
 ---
 
+### Books v1 event payload schema registrations (#1278)
+
+The Books receiver's immutable v1 schema registrations for Investments are published in `src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js`. The active `investment.trade_buy` and `investment.trade_sell` producers retain their distinct payloads. The sell schema preserves net settlement (including a negative value), gross proceeds, fees, cost basis and realised gain; it does not reduce the contract to a simple two-account posting. `INVESTMENT_TRADE_SETTLED`, `investment.dividend_received` and `investment.realized_gain` remain `DECLARED_ONLY` because no current producer workflow was verified. These artifacts are not runtime-wired; #1269 AC-03.1 owns exact registry lookup.
+
 ## 8. Permissions, Permission Sets, Capability Graph & Actor/Use-Case Diagram
 
 ### 8.1 Capability Catalogue (from `src/models/auth/permission-graph.js`)
@@ -409,6 +413,7 @@ Base path: `/investments/api/v1`.
 
 ---
 
+
 ## 16. Document History
 
 | Version | Date | Summary of Changes | Reference |
@@ -417,3 +422,4 @@ Base path: `/investments/api/v1`.
 | `0.2` | `2026-12-20` | Audited investment trade, dividend, and realised CGT posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+| `1.2` | `2027-01-01` | Published immutable Books v1 schema registrations for buy/sell trades and declared-only trade-settled/dividend/realised-gain vocabulary. | `#1278` |

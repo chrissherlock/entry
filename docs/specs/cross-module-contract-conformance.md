@@ -110,21 +110,21 @@ Schema classification is based on the actual `buildLedgerEventPayloadSchema()` i
 | `STOCK_INVENTORY_COUNT_ADJUSTED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | generic v1 |
 | `STOCK_INVENTORY_MOVEMENT_REVERSED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1202 | dedicated v1 |
 | `STOCK_INVENTORY_COST_REVALUED` | — (contract-only; no producer) | DECLARED_ONLY | #1205 | dedicated v1 |
-| `PAYROLL_RUN_POSTED` | — (handler/vocabulary only; Payroll uses journal.post_external) | DECLARED_ONLY | #1179 | generic v1 |
-| `PROJECT_COST_ALLOCATED` | apps/projects/service.js · project_events_outbox | IMPLEMENTED | — | generic v1 |
-| `PROJECT_WIP_RECOGNIZED` | — (handler/vocabulary only) | DECLARED_ONLY | #1181 | generic v1 |
-| `PROJECT_ASSET_CAPITALIZED` | — (handler/vocabulary only) | DECLARED_ONLY | #1114 | generic v1 |
-| `INVESTMENT_TRADE_SETTLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1040 | generic v1 |
-| `investment.trade_buy` | apps/investments/service.js · investment_events_outbox | IMPLEMENTED | — | generic v1 |
-| `investment.trade_sell` | apps/investments/service.js · investment_events_outbox | IMPLEMENTED | — | generic v1 |
-| `investment.dividend_received` | — (handler/vocabulary only) | DECLARED_ONLY | #1040 | generic v1 |
-| `investment.realized_gain` | — (handler/vocabulary only) | DECLARED_ONLY | #1040 | generic v1 |
-| `ASSET_CAPITALIZED` | apps/assets/service.js · asset_events_outbox | IMPLEMENTED | — | generic v1 |
-| `ASSET_DEPRECIATION_POSTED` | apps/assets/service.js · asset_events_outbox | IMPLEMENTED | — | generic v1 |
-| `ASSET_DISPOSED` | apps/assets/service.js · asset_events_outbox | IMPLEMENTED | — | generic v1 |
-| `operational.expense` | — (Books/API caller; no first-party satellite producer) | DECLARED_ONLY | #1131 | generic v1 |
-| `operational.revenue` | — (Books/API caller; no first-party satellite producer) | DECLARED_ONLY | #1131 | generic v1 |
-| `operational.transfer` | — (Books/API caller; no first-party satellite producer) | DECLARED_ONLY | #1131 | generic v1 |
+| `PAYROLL_RUN_POSTED` | — (handler/vocabulary only; Payroll uses `journal.post_external`) | DECLARED_ONLY | #1179 | dedicated v1 |
+| `PROJECT_COST_ALLOCATED` | `apps/projects/service.js` · `project_events_outbox` | IMPLEMENTED | — | dedicated v1 |
+| `PROJECT_WIP_RECOGNIZED` | — (handler/vocabulary only) | DECLARED_ONLY | #1181 | dedicated v1 |
+| `PROJECT_ASSET_CAPITALIZED` | — (handler/vocabulary only) | DECLARED_ONLY | #1114 | dedicated v1 |
+| `INVESTMENT_TRADE_SETTLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1040 | dedicated v1 |
+| `investment.trade_buy` | `apps/investments/service.js` · `investment_events_outbox` | IMPLEMENTED | — | dedicated v1 |
+| `investment.trade_sell` | `apps/investments/service.js` · `investment_events_outbox` | IMPLEMENTED | — | dedicated v1 |
+| `investment.dividend_received` | — (handler/vocabulary only) | DECLARED_ONLY | #1040 | dedicated v1 |
+| `investment.realized_gain` | — (handler/vocabulary only) | DECLARED_ONLY | #1040 | dedicated v1 |
+| `ASSET_CAPITALIZED` | `apps/assets/service.js` · `asset_events_outbox` (direct + Payables acquisition capitalisation) | IMPLEMENTED | — | dedicated v1 |
+| `ASSET_DEPRECIATION_POSTED` | `apps/assets/service.js` · `asset_events_outbox` | IMPLEMENTED | — | dedicated v1 |
+| `ASSET_DISPOSED` | `apps/assets/service.js` · `asset_events_outbox` | IMPLEMENTED | — | dedicated v1 |
+| `operational.expense` | — (Books/API caller; no first-party satellite producer) | DECLARED_ONLY | #1131 | dedicated v1 |
+| `operational.revenue` | — (Books/API caller; no first-party satellite producer) | DECLARED_ONLY | #1131 | dedicated v1 |
+| `operational.transfer` | — (Books/API caller; no first-party satellite producer) | DECLARED_ONLY | #1131 | dedicated v1 |
 
 #### AC-02.2 published immutable schema artifacts — Stock
 
@@ -283,7 +283,7 @@ The current runtime supports only event version `1`. The Books controller valida
 
 | Event type | Current supported version | Current schema identifier | Approved target lookup |
 |---|---:|---|---|
-| `PROJECT_COST_ALLOCATED` | `1` | `entry://schemas/books/ledger-event/project.cost.allocated/v1` | `(PROJECT_COST_ALLOCATED, 1)` |
+| `PROJECT_COST_ALLOCATED` | `1` | `entry://schemas/books/ledger-event/projects.cost.allocated/v1` | `(PROJECT_COST_ALLOCATED, 1)` |
 | `STOCK_INVENTORY_MOVEMENT_REVERSED` | `1` | `entry://schemas/books/ledger-event/stock.inventory.movement.reversed/v1` | `(STOCK_INVENTORY_MOVEMENT_REVERSED, 1)` |
 | `STOCK_INVENTORY_COST_REVALUED` | `1` | `entry://schemas/books/ledger-event/stock.inventory.cost.revalued/v1` | `(STOCK_INVENTORY_COST_REVALUED, 1)` |
 | Event type without a dedicated schema registration | `1` currently passes the generic v1 schema builder | Generated slug-based `/v1` schema ID using generic payload rules | Not conformant to ADR-0037; explicit registration required under #1269. Posting Rule resolution separately rejects unmapped event types before posting. |
@@ -523,3 +523,29 @@ Ten explicit source-controlled Books schema registrations are published in `src/
 - Cash application, provision and write-off schemas preserve their exact source record IDs and integer-cent amount fields. Nullable/optional customer scope and the empty default risk class remain valid source variants.
 
 Publication does not change producer code, Posting Rules, accounting treatment, delivery or runtime validation. Runtime exact-pair lookup and generic-fallback removal remain #1269 AC-03.1.
+
+#### AC-02.2 published immutable schema artifacts — Payroll, Projects, Investments, Assets and operational
+
+Issue #1278 publishes fifteen immutable source-controlled (eventType, eventVersion: 1) registrations in `src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js`. The artifacts have unique contract/schema IDs, pinned SHA-256 digests, domain ownership, Books receiver evidence and truthful producer dispositions. The matching contract test is `test/contracts/events/payroll-projects-investments-assets-operational-ledger-event-schema-artifacts.test.js`.
+
+| Event type | Schema ID | Implementation status | Producer |
+|---|---|---|---|
+| `PAYROLL_RUN_POSTED` | `entry://schemas/books/ledger-event/payroll.run.posted/v1` | DECLARED_ONLY | None; Payroll uses `journal.post_external` |
+| `PROJECT_COST_ALLOCATED` | `entry://schemas/books/ledger-event/project.cost.allocated/v1` | IMPLEMENTED | `apps/projects/service.js` |
+| `PROJECT_WIP_RECOGNIZED` | `entry://schemas/books/ledger-event/projects.wip.recognized/v1` | DECLARED_ONLY | None verified |
+| `PROJECT_ASSET_CAPITALIZED` | `entry://schemas/books/ledger-event/projects.asset.capitalized/v1` | DECLARED_ONLY | None verified |
+| `INVESTMENT_TRADE_SETTLED` | `entry://schemas/books/ledger-event/investments.trade.settled/v1` | DECLARED_ONLY | None verified |
+| `investment.trade_buy` | `entry://schemas/books/ledger-event/investments.trade.buy/v1` | IMPLEMENTED | `apps/investments/service.js` |
+| `investment.trade_sell` | `entry://schemas/books/ledger-event/investments.trade.sell/v1` | IMPLEMENTED | `apps/investments/service.js` |
+| `investment.dividend_received` | `entry://schemas/books/ledger-event/investments.dividend.received/v1` | DECLARED_ONLY | None verified |
+| `investment.realized_gain` | `entry://schemas/books/ledger-event/investments.realized.gain/v1` | DECLARED_ONLY | None verified |
+| `ASSET_CAPITALIZED` | `entry://schemas/books/ledger-event/assets.capitalized/v1` | IMPLEMENTED | Direct Assets capitalisation and Payables-originated acquisition capitalisation |
+| `ASSET_DEPRECIATION_POSTED` | `entry://schemas/books/ledger-event/assets.depreciation.posted/v1` | IMPLEMENTED | `apps/assets/service.js` |
+| `ASSET_DISPOSED` | `entry://schemas/books/ledger-event/assets.disposed/v1` | IMPLEMENTED | `apps/assets/service.js` |
+| `operational.expense` | `entry://schemas/books/ledger-event/operational.expense/v1` | DECLARED_ONLY | Books/API caller only |
+| `operational.revenue` | `entry://schemas/books/ledger-event/operational.revenue/v1` | DECLARED_ONLY | Books/API caller only |
+| `operational.transfer` | `entry://schemas/books/ledger-event/operational.transfer/v1` | DECLARED_ONLY | Books/API caller only |
+
+The two distinct `ASSET_CAPITALIZED` producers are preserved in one schema because both emit the same event name and compatible required core fields; the acquisition-request variant retains its Payables invoice/source references. The Investments sell contract retains signed net settlement, gross proceeds, fees, cost basis and realised gain facts. Producerless declarations keep an open payload boundary with no invented required producer fields; only optional account identifiers read by the Books handlers are described.
+
+Publication does not alter producer code, Posting Rules, accounting treatment, delivery or runtime validation. Exact-pair runtime lookup and generic-fallback removal remain #1269 AC-03.1.

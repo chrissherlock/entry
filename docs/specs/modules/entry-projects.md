@@ -275,6 +275,10 @@ The EVM/PoC result currently computes `earnedRevenueCents`, `underbillingAssetCe
 
 ---
 
+### Books v1 event payload schema registrations (#1278)
+
+The Books receiver's immutable v1 schema registrations for Projects are published in `src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js`. `PROJECT_COST_ALLOCATED` preserves the current producer facts: project, WBS element, cost entry, cost type, effective treatment and integer-cent amount. `PROJECT_WIP_RECOGNIZED` and `PROJECT_ASSET_CAPITALIZED` remain `DECLARED_ONLY` because no current producer call site was verified. This publication does not decide or change the unresolved #1181 WIP/cost accounting treatment, nor does it introduce a Projects asset-commissioning producer. These artifacts are not runtime-wired; #1269 AC-03.1 owns exact registry lookup.
+
 ## 8. Permissions, Permission Sets, Capability Graph & Actor/Use-Case Diagram
 
 ### 8.1 Capability Catalogue (from `src/models/auth/permission-graph.js`)
@@ -414,6 +418,7 @@ Base path: `/projects/api/v1`.
 
 ---
 
+
 ## 16. Document History
 
 | Version | Date | Summary of Changes | Reference |
@@ -422,3 +427,4 @@ Base path: `/projects/api/v1`.
 | `0.2` | `2026-12-20` | Audited project cost allocation and PoC revenue recognition posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+| `1.2` | `2027-01-01` | Published immutable Books v1 schema registration for Projects cost allocation and declared-only WIP/asset-capitalisation vocabulary. | `#1278` |

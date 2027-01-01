@@ -296,6 +296,10 @@ sequenceDiagram
 
 ---
 
+### Books v1 event payload schema registrations (#1278)
+
+The Books receiver's immutable v1 schema registration for Payroll vocabulary is published in `src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js`. `PAYROLL_RUN_POSTED` remains `DECLARED_ONLY`: the current Payroll run and calculation-batch posting paths use Books `journal.post_external`, and no current `PAYROLL_RUN_POSTED` Books ledger-event producer was verified. The declaration records only the optional account identifiers read by the legacy Books handler; it does not invent a Payroll event payload or change the direct journal-posting workflow. The artifact is not runtime-wired; #1269 AC-03.1 owns exact registry lookup.
+
 ## 8. Permissions, Permission Sets, Capability Graph & Actor/Use-Case Diagram
 
 ### 8.1 Capability Catalogue (from `src/models/auth/permission-graph.js`)
@@ -453,6 +457,7 @@ Base path: `/payroll/api/v1`.
 | `0.3` | `2026-12-22` | Clarified Payroll source-of-truth, evidence-backed calculation snapshots, and Novated deduction acknowledgement contract. | `#529`, `#530`, `#541` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+| `1.2` | `2027-01-01` | Documented the Books `PAYROLL_RUN_POSTED` v1 receiver-only schema declaration and confirmed the current Payroll direct journal-posting path. | `#1278` |
 
 
 ## Background acknowledgement worker and tenant lifecycle — 2026-12-29
