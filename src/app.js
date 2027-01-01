@@ -2735,6 +2735,9 @@ export function createApp(dbOrCatalog, options = {}) {
       return resolveLocalErpIdentity(dbOrCatalog).erpGuid;
     },
     getLedgerId,
+  };
+  const producerIdentityOpts = {
+    ...erpAppOpts,
     resolveModuleGuid: (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: isMultiDb }),
   };
   const leaseApp = createLeaseApp(erpAppOpts);
@@ -2744,12 +2747,12 @@ export function createApp(dbOrCatalog, options = {}) {
   delete stockAppOpts.resolveEntryLedger;
   const stockApp = createStockApp(stockAppOpts);
   const payrollApp = createPayrollApp(erpAppOpts);
-  const payablesApp = createPayablesApp(erpAppOpts);
-  const receivablesApp = createReceivablesApp(erpAppOpts);
+  const payablesApp = createPayablesApp(producerIdentityOpts);
+  const receivablesApp = createReceivablesApp(producerIdentityOpts);
   const taxApp = createTaxApp(erpAppOpts);
-  const projectsApp = createProjectsApp(erpAppOpts);
-  const investmentsApp = createInvestmentsApp(erpAppOpts);
-  const assetsApp = createAssetsApp(erpAppOpts);
+  const projectsApp = createProjectsApp(producerIdentityOpts);
+  const investmentsApp = createInvestmentsApp(producerIdentityOpts);
+  const assetsApp = createAssetsApp(producerIdentityOpts);
   const leasingApp = createLeasingRouter(erpAppOpts);
   const SATELLITE_API_PREFIXES = [
     '/leases/api/v1',
