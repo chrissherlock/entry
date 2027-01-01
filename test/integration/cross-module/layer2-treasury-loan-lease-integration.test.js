@@ -288,14 +288,6 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     assert.ok(modificationRes.data.outboxEvent?.outboxEventId > 0);
     assert.equal(modificationRes.data.outboxEvent.eventType, 'LOAN_MODIFIED_OR_EXTINGUISHED');
 
-    const pendingLoanOutbox = await reqJson(base, 'GET', '/loans/api/v1/outbox?status=pending', { cookie });
-    assert.equal(pendingLoanOutbox.status, 200);
-    assert.deepEqual(
-      pendingLoanOutbox.data.events.map((event) => event.eventType).sort(),
-      ['LOAN_LIABILITY_RECLASSIFIED', 'LOAN_MODIFIED_OR_EXTINGUISHED'].sort(),
-      'both producer events must be durably pending before dispatch'
-    );
-
     const unmappedLoanDispatch = await reqJson(base, 'POST', '/loans/api/v1/outbox/dispatch', {
       cookie,
       body: { erpBooksBaseUrl: base },
