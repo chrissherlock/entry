@@ -17,6 +17,7 @@ import {
 import { createLedger } from '../models/ledger/ledger.js';
 import { actorHasPermission } from '../models/auth/permissions.js';
 import { resolveCanonicalModuleId } from '../models/shared/module-registry.js';
+import { assertRegisteredBooksProducerGuid } from '../models/shared/producer-module-identity.js';
 import { recordCurrentTraceEvent, runWithCurrentTraceSpan, setCurrentTraceContext } from '../middleware/request-tracing.js';
 
 export function resolveRequestLedger(db, requestContext, createLedgerFactory = createLedger) {
@@ -162,6 +163,25 @@ export function createLedgerEventsRouter({
     );
     const eventProducer = resolveEventNamespaceOwner(body.eventType, eventVersion);
     const canonicalSource = resolveCanonicalModuleId(sourceSystem, { allowExternal: false });
+    const producerModuleType = {
+      'entry.assets': 'assets',
+      'entry.investments': 'investments',
+      'entry.projects': 'projects',
+      'entry.books.ap': 'payables',
+      'entry.books.ar': 'receivables',
+    }[canonicalSource];
+    if (eventProducer && canonicalSource === eventProducer && producerModuleType) {
+      try {
+        assertRegisteredBooksProducerGuid(req, producerModuleType, sourceModuleGuid || '', {
+          catalogMode: Boolean(req.system?.erpGuid),
+        });
+      } catch (error) {
+        return res.status(error.status || 403).json({
+          error: error.message,
+          code: error.code || 'BOOKS_PRODUCER_MODULE_GUID_MISMATCH',
+        });
+      }
+    }
     const authenticatedModuleEvent = Boolean(
       verifiedModuleProducer && eventProducer && canonicalSource === eventProducer
     );
