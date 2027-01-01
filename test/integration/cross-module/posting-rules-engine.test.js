@@ -271,6 +271,10 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       externalRef: 'AR-1001',
       payload: {
         invoiceId: 3000,
+        invoiceType: 'INVOICE',
+        invoiceNumber: 'AR-1001',
+        customerId: 300,
+        currency: 'AUD',
         amountCents: 11000, subtotalCents: 10000, taxCents: 1000,
         taxTreatment: 'TAX_EXCLUSIVE',
         lines: [{ sourceLineId: 300, lineNumber: 1, amountCents: 10000, taxCode: 'GST' }],
