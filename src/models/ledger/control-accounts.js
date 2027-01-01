@@ -172,6 +172,31 @@ export const MODULE_CONTROL_ACCOUNT_PATTERNS = Object.freeze({
   ],
   'entry.pay': [
     {
+      role: 'NET_PAY_LIABILITY',
+      match: /net\s+pay\s+(clearing|liabilit|payable)|\bnet\s+pay\b/i,
+      types: ['liability'],
+    },
+    {
+      role: 'PAYG_WITHHOLDING_LIABILITY',
+      match: /payg.*(withhold|payable|liabilit|clearing)/i,
+      types: ['liability'],
+    },
+    {
+      role: 'SUPERANNUATION_LIABILITY',
+      match: /superannuation.*(clearing|payable|liabilit)|super\s+payable/i,
+      types: ['liability'],
+    },
+    {
+      role: 'PAYROLL_TAX_LIABILITY',
+      match: /payroll\s+tax.*(payable|liabilit|clearing)/i,
+      types: ['liability'],
+    },
+    {
+      role: 'NOVATED_PRETAX_DEDUCTION_LIABILITY',
+      match: /novated.*(pretax|pre.?tax).*(liabilit|payable|clearing)/i,
+      types: ['liability'],
+    },
+    {
       role: 'PAYROLL_CLEARING',
       match: /payroll\s+clearing|payg.*clearing|superannuation\s+clearing|novated\s+deduction\s+clearing/i,
       types: ['liability'],

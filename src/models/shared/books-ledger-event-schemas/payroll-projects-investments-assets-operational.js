@@ -73,18 +73,6 @@ const DECLARED_ONLY_EVIDENCE = [
 ];
 
 export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATIONS = deepFreeze({
-  PAYROLL_RUN_POSTED: registration({
-    contractId: 'books.event.payroll.run.posted.v1',
-    eventType: 'PAYROLL_RUN_POSTED',
-    schemaId: 'entry://schemas/books/ledger-event/payroll.run.posted/v1',
-    schemaSha256: '584b6ea4c16e39d909875dccc84218c21a8fed669daefb18c1b56075b99b9e1a',
-    businessOwner: 'entry.pay',
-    implementationStatus: 'DECLARED_ONLY',
-    producers: [],
-    evidence: [...DECLARED_ONLY_EVIDENCE, 'apps/payroll/payroll-service.js::journal.post_external'],
-    schema: schema('PAYROLL_RUN_POSTED', receiverAccountProperties, [], true),
-  }),
-
   PROJECT_COST_ALLOCATED: registration({
     contractId: 'books.event.projects.cost.allocated.v1',
     eventType: 'PROJECT_COST_ALLOCATED',

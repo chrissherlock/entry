@@ -71,7 +71,6 @@ const producerPayloads = {
 };
 
 const declaredOnly = [
-  'PAYROLL_RUN_POSTED',
   'PROJECT_WIP_RECOGNIZED',
   'PROJECT_ASSET_CAPITALIZED',
   'INVESTMENT_TRADE_SETTLED',
@@ -84,7 +83,7 @@ const declaredOnly = [
 
 test('#1278 AC-01: all nineteen domain registrations have unique immutable event/schema identities', () => {
   const entries = Object.values(REGISTRATIONS);
-  assert.equal(entries.length, 20);
+  assert.equal(entries.length, 19);
   assert.deepEqual(entries.map((entry) => entry.eventType).sort(), [
     ...Object.keys(producerPayloads), ...declaredOnly, 'PROJECT_COST_ALLOCATED',
   ].sort());

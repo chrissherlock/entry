@@ -316,6 +316,7 @@ export function createAccountingCommands(
         result = created;
       } else if (cleanType === 'journal.post_external') {
         const referenceTag = cleanSource && cleanExtRef ? `${cleanSource}:${cleanExtRef}` : payload.reference || '';
+        const externalModuleKey = /^entry\.[a-z0-9_.-]+$/i.test(cleanSource) ? cleanSource : '';
         const created = ledger.createJournalEntry(
           {
             ...payload,
@@ -323,7 +324,10 @@ export function createAccountingCommands(
             reference: payload.reference || referenceTag,
           },
           activeLedger.id,
-          actor
+          actor,
+          externalModuleKey
+            ? { trustedModuleProducer: true, channel: 'SUBLEDGER_API', moduleKey: externalModuleKey }
+            : undefined
         );
         resourceType = 'journal_entry';
         resourceId = Number(created?.id || 0) || null;

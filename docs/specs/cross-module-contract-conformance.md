@@ -571,7 +571,7 @@ Issue #1278 publishes fifteen immutable source-controlled (eventType, eventVersi
 
 | Event type | Schema ID | Implementation status | Producer |
 |---|---|---|---|
-| `PAYROLL_RUN_POSTED` | `entry://schemas/books/ledger-event/payroll.run.posted/v1` | DECLARED_ONLY | None; Payroll uses `journal.post_external` |
+| `PAYROLL_RUN_POSTED` | retired event declaration (#1179) | RETIRED | Payroll uses the canonical durable `payroll_posting_operations` + Books `journal.post_external` command path; receiver rejects with `PAYROLL_EVENT_TYPE_RETIRED` |
 | `PROJECT_COST_ALLOCATED` v2 | `entry://schemas/books/ledger-event/project.cost.allocated/v2` | IMPLEMENTED | `apps/projects/service.js::recordCostEntry()` (legacy v1 remains compatibility-only) |
 | `PROJECT_BILLABLE_WIP_ACCUMULATED` | `entry://schemas/books/ledger-event/project.billable.wip.accumulated/v1` | IMPLEMENTED | `apps/projects/service.js::accumulateBillableWip()` |
 | `PROJECT_BILLABLE_WIP_RELEASED` | `entry://schemas/books/ledger-event/project.billable.wip.released/v1` | IMPLEMENTED | `apps/projects/service.js::releaseBillableWip()` |
