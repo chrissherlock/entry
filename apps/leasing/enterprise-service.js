@@ -445,7 +445,7 @@ export function createLeasingEnterpriseService(db) {
       ...input,
       accountingStandard: input.accountingStandard || c.accounting_standard || 'AASB16_IFRS16',
     });
-    if (res.remeasured) {
+    if (res.remeasured && Number(res.liabilityAdjustmentCents || 0) !== 0) {
       enqueueOutbox(db, {
         contractId: c.id,
         eventType: 'LEASE_MODIFIED_OR_REMEASURED',
@@ -2422,27 +2422,52 @@ export function createLeasingEnterpriseService(db) {
     }
 
     const activeContracts = db
-      .prepare(`SELECT id, role, entity_id, ledger_id FROM lease_contracts WHERE ${clauses.join(' AND ')}`)
+      .prepare(
+        `SELECT id, role, entity_id, ledger_id, currency, functional_currency, initial_fx_rate
+         FROM lease_contracts WHERE ${clauses.join(' AND ')}`
+      )
       .all(...params);
 
     let leaseLiabilityCents = 0;
+    let leaseLiabilityCurrentCents = 0;
+    let leaseLiabilityNonCurrentCents = 0;
     let rouAssetCents = 0;
 
     for (const c of activeContracts) {
-      const latestSched = db
+      const scheduleRows = db
         .prepare(
-          `SELECT closing_liability_cents AS closingLiabilityCents,
-                  closing_rou_asset_cents AS closingRouAssetCents
-           FROM lease_accounting_schedules
-           WHERE contract_id = ? AND is_active = 1 AND period_date <= ?
-           ORDER BY period_date DESC, period_no DESC
-           LIMIT 1`
+          `SELECT * FROM lease_accounting_schedules
+           WHERE contract_id = ? AND is_active = 1
+           ORDER BY period_date ASC, period_no ASC`
+        )
+        .all(c.id);
+      const pastRows = scheduleRows.filter(
+        (row) => String(row.period_date || '').slice(0, 10) <= cleanDate
+      );
+      const latestSched = pastRows[pastRows.length - 1] || null;
+      const histRate = Number(c.initial_fx_rate || 1) > 0 ? Number(c.initial_fx_rate || 1) : 1;
+      const latestFx = db
+        .prepare(
+          `SELECT closing_fx_rate AS closingFxRate
+           FROM lease_fx_remeasurements
+           WHERE contract_id = ? AND as_of_date <= ?
+           ORDER BY as_of_date DESC, id DESC LIMIT 1`
         )
         .get(c.id, cleanDate);
+      const closingRate = latestFx ? Number(latestFx.closingFxRate || histRate) : histRate;
+
+      let liabilityForeignCents = 0;
+      let currentForeignCents = 0;
+      let nonCurrentForeignCents = 0;
+      let rouForeignCents = 0;
 
       if (latestSched) {
-        leaseLiabilityCents += Number(latestSched.closingLiabilityCents || 0);
-        rouAssetCents += Number(latestSched.closingRouAssetCents || 0);
+        liabilityForeignCents = Number(latestSched.closing_liability_cents || 0);
+        rouForeignCents = Number(latestSched.closing_rou_asset_cents || 0);
+        const split = computeCurrentNonCurrentSplit(scheduleRows, cleanDate);
+        currentForeignCents = Math.max(0, Number(split.currentLiabilityCents || 0));
+        nonCurrentForeignCents = Math.max(0, Number(split.nonCurrentLiabilityCents || 0));
+        liabilityForeignCents = currentForeignCents + nonCurrentForeignCents;
       } else {
         // Fallback: latest classification initial values or posted/pending commencement outbox events
         const latestClass = db
@@ -2454,8 +2479,10 @@ export function createLeasingEnterpriseService(db) {
           )
           .get(c.id);
         if (latestClass) {
-          leaseLiabilityCents += Number(latestClass.pvMlpCents || 0);
-          rouAssetCents += Number(latestClass.initialRouAssetCents || 0);
+          liabilityForeignCents = Number(latestClass.pvMlpCents || 0);
+          rouForeignCents = Number(latestClass.initialRouAssetCents || 0);
+          currentForeignCents = 0;
+          nonCurrentForeignCents = liabilityForeignCents;
         } else if (String(c.role || 'LESSEE').toUpperCase() === 'LESSEE') {
           const commEvents = db
             .prepare(
@@ -2470,8 +2497,9 @@ export function createLeasingEnterpriseService(db) {
               const p = JSON.parse(ev.payload_json || '{}');
               const amt = Number(p.amountCents || Math.round(Number(p.amount || 0) * 100) || 0);
               if (amt > 0) {
-                leaseLiabilityCents += amt;
-                rouAssetCents += amt;
+                liabilityForeignCents += amt;
+                rouForeignCents += amt;
+                nonCurrentForeignCents += amt;
               }
             } catch {
               // ignore malformed payload
@@ -2479,6 +2507,16 @@ export function createLeasingEnterpriseService(db) {
           }
         }
       }
+
+      const totalLiabilityCents = Math.round(liabilityForeignCents * closingRate);
+      const currentLiabilityCents = Math.round(currentForeignCents * closingRate);
+      const nonCurrentLiabilityCents = totalLiabilityCents - currentLiabilityCents;
+      const rouFunctionalCents = Math.round(rouForeignCents * histRate);
+
+      leaseLiabilityCents += totalLiabilityCents;
+      leaseLiabilityCurrentCents += currentLiabilityCents;
+      leaseLiabilityNonCurrentCents += nonCurrentLiabilityCents;
+      rouAssetCents += rouFunctionalCents;
     }
 
     // Novated packaging pool is an account/profile aggregate, not a deed balance.
@@ -2521,61 +2559,123 @@ export function createLeasingEnterpriseService(db) {
       )
       .all(...outboxParams);
 
-    let pendingLeaseCount = 0;
-    let pendingLeaseNetCents = 0;
+    const pendingRoleTotals = {
+      LEASE_LIABILITY: { count: 0, netCents: 0 },
+      LEASE_LIABILITY_CURRENT: { count: 0, netCents: 0 },
+      LEASE_LIABILITY_NON_CURRENT: { count: 0, netCents: 0 },
+      ROU_ASSET: { count: 0, netCents: 0 },
+    };
     let pendingNovatedCount = 0;
-    let pendingNovatedNetCents = 0;
+    const pendingNovatedNetCents = 0;
+    const addPendingRole = (role, netCents = 0) => {
+      const entry = pendingRoleTotals[role];
+      if (!entry) return;
+      entry.count += 1;
+      entry.netCents += Number(netCents || 0);
+    };
 
     for (const ev of pendingEvents) {
-      let amt = 0;
+      let p = {};
       try {
-        const p = JSON.parse(ev.payloadJson || '{}');
-        amt = Number(p.amountCents || Math.round(Number(p.amount || 0) * 100) || 0);
+        p = JSON.parse(ev.payloadJson || '{}');
       } catch {
-        // ignore
+        p = {};
       }
       const et = String(ev.eventType || '').toUpperCase();
       if (et.includes('NOVATED') || et.includes('PACKAGING')) {
+        // Novated profile-pool movements remain outside this reconciliation contract;
+        // track the pending count without attributing a net delay to the pool role.
         pendingNovatedCount += 1;
-        pendingNovatedNetCents += amt;
-      } else {
-        pendingLeaseCount += 1;
-        pendingLeaseNetCents += amt;
+        continue;
+      }
+      if (et === 'LEASE_MODIFIED_OR_REMEASURED') {
+        let liabilityDelta = 0;
+        let rouDelta = 0;
+        if (p.aasb121FxRemeasurement === true) {
+          liabilityDelta = -Number(p.unrealizedFxGainLossCents || 0);
+        } else if (p.remeasured === true && p.liabilityAdjustmentCents !== undefined) {
+          liabilityDelta = Number(p.liabilityAdjustmentCents || 0);
+          rouDelta = liabilityDelta;
+        } else {
+          liabilityDelta = Number(p.liabilityAdjustmentCents || 0);
+          rouDelta = Number(p.rouAdjustmentCents || 0);
+        }
+        addPendingRole('LEASE_LIABILITY', liabilityDelta);
+        addPendingRole('LEASE_LIABILITY_NON_CURRENT', liabilityDelta);
+        addPendingRole('ROU_ASSET', rouDelta);
+      } else if (et === 'LEASE_CASUALTY_OR_TERMINATED') {
+        const liabilityDelta = Number(p.liabilityAdjustmentCents || 0);
+        const rouDelta = Number(p.rouAdjustmentCents || 0);
+        addPendingRole('LEASE_LIABILITY', liabilityDelta);
+        addPendingRole('LEASE_LIABILITY_NON_CURRENT', liabilityDelta);
+        addPendingRole('ROU_ASSET', rouDelta);
+      } else if (et === 'LEASE_LIABILITY_RECLASSIFIED') {
+        const amount = Number(p.amountCents || 0);
+        addPendingRole('LEASE_LIABILITY', 0);
+        addPendingRole('LEASE_LIABILITY_CURRENT', amount);
+        addPendingRole('LEASE_LIABILITY_NON_CURRENT', -amount);
+      } else if (['LEASE.COMMENCED', 'LEASE_COMMENCED', 'LEASE.ACCEPTED'].includes(et)) {
+        if (String(p.role || 'LESSEE').toUpperCase() === 'LESSEE') {
+          const amt = Number(p.amountCents || Math.round(Number(p.amount || 0) * 100) || 0);
+          addPendingRole('LEASE_LIABILITY', amt);
+          addPendingRole('LEASE_LIABILITY_NON_CURRENT', amt);
+          addPendingRole('ROU_ASSET', amt);
+        }
       }
     }
+
+    const formatBalanceEntry = (role, subledgerBalanceCents, activeCount, pendingCount, pendingNetCents) => ({
+      controlAccountRole: role,
+      subledgerBalanceCents,
+      subledgerBalance: Number((subledgerBalanceCents / 100).toFixed(2)),
+      activeContractCount: activeCount,
+      pendingOutboxCount: pendingCount,
+      pendingOutboxNetCents: pendingNetCents,
+      pendingOutboxNetAmount: Number((pendingNetCents / 100).toFixed(2)),
+    });
 
     return {
       asOfDate: cleanDate,
       moduleKey: 'entry.lease',
       moduleGuid: moduleGuid || null,
+      ledgerId: ledgerId !== null && ledgerId !== undefined && ledgerId !== '' ? Number(ledgerId) : null,
+      entityId: entityId || null,
       balances: [
-        {
-          controlAccountRole: 'LEASE_LIABILITY',
-          subledgerBalanceCents: leaseLiabilityCents,
-          subledgerBalance: Number((leaseLiabilityCents / 100).toFixed(2)),
-          activeContractCount: activeContracts.length,
-          pendingOutboxCount: pendingLeaseCount,
-          pendingOutboxNetCents: pendingLeaseNetCents,
-          pendingOutboxNetAmount: Number((pendingLeaseNetCents / 100).toFixed(2)),
-        },
-        {
-          controlAccountRole: 'ROU_ASSET',
-          subledgerBalanceCents: rouAssetCents,
-          subledgerBalance: Number((rouAssetCents / 100).toFixed(2)),
-          activeContractCount: activeContracts.length,
-          pendingOutboxCount: pendingLeaseCount,
-          pendingOutboxNetCents: pendingLeaseNetCents,
-          pendingOutboxNetAmount: Number((pendingLeaseNetCents / 100).toFixed(2)),
-        },
-        {
-          controlAccountRole: 'NOVATED_PACKAGING_POOL',
-          subledgerBalanceCents: novatedPoolCents,
-          subledgerBalance: Number((novatedPoolCents / 100).toFixed(2)),
-          activeContractCount: novatedActiveDeedCount,
-          pendingOutboxCount: pendingNovatedCount,
-          pendingOutboxNetCents: pendingNovatedNetCents,
-          pendingOutboxNetAmount: Number((pendingNovatedNetCents / 100).toFixed(2)),
-        },
+        formatBalanceEntry(
+          'LEASE_LIABILITY',
+          leaseLiabilityCents,
+          activeContracts.length,
+          pendingRoleTotals.LEASE_LIABILITY.count,
+          pendingRoleTotals.LEASE_LIABILITY.netCents
+        ),
+        formatBalanceEntry(
+          'LEASE_LIABILITY_CURRENT',
+          leaseLiabilityCurrentCents,
+          activeContracts.length,
+          pendingRoleTotals.LEASE_LIABILITY_CURRENT.count,
+          pendingRoleTotals.LEASE_LIABILITY_CURRENT.netCents
+        ),
+        formatBalanceEntry(
+          'LEASE_LIABILITY_NON_CURRENT',
+          leaseLiabilityNonCurrentCents,
+          activeContracts.length,
+          pendingRoleTotals.LEASE_LIABILITY_NON_CURRENT.count,
+          pendingRoleTotals.LEASE_LIABILITY_NON_CURRENT.netCents
+        ),
+        formatBalanceEntry(
+          'ROU_ASSET',
+          rouAssetCents,
+          activeContracts.length,
+          pendingRoleTotals.ROU_ASSET.count,
+          pendingRoleTotals.ROU_ASSET.netCents
+        ),
+        formatBalanceEntry(
+          'NOVATED_PACKAGING_POOL',
+          novatedPoolCents,
+          novatedActiveDeedCount,
+          pendingNovatedCount,
+          pendingNovatedNetCents
+        ),
       ],
     };
   }

@@ -167,6 +167,26 @@ const RAW_ROLES = [
     scopeDimensions: ['ledger'],
     cardinality: '1..N',
   }),
+  defineRole({
+    roleId: 'leasing.lease_liability_current',
+    canonicalOwner: 'entry.lease',
+    accountType: 'liability',
+    isContra: false,
+    moduleInstanceGuidRequired: false,
+    scopeDimensions: ['ledger'],
+    cardinality: '1..N',
+    templateHint: { code: '2440', name: 'Lease Liability - Current' },
+  }),
+  defineRole({
+    roleId: 'leasing.lease_liability_non_current',
+    canonicalOwner: 'entry.lease',
+    accountType: 'liability',
+    isContra: false,
+    moduleInstanceGuidRequired: false,
+    scopeDimensions: ['ledger'],
+    cardinality: '1..N',
+    templateHint: { code: '2450', name: 'Lease Liability - Non-Current' },
+  }),
 ];
 
 export const CANONICAL_CONTROL_ACCOUNT_ROLES = Object.freeze(

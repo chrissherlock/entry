@@ -16,7 +16,7 @@ import { createModuleMutationAuditMiddleware } from '../../src/models/shared/mod
 import { fileURLToPath } from 'node:url';
 import expressPkg from 'express';
 import { createTrustedIdentityContext, isTrustedIdentityContext } from '../../packages/shared-identity/index.js';
-import { normalizeHttpError, withTransaction } from '../../packages/shared-runtime/index.js';
+import { HttpError, normalizeHttpError, withTransaction } from '../../packages/shared-runtime/index.js';
 import {
   getLocalConfig,
   mountStandardModuleEndpoints,
@@ -1239,14 +1239,33 @@ export function createLeasingRouter({
 
   // Standardized Tier 3 Subledger Control Account Reconciliation Endpoint (v1.1.0)
   router.get('/api/v1/reconciliation/control-balances', (req, res) => {
+    const rawAsOf = req.query.asOf !== undefined && req.query.asOf !== ''
+      ? String(req.query.asOf).trim()
+      : new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawAsOf) ||
+        Number.isNaN(new Date(`${rawAsOf}T00:00:00.000Z`).getTime()) ||
+        new Date(`${rawAsOf}T00:00:00.000Z`).toISOString().slice(0, 10) !== rawAsOf) {
+      throw new HttpError('Query parameter "asOf" must be a valid YYYY-MM-DD date.', 400, 'INVALID_AS_OF_DATE');
+    }
+    const rawModuleGuid = req.query.moduleGuid || req.headers['x-module-guid'] || null;
+    const moduleGuid = rawModuleGuid ? String(rawModuleGuid).trim() : null;
+    if (moduleGuid && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(moduleGuid)) {
+      throw new HttpError('moduleGuid must be a valid UUID when provided.', 400, 'INVALID_MODULE_GUID');
+    }
+    const rawLedgerId = req.query.ledgerId ?? req.headers['x-ledger-id'] ?? null;
+    let ledgerId = null;
+    if (rawLedgerId !== null && rawLedgerId !== undefined && String(rawLedgerId).trim() !== '') {
+      ledgerId = Number(rawLedgerId);
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        throw new HttpError('Query/header ledgerId must be a positive integer when provided.', 400, 'INVALID_LEDGER_ID');
+      }
+    }
+    const rawEntityId = req.query.entityId || req.headers['x-entity-id'] || null;
+    const entityId = rawEntityId ? String(rawEntityId).trim().slice(0, 80) : null;
     const ctx = getLeasingContext(req);
-    const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
-    const entityId = req.query.entityId || req.headers['x-entity-id'] || null;
-    const ledgerId = req.query.ledgerId || req.headers['x-ledger-id'] || null;
-    const moduleGuid = req.query.moduleGuid || req.headers['x-module-guid'] || null;
     res.json(
       ctx.enterprise.getControlBalances({
-        asOfDate,
+        asOfDate: rawAsOf,
         entityId,
         ledgerId,
         moduleGuid,

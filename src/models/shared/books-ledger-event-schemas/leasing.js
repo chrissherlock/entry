@@ -1478,7 +1478,7 @@ const registrationMetadata = [
     "eventType": "lease.accepted",
     "schemaId": "entry://schemas/books/ledger-event/leasing/legacy/lease.accepted/v1",
     "schemaSha256": "c4fe80fd24b29df64ad85a33f59c0ac0097ab91e3833253a630ae21f1815660b",
-    "implementationStatus": "PARTIAL",
+    "implementationStatus": "IMPLEMENTED",
     "producers": [
       {
         "module": "entry.lease",
@@ -1497,7 +1497,7 @@ const registrationMetadata = [
     "eventType": "lease.commenced",
     "schemaId": "entry://schemas/books/ledger-event/leasing/legacy/lease.commenced/v1",
     "schemaSha256": "8ffc31323825cca5e24b4e1cc948238edccada903ed76ffe206a4d913d6a0c17",
-    "implementationStatus": "PARTIAL",
+    "implementationStatus": "IMPLEMENTED",
     "producers": [
       {
         "module": "entry.lease",
@@ -1516,7 +1516,7 @@ const registrationMetadata = [
     "eventType": "lease.schedule_posted",
     "schemaId": "entry://schemas/books/ledger-event/leasing/legacy/lease.schedule_posted/v1",
     "schemaSha256": "cdb053254cc1edb40b2f53d7daad91367421dbe61be98bc972c98b0d5bdd58d5",
-    "implementationStatus": "PARTIAL",
+    "implementationStatus": "IMPLEMENTED",
     "producers": [
       {
         "module": "entry.lease",
@@ -1536,7 +1536,7 @@ const registrationMetadata = [
     "eventType": "lease.modified",
     "schemaId": "entry://schemas/books/ledger-event/leasing/legacy/lease.modified/v1",
     "schemaSha256": "1732925cadecaacadc8466f1bed657ff1a79d5fd12ed611437ccf767111bd62d",
-    "implementationStatus": "PARTIAL",
+    "implementationStatus": "IMPLEMENTED",
     "producers": [
       {
         "module": "entry.lease",
@@ -1555,7 +1555,7 @@ const registrationMetadata = [
     "eventType": "lease.rate_adjusted",
     "schemaId": "entry://schemas/books/ledger-event/leasing/legacy/lease.rate_adjusted/v1",
     "schemaSha256": "c937629b9d021e4c31c2cb93090959077bfe2a4b235191d02a2418b242c3ce58",
-    "implementationStatus": "PARTIAL",
+    "implementationStatus": "IMPLEMENTED",
     "producers": [
       {
         "module": "entry.lease",
@@ -1574,7 +1574,7 @@ const registrationMetadata = [
     "eventType": "lease.casualty_settled",
     "schemaId": "entry://schemas/books/ledger-event/leasing/legacy/lease.casualty_settled/v1",
     "schemaSha256": "cd89b5fed8d9e8c9b8ecdd6e51491067adc44b33c78918419ee75bd7f40fcd1a",
-    "implementationStatus": "PARTIAL",
+    "implementationStatus": "IMPLEMENTED",
     "producers": [
       {
         "module": "entry.lease",
@@ -1593,7 +1593,7 @@ const registrationMetadata = [
     "eventType": "lease.terminated_early",
     "schemaId": "entry://schemas/books/ledger-event/leasing/legacy/lease.terminated_early/v1",
     "schemaSha256": "e0b9b5cfd0045610de48871fd98d618fce26d13da0b8b3a6e82a67e46e4ae872",
-    "implementationStatus": "PARTIAL",
+    "implementationStatus": "IMPLEMENTED",
     "producers": [
       {
         "module": "entry.lease",
@@ -1612,7 +1612,7 @@ const registrationMetadata = [
     "eventType": "lease.expired",
     "schemaId": "entry://schemas/books/ledger-event/leasing/legacy/lease.expired/v1",
     "schemaSha256": "34a66b9bd9e47e378c225074fdaf56d0a0009ec7d28fc9f1a0345f2c5e782adb",
-    "implementationStatus": "PARTIAL",
+    "implementationStatus": "IMPLEMENTED",
     "producers": [
       {
         "module": "entry.lease",
@@ -1631,7 +1631,7 @@ const registrationMetadata = [
     "eventType": "lease.asset_disposed",
     "schemaId": "entry://schemas/books/ledger-event/leasing/legacy/lease.asset_disposed/v1",
     "schemaSha256": "065d1b9abc8c9694d7fb29bb7ff264501f6015b188e9efaa1433ba4227d0b297",
-    "implementationStatus": "PARTIAL",
+    "implementationStatus": "IMPLEMENTED",
     "producers": [
       {
         "module": "entry.lease",
@@ -1722,7 +1722,7 @@ const registrationMetadata = [
     "eventType": "LEASE_MODIFIED_OR_REMEASURED",
     "schemaId": "entry://schemas/books/ledger-event/leasing/remeasurement/LEASE_MODIFIED_OR_REMEASURED/v1",
     "schemaSha256": "c6c9d52b52aaff80e25a2d79c982c0da991e95c205aadcaffe85d815d09c478d",
-    "implementationStatus": "PARTIAL",
+    "implementationStatus": "IMPLEMENTED",
     "producers": [
       {
         "module": "entry.lease",
@@ -1742,7 +1742,7 @@ const registrationMetadata = [
     "eventType": "LEASE_LIABILITY_RECLASSIFIED",
     "schemaId": "entry://schemas/books/ledger-event/leasing/reclassification/LEASE_LIABILITY_RECLASSIFIED/v1",
     "schemaSha256": "0b80221caa599b0b7ef100fee361af15098f432780f4ca2f4e29cad765cc48f5",
-    "implementationStatus": "PARTIAL",
+    "implementationStatus": "IMPLEMENTED",
     "producers": [
       {
         "module": "entry.lease",
@@ -1759,7 +1759,7 @@ const registrationMetadata = [
     "eventType": "LEASE_CASUALTY_OR_TERMINATED",
     "schemaId": "entry://schemas/books/ledger-event/leasing/modification/LEASE_CASUALTY_OR_TERMINATED/v1",
     "schemaSha256": "c925db502f3b59bbe3372f90b913df5c763f68f20e1d290820ff58b1ff63b1ff",
-    "implementationStatus": "PARTIAL",
+    "implementationStatus": "IMPLEMENTED",
     "producers": [
       {
         "module": "entry.lease",

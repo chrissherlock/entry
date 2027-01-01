@@ -168,7 +168,7 @@ test('#1274 AC-01: Leasing publishes one immutable v1 schema registration for ea
 test('#1274 AC-01: Legacy lease.* event schemas preserve the shared route payload and extension behaviour', () => {
   for (const eventType of legacyEvents) {
     const entry = LEASE_LEDGER_EVENT_SCHEMA_REGISTRATIONS[eventType];
-    assert.equal(entry.implementationStatus, 'PARTIAL');
+    assert.equal(entry.implementationStatus, 'IMPLEMENTED');
     assert.equal(entry.schema.additionalProperties, true);
     const payload = {
       amountCents: 12500,
