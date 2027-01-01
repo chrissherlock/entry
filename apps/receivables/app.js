@@ -3,6 +3,7 @@
  */
 import path from 'node:path';
 import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
+import { resolveTrustedProducerModuleGuid } from '../../src/models/shared/producer-module-identity.js';
 import { fileURLToPath } from 'node:url';
 import { openReceivablesDatabase } from './db.js';
 import { createReceivablesService, ReceivablesError } from './service.js';
@@ -25,7 +26,7 @@ export function createReceivablesApp({
   requireAuth,
   requireAppAccess = null,
   getLedgerId = null,
-  resolveModuleGuid = null,
+  resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
   resolveEntryLedger = null,
   resolveEntryTax = null,
   idempotencyTtlMs,
