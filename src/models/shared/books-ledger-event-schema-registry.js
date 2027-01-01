@@ -13,7 +13,7 @@ import { LEASE_LEDGER_EVENT_SCHEMA_REGISTRATIONS } from './books-ledger-event-sc
 import { TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS } from './books-ledger-event-schemas/treasury-and-loans.js';
 import { PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS } from './books-ledger-event-schemas/payables-and-receivables.js';
 import { STOCK_LEDGER_EVENT_SCHEMA_REGISTRATIONS } from './books-ledger-event-schemas/stock.js';
-import { PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_LEDGER_EVENT_SCHEMA_REGISTRATIONS } from './books-ledger-event-schemas/payroll-projects-investments-assets-operational.js';
+import { PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATIONS } from './books-ledger-event-schemas/payroll-projects-investments-assets-operational.js';
 
 export const BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY_VERSION = '1.0.0';
 export const BOOKS_LEDGER_EVENT_SCHEMA_REGISTRATION_COUNT = 68;
