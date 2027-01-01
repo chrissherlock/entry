@@ -14,6 +14,8 @@ import {
 export const CANONICAL_ROLE_TO_TIEOUT_KEY = Object.freeze({
   'leasing.right_of_use_asset': 'ROU_ASSET',
   'leasing.lease_liability': 'LEASE_LIABILITY',
+  'leasing.lease_liability_current': 'LEASE_LIABILITY_CURRENT',
+  'leasing.lease_liability_non_current': 'LEASE_LIABILITY_NON_CURRENT',
   'leasing.novated_packaging_pool_asset': 'NOVATED_PACKAGING_POOL',
   'leasing.novated_residual_asset': 'NOVATED_RESIDUAL_ASSET',
   'treasury.cash_at_bank_control': 'TREASURY_CASH',

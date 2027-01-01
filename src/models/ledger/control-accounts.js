@@ -105,6 +105,19 @@ export const MODULE_CONTROL_ACCOUNT_PATTERNS = Object.freeze({
       },
     },
     {
+      // Optional current/non-current presentation accounts. The default chart keeps
+      // one generic Lease Liability account; split accounts are only flagged when
+      // an organisation explicitly creates and names them.
+      role: 'LEASE_LIABILITY_CURRENT',
+      match: /^(?![\s\S]*non[-\s]?current)[\s\S]*\bcurrent[\s\S]*lease\s+liabilit|lease\s+liabilit(?![\s\S]*non[-\s]?current)[\s\S]*\bcurrent/i,
+      types: ['liability'],
+    },
+    {
+      role: 'LEASE_LIABILITY_NON_CURRENT',
+      match: /lease\s+liabilit[\s\S]*non[-\s]?current|non[-\s]?current[\s\S]*lease\s+liabilit/i,
+      types: ['liability'],
+    },
+    {
       role: 'LEASE_LIABILITY',
       match: /lease\s+liabilit/i,
       types: ['liability'],

@@ -130,6 +130,8 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/loans/loan-outbox-reconciliation.test.js`
 - `test/integration/modules/leasing/outbox-recovery.test.js`
 - `test/integration/modules/leasing/leasing-producer-event-validation.test.js` — #1118 canonical Leasing producer allowlist/schema/protected-field/status/date validation before outbox persistence, with positive legacy and uppercase/Novated schema cases.
+- `test/integration/books/leasing-enterprise-ledger-events.test.js` — #1178 fixed Books lease remeasurement, reclassification and termination journal derivation plus fail-closed validation cases.
+- `test/integration/cross-module/leasing-books-posting-contract-e2e.test.js` — #1178 mounted Leasing route, signed outbox delivery, Books posting, reconciliation outcomes and legacy reversal.
 - `test/integration/books/ledger-events-http-authority.test.js`
 - `test/integration/books/outbox-webhooks.test.js`
 - `test/integration/shared/shared-outbox-and-stock-dispatch.test.js`

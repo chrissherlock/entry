@@ -34,7 +34,11 @@ import {
 } from '../shared/books-ledger-event-schema-registry.js';
 export { SUPPORTED_LEDGER_EVENT_TYPES } from '../shared/books-ledger-event-types.js';
 import { recordCurrentTraceEvent } from '../../middleware/request-tracing.js';
-import { inferControlAccountRole, verifySubledgerAccountOwnership } from '../ledger/control-accounts.js';
+import {
+  inferControlAccountRole,
+  normalizeOwnerModuleKey,
+  verifySubledgerAccountOwnership,
+} from '../ledger/control-accounts.js';
 import { resolveCanonicalTieOutRole } from '../ledger/control-account-role-resolver.js';
 
 export const TRUSTED_EVENT_PRODUCER_NAMESPACES = Object.freeze({
@@ -497,6 +501,432 @@ export function createLedgerEventsService(db, ledger) {
     return matched;
   }
 
+
+  function leasePostingError(message, code, details = {}) {
+    return new LedgerError(message, 422, code, { ...details, nonRetryable: true });
+  }
+
+  function readLeasePostingCents(value, label, {
+    code = 'LEASE_POSTING_PAYLOAD_INVALID',
+    allowZero = true,
+    allowNegative = false,
+  } = {}) {
+    const amount = Number(value);
+    if (!Number.isSafeInteger(amount)) {
+      throw leasePostingError(`${label} must be an integer number of cents.`, code, { field: label });
+    }
+    if (!allowNegative && amount < 0) {
+      throw leasePostingError(`${label} must not be negative.`, code, { field: label, value: amount });
+    }
+    if (!allowZero && amount === 0) {
+      throw leasePostingError(`${label} must be a non-zero amount.`, code, { field: label });
+    }
+    return amount;
+  }
+
+  function pushLeasePostingLine(lines, accountId, debitCents, creditCents) {
+    if (debitCents === 0 && creditCents === 0) return;
+    lines.push({
+      accountId: Number(accountId),
+      debit: debitCents > 0 ? formatCentsToDecimal(debitCents) : '0',
+      credit: creditCents > 0 ? formatCentsToDecimal(creditCents) : '0',
+    });
+  }
+
+  function listLeaseControlAccounts(resolvedLedger) {
+    const ledgerId = Number(resolvedLedger.id);
+    return ledger
+      .listAccounts(ledgerId)
+      .filter((account) =>
+        account.isActive &&
+        !account.isArchived &&
+        account.isControlAccount &&
+        normalizeOwnerModuleKey(account.ownerModuleKey) === 'entry.lease'
+      )
+      .map((account) => ({
+        account,
+        tieOutRole: resolveCanonicalTieOutRole(db, ledgerId, account.id) || inferControlAccountRole(account),
+      }));
+  }
+
+  function selectLeaseControlAccount(resolvedLedger, sourceModuleGuid, matches, {
+    label,
+    missingCode,
+    ambiguousCode,
+  }) {
+    if (matches.length === 0) {
+      throw leasePostingError(
+        `Books requires an active Entry.Lease control account for ${label}. Configure and assign the account before posting this lease event.`,
+        missingCode,
+        { label }
+      );
+    }
+    if (matches.length > 1) {
+      throw leasePostingError(
+        `Books found multiple active Entry.Lease control accounts for ${label}; the mapping is ambiguous. Assign exactly one canonical role.`,
+        ambiguousCode,
+        { label, accountIds: matches.map(({ account }) => Number(account.id)) }
+      );
+    }
+    const account = matches[0].account;
+    verifySubledgerAccountOwnership(
+      account,
+      { moduleKey: 'entry.lease', moduleGuid: sourceModuleGuid || null },
+      LedgerError
+    );
+    return account;
+  }
+
+  function resolveLeaseRouAssetAccount(resolvedLedger, sourceModuleGuid) {
+    const matches = listLeaseControlAccounts(resolvedLedger).filter(
+      ({ tieOutRole }) => tieOutRole === 'ROU_ASSET'
+    );
+    return selectLeaseControlAccount(resolvedLedger, sourceModuleGuid, matches, {
+      label: 'Right-of-Use Asset',
+      missingCode: 'LEASE_ROU_CONTROL_ACCOUNT_REQUIRED',
+      ambiguousCode: 'LEASE_ROU_CONTROL_ACCOUNT_AMBIGUOUS',
+    });
+  }
+
+  function resolveLeaseLiabilityAccount(resolvedLedger, sourceModuleGuid) {
+    const all = listLeaseControlAccounts(resolvedLedger);
+    const nonCurrent = all.filter(({ tieOutRole }) => tieOutRole === 'LEASE_LIABILITY_NON_CURRENT');
+    const generic = all.filter(({ tieOutRole }) => tieOutRole === 'LEASE_LIABILITY');
+    const current = all.filter(({ tieOutRole }) => tieOutRole === 'LEASE_LIABILITY_CURRENT');
+    const preferred = nonCurrent.length > 0 ? nonCurrent : (generic.length > 0 ? generic : current);
+    return selectLeaseControlAccount(resolvedLedger, sourceModuleGuid, preferred, {
+      label: 'Lease Liability',
+      missingCode: 'LEASE_LIABILITY_CONTROL_ACCOUNT_REQUIRED',
+      ambiguousCode: 'LEASE_LIABILITY_CONTROL_ACCOUNT_AMBIGUOUS',
+    });
+  }
+
+  function resolveLeaseLiabilityReclassificationAccounts(resolvedLedger, sourceModuleGuid) {
+    const all = listLeaseControlAccounts(resolvedLedger);
+    const isCurrentName = ({ account }) =>
+      /\bcurrent\b/i.test(String(account.name || '')) && !/non[-\s]?current/i.test(String(account.name || ''));
+    const currentMatches = all.filter(({ account, tieOutRole }) =>
+      tieOutRole === 'LEASE_LIABILITY_CURRENT' ||
+      (tieOutRole === 'LEASE_LIABILITY' && isCurrentName({ account }))
+    );
+    const nonCurrentMatches = all.filter(({ account, tieOutRole }) =>
+      tieOutRole === 'LEASE_LIABILITY_NON_CURRENT' ||
+      (tieOutRole === 'LEASE_LIABILITY' && !isCurrentName({ account }))
+    );
+    const current = selectLeaseControlAccount(resolvedLedger, sourceModuleGuid, currentMatches, {
+      label: 'current Lease Liability',
+      missingCode: 'LEASE_RECLASSIFICATION_CURRENT_ACCOUNT_REQUIRED',
+      ambiguousCode: 'LEASE_RECLASSIFICATION_CURRENT_ACCOUNT_AMBIGUOUS',
+    });
+    const nonCurrent = selectLeaseControlAccount(resolvedLedger, sourceModuleGuid, nonCurrentMatches, {
+      label: 'non-current Lease Liability',
+      missingCode: 'LEASE_RECLASSIFICATION_NON_CURRENT_ACCOUNT_REQUIRED',
+      ambiguousCode: 'LEASE_RECLASSIFICATION_NON_CURRENT_ACCOUNT_AMBIGUOUS',
+    });
+    if (Number(current.id) === Number(nonCurrent.id)) {
+      throw leasePostingError(
+        'Books requires distinct current and non-current Entry.Lease liability control accounts for lease liability reclassification.',
+        'LEASE_RECLASSIFICATION_ACCOUNTS_DISTINCT_REQUIRED',
+        { accountId: Number(current.id) }
+      );
+    }
+    return { currentAccount: current, nonCurrentAccount: nonCurrent };
+  }
+
+  function resolveLeasePnlAccount(resolvedLedger, type, pattern, label) {
+    const candidates = ledger
+      .listAccounts(resolvedLedger.id)
+      .filter((account) =>
+        account.isActive &&
+        !account.isArchived &&
+        !account.isControlAccount &&
+        !account.isContra &&
+        account.type === type
+      );
+    const matched = candidates.find((account) => pattern.test(`${account.code} ${account.name}`)) || candidates[0];
+    if (!matched) {
+      throw leasePostingError(
+        `No active non-control ${type} account is available for ${label} in ledger #${resolvedLedger.id}.`,
+        'LEASE_PNL_ACCOUNT_REQUIRED',
+        { label, accountType: type }
+      );
+    }
+    return matched;
+  }
+
+  function resolveLeaseSettlementAssetAccount(resolvedLedger) {
+    const candidates = ledger
+      .listAccounts(resolvedLedger.id)
+      .filter((account) =>
+        account.isActive &&
+        !account.isArchived &&
+        !account.isControlAccount &&
+        !account.isContra &&
+        account.type === 'asset'
+      );
+    const matched =
+      candidates.find((account) => /lease.*(settlement|clearing)|(settlement|clearing).*lease/i.test(`${account.code} ${account.name}`))
+      || candidates.find((account) => /cash|bank|settlement|clearing/i.test(`${account.code} ${account.name}`))
+      || candidates[0];
+    if (!matched) {
+      throw leasePostingError(
+        `No active non-control asset account is available for the lease termination settlement in ledger #${resolvedLedger.id}.`,
+        'LEASE_SETTLEMENT_ACCOUNT_REQUIRED',
+        { accountType: 'asset' }
+      );
+    }
+    return matched;
+  }
+
+  function buildLeaseRemeasurementPosting({ resolvedLedger, sourceModuleGuid, payload = {} } = {}) {
+    const code = 'LEASE_REMEASUREMENT_PAYLOAD_INVALID';
+    const isFx = payload.aasb121FxRemeasurement === true;
+    const isCpi = !isFx && payload.remeasured === true && payload.liabilityAdjustmentCents !== undefined;
+
+    let liabilityAdjustmentCents;
+    let rouAdjustmentCents;
+    let pnlGainLossCents;
+
+    if (isFx) {
+      const unrealizedFxGainLossCents = readLeasePostingCents(
+        payload.unrealizedFxGainLossCents,
+        'unrealizedFxGainLossCents',
+        { code, allowZero: false, allowNegative: true }
+      );
+      const amountCents = readLeasePostingCents(payload.amountCents, 'amountCents', { code, allowZero: false });
+      if (amountCents !== Math.abs(unrealizedFxGainLossCents)) {
+        throw leasePostingError(
+          'amountCents must equal the absolute unrealized FX gain/loss for an AASB 121 lease remeasurement.',
+          code,
+          { amountCents, unrealizedFxGainLossCents }
+        );
+      }
+      liabilityAdjustmentCents = -unrealizedFxGainLossCents;
+      rouAdjustmentCents = 0;
+      pnlGainLossCents = unrealizedFxGainLossCents;
+    } else if (isCpi) {
+      liabilityAdjustmentCents = readLeasePostingCents(
+        payload.liabilityAdjustmentCents,
+        'liabilityAdjustmentCents',
+        { code, allowZero: false, allowNegative: true }
+      );
+      rouAdjustmentCents = liabilityAdjustmentCents;
+      pnlGainLossCents = 0;
+    } else {
+      const modificationType = String(payload.modificationType || '');
+      if (!['PARTIAL_SCOPE_REDUCTION', 'TERM_EXTENSION_REASSESSMENT', 'CPI_INDEX_ESCALATION'].includes(modificationType)) {
+        throw leasePostingError(
+          `Unsupported lease modification type "${modificationType}" for LEASE_MODIFIED_OR_REMEASURED.`,
+          code,
+          { modificationType }
+        );
+      }
+      liabilityAdjustmentCents = readLeasePostingCents(
+        payload.liabilityAdjustmentCents,
+        'liabilityAdjustmentCents',
+        { code, allowNegative: true }
+      );
+      rouAdjustmentCents = readLeasePostingCents(
+        payload.rouAdjustmentCents,
+        'rouAdjustmentCents',
+        { code, allowNegative: true }
+      );
+      pnlGainLossCents = readLeasePostingCents(
+        payload.pnlGainLossCents,
+        'pnlGainLossCents',
+        { code, allowNegative: true }
+      );
+      if (pnlGainLossCents !== rouAdjustmentCents - liabilityAdjustmentCents) {
+        throw leasePostingError(
+          'Lease modification adjustments must satisfy pnlGainLossCents = rouAdjustmentCents - liabilityAdjustmentCents.',
+          code,
+          { liabilityAdjustmentCents, rouAdjustmentCents, pnlGainLossCents }
+        );
+      }
+      if (liabilityAdjustmentCents === 0 && rouAdjustmentCents === 0 && pnlGainLossCents === 0) {
+        throw leasePostingError('Lease modification has no financial effect to post.', code);
+      }
+    }
+
+    const lines = [];
+    if (liabilityAdjustmentCents !== 0) {
+      const liabilityAccount = resolveLeaseLiabilityAccount(resolvedLedger, sourceModuleGuid);
+      pushLeasePostingLine(
+        lines,
+        liabilityAccount.id,
+        liabilityAdjustmentCents < 0 ? -liabilityAdjustmentCents : 0,
+        liabilityAdjustmentCents > 0 ? liabilityAdjustmentCents : 0
+      );
+    }
+    if (rouAdjustmentCents !== 0) {
+      const rouAccount = resolveLeaseRouAssetAccount(resolvedLedger, sourceModuleGuid);
+      pushLeasePostingLine(
+        lines,
+        rouAccount.id,
+        rouAdjustmentCents > 0 ? rouAdjustmentCents : 0,
+        rouAdjustmentCents < 0 ? -rouAdjustmentCents : 0
+      );
+    }
+    if (pnlGainLossCents > 0) {
+      const gainAccount = resolveLeasePnlAccount(
+        resolvedLedger,
+        'income',
+        /lease.*gain|gain.*lease|remeasure|modification|other\s+income/i,
+        'Lease remeasurement gain account'
+      );
+      pushLeasePostingLine(lines, gainAccount.id, 0, pnlGainLossCents);
+    } else if (pnlGainLossCents < 0) {
+      const lossAccount = resolveLeasePnlAccount(
+        resolvedLedger,
+        'expense',
+        /lease.*loss|loss.*lease|remeasure|modification/i,
+        'Lease remeasurement loss account'
+      );
+      pushLeasePostingLine(lines, lossAccount.id, -pnlGainLossCents, 0);
+    }
+    if (lines.length === 0) {
+      throw leasePostingError('Lease remeasurement has no financial effect to post.', code);
+    }
+    return { variant: isFx ? 'AASB121_FX' : isCpi ? 'CPI_REMEASUREMENT' : 'MODIFICATION', lines };
+  }
+
+  function buildLeaseLiabilityReclassificationPosting({
+    resolvedLedger,
+    sourceModuleGuid,
+    effectiveDate,
+    payload = {},
+  } = {}) {
+    const code = 'LEASE_RECLASSIFICATION_PAYLOAD_INVALID';
+    const amountCents = readLeasePostingCents(payload.amountCents, 'amountCents', { code, allowZero: false });
+    const totalCurrentCents = readLeasePostingCents(payload.totalCurrentCents, 'totalCurrentCents', {
+      code,
+      allowZero: false,
+    });
+    const totalNonCurrentCents = readLeasePostingCents(payload.totalNonCurrentCents, 'totalNonCurrentCents', { code });
+    const totalCarryingCents = readLeasePostingCents(payload.totalCarryingCents, 'totalCarryingCents', {
+      code,
+      allowZero: false,
+    });
+    if (amountCents !== totalCurrentCents) {
+      throw leasePostingError(
+        'Lease reclassification amountCents must equal totalCurrentCents.',
+        code,
+        { amountCents, totalCurrentCents }
+      );
+    }
+    if (totalCarryingCents !== totalCurrentCents + totalNonCurrentCents) {
+      throw leasePostingError(
+        'Lease reclassification totals must satisfy totalCarryingCents = totalCurrentCents + totalNonCurrentCents.',
+        code,
+        { totalCarryingCents, totalCurrentCents, totalNonCurrentCents }
+      );
+    }
+    const asOfDate = String(payload.asOfDate || '').slice(0, 10);
+    if (!asOfDate || asOfDate !== String(effectiveDate || '').slice(0, 10)) {
+      throw leasePostingError(
+        'Lease reclassification asOfDate must match the event effectiveDate.',
+        code,
+        { asOfDate, effectiveDate: String(effectiveDate || '').slice(0, 10) }
+      );
+    }
+    const { currentAccount, nonCurrentAccount } = resolveLeaseLiabilityReclassificationAccounts(
+      resolvedLedger,
+      sourceModuleGuid
+    );
+    const lines = [];
+    pushLeasePostingLine(lines, nonCurrentAccount.id, amountCents, 0);
+    pushLeasePostingLine(lines, currentAccount.id, 0, amountCents);
+    return { lines, currentAccountId: Number(currentAccount.id), nonCurrentAccountId: Number(nonCurrentAccount.id) };
+  }
+
+  function buildLeaseTerminationPosting({ resolvedLedger, sourceModuleGuid, payload = {} } = {}) {
+    const code = 'LEASE_TERMINATION_PAYLOAD_INVALID';
+    const modificationType = String(payload.modificationType || '').toUpperCase();
+    if (modificationType !== 'EARLY_TERMINATION') {
+      throw leasePostingError(
+        `LEASE_CASUALTY_OR_TERMINATED only supports EARLY_TERMINATION; received "${modificationType}".`,
+        code,
+        { modificationType }
+      );
+    }
+    const amountCents = readLeasePostingCents(payload.amountCents, 'amountCents', { code, allowZero: false });
+    const liabilityAdjustmentCents = readLeasePostingCents(
+      payload.liabilityAdjustmentCents,
+      'liabilityAdjustmentCents',
+      { code, allowNegative: true }
+    );
+    const rouAdjustmentCents = readLeasePostingCents(payload.rouAdjustmentCents, 'rouAdjustmentCents', {
+      code,
+      allowNegative: true,
+    });
+    const pnlGainLossCents = readLeasePostingCents(payload.pnlGainLossCents, 'pnlGainLossCents', {
+      code,
+      allowNegative: true,
+    });
+    if (liabilityAdjustmentCents > 0 || rouAdjustmentCents > 0) {
+      throw leasePostingError(
+        'Lease termination adjustments cannot increase the lease liability or Right-of-Use asset.',
+        code,
+        { liabilityAdjustmentCents, rouAdjustmentCents }
+      );
+    }
+    const expectedAmountCents = Math.max(
+      Math.abs(liabilityAdjustmentCents),
+      Math.abs(rouAdjustmentCents),
+      Math.abs(pnlGainLossCents),
+      1
+    );
+    if (amountCents !== expectedAmountCents) {
+      throw leasePostingError(
+        'Lease termination amountCents must equal the largest absolute adjustment or P&L amount.',
+        code,
+        { amountCents, expectedAmountCents }
+      );
+    }
+    if (liabilityAdjustmentCents === 0 && rouAdjustmentCents === 0 && pnlGainLossCents === 0) {
+      throw leasePostingError('Lease termination has no financial effect to post.', code);
+    }
+    const settlementPenaltyCents = rouAdjustmentCents - liabilityAdjustmentCents - pnlGainLossCents;
+    if (settlementPenaltyCents < 0) {
+      throw leasePostingError(
+        'Lease termination facts are inconsistent: the implied termination penalty is negative.',
+        code,
+        { liabilityAdjustmentCents, rouAdjustmentCents, pnlGainLossCents, settlementPenaltyCents }
+      );
+    }
+
+    const lines = [];
+    if (liabilityAdjustmentCents < 0) {
+      const liabilityAccount = resolveLeaseLiabilityAccount(resolvedLedger, sourceModuleGuid);
+      pushLeasePostingLine(lines, liabilityAccount.id, -liabilityAdjustmentCents, 0);
+    }
+    if (rouAdjustmentCents < 0) {
+      const rouAccount = resolveLeaseRouAssetAccount(resolvedLedger, sourceModuleGuid);
+      pushLeasePostingLine(lines, rouAccount.id, 0, -rouAdjustmentCents);
+    }
+    if (pnlGainLossCents > 0) {
+      const gainAccount = resolveLeasePnlAccount(
+        resolvedLedger,
+        'income',
+        /lease.*gain|gain.*lease|termination|settlement|other\s+income/i,
+        'Lease termination gain account'
+      );
+      pushLeasePostingLine(lines, gainAccount.id, 0, pnlGainLossCents);
+    } else if (pnlGainLossCents < 0) {
+      const lossAccount = resolveLeasePnlAccount(
+        resolvedLedger,
+        'expense',
+        /lease.*loss|loss.*lease|termination|settlement/i,
+        'Lease termination loss account'
+      );
+      pushLeasePostingLine(lines, lossAccount.id, -pnlGainLossCents, 0);
+    }
+    if (settlementPenaltyCents > 0) {
+      const settlementAccount = resolveLeaseSettlementAssetAccount(resolvedLedger);
+      pushLeasePostingLine(lines, settlementAccount.id, 0, settlementPenaltyCents);
+    }
+    return { lines, settlementPenaltyCents };
+  }
 
   function requireStockEventId(value, label) {
     const id = Number(value);
@@ -2642,6 +3072,9 @@ export function createLedgerEventsService(db, ledger) {
         const hasFixedBooksPostingContract = [
           'LEASE_NOVATED_OPENING_RECORDED',
           'LEASE_NOVATED_OPENING_REVERSED',
+          'LEASE_MODIFIED_OR_REMEASURED',
+          'LEASE_LIABILITY_RECLASSIFIED',
+          'LEASE_CASUALTY_OR_TERMINATED',
           'STOCK_INVENTORY_MOVEMENT_REVERSED',
           'STOCK_INVENTORY_COST_REVALUED',
         ].includes(String(rawType || '').toUpperCase());
@@ -2697,7 +3130,7 @@ export function createLedgerEventsService(db, ledger) {
           stockMovementReversalData = buildStockMovementReversal({ resolvedLedger, sourceModuleGuid, entityId: cleanEntity, effectiveDate: validDate, externalRef: cleanRef, provenance: normalizedProvenance, verifiedProvenance, payload });
           lines = [];
         } else         if (cleanType === 'LEASE_NOVATED_OPENING_RECORDED') {
-          if (cleanSource !== 'entry.lease' || !verifiedModuleProducer) {
+          if (resolveCanonicalModuleId(cleanSource, { allowExternal: false }) !== 'entry.lease' || !verifiedModuleProducer) {
             throw new LedgerError('LEASE_NOVATED_OPENING_RECORDED requires the signed Entry.Lease module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
           }
           if (matchedRule) {
@@ -2714,7 +3147,7 @@ export function createLedgerEventsService(db, ledger) {
           }
           lines = novatedOpeningData.lines;
         } else if (cleanType === 'LEASE_NOVATED_OPENING_REVERSED') {
-          if (cleanSource !== 'entry.lease' || !verifiedModuleProducer) {
+          if (resolveCanonicalModuleId(cleanSource, { allowExternal: false }) !== 'entry.lease' || !verifiedModuleProducer) {
             throw new LedgerError('LEASE_NOVATED_OPENING_REVERSED requires the signed Entry.Lease module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
           }
           if (matchedRule) {
@@ -2724,6 +3157,39 @@ export function createLedgerEventsService(db, ledger) {
             resolvedLedger, sourceModuleGuid, entityId: cleanEntity, payload,
           });
           lines = novatedOpeningReversalData.lines;
+        } else if (cleanType === 'LEASE_MODIFIED_OR_REMEASURED') {
+          if (resolveCanonicalModuleId(cleanSource, { allowExternal: false }) !== 'entry.lease' || !verifiedModuleProducer) {
+            throw new LedgerError('LEASE_MODIFIED_OR_REMEASURED requires the signed Entry.Lease module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (matchedRule) {
+            throw new LedgerError('LEASE_MODIFIED_OR_REMEASURED has a fixed Books-owned posting contract and cannot be overridden by a configurable posting rule.', 422, 'LEASE_REMEASUREMENT_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
+          }
+          const leaseRemeasurementData = buildLeaseRemeasurementPosting({
+            resolvedLedger, sourceModuleGuid, payload,
+          });
+          lines = leaseRemeasurementData.lines;
+        } else if (cleanType === 'LEASE_LIABILITY_RECLASSIFIED') {
+          if (resolveCanonicalModuleId(cleanSource, { allowExternal: false }) !== 'entry.lease' || !verifiedModuleProducer) {
+            throw new LedgerError('LEASE_LIABILITY_RECLASSIFIED requires the signed Entry.Lease module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (matchedRule) {
+            throw new LedgerError('LEASE_LIABILITY_RECLASSIFIED has a fixed Books-owned posting contract and cannot be overridden by a configurable posting rule.', 422, 'LEASE_RECLASSIFICATION_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
+          }
+          const leaseReclassificationData = buildLeaseLiabilityReclassificationPosting({
+            resolvedLedger, sourceModuleGuid, effectiveDate: validDate, payload,
+          });
+          lines = leaseReclassificationData.lines;
+        } else if (cleanType === 'LEASE_CASUALTY_OR_TERMINATED') {
+          if (resolveCanonicalModuleId(cleanSource, { allowExternal: false }) !== 'entry.lease' || !verifiedModuleProducer) {
+            throw new LedgerError('LEASE_CASUALTY_OR_TERMINATED requires the signed Entry.Lease module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          if (matchedRule) {
+            throw new LedgerError('LEASE_CASUALTY_OR_TERMINATED has a fixed Books-owned posting contract and cannot be overridden by a configurable posting rule.', 422, 'LEASE_TERMINATION_POSTING_RULE_FORBIDDEN', { nonRetryable: true });
+          }
+          const leaseTerminationData = buildLeaseTerminationPosting({
+            resolvedLedger, sourceModuleGuid, payload,
+          });
+          lines = leaseTerminationData.lines;
         } else if (cleanType === 'TREASURY_AR_RECEIPT_SETTLED') {
           if (cleanSource !== 'entry.treasury' || !verifiedModuleProducer || !sourceModuleGuid) {
             throw new LedgerError('TREASURY_AR_RECEIPT_SETTLED requires the signed Entry.Treasury module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });

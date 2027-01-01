@@ -12,7 +12,7 @@
 | Distinct non-posting interactions (queries, acknowledgements, handoffs, Tax read-only, Stock direct, Catalog promotion) | 9 | 8 | 1 (`ingestLoanInterestSummary`) |
 | **Total tracked interactions** | **83** | **57** | **26** |
 
-Counts are derived from `src/models/shared/interaction-contract-registry.js` version `2.3.0`: 68 `SUPPORTED_LEDGER_EVENT_TYPES` entries comprise 48 non-null sourcePath declarations and 20 receiver-only declarations. The 48 source-backed event declarations split into 23 IMPLEMENTED production paths and 25 PARTIAL paths. A non-null sourcePath alone does not prove a mounted production route or outbox delivery; the event disposition is authoritative. The totals include six command contracts and nine distinct non-posting interactions.
+Counts are derived from `src/models/shared/interaction-contract-registry.js` version `2.3.0`. The 68 `SUPPORTED_LEDGER_EVENT_TYPES` entries comprise 48 non-null sourcePath declarations and 20 receiver-only declarations. The 48 source-backed event declarations split into 35 IMPLEMENTED production paths and 13 PARTIAL paths after #1178 promoted the twelve Leasing legacy/enterprise entries. A non-null sourcePath alone does not prove a mounted production route or durable delivery. The event disposition is authoritative. The totals include six command contracts and nine distinct non-posting interactions.
 
 ## 2. Reconciled Registry Discrepancies
 

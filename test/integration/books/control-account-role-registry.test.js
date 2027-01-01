@@ -21,7 +21,7 @@ function createBooksFixture(t) {
 
 test('#610 AC-01: canonical role catalogue is immutable, uses canonical module IDs, and excludes legacy aliases', () => {
   const defs = Object.values(CANONICAL_CONTROL_ACCOUNT_ROLES);
-  assert.equal(defs.length, 13);
+  assert.equal(defs.length, 15);
   assert.equal(Object.isFrozen(CANONICAL_CONTROL_ACCOUNT_ROLES), true);
   for (const def of defs) {
     assert.equal(Object.isFrozen(def), true);
