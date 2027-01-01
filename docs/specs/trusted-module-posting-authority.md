@@ -71,6 +71,20 @@ The current implementation uses a shared internal secret across first-party disp
 
 The Books controller resolves the GUID from `X-Module-Guid` first, then `body.sourceModuleGuid`. The dispatchers send the same `moduleGuid` in both places when one is present and sign that value. **The GUID is not itself proof of producer authority.** Stock HTTP dispatch routes (`POST /stock/api/v1/inventory-outbox/dispatch` and `POST /stock/api/v1/outbox/dispatch`) resolve `moduleGuid` strictly from server-owned tenant module configuration and reject mismatched caller-supplied `X-Module-Guid` or `body.moduleGuid` values fail-closed with `403 STOCK_MODULE_GUID_SPOOFING_REJECTED` (#1106). Loans HTTP dispatch routes still accept a request-supplied GUID and remain tracked separately (#248); Books binds that supplied value into the HMAC and separately enforces GUID ownership through control-account ownership rules where applicable. Do not treat a caller-supplied GUID as trusted configuration or use it as a substitute for the HMAC. A missing GUID is represented by the empty string in the HMAC inputs; single-database deployments may legitimately have no module GUID.
 
+### Catalog producer identity enforcement (#1303)
+
+The five Books producer routes for Assets, Investments, Projects, Payables and Receivables resolve their producer GUID through `src/models/shared/producer-module-identity.js`.
+
+- The deployment-mode decision is supplied by the application factory from its trusted `isMultiDb` configuration. Request fields never select single-database versus Catalog mode.
+- Single-database mode preserves the documented empty producer GUID. A non-empty caller-supplied `X-Module-Guid`, `body.moduleGuid` or `body.sourceModuleGuid` is rejected rather than used.
+- Catalog mode requires the authenticated request's `req.system.erpGuid` to match the trusted `req.identityContext.tenantErpGuid`.
+- The resolver requires exactly one `req.system.modules` row for the canonical module type, requires its `erpGuid` to match the authenticated tenant, requires `status = active`, and validates a UUID-form module GUID.
+- Assets, Investments, Projects, Payables and Receivables pass the resolved value to their service dispatcher. The shared dispatcher binds it into `X-Module-Guid`, `body.sourceModuleGuid`, the v1 HMAC and the v2 envelope.
+- The Books receiver independently resolves the producer registration from its own authenticated Catalog tenant and rejects an empty, missing or mismatched GUID for these five producer namespaces before processing the event. In single-database mode it accepts only the documented empty GUID.
+- A caller-provided GUID is never an identity source. If a supplied header/body GUID is present, it must match the server-resolved identity exactly (case-insensitive UUID comparison).
+
+The resolver deliberately does not turn a module registration into posting authority. The HMAC, initiating-principal authentication and provenance, producer namespace ownership, producer-to-recipient grants, entity/ledger checks, posting rules, idempotency and journal invariants remain separate mandatory controls. This identity fix does not implement the operation-specific human dispatch capability checks tracked separately in #1108.
+
 ### Reserved headers
 
 `dispatchSharedOutbox` rejects supplemental `authHeaders` that attempt to set or override reserved delivery headers (case-insensitive), including `Idempotency-Key`, `X-Request-Id`, `X-Trace-Id`, `X-Entity-Id`, `X-Ledger-Id`, `X-Entry-Module-Auth`, `X-Module-Guid`, `Content-Type`, and `X-Requested-With`. The shared dispatcher constructs these values itself. Payroll and Loan now use the shared dispatcher, which owns reserved transport headers. Their production call sites pass only the initiating `Cookie` and/or `Authorization` as supplemental headers; `X-Requested-With` is constructed by the Books adapter. Leasing remains on its standalone transitional dispatcher and must retain its explicit header whitelist until its migration is complete.
