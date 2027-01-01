@@ -103,11 +103,11 @@ Historical runtime classification (before #1269 AC-03.1): the builder had dedica
 | `AR_BAD_DEBT_PROVISION` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
 | `AR_WRITE_OFF` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
 | `STOCK_CONSUMABLE_PURCHASED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | immutable v1 schema artifact |
-| `STOCK_CONSUMABLE_CONSUMED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | generic v1 |
-| `STOCK_CONSUMABLE_ADJUSTED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | generic v1 |
-| `STOCK_INVENTORY_PURCHASED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | generic v1 |
-| `STOCK_INVENTORY_SOLD` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | generic v1 |
-| `STOCK_INVENTORY_COUNT_ADJUSTED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | generic v1 |
+| `STOCK_CONSUMABLE_CONSUMED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | immutable v1 schema artifact |
+| `STOCK_CONSUMABLE_ADJUSTED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | immutable v1 schema artifact |
+| `STOCK_INVENTORY_PURCHASED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | immutable v1 schema artifact |
+| `STOCK_INVENTORY_SOLD` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | immutable v1 schema artifact |
+| `STOCK_INVENTORY_COUNT_ADJUSTED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | immutable v1 schema artifact |
 | `STOCK_INVENTORY_MOVEMENT_REVERSED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1202 | dedicated v1 |
 | `STOCK_INVENTORY_COST_REVALUED` | — (contract-only; no producer) | DECLARED_ONLY | #1205 | dedicated v1 |
 | `PAYROLL_RUN_POSTED` | — (handler/vocabulary only; Payroll uses `journal.post_external`) | DECLARED_ONLY | #1179 | dedicated v1 |
@@ -193,11 +193,11 @@ The following field inventories are taken from the producer-side payload constru
 - `LEASE_LIABILITY_RECLASSIFIED` and `LOAN_LIABILITY_RECLASSIFIED` retain their exact `journalLinesSpec[]` item shapes in their published artifacts.
 - The source inventory's historical Leasing producer trace should be read alongside the domain artifact's evidence: the shared route is `apps/leasing/app.js::POST /api/v1/contracts/:id/events` → `apps/leasing/service.js::transitionAndEmitEvent()`. The published schemas intentionally preserve the currently observed extensible legacy payload boundary; they do not claim a stricter producer contract than the source supports.
 - `LEASE_NOVATED_OPENING_RECORDED` is source-traced to `apps/leasing/novated-opening.js::postOpeningBalance()`; its exact payload constructor is recorded in the table above. `LEASE_NOVATED_OPENING_REVERSED` has its own smaller reversal shape.
-- The interaction registry now sources each Books event's `payloadSchema`, stable `contractId`, `schemaId`, artifact locator and digest from the canonical immutable registration. Its `currentValidation` text distinguishes publication from production enforcement; the live receiver resolves the exact ACTIVE pair before inbox/journal mutation.
+- The interaction registry now sources each Books event's `payloadSchema`, stable `contractId`, `schemaId`, artifact locator and digest from the canonical immutable registration. Its `currentValidation` text records that the live receiver resolves the exact ACTIVE pair before inbox/journal mutation.
 
 **Custom Posting Rule event types**
 
-`posting_rules.event_type` is data-defined, not a closed source-code enum. `createPostingRule()` normalizes it to lowercase and accepts any 1–100 character value matching `[a-z0-9._:-]+`; it does not require membership in `SUPPORTED_LEDGER_EVENT_TYPES` or an event-schema registration. Therefore there is no finite, repository-only list of custom event names to enumerate. No deployed ledger database was available to this source audit, so the current active persisted custom-rule values cannot be asserted. For this alpha repository, the auditable finding is that the code permits arbitrary custom names and does not bind them to an explicit payload schema. AC-02.1 and ADR-0038 define the source-controlled custom-event registration policy; the live validator rejects custom names without an ACTIVE exact-pair registration before mutation. Do not treat Posting Rule rows as event-schema registrations.
+`posting_rules.event_type` is data-defined, not a closed source-code enum. `createPostingRule()` normalizes it to lowercase and accepts any 1–100 character value matching `[a-z0-9._:-]+`; it does not require membership in `SUPPORTED_LEDGER_EVENT_TYPES` or an event-schema registration. Therefore there is no finite, repository-only list of custom event names to enumerate. No deployed ledger database was available to this source audit, so the current active persisted custom-rule values cannot be asserted. For this alpha repository, the auditable runtime policy is that custom names are rejected unless an ACTIVE exact-pair source-controlled registration exists. No deployed ledger database was available to enumerate any persisted custom-rule values. Do not treat Posting Rule rows as event-schema registrations.
 
 **Inventory interpretation and limitations**
 
@@ -279,7 +279,7 @@ The normative versioning decision is [ADR-0037 — Independent Business-Event an
 
 **Current event-type/version inventory and target schema key**
 
-The current runtime supports only event version `1`. The Books controller validates the raw value and passes the exact `(eventType, eventVersion)` pair through the receiver path. AC-02 has published complete immutable v1 artifact coverage for all 68 supported names; the production receiver selects those artifacts by exact pair. The rows below are representative, not the registry itself.
+The current runtime supports only event version `1`. The Books controller validates the raw version and passes it unchanged; the Books service preserves the exact event name. AC-02 has published complete immutable v1 artifact coverage for all 68 supported names, and the production receiver selects those artifacts by exact pair. The rows below are representative, not the registry itself.
 
 | Event type | Current supported version | Current schema identifier | Approved target lookup |
 |---|---:|---|---|
@@ -300,7 +300,7 @@ The current runtime supports only event version `1`. The Books controller valida
 | Event schema is valid, but producer authority, tenant/ledger scope, idempotency or Books business/accounting controls fail | Reject under the independent failing control; schema validity is not authorisation or posting approval. |
 | Envelope and exact event schema both validate and all independent authority/scope/business controls pass | Continue to the receiver-owned business handler and posting lifecycle. |
 
-The Books controller enforces positive safe integer eventVersion `1` (with the explicit omitted-field default), and unsupported event versions fail closed. The canonical registry now contains all 68 exact v1 pairs, but the live receiver now selects only an ACTIVE exact v1 registry pair. Posting Rule mapping remains a separate accounting control and does not register custom event types. The signed security-envelope verifier independently enforces the current v2 wire representation; its version lifecycle remains owned by #1104.
+The Books controller enforces positive safe integer eventVersion `1` (with the explicit omitted-field default), and unsupported HTTP event versions fail closed as `400 UNSUPPORTED_EVENT_VERSION`. The canonical registry contains all 68 exact v1 pairs, and the live receiver selects only an ACTIVE exact v1 registry pair. Posting Rule mapping remains a separate accounting control and does not register custom event types. The signed security-envelope verifier independently enforces the current v2 wire representation; its version lifecycle remains owned by #1104.
 
 **Separate protocol domains**
 
@@ -311,7 +311,7 @@ Accounting command schema IDs (and any future `commandVersion`), governance-audi
 1. A shared Books outbox producer validates its event type, source system, idempotency key, ledger, effective date and payload before dispatch. The adapter signs the module-dispatch HMAC and v2 cross-module security envelope, then POSTs the event body. The adapter's JSON body does **not** include `eventVersion`.
 2. The Books HTTP controller reads `body.eventVersion`; if absent it defaults to `1`. It rejects any value outside `SUPPORTED_LEDGER_EVENT_VERSIONS` before calling the model.
 3. The controller verifies the security envelope and module-dispatch proof as separate controls. It does not translate the envelope's `v: 2` into a business-event version.
-4. The controller passes the validated raw `eventVersion` through to `processLedgerEvent()`, which passes it unchanged to `validateLiveLedgerEventContract()`. The schema builder checks the exact event/version pair; it has dedicated schemas for selected event types and There is no generic schema synthesis, case/whitespace aliasing or version fallback.
+4. The controller passes the validated raw `eventVersion` through to `processLedgerEvent()`. The service preserves the original event name, and `validateLiveLedgerEventContract()` resolves only the exact ACTIVE `(eventType, eventVersion)` registration. There is no generic schema synthesis, case/whitespace aliasing or version fallback.
 5. A schema failure is rejected as non-retryable `400 EVENT_SCHEMA_VALIDATION_FAILED` and recorded in `ledger_events_rejections`; unsupported HTTP event versions are rejected earlier as `400 UNSUPPORTED_EVENT_VERSION`.
 
 The completed historical plan `devdocs/plans/completed/2026-12-08-versioning-and-compatibility-matrix-plan.md` describes outbox messages carrying `eventVersion` and overlapping Books support for v1/v2. That is not the current implementation: the shared Books adapter omits the field from its request body, the controller defaults it to v1, and the current supported set is `[1]`. Treat the plan's v1/v2 text as historical planning, not a live compatibility guarantee. PR #1268 reconciles the OpenAPI integer declaration with strict controller validation; #1269 AC-03.1 now enforces exact registry lookup with no generic fallback.
@@ -563,7 +563,7 @@ The canonical aggregate is `src/models/shared/books-ledger-event-schema-registry
 | Payroll, Projects, Investments, Assets and operational | 15 |
 | **Total** | **68** |
 
-All five domain artifact suites and the aggregate registry suite are required evidence for AC-02. This is registry publication, not live enforcement: AC-03.1 imports the aggregate registry through the canonical validator and uses exact ACTIVE pair lookup in `processLedgerEvent()` before inbox/journal mutation.
+All five domain artifact suites and the aggregate registry suite are required evidence for AC-02 publication. AC-03.1 imports the aggregate registry through the canonical validator and uses exact ACTIVE pair lookup in `processLedgerEvent()` before inbox/journal mutation.
 
 ## 13. AC-03 exact Books receiver enforcement (#1269)
 
