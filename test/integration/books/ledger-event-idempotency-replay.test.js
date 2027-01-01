@@ -9,19 +9,21 @@ import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createLedgerEventsService } from '../../../src/models/accounting/ledger-events.js';
 import { createPostingRulesService } from '../../../src/models/accounting/posting-rules.js';
 
-test('Issues #114 & #116: canonical key-sorted payload hash allows key-reordered replay and unmapped events fail fast', () => {
+test('Issues #114 & #116: canonical key-sorted payload hash allows key-reordered replay and unregistered events fail fast', () => {
   let db = null;
   try {
     db = createDatabase(':memory:');
     const ledger = createLedger(db);
     const svc = createLedgerEventsService(db, ledger);
+    const bankAccount = ledger.listAccounts(1).find((account) => account.type === 'asset');
+    assert.ok(bankAccount);
     const res1 = svc.processLedgerEvent({
       idempotencyKey: 'canon-key-1',
       eventType: 'TREASURY_BANK_FEE_POSTED',
       sourceSystem: 'entry.treasury',
       verifiedModuleProducer: true,
       effectiveDate: '2026-12-10',
-      payload: { amountCents: 1500, reference: 'FEE-1', meta: { b: 2, a: 1 } },
+      payload: { accountId: bankAccount.id, transactionId: 1, amountCents: 1500 },
     });
     assert.equal(res1.status, 'posted');
     assert.equal(res1.idempotentReplay, false);
@@ -33,12 +35,12 @@ test('Issues #114 & #116: canonical key-sorted payload hash allows key-reordered
       sourceSystem: 'entry.treasury',
       verifiedModuleProducer: true,
       effectiveDate: '2026-12-10',
-      payload: { meta: { a: 1, b: 2 }, reference: 'FEE-1', amountCents: 1500 },
+      payload: { amountCents: 1500, transactionId: 1, accountId: bankAccount.id },
     });
     assert.equal(res2.idempotentReplay, true);
     assert.equal(res2.journalEntryId, res1.journalEntryId);
 
-    // Unknown event type fails fast with 422 UNMAPPED_EVENT_TYPE
+    // Unknown event type fails before Posting Rule resolution because no schema is registered
     assert.throws(
       () =>
         svc.processLedgerEvent({
@@ -48,7 +50,7 @@ test('Issues #114 & #116: canonical key-sorted payload hash allows key-reordered
           effectiveDate: '2026-12-10',
           payload: { amountCents: 1000 },
         }),
-      (err) => err.status === 422 && err.code === 'UNMAPPED_EVENT_TYPE'
+      (err) => err.status === 400 && err.code === 'EVENT_SCHEMA_VALIDATION_FAILED'
     );
   } finally {
     db?.close();
@@ -75,6 +77,8 @@ test('Books rejects an explicitly selected ledger account whose type violates th
         verifiedModuleProducer: true,
         effectiveDate: '2026-12-10',
         payload: {
+          accountId: asset.id,
+          transactionId: 2,
           amountCents: 1500,
           debitAccountId: liability.id,
           creditAccountId: asset.id,
@@ -97,7 +101,7 @@ test('Books rejects an explicitly selected ledger account whose type violates th
   }
 });
 
-test('idempotency lookup precedes posting-rule validation for replays and conflicting unmapped events', () => {
+test('idempotency lookup precedes posting-rule validation for registered-event replays and payload conflicts', () => {
   let db = null;
   try {
     db = createDatabase(':memory:');
@@ -110,159 +114,50 @@ test('idempotency lookup precedes posting-rule validation for replays and confli
     const creditAcc = accounts.find((a) => a.type === 'asset');
     const rule = rulesSvc.upsertPostingRule({
       moduleKey: 'entry.treasury',
-      eventType: 'CUSTOM_IDEMPOTENCY_RULE_EVENT',
+      eventType: 'TREASURY_BANK_FEE_POSTED',
       debitAccountId: debitAcc.id,
       creditAccountId: creditAcc.id,
-      descriptionTemplate: 'Custom rule event',
+      descriptionTemplate: 'Treasury bank fee',
     }, 1);
 
-    const first = svc.processLedgerEvent({
-      idempotencyKey: 'ordering-key-1',
-      eventType: 'CUSTOM_IDEMPOTENCY_RULE_EVENT',
+    const event = {
+      eventType: 'TREASURY_BANK_FEE_POSTED',
       sourceSystem: 'entry.treasury',
       verifiedModuleProducer: true,
       effectiveDate: '2026-12-10',
-      payload: { amountCents: 4200 },
+      payload: { accountId: creditAcc.id, transactionId: 77, amountCents: 4200 },
+    };
+    const first = svc.processLedgerEvent({
+      ...event,
+      idempotencyKey: 'ordering-key-1',
     });
     assert.equal(first.status, 'posted');
     assert.equal(first.postingRuleId, rule.id);
 
-    // Deactivate the posting rule; exact replay must still return the original posted result (not 422)
+    // Deactivate the posting rule; exact replay must still return the original result.
     rulesSvc.updatePostingRule(rule.id, { isActive: false }, 1);
     const replay = svc.processLedgerEvent({
+      ...event,
       idempotencyKey: 'ordering-key-1',
-      eventType: 'CUSTOM_IDEMPOTENCY_RULE_EVENT',
-      sourceSystem: 'entry.treasury',
-      verifiedModuleProducer: true,
-      effectiveDate: '2026-12-10',
-      payload: { amountCents: 4200 },
     });
     assert.equal(replay.idempotentReplay, true);
     assert.equal(replay.journalEntryId, first.journalEntryId);
     assert.equal(replay.postingRuleId, rule.id);
 
-    // Reusing the same idempotency key with an unmapped event type must throw 409 conflict (not 422)
+    // A different payload for the same registered event/key is a 409 conflict,
+    // checked before the now-inactive Posting Rule is resolved.
     assert.throws(
-      () =>
-        svc.processLedgerEvent({
-          idempotencyKey: 'ordering-key-1',
-          eventType: 'TOTALLY_UNMAPPED_CONFLICT_EVENT',
-          sourceSystem: 'entry.treasury',
-          verifiedModuleProducer: true,
-          effectiveDate: '2026-12-10',
-          payload: { amountCents: 4200 },
-        }),
+      () => svc.processLedgerEvent({
+        ...event,
+        idempotencyKey: 'ordering-key-1',
+        payload: { ...event.payload, amountCents: 4300 },
+      }),
       (err) => err.status === 409 && /Idempotency-Key/.test(err.message)
     );
   } finally {
     db?.close();
   }
 });
-
-
-function initialiseBooksDatabase(dbPath) {
-  const db = createDatabase(dbPath);
-  try {
-    const ledger = createLedger(db);
-    createLedgerEventsService(db, ledger);
-  } finally {
-    db.close();
-  }
-}
-
-function runConcurrentLedgerEventAttempts({ dbPath, idempotencyKey, amounts }) {
-  const gate = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
-  const outcomes = new Array(amounts.length);
-  const workers = new Array(amounts.length);
-
-  return new Promise((resolve, reject) => {
-    let nextWorkerIndex = 0;
-    let outcomeCount = 0;
-    let exitCount = 0;
-    let settled = false;
-
-    const fail = (error) => {
-      if (settled) return;
-      settled = true;
-      for (const worker of workers) worker?.terminate().catch(() => {});
-      reject(error);
-    };
-
-    const finishIfReady = () => {
-      if (!settled && outcomeCount === workers.length && exitCount === workers.length) {
-        settled = true;
-        resolve(outcomes);
-      }
-    };
-
-    const releaseConcurrentAttempts = () => {
-      Atomics.store(gate, 0, 1);
-      Atomics.notify(gate, 0, workers.length);
-    };
-
-    const startNextWorker = () => {
-      const index = nextWorkerIndex++;
-      const worker = new Worker(
-        new URL('../../../scripts/test-support/ledger-event-idempotency-worker.js', import.meta.url),
-        { workerData: { dbPath, idempotencyKey, amountCents: amounts[index], gate: gate.buffer } }
-      );
-      workers[index] = worker;
-
-      worker.on('message', (message) => {
-        if (message.type === 'ready') {
-          // Each worker calls createDatabase(), which runs Books schema checks and
-          // migrations. Finish that fixture setup sequentially so this test measures
-          // concurrent ledger-event requests, not concurrent database initialisation.
-          if (nextWorkerIndex < workers.length) startNextWorker();
-          else releaseConcurrentAttempts();
-          return;
-        }
-        if (message.type === 'fatal') {
-          fail(new Error(`Ledger-event worker ${index} fatal error: ${JSON.stringify(message.error)}`));
-          return;
-        }
-        if (message.type === 'outcome') {
-          outcomes[index] = message.outcome;
-          outcomeCount += 1;
-          finishIfReady();
-        }
-      });
-      worker.on('error', fail);
-      worker.on('exit', (code) => {
-        if (code !== 0) {
-          fail(new Error(`Ledger-event worker ${index} exited with code ${code}.`));
-          return;
-        }
-        exitCount += 1;
-        finishIfReady();
-      });
-    };
-
-    startNextWorker();
-  });
-}
-
-function inspectLedgerEventPersistence(dbPath, idempotencyKey, journalEntryId) {
-  const db = createDatabase(dbPath);
-  try {
-    return {
-      inboxCount: Number(db.prepare(
-        'SELECT COUNT(*) AS count FROM ledger_events_inbox WHERE idempotency_key = ?'
-      ).get(idempotencyKey).count),
-      journalCount: Number(db.prepare(
-        'SELECT COUNT(*) AS count FROM journal_entries WHERE id = ?'
-      ).get(journalEntryId).count),
-      rejectionCount: Number(db.prepare(
-        'SELECT COUNT(*) AS count FROM ledger_events_rejections WHERE idempotency_key = ?'
-      ).get(idempotencyKey).count),
-      rejectionStatuses: db.prepare(
-        'SELECT http_status AS status FROM ledger_events_rejections WHERE idempotency_key = ?'
-      ).all(idempotencyKey).map((row) => Number(row.status)),
-    };
-  } finally {
-    db.close();
-  }
-}
 
 test('concurrent same-key ledger events on independent SQLite connections commit once and replay the original result', async (t) => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'entry-ledger-event-idempotency-'));
