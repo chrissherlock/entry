@@ -70,6 +70,7 @@ Every ADR in this directory follows a lightweight, consistent structure:
 | [ADR-0036](0036-module-scoped-permission-isolation-and-inter-module-trust.md) | Module-Scoped Permission Isolation & Inter-Module Trust Boundary | Accepted & Implemented |
 | [ADR-0037](0037-independent-business-event-and-security-envelope-versioning.md) | Independent Business-Event & Security-Envelope Versioning | Accepted & Implemented |
 | [ADR-0038](0038-books-ledger-event-schema-registration-and-custom-event-policy.md) | Books Ledger-Event Schema Registration & Custom-Event Policy | Accepted & Implemented |
+| [ADR-0039](0039-provider-payment-posting-across-treasury-and-books.md) | Provider Payment Posting Across Treasury and Books | Accepted & Implemented |
 
 ---
 
