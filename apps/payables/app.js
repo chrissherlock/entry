@@ -3,6 +3,7 @@
  */
 
 import path from 'node:path';
+import { createIdempotencyMiddleware } from '../../src/middleware/idempotency.js';
 import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
 import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +26,8 @@ export function createPayablesApp({
   requireAuth,
   requireAppAccess = null,
   getLedgerId,
+  idempotencyTtlMs = 24 * 60 * 60 * 1000,
+  idempotencyClock = () => new Date(),
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -56,6 +59,37 @@ export function createPayablesApp({
     typeof requireAppAccess === 'function'
       ? requireAppAccess('payables', 'Entry.Payables')
       : (_req, _res, next) => next();
+
+  function requireFinancialIdempotencyKey(req, res, next) {
+    const key = String(req.headers['idempotency-key'] ?? '').trim();
+    if (!key) {
+      return res.status(400).json({
+        error: 'Idempotency-Key header is required for Payables invoice capture.',
+        code: 'IDEMPOTENCY_KEY_REQUIRED',
+      });
+    }
+    return next();
+  }
+
+  const invoiceIdempotency = createIdempotencyMiddleware({
+    resolveDb: (req) => getContext(req).payablesDb,
+    resolveActor: (req) => {
+      const actor = req.user;
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!actor || actor.id === undefined || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) return null;
+      return { ...actor, id: `${actor.id}:ledger:${ledgerId}` };
+    },
+    resolveRequestContext: (req) => {
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      return {
+        entityId: String(req.headers['x-entity-id'] || req.body?.entityId || 'default').trim().slice(0, 80),
+        ledgerId: Number.isSafeInteger(ledgerId) && ledgerId > 0 ? ledgerId : null,
+      };
+    },
+    ttlMs: idempotencyTtlMs,
+    retainExpiredKeys: true,
+    clock: idempotencyClock,
+  });
 
   router.use(express.static(PUBLIC_DIR));
   router.get('/', (_req, res) => {
@@ -259,7 +293,7 @@ export function createPayablesApp({
     }
   });
 
-  router.post('/api/v1/invoices', authMw, (req, res) => {
+  router.post('/api/v1/invoices', authMw, requireFinancialIdempotencyKey, invoiceIdempotency, (req, res) => {
     try {
       const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
       if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
