@@ -136,12 +136,12 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(wildcardCtrlRes.status, 403);
     assert.equal(wildcardCtrlRes.data.code, CONTROL_ACCOUNT_ERROR_CODES.OWNER_MISMATCH);
 
-    // 4. Create valid posting rule for entry.loan / loan.interest_accrued
+    // 4. Create valid posting rule for the registered entry.loan / LOAN_INTEREST_ACCRUED event
     const loanRuleRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
       headers: adminHeaders,
       body: {
         moduleKey: 'entry.loan',
-        eventType: 'loan.interest_accrued',
+        eventType: 'LOAN_INTEREST_ACCRUED',
         roleScope: '*',
         taxTreatment: 'NONE',
         debitAccountId: interestExpAcc.id,
@@ -152,7 +152,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(loanRuleRes.status, 201);
     const loanRule = loanRuleRes.data.rule;
     assert.equal(loanRule.moduleKey, 'entry.loan');
-    assert.equal(loanRule.eventType, 'loan.interest_accrued');
+    assert.equal(loanRule.eventType, 'loan_interest_accrued');
 
     // 5. Post a brand-new Tier 3 event via POST /api/v1/ledger-events with ZERO account IDs in payload
     const postEventRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
@@ -165,11 +165,11 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         }),
       },
       body: {
-        eventType: 'loan.interest_accrued',
+        eventType: 'LOAN_INTEREST_ACCRUED',
         sourceSystem: 'entry.loan',
         effectiveDate: '2026-12-08',
         externalRef: 'HL-001',
-        payload: { amountCents: 145000 }, // $1,450.00
+        payload: { facilityId: 1, amountCents: 145000, days: 30, undrawnLimitCents: 50000000 }, // source-backed commitment-fee contract shape
       },
     });
     assert.equal(postEventRes.status, 201);
