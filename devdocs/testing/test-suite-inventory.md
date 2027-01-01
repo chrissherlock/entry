@@ -106,6 +106,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/cross-module/security-boundary-http.test.js`
 - `test/integration/catalog/catalog-admin-audit-rollback.test.js` — failed structured audit append rolls back Catalog Admin creation.
 - `test/integration/catalog/catalog-admin-session-audit.test.js` — failed login, successful login and logout produce structured audit events; audit chain remains valid.
+- `test/integration/catalog/platform-admin-endpoint-isolation.test.js` — #1080 host-gated platform-administration endpoint, surface allowlists, host-only session cookie isolation, fail-closed production configuration and runtime host validation.
 - `test/integration/catalog/catalog-master-admin-duties.test.js` — Master System Administrator duty separation and operational permission denial.
 - `test/integration/catalog/catalog-read-credentials-expiry.test.js` — bounded read-credential expiry and inventory filter validation.
 - `test/integration/catalog/catalog-read-credentials-scope.test.js` — scoped, hashed, expiring and revocable credentials; failed inventory-read audit leaves last-used state unchanged.

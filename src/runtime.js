@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import { parseTraceConfig } from './models/diagnostics/trace-config.js';
+import { normalizeHostname } from './models/auth/platform-admin-endpoint.js';
 
 /**
  * Process lifecycle and operational resilience utilities shared by `index.js`
@@ -48,6 +49,23 @@ export function validateRuntimeConfig(env = process.env) {
     (!isIP(host) && !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*$/i.test(host))
   )) {
     errors.push(`HOST must be a valid IP address or DNS hostname without a scheme or port (got "${env.HOST}").`);
+  }
+
+  const parseOptionalHostname = (name) => {
+    if (env[name] === undefined) return '';
+    const raw = String(env[name]).trim();
+    if (!raw) return '';
+    const normalized = normalizeHostname(raw);
+    if (!normalized) errors.push(`${name} must be a valid hostname without scheme, port or path (got "${env[name]}").`);
+    return normalized;
+  };
+  const catalogAdminHost = parseOptionalHostname('ENTRY_CATALOG_ADMIN_HOST');
+  const tenantHost = parseOptionalHostname('ENTRY_TENANT_HOST');
+  if (catalogAdminHost && tenantHost && catalogAdminHost === tenantHost) {
+    errors.push('ENTRY_CATALOG_ADMIN_HOST and ENTRY_TENANT_HOST must be different hostnames.');
+  }
+  if (tenantHost && !catalogAdminHost) {
+    errors.push('ENTRY_TENANT_HOST requires ENTRY_CATALOG_ADMIN_HOST to separate the platform-admin and tenant endpoints.');
   }
 
   const trustProxyRaw = String(env.ENTRY_TRUST_PROXY ?? 'false').trim().toLowerCase();
@@ -123,6 +141,8 @@ export function validateRuntimeConfig(env = process.env) {
       disableAuthLockout,
       port: Number.isInteger(rawPort) ? rawPort : 3000,
       host,
+      catalogAdminHost,
+      tenantHost,
       trustProxy,
       tracing,
     },

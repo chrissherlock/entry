@@ -178,7 +178,7 @@ async function api(url, options = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && !skipAuthRedirect) {
-    window.location.replace('/?mode=systems');
+    window.location.replace('/platform-admin');
     throw new Error(data.error || 'Catalog Administrator authentication required.');
   }
   if (!res.ok) {
@@ -1081,7 +1081,7 @@ els.restoreForm?.addEventListener('submit', async (e) => {
 
 els.logoutBtn?.addEventListener('click', async () => {
   try {
-    await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    await fetch('/api/v1/platform-admin/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } });
   } finally {
     if (window.parent && window.parent !== window) {
       try {
@@ -2149,9 +2149,9 @@ els.forcedPasswordForm?.addEventListener('submit', async (e) => {
 
 async function bootstrap() {
   try {
-    const me = await api('/api/v1/auth/me');
+    const me = await api('/api/v1/platform-admin/auth/me');
     if (!me.authenticated || me.mode !== 'catalog') {
-      window.location.replace('/?mode=systems');
+      window.location.replace('/platform-admin');
       return;
     }
     catalogUser = me.user;

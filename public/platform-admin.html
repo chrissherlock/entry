@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Catalog Administrator Sign In — Entry</title>
+    <link rel="stylesheet" href="/erp-shared/tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/erp-shared/components.css" />
+  </head>
+  <body>
+    <main id="main-content" class="entry-auth-page">
+      <section class="card entry-auth-card" aria-labelledby="platform-admin-heading">
+        <div class="card-header">
+          <div>
+            <h1 id="platform-admin-heading">Catalog Administrator</h1>
+            <p class="subtitle">Dedicated platform administration endpoint</p>
+          </div>
+        </div>
+        <p id="platform-admin-hint" class="muted auth-hint"></p>
+        <div id="platform-admin-feedback" class="toast hidden" role="alert"></div>
+
+        <form id="platform-admin-setup-form" class="hidden" novalidate>
+          <div class="field">
+            <label for="platform-setup-token">One-Time Setup Token</label>
+            <input id="platform-setup-token" name="setupToken" type="password" autocomplete="off" required />
+          </div>
+          <div class="field">
+            <label for="platform-setup-display-name">Administrator Full Name</label>
+            <input id="platform-setup-display-name" name="displayName" type="text" autocomplete="name" required />
+          </div>
+          <div class="field">
+            <label for="platform-setup-username">Catalog Administrator Username</label>
+            <input id="platform-setup-username" name="username" type="text" autocomplete="username" required />
+          </div>
+          <div class="field">
+            <label for="platform-setup-password">Password</label>
+            <input id="platform-setup-password" name="password" type="password" autocomplete="new-password" required />
+          </div>
+          <div class="field">
+            <label for="platform-setup-password-confirm">Confirm Password</label>
+            <input id="platform-setup-password-confirm" name="passwordConfirm" type="password" autocomplete="new-password" required />
+          </div>
+          <button type="submit" class="btn btn-primary auth-submit">Complete Platform Setup</button>
+        </form>
+
+        <form id="platform-admin-login-form" class="hidden" novalidate>
+          <div class="field">
+            <label for="platform-admin-username">Catalog Admin Username</label>
+            <input id="platform-admin-username" name="username" type="text" autocomplete="username" required />
+          </div>
+          <div class="field">
+            <label for="platform-admin-password">Catalog Admin Password</label>
+            <input id="platform-admin-password" name="password" type="password" autocomplete="current-password" required />
+          </div>
+          <button type="submit" class="btn btn-primary auth-submit">Sign In to Platform Administration</button>
+        </form>
+      </section>
+    </main>
+    <script type="module" src="/platform-admin.js"></script>
+  </body>
+</html>
