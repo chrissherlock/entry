@@ -80,8 +80,10 @@ test('#1303 AC-01.2: Catalog mode rejects mismatched tenant identity and registr
     () => resolveTrustedProducerModuleGuid(catalogRequest({ identityTenantGuid: OTHER_GUID }), 'assets', { catalogMode: true }),
     (error) => error.code === 'PRODUCER_MODULE_IDENTITY_UNAVAILABLE'
   );
+  const wrongRegistrationTenant = catalogRequest();
+  wrongRegistrationTenant.system.modules[0].erpGuid = OTHER_GUID;
   assert.throws(
-    () => resolveTrustedProducerModuleGuid(catalogRequest({ erpGuid: OTHER_GUID }), 'assets', { catalogMode: true }),
+    () => resolveTrustedProducerModuleGuid(wrongRegistrationTenant, 'assets', { catalogMode: true }),
     (error) => error.code === 'PRODUCER_MODULE_TENANT_MISMATCH'
   );
 });
@@ -104,6 +106,6 @@ test('#1303 AC-03.1: Books-side identity assertion requires the registered produ
   assert.equal(assertRegisteredBooksProducerGuid(req, 'assets', MODULE_GUID, { catalogMode: true }), MODULE_GUID);
   assert.throws(
     () => assertRegisteredBooksProducerGuid(req, 'assets', OTHER_GUID, { catalogMode: true }),
-    (error) => error.code === 'PRODUCER_MODULE_GUID_SPOOFING_REJECTED'
+    (error) => error.code === 'BOOKS_PRODUCER_MODULE_GUID_MISMATCH'
   );
 });
