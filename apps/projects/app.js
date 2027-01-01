@@ -21,7 +21,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
-export function createProjectsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, getLedgerId } = {}) {
+export function createProjectsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, getLedgerId, resolveModuleGuid = null } = {}) {
   const router = express.Router();
   const dbCache = new Map();
 
@@ -42,6 +42,9 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
 
   function handleError(res, req, err) {
     if (err instanceof ProjectsError) {
+      return res.status(err.status).json({ error: err.message, code: err.code, requestId: req.requestId || null });
+    }
+    if (Number.isInteger(err?.status) && err?.code) {
       return res.status(err.status).json({ error: err.message, code: err.code, requestId: req.requestId || null });
     }
     return res.status(500).json({ error: err?.message || 'Internal projects error', requestId: req.requestId || null });
@@ -158,7 +161,8 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
       const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
-      res.json(await getContext(req).service.dispatchProjectsOutbox({ erpBooksBaseUrl: baseUrl, authHeaders, ledgerId }));
+      const moduleGuid = resolveModuleGuid(req, 'projects');
+      res.json(await getContext(req).service.dispatchProjectsOutbox({ erpBooksBaseUrl: baseUrl, authHeaders, ledgerId, moduleGuid }));
     } catch (err) {
       if (err instanceof UntrustedServiceUrlError) {
         return res.status(err.status).json({ error: { code: err.code, message: err.message } });
