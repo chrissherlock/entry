@@ -68,6 +68,7 @@ export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
   'ASSET_CAPITALIZED',
   'ASSET_DEPRECIATION_POSTED',
   'ASSET_DISPOSED',
+  'ASSET_IMPAIRED',
   'operational.expense',
   'operational.revenue',
   'operational.transfer',

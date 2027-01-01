@@ -378,6 +378,13 @@ Base path: `/assets/api/v1`.
 
 ---
 
+## 14A. Assets-to-Books Production Contract and Reconciliation (#1180)
+
+- **Source inventory:** Mounted Assets routes are `POST /api/v1/assets` (capitalisation), `/assets/:id/depreciate`, `/assets/:id/impair` and `/assets/:id/dispose`; all persist durable `asset_events_outbox` rows (`ASSET_CAPITALIZED`, `ASSET_DEPRECIATION_POSTED`, `ASSET_IMPAIRED`, `ASSET_DISPOSED`), dispatch through shared outbox with producer authority/evidence, and are independently validated by Books. Existing repo tests cover asset register/depreciation, disposal outbox, Payables acquisition capitalisation and Books receiver postings; no direct Assets ledger bypass was found for these lifecycle routes.
+- **Posting/identity semantics:** Assets owns fixed-asset identity, cost/residual/useful-life/method, accumulated depreciation/impairment and disposal facts; Books owns independent schema/scope validation and journal derivation. Depreciation is idempotent per `(asset, periodDate)`; impairment is idempotent per `(asset, periodDate)`; disposal uses cost/accumulated depreciation/net book value/proceeds/disposal costs. Books resolves the Assets-owned `FIXED_ASSETS_NBV` control account where present so capitalization, depreciation, impairment and disposal net to one reconciled NBV control; disposal can no longer omit accumulated impairment.
+- **Control-balance reconciliation:** `GET /assets/api/v1/reconciliation/control-balances` accepts ledger/entity scope and returns `FIXED_ASSETS_NBV` subledger NBV plus pendingOutboxNetCents for unposted capitalization/depreciation/impairment/disposal effects. `test/integration/cross-module/assets-books-lifecycle-boundary.test.js` proves mounted Assets HTTP lifecycle → shared outbox → Books receiver journals/acknowledgements, idempotent replay, pending timing difference with zero unexplained variance, exact Books tie-out and wrong-producer rejection.
+- **Event schemas/status:** `ASSET_CAPITALIZED`, `ASSET_DEPRECIATION_POSTED`, `ASSET_DISPOSED` and `ASSET_IMPAIRED` are IMPLEMENTED immutable Books registrations; `PROJECT_ASSET_CAPITALIZED` remains declared-only under #1114. `docs/specs/cross-module-interaction-catalogue.md`, `entry-books.md`, posting-rules register and contract conformance carry the same statuses.
+
 ## 15. Non-Goals, Boundaries & Future Extension Points
 
 - **Non-Goals:** `Entry.Assets` does not track leased Right-of-Use assets (owned by `Entry.Lease`), does not manage preventative maintenance work orders, and does not track marketable securities (owned by `Entry.Investments`).
@@ -396,3 +403,4 @@ Base path: `/assets/api/v1`.
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
 | `1.2` | `2026-12-31` | Added authenticated Payables capital-purchase receiver (`POST /assets/api/v1/capital-purchase-requests` with `X-Entry-Module-Auth` HMAC verification), Assets-owned `asset_acquisition_requests` & `asset_source_links`, `SINGLE_ASSET`/`SPLIT_ASSETS`/`APPEND_TO_ASSET` capitalisation, rejection/reversal handling, and durable source linkage into downstream `ASSET_CAPITALIZED` Books outbox events. | `#1183` |
 | `1.3` | `2027-01-01` | Published immutable Books v1 event schema registrations for direct and Payables-originated asset capitalisation, depreciation and disposal. | `#1278` |
+| `1.4` | `2027-01-01` | Reconciled Assets↔Books contract: added ASSET_IMPAIRED producer/receiver schema/handler, ledger/entity-scoped FIXED_ASSETS_NBV control-balance calculation with pending outbox net, Assets-owned control-account journal treatment, and mounted lifecycle/reconciliation evidence. | `#1180` |

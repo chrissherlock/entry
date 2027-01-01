@@ -77,9 +77,9 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
   router.get('/api/v1/assets', authMw, (req, res) => {
     try {
       const assets = getContext(req).assetsDb
-        .prepare('SELECT id, asset_code AS assetCode, name, asset_class AS assetClass, acquisition_date AS acquisitionDate, cost_cents AS costCents, residual_value_cents AS residualValueCents, useful_life_months AS usefulLifeMonths, depreciation_method AS depreciationMethod, accumulated_depreciation_cents AS accumulatedDepreciationCents, status, disposed_date AS disposedDate FROM fixed_assets ORDER BY id DESC')
+        .prepare('SELECT id, asset_code AS assetCode, name, asset_class AS assetClass, acquisition_date AS acquisitionDate, cost_cents AS costCents, residual_value_cents AS residualValueCents, useful_life_months AS usefulLifeMonths, depreciation_method AS depreciationMethod, accumulated_depreciation_cents AS accumulatedDepreciationCents, accumulated_impairment_cents AS accumulatedImpairmentCents, ledger_id AS ledgerId, status, disposed_date AS disposedDate FROM fixed_assets ORDER BY id DESC')
         .all()
-        .map((a) => ({ ...a, netBookValueCents: a.status === 'ACTIVE' ? a.costCents - a.accumulatedDepreciationCents : 0 }));
+        .map((a) => ({ ...a, netBookValueCents: a.status === 'ACTIVE' ? a.costCents - a.accumulatedDepreciationCents - a.accumulatedImpairmentCents : 0 }));
       res.json({ assets });
     } catch (err) {
       handleError(res, req, err);
@@ -89,29 +89,61 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
   router.get('/api/v1/reconciliation/control-balances', authMw, (req, res) => {
     try {
       const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      const rawGuid = req.query.moduleGuid || req.headers['x-module-guid'] || null;
+      const moduleGuid = rawGuid ? String(rawGuid).trim() : null;
+      if (moduleGuid && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(moduleGuid)) {
+        return res.status(400).json({ error: 'moduleGuid must be a valid UUID when provided.', code: 'INVALID_MODULE_GUID' });
+      }
+      const rawLedger = req.query.ledgerId ?? req.headers['x-ledger-id'] ?? null;
+      let ledgerId = null;
+      if (rawLedger !== null && rawLedger !== undefined && String(rawLedger).trim() !== '') {
+        ledgerId = Number(rawLedger);
+        if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) return res.status(400).json({ error: 'ledgerId must be a positive integer when provided.', code: 'INVALID_LEDGER_ID' });
+      }
+      const entityId = req.query.entityId || req.headers['x-entity-id'] || null;
       const { assetsDb } = getContext(req);
-      const row = assetsDb
-        .prepare("SELECT COALESCE(SUM(cost_cents - accumulated_depreciation_cents), 0) AS nbv, COUNT(*) AS cnt FROM fixed_assets WHERE status = 'ACTIVE' AND acquisition_date <= ?")
-        .get(asOfDate);
-      const pendRow = assetsDb
-        .prepare("SELECT COUNT(*) AS cnt FROM asset_events_outbox WHERE status IN ('pending', 'failed') AND effective_date <= ?")
-        .get(asOfDate);
+      const assetClauses = ['acquisition_date <= ?'];
+      const assetParams = [asOfDate];
+      if (ledgerId !== null) { assetClauses.push('ledger_id = ?'); assetParams.push(ledgerId); }
+      if (entityId) { assetClauses.push('book_id = ?'); assetParams.push(String(entityId).trim()); }
+      const row = assetsDb.prepare(`
+        SELECT COALESCE(SUM(CASE WHEN status = 'ACTIVE' THEN cost_cents - accumulated_depreciation_cents - accumulated_impairment_cents ELSE 0 END), 0) AS nbv,
+               SUM(CASE WHEN status = 'ACTIVE' THEN 1 ELSE 0 END) AS cnt
+        FROM fixed_assets WHERE ${assetClauses.join(' AND ')}
+      `).get(...assetParams);
+      const outboxClauses = ["o.effective_date <= ?", "o.status IN ('pending', 'failed')"];
+      const outboxParams = [asOfDate];
+      if (ledgerId !== null) { outboxClauses.push('o.ledger_id = ?'); outboxParams.push(ledgerId); }
+      if (entityId) { outboxClauses.push('f.book_id = ?'); outboxParams.push(String(entityId).trim()); }
+      const pendingRows = assetsDb.prepare(`
+        SELECT o.event_type AS eventType, o.payload_json AS payloadJson
+        FROM asset_events_outbox o JOIN fixed_assets f ON f.id = o.asset_id
+        WHERE ${outboxClauses.join(' AND ')}
+      `).all(...outboxParams);
+      let pendingNetCents = 0;
+      for (const pending of pendingRows) {
+        let p = {};
+        try { p = JSON.parse(pending.payloadJson || '{}'); } catch { p = {}; }
+        if (pending.eventType === 'ASSET_CAPITALIZED') pendingNetCents += Number(p.amountCents || 0);
+        else if (pending.eventType === 'ASSET_DEPRECIATION_POSTED' || pending.eventType === 'ASSET_IMPAIRED') pendingNetCents -= Number(p.amountCents || 0);
+        else if (pending.eventType === 'ASSET_DISPOSED') pendingNetCents -= Number(p.netBookValueCents ?? (Number(p.costCents || 0) - Number(p.accumulatedDepreciationCents || 0)));
+      }
       const nbvCents = Number(row?.nbv || 0);
       res.json({
         asOfDate,
+        ledgerId,
+        entityId,
         moduleKey: 'entry.assets',
-        moduleGuid: req.query.moduleGuid || req.headers['x-module-guid'] || null,
-        balances: [
-          {
-            controlAccountRole: 'FIXED_ASSETS_NBV',
-            subledgerBalanceCents: nbvCents,
-            subledgerBalance: Number((nbvCents / 100).toFixed(2)),
-            activeContractCount: Number(row?.cnt || 0),
-            pendingOutboxCount: Number(pendRow?.cnt || 0),
-            pendingOutboxNetCents: 0,
-            pendingOutboxNetAmount: 0,
-          },
-        ],
+        moduleGuid,
+        balances: [{
+          controlAccountRole: 'FIXED_ASSETS_NBV',
+          subledgerBalanceCents: nbvCents,
+          subledgerBalance: Number((nbvCents / 100).toFixed(2)),
+          activeContractCount: Number(row?.cnt || 0),
+          pendingOutboxCount: pendingRows.length,
+          pendingOutboxNetCents: pendingNetCents,
+          pendingOutboxNetAmount: Number((pendingNetCents / 100).toFixed(2)),
+        }],
       });
     } catch (err) {
       handleError(res, req, err);
@@ -129,6 +161,14 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
   router.post('/api/v1/assets/:id/depreciate', authMw, (req, res) => {
     try {
       res.status(201).json(getContext(req).service.runMonthlyDepreciation({ ...(req.body ?? {}), assetId: req.params.id, actor: req.user }));
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/assets/:id/impair', authMw, (req, res) => {
+    try {
+      res.status(201).json(getContext(req).service.impairAsset({ ...(req.body ?? {}), assetId: req.params.id, actor: req.user }));
     } catch (err) {
       handleError(res, req, err);
     }

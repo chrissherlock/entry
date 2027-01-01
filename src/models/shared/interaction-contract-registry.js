@@ -202,6 +202,7 @@ const EVENT_PRODUCER_TRACE = Object.freeze({
   ASSET_CAPITALIZED: { sourcePath: 'apps/assets/service.js', outboxTable: 'asset_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   ASSET_DEPRECIATION_POSTED: { sourcePath: 'apps/assets/service.js', outboxTable: 'asset_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   ASSET_DISPOSED: { sourcePath: 'apps/assets/service.js', outboxTable: 'asset_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  ASSET_IMPAIRED: { sourcePath: 'apps/assets/service.js', outboxTable: 'asset_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
 
   // Generic Books operational events (no first-party satellite producer; require journal.create)
   'operational.expense': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1131' },

@@ -475,6 +475,33 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
     }, ['assetId', 'costCents', 'accumulatedDepreciationCents', 'proceedsCents', 'disposalCostsCents', 'netBookValueCents', 'gainLossCents', 'amountCents']),
   }),
 
+  ASSET_IMPAIRED: registration({
+    contractId: 'books.event.assets.impaired.v1',
+    eventType: 'ASSET_IMPAIRED',
+    schemaId: 'entry://schemas/books/ledger-event/assets.impaired/v1',
+    schemaSha256: '82b56d00125e25c63ac339004e10c1eafcb011e201267da6b0a9c001665af661',
+    businessOwner: 'entry.assets',
+    implementationStatus: 'IMPLEMENTED',
+    producers: [{
+      module: 'entry.assets',
+      sourcePath: 'apps/assets/service.js',
+      sourceActionRef: 'assets.asset.impair',
+      outboxTable: 'asset_events_outbox',
+    }],
+    evidence: [
+      'apps/assets/service.js::impairAsset()',
+      'src/models/accounting/ledger-events.js::buildJournalLines()',
+      'test/integration/cross-module/assets-books-lifecycle-boundary.test.js',
+    ],
+    schema: schema('ASSET_IMPAIRED', {
+      assetId: { type: 'integer', minimum: 1 },
+      periodDate: { type: 'string', format: 'date' },
+      amountCents: { type: 'integer', minimum: 1 },
+      carryingAmountBeforeCents: { type: 'integer', minimum: 0 },
+      carryingAmountAfterCents: { type: 'integer', minimum: 0 },
+    }, ['assetId', 'periodDate', 'amountCents', 'carryingAmountBeforeCents', 'carryingAmountAfterCents']),
+  }),
+
   'operational.expense': registration({
     contractId: 'books.event.operational.expense.v1',
     eventType: 'operational.expense',
