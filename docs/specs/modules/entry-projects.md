@@ -422,6 +422,7 @@ Base path: `/projects/api/v1`.
 ## 16. Document History
 
 | Version | Date | Summary of Changes | Reference |
+| `1.2` | `2027-01-01` | Published immutable Books v1 schema registration for Projects cost allocation and declared-only WIP/asset-capitalisation vocabulary. | `#1278` |
 | :--- | :--- | :--- | :--- |
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Projects. | `59643c78` |
 | `0.2` | `2026-12-20` | Audited project cost allocation and PoC revenue recognition posting rules. | `#227`, `6917cc96` |
