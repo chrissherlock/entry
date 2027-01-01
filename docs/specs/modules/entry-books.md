@@ -507,6 +507,13 @@ Every cross-module journal maintains **three distinct IDs** (never conflated):
 - **Fail-closed receiver checks:** unregistered schema/version pair, wrong producer namespace, invalid currency/schema, source posting not found/amount mismatch, invalid PoC period/position, excess release, retired `PROJECT_WIP_RECOGNIZED`, duplicate idempotency-key conflict and correction-target validation. Durable accepted responses provide `ledger_event_id` + `journal_entry_id` acknowledgements.
 - **Control-balance reconciliation:** Books queries Projects `GET /api/v1/reconciliation/control-balances` over the #1119 API-only HTTP bridge for ledger/entity-scoped `PROJECT_WIP` and `PROJECT_CONTRACT_LIABILITY` balances. Pending/failed outbox facts are carried in `pendingOutboxNetCents`; dead-letter rejects are excluded. `test/integration/cross-module/projects-books-control-balance-reconciliation.test.js` verifies normal, pending, rejected, corrected, reversed and stale/scope/unavailable cases.
 
+### Assets-to-Books receiver contract (#1180)
+
+- **Events:** `ASSET_CAPITALIZED`, `ASSET_DEPRECIATION_POSTED`, `ASSET_IMPAIRED`, `ASSET_DISPOSED`, each with optional correction/reversal linkage (`originalEventId`, `reversalOfLedgerEventId`, `correctionSequence`).
+- **Journal treatment:** when an Assets-owned active control asset account matching `FIXED_ASSETS_NBV` exists, capitalization debits it, depreciation credits it, impairment credits it, and disposal credits net book value (with proceeds/loss/gain/disposal-cost lines) so one control account tracks net book value. Legacy fallback accounts remain when no owned control exists.
+- **Reversal:** a reversal event references `reversalOfLedgerEventId`; Books locates the original accepted event/journal in the same ledger and swaps every original debit/credit line exactly. Missing or invalid target fails closed; duplicate keys remain idempotent.
+- **Reconciliation:** Books queries Assets `GET /assets/api/v1/reconciliation/control-balances` via the #1119 API-only bridge for ledger/entity-scoped `FIXED_ASSETS_NBV`, including pending outbox net for capitalization/depreciation/impairment/disposal and reversal signs. Mounted evidence: `test/integration/cross-module/assets-books-lifecycle-boundary.test.js` (lifecycle, acknowledgements, idempotency, reversal, pending timing difference, dead-letter OUT_OF_BALANCE, stale/scope/unavailable).
+
 ---
 
 ## 8. Permissions, Permission Sets & Capability Graph

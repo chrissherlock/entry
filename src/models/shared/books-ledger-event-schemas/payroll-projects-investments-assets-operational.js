@@ -385,7 +385,7 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
     contractId: 'books.event.assets.capitalized.v1',
     eventType: 'ASSET_CAPITALIZED',
     schemaId: 'entry://schemas/books/ledger-event/assets.capitalized/v1',
-    schemaSha256: '7eca2a41d6eb38b4980c42cac3310cc81bd6e686c8ab7ce73cb3ea31feb1e782',
+    schemaSha256: '263f4d3cf5a1837031b6e1372bc4a6d8f45e8c175f0afd78b925efba297589b6',
     businessOwner: 'entry.assets',
     implementationStatus: 'IMPLEMENTED',
     producers: [
@@ -417,6 +417,9 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
       sourceInvoiceId: { type: 'integer', minimum: 1 },
       sourceInvoiceLineId: { type: 'string', minLength: 1 },
       invoiceNumber: { type: 'string', minLength: 1 },
+      originalEventId: { type: 'string', minLength: 1 },
+      reversalOfLedgerEventId: { type: 'string', minLength: 1 },
+      correctionSequence: { type: 'integer', minimum: 1 },
     }, ['assetId', 'amountCents']),
   }),
 
@@ -424,7 +427,7 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
     contractId: 'books.event.assets.depreciation.posted.v1',
     eventType: 'ASSET_DEPRECIATION_POSTED',
     schemaId: 'entry://schemas/books/ledger-event/assets.depreciation.posted/v1',
-    schemaSha256: '4c6ddfcf4c2ccd5342b276a71e32aa667ad4fbd048abe1fe0c2ccc0eb56a4290',
+    schemaSha256: '221a562b113a900cfa42ef0e89669cfafcd5b9e910b573d05f32957621a7f28c',
     businessOwner: 'entry.assets',
     implementationStatus: 'IMPLEMENTED',
     producers: [{
@@ -442,6 +445,9 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
       assetId: { type: 'integer', minimum: 1 },
       periodDate: { type: 'string', format: 'date' },
       amountCents: { type: 'integer', minimum: 1 },
+      originalEventId: { type: 'string', minLength: 1 },
+      reversalOfLedgerEventId: { type: 'string', minLength: 1 },
+      correctionSequence: { type: 'integer', minimum: 1 },
     }, ['assetId', 'periodDate', 'amountCents']),
   }),
 
@@ -449,7 +455,7 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
     contractId: 'books.event.assets.disposed.v1',
     eventType: 'ASSET_DISPOSED',
     schemaId: 'entry://schemas/books/ledger-event/assets.disposed/v1',
-    schemaSha256: 'd493a41c566ba79903e8738b5575d3ad025d63d6580da0457e704d8125fcb892',
+    schemaSha256: 'ddbfa2f7ff06249256071579b1a0e2527d1f57c90ef01e66b971ff8b5522a058',
     businessOwner: 'entry.assets',
     implementationStatus: 'IMPLEMENTED',
     producers: [{
@@ -472,6 +478,9 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
       netBookValueCents: { type: 'integer', minimum: 0 },
       gainLossCents: { type: 'integer' },
       amountCents: { type: 'integer', minimum: 1 },
+      originalEventId: { type: 'string', minLength: 1 },
+      reversalOfLedgerEventId: { type: 'string', minLength: 1 },
+      correctionSequence: { type: 'integer', minimum: 1 },
     }, ['assetId', 'costCents', 'accumulatedDepreciationCents', 'proceedsCents', 'disposalCostsCents', 'netBookValueCents', 'gainLossCents', 'amountCents']),
   }),
 
@@ -479,7 +488,7 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
     contractId: 'books.event.assets.impaired.v1',
     eventType: 'ASSET_IMPAIRED',
     schemaId: 'entry://schemas/books/ledger-event/assets.impaired/v1',
-    schemaSha256: '82b56d00125e25c63ac339004e10c1eafcb011e201267da6b0a9c001665af661',
+    schemaSha256: '6408913f6dca7071a9f7539ba2c9641de20168f707a65c838b660316c19fe347',
     businessOwner: 'entry.assets',
     implementationStatus: 'IMPLEMENTED',
     producers: [{
@@ -499,6 +508,9 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
       amountCents: { type: 'integer', minimum: 1 },
       carryingAmountBeforeCents: { type: 'integer', minimum: 0 },
       carryingAmountAfterCents: { type: 'integer', minimum: 0 },
+      originalEventId: { type: 'string', minLength: 1 },
+      reversalOfLedgerEventId: { type: 'string', minLength: 1 },
+      correctionSequence: { type: 'integer', minimum: 1 },
     }, ['assetId', 'periodDate', 'amountCents', 'carryingAmountBeforeCents', 'carryingAmountAfterCents']),
   }),
 

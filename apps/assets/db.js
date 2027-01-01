@@ -115,6 +115,10 @@ export function ensureAssetsSchema(db) {
   const cols = new Set(db.prepare('PRAGMA table_info(fixed_assets)').all().map((r) => r.name));
   if (!cols.has('accumulated_impairment_cents')) db.exec('ALTER TABLE fixed_assets ADD COLUMN accumulated_impairment_cents INTEGER NOT NULL DEFAULT 0');
   if (!cols.has('ledger_id')) db.exec('ALTER TABLE fixed_assets ADD COLUMN ledger_id INTEGER NOT NULL DEFAULT 1');
+  const outboxCols = new Set(db.prepare('PRAGMA table_info(asset_events_outbox)').all().map((r) => r.name));
+  if (!outboxCols.has('reversal_of_outbox_id')) db.exec('ALTER TABLE asset_events_outbox ADD COLUMN reversal_of_outbox_id INTEGER');
+  if (!outboxCols.has('event_version')) db.exec('ALTER TABLE asset_events_outbox ADD COLUMN event_version INTEGER NOT NULL DEFAULT 1');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_asset_events_reversal ON asset_events_outbox(reversal_of_outbox_id) WHERE reversal_of_outbox_id IS NOT NULL');
 }
 
 export function openAssetsDatabase(dbPath = ':memory:') {

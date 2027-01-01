@@ -246,6 +246,66 @@ export function createAssetsService(db) {
     });
   }
 
+  function reverseAssetEvent({ outboxEventId, reversalDate = utcNowIso().slice(0, 10), reason = '', emitOutbox = true, ledgerId = 1, actor = null } = {}) {
+    const original = db.prepare('SELECT * FROM asset_events_outbox WHERE id = ?').get(Number(outboxEventId));
+    if (!original) throw new AssetsError('Assets outbox event not found.', 404, 'ASSET_EVENT_NOT_FOUND');
+    if (original.status !== 'posted' || !original.ledger_event_id) throw new AssetsError('Only a posted Assets event with a Books acknowledgement can be reversed.', 409, 'ASSET_EVENT_NOT_POSTED');
+    if (original.reversal_of_outbox_id) throw new AssetsError('A reversal event cannot itself be reversed here.', 409, 'ASSET_REVERSAL_CHAIN_NOT_SUPPORTED');
+    const existing = db.prepare('SELECT id AS outboxEventId, idempotency_key AS idempotencyKey FROM asset_events_outbox WHERE reversal_of_outbox_id = ?').get(original.id);
+    if (existing) return { outboxEvent: existing, idempotentReplay: true, originalOutboxEventId: Number(original.id) };
+    if (original.event_type === 'ASSET_CAPITALIZED') throw new AssetsError('Capitalisation reversal is not supported while the asset register entry stands.', 409, 'ASSET_CAPITALISATION_REVERSAL_NOT_SUPPORTED');
+    const asset = getAsset(original.asset_id);
+    if (!asset) throw new AssetsError('Asset not found.', 404, 'ASSET_NOT_FOUND');
+    const payload = JSON.parse(original.payload_json || '{}');
+    const cleanDate = String(reversalDate).slice(0, 10);
+    const idem = `fa_rev_${original.id}`;
+    return withTransaction(db, () => {
+      if (original.event_type === 'ASSET_DEPRECIATION_POSTED') {
+        if (asset.status !== 'ACTIVE') throw new AssetsError('Cannot reverse depreciation on a non-active asset.', 409, 'ASSET_NOT_ACTIVE');
+        const amount = Number(payload.amountCents || 0);
+        if (amount > asset.accumulatedDepreciationCents) throw new AssetsError('Reversal exceeds accumulated depreciation.', 422, 'ASSET_REVERSAL_EXCEEDS_CARRYING_FACT');
+        db.prepare('UPDATE fixed_assets SET accumulated_depreciation_cents = accumulated_depreciation_cents - ? WHERE id = ?').run(amount, asset.id);
+      } else if (original.event_type === 'ASSET_IMPAIRED') {
+        if (asset.status !== 'ACTIVE') throw new AssetsError('Cannot reverse impairment on a non-active asset.', 409, 'ASSET_NOT_ACTIVE');
+        const amount = Number(payload.amountCents || 0);
+        if (amount > asset.accumulatedImpairmentCents) throw new AssetsError('Reversal exceeds accumulated impairment.', 422, 'ASSET_REVERSAL_EXCEEDS_CARRYING_FACT');
+        db.prepare('UPDATE fixed_assets SET accumulated_impairment_cents = accumulated_impairment_cents - ? WHERE id = ?').run(amount, asset.id);
+      } else if (original.event_type === 'ASSET_DISPOSED') {
+        if (asset.status !== 'DISPOSED') throw new AssetsError('Asset is not in disposed state.', 409, 'ASSET_NOT_DISPOSED');
+        db.prepare("UPDATE fixed_assets SET status = 'ACTIVE', disposed_date = NULL WHERE id = ?").run(asset.id);
+      } else {
+        throw new AssetsError(`Unsupported Assets reversal event type "${original.event_type}".`, 422, 'ASSET_EVENT_TYPE_NOT_REVERSIBLE');
+      }
+      let outboxEvent = null;
+      if (emitOutbox) {
+        const reversalPayload = {
+          ...payload,
+          originalEventId: String(original.id),
+          reversalOfLedgerEventId: String(original.ledger_event_id),
+          correctionSequence: 1,
+        };
+        const info = db.prepare(`
+          INSERT INTO asset_events_outbox (
+            idempotency_key, event_type, event_version, asset_id, entity_id, ledger_id,
+            effective_date, external_ref, description, payload_json, reversal_of_outbox_id
+          ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          idem, original.event_type, asset.id, asset.bookId, Number(ledgerId) || original.ledger_id,
+          cleanDate, `${asset.assetCode}-REV-${original.id}`,
+          `Reversal of ${original.event_type} #${original.id}${reason ? `: ${reason}` : ''}`,
+          JSON.stringify(reversalPayload), original.id
+        );
+        outboxEvent = { outboxEventId: Number(info.lastInsertRowid), idempotencyKey: idem };
+        attachOutboxProvenance(db, 'asset_events_outbox', outboxEvent.outboxEventId, actor, {
+          sourceActionRef: 'assets.asset.reverse', sourceRecordRef: `asset_events_outbox:${original.id}`,
+          sourceEventRef: `asset_events_outbox:${outboxEvent.outboxEventId}`,
+          reason: reason || '', fallbackSystemActorId: 'system:assets.internal',
+        });
+      }
+      return { outboxEvent, idempotentReplay: false, originalOutboxEventId: Number(original.id) };
+    });
+  }
+
   function disposeAsset({ assetId, disposedDate = utcNowIso().slice(0, 10), proceedsCents = 0, disposalCostsCents = 0, emitOutbox = true, ledgerId = 1, actor = null } = {}) {
     const asset = getAsset(assetId);
     if (!asset) throw new AssetsError(`Asset #${assetId} not found.`, 404, 'ASSET_NOT_FOUND');
@@ -712,6 +772,7 @@ export function createAssetsService(db) {
     capitalizeAsset,
     runMonthlyDepreciation,
     impairAsset,
+    reverseAssetEvent,
     disposeAsset,
     dispatchAssetsOutbox,
     getAcquisitionRequest,
