@@ -91,7 +91,7 @@ Historical runtime classification (before #1269 AC-03.1): the builder had dedica
 | `LOAN_INTEREST_ADJUSTED` | — (handler/vocabulary only) | DECLARED_ONLY | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
 | `LOAN_LIABILITY_RECLASSIFIED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
 | `LOAN_MODIFIED_OR_EXTINGUISHED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
-| `PAYABLES_INVOICE_POSTED` | apps/payables/service.js · payables_events_outbox | IMPLEMENTED | — | immutable v1 schema |
+| `PAYABLES_INVOICE_POSTED` | `POST /api/v1/invoices` (mandatory Idempotency-Key + request replay) → apps/payables/service.js::captureAndMatchInvoice() · payables_events_outbox | IMPLEMENTED | — | immutable v1 schema |
 | `PAYABLES_PAYMENT_DISPATCHED` | — (handler/vocabulary only) | DECLARED_ONLY | #1030 | immutable v1 schema |
 | `AR_INVOICE_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
 | `AR_CREDIT_MEMO_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
