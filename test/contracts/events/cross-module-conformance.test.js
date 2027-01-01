@@ -41,9 +41,9 @@ test('#129 AC-01.1: contract registry covers all 12 registered modules with zero
 
   // The metadata registry must name the live mounted dispatch implementations.
   assert.equal(CROSS_MODULE_CONTRACT_REGISTRY.leases.dispatcher, 'dispatchLeasingOutbox');
-  assert.equal(CROSS_MODULE_CONTRACT_REGISTRY.stock.entryPoint, 'apps/stock/inventory-service.js -> stock_inventory_outbox -> Books API + apps/stock/consumables.js -> stock_outbox -> shared outbox');
-  assert.equal(CROSS_MODULE_CONTRACT_REGISTRY.stock.outboxTable, 'stock_inventory_outbox + stock_outbox');
-  assert.equal(CROSS_MODULE_CONTRACT_REGISTRY.stock.dispatcher, 'dispatchInventoryOutbox + dispatchSharedOutbox');
+  assert.equal(CROSS_MODULE_CONTRACT_REGISTRY.stock.entryPoint, 'apps/stock/app.js: core stock_inventory_outbox -> Books API; consumables stock_outbox -> shared outbox');
+  assert.equal(CROSS_MODULE_CONTRACT_REGISTRY.stock.outboxTable, 'stock_outbox');
+  assert.equal(CROSS_MODULE_CONTRACT_REGISTRY.stock.dispatcher, 'dispatchSharedOutbox (consumables) + dispatchInventoryOutbox (core perpetual inventory)');
 
   // Valid v1 envelope passes
   const ok = validateEventEnvelope({
