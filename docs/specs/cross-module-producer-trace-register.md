@@ -12,6 +12,8 @@
 | Distinct non-posting interactions (queries, acknowledgements, handoffs, Tax read-only, Stock direct, Catalog promotion) | 9 | 8 | 1 (`ingestLoanInterestSummary`) |
 | **Total tracked interactions** | **83** | **57** | **26** |
 
+Counts are derived from `src/models/shared/interaction-contract-registry.js` version `2.3.0`: 68 `SUPPORTED_LEDGER_EVENT_TYPES` entries comprise 48 non-null production `sourcePath` traces and 20 receiver-only declarations. The totals include the six command contracts and nine distinct non-posting interactions; a source declaration is not treated as a production producer unless its trace identifies a source path.
+
 ## 2. Reconciled Registry Discrepancies
 
 - **Leasing outbox table:** Reconciled `CROSS_MODULE_CONTRACT_REGISTRY.leases.outboxTable` from stale `lease_events_outbox` to live `outbox_events`.
