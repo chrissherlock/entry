@@ -1678,11 +1678,17 @@ export function createLedgerEventsService(db, ledger) {
       ];
     }
 
+    const resolveAssetsOwnedControl = () => ledger.listAccounts(ledgerId).find((account) =>
+      !account.isArchived && account.type === 'asset' && account.isControlAccount &&
+      String(account.ownerModuleKey || '').toLowerCase() === 'entry.assets' &&
+      /fixed\s+asset|property.*plant.*equipment|\bppe\b/i.test(`${account.code} ${account.name}`)
+    ) || null;
+
     if (
       eventType === 'ASSET_CAPITALIZED' ||
       eventType === 'PROJECT_ASSET_CAPITALIZED'
     ) {
-      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /fixed|equipment|property|plant|asset/i, 'Fixed Asset Account');
+      const debitAcc = resolveAssetsOwnedControl() || resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /fixed|equipment|property|plant|asset/i, 'Fixed Asset Account');
       const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'liability'], /wip|work\s+in\s+progress|cash|bank|payable/i, 'WIP / Cash / Payable Account');
       return [
         { accountId: debitAcc.id, debit: amountDec, credit: '0' },
@@ -1692,7 +1698,16 @@ export function createLedgerEventsService(db, ledger) {
 
     if (eventType === 'ASSET_DEPRECIATION_POSTED') {
       const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense'], /depreciation|amortization|expense/i, 'Depreciation Expense Account');
-      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /accumulated|depreciation|fixed|asset/i, 'Accumulated Depreciation Account');
+      const creditAcc = resolveAssetsOwnedControl() || resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /accumulated|depreciation|fixed|asset/i, 'Accumulated Depreciation Account');
+      return [
+        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'ASSET_IMPAIRED') {
+      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense'], /impairment|asset.*write|other\s+expense|expense/i, 'Asset Impairment Expense Account');
+      const creditAcc = resolveAssetsOwnedControl() || resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /accumulated|impairment|fixed|asset/i, 'Fixed Asset Accumulated Impairment Account');
       return [
         { accountId: debitAcc.id, debit: amountDec, credit: '0' },
         { accountId: creditAcc.id, debit: '0', credit: amountDec },
@@ -1714,9 +1729,32 @@ export function createLedgerEventsService(db, ledger) {
         ) {
           throw new LedgerError('Invalid fixed-asset disposal amounts: integer cents required with 0 <= accum <= cost.', 400, 'INVALID_ASSET_DISPOSAL_AMOUNTS');
         }
-        const nbvCents = costCents - accumCents;
+        const suppliedNbv = Number(payload.netBookValueCents);
+        const nbvCents = Number.isSafeInteger(suppliedNbv) && suppliedNbv >= 0 && suppliedNbv <= costCents ? suppliedNbv : costCents - accumCents;
         const gainLossCents = proceedsCents - disposalCostsCents - nbvCents;
         const lines = [];
+        const ownedControl = resolveAssetsOwnedControl();
+
+        if (ownedControl) {
+          if (proceedsCents > 0) {
+            const proceedsAcc = resolveAccountByIdOrFallback(ledgerId, payload.proceedsAccountId || payload.debitAccountId, ['asset'], /cash|bank|checking|receivable/i, 'Disposal Proceeds Account');
+            lines.push({ accountId: proceedsAcc.id, debit: formatCentsToDecimal(proceedsCents), credit: '0' });
+          }
+          if (gainLossCents < 0) {
+            const lossAcc = resolveAccountByIdOrFallback(ledgerId, payload.lossAccountId, ['expense'], /loss.*disposal|disposal.*loss|other\s+expense|expense/i, 'Loss on Asset Disposal Account');
+            lines.push({ accountId: lossAcc.id, debit: formatCentsToDecimal(-gainLossCents), credit: '0' });
+          }
+          if (nbvCents > 0) lines.push({ accountId: ownedControl.id, debit: '0', credit: formatCentsToDecimal(nbvCents) });
+          if (disposalCostsCents > 0) {
+            const costsAcc = resolveAccountByIdOrFallback(ledgerId, payload.disposalCostsAccountId || payload.proceedsAccountId, ['asset', 'liability'], /cash|bank|checking|payable/i, 'Disposal Costs Settlement Account');
+            lines.push({ accountId: costsAcc.id, debit: '0', credit: formatCentsToDecimal(disposalCostsCents) });
+          }
+          if (gainLossCents > 0) {
+            const gainAcc = resolveAccountByIdOrFallback(ledgerId, payload.gainAccountId, ['income'], /gain.*disposal|disposal.*gain|other\s+income|income|revenue/i, 'Gain on Asset Disposal Account');
+            lines.push({ accountId: gainAcc.id, debit: '0', credit: formatCentsToDecimal(gainLossCents) });
+          }
+          return lines;
+        }
 
         if (proceedsCents > 0) {
           const proceedsAcc = resolveAccountByIdOrFallback(ledgerId, payload.proceedsAccountId || payload.debitAccountId, ['asset'], /cash|bank|checking|receivable/i, 'Disposal Proceeds Account');

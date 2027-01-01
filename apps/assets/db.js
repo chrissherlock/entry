@@ -24,6 +24,8 @@ export function ensureAssetsSchema(db) {
       depreciation_method          TEXT NOT NULL DEFAULT 'STRAIGHT_LINE'
                                      CHECK (depreciation_method IN ('STRAIGHT_LINE', 'DIMINISHING_VALUE')),
       accumulated_depreciation_cents INTEGER NOT NULL DEFAULT 0,
+      accumulated_impairment_cents  INTEGER NOT NULL DEFAULT 0,
+      ledger_id                    INTEGER NOT NULL DEFAULT 1,
       source_project_id            INTEGER,
       status                       TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'DISPOSED', 'WRITTEN_OFF')),
       disposed_date                TEXT,
@@ -110,6 +112,9 @@ export function ensureAssetsSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_asset_source_links_asset
       ON asset_source_links(asset_id);
   `);
+  const cols = new Set(db.prepare('PRAGMA table_info(fixed_assets)').all().map((r) => r.name));
+  if (!cols.has('accumulated_impairment_cents')) db.exec('ALTER TABLE fixed_assets ADD COLUMN accumulated_impairment_cents INTEGER NOT NULL DEFAULT 0');
+  if (!cols.has('ledger_id')) db.exec('ALTER TABLE fixed_assets ADD COLUMN ledger_id INTEGER NOT NULL DEFAULT 1');
 }
 
 export function openAssetsDatabase(dbPath = ':memory:') {

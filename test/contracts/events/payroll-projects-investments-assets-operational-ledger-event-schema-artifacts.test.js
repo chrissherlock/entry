@@ -56,6 +56,10 @@ const producerPayloads = {
       sourceInvoiceLineId: 'line-2', invoiceNumber: 'INV-811',
     },
   ],
+  ASSET_IMPAIRED: {
+    assetId: 12, periodDate: '2026-12-31', amountCents: 12000,
+    carryingAmountBeforeCents: 60000, carryingAmountAfterCents: 48000,
+  },
   ASSET_DEPRECIATION_POSTED: {
     assetId: 71, periodDate: '2026-12-31', amountCents: 1250,
   },
@@ -80,7 +84,7 @@ const declaredOnly = [
 
 test('#1278 AC-01: all nineteen domain registrations have unique immutable event/schema identities', () => {
   const entries = Object.values(REGISTRATIONS);
-  assert.equal(entries.length, 19);
+  assert.equal(entries.length, 20);
   assert.deepEqual(entries.map((entry) => entry.eventType).sort(), [
     ...Object.keys(producerPayloads), ...declaredOnly, 'PROJECT_COST_ALLOCATED',
   ].sort());

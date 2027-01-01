@@ -36,6 +36,8 @@ export function createAssetsService(db) {
                residual_value_cents AS residualValueCents, useful_life_months AS usefulLifeMonths,
                depreciation_method AS depreciationMethod,
                accumulated_depreciation_cents AS accumulatedDepreciationCents,
+               accumulated_impairment_cents AS accumulatedImpairmentCents,
+               ledger_id AS ledgerId,
                source_project_id AS sourceProjectId, status,
                disposed_date AS disposedDate, disposal_proceeds_cents AS disposalProceedsCents,
                disposal_gain_loss_cents AS disposalGainLossCents
@@ -45,7 +47,9 @@ export function createAssetsService(db) {
     if (!row) return null;
     return {
       ...row,
-      netBookValueCents: row.status === 'ACTIVE' ? row.costCents - row.accumulatedDepreciationCents : 0,
+      netBookValueCents: row.status === 'ACTIVE'
+        ? row.costCents - row.accumulatedDepreciationCents - row.accumulatedImpairmentCents
+        : 0,
     };
   }
 
@@ -76,8 +80,8 @@ export function createAssetsService(db) {
         .prepare(`
           INSERT INTO fixed_assets (
             book_id, asset_code, name, asset_class, acquisition_date, cost_cents,
-            residual_value_cents, useful_life_months, depreciation_method, source_project_id
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            residual_value_cents, useful_life_months, depreciation_method, source_project_id, ledger_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           String(bookId),
@@ -89,7 +93,8 @@ export function createAssetsService(db) {
           residual,
           Math.max(1, Math.round(Number(usefulLifeMonths || 60))),
           String(depreciationMethod || 'STRAIGHT_LINE').toUpperCase(),
-          sourceProjectId ? Number(sourceProjectId) : null
+          sourceProjectId ? Number(sourceProjectId) : null,
+          Number(ledgerId) || 1
         );
       const assetId = Number(info.lastInsertRowid);
       let outboxEvent = null;
@@ -199,6 +204,45 @@ export function createAssetsService(db) {
         });
       }
       return { asset: getAsset(asset.id), depreciationCents: depCents, outboxEvent, idempotentReplay: false };
+    });
+  }
+
+  function impairAsset({ assetId, periodDate = utcNowIso().slice(0, 10), amountCents = null, recoverableAmountCents = null, emitOutbox = true, ledgerId = 1, actor = null, reason = '' } = {}) {
+    const asset = getAsset(assetId);
+    if (!asset) throw new AssetsError(`Asset #${assetId} not found.`, 404, 'ASSET_NOT_FOUND');
+    if (asset.status !== 'ACTIVE') throw new AssetsError('Cannot impair a non-active asset.', 409, 'ASSET_NOT_ACTIVE');
+    const carrying = asset.netBookValueCents;
+    const impairment = amountCents !== null
+      ? Math.round(Number(amountCents))
+      : carrying - Math.round(Number(recoverableAmountCents));
+    if (!Number.isSafeInteger(impairment) || impairment <= 0) throw new AssetsError('Impairment amount must be positive.', 400, 'INVALID_IMPAIRMENT_AMOUNT');
+    if (impairment > carrying) throw new AssetsError('Impairment cannot exceed carrying amount.', 422, 'IMPAIRMENT_EXCEEDS_CARRYING_AMOUNT');
+    const cleanDate = String(periodDate).slice(0, 10);
+    return withTransaction(db, () => {
+      const idem = `fa_imp_${asset.id}_${cleanDate}`;
+      const existing = db.prepare('SELECT id AS outboxEventId, idempotency_key AS idempotencyKey FROM asset_events_outbox WHERE idempotency_key = ?').get(idem);
+      if (existing) return { asset, impairmentCents: impairment, outboxEvent: existing, idempotentReplay: true };
+      db.prepare('UPDATE fixed_assets SET accumulated_impairment_cents = accumulated_impairment_cents + ? WHERE id = ?').run(impairment, asset.id);
+      let outboxEvent = null;
+      if (emitOutbox) {
+        const oInfo = db.prepare(`
+          INSERT INTO asset_events_outbox (
+            idempotency_key, event_type, asset_id, entity_id, ledger_id,
+            effective_date, external_ref, description, payload_json
+          ) VALUES (?, 'ASSET_IMPAIRED', ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          idem, asset.id, asset.bookId, Number(ledgerId), cleanDate, `${asset.assetCode}-IMP`,
+          `Impair fixed asset ${asset.name}`,
+          JSON.stringify({ assetId: asset.id, periodDate: cleanDate, amountCents: impairment, carryingAmountBeforeCents: carrying, carryingAmountAfterCents: carrying - impairment })
+        );
+        outboxEvent = { outboxEventId: Number(oInfo.lastInsertRowid), idempotencyKey: idem };
+        attachOutboxProvenance(db, 'asset_events_outbox', outboxEvent.outboxEventId, actor, {
+          sourceActionRef: 'assets.asset.impair', sourceRecordRef: `fixed_assets:${asset.id}`,
+          sourceEventRef: `asset_events_outbox:${outboxEvent.outboxEventId}`,
+          reason: reason || '', fallbackSystemActorId: 'system:assets.internal',
+        });
+      }
+      return { asset: getAsset(asset.id), impairmentCents: impairment, outboxEvent, idempotentReplay: false };
     });
   }
 
@@ -667,6 +711,7 @@ export function createAssetsService(db) {
     getAsset,
     capitalizeAsset,
     runMonthlyDepreciation,
+    impairAsset,
     disposeAsset,
     dispatchAssetsOutbox,
     getAcquisitionRequest,
