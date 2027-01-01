@@ -418,8 +418,8 @@ Base path: `/investments/api/v1`.
 
 | Version | Date | Summary of Changes | Reference |
 | :--- | :--- | :--- | :--- |
-| `1.2` | `2027-01-01` | Published immutable Books v1 schema registrations for buy/sell trades and declared-only trade-settled/dividend/realised-gain vocabulary. | `#1278` |
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Investments. | `59643c78` |
 | `0.2` | `2026-12-20` | Audited investment trade, dividend, and realised CGT posting rules. | `#227`, `6917cc96` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+| `1.2` | `2027-01-01` | Published immutable Books v1 schema registrations for buy/sell trades and declared-only trade-settled/dividend/realised-gain vocabulary. | `#1278` |
