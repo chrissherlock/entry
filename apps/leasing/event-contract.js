@@ -59,17 +59,27 @@ function isValidCalendarDate(value) {
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
 }
 
-export function assertNoLegacyCallerProtectedFields(extraPayload = {}) {
+export function assertNoLegacyCallerProtectedFields(extraPayload = {}, contract = null) {
   if (!extraPayload || typeof extraPayload !== 'object') return;
+  const derived = contract && {
+    role: contract.role,
+    leaseType: contract.leaseType,
+    contractId: contract.id,
+    contractNumber: contract.contractNumber || `LEASE-${contract.id}`,
+  };
   for (const key of LEGACY_CALLER_PROTECTED_FIELDS) {
-    if (Object.hasOwn(extraPayload, key)) {
-      throw new HttpError(
-        `Caller-supplied payload field "${key}" is forbidden for Leasing financial events.`,
-        400,
-        'LEASING_EVENT_PROTECTED_FIELD_FORBIDDEN',
-        { field: key }
-      );
+    if (!Object.hasOwn(extraPayload, key)) continue;
+    // Server-derived contract identity may be repeated only with the exact
+    // server value; any attempt to override it is rejected fail-closed.
+    if (derived && Object.hasOwn(derived, key) && String(extraPayload[key]) === String(derived[key])) {
+      continue;
     }
+    throw new HttpError(
+      `Caller-supplied payload field "${key}" is forbidden for Leasing financial events.`,
+      400,
+      'LEASING_EVENT_PROTECTED_FIELD_FORBIDDEN',
+      { field: key }
+    );
   }
 }
 

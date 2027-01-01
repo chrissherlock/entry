@@ -483,7 +483,7 @@ export function createLeasingService(db) {
     if (!Number.isInteger(Number(amountCents)) || Number(amountCents) <= 0) {
       throw new HttpError('Positive amountCents is required to emit a financial event.', 400);
     }
-    assertNoLegacyCallerProtectedFields(extraPayload);
+    assertNoLegacyCallerProtectedFields(extraPayload, contract);
     if (eventType === 'lease.accepted' && contract.status !== 'draft') {
       throw new HttpError(`Lease acceptance requires draft status (current status "${contract.status}").`, 409, 'LEASING_EVENT_STATUS_TRANSITION_INVALID');
     }
