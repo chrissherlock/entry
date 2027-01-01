@@ -610,7 +610,7 @@
                 "required": ["eventType", "sourceSystem", "payload"],
                 "properties": {
                   "eventVersion": { "type": "integer", "enum": [1], "default": 1, "description": "Positive safe JSON integer. Omission defaults exactly to 1. Strings, booleans, fractions, null, zero, negative, unsafe and unsupported values are rejected with 400 UNSUPPORTED_EVENT_VERSION." },
-                  "eventType": { "type": "string" },
+                  "eventType": { "type": "string", "description": "Must exactly match an ACTIVE Books ledger-event schema registration for the supplied eventVersion. No case folding, whitespace trimming, alias or version fallback is applied; unregistered pairs are rejected with 400 EVENT_SCHEMA_VALIDATION_FAILED before inbox/journal mutation." },
                   "sourceSystem": { "type": "string" },
                   "sourceModuleGuid": { "type": "string", "nullable": true },
                   "effectiveDate": { "type": "string", "format": "date" },
@@ -629,7 +629,7 @@
         "responses": {
           "200": { "description": "Idempotent replay of previously posted event" },
           "201": { "description": "Balanced journal entry posted atomically" },
-          "400": { "description": "Missing Idempotency-Key; malformed or unsupported eventVersion (UNSUPPORTED_EVENT_VERSION: supplied values must be the supported positive safe JSON integer 1; omission defaults exactly to 1); canonical envelope/payload schema failure (EVENT_SCHEMA_VALIDATION_FAILED); or missing/malformed AR tax-line breakdown (INVALID_AR_TAX_LINES / INVALID_AR_TAX_LINE)." },
+          "400": { "description": "Missing Idempotency-Key; malformed or unsupported eventVersion (UNSUPPORTED_EVENT_VERSION: supplied values must be the supported positive safe JSON integer 1; omission defaults exactly to 1); unregistered or payload-invalid exact (eventType,eventVersion) schema pair (EVENT_SCHEMA_VALIDATION_FAILED; durable rejection audit recorded, no inbox/journal row created); or missing/malformed AR tax-line breakdown (INVALID_AR_TAX_LINES / INVALID_AR_TAX_LINE)." },
           "403": { "description": "Unsigned/invalid/cross-namespace first-party producer (UNTRUSTED_EVENT_PRODUCER), missing journal.create for a non-module event (JOURNAL_CREATE_PERMISSION_REQUIRED), or control-account owner mismatch (CONTROL_ACCOUNT_OWNER_MISMATCH)" },
           "409": { "description": "Idempotency-Key reused with a different payload" },
           "422": { "description": "Unmapped event type (UNMAPPED_EVENT_TYPE), invalid AR tax code/rate or tax amount (AR_TAX_CODE_INVALID / AR_TAX_CODE_RATE_MISMATCH / AR_TAX_AMOUNT_MISMATCH), or inactive account (ACCOUNT_INACTIVE)" },
