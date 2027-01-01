@@ -23,14 +23,17 @@ import {
   ACCOUNTING_COMMAND_RESPONSE_SCHEMA,
   LEDGER_EVENT_RESPONSE_SCHEMA,
   NON_POSTING_INTERACTION_SCHEMAS,
-  buildLedgerEventPayloadSchema,
 } from './contract-schema-validator.js';
+import {
+  BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY,
+  booksLedgerEventSchemaPairKey,
+} from './books-ledger-event-schema-registry.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, '../../..');
 
-export const INTERACTION_CONTRACT_REGISTRY_VERSION = '2.1.0';
+export const INTERACTION_CONTRACT_REGISTRY_VERSION = '2.2.0';
 
 export const VALID_INTERACTION_DISPOSITIONS = Object.freeze([
   'IMPLEMENTED',
@@ -242,16 +245,27 @@ const commandRecords = Object.values(ACCOUNTING_COMMAND_CONTRACTS).map((contract
   });
 });
 
-const eventRecords = SUPPORTED_LEDGER_EVENT_TYPES.map((eventType, index) => {
+const eventRecords = SUPPORTED_LEDGER_EVENT_TYPES.map((eventType) => {
   const owner = resolveEventNamespaceOwner(eventType);
   const trace = EVENT_PRODUCER_TRACE[eventType];
   const hasProducer = Boolean(trace?.sourcePath);
-  const payloadSchema = buildLedgerEventPayloadSchema(eventType);
+  const schemaRegistration = BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY[
+    booksLedgerEventSchemaPairKey(eventType, 1)
+  ];
+  if (!schemaRegistration) {
+    throw new Error(`Books event ${eventType}/1 has no immutable schema registration.`);
+  }
   return freeze({
-    contractId: `books.event.${String(index + 1).padStart(3, '0')}.${eventType.toLowerCase().replace(/[^a-z0-9]+/g, '.')}`,
+    contractId: schemaRegistration.contractId,
     interactionType: 'event',
     name: eventType,
-    version: '1',
+    version: String(schemaRegistration.eventVersion),
+    schemaRegistration,
+    schemaId: schemaRegistration.schemaId,
+    schemaArtifact: schemaRegistration.schemaArtifact,
+    schemaSha256: schemaRegistration.schemaSha256,
+    schemaLifecycleStatus: schemaRegistration.lifecycleStatus,
+    schemaImplementationStatus: schemaRegistration.implementationStatus,
     producer: freeze({
       owner: owner || 'external-or-books-internal',
       sourcePath: trace?.sourcePath || null,
@@ -266,11 +280,11 @@ const eventRecords = SUPPORTED_LEDGER_EVENT_TYPES.map((eventType, index) => {
     disposition: trace?.disposition || 'DECLARED_ONLY',
     accountableOwner: owner || 'entry.books',
     followUpIssue: trace?.followUpIssue || null,
-    payloadSchema,
+    payloadSchema: schemaRegistration.schema,
     responseSchema: LEDGER_EVENT_RESPONSE_SCHEMA,
     schemaStatus: 'schema-defined',
     enforcementBoundary: 'src/models/accounting/ledger-events.js::processLedgerEvent',
-    currentValidation: 'Canonical live envelope & payload schema enforced before posting in processLedgerEvent() plus HMAC producer auth & Books posting rules',
+    currentValidation: 'Immutable payload schema is explicitly registered and digest-pinned; production exact-pair selection is pending #1269 AC-03.1.',
     scope: freeze({ tenantScoped: true, ledgerScoped: true, entityScoped: true }),
     securityAuthority: freeze({
       authentication: owner ? 'signed-module-hmac+provenance' : 'session-or-api-token+journal.create',
