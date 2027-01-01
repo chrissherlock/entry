@@ -116,6 +116,16 @@ export function validateBooksLedgerEventSchemaRegistry({ repoRoot = process.cwd(
     if (implementationStatus !== 'DECLARED_ONLY' && Array.isArray(producers) && producers.length === 0) {
       errors.push(`Producer-backed implementation status has no producer evidence: ${eventType}.`);
     }
+    if (eventType.startsWith('custom.')) {
+      const ownerPrefix = `custom.${businessOwner}.`;
+      const suffix = eventType.startsWith(ownerPrefix) ? eventType.slice(ownerPrefix.length) : '';
+      if (!suffix || !/^[a-z][a-z0-9._:-]{0,99}$/.test(suffix)) {
+        errors.push(`Custom event name must use custom.<businessOwner>.<lower-case-name>: ${eventType}.`);
+      }
+      if (Array.isArray(producers) && producers.some((producer) => producer?.module !== businessOwner)) {
+        errors.push(`Custom event producer module must match businessOwner: ${eventType}.`);
+      }
+    }
     if (schema?.$id !== schemaId) {
       errors.push(`Schema $id does not match schemaId: ${eventType}/${eventVersion}.`);
     }
