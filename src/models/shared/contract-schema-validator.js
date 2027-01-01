@@ -1,6 +1,5 @@
 import {
-  BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY,
-  booksLedgerEventSchemaPairKey,
+  findBooksLedgerEventSchemaRegistration,
 } from './books-ledger-event-schema-registry.js';
 
 /**
@@ -345,21 +344,8 @@ export const LEDGER_EVENT_RESPONSE_SCHEMA = Object.freeze({
  * is permitted at this boundary.
  */
 export function buildLedgerEventPayloadSchema(eventType, eventVersion = 1) {
-  if (typeof eventType !== 'string'
-    || !Number.isSafeInteger(eventVersion)
-    || eventVersion <= 0) {
-    return null;
-  }
-  const registration = BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY[
-    booksLedgerEventSchemaPairKey(eventType, eventVersion)
-  ];
-  if (!registration
-    || registration.eventType !== eventType
-    || registration.eventVersion !== eventVersion
-    || registration.lifecycleStatus !== 'ACTIVE') {
-    return null;
-  }
-  return registration.schema;
+  const registration = findBooksLedgerEventSchemaRegistration(eventType, eventVersion);
+  return registration?.schema || null;
 }
 
 export const LIVE_LEDGER_EVENT_ENVELOPE_SCHEMA = Object.freeze({
