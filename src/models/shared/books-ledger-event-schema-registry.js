@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { SUPPORTED_LEDGER_EVENT_TYPES } from '../accounting/ledger-events.js';
+import { SUPPORTED_LEDGER_EVENT_TYPES } from './books-ledger-event-types.js';
 import { LEASE_LEDGER_EVENT_SCHEMA_REGISTRATIONS } from './books-ledger-event-schemas/leasing.js';
 import { TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS } from './books-ledger-event-schemas/treasury-and-loans.js';
 import { PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS } from './books-ledger-event-schemas/payables-and-receivables.js';
