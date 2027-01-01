@@ -827,3 +827,17 @@ The implementation adds `src/models/shared/producer-module-identity.js` and inje
 - Tests are added for deployment mode, registration cardinality/status/tenant, malformed GUIDs, spoofed caller values and receiver-side mismatch.
 
 This is the intended remediation; PR/CI and post-merge evidence will be recorded after verification. This work does not close the separate human dispatch capability gaps identified in #1108.
+
+### 31.7 Dispatch authority remediation implementation (#1108)
+
+**Implementation branch:** `security/1108-outbox-dispatch-authority`
+**Mapping decision (AC-02.1):** Use a dedicated `<module>:outbox:release` capability and auto-generated `<module>:outbox:releaser` subrole for all five modules, mirroring the Stock #1106 precedent. Business approval/operator capabilities and the generic module app-access gate are not sufficient.
+
+- `src/models/auth/permission-graph.js` registers `assets:outbox`, `investments:outbox`, `projects:outbox`, `payables:outbox` and `receivables:outbox` with `lookup`/`read`/`release` nodes. Each `release` node is `kind: approve`, `controlRole: releaser`, `backendOnly: true`, with no cross-module prerequisite; `src/models/auth/subrole-registry.js` generates the five matching releaser subroles with module-specific labels and no business-capability inheritance.
+- All five mounted `POST /api/v1/outbox/dispatch` handlers accept `requireSubrole` and enforce `<module>:outbox:releaser` after authentication. Missing `requireSubrole` wiring fails closed with HTTP `503 <MODULE>_OUTBOX_GUARD_UNAVAILABLE`.
+- Each route also enforces a positive-integer authorised ledger context (`OUTBOX_LEDGER_CONTEXT_REQUIRED`, `PAYABLES_LEDGER_CONTEXT_REQUIRED`, `RECEIVABLES_LEDGER_CONTEXT_REQUIRED`) and the server-owned producer identity from #1303; caller-supplied `X-Module-Guid`/`body.moduleGuid` substitution fails closed with `403 PRODUCER_MODULE_GUID_SPOOFING_REJECTED`.
+- Five mounted-HTTP module suites cover 401 unauthenticated, 403 without the outbox releaser (including business approvers/operators), revoked grant, missing ledger, GUID spoofing, and authorised dispatch carrying the server-derived GUID, valid v1 HMAC, v2 envelope and initiating principal.
+- `test/integration/cross-module/books-outbox-dispatch-authority-conformance.test.js` asserts the shared authority semantics across all five mounted routes and that only each module's outbox releaser owns its release capability.
+- Specs updated: `docs/specs/trusted-module-posting-authority.md` (mapping and human/system principal decision matrix), the five module specs, and `docs/specs/resource-subroles-catalog.md`.
+
+**AC-02.1/03.x/04.1 status:** Implemented with focused test evidence on the branch; gate completion and PR/CI evidence are recorded on issue #1108.

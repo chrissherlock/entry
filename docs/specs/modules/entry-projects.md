@@ -8,7 +8,7 @@
 | **Codebase Path** | `apps/projects/` |
 | **Canonical UI / API Mount** | `/projects` (v2 workbench `/v2/#projects`) and `/projects/api/v1/*` |
 | **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md) |
-| **Last Source Audit** | 2026-12-22 |
+| **Last Source Audit** | 2027-01-01 |
 
 ---
 
@@ -233,6 +233,7 @@ erDiagram
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
 - **Outbound (`project_events_outbox` → `Entry.Books`):** Uses the shared resilient outbox dispatcher with ordered delivery (`#205`), idempotency keys, dead-letter recovery (`#496`), and Books journal acknowledgement storage.
+- **Delivery recovery and producer authority (#1108):** `POST /projects/api/v1/outbox/dispatch` requires authentication, the explicit `projects:outbox:releaser` subrole, a positive-integer authorised ledger context, and the server-resolved producer module GUID; caller-supplied `X-Module-Guid`/`body.moduleGuid` substitution is rejected fail-closed with `403 PRODUCER_MODULE_GUID_SPOOFING_REJECTED` (`#1303`). Dispatch reuses the immutable payload and idempotency key, forwards the initiating principal, and attaches the signed `X-Entry-Module-Auth` and `v2` `X-Entry-Security-Envelope` headers. `projects:entry:approve` does not authorise outbox dispatch.
 
 ```mermaid
 sequenceDiagram
@@ -289,6 +290,9 @@ The Books receiver's immutable v1 schema registrations for Projects are publishe
 | `projects:entry:lookup` / `:read` | `lookup` / `read` | Observer | `projects.tab.entries` |
 | `projects:entry:create` | `write` | Maker | `projects.action.log_time_materials` |
 | `projects:entry:approve` | `approve` | Checker | `projects.action.approve_milestone` |
+| `projects:outbox:lookup` | `lookup` | Observer | Backend outbox reference lookup |
+| `projects:outbox:read` | `read` | Observer | Backend outbox inspection |
+| `projects:outbox:release` | `approve` | Releaser | Backend-only Books outbox dispatch/recovery |
 
 ### 8.2 Actor & Use-Case Diagram (UML Use-Case)
 
@@ -337,7 +341,8 @@ Base path: `/projects/api/v1`.
 | `POST /wbs/:id/approve-capex-gate` | Independently approve OpEx → CapEx CIP gate | `projects:entry:approve` |
 | `POST /projects/:id/costs` | Record time, material, or subcontractor cost entry | `projects:entry:create` |
 | `POST /projects/:id/evm-poc` | Compute and return EVM/PoC metrics; does not persist a WIP-recognition decision or dispatch a Books event | `projects:entry:approve` |
-| `GET /outbox` · `POST /outbox/dispatch` | Inspect and recover outbox events (`#496`) | `projects:entry:approve` |
+| `GET /outbox` | Inspect outbox events (`#496`) | Authenticated |
+| `POST /outbox/dispatch` | Dispatch and recover eligible immutable Books outbox events (`#496`, `#1108`) | `projects:outbox:releaser` |
 
 ---
 

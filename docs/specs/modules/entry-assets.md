@@ -8,7 +8,7 @@
 | **Codebase Path** | `apps/assets/` |
 | **Canonical UI / API Mount** | `/assets` (v2 workbench `/v2/#assets`) and `/assets/api/v1/*` |
 | **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md) |
-| **Last Source Audit** | 2026-12-22 |
+| **Last Source Audit** | 2027-01-01 |
 
 ---
 
@@ -222,6 +222,7 @@ erDiagram
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
 - **Outbound (`asset_events_outbox` → `Entry.Books`):** Uses the shared resilient outbox dispatcher with ordered delivery (`#205`), idempotency keys, dead-letter recovery (`#496`), and Books journal acknowledgement storage.
+- **Delivery recovery and producer authority (#1108):** `POST /assets/api/v1/outbox/dispatch` requires authentication, the explicit `assets:outbox:releaser` subrole, a positive-integer authorised ledger context, and the server-resolved producer module GUID; caller-supplied `X-Module-Guid`/`body.moduleGuid` substitution is rejected fail-closed with `403 PRODUCER_MODULE_GUID_SPOOFING_REJECTED` (`#1303`). Dispatch reuses the immutable payload and idempotency key, forwards the initiating principal, and attaches the signed `X-Entry-Module-Auth` and `v2` `X-Entry-Security-Envelope` headers. `assets:asset:approve` does not authorise outbox dispatch.
 
 ```mermaid
 sequenceDiagram
@@ -254,6 +255,9 @@ The Books receiver's immutable v1 schema registrations for Assets are published 
 | `assets:asset:read` | `read` | Observer | `assets.tab.register` |
 | `assets:asset:create` | `write` | Maker | `assets.action.capitalize` |
 | `assets:asset:approve` | `approve` | Checker | `assets.action.dispose_or_run_dep` |
+| `assets:outbox:lookup` | `lookup` | Observer | Backend outbox reference lookup |
+| `assets:outbox:read` | `read` | Observer | Backend outbox inspection |
+| `assets:outbox:release` | `approve` | Releaser | Backend-only Books outbox dispatch/recovery |
 
 ### 8.2 Actor & Use-Case Diagram (UML Use-Case)
 
@@ -298,7 +302,8 @@ Base path: `/assets/api/v1`.
 | `GET /assets` · `POST /assets` | List or capitalise fixed assets | `assets:asset:read` / `:create` |
 | `POST /assets/:id/depreciate` | Run monthly Straight-Line or Diminishing-Value depreciation | `assets:asset:approve` |
 | `POST /assets/:id/dispose` | Dispose/derecognise asset (requires explicit `proceeds_cents`) | `assets:asset:approve` |
-| `GET /outbox` · `POST /outbox/dispatch` | Inspect and recover outbox events (`#496`) | `assets:asset:approve` |
+| `GET /outbox` | Inspect outbox events (`#496`) | Authenticated |
+| `POST /outbox/dispatch` | Dispatch and recover eligible immutable Books outbox events (`#496`, `#1108`) | `assets:outbox:releaser` |
 | `GET /reconciliation/control-balances?asOf=YYYY-MM-DD` | Tie out Cost & Accum Dep to `1500` / `1550` in Books | `assets:asset:read` |
 
 ---

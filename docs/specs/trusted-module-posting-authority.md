@@ -83,7 +83,36 @@ The five Books producer routes for Assets, Investments, Projects, Payables and R
 - The Books receiver independently resolves the producer registration from its own authenticated Catalog tenant and rejects an empty, missing or mismatched GUID for these five producer namespaces before processing the event. In single-database mode it accepts only the documented empty GUID.
 - A caller-provided GUID is never an identity source. If a supplied header/body GUID is present, it must match the server-resolved identity exactly (case-insensitive UUID comparison).
 
-The resolver deliberately does not turn a module registration into posting authority. The HMAC, initiating-principal authentication and provenance, producer namespace ownership, producer-to-recipient grants, entity/ledger checks, posting rules, idempotency and journal invariants remain separate mandatory controls. This identity fix does not implement the operation-specific human dispatch capability checks tracked separately in #1108.
+The resolver deliberately does not turn a module registration into posting authority. The HMAC, initiating-principal authentication and provenance, producer namespace ownership, producer-to-recipient grants, entity/ledger checks, posting rules, idempotency and journal invariants remain separate mandatory controls. Operation-specific human dispatch capability checks are implemented separately by #1108 below.
+
+### Books outbox dispatch authority mapping (#1108)
+
+The five mounted Books outbox dispatch routes require authentication, an explicit dedicated outbox release subrole, a valid positive-integer ledger context, and the server-resolved producer identity described above. Business approval/operator capabilities do not authorise dispatching another module's outbox.
+
+| Module | Mounted route | Producer `sourceSystem` | Required capability / subrole | Business capabilities that do NOT authorise dispatch |
+|---|---|---|---|---|
+| Assets | `POST /assets/api/v1/outbox/dispatch` | `entry.assets` | `assets:outbox:release` / `assets:outbox:releaser` | `assets:asset:approve`, asset creation/disposal |
+| Investments | `POST /investments/api/v1/outbox/dispatch` | `entry.investments` | `investments:outbox:release` / `investments:outbox:releaser` | `investments:trade:approve`, trade recording |
+| Projects | `POST /projects/api/v1/outbox/dispatch` | `entry.projects` | `projects:outbox:release` / `projects:outbox:releaser` | `projects:entry:approve`, project cost entry |
+| Payables | `POST /payables/api/v1/outbox/dispatch` | `entry.books.ap` | `payables:outbox:release` / `payables:outbox:releaser` | `payables:batch:release`, supplier bill approval/recording |
+| Receivables | `POST /receivables/api/v1/outbox/dispatch` | `entry.books.ar` | `receivables:outbox:release` / `receivables:outbox:releaser` | `receivables:invoice:approve`, `receivables:receipt:create` |
+
+Each `*:outbox:release` capability is declared `kind: approve`, `controlRole: releaser`, `backendOnly: true` with no cross-module prerequisite or business SoD inheritance. Each auto-generated `*:outbox:releaser` subrole contains only the module's outbox `lookup`, `read` and `release` capabilities. Outbox inspection (`*:outbox:viewer`) does not authorise release. None of these capabilities grants `books:journal:create`.
+
+**Deny and allow semantics:** Every route fails closed. Missing authentication returns `401`; an authenticated caller lacking the outbox releaser subrole (including a caller holding only the module's business approval capability, or a revoked grant) returns `403 MISSING_SUBROLE`; a missing or invalid ledger scope returns `403` (`OUTBOX_LEDGER_CONTEXT_REQUIRED` for Assets/Investments/Projects, `PAYABLES_LEDGER_CONTEXT_REQUIRED` for Payables, `RECEIVABLES_LEDGER_CONTEXT_REQUIRED` for Receivables). A caller-supplied `X-Module-Guid`, `body.moduleGuid` or `body.sourceModuleGuid` that disagrees with the authoritative identity fails closed with `403 PRODUCER_MODULE_GUID_SPOOFING_REJECTED`. When the module factory is not supplied `requireSubrole`, the route fails closed with `503 <MODULE>_OUTBOX_GUARD_UNAVAILABLE` rather than running unguarded. Rejected requests must not deliver anything to Books.
+
+**Human / system principal decision matrix:**
+
+| Caller / execution context | Dispatch permitted? | Requirements and rationale |
+|---|---|---|
+| Interactive authenticated operator | Yes, only with explicit outbox release authority | Requires the module's `*:outbox:releaser` subrole, valid ledger scope, active tenant and server-resolved module identity. The initiating `Cookie`/`Authorization` principal is forwarded to Books for independent authentication, scope and attribution. |
+| Interactive operator with only business approval/operator role | No | Returns `403 MISSING_SUBROLE`; business approval is a separate duty from releasing/retrying immutable Books events. |
+| Administrator in Admin Duty plane | No operational dispatch | Admin Duty never inherits operational capabilities; no `allowAdminDuty` bypass is granted to these routes. |
+| Scheduled/background worker or system principal | Not established for these five routes | The reviewed production call sites are human-triggered HTTP dispatch only. Any future scheduled or system dispatch must be explicitly classified, given its own authenticated system principal and explicit service-level authorisation, and must not reuse human route authority implicitly. |
+| Direct in-process service call (`dispatch*Outbox`) | Not production route evidence | Service APIs do not take a permission decision; tests and in-process callers must not be treated as an authorised background worker. |
+| Replay/retry after a prior dispatch | Yes, under the same outbox releaser authority | The original business-action initiator in provenance is preserved; the later retry/recovery principal is recorded separately and must not replace it. |
+
+Producer identity, ledger scope and initiating principal remain independent checks at Books. The v1 HMAC binds `moduleKey`, `moduleGuid` and `idempotencyKey`; the v2 `X-Entry-Security-Envelope` additionally binds producer/recipient module, capability, ledger and idempotency identity. The dispatch authority check does not replace these receiver-side controls.
 
 ### Reserved headers
 
@@ -168,6 +197,7 @@ Aliases are resolved case-insensitively by the module registry. Unknown, ambiguo
 | Canonical module IDs and alias resolution | `src/models/shared/module-registry.js`; `test/module-registry.test.js` |
 | Module GUID ownership enforcement | `src/models/ledger/control-accounts.js`; `test/control-account-enforcement.test.js`; `test/posting-rules-engine.test.js` |
 | Dispatch API callers and initiating-header forwarding | `apps/stock/app.js`, `apps/loans/app.js`, `apps/leasing/app.js`, `apps/treasury/app.js`, `apps/assets/app.js`, `apps/projects/app.js`, `apps/payables/app.js`, `apps/investments/app.js`, `apps/receivables/app.js` |
+| Books outbox dispatch authority mapping | `src/models/auth/permission-graph.js` (`*:outbox:release`), `src/models/auth/subrole-registry.js` (`*:outbox:releaser`), `src/models/shared/producer-module-identity.js`; mounted route suites `test/integration/modules/{assets,investments,projects,payables,receivables}/*-outbox-dispatch-authority.test.js`; shared conformance `test/integration/cross-module/books-outbox-dispatch-authority-conformance.test.js` |
 
 The test suite exercises signed module events, missing/invalid proof, cross-namespace producer attempts, idempotency binding, GUID-bound producer events, control-account owner mismatch, shared dispatcher header generation, reserved-header override rejection, and the ordinary `journal.create` permission path. When changing this mechanism, verify that the tests continue to cover both the trusted path and the negative cases. In particular, retain explicit regression coverage that an authenticated actor with no `journal.create` can post only through a verified, namespace-matched module event—not through direct journal or manual event submission.
 
