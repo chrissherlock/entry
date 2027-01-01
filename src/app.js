@@ -112,6 +112,7 @@ import { parseReceiptOcr } from './models/ocr/receipt-parser.js';
 import { buildSystemContext } from './models/catalog/catalog.js';
 import { ensureLocalErpIdentitySchema, resolveLocalErpIdentity } from './models/auth/local-erp-identity.js';
 import { buildLivenessMiddleware, buildReadinessMiddleware } from './runtime.js';
+import { resolveTrustedProducerModuleGuid } from './models/shared/producer-module-identity.js';
 import { resolveTraceConfig } from './models/diagnostics/trace-config.js';
 import {
   getTutorialCurriculumById,
@@ -2734,6 +2735,7 @@ export function createApp(dbOrCatalog, options = {}) {
       return resolveLocalErpIdentity(dbOrCatalog).erpGuid;
     },
     getLedgerId,
+    resolveModuleGuid: (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: isMultiDb }),
   };
   const leaseApp = createLeaseApp(erpAppOpts);
   const treasuryApp = createTreasuryApp(erpAppOpts);
