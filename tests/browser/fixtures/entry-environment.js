@@ -253,6 +253,12 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
       domainRole: 'ar_billing_clerk',
       operationalRole: 'approver',
     },
+    {
+      key: 'outboxReleaser',
+      username: 'playwright.outboxreleaser',
+      domainRole: '',
+      operationalRole: 'operator',
+    },
   ];
 
   const principals = {};
@@ -296,6 +302,25 @@ export async function provisionEntryEnvironment({ baseURL, dataDir }) {
       id: created.payload.user.id,
     };
   }
+
+  setStage('receivables-outbox-releaser-role-assignment');
+  const outboxRole = await jsonRequest(baseURL, '/api/v1/erp/roles', {
+    method: 'POST',
+    cookie: systemAdminCookie,
+    body: {
+      name: 'Playwright Receivables Outbox Releaser',
+      description: 'Dedicated Books outbox dispatch authority for browser acceptance.',
+      subroles: ['receivables:outbox:releaser'],
+    },
+  });
+  if (!outboxRole.payload.role?.id) {
+    throw new Error('Entry did not create the Receivables outbox releaser custom role.');
+  }
+  await jsonRequest(baseURL, `/api/v1/erp/users/${principals.outboxReleaser.id}/custom-roles`, {
+    method: 'PUT',
+    cookie: systemAdminCookie,
+    body: { roleIds: [outboxRole.payload.role.id] },
+  });
 
   // Tax configuration is an operational Books permission, not an Admin Duty
   // permission. Provision a Books-only owner and authenticate in Operator Duty
