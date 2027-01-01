@@ -451,8 +451,8 @@ Base path: `/payroll/api/v1`.
 ## 16. Document History
 
 | Version | Date | Summary of Changes | Reference |
-| `1.2` | `2027-01-01` | Documented the Books `PAYROLL_RUN_POSTED` v1 receiver-only schema declaration and confirmed the current Payroll direct journal-posting path. | `#1278` |
 | :--- | :--- | :--- | :--- |
+| `1.2` | `2027-01-01` | Documented the Books `PAYROLL_RUN_POSTED` v1 receiver-only schema declaration and confirmed the current Payroll direct journal-posting path. | `#1278` |
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Pay. | `812b190c` |
 | `0.2` | `2026-12-20` | Audited cross-module payroll posting rules and clearing accounts. | `#227`, `6917cc96` |
 | `0.3` | `2026-12-22` | Clarified Payroll source-of-truth, evidence-backed calculation snapshots, and Novated deduction acknowledgement contract. | `#529`, `#530`, `#541` |
