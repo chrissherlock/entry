@@ -27,6 +27,8 @@ export const EXPLICITLY_EXCLUDED_TIEOUT_MODULES = Object.freeze({
   'entry.tax': 'Entry.Tax does not own a reconcilable subledger control-account balance endpoint.',
 });
 
+const BOOK_SCOPED_CONTROL_BALANCE_MODULES = new Set(['entry.investments', 'entry.books.ap']);
+
 export class SubledgerBalanceFetchError extends Error {
   constructor(message, code = 'SUBLEDGER_UNAVAILABLE', status = 502, details = null) {
     super(message);
@@ -70,7 +72,7 @@ export function resolveSubledgerControlBalanceUrl({
   const effectiveCode = controlAccountCode ? String(controlAccountCode).trim() : null;
   if (effectiveCode) params.set('controlAccountCode', effectiveCode);
   const effectiveBookId = bookId ? String(bookId).trim() : null;
-  if (canonicalKey === 'entry.investments' && effectiveBookId) params.set('bookId', effectiveBookId);
+  if (BOOK_SCOPED_CONTROL_BALANCE_MODULES.has(canonicalKey) && effectiveBookId) params.set('bookId', effectiveBookId);
 
   const remoteUrl = String(env?.[target.envVar] || '').trim();
   if (remoteUrl) {
@@ -126,7 +128,7 @@ export async function fetchSubledgerControlBalances({
   const resolvedGuid = moduleGuid
     ? String(moduleGuid).trim().toLowerCase()
     : resolveTrustedServerModuleGuid(req, target.moduleType);
-  const effectiveBookId = canonicalKey === 'entry.investments'
+  const effectiveBookId = BOOK_SCOPED_CONTROL_BALANCE_MODULES.has(canonicalKey)
     ? String(
         req?.headers?.['x-entity-id']
         || req?.headers?.['x-book-id']

@@ -1706,6 +1706,247 @@ export function createPayablesService(db) {
     });
   }
 
+  function getControlBalances({
+    asOfDate = utcNowIso().slice(0, 10),
+    moduleGuid = null,
+    bookId = null,
+    ledgerId = null,
+    entityId = null,
+  } = {}) {
+    const cleanDate = String(asOfDate || '').trim().slice(0, 10);
+    const parsedDate = new Date(`${cleanDate}T00:00:00.000Z`);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate) ||
+      Number.isNaN(parsedDate.getTime()) ||
+      parsedDate.toISOString().slice(0, 10) !== cleanDate
+    ) {
+      throw new PayablesError('asOfDate must be a valid YYYY-MM-DD date.', 400, 'PAYABLES_INVALID_AS_OF_DATE');
+    }
+    const cleanBookId = String(bookId || '').trim();
+    const cleanLedgerId = Number(ledgerId);
+    if (!cleanBookId || !Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0) {
+      throw new PayablesError(
+        'An authorized bookId and positive integer ledgerId are required for Payables control-balance reconciliation.',
+        400,
+        'PAYABLES_SCOPE_REQUIRED'
+      );
+    }
+    const cleanEntityId = entityId ? String(entityId).trim() : cleanBookId;
+    if (cleanEntityId !== cleanBookId) {
+      throw new PayablesError('Payables entityId must match the selected bookId.', 422, 'PAYABLES_SCOPE_MISMATCH');
+    }
+
+    // Recognised AP population: approved invoices in the selected book/ledger up to the as-of date.
+    const invoices = db
+      .prepare(
+        `SELECT id, book_id AS bookId, ledger_id AS ledgerId, total_cents AS totalCents,
+                currency, posting_status AS postingStatus, approval_status AS approvalStatus,
+                invoice_date AS invoiceDate
+         FROM payables_invoices
+         WHERE book_id = ? AND ledger_id = ? AND invoice_date <= ?
+           AND approval_status = 'APPROVED' AND posting_status IN ('UNPOSTED', 'POSTED')`
+      )
+      .all(cleanBookId, cleanLedgerId, cleanDate);
+
+    const currencies = new Set(
+      invoices
+        .map((invoice) => String(invoice.currency || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+    if (currencies.size > 1) {
+      throw new PayablesError(
+        'Payables control balance supports one currency for a book and ledger scope.',
+        409,
+        'PAYABLES_CONTROL_BALANCE_CURRENCY_UNSUPPORTED'
+      );
+    }
+
+    const mismatchedPayments = Number(
+      db
+        .prepare(
+          `SELECT COUNT(*) AS cnt
+           FROM payables_payment_items pi
+           JOIN payables_payment_batches b ON b.id = pi.batch_id
+           JOIN payables_invoices i ON i.id = pi.invoice_id
+           WHERE i.book_id = ? AND i.ledger_id = ? AND i.invoice_date <= ?
+             AND i.approval_status = 'APPROVED' AND i.posting_status IN ('UNPOSTED', 'POSTED')
+             AND (
+               pi.ledger_id != i.ledger_id OR pi.currency != i.currency OR
+               b.ledger_id != i.ledger_id OR b.book_id != i.book_id
+             )`
+        )
+        .get(cleanBookId, cleanLedgerId, cleanDate).cnt
+    );
+    const mismatchedReturns = Number(
+      db
+        .prepare(
+          `SELECT COUNT(*) AS cnt
+           FROM payables_payment_returns r
+           JOIN payables_payment_items pi ON pi.id = r.payment_item_id
+           JOIN payables_invoices i ON i.id = r.invoice_id
+           WHERE i.book_id = ? AND i.ledger_id = ? AND i.invoice_date <= ?
+             AND i.approval_status = 'APPROVED' AND i.posting_status IN ('UNPOSTED', 'POSTED')
+             AND (r.ledger_id != i.ledger_id OR r.entity_id != i.book_id OR r.amount_cents != pi.amount_cents)`
+        )
+        .get(cleanBookId, cleanLedgerId, cleanDate).cnt
+    );
+    if (mismatchedPayments > 0 || mismatchedReturns > 0) {
+      throw new PayablesError(
+        'Payables payment, return or scope records do not match the selected book and ledger scope.',
+        409,
+        'PAYABLES_CONTROL_BALANCE_SCOPE_INTEGRITY'
+      );
+    }
+
+    // Only settled payments reduce AP liability. A returned settlement restores
+    // the liability from its Books posting date.
+    const paymentRows = db
+      .prepare(
+        `SELECT pi.invoice_id AS invoiceId, pi.amount_cents AS amountCents, pi.status,
+                COALESCE(
+                  (SELECT MIN(substr(e.created_at, 1, 10))
+                   FROM payables_payment_batch_events e
+                   WHERE e.batch_id = pi.batch_id AND e.event_type = 'SETTLED'),
+                  substr(pi.created_at, 1, 10)
+                ) AS settledDate,
+                COALESCE(
+                  (SELECT r.posting_date
+                   FROM payables_payment_returns r
+                   WHERE r.payment_item_id = pi.id),
+                  (SELECT MIN(substr(e.created_at, 1, 10))
+                   FROM payables_payment_batch_events e
+                   WHERE e.batch_id = pi.batch_id AND e.event_type = 'RETURNED')
+                ) AS returnDate
+         FROM payables_payment_items pi
+         JOIN payables_invoices i ON i.id = pi.invoice_id
+         WHERE i.book_id = ? AND i.ledger_id = ? AND i.invoice_date <= ?
+           AND i.approval_status = 'APPROVED' AND i.posting_status IN ('UNPOSTED', 'POSTED')
+           AND pi.status IN ('SETTLED', 'RETURNED')`
+      )
+      .all(cleanBookId, cleanLedgerId, cleanDate);
+
+    const reductionsByInvoice = new Map();
+    for (const row of paymentRows) {
+      const amount = Number(row.amountCents);
+      if (!Number.isSafeInteger(amount) || amount <= 0) {
+        throw new PayablesError(
+          'Payables payment amount is invalid for control-balance reconciliation.',
+          503,
+          'PAYABLES_CONTROL_BALANCE_UNAVAILABLE'
+        );
+      }
+      const settledDate = String(row.settledDate || '').slice(0, 10);
+      const returnDate = row.returnDate ? String(row.returnDate).slice(0, 10) : null;
+      let reduces = false;
+      if (row.status === 'SETTLED') {
+        reduces = settledDate <= cleanDate;
+      } else if (row.status === 'RETURNED') {
+        reduces = Boolean(returnDate) && settledDate <= cleanDate && cleanDate < returnDate;
+      }
+      if (reduces) {
+        const invoiceId = Number(row.invoiceId);
+        reductionsByInvoice.set(invoiceId, (reductionsByInvoice.get(invoiceId) || 0) + amount);
+      }
+    }
+
+    let outstandingCents = 0;
+    let openInvoiceCount = 0;
+    for (const invoice of invoices) {
+      const total = Number(invoice.totalCents);
+      if (!Number.isSafeInteger(total) || total < 0) {
+        throw new PayablesError(
+          'Payables invoice amount is invalid for control-balance reconciliation.',
+          503,
+          'PAYABLES_CONTROL_BALANCE_UNAVAILABLE'
+        );
+      }
+      const outstanding = total - (reductionsByInvoice.get(Number(invoice.id)) || 0);
+      outstandingCents += outstanding;
+      if (outstanding !== 0) openInvoiceCount += 1;
+    }
+    if (!Number.isSafeInteger(outstandingCents)) {
+      throw new PayablesError(
+        'Payables control balance exceeds the safe integer-cent range.',
+        503,
+        'PAYABLES_CONTROL_BALANCE_UNAVAILABLE'
+      );
+    }
+
+    const outboxRows = db
+      .prepare(
+        `SELECT o.status, o.event_type AS eventType, o.payload_json AS payloadJson
+         FROM payables_events_outbox o
+         JOIN payables_invoices i ON i.id = o.aggregate_id
+         WHERE o.entity_id = ? AND o.ledger_id = ? AND o.effective_date <= ?
+           AND i.book_id = ? AND i.ledger_id = ?
+           AND i.approval_status = 'APPROVED' AND i.posting_status IN ('UNPOSTED', 'POSTED')
+           AND o.status IN ('pending', 'failed', 'dead_letter')`
+      )
+      .all(cleanBookId, cleanLedgerId, cleanDate, cleanBookId, cleanLedgerId);
+
+    let pendingOutboxCount = 0;
+    let pendingOutboxNetCents = 0;
+    let deadLetterOutboxCount = 0;
+    for (const row of outboxRows) {
+      if (row.status === 'dead_letter') {
+        deadLetterOutboxCount += 1;
+        continue;
+      }
+      let payload = {};
+      try {
+        payload = JSON.parse(row.payloadJson || '{}');
+      } catch {
+        payload = null;
+      }
+      const amount = Number(payload?.amountCents);
+      if (!payload || !Number.isSafeInteger(amount) || amount <= 0) {
+        throw new PayablesError(
+          'Payables outbox payload is invalid for control-balance reconciliation.',
+          503,
+          'PAYABLES_CONTROL_BALANCE_UNAVAILABLE'
+        );
+      }
+      pendingOutboxCount += 1;
+      pendingOutboxNetCents += amount;
+    }
+    if (!Number.isSafeInteger(pendingOutboxNetCents)) {
+      throw new PayablesError(
+        'Payables pending outbox amount exceeds the safe integer-cent range.',
+        503,
+        'PAYABLES_CONTROL_BALANCE_UNAVAILABLE'
+      );
+    }
+
+    const reasons = [];
+    if (deadLetterOutboxCount > 0) reasons.push('PAYABLES_OUTBOX_DEAD_LETTER');
+    return {
+      asOfDate: cleanDate,
+      ledgerId: cleanLedgerId,
+      bookId: cleanBookId,
+      entityId: cleanEntityId,
+      moduleKey: 'entry.books.ap',
+      moduleGuid: moduleGuid || null,
+      status: 'AVAILABLE',
+      completeness: {
+        status: deadLetterOutboxCount > 0 ? 'INCOMPLETE' : 'COMPLETE',
+        reasons,
+        deadLetterOutboxCount,
+        creditNotes: 'UNSUPPORTED',
+      },
+      balances: [
+        {
+          controlAccountRole: 'ACCOUNTS_PAYABLE',
+          subledgerBalanceCents: outstandingCents,
+          subledgerBalance: Number((outstandingCents / 100).toFixed(2)),
+          activeContractCount: openInvoiceCount,
+          pendingOutboxCount,
+          pendingOutboxNetCents,
+          pendingOutboxNetAmount: Number((pendingOutboxNetCents / 100).toFixed(2)),
+        },
+      ],
+    };
+  }
+
   return {
     createSupplier,
     createPurchaseOrder,
@@ -1728,5 +1969,6 @@ export function createPayablesService(db) {
     recordPaymentSettled,
     recordSupplierPaymentReturn,
     dispatchPayablesOutbox,
+    getControlBalances,
   };
 }

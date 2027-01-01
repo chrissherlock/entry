@@ -45,7 +45,7 @@ flowchart LR
 
 ### Current implementation status — module edges
 
-- **Payables→Books:** Implemented through the matched supplier-invoice outbox; Books validates tax treatment, account ownership and AP control semantics and returns event/journal provenance.
+- **Payables→Books:** Implemented through the matched supplier-invoice outbox; Books validates tax treatment, account ownership and AP control semantics and returns event/journal provenance. Books queries the Payables control-balance endpoint with authorized book, entity and ledger scope (#1125).
 - **Payables↔Treasury:** IMPLEMENTED (#1111). Payables exposes authenticated hand-off creation and signed dispatch/recovery routes. Treasury exposes the signed receiver route with entity, ledger, digest, idempotency, currency and source-account validation. Hand-off acceptance remains distinct from bank execution and settlement. [#1042](https://github.com/chrissherlock/entry/issues/1042) owns settlement/return acknowledgement state propagation.
 - **Payables↔Stock:** Payables' own receipt records do not carry Stock SKU, item, quantity, UoM, warehouse or movement identity; no Stock adapter exists. [#1120](https://github.com/chrissherlock/entry/issues/1120) owns the PO/expected-receipt and actual physical-receipt contract.
 - **Payables↔Projects:** Supplier invoice headers/receipt allocations have no invoice-line WBS/project attribution or Projects hand-off. [#1115](https://github.com/chrissherlock/entry/issues/1115) owns this gap.
@@ -252,7 +252,7 @@ flowchart LR
 | `POST /treasury-handoffs/dispatch` | Deliver pending or failed hand-offs through signed Treasury HTTP adapter (`#1111`) | `payables:outbox:releaser` | `200 { dispatched, results }` | `400 UNTRUSTED_SERVICE_URL`, `403 MISSING_SUBROLE`, `403 PAYABLES_LEDGER_CONTEXT_REQUIRED` |
 | `GET /outbox` | Inspect outbox | Authenticated | `200 { events }` | `401`, `403` |
 | `POST /outbox/dispatch` | Dispatch eligible immutable Books outbox events (`#1108`) | `payables:outbox:releaser` | `200 { posted, failed }` | `401`, `403 MISSING_SUBROLE`, `403 PAYABLES_LEDGER_CONTEXT_REQUIRED` |
-| `GET /reconciliation/control-balances` | Subledger AP balance for tie-out | Authenticated | `200 { balances: [{ controlAccountRole: 'ACCOUNTS_PAYABLE', subledgerBalanceCents }] }` | `401` |
+| `GET /reconciliation/control-balances` | Scoped AP control balance for Books tie-out (`#1125`) | Authenticated | `GET /reconciliation/control-balances?asOf=YYYY-MM-DD&ledgerId=<id>&bookId=<book>` requires an explicit book/entity scope and authorized ledger. Returns `200 { asOfDate, ledgerId, bookId, entityId, moduleKey, moduleGuid, status, completeness, balances: [{ controlAccountRole: 'ACCOUNTS_PAYABLE', subledgerBalanceCents, activeContractCount, pendingOutboxCount, pendingOutboxNetCents }] }`. | `400 PAYABLES_SCOPE_REQUIRED`, `400 PAYABLES_INVALID_AS_OF_DATE`, `400 PAYABLES_INVALID_MODULE_GUID`, `401`, `403 PAYABLES_BOOK_SCOPE_FORBIDDEN`, `403 PAYABLES_LEDGER_SCOPE_FORBIDDEN`, `409 PAYABLES_CONTROL_BALANCE_CURRENCY_UNSUPPORTED`, `409 PAYABLES_CONTROL_BALANCE_SCOPE_INTEGRITY`, `422 PAYABLES_SCOPE_MISMATCH`, `503 PAYABLES_CONTROL_BALANCE_UNAVAILABLE` |
 
 ---
 
@@ -303,6 +303,25 @@ All multi-field creation workflows render as **full-page inline views** with `�
 - `400 RUSH_REASON_REQUIRED`: Off-cycle rush batch missing justification (`>= 5` chars).
 - `403 SOD_VIOLATION`: Batch preparer attempted to self-approve their own payment batch.
 - `423 PERIOD_LOCKED`: Books rejected outbox event because `invoiceDate` is in a locked fiscal period.
+- `400 PAYABLES_SCOPE_REQUIRED`: The reconciliation request omits book or entity scope, or the authorized ledger. Supply `bookId` or `entityId`, and an authorized `ledgerId`.
+- `422 PAYABLES_SCOPE_MISMATCH`: Supplied book and entity values differ, or the service entity does not match `bookId`. Use one consistent book and entity scope.
+- `403 PAYABLES_BOOK_SCOPE_FORBIDDEN`: The requested book differs from the trusted book scope. Request a book authorized by the current tenant context.
+- `403 PAYABLES_LEDGER_SCOPE_FORBIDDEN`: The requested ledger is not authorized or differs from the resolved ledger. Select an authorized ledger.
+- `400 PAYABLES_INVALID_AS_OF_DATE`: `asOf` is not a valid calendar `YYYY-MM-DD` date. Correct the date parameter.
+- `400 PAYABLES_INVALID_MODULE_GUID`: `moduleGuid` is not a valid UUID. Supply the registered UUID or omit the optional value.
+- `409 PAYABLES_CONTROL_BALANCE_SCOPE_INTEGRITY`: A payment, batch or return record disagrees with its invoice book, ledger, currency or amount. Inspect the source records before you rely on the balance.
+- `409 PAYABLES_CONTROL_BALANCE_CURRENCY_UNSUPPORTED`: The scoped invoices use more than one currency. Split the scope by book and ledger or resolve the mixed currency records.
+- `503 PAYABLES_CONTROL_BALANCE_UNAVAILABLE`: A stored amount or `payables_events_outbox` payload is invalid for reconciliation. Repair the source record and retry.
+
+### 13.1 AP control-balance reconciliation semantics and recovery
+
+- **Population and formula:** Approved invoices in the selected book and ledger with `invoice_date <= asOfDate` form the AP liability. `UNPOSTED` and `POSTED` invoices count, and `REVERSED` invoices do not count. Only `SETTLED` payment items reduce the liability. The settlement date comes from the `SETTLED` batch event date. The payment item created date is the fallback. `RESERVED` and `HANDED_TO_TREASURY` items do not reduce the liability. A returned settlement restores the liability from the payment return `posting_date`.
+- **Pending delivery projection:** Pending and failed `payables_events_outbox` rows report a scoped count and net cents. The net amount uses the positive invoice `amountCents`. Dead-letter rows are excluded from the pending net. They set `completeness.status` to `INCOMPLETE` with reason `PAYABLES_OUTBOX_DEAD_LETTER`.
+- **Explicit status:** A successful response reports `status: 'AVAILABLE'`. `completeness.creditNotes` reports `UNSUPPORTED` because Payables has no supplier credit-note model. A mixed-currency scope fails with `PAYABLES_CONTROL_BALANCE_CURRENCY_UNSUPPORTED`. An unavailable calculation fails closed with an explicit error code.
+- **Operator interpretation:** Books computes the tie-out status and the unexplained variance. `IN_BALANCE` and `TIMING_DIFFERENCE` require zero unexplained variance. A non-zero unexplained variance requires investigation before the operator relies on the balance.
+- **Investigation and drill-down:** Use `payables_invoices` for the invoice population. Use `payables_payment_items` and `payables_payment_batch_events` for settlement and return dates. Use `payables_payment_returns` for return posting dates. Use `payables_events_outbox` for pending and failed effects.
+- **Evidence freshness and scope:** The response echoes `asOfDate`, `bookId`, `entityId`, `ledgerId`, `moduleKey` and `moduleGuid`. Books rejects a stale date or a mismatched scope. Refresh the query after a source correction.
+- **Ownership:** Payables owns the AP control balance and its source correction. Books owns the General Ledger control account and the tie-out status. #1119 owns the generic HTTP bridge contract.
 
 ---
 
@@ -311,6 +330,7 @@ All multi-field creation workflows render as **full-page inline views** with `�
 - `test/integration/cross-module/payables-stock-receipt-contract.test.js` (`#1120`: signed `Entry.Stock` → `Entry.Payables` `POST /payables/api/v1/internal/stock-receipt-confirmations` HMAC receiver, `payables_stock_receipt_links`, partial/landed-cost/return handling, idempotency, and authoritative 3-way match integration)
 - `test/integration/cross-module/payables-treasury-production-handoff.test.js` (`#1111`: mounted hand-off creation, dispatch authority, trusted URL, signed Treasury receiver validation, timeout-after-commit retry, dead-letter and identity reconciliation)
 - `test/integration/cross-module/payables-treasury-books-settlement-return.test.js` (`#588`, `#597`: service-level hand-off, execution, bank settlement and return lifecycle)
+- `test/integration/modules/payables/payables-control-balance-scope.test.js` (`#1125`: required book/ledger scope, outstanding-liability calculation, settlement and return state, pending delivery projection, mounted route errors and Books bridge failure statuses)
 - `test/integration/cross-module/control-account-enforcement.test.js`
 - `test/unit/ui/ux-stage4-*.test.js`
 - Run: `node --test test/integration/modules/payables/*.test.js`
@@ -339,3 +359,4 @@ The schema artifacts do not change the producer or Posting Rules. The live Books
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
 | `1.2` | `2026-12-31` | Implemented versioned Payables-to-Assets capital purchase hand-off (`PAYABLES_CAPITAL_PURCHASE_REQUESTED` / `PAYABLES_CAPITAL_PURCHASE_REVERSED` v1.0) via `payables_capital_purchase_outbox`, signed dispatch (`X-Entry-Module-Auth`), partial/split/append allocation modes, and credit/reversal propagation. | `#1183` |
+| `1.3` | `2027-01-02` | Documented required book/ledger scope, outstanding-liability formula, pending outbox and completeness semantics, and Books bridge failure behaviour. | `#1125` |

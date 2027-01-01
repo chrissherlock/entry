@@ -666,3 +666,15 @@ The accepted service-level hand-off in #588 is now production-reachable through 
 The Books subledger bridge sends `bookId` and `X-Entity-Id` for Investments and validates returned module, ledger, entity and as-of scope. A wrong scope, stale response, unavailable endpoint or malformed payload fails closed and cannot produce `IN_BALANCE`.
 
 Books tie-out responses include `SCOPE_MISMATCH`, `STALE_DATA` and `SUBLEDGER_UNAVAILABLE` statuses as applicable. Evidence: `test/integration/modules/investments/investments-control-balance-scope.test.js` covers multi-book/ledger service calculations, mounted route errors, and Books bridge success/failure paths; `test/integration/modules/investments/investments-stage1-mvp.test.js` and `test/integration/cross-module/tieout-and-investments-accounting.test.js` retain the existing scoped regression evidence.
+
+## Payables scoped control-balance reconciliation (#1125)
+
+`GET /payables/api/v1/reconciliation/control-balances` requires an authorized book or entity scope and an authorized ledger scope. Payables maps `book_id` to response `bookId` and `entityId`. `ledgerId` scopes invoices, payment batches, payment items, returns and `payables_events_outbox` rows.
+
+Approved non-reversed invoices with `invoice_date <= asOfDate` form the AP population. `UNPOSTED` and `POSTED` invoices count. Only `SETTLED` payments reduce the liability. A `RETURNED` settlement restores the liability from its return `posting_date`. `RESERVED` and `HANDED_TO_TREASURY` payments do not reduce the liability.
+
+Pending and failed `payables_events_outbox` rows report scoped count and net cents. Dead-letter rows set `completeness.status` to `INCOMPLETE` with reason `PAYABLES_OUTBOX_DEAD_LETTER`. Payables reports `completeness.creditNotes` as `UNSUPPORTED` because no supplier credit-note model exists. A mixed-currency scope fails closed with `PAYABLES_CONTROL_BALANCE_CURRENCY_UNSUPPORTED`.
+
+The Books bridge sends `bookId` and `X-Entity-Id` for Payables. It validates returned module, ledger, entity and as-of scope. A wrong scope, stale response, unavailable endpoint or malformed payload fails closed and cannot produce `IN_BALANCE`.
+
+Books tie-out responses include `SCOPE_MISMATCH`, `STALE_DATA` and `SUBLEDGER_UNAVAILABLE` statuses as applicable. Evidence: `test/integration/modules/payables/payables-control-balance-scope.test.js` covers multi-book and multi-ledger service calculations, settlement and return state, pending delivery projection, mounted route errors and Books bridge success and failure paths.
