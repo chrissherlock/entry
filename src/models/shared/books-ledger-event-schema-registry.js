@@ -2,8 +2,8 @@
  * Canonical immutable Books ledger-event schema registry (#1269 AC-02).
  *
  * This module composes the five reviewed domain-owned v1 artifact sets into one
- * Books-wide registry. It defines identity and integrity only; production
- * acceptance/lookup is deliberately wired by #1269 AC-03.1.
+ * Books-wide registry. The canonical validator uses its ACTIVE exact-pair
+ * registrations as the production payload-schema selection boundary (#1269 AC-03).
  */
 import fs from 'node:fs';
 import path from 'node:path';
