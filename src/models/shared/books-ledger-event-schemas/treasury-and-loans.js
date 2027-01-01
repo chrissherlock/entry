@@ -183,7 +183,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
  TREASURY_AP_PAYMENT_SETTLED: registration({
   contractId: 'books.event.treasury.ap.payment.settled.v1', eventType: 'TREASURY_AP_PAYMENT_SETTLED',
   schemaId: 'entry://schemas/books/ledger-event/treasury.ap.payment.settled/v1', schemaSha256: '0403f580aa13cfb1480c7e454f67e1fb35c4c4310724908ed67ecd80f3fc452a',
-  businessOwner: 'entry.treasury', implementationStatus: 'PARTIAL', producers: [{"module":"entry.treasury","sourcePath":"apps/treasury/service.js","sourceActionRef":"settlePayablesPaymentWithBankEvidence()","outboxTable":"treasury_events_outbox"}],
+  businessOwner: 'entry.treasury', implementationStatus: 'PARTIAL', producers: [{"module":"entry.treasury","sourcePath":"apps/treasury/service.js","sourceActionRef":"settlePayablesPaymentWithBankEvidence()","outboxTable":null}],
   evidence: ["apps/treasury/service.js::settlePayablesPaymentWithBankEvidence()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","docs/adr/0027-supplier-payment-settlement-across-payables-treasury-and-books.md","test/integration/accounting/treasury-ap-payment-settlement.test.js"], schema: {
     "$id": "entry://schemas/books/ledger-event/treasury.ap.payment.settled/v1",
     "type": "object",
@@ -474,7 +474,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
  TREASURY_AP_PAYMENT_RETURNED: registration({
   contractId: 'books.event.treasury.ap.payment.returned.v1', eventType: 'TREASURY_AP_PAYMENT_RETURNED',
   schemaId: 'entry://schemas/books/ledger-event/treasury.ap.payment.returned/v1', schemaSha256: '5618f5d84806525459ebcf1722f4caa77bf10213ac4b26b65397a15912b5e355',
-  businessOwner: 'entry.treasury', implementationStatus: 'PARTIAL', producers: [{"module":"entry.treasury","sourcePath":"apps/treasury/service.js","sourceActionRef":"returnSettledPayablesPaymentWithBankEvidence()","outboxTable":"treasury_events_outbox"}],
+  businessOwner: 'entry.treasury', implementationStatus: 'PARTIAL', producers: [{"module":"entry.treasury","sourcePath":"apps/treasury/service.js","sourceActionRef":"returnSettledPayablesPaymentWithBankEvidence()","outboxTable":null}],
   evidence: ["apps/treasury/service.js::returnSettledPayablesPaymentWithBankEvidence()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","docs/adr/0027-supplier-payment-settlement-across-payables-treasury-and-books.md","test/integration/cross-module/payables-treasury-books-settlement-return.test.js"], schema: {
     "$id": "entry://schemas/books/ledger-event/treasury.ap.payment.returned/v1",
     "type": "object",
