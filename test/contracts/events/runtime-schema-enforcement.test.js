@@ -199,9 +199,9 @@ test('#1269 AC-03.2: unregistered pairs are durably rejected before inbox or jou
       ['operational.expense', 2],
     ];
 
-    for (const [eventType, eventVersion] of invalidPairs) {
+    for (const [index, [eventType, eventVersion]] of invalidPairs.entries()) {
       assert.throws(() => svc.processLedgerEvent({
-        idempotencyKey: `unregistered-pair:${invalidPairs.findIndex(([type, version]) => type === eventType && version === eventVersion)}:${String(eventType)}`,
+        idempotencyKey: `unregistered-pair:${index}:${String(eventType)}`,
         eventType,
         eventVersion,
         sourceSystem: 'external',
