@@ -224,6 +224,17 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     assert.equal(lifecycleTrancheRes.status, 201);
     const lifecycleTrancheId = lifecycleTrancheRes.data.tranche.id;
 
+    // Drawing the tranche also emits LOAN_OPENING_RECORDED; drain that supported
+    // event separately so the following dispatch result isolates the two target events.
+    const openingDispatch = await reqJson(base, 'POST', '/loans/api/v1/outbox/dispatch', {
+      cookie,
+      body: { erpBooksBaseUrl: base },
+    });
+    assert.equal(openingDispatch.status, 200);
+    assert.equal(openingDispatch.data.processed, 1);
+    assert.equal(openingDispatch.data.postedCount, 1);
+    assert.equal(openingDispatch.data.results[0].eventType, 'LOAN_OPENING_RECORDED');
+
     const reclassificationRes = await reqJson(base, 'POST', '/loans/api/v1/reclassifications/run', {
       cookie,
       body: { asOfDate: '2026-11-30', entityId: 'default', ledgerId: 1, emitOutbox: true },
@@ -257,6 +268,14 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     assert.equal(openingDispatch.status, 200);
     assert.equal(openingDispatch.data.postedCount, 1);
     assert.equal(openingDispatch.data.results[0].eventType, 'LOAN_OPENING_RECORDED');
+
+    const pendingLoanOutbox = await reqJson(base, 'GET', '/loans/api/v1/outbox?status=pending', { cookie });
+    assert.equal(pendingLoanOutbox.status, 200);
+    assert.deepEqual(
+      pendingLoanOutbox.data.events.map((event) => event.eventType).sort(),
+      ['LOAN_LIABILITY_RECLASSIFIED', 'LOAN_MODIFIED_OR_EXTINGUISHED'].sort(),
+      'both producer events must be durably pending before dispatch'
+    );
 
     const unmappedLoanDispatch = await reqJson(base, 'POST', '/loans/api/v1/outbox/dispatch', {
       cookie,
