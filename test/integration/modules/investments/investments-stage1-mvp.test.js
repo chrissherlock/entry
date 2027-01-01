@@ -28,7 +28,7 @@ test('Layer 4 Slice 2: Stage 1 MVP buy -> FIFO partial sell conserves exact cent
       tradeDate: '2026-08-01',
     });
 
-    let ctrl = svc.getControlBalances({ asOfDate: '2026-09-01' });
+    let ctrl = svc.getControlBalances({ asOfDate: '2026-09-01', bookId: 'b1', ledgerId: 1 });
     assert.equal(ctrl.balances[0].subledgerBalanceCents, 212000);
 
     // Sell 15 units @ $120.00 - $10.00 fee = $1,790.00 net proceeds (179000 cents)
@@ -49,7 +49,7 @@ test('Layer 4 Slice 2: Stage 1 MVP buy -> FIFO partial sell conserves exact cent
     );
 
     // Remaining open portfolio cost basis = 5 units of Lot 2 = $555.00 (55500 cents)
-    ctrl = svc.getControlBalances({ asOfDate: '2026-10-15' });
+    ctrl = svc.getControlBalances({ asOfDate: '2026-10-15', bookId: 'b1', ledgerId: 1 });
     assert.equal(ctrl.balances[0].subledgerBalanceCents, 55500);
     assert.equal(ctrl.balances[0].openLotCount, 1);
 
@@ -79,7 +79,7 @@ test('Wave 0.5 investments: FIFO multi-lot partial disposal independently conser
     });
     assert.equal(firstBuy.settlement.netSettlementCents, 3005);
     assert.equal(secondBuy.settlement.netSettlementCents, 2409);
-    assert.equal(svc.getControlBalances({ asOfDate: '2026-02-28' }).balances[0].subledgerBalanceCents, 5414);
+    assert.equal(svc.getControlBalances({ asOfDate: '2026-02-28', bookId: 'wave05', ledgerId: 1 }).balances[0].subledgerBalanceCents, 5414);
 
     // Sell 4 × $15.07 less $0.05 fee = $60.23 net proceeds.
     // FIFO consumes lot 1 in full ($30.05), then half of lot 2:
@@ -104,7 +104,7 @@ test('Wave 0.5 investments: FIFO multi-lot partial disposal independently conser
     assert.equal(remainingLot.remaining_units_scaled, '100000000');
     assert.equal(remainingLot.remaining_cost_cents, 1204);
     assert.equal(remainingLot.status, 'OPEN');
-    assert.equal(svc.getControlBalances({ asOfDate: '2026-03-31' }).balances[0].subledgerBalanceCents, 1204);
+    assert.equal(svc.getControlBalances({ asOfDate: '2026-03-31', bookId: 'wave05', ledgerId: 1 }).balances[0].subledgerBalanceCents, 1204);
   } finally {
     db.close();
   }
@@ -146,7 +146,7 @@ test('Wave 0.5 investments: fractional-unit FX trade vectors retain exact settle
     assert.equal(sell.disposals[0].costBasisCents, 17282);
     assert.equal(sell.disposals[0].proceedsCents, 20333);
     assert.equal(sell.realizedGainCents, 3051);
-    assert.equal(svc.getControlBalances({ asOfDate: '2026-05-31' }).balances[0].subledgerBalanceCents, 34564);
+    assert.equal(svc.getControlBalances({ asOfDate: '2026-05-31', bookId: 'wave05-fx', ledgerId: 1 }).balances[0].subledgerBalanceCents, 34564);
   } finally {
     db.close();
   }

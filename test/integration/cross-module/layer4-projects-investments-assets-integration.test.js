@@ -159,7 +159,7 @@ test('Layer 4 Integration: Projects WBS/CapEx Gate, Investments Stage 1 MVP FIFO
     assert.equal(invDisp.status, 200);
     assert.equal(invDisp.data.postedCount, 2);
 
-    const invRecon = await reqJson(base, 'GET', '/investments/api/v1/reconciliation/control-balances?asOf=2026-11-30', { cookie });
+    const invRecon = await reqJson(base, 'GET', `/investments/api/v1/reconciliation/control-balances?asOf=2026-11-30&ledgerId=1&bookId=${encodeURIComponent(sys.slug)}`, { cookie });
     assert.equal(invRecon.status, 200);
     assert.equal(invRecon.data.moduleKey, 'entry.investments');
     assert.equal(invRecon.data.balances[0].subledgerBalanceCents, 60600);

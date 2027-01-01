@@ -92,10 +92,10 @@ test('#78 & #79: Investments reconstructs historical asOfDate cost basis and pos
     assert.equal(sell.realizedGainCents, 10000);
 
     // #78: Historical asOfDate BEFORE the sell must show full $1,000 cost basis, NOT $600
-    const beforeSell = invSvc.getControlBalances({ asOfDate: '2026-07-15' });
+    const beforeSell = invSvc.getControlBalances({ asOfDate: '2026-07-15', bookId: 'default', ledgerId: 1 });
     assert.equal(beforeSell.balances[0].subledgerBalanceCents, 100000);
     // After the sell must show $600 cost basis
-    const afterSell = invSvc.getControlBalances({ asOfDate: '2026-08-15' });
+    const afterSell = invSvc.getControlBalances({ asOfDate: '2026-08-15', bookId: 'default', ledgerId: 1 });
     assert.equal(afterSell.balances[0].subledgerBalanceCents, 60000);
 
     // #79: Outbox emits investment.trade_buy and investment.trade_sell and posts balanced multi-line GL entries

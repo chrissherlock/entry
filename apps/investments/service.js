@@ -89,18 +89,23 @@ export function createInvestmentsService(db) {
     });
     const tDate = String(tradeDate).slice(0, 10);
     const sDate = String(settlementDate || tDate).slice(0, 10);
+    const cleanLedgerId = Number(ledgerId);
+    if (!Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0) {
+      throw new InvestmentsError('A positive integer ledgerId is required to record an investment trade.', 400, 'INVESTMENTS_SCOPE_REQUIRED');
+    }
 
     return withTransaction(db, () => {
       const tInfo = db
         .prepare(`
           INSERT INTO investment_trades (
-            book_id, security_id, side, trade_date, settlement_date,
+            book_id, ledger_id, security_id, side, trade_date, settlement_date,
             units_scaled, unit_price_scaled, fx_rate_scaled,
             gross_cents, fee_cents, net_settlement_cents, realized_gain_cents
-          ) VALUES (?, ?, 'BUY', ?, ?, ?, ?, ?, ?, ?, ?, 0)
+          ) VALUES (?, ?, ?, 'BUY', ?, ?, ?, ?, ?, ?, ?, ?, 0)
         `)
         .run(
           String(bookId),
+          cleanLedgerId,
           sec.id,
           tDate,
           sDate,
@@ -203,6 +208,10 @@ export function createInvestmentsService(db) {
     });
     const tDate = String(tradeDate).slice(0, 10);
     const sDate = String(settlementDate || tDate).slice(0, 10);
+    const cleanLedgerId = Number(ledgerId);
+    if (!Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0) {
+      throw new InvestmentsError('A positive integer ledgerId is required to record an investment trade.', 400, 'INVESTMENTS_SCOPE_REQUIRED');
+    }
 
     return withTransaction(db, () => {
       const openLots = db
@@ -211,9 +220,10 @@ export function createInvestmentsService(db) {
                  remaining_cost_cents AS remainingCostCents
           FROM investment_tax_lots
           WHERE book_id = ? AND security_id = ? AND status = 'OPEN'
+            AND buy_trade_id IN (SELECT id FROM investment_trades WHERE book_id = ? AND ledger_id = ?)
           ORDER BY acquired_date ASC, id ASC
         `)
-        .all(String(bookId), sec.id);
+        .all(String(bookId), sec.id, String(bookId), cleanLedgerId);
 
       const totalOpenUnits = openLots.reduce((acc, l) => acc + BigInt(l.remainingUnitsScaled), 0n);
       if (sellUnitsBig > totalOpenUnits) {
@@ -262,13 +272,14 @@ export function createInvestmentsService(db) {
       const tInfo = db
         .prepare(`
           INSERT INTO investment_trades (
-            book_id, security_id, side, trade_date, settlement_date,
+            book_id, ledger_id, security_id, side, trade_date, settlement_date,
             units_scaled, unit_price_scaled, fx_rate_scaled,
             gross_cents, fee_cents, net_settlement_cents, realized_gain_cents
-          ) VALUES (?, ?, 'SELL', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, 'SELL', ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           String(bookId),
+          cleanLedgerId,
           sec.id,
           tDate,
           sDate,
@@ -370,42 +381,91 @@ export function createInvestmentsService(db) {
     });
   }
 
-  function getControlBalances({ asOfDate = utcNowIso().slice(0, 10), moduleGuid = null } = {}) {
-    const cleanDate = String(asOfDate).slice(0, 10);
-    // Reconstruct historical cost basis as of cleanDate (original acquired <= asOfDate minus disposed <= asOfDate, #78)
+  function getControlBalances({
+    asOfDate = utcNowIso().slice(0, 10),
+    moduleGuid = null,
+    bookId = null,
+    ledgerId = null,
+    entityId = null,
+  } = {}) {
+    const cleanDate = String(asOfDate || '').trim().slice(0, 10);
+    const parsedDate = new Date(`${cleanDate}T00:00:00.000Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate) ||
+        Number.isNaN(parsedDate.getTime()) ||
+        parsedDate.toISOString().slice(0, 10) !== cleanDate) {
+      throw new InvestmentsError('asOfDate must be a valid YYYY-MM-DD date.', 400, 'INVESTMENTS_INVALID_AS_OF_DATE');
+    }
+    const cleanBookId = String(bookId || '').trim();
+    const cleanLedgerId = Number(ledgerId);
+    if (!cleanBookId || !Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0) {
+      throw new InvestmentsError(
+        'An authorized bookId and positive integer ledgerId are required for Investments control-balance reconciliation.',
+        400,
+        'INVESTMENTS_SCOPE_REQUIRED'
+      );
+    }
+    const cleanEntityId = entityId ? String(entityId).trim() : cleanBookId;
+    if (cleanEntityId !== cleanBookId) {
+      throw new InvestmentsError(
+        'Investments entityId must match the selected bookId.',
+        422,
+        'INVESTMENTS_SCOPE_MISMATCH'
+      );
+    }
+
+    // Reconstruct scoped historical cost basis as of cleanDate (original acquired <= asOfDate minus disposed <= asOfDate, #78)
     const acquiredCostCents = Number(
       db
-        .prepare('SELECT COALESCE(SUM(original_cost_cents), 0) AS s FROM investment_tax_lots WHERE acquired_date <= ?')
-        .get(cleanDate).s
+        .prepare(`
+          SELECT COALESCE(SUM(l.original_cost_cents), 0) AS s
+          FROM investment_tax_lots l
+          JOIN investment_trades bt ON bt.id = l.buy_trade_id
+          WHERE l.book_id = ? AND bt.ledger_id = ? AND l.acquired_date <= ?
+        `)
+        .get(cleanBookId, cleanLedgerId, cleanDate).s
     );
     const disposedCostCents = Number(
       db
         .prepare(`
           SELECT COALESCE(SUM(d.allocated_cost_cents), 0) AS s
           FROM investment_disposals d
-          JOIN investment_trades t ON t.id = d.sell_trade_id
-          WHERE t.trade_date <= ?
+          JOIN investment_trades st ON st.id = d.sell_trade_id
+          JOIN investment_tax_lots l ON l.id = d.tax_lot_id
+          JOIN investment_trades bt ON bt.id = l.buy_trade_id
+          WHERE l.book_id = ? AND bt.ledger_id = ? AND st.ledger_id = ?
+            AND st.trade_date <= ?
         `)
-        .get(cleanDate).s
+        .get(cleanBookId, cleanLedgerId, cleanLedgerId, cleanDate).s
     );
     const openCostCents = acquiredCostCents - disposedCostCents;
     const openCount = Number(
       db
         .prepare(`
           SELECT COUNT(*) AS c FROM investment_tax_lots l
-          WHERE l.acquired_date <= ?
+          JOIN investment_trades bt ON bt.id = l.buy_trade_id
+          WHERE l.book_id = ? AND bt.ledger_id = ? AND l.acquired_date <= ?
             AND l.original_cost_cents > COALESCE((
               SELECT SUM(d.allocated_cost_cents)
               FROM investment_disposals d
-              JOIN investment_trades t ON t.id = d.sell_trade_id
-              WHERE d.tax_lot_id = l.id AND t.trade_date <= ?
+              JOIN investment_trades st ON st.id = d.sell_trade_id
+              WHERE d.tax_lot_id = l.id AND st.ledger_id = ? AND st.trade_date <= ?
             ), 0)
         `)
-        .get(cleanDate, cleanDate).c
+        .get(cleanBookId, cleanLedgerId, cleanDate, cleanLedgerId, cleanDate).c
     );
     const pendingRows = db
-      .prepare("SELECT event_type AS eventType, payload_json AS payloadJson FROM investment_events_outbox WHERE status IN ('pending', 'failed') AND effective_date <= ?")
-      .all(cleanDate);
+      .prepare(`
+        SELECT o.event_type AS eventType, o.payload_json AS payloadJson
+        FROM investment_events_outbox o
+        JOIN investment_trades t ON t.id = o.trade_id
+        WHERE o.status IN ('pending', 'failed')
+          AND o.effective_date <= ?
+          AND o.entity_id = ?
+          AND o.ledger_id = ?
+          AND t.book_id = ?
+          AND t.ledger_id = ?
+      `)
+      .all(cleanDate, cleanBookId, cleanLedgerId, cleanBookId, cleanLedgerId);
     let pendingNetCents = 0;
     for (const r of pendingRows) {
       try {
@@ -422,6 +482,9 @@ export function createInvestmentsService(db) {
     }
     return {
       asOfDate: cleanDate,
+      ledgerId: cleanLedgerId,
+      bookId: cleanBookId,
+      entityId: cleanEntityId,
       moduleKey: 'entry.investments',
       moduleGuid: moduleGuid || null,
       balances: [

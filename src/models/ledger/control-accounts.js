@@ -1190,6 +1190,7 @@ export async function computeControlAccountTieOut(
   {
     ledgerId,
     asOfDate = new Date().toISOString().slice(0, 10),
+    requestedEntityId = null,
     fetchSubledgerBalances = null,
   } = {}
 ) {
@@ -1311,6 +1312,10 @@ export async function computeControlAccountTieOut(
         subData.ledgerId !== undefined && subData.ledgerId !== null ? Number(subData.ledgerId) : null;
       const expectedGuid = row.ownerModuleGuid ? String(row.ownerModuleGuid).trim().toLowerCase() : null;
       const returnedGuid = subData.moduleGuid ? String(subData.moduleGuid).trim().toLowerCase() : null;
+      const expectedEntityId = requestedEntityId ? String(requestedEntityId).trim() : null;
+      const returnedEntityId = subData.entityId !== undefined && subData.entityId !== null
+        ? String(subData.entityId).trim()
+        : (subData.bookId !== undefined && subData.bookId !== null ? String(subData.bookId).trim() : null);
 
       if (returnedModuleKey && returnedModuleKey !== ownerKey) {
         status = 'SCOPE_MISMATCH';
@@ -1318,6 +1323,9 @@ export async function computeControlAccountTieOut(
       } else if (returnedLedgerId !== null && returnedLedgerId !== Number(ledgerId)) {
         status = 'SCOPE_MISMATCH';
         subledgerError = `Subledger response ledgerId ${returnedLedgerId} does not match requested ledger ${Number(ledgerId)}.`;
+      } else if (expectedEntityId && (!returnedEntityId || returnedEntityId.toLowerCase() !== expectedEntityId.toLowerCase())) {
+        status = 'SCOPE_MISMATCH';
+        subledgerError = `Subledger response entityId/bookId "${returnedEntityId || ''}" does not match requested scope "${expectedEntityId}".`;
       } else if (expectedGuid && returnedGuid && expectedGuid !== returnedGuid) {
         status = 'SCOPE_MISMATCH';
         subledgerError = `Subledger response moduleGuid "${returnedGuid}" does not match control account ownerModuleGuid "${expectedGuid}".`;
