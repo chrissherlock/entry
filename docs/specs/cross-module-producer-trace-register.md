@@ -8,9 +8,9 @@
 | Interaction Class | Total | Verified Production Producer/Caller | Handler-Only / No First-Party Caller |
 |---|---:|---:|---:|
 | Books commands (`POST /api/v1/accounting/commands`) | 6 | 1 (`journal.post_external` via Payroll) | 5 (external API commands) |
-| Books supported ledger events (`POST /api/v1/ledger-events`) | 64 | 45 | 19 (receiver vocabulary only) |
+| Books supported ledger events (`POST /api/v1/ledger-events`) | 68 | 48 | 20 (receiver vocabulary only) |
 | Distinct non-posting interactions (queries, acknowledgements, handoffs, Tax read-only, Stock direct, Catalog promotion) | 9 | 8 | 1 (`ingestLoanInterestSummary`) |
-| **Total tracked interactions** | **79** | **54** | **25** |
+| **Total tracked interactions** | **83** | **57** | **26** |
 
 ## 2. Reconciled Registry Discrepancies
 
