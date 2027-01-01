@@ -159,6 +159,111 @@ test('idempotency lookup precedes posting-rule validation for registered-event r
   }
 });
 
+
+function initialiseBooksDatabase(dbPath) {
+  const db = createDatabase(dbPath);
+  try {
+    const ledger = createLedger(db);
+    createLedgerEventsService(db, ledger);
+  } finally {
+    db.close();
+  }
+}
+
+function runConcurrentLedgerEventAttempts({ dbPath, idempotencyKey, amounts }) {
+  const gate = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  const outcomes = new Array(amounts.length);
+  const workers = new Array(amounts.length);
+
+  return new Promise((resolve, reject) => {
+    let nextWorkerIndex = 0;
+    let outcomeCount = 0;
+    let exitCount = 0;
+    let settled = false;
+
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      for (const worker of workers) worker?.terminate().catch(() => {});
+      reject(error);
+    };
+
+    const finishIfReady = () => {
+      if (!settled && outcomeCount === workers.length && exitCount === workers.length) {
+        settled = true;
+        resolve(outcomes);
+      }
+    };
+
+    const releaseConcurrentAttempts = () => {
+      Atomics.store(gate, 0, 1);
+      Atomics.notify(gate, 0, workers.length);
+    };
+
+    const startNextWorker = () => {
+      const index = nextWorkerIndex++;
+      const worker = new Worker(
+        new URL('../../../scripts/test-support/ledger-event-idempotency-worker.js', import.meta.url),
+        { workerData: { dbPath, idempotencyKey, amountCents: amounts[index], gate: gate.buffer } }
+      );
+      workers[index] = worker;
+
+      worker.on('message', (message) => {
+        if (message.type === 'ready') {
+          // Each worker calls createDatabase(), which runs Books schema checks and
+          // migrations. Finish that fixture setup sequentially so this test measures
+          // concurrent ledger-event requests, not concurrent database initialisation.
+          if (nextWorkerIndex < workers.length) startNextWorker();
+          else releaseConcurrentAttempts();
+          return;
+        }
+        if (message.type === 'fatal') {
+          fail(new Error(`Ledger-event worker ${index} fatal error: ${JSON.stringify(message.error)}`));
+          return;
+        }
+        if (message.type === 'outcome') {
+          outcomes[index] = message.outcome;
+          outcomeCount += 1;
+          finishIfReady();
+        }
+      });
+      worker.on('error', fail);
+      worker.on('exit', (code) => {
+        if (code !== 0) {
+          fail(new Error(`Ledger-event worker ${index} exited with code ${code}.`));
+          return;
+        }
+        exitCount += 1;
+        finishIfReady();
+      });
+    };
+
+    startNextWorker();
+  });
+}
+
+function inspectLedgerEventPersistence(dbPath, idempotencyKey, journalEntryId) {
+  const db = createDatabase(dbPath);
+  try {
+    return {
+      inboxCount: Number(db.prepare(
+        'SELECT COUNT(*) AS count FROM ledger_events_inbox WHERE idempotency_key = ?'
+      ).get(idempotencyKey).count),
+      journalCount: Number(db.prepare(
+        'SELECT COUNT(*) AS count FROM journal_entries WHERE id = ?'
+      ).get(journalEntryId).count),
+      rejectionCount: Number(db.prepare(
+        'SELECT COUNT(*) AS count FROM ledger_events_rejections WHERE idempotency_key = ?'
+      ).get(idempotencyKey).count),
+      rejectionStatuses: db.prepare(
+        'SELECT http_status AS status FROM ledger_events_rejections WHERE idempotency_key = ?'
+      ).all(idempotencyKey).map((row) => Number(row.status)),
+    };
+  } finally {
+    db.close();
+  }
+}
+
 test('concurrent same-key ledger events on independent SQLite connections commit once and replay the original result', async (t) => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'entry-ledger-event-idempotency-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
