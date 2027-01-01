@@ -116,7 +116,7 @@ export function validateBooksLedgerEventSchemaRegistry({ repoRoot = process.cwd(
     if (implementationStatus !== 'DECLARED_ONLY' && Array.isArray(producers) && producers.length === 0) {
       errors.push(`Producer-backed implementation status has no producer evidence: ${eventType}.`);
     }
-    if (eventType.startsWith('custom.')) {
+    if (eventType.toLowerCase().startsWith('custom.')) {
       const ownerPrefix = `custom.${businessOwner}.`;
       const suffix = eventType.startsWith(ownerPrefix) ? eventType.slice(ownerPrefix.length) : '';
       if (!suffix || !/^[a-z][a-z0-9._:-]{0,99}$/.test(suffix)) {
