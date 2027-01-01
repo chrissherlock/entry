@@ -812,3 +812,18 @@ The current capability catalogue provides module-specific approval/release seman
 - Receivables has no declared dispatch capability. `receivables:invoice:approve` and `receivables:receipt:create` represent different business authorities; neither is automatically equivalent to permission to deliver all pending Books events. The decision must consider event classes, system recovery and the module's existing domain roles.
 
 **AC-01.1 disposition:** The source-level five-route inventory is now complete for the reviewed route, service, shared dispatcher and Books receiver path. It confirms missing action-level dispatch middleware on all five routes and missing/incomplete Catalog-mode producer identity resolution. It also records the supported single-database empty-GUID exception and the remaining capability choices as AC-02.1 decisions. This is not implementation evidence and no tests were executed.
+
+
+### 31.6 Producer-identity remediation implementation (#1303)
+
+**Implementation branch:** `security/1303-registered-producer-module-guid`  
+**Status at inventory update:** Runtime changes are present on the implementation branch; they are not considered verified until focused tests and exact-head CI pass.
+
+The implementation adds `src/models/shared/producer-module-identity.js` and injects the authoritative deployment-mode decision from `src/app.js` (`isMultiDb`):
+- Catalog mode resolves the one matching `erp_modules` row from the authenticated `req.system.modules` snapshot, verifies tenant identity against `req.identityContext`, checks row ownership and active status, and validates the module GUID.
+- Single-database mode returns the documented empty GUID and rejects non-empty caller-supplied GUID values.
+- Assets, Investments, Projects, Payables and Receivables now pass the resolved GUID into their service dispatcher.
+- Books independently checks the signed GUID against the registered producer row for these five namespaces before the event reaches the ledger-event service.
+- Tests are added for deployment mode, registration cardinality/status/tenant, malformed GUIDs, spoofed caller values and receiver-side mismatch.
+
+This is the intended remediation; PR/CI and post-merge evidence will be recorded after verification. This work does not close the separate human dispatch capability gaps identified in #1108.

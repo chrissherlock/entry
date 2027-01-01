@@ -4,6 +4,7 @@
 
 import path from 'node:path';
 import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
+import { resolveTrustedProducerModuleGuid } from '../../src/models/shared/producer-module-identity.js';
 import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
 import { fileURLToPath } from 'node:url';
 import { openPayablesDatabase } from './db.js';
@@ -25,6 +26,7 @@ export function createPayablesApp({
   requireAuth,
   requireAppAccess = null,
   getLedgerId,
+  resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -46,6 +48,9 @@ export function createPayablesApp({
 
   function handleError(res, req, err) {
     if (err instanceof PayablesError) {
+      return res.status(err.status).json({ error: err.message, code: err.code, requestId: req.requestId || null });
+    }
+    if (Number.isInteger(err?.status) && err?.code) {
       return res.status(err.status).json({ error: err.message, code: err.code, requestId: req.requestId || null });
     }
     return res.status(500).json({ error: err?.message || 'Internal payables error', requestId: req.requestId || null });
@@ -376,7 +381,8 @@ export function createPayablesApp({
       if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
         return res.status(403).json({ error: 'An authorized ledger context is required for Payables accounting events.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
       }
-      const out = await getContext(req).service.dispatchPayablesOutbox({ erpBooksBaseUrl: baseUrl, authHeaders, ledgerId });
+      const moduleGuid = resolveModuleGuid(req, 'payables');
+      const out = await getContext(req).service.dispatchPayablesOutbox({ erpBooksBaseUrl: baseUrl, authHeaders, ledgerId, moduleGuid });
       res.json(out);
     } catch (err) {
       if (err instanceof UntrustedServiceUrlError) {

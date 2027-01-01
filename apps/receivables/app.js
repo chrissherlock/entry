@@ -3,6 +3,7 @@
  */
 import path from 'node:path';
 import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
+import { resolveTrustedProducerModuleGuid } from '../../src/models/shared/producer-module-identity.js';
 import { fileURLToPath } from 'node:url';
 import { openReceivablesDatabase } from './db.js';
 import { createReceivablesService, ReceivablesError } from './service.js';
@@ -25,6 +26,7 @@ export function createReceivablesApp({
   requireAuth,
   requireAppAccess = null,
   getLedgerId = null,
+  resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
   resolveEntryLedger = null,
   resolveEntryTax = null,
   idempotencyTtlMs,
@@ -787,12 +789,7 @@ export function createReceivablesApp({
   router.post('/api/v1/outbox/dispatch', async (req, res) => {
     try {
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
-      const modules = req.system?.modules || req.ctx?.system?.modules || [];
-      const moduleRow = modules.find((m) => m.moduleType === 'receivables' || m.moduleKey === 'entry.books.ar');
-      // Never let a caller choose the producer GUID that the dispatcher signs.
-      // In catalog mode this comes from the system's registered module record;
-      // single-database mode may legitimately have no module GUID.
-      const moduleGuid = moduleRow?.moduleGuid || null;
+      const moduleGuid = resolveModuleGuid(req, 'receivables');
       // Preserve the initiating principal for attribution and ledger scope.
       // Books separately verifies the first-party module HMAC before posting.
       const authHeaders = {};
@@ -802,7 +799,12 @@ export function createReceivablesApp({
         erpBooksBaseUrl: baseUrl, authHeaders, moduleGuid, ledgerId: ledgerIdFor(req),
       });
       res.json(result);
-    } catch (err) { handleError(res, req, err); }
+    } catch (err) {
+      if (Number.isInteger(err?.status) && err?.code) {
+        return res.status(err.status).json({ error: err.message, code: err.code, requestId: req.requestId || null });
+      }
+      handleError(res, req, err);
+    }
   });
 
   router.get('/api/v1/outbox', (req, res) => {

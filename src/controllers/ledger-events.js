@@ -17,6 +17,7 @@ import {
 import { createLedger } from '../models/ledger/ledger.js';
 import { actorHasPermission } from '../models/auth/permissions.js';
 import { resolveCanonicalModuleId } from '../models/shared/module-registry.js';
+import { assertRegisteredBooksProducerGuid } from '../models/shared/producer-module-identity.js';
 import { recordCurrentTraceEvent, runWithCurrentTraceSpan, setCurrentTraceContext } from '../middleware/request-tracing.js';
 
 export function resolveRequestLedger(db, requestContext, createLedgerFactory = createLedger) {
@@ -132,6 +133,7 @@ export function createLedgerEventsRouter({
       eventVersion,
     });
     const rawSecurityEnvelope = req.headers[CROSS_MODULE_ENVELOPE_HEADER];
+    let verifiedV2Envelope = false;
     if (rawSecurityEnvelope) {
       const pepDecision = evaluateCrossModuleAuthority({
         envelopeHeader: rawSecurityEnvelope,
@@ -150,6 +152,7 @@ export function createLedgerEventsRouter({
           code: pepDecision.code,
         });
       }
+      verifiedV2Envelope = true;
     }
 
     const verifiedModuleProducer = verifyModuleDispatchHeader(
@@ -162,6 +165,25 @@ export function createLedgerEventsRouter({
     );
     const eventProducer = resolveEventNamespaceOwner(body.eventType, eventVersion);
     const canonicalSource = resolveCanonicalModuleId(sourceSystem, { allowExternal: false });
+    const producerModuleType = {
+      'entry.assets': 'assets',
+      'entry.investments': 'investments',
+      'entry.projects': 'projects',
+      'entry.books.ap': 'payables',
+      'entry.books.ar': 'receivables',
+    }[canonicalSource];
+    if ((verifiedModuleProducer || verifiedV2Envelope) && eventProducer && canonicalSource === eventProducer && producerModuleType) {
+      try {
+        assertRegisteredBooksProducerGuid(req, producerModuleType, sourceModuleGuid || '', {
+          catalogMode: Boolean(req.system?.erpGuid),
+        });
+      } catch (error) {
+        return res.status(error.status || 403).json({
+          error: error.message,
+          code: error.code || 'BOOKS_PRODUCER_MODULE_GUID_MISMATCH',
+        });
+      }
+    }
     const authenticatedModuleEvent = Boolean(
       verifiedModuleProducer && eventProducer && canonicalSource === eventProducer
     );

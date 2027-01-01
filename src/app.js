@@ -112,6 +112,7 @@ import { parseReceiptOcr } from './models/ocr/receipt-parser.js';
 import { buildSystemContext } from './models/catalog/catalog.js';
 import { ensureLocalErpIdentitySchema, resolveLocalErpIdentity } from './models/auth/local-erp-identity.js';
 import { buildLivenessMiddleware, buildReadinessMiddleware } from './runtime.js';
+import { resolveTrustedProducerModuleGuid } from './models/shared/producer-module-identity.js';
 import { resolveTraceConfig } from './models/diagnostics/trace-config.js';
 import {
   getTutorialCurriculumById,
@@ -2735,6 +2736,10 @@ export function createApp(dbOrCatalog, options = {}) {
     },
     getLedgerId,
   };
+  const producerIdentityOpts = {
+    ...erpAppOpts,
+    resolveModuleGuid: (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: isMultiDb }),
+  };
   const leaseApp = createLeaseApp(erpAppOpts);
   const treasuryApp = createTreasuryApp(erpAppOpts);
   const loanApp = createLoanApp({ ...erpAppOpts, treasuryApp });
@@ -2742,12 +2747,12 @@ export function createApp(dbOrCatalog, options = {}) {
   delete stockAppOpts.resolveEntryLedger;
   const stockApp = createStockApp(stockAppOpts);
   const payrollApp = createPayrollApp(erpAppOpts);
-  const payablesApp = createPayablesApp(erpAppOpts);
-  const receivablesApp = createReceivablesApp(erpAppOpts);
+  const payablesApp = createPayablesApp(producerIdentityOpts);
+  const receivablesApp = createReceivablesApp(producerIdentityOpts);
   const taxApp = createTaxApp(erpAppOpts);
-  const projectsApp = createProjectsApp(erpAppOpts);
-  const investmentsApp = createInvestmentsApp(erpAppOpts);
-  const assetsApp = createAssetsApp(erpAppOpts);
+  const projectsApp = createProjectsApp(producerIdentityOpts);
+  const investmentsApp = createInvestmentsApp(producerIdentityOpts);
+  const assetsApp = createAssetsApp(producerIdentityOpts);
   const leasingApp = createLeasingRouter(erpAppOpts);
   const SATELLITE_API_PREFIXES = [
     '/leases/api/v1',
