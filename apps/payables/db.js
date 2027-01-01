@@ -458,6 +458,23 @@ export function ensurePayablesSchema(db) {
     BEGIN
       SELECT RAISE(ABORT, 'Payables-Stock receipt links are append-only.');
     END;
+
+    -- Durable request/response replay is isolated in the same tenant Payables DB
+    -- and transaction boundary as invoice and outbox mutations.
+    CREATE TABLE IF NOT EXISTS idempotency_keys (
+      idempotency_key TEXT NOT NULL,
+      scope_actor TEXT NOT NULL,
+      method TEXT NOT NULL,
+      path TEXT NOT NULL,
+      request_hash TEXT NOT NULL,
+      status_code INTEGER NOT NULL,
+      response_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      PRIMARY KEY (scope_actor, method, path, idempotency_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_payables_idempotency_keys_expires
+      ON idempotency_keys(expires_at);
   `);
 }
 
