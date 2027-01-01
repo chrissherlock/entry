@@ -1,6 +1,6 @@
 # ADR-0038: Books Ledger-Event Schema Registration and Custom-Event Policy
 
-- **Status:** Accepted — architecture only (not implemented); runtime implementation remains under [#1269](https://github.com/chrissherlock/entry/issues/1269).
+- **Status:** Accepted — canonical 68-pair v1 registry and immutable schema artifacts published; production exact-pair enforcement remains under [#1269 AC-03](https://github.com/chrissherlock/entry/issues/1269).
 - **Date:** 2027-01-01
 - **Tracks:** [#1269](https://github.com/chrissherlock/entry/issues/1269)
 - **Depends on:** [ADR-0037](0037-independent-business-event-and-security-envelope-versioning.md), [#1131](https://github.com/chrissherlock/entry/issues/1131)
@@ -64,12 +64,27 @@ Lifecycle, implementation status and schema registration status are separate dim
 
 ### 5. Consequences and implementation boundary
 
-- The 68-name inventory from #1269 AC-01.1 is the source-backed discovery baseline, not proof that every name is currently safe to accept. AC-02.2 must map each intended supported v1 pair to an explicit artifact and lifecycle decision.
-- The current array-index-derived event contract IDs and generated schema slugs are not sufficient identity guarantees. AC-02.2 must replace them with stable, collision-checked IDs.
-- The current `schemaStatus: 'schema-defined'` metadata is not reliable evidence of event-specific registration while generic fallback remains. The implementation must expose truthful registration state.
+- The 68-name inventory from #1269 AC-01.1 is now represented by 68 explicit source-controlled v1 registrations in src/models/shared/books-ledger-event-schema-registry.js. The five domain artifact files preserve each schema, stable contract/schema IDs, digest, business owner, producer evidence, receiver, lifecycle and implementation status. AC-02.2 verifies exact parity with SUPPORTED_LEDGER_EVENT_TYPES; this publication does not itself change production acceptance.
+- The current array-index-derived interaction-catalogue IDs are no longer used for Books event contracts: the interaction registry now references each domain artifact's stable contract ID, schema ID, artifact locator and digest. The aggregate AC-02 registry checks global uniqueness and exact pair coverage.
+- The interaction registry's `schema-defined` metadata now references the corresponding immutable artifact registration and digest. Its `currentValidation` field explicitly distinguishes published schema registration from production enforcement, which remains pending AC-03.1.
 - The existing eventVersion omitted-field default of v1 remains governed by ADR-0037. This ADR does not change the Books API wire format, event names, payload meanings, posting rules, security envelope or authentication/authorisation semantics.
 - Runtime rejection of unregistered pairs, removal of generic schema synthesis, producer migration and no-side-effect tests remain implementation work under #1269 AC-02.2 and AC-03.
 
 ## Approval boundary
 
 This ADR defines the registry contract and custom-event registration policy. It does not authorise enabling new event versions or changing current payloads. Schema artifact publication and runtime enforcement must follow the dependency order in #1269 and pass exact-head CI before their acceptance gates are marked complete.
+
+
+## 6. Published AC-02 registry baseline
+
+The canonical registry is composed in `src/models/shared/books-ledger-event-schema-registry.js` from five domain-owned artifact modules:
+
+- Leasing: 20 registrations.
+- Treasury and Loans: 15 registrations.
+- Payables and Receivables: 10 registrations.
+- Stock: 8 registrations.
+- Payroll, Projects, Investments, Assets and operational: 15 registrations.
+
+The aggregate registry is keyed by the exact event name and positive integer event version, with no case folding, whitespace trimming, version fallback or Posting Rule-derived registration. Its integrity validator checks the 68-pair count and parity against `SUPPORTED_LEDGER_EVENT_TYPES`, global uniqueness of contract and schema IDs, schema `$id` equality, canonical SHA-256 digest, source artifact existence, immutable object graphs, accountable owner, receiver, lifecycle, implementation status and producer evidence. Producerless `DECLARED_ONLY` records must have an empty producer list.
+
+This registry is a publication and architecture boundary. It is not yet the production receiver's schema selector. The production service continues using the pre-existing validator path until #1269 AC-03.1 replaces generic synthesis with exact registry lookup. AC-03.2 separately proves rejection before inbox/journal side effects.
