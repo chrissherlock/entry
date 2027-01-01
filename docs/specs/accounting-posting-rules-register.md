@@ -163,3 +163,13 @@ Key implementation references:
 - Module boundaries: [ERP module ownership matrix](erp-module-ownership-matrix.md).
 
 Any change to a producer, Books event handler, posting-rule account role, tax treatment, control-account rule, reversal/replay behaviour or reconciliation calculation must update this register, the affected module spec, and the corresponding tests in the same PR.
+
+## Projects-to-Books project cost and WIP — #1181 AC-02 contract decision
+
+The normative contract is [Projects-to-Books Project Cost and WIP Business Contract](projects-books-cost-wip-business-contract.md). It supersedes the older generic Projects row above where that row implies a fresh cash/bank/payable credit for a project allocation or conflates project cost, CIP, billable cost WIP and PoC revenue.
+
+**Approved treatment:** `PROJECT_COST_ALLOCATED` is a source-linked attribution/reclassification of an economic cost already recognised by its authoritative source. Books derives the reclassification from the source posting and its own account controls; it must not credit cash, bank, AP, inventory or payroll liability a second time. The current v1 producer payload does not identify the source posting and is therefore not a conformant financial posting contract. AC-03 must adopt the source-linked v2 contract before activation/conformance is claimed.
+
+**WIP separation:** `PROJECT_WIP_RECOGNIZED` is rejected as an umbrella event. CIP classification occurs with eligible cost attribution; billable cost WIP uses separate accumulation/release facts; PoC uses a persisted period valuation and Books posts only the change in the per-project contract-asset/contract-liability position. CIP commissioning and Receivables invoicing remain separate module hand-offs (#1114 and #1117).
+
+No runtime handler, producer, schema or posting rule is asserted to conform merely because it exists. See the contract for scope, acknowledgement, idempotency, correction and reconciliation invariants.
