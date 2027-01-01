@@ -384,6 +384,7 @@ Base path: `/assets/api/v1`.
 ## 16. Document History
 
 | Version | Date | Summary of Changes | Reference |
+| `1.3` | `2027-01-01` | Published immutable Books v1 event schema registrations for direct and Payables-originated asset capitalisation, depreciation and disposal. | `#1278` |
 | :--- | :--- | :--- | :--- |
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Assets. | `59643c78` |
 | `0.2` | `2026-12-20` | Audited fixed-asset capitalisation, depreciation, and disposal posting rules. | `#227`, `6917cc96` |
