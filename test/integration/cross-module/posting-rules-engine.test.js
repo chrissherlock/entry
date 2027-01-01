@@ -830,7 +830,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         ledgerId: arControlCandidate.ledgerId,
         effectiveDate: today,
         externalRef: 'AR-SETTLEMENT-SOURCE-001',
-        payload: { amountCents: 5000 },
+        payload: { amountCents: 5000, receiptId: 4101, method: 'EFT' },
       },
     });
     assert.equal(sourceReceipt.status, 201, JSON.stringify(sourceReceipt.data));
@@ -949,7 +949,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         ledgerId: arControlCandidate.ledgerId,
         effectiveDate: today,
         externalRef: 'AR-SETTLEMENT-E2E-002',
-        payload: { amountCents: 7800 },
+        payload: { amountCents: 7800, receiptId: 4102, method: 'EFT' },
       },
     });
     assert.equal(sourceReceipt2.status, 201, JSON.stringify(sourceReceipt2.data));
@@ -1026,7 +1026,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         eventType: 'AR_BAD_DEBT_PROVISION',
         debitAccountId: badDebtExpenseAcc.id,
         creditAccountId: arControlAcc.id,
-        payload: { amountCents: 250 },
+        payload: { amountCents: 250, provisionId: 6101, period: '2026-12' },
       },
     ];
     for (const [index, item] of invalidArRoleCases.entries()) {
