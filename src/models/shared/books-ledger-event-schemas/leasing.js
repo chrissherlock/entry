@@ -1,9 +1,10 @@
 /**
  * Immutable Books ledger-event payload schemas owned by Entry.Lease.
  *
- * These artifacts are deliberately not wired into the live validator yet;
- * exact registry lookup is #1269 AC-03.1. Each v1 registration preserves
- * the verified producer payload or the current receiver-only declaration.
+ * These immutable artifacts are composed into the canonical Books registry
+ * and selected by the live receiver through exact ACTIVE event/version lookup.
+ * Each v1 registration preserves the verified producer payload or the current
+ * receiver-only declaration.
  */
 
 const ARTIFACT_PATH = 'src/models/shared/books-ledger-event-schemas/leasing.js';
