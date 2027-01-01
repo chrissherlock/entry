@@ -186,9 +186,12 @@ function buildSettlementPayload(fx, invoiceAck, overrides = {}) {
       valueDate,
     },
   };
+  const payloadOverrides = { ...overrides };
+  delete payloadOverrides.amountCents;
+  delete payloadOverrides.valueDate;
   return {
     ...base,
-    ...overrides,
+    ...payloadOverrides,
     payables: { ...base.payables, ...(overrides.payables || {}) },
     booksInvoice: { ...base.booksInvoice, ...(overrides.booksInvoice || {}) },
     treasuryPayment: { ...base.treasuryPayment, ...(overrides.treasuryPayment || {}) },
