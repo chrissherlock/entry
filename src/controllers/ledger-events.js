@@ -133,6 +133,7 @@ export function createLedgerEventsRouter({
       eventVersion,
     });
     const rawSecurityEnvelope = req.headers[CROSS_MODULE_ENVELOPE_HEADER];
+    let verifiedV2Envelope = false;
     if (rawSecurityEnvelope) {
       const pepDecision = evaluateCrossModuleAuthority({
         envelopeHeader: rawSecurityEnvelope,
@@ -151,6 +152,7 @@ export function createLedgerEventsRouter({
           code: pepDecision.code,
         });
       }
+      verifiedV2Envelope = true;
     }
 
     const verifiedModuleProducer = verifyModuleDispatchHeader(
@@ -170,7 +172,7 @@ export function createLedgerEventsRouter({
       'entry.books.ap': 'payables',
       'entry.books.ar': 'receivables',
     }[canonicalSource];
-    if (eventProducer && canonicalSource === eventProducer && producerModuleType) {
+    if ((verifiedModuleProducer || verifiedV2Envelope) && eventProducer && canonicalSource === eventProducer && producerModuleType) {
       try {
         assertRegisteredBooksProducerGuid(req, producerModuleType, sourceModuleGuid || '', {
           catalogMode: Boolean(req.system?.erpGuid),
