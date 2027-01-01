@@ -283,7 +283,7 @@ The current runtime supports only event version `1`. The Books controller valida
 
 | Event type | Current supported version | Current schema identifier | Approved target lookup |
 |---|---:|---|---|
-| `PROJECT_COST_ALLOCATED` | `1` | `entry://schemas/books/ledger-event/project.cost.allocated/v1` | `(PROJECT_COST_ALLOCATED, 1)` |
+| `PROJECT_COST_ALLOCATED` | `1` | `entry://schemas/books/ledger-event/projects.cost.allocated/v1` | `(PROJECT_COST_ALLOCATED, 1)` |
 | `STOCK_INVENTORY_MOVEMENT_REVERSED` | `1` | `entry://schemas/books/ledger-event/stock.inventory.movement.reversed/v1` | `(STOCK_INVENTORY_MOVEMENT_REVERSED, 1)` |
 | `STOCK_INVENTORY_COST_REVALUED` | `1` | `entry://schemas/books/ledger-event/stock.inventory.cost.revalued/v1` | `(STOCK_INVENTORY_COST_REVALUED, 1)` |
 | Event type without a dedicated schema registration | `1` currently passes the generic v1 schema builder | Generated slug-based `/v1` schema ID using generic payload rules | Not conformant to ADR-0037; explicit registration required under #1269. Posting Rule resolution separately rejects unmapped event types before posting. |
@@ -531,7 +531,7 @@ Issue #1278 publishes fifteen immutable source-controlled (eventType, eventVersi
 | Event type | Schema ID | Implementation status | Producer |
 |---|---|---|---|
 | `PAYROLL_RUN_POSTED` | `entry://schemas/books/ledger-event/payroll.run.posted/v1` | DECLARED_ONLY | None; Payroll uses `journal.post_external` |
-| `PROJECT_COST_ALLOCATED` | `entry://schemas/books/ledger-event/project.cost.allocated/v1` | IMPLEMENTED | `apps/projects/service.js` |
+| `PROJECT_COST_ALLOCATED` | `entry://schemas/books/ledger-event/projects.cost.allocated/v1` | IMPLEMENTED | `apps/projects/service.js` |
 | `PROJECT_WIP_RECOGNIZED` | `entry://schemas/books/ledger-event/projects.wip.recognized/v1` | DECLARED_ONLY | None verified |
 | `PROJECT_ASSET_CAPITALIZED` | `entry://schemas/books/ledger-event/projects.asset.capitalized/v1` | DECLARED_ONLY | None verified |
 | `INVESTMENT_TRADE_SETTLED` | `entry://schemas/books/ledger-event/investments.trade.settled/v1` | DECLARED_ONLY | None verified |
