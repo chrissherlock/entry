@@ -312,7 +312,7 @@ test('AC-06.2, AC-05.1 & AC-05.2: All satellite producers bind human, system, an
     endDate: '2027-01-01',
   });
   const { outboxEventId: origId } = lsSvc.transitionAndEmitEvent(contract.id, {
-    eventType: 'LEASE_PAYMENT_DUE',
+    eventType: 'lease.schedule_posted',
     effectiveDate: '2026-01-15',
     amountCents: 50000,
     actor: humanActor,

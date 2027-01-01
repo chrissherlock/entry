@@ -17,6 +17,7 @@ import { HttpError,
  } from '../../packages/shared-runtime/index.js';
 import { validateEmployeeVehicleEvent } from './employee-vehicle-event-contracts.js';
 import { attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
+import { assertValidLeasingProducerEvent } from './event-contract.js';
 import {
   calculateLeaseTaxAndGstSavings,
   normalizeIsoDate,
@@ -61,6 +62,7 @@ function enqueueOutbox(db, {
   reason = '',
 }) {
   const eff = String(effectiveDate || new Date().toISOString().slice(0, 10));
+  assertValidLeasingProducerEvent({ eventType, payload: payload || {}, effectiveDate: eff });
   const deterministicDigest = crypto
     .createHash('sha256')
     .update(`${eventType}|${contractId || ''}|${eff}|${externalRef}|${JSON.stringify(payload || {})}`)
