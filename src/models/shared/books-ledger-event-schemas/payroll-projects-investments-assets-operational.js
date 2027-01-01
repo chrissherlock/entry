@@ -274,7 +274,7 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
     contractId: 'books.event.assets.depreciation.posted.v1',
     eventType: 'ASSET_DEPRECIATION_POSTED',
     schemaId: 'entry://schemas/books/ledger-event/assets.depreciation.posted/v1',
-    schemaSha256: '4c6ddfcf4c2ccd5342b276a71e32aa667ad4fbd048abe1fe0c2ccc0eb56a429',
+    schemaSha256: '4c6ddfcf4c2ccd5342b276a71e32aa667ad4fbd048abe1fe0c2ccc0eb56a4290',
     businessOwner: 'entry.assets',
     implementationStatus: 'IMPLEMENTED',
     producers: [{
