@@ -45,6 +45,7 @@ function registration({ contractId, eventType, schemaId, schemaSha256, businessO
     replacement: null,
     schema: {
       ...schema,
+      $id: schemaId,
       forbiddenProperties: FORBIDDEN_PAYLOAD_PROPERTIES,
     },
   });
@@ -116,7 +117,7 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
     contractId: 'books.event.projects.wip.recognized.v1',
     eventType: 'PROJECT_WIP_RECOGNIZED',
     schemaId: 'entry://schemas/books/ledger-event/projects.wip.recognized/v1',
-    schemaSha256: '0d06f5490fd7611399c6c7010efb432eef2b2147295a3be20012fb870f09a5b2',
+    schemaSha256: 'de27db0f7c23d7ef38002228fc69f6e452c43aa7a6756df42f17ee98f2df2ba6',
     businessOwner: 'entry.projects',
     implementationStatus: 'DECLARED_ONLY',
     producers: [],
@@ -128,7 +129,7 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
     contractId: 'books.event.projects.asset.capitalized.v1',
     eventType: 'PROJECT_ASSET_CAPITALIZED',
     schemaId: 'entry://schemas/books/ledger-event/projects.asset.capitalized/v1',
-    schemaSha256: 'cc812777fd78b38a82831ff09df37affe4d6a5af35cd14b2ad5bd6b9532c90bc',
+    schemaSha256: 'ba8df6320e2d6b4bf280b70c1c6165d3ccf93bac26a12e271e21899d382994c7',
     businessOwner: 'entry.projects',
     implementationStatus: 'DECLARED_ONLY',
     producers: [],
