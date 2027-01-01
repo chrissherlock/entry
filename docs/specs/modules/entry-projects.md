@@ -428,3 +428,14 @@ Base path: `/projects/api/v1`.
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
 | `1.2` | `2027-01-01` | Published immutable Books v1 schema registration for Projects cost allocation and declared-only WIP/asset-capitalisation vocabulary. | `#1278` |
+
+## 8.1 Approved Projects-to-Books cost/WIP contract — #1181 AC-02
+
+The normative business contract is [Projects-to-Books Project Cost and WIP Business Contract](../projects-books-cost-wip-business-contract.md). It supersedes the earlier generic posting descriptions in this module specification wherever they imply that a Projects allocation creates a new cash/AP/payroll/inventory credit or that one `PROJECT_WIP_RECOGNIZED` event covers CIP, billable cost WIP and PoC revenue.
+
+Key decisions:
+- `PROJECT_COST_ALLOCATED` means attribution of an already-recognised source cost. Books must not recognise the original cash, AP, inventory or payroll credit again. The current v1 payload is non-conformant because it lacks source-posting identity and currency; v2 adoption is an AC-03 implementation gate.
+- `PROJECT_WIP_RECOGNIZED` is not an approved canonical event. CIP cost classification, billable cost-WIP accumulation/release, and PoC contract-asset/liability revaluation are separate facts and event families.
+- EVM/PoC metrics remain non-posting until an approved period workpaper is persisted and a durable recognition event is emitted.
+- Tenant/principal identity comes from trusted security context; project/WBS, entity/book/ledger, effective date and currency must be explicit and validated.
+- Books acknowledgements, idempotency, correction/reversal and reconciliation follow the normative contract. Runtime adoption remains AC-03; this documentation does not claim production conformance.
