@@ -22,6 +22,22 @@ export function booksLedgerEventSchemaPairKey(eventType, eventVersion) {
   return `${eventType}\u0000${eventVersion}`;
 }
 
+export function findBooksLedgerEventSchemaRegistration(
+  eventType,
+  eventVersion,
+  registry = BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY
+) {
+  if (typeof eventType !== 'string'
+    || !Number.isSafeInteger(eventVersion)
+    || eventVersion <= 0) return null;
+  const registration = registry?.[booksLedgerEventSchemaPairKey(eventType, eventVersion)];
+  if (!registration
+    || registration.eventType !== eventType
+    || registration.eventVersion !== eventVersion
+    || registration.lifecycleStatus !== 'ACTIVE') return null;
+  return registration;
+}
+
 function canonicalize(value) {
   if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`;
   if (value && typeof value === 'object') {
