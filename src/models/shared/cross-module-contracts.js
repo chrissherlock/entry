@@ -116,7 +116,7 @@ export const CROSS_MODULE_CONTRACT_REGISTRY = Object.freeze({
     outboxTable: 'project_events_outbox',
     dispatcher: 'dispatchProjectsOutbox',
     idempotencyScope: 'ledger_id + project_cost_or_wip_id + idempotency_key',
-    reconciliationContract: 'WIP/CapEx control-balance reconciliation (`getControlBalanceReconciliation`)',
+    reconciliationContract: 'PROJECT_WIP and PROJECT_CONTRACT_LIABILITY control-balance reconciliation over the #1119 API-only HTTP bridge (`getControlBalanceReconciliation`)',
     openFollowUps: Object.freeze(['#232']),
   }),
   investments: Object.freeze({

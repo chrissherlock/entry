@@ -498,6 +498,15 @@ Every cross-module journal maintains **three distinct IDs** (never conflated):
 2. `eventId` / `ledgerEventId` (`ledger_events_inbox.id` in `Entry.Books`)
 3. `journalEntryId` (`journal_entries.id` in `Entry.Books`)
 
+### Projects-to-Books receiver contract (#1181 AC-03/AC-04.2)
+
+- **`PROJECT_COST_ALLOCATED` v2:** validates project/WBS/cost-entry identity, currency, source module/record/Books-event identity, allocation identity/revision and optional correction linkage. Books locates the source event/journal in the same ledger, verifies a matching expense source line and amount, and reclassifies to the Projects-owned CIP/WIP control account or project cost expense without posting a second cash/AP/inventory/payroll credit. v1 is compatibility-only.
+- **`PROJECT_BILLABLE_WIP_ACCUMULATED`:** eligible `ACCUMULATE_CLIENT_WIP` cost fact; Books debits the Projects-owned WIP/contract-asset control account and credits the source cost account.
+- **`PROJECT_BILLABLE_WIP_RELEASED`:** validates accumulation reference and release <= accumulated; Books debits cost of sales/expense and credits Projects-owned WIP control account.
+- **`PROJECT_POC_REVALUED`:** validates `valuationPeriod`/`asOfDate`, COST_TO_COST measurement, revision and mutually exclusive contract asset/liability; Books posts contract asset or contract liability against project contract revenue.
+- **Fail-closed receiver checks:** unregistered schema/version pair, wrong producer namespace, invalid currency/schema, source posting not found/amount mismatch, invalid PoC period/position, excess release, retired `PROJECT_WIP_RECOGNIZED`, duplicate idempotency-key conflict and correction-target validation. Durable accepted responses provide `ledger_event_id` + `journal_entry_id` acknowledgements.
+- **Control-balance reconciliation:** Books queries Projects `GET /api/v1/reconciliation/control-balances` over the #1119 API-only HTTP bridge for ledger/entity-scoped `PROJECT_WIP` and `PROJECT_CONTRACT_LIABILITY` balances. Pending/failed outbox facts are carried in `pendingOutboxNetCents`; dead-letter rejects are excluded. `test/integration/cross-module/projects-books-control-balance-reconciliation.test.js` verifies normal, pending, rejected, corrected, reversed and stale/scope/unavailable cases.
+
 ---
 
 ## 8. Permissions, Permission Sets & Capability Graph

@@ -1992,6 +1992,18 @@ export function createLedgerEventsService(db, ledger) {
       };
     };
 
+    const resolveProjectOwnedAccount = (preferredTypes, namePattern, label) => {
+      const owned = ledger.listAccounts(ledgerId).filter((account) =>
+        !account.isArchived &&
+        preferredTypes.includes(account.type) &&
+        account.isControlAccount &&
+        String(account.ownerModuleKey || '').toLowerCase() === 'entry.projects' &&
+        namePattern.test(`${account.code} ${account.name}`)
+      );
+      if (owned.length > 0) return owned[0];
+      return resolveAccountByIdOrFallback(ledgerId, null, preferredTypes, namePattern, label);
+    };
+
     if (eventType === 'PROJECT_COST_ALLOCATED') {
       // v1 compatibility path: legacy producer without source identity.
       if (!payload.sourceBooksEventId) {
@@ -2004,14 +2016,14 @@ export function createLedgerEventsService(db, ledger) {
       }
       const { sourceAccount } = resolveProjectSourceCostLine(payload.sourceBooksEventId, amountCents);
       if (payload.effectiveTreatment === 'CAPITALIZE_TO_CIP') {
-        const cipAcc = resolveAccountByIdOrFallback(ledgerId, null, ['asset'], /project\s*(wip|cip)|work\s+in\s+progress|capital\s+work/i, 'Project CIP / WIP Asset Account');
+        const cipAcc = resolveProjectOwnedAccount(['asset'], /project\s*(wip|cip)|work\s+in\s+progress|capital\s+work/i, 'Project CIP / WIP Asset Account');
         return [
           { accountId: cipAcc.id, debit: amountDec, credit: '0' },
           { accountId: sourceAccount.accountId, debit: '0', credit: amountDec },
         ];
       }
       if (payload.effectiveTreatment === 'ACCUMULATE_CLIENT_WIP') {
-        const wipAcc = resolveAccountByIdOrFallback(ledgerId, null, ['asset'], /contract\s+asset|client\s+wip|work\s+in\s+progress|wip/i, 'Client Billable WIP / Contract Asset Account');
+        const wipAcc = resolveProjectOwnedAccount(['asset'], /contract\s+asset|client\s+wip|work\s+in\s+progress|wip/i, 'Client Billable WIP / Contract Asset Account');
         return [
           { accountId: wipAcc.id, debit: amountDec, credit: '0' },
           { accountId: sourceAccount.accountId, debit: '0', credit: amountDec },
@@ -2026,7 +2038,7 @@ export function createLedgerEventsService(db, ledger) {
 
     if (eventType === 'PROJECT_BILLABLE_WIP_ACCUMULATED') {
       const { sourceAccount } = resolveProjectSourceCostLine(payload.sourceBooksEventId, amountCents);
-      const wipAcc = resolveAccountByIdOrFallback(ledgerId, null, ['asset'], /contract\s+asset|client\s+wip|work\s+in\s+progress|wip/i, 'Client Billable WIP / Contract Asset Account');
+      const wipAcc = resolveProjectOwnedAccount(['asset'], /contract\s+asset|client\s+wip|work\s+in\s+progress|wip/i, 'Client Billable WIP / Contract Asset Account');
       return [
         { accountId: wipAcc.id, debit: amountDec, credit: '0' },
         { accountId: sourceAccount.accountId, debit: '0', credit: amountDec },
@@ -2034,7 +2046,7 @@ export function createLedgerEventsService(db, ledger) {
     }
 
     if (eventType === 'PROJECT_BILLABLE_WIP_RELEASED') {
-      const wipAcc = resolveAccountByIdOrFallback(ledgerId, null, ['asset'], /contract\s+asset|client\s+wip|work\s+in\s+progress|wip/i, 'Client Billable WIP / Contract Asset Account');
+      const wipAcc = resolveProjectOwnedAccount(['asset'], /contract\s+asset|client\s+wip|work\s+in\s+progress|wip/i, 'Client Billable WIP / Contract Asset Account');
       const costAcc = resolveAccountByIdOrFallback(ledgerId, null, ['expense'], /cost\s+of\s+sales|contract\s+cost|project.*cost|expense/i, 'Cost of Sales / Contract Cost Account');
       return [
         { accountId: costAcc.id, debit: amountDec, credit: '0' },
@@ -2057,13 +2069,13 @@ export function createLedgerEventsService(db, ledger) {
       }
       const revenueAcc = resolveAccountByIdOrFallback(ledgerId, null, ['income'], /revenue|contract\s+income|sales/i, 'Project Contract Revenue Account');
       if (netPositionCents > 0) {
-        const assetAcc = resolveAccountByIdOrFallback(ledgerId, null, ['asset'], /contract\s+asset|unbilled\s+revenue|wip/i, 'Contract Asset Account');
+        const assetAcc = resolveProjectOwnedAccount(['asset'], /contract\s+asset|unbilled\s+revenue|wip/i, 'Contract Asset Account');
         return [
           { accountId: assetAcc.id, debit: formatCentsToDecimal(netPositionCents), credit: '0' },
           { accountId: revenueAcc.id, debit: '0', credit: formatCentsToDecimal(netPositionCents) },
         ];
       }
-      const liabilityAcc = resolveAccountByIdOrFallback(ledgerId, null, ['liability'], /contract\s+liability|deferred\s+revenue|unearned/i, 'Contract Liability Account');
+      const liabilityAcc = resolveProjectOwnedAccount(['liability'], /contract\s+liability|deferred\s+revenue|unearned/i, 'Contract Liability Account');
       return [
         { accountId: revenueAcc.id, debit: formatCentsToDecimal(-netPositionCents), credit: '0' },
         { accountId: liabilityAcc.id, debit: '0', credit: formatCentsToDecimal(-netPositionCents) },

@@ -55,30 +55,81 @@ export function createProjectsService(db) {
     `).all(ledgerId, cleanStatus, cleanStatus, cleanLimit);
   }
 
-  function getControlBalanceReconciliation({ asOfDate, moduleGuid = null } = {}) {
+  function getControlBalanceReconciliation({ asOfDate, ledgerId = null, entityId = null, moduleGuid = null } = {}) {
     const cleanDate = String(asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
-    const row = db
-      .prepare('SELECT COALESCE(SUM(amount_cents), 0) AS wip, COUNT(DISTINCT project_id) AS cnt FROM project_cost_entries WHERE effective_date <= ?')
-      .get(cleanDate);
-    const pendRow = db
-      .prepare("SELECT COUNT(*) AS cnt FROM project_events_outbox WHERE status IN ('pending', 'failed') AND effective_date <= ?")
-      .get(cleanDate);
-    const wipCents = Number(row?.wip || 0);
+    const cleanLedgerId = Number(ledgerId);
+    const clauses = ['o.effective_date <= ?'];
+    const params = [cleanDate];
+    if (Number.isSafeInteger(cleanLedgerId) && cleanLedgerId > 0) {
+      clauses.push('o.ledger_id = ?');
+      params.push(cleanLedgerId);
+    }
+    if (entityId) {
+      clauses.push('p.book_id = ?');
+      params.push(String(entityId).trim());
+    }
+    const rows = db.prepare(`
+      SELECT o.id, o.event_type AS eventType, o.status, o.payload_json AS payloadJson,
+             o.project_id AS projectId, o.effective_date AS effectiveDate
+      FROM project_events_outbox o
+      JOIN projects p ON p.id = o.project_id
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY o.id ASC
+    `).all(...params);
+
+    const balances = {
+      PROJECT_WIP: { cents: 0, pendingCents: 0, pendingCount: 0, projects: new Set() },
+      PROJECT_CONTRACT_LIABILITY: { cents: 0, pendingCents: 0, pendingCount: 0, projects: new Set() },
+    };
+    const add = (role, cents, status, projectId) => {
+      if (!Number.isSafeInteger(cents) || cents === 0) return;
+      const bucket = balances[role];
+      if (!bucket) return;
+      bucket.cents += cents;
+      bucket.projects.add(Number(projectId));
+      if (status !== 'posted') {
+        bucket.pendingCents += cents;
+        bucket.pendingCount += 1;
+      }
+    };
+    for (const row of rows) {
+      if (row.status === 'dead_letter') continue;
+      if (!['posted', 'pending', 'failed'].includes(row.status)) continue;
+      let payload = {};
+      try { payload = JSON.parse(row.payloadJson || '{}'); } catch { payload = {}; }
+      const amount = Math.round(Number(payload.amountCents || 0));
+      if (row.eventType === 'PROJECT_COST_ALLOCATED') {
+        if (['CAPITALIZE_TO_CIP', 'ACCUMULATE_CLIENT_WIP'].includes(payload.effectiveTreatment)) {
+          add('PROJECT_WIP', amount, row.status, row.projectId);
+        }
+      } else if (row.eventType === 'PROJECT_BILLABLE_WIP_ACCUMULATED') {
+        add('PROJECT_WIP', amount, row.status, row.projectId);
+      } else if (row.eventType === 'PROJECT_BILLABLE_WIP_RELEASED') {
+        add('PROJECT_WIP', -amount, row.status, row.projectId);
+      } else if (row.eventType === 'PROJECT_POC_REVALUED') {
+        const net = Number(payload.contractAssetCents || 0) - Number(payload.contractLiabilityCents || 0);
+        if (net > 0) add('PROJECT_WIP', net, row.status, row.projectId);
+        else if (net < 0) add('PROJECT_CONTRACT_LIABILITY', -net, row.status, row.projectId);
+      }
+    }
     return {
       asOfDate: cleanDate,
+      ledgerId: Number.isSafeInteger(cleanLedgerId) && cleanLedgerId > 0 ? cleanLedgerId : null,
+      entityId: entityId ? String(entityId).trim() : null,
       moduleKey: 'entry.projects',
       moduleGuid,
-      balances: [
-        {
-          controlAccountRole: 'PROJECT_WIP',
-          subledgerBalanceCents: wipCents,
-          subledgerBalance: Number((wipCents / 100).toFixed(2)),
-          activeContractCount: Number(row?.cnt || 0),
-          pendingOutboxCount: Number(pendRow?.cnt || 0),
-          pendingOutboxNetCents: 0,
-          pendingOutboxNetAmount: 0,
-        },
-      ],
+      balances: ['PROJECT_WIP', 'PROJECT_CONTRACT_LIABILITY'].map((role) => {
+        const b = balances[role];
+        return {
+          controlAccountRole: role,
+          subledgerBalanceCents: b.cents,
+          subledgerBalance: Number((b.cents / 100).toFixed(2)),
+          activeContractCount: b.projects.size,
+          pendingOutboxCount: b.pendingCount,
+          pendingOutboxNetCents: b.pendingCents,
+          pendingOutboxNetAmount: Number((b.pendingCents / 100).toFixed(2)),
+        };
+      }),
     };
   }
 
