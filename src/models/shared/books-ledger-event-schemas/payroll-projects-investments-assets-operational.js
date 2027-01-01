@@ -51,7 +51,7 @@ function registration({ contractId, eventType, schemaId, schemaSha256, businessO
 }
 
 function schema(eventType, properties = {}, required = [], additionalProperties = false) {
-  const slug = eventType.toLowerCase().replaceAll('_', '.');
+  const slug = eventType.toLowerCase().replaceAll('_', '.').replace(/^investment\\./, 'investments.');
   return {
     $id: `entry://schemas/books/ledger-event/${slug}/v1`,
     type: 'object',
