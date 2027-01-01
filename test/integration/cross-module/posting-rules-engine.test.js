@@ -935,6 +935,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         effectiveDate: today,
         externalRef: 'GENERIC-MUST-NOT-CROSS-OWNER',
         payload: {
+          accountId: treasuryBankAccount.id,
+          transactionId: 73,
           amountCents: 5000,
           debitAccountId: treasuryBankAccount.id,
           creditAccountId: cashClearingAcc.id,
