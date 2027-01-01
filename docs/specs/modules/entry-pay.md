@@ -298,7 +298,7 @@ sequenceDiagram
 
 ### Books v1 event payload schema registrations (#1278)
 
-The Books receiver's immutable v1 schema registration for Payroll vocabulary is published in `src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js`. `PAYROLL_RUN_POSTED` remains `DECLARED_ONLY`: the current Payroll run and calculation-batch posting paths use Books `journal.post_external`, and no current `PAYROLL_RUN_POSTED` Books ledger-event producer was verified. The declaration records only the optional account identifiers read by the legacy Books handler; it does not invent a Payroll event payload or change the direct journal-posting workflow. The artifact is not runtime-wired; #1269 AC-03.1 owns exact registry lookup.
+The Books receiver's immutable v1 schema registration for Payroll vocabulary is published in `src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js`. `PAYROLL_RUN_POSTED` remains `DECLARED_ONLY`: the current Payroll run and calculation-batch posting paths use Books `journal.post_external`, and no current `PAYROLL_RUN_POSTED` Books ledger-event producer was verified. The declaration records only the optional account identifiers read by the legacy Books handler; it does not invent a Payroll event payload or change the direct journal-posting workflow. The aggregate registry is now wired to the production receiver, which selects only the ACTIVE exact event/version registration. `PAYROLL_RUN_POSTED` remains a receiver-vocabulary declaration, not a verified Payroll producer.
 
 ## 8. Permissions, Permission Sets, Capability Graph & Actor/Use-Case Diagram
 
