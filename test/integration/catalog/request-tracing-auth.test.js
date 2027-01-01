@@ -841,11 +841,12 @@ test('#178: external-support trace export enforces auth, tenant isolation, fail-
 
 test('Catalog creates the durable trace store at its resolved Catalog path by default', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-catalog-default-'));
+  const canonicalDataDir = fs.realpathSync(dataDir);
   const catalog = createCatalog(dataDir, { skipAutoSeed: true, withCoreCurrencyProvisioner: true });
   try {
     assert.ok(catalog.traceStore);
-    assert.equal(catalog.traceStore.dbPath, path.join(dataDir, 'traces.db'));
-    assert.equal(fs.existsSync(path.join(dataDir, 'traces.db')), true);
+    assert.equal(catalog.traceStore.dbPath, path.join(canonicalDataDir, 'traces.db'));
+    assert.equal(fs.existsSync(path.join(canonicalDataDir, 'traces.db')), true);
     assert.equal(catalog.traceStore.stats.workerAvailable, true);
   } finally {
     await catalog.closeAll();
@@ -1033,6 +1034,7 @@ test('single-database app defaults to in-memory tracing without an injected dura
 
 test('Catalog passes the resolved trace-store limits and exact Catalog database path to its factory', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-trace-catalog-limits-'));
+  const canonicalDataDir = fs.realpathSync(dataDir);
   let received;
   const traceStore = {
     recordEvent() {},
@@ -1057,7 +1059,7 @@ test('Catalog passes the resolved trace-store limits and exact Catalog database 
   });
   try {
     assert.deepEqual(received, {
-      dbPath: path.join(dataDir, 'traces.db'),
+      dbPath: path.join(canonicalDataDir, 'traces.db'),
       maxTraces: 303,
       retentionDays: 404,
       maxEventsPerTrace: 202,
