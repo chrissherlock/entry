@@ -799,7 +799,12 @@ export function createReceivablesApp({
         erpBooksBaseUrl: baseUrl, authHeaders, moduleGuid, ledgerId: ledgerIdFor(req),
       });
       res.json(result);
-    } catch (err) { handleError(res, req, err); }
+    } catch (err) {
+      if (Number.isInteger(err?.status) && err?.code) {
+        return res.status(err.status).json({ error: err.message, code: err.code, requestId: req.requestId || null });
+      }
+      handleError(res, req, err);
+    }
   });
 
   router.get('/api/v1/outbox', (req, res) => {
