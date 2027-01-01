@@ -1,7 +1,7 @@
 # Cross-Module Producer-to-Receiver Traceability Register
 
 **Status:** Verified source-backed baseline for [#1197](https://github.com/chrissherlock/entry/issues/1197), unblocking canonical schema authoring in [#1131](https://github.com/chrissherlock/entry/issues/1131).  
-**Executable source of truth:** `src/models/shared/interaction-contract-registry.js` (version `1.0.0`), enforced in CI via `npm run check:compatibility` (`test/contracts/events/interaction-contract-registry.test.js`).
+**Executable source of truth:** `src/models/shared/interaction-contract-registry.js` (version `2.3.0`), enforced in CI via `npm run check:compatibility` (`test/contracts/events/interaction-contract-registry.test.js`).
 
 ## 1. Summary Counts (Verified Against `main`)
 
