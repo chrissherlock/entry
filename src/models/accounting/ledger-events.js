@@ -28,6 +28,10 @@ import {
 import { resolveCanonicalModuleId } from '../shared/module-registry.js';
 import { validateLiveLedgerEventContract } from '../shared/contract-schema-validator.js';
 import { SUPPORTED_LEDGER_EVENT_TYPES } from '../shared/books-ledger-event-types.js';
+import {
+  BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY,
+  booksLedgerEventSchemaPairKey,
+} from '../shared/books-ledger-event-schema-registry.js';
 export { SUPPORTED_LEDGER_EVENT_TYPES } from '../shared/books-ledger-event-types.js';
 import { recordCurrentTraceEvent } from '../../middleware/request-tracing.js';
 import { inferControlAccountRole, verifySubledgerAccountOwnership } from '../ledger/control-accounts.js';
@@ -55,7 +59,31 @@ const FORBIDDEN_RAW_LINE_KEYS = Object.freeze([
   'credits',
 ]);
 
-export function resolveEventNamespaceOwner(eventType) {
+export function resolveRegisteredCustomEventProducerOwner(
+  eventType,
+  eventVersion = 1,
+  registry = BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY
+) {
+  if (typeof eventType !== 'string' || !Number.isSafeInteger(eventVersion) || eventVersion <= 0) return null;
+  const registration = registry?.[booksLedgerEventSchemaPairKey(eventType, eventVersion)];
+  if (!registration
+    || registration.eventType !== eventType
+    || registration.eventVersion !== eventVersion
+    || registration.lifecycleStatus !== 'ACTIVE') return null;
+
+  const owner = registration.businessOwner;
+  const ownerPrefix = `custom.${owner}.`;
+  const suffix = eventType.startsWith(ownerPrefix) ? eventType.slice(ownerPrefix.length) : '';
+  if (!suffix || !/^[a-z][a-z0-9._:-]{0,99}$/.test(suffix)) return null;
+  if (!Array.isArray(registration.producers) || registration.producers.length === 0
+    || !registration.producers.every((producer) => producer?.module === owner)) return null;
+  return owner;
+}
+
+export function resolveEventNamespaceOwner(eventType, eventVersion = 1) {
+  const registeredCustomOwner = resolveRegisteredCustomEventProducerOwner(eventType, eventVersion);
+  if (registeredCustomOwner) return registeredCustomOwner;
+
   const raw = String(eventType || '').trim();
   for (const [moduleKey, prefixes] of Object.entries(TRUSTED_EVENT_PRODUCER_NAMESPACES)) {
     if (moduleKey === 'entry.books') continue;
@@ -68,8 +96,8 @@ export function resolveEventNamespaceOwner(eventType) {
   return null;
 }
 
-export function assertTrustedEventProducer({ sourceSystem, eventType, verifiedModuleProducer = false } = {}) {
-  const namespaceOwner = resolveEventNamespaceOwner(eventType);
+export function assertTrustedEventProducer({ sourceSystem, eventType, eventVersion = 1, verifiedModuleProducer = false } = {}) {
+  const namespaceOwner = resolveEventNamespaceOwner(eventType, eventVersion);
   if (!namespaceOwner) return;
 
   if (!verifiedModuleProducer) {
@@ -2060,7 +2088,7 @@ export function createLedgerEventsService(db, ledger) {
     };
 
     try {
-      assertTrustedEventProducer({ sourceSystem: cleanSource, eventType: rawType, verifiedModuleProducer });
+      assertTrustedEventProducer({ sourceSystem: cleanSource, eventType: rawType, eventVersion, verifiedModuleProducer });
       assertNoArbitraryEventLines(rawType, payload);
       const schemaCheck = validateLiveLedgerEventContract({
         eventVersion,
