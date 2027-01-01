@@ -20,6 +20,7 @@ TOOL_FILTER="${QWEN_ENTRY_TOOL_FILTER:-$SCRIPT_DIR/qwen-entry-tools.jq}"
 TOOL_FOLLOWER="${QWEN_ENTRY_TOOL_FOLLOWER:-$SCRIPT_DIR/qwen-entry-follow.js}"
 UI_SCRIPT="${QWEN_ENTRY_UI:-$SCRIPT_DIR/qwen-entry-ui.js}"
 BANNER_SCRIPT="${QWEN_ENTRY_BANNER:-$SCRIPT_DIR/qwen-entry-banner.js}"
+COMMAND_MENU="${QWEN_ENTRY_COMMAND_MENU:-$SCRIPT_DIR/qwen-entry-commands.js}"
 BANNER_HEIGHT="${QWEN_ENTRY_BANNER_HEIGHT:-6}"
 MIN_NODE_VERSION="22.16.0"
 MIN_JQ_VERSION="1.6"
@@ -105,6 +106,11 @@ if [[ ! -f "$BANNER_SCRIPT" ]]; then
   exit 1
 fi
 
+if [[ ! -f "$COMMAND_MENU" ]]; then
+  echo "qwen-entry: command menu script not found: $COMMAND_MENU" >&2
+  exit 1
+fi
+
 mkdir -p "$(dirname "$EVENTS")" "$(dirname "$INPUT")"
 
 QWEN_CMD="qwen --json-file \"$EVENTS\" --input-file \"$INPUT\" --exclude-tools ask_user_question; tmux kill-session -t \"=$SESSION\" 2>/dev/null || true"
@@ -128,7 +134,8 @@ window_index() {
 # Matches Qwen Code's default dark theme palette.
 apply_theme() {
   local surface="#242428" gray="#A0A0A6" accent="#8B7CF6" border="#3A3A3F" red="#CF6670" index
-  local border_format="#{?#{==:#{pane_index},0},─#{R:─,#{e|-:#{pane_width},6}}#[range=control|6]#[fg=$red][x]#[default]#[norange], #{pane_title} #{?#{==:#{pane_index},1},#[range=control|4],#[range=control|5]}#[fg=$accent][clear]#[default]#[norange] }"
+  local border_format="#{?#{==:#{pane_index},0},─#{R:─,#{e|-:#{pane_width},6}}#[range=control|6]#[fg=$red][x]#[default]#[norange], #{pane_title} #{?#{==:#{pane_index},1},#[range=control|3]#[fg=$accent][Commands ▼]#[default]#[norange] #[range=control|4],#[range=control|5]}#[fg=$accent][clear]#[default]#[norange] }"
+  node "$COMMAND_MENU" --install
   tmux bind-key -T root MouseDown1Control4 send-keys -t '{mouse}' C-l
   tmux bind-key -T root MouseDown1Control5 run-shell -b 'tmux send-keys -t "#{pane_id}" -R && tmux clear-history -t "#{pane_id}"'
   tmux bind-key -T root MouseDown1Control6 run-shell -b 'tmux kill-session -t "#{session_name}"'

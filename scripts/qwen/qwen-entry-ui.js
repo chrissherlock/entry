@@ -67,6 +67,7 @@ let scrollOffset = 0;
 let renderTimer = null;
 let eventsOffset = 0;
 let eventsRemainder = '';
+let conversationEventCount = 0;
 
 function codePointLength(value) {
   let count = 0;
@@ -257,6 +258,183 @@ function addBlock(role, text) {
   if (role === 'user') scrollOffset = 0;
 }
 
+function appendUserBlock(text) {
+  const value = String(text);
+  const last = transcript[transcript.length - 1];
+  if (last && last.role === 'user' && String(last.text).trim() === value.trim()) return;
+  addBlock('user', value);
+}
+
+function qwenWindowTarget() {
+  if (!SESSION) return null;
+  try {
+    const out = execFileSync(
+      'tmux',
+      ['list-windows', '-t', `=${SESSION}`, '-F', '#{window_index}\t#{window_name}'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+    );
+    for (const line of out.split('\n')) {
+      const [index, name] = line.split('\t');
+      if (name === 'Qwen TUI') return `=${SESSION}:${index}`;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function contentRows(rows) {
+  const clean = rows.map((row) => String(row).replace(/\s+$/, ''));
+  let prompt = -1;
+  for (let i = clean.length - 1; i >= Math.max(0, clean.length - 10); i--) {
+    if (/^\s*>\s/.test(clean[i])) {
+      prompt = i;
+      break;
+    }
+  }
+  let end = clean.length;
+  if (prompt >= 0) {
+    for (let i = prompt - 1; i >= 0; i--) {
+      if (/^\s*(?:─|-){20,}\s*$/.test(clean[i])) {
+        end = i;
+        break;
+      }
+    }
+  } else {
+    end = Math.max(0, clean.length - 4);
+  }
+  const content = clean.slice(0, end);
+  while (content.length && content[content.length - 1] === '') content.pop();
+  return content;
+}
+
+function captureQwenRows() {
+  const target = qwenWindowTarget();
+  if (!target) return null;
+  try {
+    const out = execFileSync('tmux', ['capture-pane', '-p', '-t', target], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return contentRows(out.split('\n'));
+  } catch {
+    return null;
+  }
+}
+
+function extractBoxOutput(rows) {
+  let best = null;
+  for (let top = 0; top < rows.length; top++) {
+    const line = rows[top];
+    let left = -1;
+    let leftChar = '';
+    for (const ch of ['╭', '┌']) {
+      const idx = line.indexOf(ch);
+      if (idx >= 0 && (left < 0 || idx < left)) {
+        left = idx;
+        leftChar = ch;
+      }
+    }
+    if (left < 0) continue;
+    const rightChar = leftChar === '╭' ? '╮' : '┐';
+    const right = line.indexOf(rightChar, left + 1);
+    if (right <= left) continue;
+    const bottomLeft = leftChar === '╭' ? '╰' : '└';
+    const bottomRight = leftChar === '╭' ? '╯' : '┘';
+    for (let bottom = top + 1; bottom < rows.length; bottom++) {
+      const row = rows[bottom];
+      if (row[left] === bottomLeft && row[right] === bottomRight) {
+        const height = bottom - top;
+        if (height >= 2 && (!best || height >= best.height)) {
+          const lines = [];
+          for (let r = top + 1; r < bottom; r++) {
+            const seg = rows[r].slice(left + 1, right).replace(/^ /, '').replace(/\s+$/, '');
+            lines.push(seg);
+          }
+          best = { height, lines };
+        }
+      }
+    }
+  }
+  if (!best) return null;
+  const lines = best.lines;
+  while (lines.length && lines[0].trim() === '') lines.shift();
+  while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
+  return lines.length ? lines : null;
+}
+
+function extractInlineOutput(before, after) {
+  if (!Array.isArray(after)) return null;
+  const base = Array.isArray(before) ? before : [];
+  const max = Math.min(base.length, after.length);
+  let overlap = 0;
+  for (let len = max; len > 0; len--) {
+    let ok = true;
+    for (let i = 0; i < len; i++) {
+      if (base[base.length - len + i] !== after[i]) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) {
+      overlap = len;
+      break;
+    }
+  }
+  const lines = after.slice(overlap).map((line) => line.replace(/\s+$/, ''));
+  while (lines.length && lines[0].trim() === '') lines.shift();
+  while (lines.length && lines[lines.length - 1].trim() === '') lines.pop();
+  return lines.length ? lines : null;
+}
+
+function rowsEqual(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function scheduleSlashCapture(baseline, eventMark) {
+  let attempts = 0;
+  let last = null;
+  const tick = () => {
+    if (conversationEventCount !== eventMark) return;
+    const after = captureQwenRows();
+    if (after) {
+      const box = extractBoxOutput(after);
+      const changed = !rowsEqual(after, baseline || []);
+      const stable = last !== null && rowsEqual(after, last);
+      if ((box || changed) && (stable || attempts >= 4)) {
+        const lines = box || extractInlineOutput(baseline, after);
+        if (lines && lines.length) addBlock('assistant', lines.join('\n'));
+        if (box) {
+          const target = qwenWindowTarget();
+          if (target) {
+            try {
+              execFileSync('tmux', ['send-keys', '-t', target, 'Escape'], { stdio: 'ignore' });
+            } catch {
+              // Ignore if the hidden TUI has already closed the dialog.
+            }
+          }
+        }
+        turnActive = false;
+        setStatus('Done', 'done');
+        return;
+      }
+      last = after;
+    }
+    attempts++;
+    if (attempts < 12) {
+      setTimeout(tick, 120);
+    } else {
+      turnActive = false;
+      setStatus('Ready', 'idle');
+    }
+  };
+  setTimeout(tick, 200);
+}
+
 function describeTools() {
   const names = [...new Set(pendingTools.values())];
   if (names.length === 0) return 'Thinking…';
@@ -293,12 +471,15 @@ function respondApproval(allowed) {
 
 function handleEvent(ev) {
   if (!ev || typeof ev !== 'object') return;
+  if (ev.type === 'user' || ev.type === 'assistant' || ev.type === 'stream_event' || ev.type === 'result') {
+    conversationEventCount++;
+  }
   if (ev.type === 'user') {
     const content = ev.message && ev.message.content;
     if (Array.isArray(content)) {
       for (const block of content) {
         if (block && block.type === 'text' && typeof block.text === 'string') {
-          addBlock('user', block.text);
+          appendUserBlock(block.text);
           turnActive = true;
           currentAssistantBlock = null;
           pendingTools.clear();
@@ -422,11 +603,23 @@ function writeInputCommand(command) {
 function submitInput() {
   const text = input.trim();
   if (!text) return;
+  const isSlash = text.startsWith('/');
+  const commandName = isSlash ? text.slice(1).split(/\s+/)[0].toLowerCase() : '';
+  let baseline = null;
+  let eventMark = conversationEventCount;
+  if (isSlash) {
+    appendUserBlock(text);
+    baseline = captureQwenRows();
+    eventMark = conversationEventCount;
+  }
   try {
     writeInputCommand({ type: 'submit', text });
   } catch (error) {
     setStatus(`Input error: ${error.message}`, 'warn');
     return;
+  }
+  if (commandName === 'clear' || commandName === 'reset' || commandName === 'new') {
+    clearTranscript();
   }
   history.push(text);
   historyPos = history.length;
@@ -436,7 +629,8 @@ function submitInput() {
   pendingTools.clear();
   messageHasToolUse = false;
   scrollOffset = 0;
-  setStatus('Thinking…');
+  setStatus(isSlash ? 'Running command…' : 'Thinking…');
+  if (isSlash) scheduleSlashCapture(baseline, eventMark);
 }
 
 function handleSpecialKey(sequence) {
