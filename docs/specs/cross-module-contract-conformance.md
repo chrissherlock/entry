@@ -123,7 +123,8 @@ Historical runtime classification (before #1269 AC-03.1): the builder had dedica
 | `investment.realized_gain` | — (handler/vocabulary only) | DECLARED_ONLY | #1040 | dedicated v1 |
 | `ASSET_CAPITALIZED` | `apps/assets/service.js` · `asset_events_outbox` (direct + Payables acquisition capitalisation) | IMPLEMENTED | — | dedicated v1 |
 | `ASSET_DEPRECIATION_POSTED` | `apps/assets/service.js` · `asset_events_outbox` | IMPLEMENTED | — | dedicated v1 |
-| `ASSET_DISPOSED` | `apps/assets/service.js` · `asset_events_outbox` | IMPLEMENTED | — | dedicated v1 |
+| `ASSET_DISPOSED` | `apps/assets/service.js` · `asset_events_outbox` | IMPLEMENTED | — | dedicated v1 with reversal linkage |
+| `ASSET_IMPAIRED` | `apps/assets/service.js` · `asset_events_outbox` | IMPLEMENTED | — | dedicated v1 with reversal linkage |
 | `operational.expense` | — (Books/API caller; no first-party satellite producer) | DECLARED_ONLY | #1131 | dedicated v1 |
 | `operational.revenue` | — (Books/API caller; no first-party satellite producer) | DECLARED_ONLY | #1131 | dedicated v1 |
 | `operational.transfer` | — (Books/API caller; no first-party satellite producer) | DECLARED_ONLY | #1131 | dedicated v1 |
@@ -583,6 +584,7 @@ Issue #1278 publishes fifteen immutable source-controlled (eventType, eventVersi
 | `investment.dividend_received` | `entry://schemas/books/ledger-event/investments.dividend.received/v1` | DECLARED_ONLY | None verified |
 | `investment.realized_gain` | `entry://schemas/books/ledger-event/investments.realized.gain/v1` | DECLARED_ONLY | None verified |
 | `ASSET_CAPITALIZED` | `entry://schemas/books/ledger-event/assets.capitalized/v1` | IMPLEMENTED | Direct Assets capitalisation and Payables-originated acquisition capitalisation |
+| `ASSET_IMPAIRED` | `entry://schemas/books/ledger-event/assets.impaired/v1` | IMPLEMENTED | `apps/assets/service.js::impairAsset()`; reversal linked via `reversalOfLedgerEventId` |
 | `ASSET_DEPRECIATION_POSTED` | `entry://schemas/books/ledger-event/assets.depreciation.posted/v1` | IMPLEMENTED | `apps/assets/service.js` |
 | `ASSET_DISPOSED` | `entry://schemas/books/ledger-event/assets.disposed/v1` | IMPLEMENTED | `apps/assets/service.js` |
 | `operational.expense` | `entry://schemas/books/ledger-event/operational.expense/v1` | DECLARED_ONLY | Books/API caller only |

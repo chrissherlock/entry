@@ -1678,6 +1678,20 @@ export function createLedgerEventsService(db, ledger) {
       ];
     }
 
+    if (typeof payload.reversalOfLedgerEventId === 'string' && ['ASSET_CAPITALIZED', 'ASSET_DEPRECIATION_POSTED', 'ASSET_IMPAIRED', 'ASSET_DISPOSED'].includes(eventType)) {
+      const targetEventId = Number(payload.reversalOfLedgerEventId);
+      if (!Number.isSafeInteger(targetEventId) || targetEventId <= 0) throw new LedgerError('Assets reversal requires a valid original Books ledger event identity.', 422, 'ASSET_REVERSAL_TARGET_REQUIRED', { nonRetryable: true });
+      const targetEvent = db.prepare('SELECT id, journal_entry_id AS journalEntryId FROM ledger_events_inbox WHERE id = ? AND ledger_id = ?').get(targetEventId, Number(ledgerId));
+      if (!targetEvent || !targetEvent.journalEntryId) throw new LedgerError('Assets reversal target posting was not found in this ledger.', 409, 'ASSET_REVERSAL_TARGET_NOT_FOUND', { targetEventId, nonRetryable: true });
+      const targetLines = db.prepare('SELECT account_id AS accountId, debit_cents AS debitCents, credit_cents AS creditCents FROM journal_lines WHERE entry_id = ? ORDER BY id ASC').all(Number(targetEvent.journalEntryId));
+      if (targetLines.length === 0) throw new LedgerError('Assets reversal target has no journal lines.', 409, 'ASSET_REVERSAL_TARGET_INVALID', { nonRetryable: true });
+      return targetLines.map((line) => ({
+        accountId: Number(line.accountId),
+        debit: formatCentsToDecimal(Number(line.creditCents || 0)),
+        credit: formatCentsToDecimal(Number(line.debitCents || 0)),
+      }));
+    }
+
     const resolveAssetsOwnedControl = () => ledger.listAccounts(ledgerId).find((account) =>
       !account.isArchived && account.type === 'asset' && account.isControlAccount &&
       String(account.ownerModuleKey || '').toLowerCase() === 'entry.assets' &&

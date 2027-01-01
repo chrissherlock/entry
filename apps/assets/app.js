@@ -124,9 +124,12 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
       for (const pending of pendingRows) {
         let p = {};
         try { p = JSON.parse(pending.payloadJson || '{}'); } catch { p = {}; }
-        if (pending.eventType === 'ASSET_CAPITALIZED') pendingNetCents += Number(p.amountCents || 0);
-        else if (pending.eventType === 'ASSET_DEPRECIATION_POSTED' || pending.eventType === 'ASSET_IMPAIRED') pendingNetCents -= Number(p.amountCents || 0);
-        else if (pending.eventType === 'ASSET_DISPOSED') pendingNetCents -= Number(p.netBookValueCents ?? (Number(p.costCents || 0) - Number(p.accumulatedDepreciationCents || 0)));
+        let delta = 0;
+        if (pending.eventType === 'ASSET_CAPITALIZED') delta = Number(p.amountCents || 0);
+        else if (pending.eventType === 'ASSET_DEPRECIATION_POSTED' || pending.eventType === 'ASSET_IMPAIRED') delta = -Number(p.amountCents || 0);
+        else if (pending.eventType === 'ASSET_DISPOSED') delta = -Number(p.netBookValueCents ?? (Number(p.costCents || 0) - Number(p.accumulatedDepreciationCents || 0)));
+        if (p.reversalOfLedgerEventId) delta = -delta;
+        pendingNetCents += delta;
       }
       const nbvCents = Number(row?.nbv || 0);
       res.json({
@@ -169,6 +172,14 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
   router.post('/api/v1/assets/:id/impair', authMw, (req, res) => {
     try {
       res.status(201).json(getContext(req).service.impairAsset({ ...(req.body ?? {}), assetId: req.params.id, actor: req.user }));
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/assets/events/:outboxEventId/reverse', authMw, (req, res) => {
+    try {
+      res.status(201).json(getContext(req).service.reverseAssetEvent({ ...(req.body ?? {}), outboxEventId: req.params.outboxEventId, actor: req.user }));
     } catch (err) {
       handleError(res, req, err);
     }

@@ -124,6 +124,66 @@ test('#1180: mounted Assets lifecycle posts through Books and reconciles FIXED_A
   assert.equal(pendingAssets.unexplainedVarianceCents, 0);
   assert.equal(pendingAssets.status, 'TIMING_DIFFERENCE');
 
+  await service.dispatchAssetsOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl: realFetch, ledgerId, moduleGuid: assetsGuid });
+  const settled = await tieOut();
+  assert.equal(settled.items.find((i) => i.ownerModuleKey === 'entry.assets').status, 'IN_BALANCE');
+
+  // Reversal linkage: posted impairment is reversed through Books, local NBV restored, tie-out exact.
+  const third = await call('POST', '/assets', {
+    assetCode: 'FA-1180-3', name: 'Reversal Asset', assetClass: 'EQUIPMENT', acquisitionDate: '2026-03-12',
+    costCents: 60000, residualValueCents: 0, usefulLifeMonths: 12, depreciationMethod: 'STRAIGHT_LINE', ledgerId,
+  });
+  assert.equal(third.status, 201, JSON.stringify(third.body));
+  const thirdImpair = await call('POST', `/assets/${third.body.asset.id}/impair`, { periodDate: '2026-03-15', amountCents: 10000, ledgerId });
+  assert.equal(thirdImpair.status, 201, JSON.stringify(thirdImpair.body));
+  await service.dispatchAssetsOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl: realFetch, ledgerId, moduleGuid: assetsGuid });
+  const reversed = await call('POST', `/assets/events/${thirdImpair.body.outboxEvent.outboxEventId}/reverse`, { reversalDate: '2026-03-16', reason: 'Impairment reversed after recoverable review', ledgerId });
+  assert.equal(reversed.status, 201, JSON.stringify(reversed.body));
+  const reversedReplay = await call('POST', `/assets/events/${thirdImpair.body.outboxEvent.outboxEventId}/reverse`, { reversalDate: '2026-03-16', ledgerId });
+  assert.equal(reversedReplay.body.idempotentReplay, true);
+  const reversePayload = JSON.parse(assetsDb.prepare('SELECT payload_json FROM asset_events_outbox WHERE id = ?').get(reversed.body.outboxEvent.outboxEventId).payload_json);
+  assert.equal(reversePayload.originalEventId, String(thirdImpair.body.outboxEvent.outboxEventId));
+  assert.equal(reversePayload.correctionSequence, 1);
+  assert.ok(Number(reversePayload.reversalOfLedgerEventId) > 0);
+  await service.dispatchAssetsOutbox({ erpBooksBaseUrl: 'http://books.local', fetchImpl: realFetch, ledgerId, moduleGuid: assetsGuid });
+  const afterReversal = await tieOut();
+  const reversedAssets = afterReversal.items.find((i) => i.ownerModuleKey === 'entry.assets');
+  assert.equal(reversedAssets.subledgerBalanceCents, 180000);
+  assert.equal(reversedAssets.glBalanceCents, 180000);
+  assert.equal(reversedAssets.status, 'IN_BALANCE');
+
+  // Rejected dead-letter fact: local asset state exists but Books rejected it; tie-out exposes OUT_OF_BALANCE.
+  const rejectedAsset = await call('POST', '/assets', {
+    assetCode: 'FA-1180-4', name: 'Rejected Asset', assetClass: 'EQUIPMENT', acquisitionDate: '2026-03-20',
+    costCents: 40000, residualValueCents: 0, usefulLifeMonths: 12, depreciationMethod: 'STRAIGHT_LINE', ledgerId,
+  });
+  assert.equal(rejectedAsset.status, 201, JSON.stringify(rejectedAsset.body));
+  const rejectedOutboxId = rejectedAsset.body.outboxEvent.outboxEventId;
+  assetsDb.prepare("UPDATE asset_events_outbox SET status = 'dead_letter', last_error = 'Simulated permanent receiver rejection' WHERE id = ?").run(rejectedOutboxId);
+  const rejected = await tieOut();
+  const rejectedAssets = rejected.items.find((i) => i.ownerModuleKey === 'entry.assets');
+  assert.equal(rejectedAssets.subledgerBalanceCents, 220000);
+  assert.equal(rejectedAssets.glBalanceCents, 180000);
+  assert.equal(rejectedAssets.unexplainedVarianceCents, -40000);
+  assert.equal(rejectedAssets.status, 'OUT_OF_BALANCE');
+
+  // Stale, scope-mismatch and unavailable responses fail closed.
+  const scopeReport = await computeControlAccountTieOut(booksDb, {
+    ledgerId, asOfDate: '2026-03-31',
+    fetchSubledgerBalances: async (modKey) => modKey === 'entry.assets'
+      ? { ...(await fetchBalances()), moduleGuid: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }
+      : null,
+  });
+  assert.equal(scopeReport.items.find((i) => i.ownerModuleKey === 'entry.assets').status, 'SCOPE_MISMATCH');
+  const staleReport = await computeControlAccountTieOut(booksDb, {
+    ledgerId, asOfDate: '2026-03-31',
+    fetchSubledgerBalances: async (modKey) => modKey === 'entry.assets'
+      ? { ...(await fetchBalances()), asOfDate: '2026-03-30' }
+      : null,
+  });
+  assert.equal(staleReport.items.find((i) => i.ownerModuleKey === 'entry.assets').status, 'STALE_DATA');
+  await assert.rejects(() => fetchSubledgerControlBalances({ moduleKey: 'entry.assets', asOfDate: '2026-03-31', ledgerId, req: {}, env: {} }), (err) => err.code === 'SUBLEDGER_ENDPOINT_UNAVAILABLE');
+
   // Wrong producer scope is rejected by Books at the receiver boundary.
   assert.throws(() => ledgerEvents.processLedgerEvent({
     idempotencyKey: 'asset-wrong-scope', eventType: 'ASSET_CAPITALIZED', sourceSystem: 'entry.projects',
