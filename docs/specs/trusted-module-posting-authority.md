@@ -73,21 +73,22 @@ The Books controller resolves the GUID from `X-Module-Guid` first, then `body.so
 
 ### Catalog producer identity enforcement (#1303)
 
-The five Books producer routes for Assets, Investments, Projects, Payables and Receivables resolve their producer GUID through `src/models/shared/producer-module-identity.js`.
+The six Books producer routes for Assets, Investments, Projects, Payables, Receivables and Treasury resolve their producer GUID through `src/models/shared/producer-module-identity.js`.
 
 - The deployment-mode decision is supplied by the application factory from its trusted `isMultiDb` configuration. Request fields never select single-database versus Catalog mode.
 - Single-database mode preserves the documented empty producer GUID. A non-empty caller-supplied `X-Module-Guid`, `body.moduleGuid` or `body.sourceModuleGuid` is rejected rather than used.
 - Catalog mode requires the authenticated request's `req.system.erpGuid` to match the trusted `req.identityContext.tenantErpGuid`.
 - The resolver requires exactly one `req.system.modules` row for the canonical module type, requires its `erpGuid` to match the authenticated tenant, requires `status = active`, and validates a UUID-form module GUID.
-- Assets, Investments, Projects, Payables and Receivables pass the resolved value to their service dispatcher. The shared dispatcher binds it into `X-Module-Guid`, `body.sourceModuleGuid`, the v1 HMAC and the v2 envelope.
-- The Books receiver independently resolves the producer registration from its own authenticated Catalog tenant and rejects an empty, missing or mismatched GUID for these five producer namespaces before processing the event. In single-database mode it accepts only the documented empty GUID.
+- Assets, Investments, Projects, Payables, Receivables and Treasury pass the resolved value to their service dispatcher. The shared dispatcher binds it into `X-Module-Guid`, `body.sourceModuleGuid`, the v1 HMAC and the v2 envelope.
+- The Books receiver independently resolves the producer registration from its own authenticated Catalog tenant and rejects an empty, missing or mismatched GUID for these six producer namespaces before processing the event. In single-database mode it accepts only the documented empty GUID.
+- Treasury provider-remittance delivery to Leasing uses the same resolver and binds the server-derived module GUID into `X-Module-Guid` and the purpose-specific HMAC. The Leasing receiver independently checks the registered Treasury module GUID.
 - A caller-provided GUID is never an identity source. If a supplied header/body GUID is present, it must match the server-resolved identity exactly (case-insensitive UUID comparison).
 
 The resolver deliberately does not turn a module registration into posting authority. The HMAC, initiating-principal authentication and provenance, producer namespace ownership, producer-to-recipient grants, entity/ledger checks, posting rules, idempotency and journal invariants remain separate mandatory controls. Operation-specific human dispatch capability checks are implemented separately by #1108 below.
 
 ### Books outbox dispatch authority mapping (#1108)
 
-The five mounted Books outbox dispatch routes require authentication, an explicit dedicated outbox release subrole, a valid positive-integer ledger context, and the server-resolved producer identity described above. Business approval/operator capabilities do not authorise dispatching another module's outbox.
+The mounted Books outbox dispatch routes require authentication, an explicit dedicated outbox release subrole, a valid positive-integer ledger context, and the server-resolved producer identity described above. Business approval/operator capabilities do not authorise dispatching another module's outbox.
 
 | Module | Mounted route | Producer `sourceSystem` | Required capability / subrole | Business capabilities that do NOT authorise dispatch |
 |---|---|---|---|---|
@@ -96,6 +97,7 @@ The five mounted Books outbox dispatch routes require authentication, an explici
 | Projects | `POST /projects/api/v1/outbox/dispatch` | `entry.projects` | `projects:outbox:release` / `projects:outbox:releaser` | `projects:entry:approve`, project cost entry |
 | Payables | `POST /payables/api/v1/outbox/dispatch` | `entry.books.ap` | `payables:outbox:release` / `payables:outbox:releaser` | `payables:batch:release`, supplier bill approval/recording |
 | Receivables | `POST /receivables/api/v1/outbox/dispatch` | `entry.books.ar` | `receivables:outbox:release` / `receivables:outbox:releaser` | `receivables:invoice:approve`, `receivables:receipt:create` |
+| Treasury | `POST /treasury/api/v1/outbox/dispatch` | `entry.treasury` | `treasury:outbox:release` / `treasury:outbox:releaser` | `treasury:transfer:release`, bank reconciliation |
 
 Each `*:outbox:release` capability is declared `kind: approve`, `controlRole: releaser`, `backendOnly: true` with no cross-module prerequisite or business SoD inheritance. Each auto-generated `*:outbox:releaser` subrole contains only the module's outbox `lookup`, `read` and `release` capabilities. Outbox inspection (`*:outbox:viewer`) does not authorise release. None of these capabilities grants `books:journal:create`.
 
@@ -111,6 +113,18 @@ Each `*:outbox:release` capability is declared `kind: approve`, `controlRole: re
 | Scheduled/background worker or system principal | Not established for these five routes | The reviewed production call sites are human-triggered HTTP dispatch only. Any future scheduled or system dispatch must be explicitly classified, given its own authenticated system principal and explicit service-level authorisation, and must not reuse human route authority implicitly. |
 | Direct in-process service call (`dispatch*Outbox`) | Not production route evidence | Service APIs do not take a permission decision; tests and in-process callers must not be treated as an authorised background worker. |
 | Replay/retry after a prior dispatch | Yes, under the same outbox releaser authority | The original business-action initiator in provenance is preserved; the later retry/recovery principal is recorded separately and must not replace it. |
+
+### Treasury provider-remittance dispatch authority (#1107)
+
+Treasury's provider-remittance route delivers operational events to Leasing rather than financial events to Books. It has a separate `treasury:remittance:release` capability and `treasury:remittance:releaser` subrole with lookup, read and release actions only. `treasury:outbox:release` does not grant remittance release, and `treasury:remittance:release` does not grant Books outbox release. Both capabilities are backend-only.
+
+| Action | Mounted route | Required authority | Producer proof and scope |
+|---|---|---|---|
+| Dispatch or retry remittance | `POST /treasury/api/v1/remittance-outbox/dispatch` | `treasury:remittance:releaser`, authorized entity and ledger context | Resolves `entry.treasury` module GUID from server configuration, signs `X-Module-Guid` and `X-Entry-Module-Auth` with the purpose-specific employee-vehicle signature key, and forwards the initiating principal |
+| Replay dead-lettered remittance | `POST /treasury/api/v1/remittance-outbox/:id/replay` | `treasury:remittance:releaser`, authorized entity and ledger context | Replays only a dead-lettered row in the active entity and ledger scope |
+| Receive remittance at Leasing | `POST /leasing/api/v1/employee-vehicle/provider-remittance-events` | Signed `entry.treasury` proof and matching registered module GUID | Validates the purpose-specific signature, module GUID, idempotency header, entity/ledger headers and envelope; rejects changed payload or scope and returns idempotent replay for duplicate delivery |
+
+The Books dispatch route retains the canonical module HMAC and v2 security envelope. The Leasing route retains its distinct operational signature contract with the server-derived module GUID added. `test/integration/modules/treasury/treasury-outbox-dispatch-authority.test.js` covers both authority matrices and the mounted receiver.
 
 Producer identity, ledger scope and initiating principal remain independent checks at Books. The v1 HMAC binds `moduleKey`, `moduleGuid` and `idempotencyKey`; the v2 `X-Entry-Security-Envelope` additionally binds producer/recipient module, capability, ledger and idempotency identity. The dispatch authority check does not replace these receiver-side controls.
 

@@ -354,9 +354,11 @@ export function createSqliteOutboxPersistenceAdapter({
       );
       return Number(result.changes || 0);
     },
-    listCandidates({ now, limit, ledgerId = null, eligibleEventTypes = null }) {
+    listCandidates({ now, limit, ledgerId = null, entityId = null, eligibleEventTypes = null }) {
       const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
       const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
+      const requestedEntityId = entityId === null || entityId === undefined ? '' : String(entityId).trim();
+      const filterEntity = columns.has('entity_id') && requestedEntityId !== '';
       const eventTypeFilter = buildEligibleEventTypePredicate(eligibleEventTypes);
       if (eventTypeFilter.sql && !columns.has('event_type')) {
         throw new Error(`Outbox table ${tableName} does not support event-type eligibility filtering.`);
@@ -366,6 +368,7 @@ export function createSqliteOutboxPersistenceAdapter({
         : "status IN ('pending', 'failed')";
       const whereRetry = retryClause
         + (filterLedger ? ' AND ledger_id = ?' : '')
+        + (filterEntity ? ' AND entity_id = ?' : '')
         + eventTypeFilter.sql;
       const aggregateEligibility = hasAggregateId
         ? ` AND (aggregate_id IS NULL OR NOT EXISTS (SELECT 1 FROM ${tableName} AS prior WHERE prior.aggregate_id = ${tableName}.aggregate_id AND prior.id < ${tableName}.id AND prior.status NOT IN ('posted', 'corrected')))`
@@ -373,14 +376,17 @@ export function createSqliteOutboxPersistenceAdapter({
       return db.prepare(`SELECT * FROM ${tableName} WHERE ${whereRetry}${aggregateEligibility} AND (${leaseTokenColumn} IS NULL OR ${leaseExpiresAtColumn} IS NULL OR ${leaseExpiresAtColumn} <= ?) ORDER BY id ASC LIMIT ?`).all(
         ...(hasNextRetry ? [now] : []),
         ...(filterLedger ? [requestedLedgerId] : []),
+        ...(filterEntity ? [requestedEntityId] : []),
         ...eventTypeFilter.params,
         now,
         limit
       );
     },
-    claim({ candidate, now, leaseExpiresAt, ledgerId = null, eligibleEventTypes = null }) {
+    claim({ candidate, now, leaseExpiresAt, ledgerId = null, entityId = null, eligibleEventTypes = null }) {
       const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
       const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
+      const requestedEntityId = entityId === null || entityId === undefined ? '' : String(entityId).trim();
+      const filterEntity = columns.has('entity_id') && requestedEntityId !== '';
       const eventTypeFilter = buildEligibleEventTypePredicate(eligibleEventTypes);
       if (eventTypeFilter.sql && !columns.has('event_type')) {
         throw new Error(`Outbox table ${tableName} does not support event-type eligibility filtering.`);
@@ -390,6 +396,7 @@ export function createSqliteOutboxPersistenceAdapter({
         : "status IN ('pending', 'failed')";
       const whereRetry = retryClause
         + (filterLedger ? ' AND ledger_id = ?' : '')
+        + (filterEntity ? ' AND entity_id = ?' : '')
         + eventTypeFilter.sql;
       return withTransaction(db, () => {
         if (hasAggregateId && candidate.aggregate_id !== undefined && candidate.aggregate_id !== null) {
@@ -405,6 +412,7 @@ export function createSqliteOutboxPersistenceAdapter({
           candidate.id,
           ...(hasNextRetry ? [now] : []),
           ...(filterLedger ? [requestedLedgerId] : []),
+          ...(filterEntity ? [requestedEntityId] : []),
           ...eventTypeFilter.params,
           now,
         ];
@@ -460,6 +468,7 @@ async function dispatchSharedOutboxInContext(
     fetchImpl = globalThis.fetch,
     limit = 25,
     ledgerId = null,
+    entityId = null,
     maxAttempts = 5,
     leaseTtlSeconds = 120,
     nowProvider = () => new Date(),
@@ -520,6 +529,8 @@ async function dispatchSharedOutboxInContext(
   if (retryPolicy?.isPermanentFailure !== undefined && typeof retryPolicy.isPermanentFailure !== 'function') throw new Error('retryPolicy.isPermanentFailure must be a function.');
   const requestedLedgerId = ledgerId === null || ledgerId === undefined ? null : Number(ledgerId);
   const filterLedger = hasLedgerId && Number.isSafeInteger(requestedLedgerId) && requestedLedgerId > 0;
+  const requestedEntityId = entityId === null || entityId === undefined ? '' : String(entityId).trim();
+  const filterEntity = hasEntityId && requestedEntityId !== '';
   // Recover attempts exhausted by a worker crash before selecting new work.
   const candidateNow = new Date(nowProvider()).toISOString();
   const recoveredDeadLetters = Number(activePersistence.recoverExhausted({
@@ -532,6 +543,7 @@ async function dispatchSharedOutboxInContext(
     now: candidateNow,
     limit: maxRows,
     ledgerId: filterLedger ? requestedLedgerId : null,
+    entityId: filterEntity ? requestedEntityId : null,
     eligibleEventTypes,
   });
   const results = [];
@@ -546,6 +558,7 @@ async function dispatchSharedOutboxInContext(
       now: claimNow,
       leaseExpiresAt,
       ledgerId: filterLedger ? requestedLedgerId : null,
+      entityId: filterEntity ? requestedEntityId : null,
       eligibleEventTypes,
     });
     if (!evt) continue;

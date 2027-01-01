@@ -21,7 +21,7 @@ function retryDelayMs(attempt) {
  * adapter: it sends the signed provider-remittance envelope to Leasing's
  * operational inbox and validates the Leasing inbox event identity.
  */
-export function createTreasuryRemittanceDeliveryAdapter({ leasingBaseUrl } = {}) {
+export function createTreasuryRemittanceDeliveryAdapter({ leasingBaseUrl, moduleGuid = '' } = {}) {
   const origin = assertTrustedServiceUrl(leasingBaseUrl, { allowLoopback: true });
   const endpoint = origin + DELIVERY_PATH;
   return {
@@ -68,9 +68,10 @@ export function createTreasuryRemittanceDeliveryAdapter({ leasingBaseUrl } = {})
           'idempotency-key': idempotencyKey,
           'x-entity-id': String(event.entity_id),
           'x-ledger-id': String(event.ledger_id),
+          'x-module-guid': String(moduleGuid || ''),
           'x-request-id': requestId,
           'x-entry-module-auth': signModuleDispatchHeader({
-            moduleKey: 'entry.treasury', moduleGuid: '', idempotencyKey: signatureKey,
+            moduleKey: 'entry.treasury', moduleGuid: String(moduleGuid || ''), idempotencyKey: signatureKey,
           }),
         },
         body: rawPayloadJson,
@@ -165,6 +166,9 @@ export function createTreasuryRemittancePersistenceAdapter(db) {
 
 export async function dispatchTreasuryRemittanceOutbox(db, {
   leasingBaseUrl,
+  moduleGuid = '',
+  entityId = null,
+  ledgerId = null,
   fetchImpl = globalThis.fetch,
   limit = 25,
   maxAttempts = 8,
@@ -178,11 +182,13 @@ export async function dispatchTreasuryRemittanceOutbox(db, {
     requestPrefix: 'req_trm',
     fetchImpl,
     limit,
+    entityId,
+    ledgerId,
     maxAttempts,
     leaseTtlSeconds,
     requestTimeoutMs,
     nowProvider,
-    deliveryAdapter: createTreasuryRemittanceDeliveryAdapter({ leasingBaseUrl }),
+    deliveryAdapter: createTreasuryRemittanceDeliveryAdapter({ leasingBaseUrl, moduleGuid }),
     persistenceAdapter: createTreasuryRemittancePersistenceAdapter(db),
     retryPolicy: {
       maxAttempts,

@@ -16,6 +16,7 @@ import { createModuleMutationAuditMiddleware } from '../../src/models/shared/mod
 import { fileURLToPath } from 'node:url';
 import expressPkg from 'express';
 import { createTrustedIdentityContext, isTrustedIdentityContext } from '../../packages/shared-identity/index.js';
+import { resolveTrustedProducerModuleGuid } from '../../src/models/shared/producer-module-identity.js';
 import { HttpError, normalizeHttpError, withTransaction } from '../../packages/shared-runtime/index.js';
 import {
   getLocalConfig,
@@ -78,6 +79,7 @@ export function createLeasingRouter({
   resolveTenantErpGuid = null,
   resolveAudit = null,
   getLedgerId = null,
+  resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
   erpBooksBaseUrl: serverErpBooksBaseUrl = null,
 } = {}) {
   const router = express.Router();
@@ -378,8 +380,21 @@ export function createLeasingRouter({
     if (!entityId || !Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
       return res.status(400).json({ error: 'X-Entity-Id and a positive X-Ledger-Id are required.', code: 'EVENT_SCOPE_REQUIRED' });
     }
+    const moduleGuid = String(req.headers['x-module-guid'] || '').trim();
+    let expectedGuid = '';
+    try {
+      expectedGuid = String(resolveModuleGuid(req, 'treasury') || '').trim();
+    } catch (err) {
+      return res.status(Number.isInteger(err?.status) ? err.status : 403).json({
+        error: err?.message || 'The trusted Treasury module registration is unavailable.',
+        code: err?.code || 'UNTRUSTED_EVENT_PRODUCER',
+      });
+    }
+    if (moduleGuid.toLowerCase() !== expectedGuid.toLowerCase() || envelope.producerModule !== 'entry.treasury') {
+      return res.status(403).json({ error: 'The signed Treasury module identity does not match the trusted registration.', code: 'UNTRUSTED_EVENT_PRODUCER' });
+    }
     if (!verifyModuleDispatchHeader(req.headers['x-entry-module-auth'], {
-      moduleKey: 'entry.treasury', moduleGuid: '',
+      moduleKey: 'entry.treasury', moduleGuid,
       idempotencyKey: employeeVehicleEventSignatureKey(envelope, { entityId, ledgerId }),
     })) {
       return res.status(403).json({ error: 'A valid first-party Entry.Treasury signature is required.', code: 'UNTRUSTED_EVENT_PRODUCER' });

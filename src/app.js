@@ -2753,7 +2753,7 @@ export function createApp(dbOrCatalog, options = {}) {
   const projectsApp = createProjectsApp(producerIdentityOpts);
   const investmentsApp = createInvestmentsApp(producerIdentityOpts);
   const assetsApp = createAssetsApp(producerIdentityOpts);
-  const leasingApp = createLeasingRouter(erpAppOpts);
+  const leasingApp = createLeasingRouter(producerIdentityOpts);
   const SATELLITE_API_PREFIXES = [
     '/leases/api/v1',
     '/leasing/api/v1',
