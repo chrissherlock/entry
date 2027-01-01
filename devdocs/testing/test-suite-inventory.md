@@ -546,7 +546,7 @@ These suites form a plausible end-to-end trace chain, but each protects a differ
 - No exact duplicate test has been demonstrated in the RBAC/SoD or tracing clusters reviewed here.
 - Historical issue/wave bundles may be candidates for decomposition and clearer test naming, but moving tests is not itself a consolidation win.
 - The tracing cluster has a useful layered shape (client → middleware/runtime → storage → authorization/UI → ledger-event integration). Preserve that separation while making the end-to-end invariant links explicit.
-- `test/contracts/events/runtime-schema-enforcement.test.js` is the contract/service gate for the Books exact-pair schema registry: all 68 supported names resolve to immutable v1 schemas; unregistered, case-variant, whitespace-variant and unsupported-version pairs fail closed; service-level rejection preserves the durable rejection audit and writes no inbox/journal rows. It runs through `npm run check:compatibility` and is paired with the real HTTP ingress test above.
+- `test/contracts/events/runtime-schema-enforcement.test.js` is the contract/service gate for the Books exact-pair schema registry: all 68 supported names resolve to immutable v1 schemas; unregistered, case-variant, whitespace-variant and unsupported-version pairs fail closed; a synthetic ACTIVE custom registration resolves only its exact producer owner; service-level rejection preserves the durable rejection audit and writes no inbox/journal rows. It runs through `npm run check:compatibility` and is paired with the real HTTP ingress test above.
 - The RBAC cluster should be mapped by enforcement layer and actor context, not grouped solely by shared words such as `role`, `permission` or `SoD`.
 
 
