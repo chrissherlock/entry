@@ -11,6 +11,7 @@ import {
   SUPPORTED_LEDGER_EVENT_TYPES,
 } from '../../../src/models/accounting/ledger-events.js';
 import {
+  buildLedgerEventPayloadSchema,
   validateAccountingCommandPayload,
   validateLiveLedgerEventContract,
 } from '../../../src/models/shared/contract-schema-validator.js';
@@ -146,6 +147,80 @@ test('#1265 AC-03.1: Books validates exact event-version pairs and rejects coerc
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledger_events_inbox').get().count, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledger_events_rejections').get().count, 1);
+  } finally {
+    db.close();
+  }
+});
+
+test('#1269 AC-03.1: Books resolves schemas only for exact ACTIVE event-name/version registrations', () => {
+  for (const eventType of SUPPORTED_LEDGER_EVENT_TYPES) {
+    const schema = buildLedgerEventPayloadSchema(eventType, 1);
+    assert.ok(schema, `missing exact v1 schema for ${eventType}`);
+    assert.ok(schema.$id, `missing schema ID for ${eventType}`);
+  }
+
+  for (const [eventType, eventVersion] of [
+    ['custom.entry.books.unregistered', 1],
+    ['Operational.expense', 1],
+    [' operational.expense', 1],
+    ['operational.expense ', 1],
+    ['operational.expense', 2],
+    ['operational.expense', '1'],
+    ['operational.expense', 0],
+  ]) {
+    assert.equal(
+      buildLedgerEventPayloadSchema(eventType, eventVersion),
+      null,
+      `must not synthesize or alias ${JSON.stringify(eventType)}/${JSON.stringify(eventVersion)}`,
+    );
+    const result = validateLiveLedgerEventContract({
+      eventVersion,
+      eventType,
+      sourceSystem: 'external',
+      idempotencyKey: `exact-registration:${String(eventType)}:${String(eventVersion)}`,
+      ledgerId: 1,
+      effectiveDate: '2026-12-31',
+      payload: {},
+    });
+    assert.equal(result.valid, false, `must reject unregistered pair ${JSON.stringify(eventType)}/${JSON.stringify(eventVersion)}`);
+    assert.equal(result.schemaId, null);
+  }
+});
+
+test('#1269 AC-03.2: unregistered pairs are durably rejected before inbox or journal side effects', () => {
+  const db = createDatabase(':memory:');
+  try {
+    const ledger = createLedger(db);
+    const svc = createLedgerEventsService(db, ledger);
+    const invalidPairs = [
+      ['custom.entry.books.unregistered', 1],
+      ['Operational.expense', 1],
+      ['operational.expense ', 1],
+      ['operational.expense', 2],
+    ];
+
+    for (const [eventType, eventVersion] of invalidPairs) {
+      assert.throws(() => svc.processLedgerEvent({
+        idempotencyKey: `unregistered-pair:${invalidPairs.findIndex(([type, version]) => type === eventType && version === eventVersion)}:${String(eventType)}`,
+        eventType,
+        eventVersion,
+        sourceSystem: 'external',
+        ledgerId: 1,
+        effectiveDate: '2026-12-31',
+        payload: { amountCents: 1200, currency: 'AUD' },
+        actor: OPERATOR_ACTOR,
+      }), (error) => error.status === 400
+        && error.code === 'EVENT_SCHEMA_VALIDATION_FAILED'
+        && error.details?.nonRetryable === true);
+    }
+
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledger_events_inbox').get().count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledger_events_rejections').get().count, invalidPairs.length);
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM ledger_events_rejections WHERE error_code = 'EVENT_SCHEMA_VALIDATION_FAILED'").get().count,
+      invalidPairs.length,
+    );
   } finally {
     db.close();
   }
