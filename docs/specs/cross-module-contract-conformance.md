@@ -531,7 +531,7 @@ Issue #1278 publishes fifteen immutable source-controlled (eventType, eventVersi
 | Event type | Schema ID | Implementation status | Producer |
 |---|---|---|---|
 | `PAYROLL_RUN_POSTED` | `entry://schemas/books/ledger-event/payroll.run.posted/v1` | DECLARED_ONLY | None; Payroll uses `journal.post_external` |
-| `PROJECT_COST_ALLOCATED` | `entry://schemas/books/ledger-event/projects.cost.allocated/v1` | IMPLEMENTED | `apps/projects/service.js` |
+| `PROJECT_COST_ALLOCATED` | `entry://schemas/books/ledger-event/project.cost.allocated/v1` | IMPLEMENTED | `apps/projects/service.js` |
 | `PROJECT_WIP_RECOGNIZED` | `entry://schemas/books/ledger-event/projects.wip.recognized/v1` | DECLARED_ONLY | None verified |
 | `PROJECT_ASSET_CAPITALIZED` | `entry://schemas/books/ledger-event/projects.asset.capitalized/v1` | DECLARED_ONLY | None verified |
 | `INVESTMENT_TRADE_SETTLED` | `entry://schemas/books/ledger-event/investments.trade.settled/v1` | DECLARED_ONLY | None verified |
