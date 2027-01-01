@@ -17,7 +17,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
-export function createAssetsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, getLedgerId } = {}) {
+export function createAssetsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, getLedgerId, resolveModuleGuid = null } = {}) {
   const router = express.Router();
   const dbCache = new Map();
 
@@ -38,6 +38,9 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
 
   function handleError(res, req, err) {
     if (err instanceof AssetsError) {
+      return res.status(err.status).json({ error: err.message, code: err.code, requestId: req.requestId || null });
+    }
+    if (Number.isInteger(err?.status) && err?.code) {
       return res.status(err.status).json({ error: err.message, code: err.code, requestId: req.requestId || null });
     }
     return res.status(500).json({ error: err?.message || 'Internal assets error', requestId: req.requestId || null });
@@ -160,7 +163,8 @@ export function createAssetsApp({ express, dataDir, inMemory = false, resolveSys
       const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
-      res.json(await getContext(req).service.dispatchAssetsOutbox({ erpBooksBaseUrl: baseUrl, authHeaders, ledgerId }));
+      const moduleGuid = resolveModuleGuid(req, 'assets');
+      res.json(await getContext(req).service.dispatchAssetsOutbox({ erpBooksBaseUrl: baseUrl, authHeaders, ledgerId, moduleGuid }));
     } catch (err) {
       if (err instanceof UntrustedServiceUrlError) {
         return res.status(err.status).json({ error: { code: err.code, message: err.message } });
