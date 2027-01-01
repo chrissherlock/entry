@@ -415,10 +415,9 @@ test('#1205 AC-04.7: FIFO and moving-average correction compensation reconcile t
         effectiveDate: '2026-11-01',
         externalRef: `stock-inventory-movement:${purchaseMovementId}`,
         payload: {
-          movementId: purchaseMovementId, itemId, quantity: 10,
+          movementId: purchaseMovementId, itemId, sku: `STOCK-${itemId}`, quantity: 10,
           unitCostCents: purchaseCents / 10, amountCents: purchaseCents,
-          totalCostCents: purchaseCents, inventoryAccountId: inventory.id,
-          offsetAccountId: cash.id,
+          inventoryAccountId: inventory.id, offsetAccountId: cash.id,
         },
         verifiedModuleProducer: true,
       });
@@ -432,10 +431,9 @@ test('#1205 AC-04.7: FIFO and moving-average correction compensation reconcile t
         effectiveDate: '2026-11-10',
         externalRef: `stock-inventory-movement:${issueMovementId}`,
         payload: {
-          movementId: issueMovementId, itemId, quantity: 5,
+          movementId: issueMovementId, itemId, sku: `STOCK-${itemId}`, quantity: 5,
           unitCostCents: issueCents / 5, amountCents: issueCents,
-          totalCostCents: issueCents, costingMethod: method,
-          inventoryAccountId: inventory.id, cogsAccountId: cogs.id,
+          costingMethod: method, inventoryAccountId: inventory.id, cogsAccountId: cogs.id,
         },
         verifiedModuleProducer: true,
       });
