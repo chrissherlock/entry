@@ -14,14 +14,14 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startHttpServer, reqJson } from '../../helpers/http.js';
+import { startHttpServer, reqJson as baseReqJson } from '../../helpers/http.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { createApp } from '../../../src/app.js';
-import { signModuleDispatchHeader } from '../../../packages/shared-config/index.js';
+import { signModuleDispatchHeader, verifyModuleDispatchHeader } from '../../../packages/shared-config/index.js';
 import { CONTROL_ACCOUNT_ERROR_CODES } from '../../../src/models/ledger/control-accounts.js';
 import { openTreasuryDatabase } from '../../../apps/treasury/db.js';
 import { createTreasuryService } from '../../../apps/treasury/service.js';
@@ -30,6 +30,52 @@ import { dispatchTreasuryOutbox } from '../../../apps/treasury/outbox-dispatcher
 
 
 const today = '2026-12-10';
+const registeredProducerGuidsByBase = new Map();
+const producerTypeBySource = {
+  'entry.assets': 'assets',
+  'entry.investments': 'investments',
+  'entry.projects': 'projects',
+  'entry.books.ap': 'payables',
+  'entry.books.ar': 'receivables',
+};
+
+function registerCatalogProducerGuids(base, catalog, system) {
+  const snapshot = catalog.getSystemBySlug(system.slug);
+  const guids = Object.fromEntries(
+    (snapshot?.modules || []).map((module) => [module.moduleType, module.moduleGuid])
+  );
+  registeredProducerGuidsByBase.set(base, guids);
+}
+
+async function reqJson(base, method, urlPath, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  const body = options.body && typeof options.body === 'object' ? { ...options.body } : options.body;
+  const sourceSystem = body?.sourceSystem;
+  const moduleType = producerTypeBySource[sourceSystem];
+  const moduleGuid = registeredProducerGuidsByBase.get(base)?.[moduleType];
+  const getHeader = (name) => Object.entries(headers).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1];
+  const idempotencyKey = getHeader('Idempotency-Key');
+  const moduleAuth = getHeader('X-Entry-Module-Auth');
+  // Existing signed fixtures historically used the empty GUID. Upgrade only
+  // those valid legacy test signatures to the real Catalog registration.
+  if (
+    moduleType && moduleGuid && idempotencyKey && moduleAuth &&
+    verifyModuleDispatchHeader(moduleAuth, {
+      moduleKey: sourceSystem,
+      moduleGuid: '',
+      idempotencyKey,
+    })
+  ) {
+    headers['X-Module-Guid'] = moduleGuid;
+    body.sourceModuleGuid = moduleGuid;
+    headers['X-Entry-Module-Auth'] = signModuleDispatchHeader({
+      moduleKey: sourceSystem,
+      moduleGuid,
+      idempotencyKey,
+    });
+  }
+  return baseReqJson(base, method, urlPath, { ...options, headers, body });
+}
 test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits, Preview, and Ledger-Events Integration', async () => {
   const treasuryModuleGuid = '33333333-3333-4333-8333-333333333333';
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-pr-e2e-'));
@@ -50,6 +96,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     });
     const app = createApp(catalog, { dataDir: tmpDir });
     srv = await startHttpServer(app);
+    registerCatalogProducerGuids(srv.baseUrl, catalog, sys);
     // 1. Login in Admin Duty & create Operational Owner
     const adminLogin = await reqJson(srv.baseUrl, 'POST', '/api/v1/auth/login', {
       body: { username: 'admin', password: 'AdminPassword123!', systemSlug: sys.slug, duty: 'admin' },
@@ -1260,6 +1307,7 @@ test('Books enforces the fixed Payables invoice posting rule and independently v
     });
     const app = createApp(catalog, { dataDir: tmpDir });
     server = await startHttpServer(app);
+    registerCatalogProducerGuids(server.baseUrl, catalog, sys);
 
     const login = await reqJson(server.baseUrl, 'POST', '/api/v1/auth/login', {
       body: { username: 'admin', password: 'AdminPassword123!', systemSlug: sys.slug, duty: 'admin' },
