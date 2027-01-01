@@ -22,7 +22,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
-export function createProjectsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, getLedgerId, resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }) } = {}) {
+export function createProjectsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, requireSubrole = null, getLedgerId, resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }) } = {}) {
   const router = express.Router();
   const dbCache = new Map();
 
@@ -56,6 +56,13 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
     typeof requireAppAccess === 'function'
       ? requireAppAccess('projects', 'Entry.Projects')
       : (_req, _res, next) => next();
+  const outboxReleaseMw =
+    typeof requireSubrole === 'function'
+      ? requireSubrole('projects:outbox:releaser')
+      : (_req, res) => res.status(503).json({
+        error: 'Projects outbox release authorisation is unavailable.',
+        code: 'PROJECTS_OUTBOX_GUARD_UNAVAILABLE',
+      });
 
   router.use(express.static(PUBLIC_DIR));
   router.get('/', (_req, res) => {
@@ -154,7 +161,7 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
       handleError(res, req, err);
     }
   });
-  router.post('/api/v1/outbox/dispatch', authMw, async (req, res) => {
+  router.post('/api/v1/outbox/dispatch', authMw, outboxReleaseMw, async (req, res) => {
     try {
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
       const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
