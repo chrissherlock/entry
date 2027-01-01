@@ -1,6 +1,7 @@
 /**
  * Immutable Books ledger-event payload schemas owned by Payables and Receivables.
- * Source-backed v1 payload contracts; runtime exact-pair lookup remains #1269 AC-03.1.
+ * Source-backed v1 payload contracts; the live Books receiver selects them
+ * through exact ACTIVE (eventType, eventVersion) registry lookup.
  * PAYABLES_PAYMENT_DISPATCHED is a receiver-only legacy handler declaration: Payables
  * hands payment batches to Treasury through a separate interaction, not a Books event.
  */
