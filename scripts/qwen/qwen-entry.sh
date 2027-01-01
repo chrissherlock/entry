@@ -159,6 +159,8 @@ apply_theme() {
   local border_format="#{?#{==:#{pane_index},0},─#{R:─,#{e|-:#{pane_width},6}}#[range=control|6]#[fg=$red][x]#[default]#[norange], #{pane_title} #{?#{==:#{pane_index},1},#[range=control|3]#[fg=$accent][Commands ▼]#[default]#[norange] #[range=control|2]#[fg=$accent][Themes ▼]#[default]#[norange] #[range=control|4],#[range=control|5]}#[fg=$accent][clear]#[default]#[norange] }"
   node "$COMMAND_MENU" --install
   node "$THEMES_SCRIPT" --install --session "$SESSION" --launcher "$SELF_SCRIPT"
+  tmux bind-key -T root WheelUpPane if-shell -F '#{==:#{pane_title},Qwen Code}' 'send-keys C-y' 'copy-mode -euH'
+  tmux bind-key -T root WheelDownPane if-shell -F '#{==:#{pane_title},Qwen Code}' 'send-keys C-e' 'copy-mode -edH'
   tmux bind-key -T root MouseDown1Control4 send-keys -t '{mouse}' C-l
   tmux bind-key -T root MouseDown1Control5 run-shell -b 'tmux send-keys -t "#{pane_id}" -R && tmux clear-history -t "#{pane_id}"'
   tmux bind-key -T root MouseDown1Control6 run-shell -b 'tmux kill-session -t "#{session_name}"'

@@ -733,6 +733,18 @@ function handleKeys(data) {
       i++;
       continue;
     }
+    if (ch === '\x19') {
+      scrollOffset += 3;
+      scheduleRender();
+      i++;
+      continue;
+    }
+    if (ch === '\x05') {
+      scrollOffset = Math.max(0, scrollOffset - 3);
+      scheduleRender();
+      i++;
+      continue;
+    }
     if (ch === '\x15') {
       input = '';
       scheduleRender();
