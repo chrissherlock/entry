@@ -2741,7 +2741,7 @@ export function createApp(dbOrCatalog, options = {}) {
     resolveModuleGuid: (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: isMultiDb }),
   };
   const leaseApp = createLeaseApp(erpAppOpts);
-  const treasuryApp = createTreasuryApp(erpAppOpts);
+  const treasuryApp = createTreasuryApp(producerIdentityOpts);
   const loanApp = createLoanApp({ ...erpAppOpts, treasuryApp });
   const stockAppOpts = { ...erpAppOpts };
   delete stockAppOpts.resolveEntryLedger;

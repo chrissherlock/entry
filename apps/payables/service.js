@@ -720,7 +720,7 @@ export function createPayablesService(db) {
     });
   }
 
-  function handoffPaymentBatchToTreasury({ batchId, releaserId, entityId = 'default', ledgerId = 1 } = {}) {
+  function handoffPaymentBatchToTreasury({ batchId, releaserId, entityId = null, ledgerId = 1 } = {}) {
     return withTransaction(db, () => {
       const batch = db.prepare(`
         SELECT id, book_id AS bookId, batch_number AS batchNumber, payment_date AS paymentDate,
@@ -729,6 +729,7 @@ export function createPayablesService(db) {
         FROM payables_payment_batches WHERE id = ?
       `).get(Number(batchId));
       if (!batch) throw new PayablesError(`Payment batch #${batchId} not found.`, 404, 'BATCH_NOT_FOUND');
+      const cleanEntity = String(entityId || batch.bookId || 'default').trim() || 'default';
       if (Number(batch.ledgerId) !== Number(ledgerId)) {
         throw new PayablesError('Payment batch is outside the authorized ledger context.', 403, 'PAYMENT_BATCH_LEDGER_SCOPE_MISMATCH');
       }
@@ -803,7 +804,7 @@ export function createPayablesService(db) {
         contractVersion: 1,
         eventType: 'PAYABLES_PAYMENT_BATCH_HANDED_OFF',
         handoffEventId,
-        entityId: String(entityId || 'default'),
+        entityId: cleanEntity,
         ledgerId: Number(ledgerId),
         paymentBatchId: Number(batch.id),
         batchNumber: batch.batchNumber,
@@ -835,7 +836,7 @@ export function createPayablesService(db) {
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
       `).run(
         idempotencyKey, handoffEventId, Number(batch.id), Number(item.id), Number(invoice.id), Number(supplier.id),
-        String(entityId || 'default'), Number(ledgerId), Number(item.amountCents), payload.currency,
+        cleanEntity, Number(ledgerId), Number(item.amountCents), payload.currency,
         payloadJson, payloadSha256, releaser
       );
 
@@ -847,7 +848,7 @@ export function createPayablesService(db) {
         paymentItemId: Number(item.id),
         invoiceId: Number(invoice.id),
         supplierId: Number(supplier.id),
-        entityId: String(entityId || 'default'),
+        entityId: cleanEntity,
         ledgerId: Number(ledgerId),
         amountCents: Number(item.amountCents),
         currency: payload.currency,
@@ -860,27 +861,71 @@ export function createPayablesService(db) {
     });
   }
 
-  async function dispatchPayablesTreasuryHandoffs({ deliverFn, limit = 25 } = {}) {
-    if (typeof deliverFn !== 'function') {
-      throw new PayablesError('A Payables-to-Treasury operational delivery adapter (deliverFn) is required.', 400, 'TREASURY_DELIVERY_ADAPTER_REQUIRED');
+  async function dispatchPayablesTreasuryHandoffs({
+    deliverFn,
+    treasuryBaseUrl = null,
+    authHeaders = {},
+    moduleGuid = '',
+    fetchImpl = globalThis.fetch,
+    limit = 25,
+    ledgerId = null,
+    actor = null,
+  } = {}) {
+    if (typeof deliverFn !== 'function' && !treasuryBaseUrl) {
+      throw new PayablesError('A Payables-to-Treasury operational delivery adapter (deliverFn or treasuryBaseUrl) is required.', 400, 'TREASURY_DELIVERY_ADAPTER_REQUIRED');
     }
     const pending = db.prepare(`
       SELECT * FROM payables_treasury_handoffs
-      WHERE status IN ('pending', 'failed')
+      WHERE status IN ('pending', 'failed') AND (? IS NULL OR ledger_id = ?)
       ORDER BY id ASC LIMIT ?
-    `).all(Math.max(1, Math.min(100, Number(limit) || 25)));
+    `).all(ledgerId, ledgerId, Math.max(1, Math.min(100, Number(limit) || 25)));
 
     const results = [];
     for (const row of pending) {
       const payload = JSON.parse(row.payload_json);
+      const delivery = {
+        handoffId: Number(row.id),
+        idempotencyKey: row.idempotency_key,
+        handoffEventId: row.handoff_event_id,
+        payloadSha256: row.payload_sha256,
+        payload,
+      };
       try {
-        const ack = await deliverFn({
-          handoffId: Number(row.id),
-          idempotencyKey: row.idempotency_key,
-          handoffEventId: row.handoff_event_id,
-          payloadSha256: row.payload_sha256,
-          payload,
-        });
+        let ack;
+        if (typeof deliverFn === 'function') {
+          ack = await deliverFn(delivery);
+        } else {
+          const signature = signModuleDispatchHeader({
+            moduleKey: 'entry.books.ap',
+            moduleGuid: String(moduleGuid || ''),
+            idempotencyKey: row.idempotency_key,
+          });
+          const signedHeaders = {
+            ...authHeaders,
+            'Content-Type': 'application/json',
+            'X-Entry-Module-Key': 'entry.books.ap',
+            'X-Module-Guid': String(moduleGuid || ''),
+            'X-Idempotency-Key': row.idempotency_key,
+            'X-Entry-Module-Auth': signature,
+          };
+          const response = await fetchImpl(`${String(treasuryBaseUrl).replace(/\/+$/, '')}/treasury/api/v1/payables-handoffs`, {
+            method: 'POST',
+            headers: signedHeaders,
+            body: JSON.stringify(delivery),
+          });
+          const body = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            const message = typeof body?.error === 'string'
+              ? body.error
+              : body?.error?.message || `Treasury hand-off delivery failed (${response.status}).`;
+            const error = new PayablesError(message, response.status, body?.code || 'TREASURY_HANDOFF_DELIVERY_FAILED');
+            if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
+              error.nonRetryable = true;
+            }
+            throw error;
+          }
+          ack = body;
+        }
         const treasuryPaymentId = Number(ack?.treasuryPaymentId);
         if (!Number.isSafeInteger(treasuryPaymentId) || treasuryPaymentId <= 0) {
           throw new PayablesError('Treasury hand-off acknowledgement is missing a valid treasuryPaymentId.', 502, 'INVALID_TREASURY_HANDOFF_ACK');
@@ -906,6 +951,19 @@ export function createPayablesService(db) {
             treasuryPaymentId,
           }));
         });
+        recordIntegrationLifecycleEvent(db, {
+          moduleKey: 'entry.books.ap',
+          lifecycleStage: 'acknowledged',
+          outcome: 'success',
+          entityId: row.entity_id,
+          ledgerId: Number(row.ledger_id),
+          initiatingPrincipal: payload.initiatingPrincipal || null,
+          dispatcherActorId: actor?.id ? String(actor.id) : (actor?.username || 'worker:payables-treasury-dispatcher'),
+          postingAuthority: 'entry.treasury.payables_handoff_receiver',
+          sourceEventRef: `payables_treasury_handoffs:${row.id}`,
+          idempotencyKey: `${row.idempotency_key}:ack:${Number(row.attempts) + 1}`,
+          details: { treasuryPaymentId, handoffEventId: row.handoff_event_id },
+        });
         results.push({ handoffId: Number(row.id), status: 'handed_off', treasuryPaymentId });
       } catch (err) {
         const permanent = Boolean(err?.nonRetryable) || (err?.status >= 400 && err?.status < 500 && err?.status !== 408 && err?.status !== 429);
@@ -918,6 +976,24 @@ export function createPayablesService(db) {
       }
     }
     return { dispatched: results.length, results };
+  }
+
+  function listTreasuryHandoffs({ ledgerId = null, status = '' } = {}) {
+    const cleanStatus = String(status || '').trim();
+    return db
+      .prepare(`
+        SELECT id, idempotency_key AS idempotencyKey, handoff_event_id AS handoffEventId,
+               batch_id AS batchId, payment_item_id AS paymentItemId, invoice_id AS invoiceId,
+               supplier_id AS supplierId, entity_id AS entityId, ledger_id AS ledgerId,
+               amount_cents AS amountCents, currency, payload_sha256 AS payloadSha256,
+               status, attempts, last_error AS lastError,
+               treasury_payment_id AS treasuryPaymentId, released_by AS releasedBy,
+               handed_off_at AS handedOffAt, created_at AS createdAt
+        FROM payables_treasury_handoffs
+        WHERE (? IS NULL OR ledger_id = ?) AND (? = '' OR status = ?)
+        ORDER BY id DESC LIMIT 100
+      `)
+      .all(ledgerId, ledgerId, cleanStatus, cleanStatus);
   }
 
   function recordPaymentSettled({
@@ -1648,6 +1724,7 @@ export function createPayablesService(db) {
     voidPaymentBatch,
     handoffPaymentBatchToTreasury,
     dispatchPayablesTreasuryHandoffs,
+    listTreasuryHandoffs,
     recordPaymentSettled,
     recordSupplierPaymentReturn,
     dispatchPayablesOutbox,

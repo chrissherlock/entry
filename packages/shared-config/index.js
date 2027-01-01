@@ -19,6 +19,7 @@ export {
   UntrustedServiceUrlError,
   assertTrustedServiceUrl,
   resolveTrustedErpBooksBaseUrl,
+  resolveTrustedTreasuryBaseUrl,
   assertCrossModuleKeyDomainSeparation,
   CROSS_MODULE_ENVELOPE_HEADER,
   signCrossModuleEnvelope,

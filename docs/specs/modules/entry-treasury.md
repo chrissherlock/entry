@@ -40,7 +40,7 @@ flowchart LR
     Tr --> TrDB[("treasury/<slug>.db\n(Accounts, Statements, Matches,\nBuckets, Payments, Outbox)")]
     Tr -->|"Signed HMAC Outbox\n(Bank Fees, Interest, Transfers,\nAR Receipt Settlement)"| Books["Entry.Books\n(Cash at Bank Control)"]
     Tr -->|"Daily Value-Dated\nCleared Balances"| Loan["Entry.Loan\n(Daily Offset Interest Audit)"]
-    AP["Entry.Payables\n(Approved Payment Batches)"] --> Tr
+    AP["Entry.Payables\n(Approved Payment Batches)"] -->|"Signed HMAC hand-off\nPOST /payables-handoffs (#1111)"| Tr
 ```
 
 ---
@@ -48,7 +48,7 @@ flowchart LR
 ## 2. Historical Decisions, Account Decisions & Module Domain Decisions
 - **Immutable Statement Evidence (`#196`, `b3d8e13e`):** Imported bank statement lines (`treasury_statement_lines`) are immutable; matching, unmatching, and excluding append decisions in `treasury_statement_matches` without rewriting bank evidence.
 - **AR Receipt Bank Settlement Separation (`ADR-0016`):** `Entry.Treasury` owns `TREASURY_AR_RECEIPT_SETTLED` (fixed Books-owned contract: `Dr Bank / Cr AR Cash Clearing`) — never overridable by a generic posting rule, preventing double-counting of customer revenue.
-- **Supplier Payment Settlement and Return Contract (`ADR-0027`, `#589`–`#594`):** Treasury owns `TREASURY_AP_PAYMENT_SETTLED` only after an authenticated Payables handoff (`#588`), canonical payment/statement linkage (`#590`), exact outgoing bank-statement match, and independent match approval. The Treasury service-level settlement/return methods call an injected `booksEventPoster` directly; they do not enqueue those events into `treasury_events_outbox`, and they are not mounted production routes. Payables' `deliverFn` has no production adapter and the Treasury app has no mounted hand-off receiver route; production reachability is tracked by [#1111](https://github.com/chrissherlock/entry/issues/1111). Books posts the fixed `Dr AP / Cr Treasury Bank` journal. A later full return is a separate `TREASURY_AP_PAYMENT_RETURNED` event, emitted only after a positive return credit is matched and independently approved; Books posts the linked compensation `Dr Treasury Bank / Cr AP` using the original governed accounts. The Treasury→Payables operational status callback is separately tracked by [#1042](https://github.com/chrissherlock/entry/issues/1042). Partial, net-of-fee, FX or ambiguous returns are held. Payment approval or an operator execution declaration alone is not settlement.
+- **Supplier Payment Settlement and Return Contract (`ADR-0027`, `#589`–`#594`, `#1111`):** Treasury owns `TREASURY_AP_PAYMENT_SETTLED` only after an authenticated Payables handoff (`#588`), canonical payment/statement linkage (`#590`), exact outgoing bank-statement match, and independent match approval. The mounted signed receiver route `POST /treasury/api/v1/payables-handoffs` validates Payables producer identity, idempotency binding, payload digest, entity and ledger scope, currency and one active `OPERATING_TRANSACTION` source account for the entity and currency. It reuses `acceptPayablesHandoff()`. The route requires a valid forwarded principal session but does not require foreign Treasury app permission for the initiating Payables operator. The Treasury service-level settlement/return methods call an injected `booksEventPoster` directly; they do not enqueue those events into `treasury_events_outbox`, and they are not mounted production routes. Books posts the fixed `Dr AP / Cr Treasury Bank` journal. A later full return is a separate `TREASURY_AP_PAYMENT_RETURNED` event, emitted only after a positive return credit is matched and independently approved; Books posts the linked compensation `Dr Treasury Bank / Cr AP` using the original governed accounts. The Treasury→Payables operational status callback is separately tracked by [#1042](https://github.com/chrissherlock/entry/issues/1042). Partial, net-of-fee, FX or ambiguous returns are held. Payment approval or an operator execution declaration alone is not settlement.
 - **Shared CSV Parser (`ADR-0017`):** Uses the platform RFC-4180 tokenizer with deterministic overlap fingerprinting to prevent duplicate statement imports.
 - **Account Confidentiality:** Bank GL accounts may be tagged `access_tier = 'banking'` in `Entry.Books`.
 
@@ -225,6 +225,7 @@ flowchart LR
 - **Statements & Reconciliation:** `POST /statements/import-csv`, `GET /statements/imports`, `GET /statements/imports/:id/lines`, `POST /statements/lines/:id/match|unmatch|exclude|create-transaction|settle-ar-receipt`, `GET /reconciliations`, `GET /reconciliations/:id`, `POST /reconciliations/:id/complete`.
 - **Buckets, Payments & Forecast:** `POST /buckets`, `POST /payments`, `POST /payments/:id/approve`, `POST /forecast`.
 - **Outbox & Tie-Out:** `GET /outbox`, `POST /outbox/dispatch`, `GET /reconciliation/control-balances`.
+- **Payables Hand-off Receiver (#1111):** `POST /payables-handoffs` accepts only signed `entry.books.ap` delivery envelopes. The receiver validates `X-Entry-Module-Key`, `X-Module-Guid`, `X-Idempotency-Key` and `X-Entry-Module-Auth`. It validates payload digest, entity/ledger scope, currency and unique active operating source account. Duplicate delivery returns the original `treasuryPaymentId`. Conflicting payload returns `409 PAYABLES_HANDOFF_CONFLICT`. Missing or ambiguous source accounts return `422 PAYABLES_SOURCE_ACCOUNT_NOT_FOUND` or `409 PAYABLES_SOURCE_ACCOUNT_AMBIGUOUS`.
 
 ---
 
@@ -270,6 +271,8 @@ Shared RFC-4180 CSV parser (`ADR-0017`), shared outbox dispatcher (`ADR-0018`), 
 
 ## 14. Test & Verification Matrix
 - `test/integration/modules/treasury/*.test.js` (three-tier balances, virtual buckets, dual-control payments, immutable statement evidence, AR receipt settlement, outbox atomic claiming)
+- `test/integration/cross-module/payables-treasury-production-handoff.test.js` (`#1111`: signed receiver validation, source-account resolution, retry idempotency and lifecycle boundary)
+- `test/integration/cross-module/payables-treasury-books-settlement-return.test.js` (`#588`, `#597`: service-level hand-off, execution, settlement and return lifecycle)
 - `test/unit/ui/ux-stage3-4-books-treasury-v2.test.js`
 
 ---
