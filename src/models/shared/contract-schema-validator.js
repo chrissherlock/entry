@@ -1,3 +1,8 @@
+import {
+  BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY,
+  booksLedgerEventSchemaPairKey,
+} from './books-ledger-event-schema-registry.js';
+
 /**
  * Canonical Cross-Module Contract Schema Validator (#1131 AC-02.1, AC-03.1).
  *
@@ -334,94 +339,29 @@ export const LEDGER_EVENT_RESPONSE_SCHEMA = Object.freeze({
  * trust-spoofing attributes, and validates structured monetary/date/currency fields
  * when present while keeping module-owned business rules inside Books handlers.
  */
+/**
+ * Resolve the immutable payload schema for one exact registered Books event pair.
+ * No name normalisation, version fallback, generic synthesis or Posting Rule lookup
+ * is permitted at this boundary.
+ */
 export function buildLedgerEventPayloadSchema(eventType, eventVersion = 1) {
-  // Published schemas are immutable and keyed by the exact (eventType, eventVersion) pair.
-  // Only v1 is currently published; never fall back to a different or latest version.
-  if (typeof eventVersion !== 'number' || !Number.isSafeInteger(eventVersion) || eventVersion <= 0 || eventVersion !== 1) {
+  if (typeof eventType !== 'string'
+    || !Number.isSafeInteger(eventVersion)
+    || eventVersion <= 0) {
     return null;
   }
-  const slug = String(eventType).toLowerCase().replace(/[^a-z0-9]+/g, '.');
-  if (String(eventType).trim().toUpperCase() === 'STOCK_INVENTORY_COST_REVALUED') {
-    return Object.freeze({
-      $id: `entry://schemas/books/ledger-event/${slug}/v1`,
-      type: 'object',
-      additionalProperties: false,
-      required: [
-        'correctionId', 'replayId', 'itemId', 'correctedMovementId',
-        'affectedIssueMovementId', 'correctedMovementBooksEventId', 'correctedMovementJournalEntryId',
-        'affectedIssueBooksEventId', 'affectedIssueJournalEntryId',
-        'correctedMovementEventType', 'affectedIssueEventType', 'costingMethod',
-        'recordedCostCents', 'recalculatedCostCents', 'costDeltaCents',
-      ],
-      forbiddenProperties: [...FORBIDDEN_RAW_POSTING_KEYS, ...FORBIDDEN_TRUST_SPOOF_KEYS],
-      properties: {
-        correctionId: { type: 'integer', minimum: 1 },
-        replayId: { type: 'string', format: 'uuid' },
-        itemId: { type: 'integer', minimum: 1 },
-        correctedMovementId: { type: 'integer', minimum: 1 },
-        affectedIssueMovementId: { type: 'integer', minimum: 1 },
-        correctedMovementBooksEventId: { type: 'integer', minimum: 1 },
-        correctedMovementJournalEntryId: { type: 'integer', minimum: 1 },
-        affectedIssueBooksEventId: { type: 'integer', minimum: 1 },
-        affectedIssueJournalEntryId: { type: 'integer', minimum: 1 },
-        correctedMovementEventType: { type: 'string', enum: ['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'] },
-        affectedIssueEventType: { type: 'string', enum: ['STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'] },
-        costingMethod: { type: 'string', enum: ['fifo', 'weighted_average'] },
-        recordedCostCents: { type: 'integer', minimum: 0 },
-        recalculatedCostCents: { type: 'integer', minimum: 0 },
-        costDeltaCents: { type: 'integer' },
-      },
-    });
+  const registration = BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY[
+    booksLedgerEventSchemaPairKey(eventType, eventVersion)
+  ];
+  if (!registration
+    || registration.eventType !== eventType
+    || registration.eventVersion !== eventVersion
+    || registration.lifecycleStatus !== 'ACTIVE') {
+    return null;
   }
-  if (String(eventType).trim().toUpperCase() === 'STOCK_INVENTORY_MOVEMENT_REVERSED') {
-    return Object.freeze({
-      $id: `entry://schemas/books/ledger-event/${slug}/v1`,
-      type: 'object',
-      required: ['originalMovementId', 'originalBooksEventId', 'originalJournalEntryId', 'compensatingMovementId', 'originalEventType', 'reason', 'reversalDate'],
-      forbiddenProperties: [...FORBIDDEN_RAW_POSTING_KEYS, ...FORBIDDEN_TRUST_SPOOF_KEYS],
-      properties: {
-        originalMovementId: { type: 'integer', minimum: 1 },
-        originalBooksEventId: { type: 'integer', minimum: 1 },
-        originalJournalEntryId: { type: 'integer', minimum: 1 },
-        compensatingMovementId: { type: 'integer', minimum: 1 },
-        originalEventType: { type: 'string', enum: ['STOCK_INVENTORY_PURCHASED', 'STOCK_INVENTORY_SOLD', 'STOCK_INVENTORY_COUNT_ADJUSTED'] },
-        reason: { type: 'string', minLength: 10, maxLength: 200 },
-        reversalDate: { type: 'string', format: 'date' },
-      },
-    });
-  }
-  return Object.freeze({
-    $id: `entry://schemas/books/ledger-event/${slug}/v1`,
-    type: 'object',
-    forbiddenProperties: [...FORBIDDEN_RAW_POSTING_KEYS, ...FORBIDDEN_TRUST_SPOOF_KEYS],
-    properties: {
-      currency: { type: 'string', minLength: 3, maxLength: 3 },
-      currencyCode: { type: 'string', minLength: 3, maxLength: 3 },
-      transactionCurrency: { type: 'string', minLength: 3, maxLength: 3 },
-      effectiveDate: { type: 'string', format: 'date' },
-      postingDate: { type: 'string', format: 'date' },
-      amountCents: { type: 'integer' },
-      totalCents: { type: 'integer' },
-      principalCents: { type: 'integer' },
-      interestCents: { type: 'integer' },
-      taxCents: { type: 'integer' },
-      feeCents: { type: 'integer' },
-      lines: {
-        type: 'array',
-        items: {
-          type: 'object',
-          forbiddenProperties: ['debit', 'credit', 'debitCents', 'creditCents'],
-        },
-      },
-    },
-  });
+  return registration.schema;
 }
 
-/**
- * Canonical schema for live Books ledger-event requests (`POST /api/v1/ledger-events`),
- * preserving live `eventVersion` (integer 1) and the mixed-case `SUPPORTED_LEDGER_EVENT_TYPES`
- * vocabulary (#1131 AC-01.2, AC-02.1, AC-03.1).
- */
 export const LIVE_LEDGER_EVENT_ENVELOPE_SCHEMA = Object.freeze({
   $id: 'entry://schemas/books/ledger-event-envelope/v1',
   type: 'object',
@@ -449,30 +389,35 @@ export function validateLiveLedgerEventContract(envelope, { supportedEventTypes 
   const envRes = validateAgainstSchema(LIVE_LEDGER_EVENT_ENVELOPE_SCHEMA, envelope, { path: 'ledgerEvent' });
   const errors = [...envRes.errors];
 
-  if (isPlainObject(envelope) && typeof envelope.eventType === 'string' && Array.isArray(supportedEventTypes)) {
-    const matched = supportedEventTypes.some((t) => t.toLowerCase() === envelope.eventType.trim().toLowerCase());
-    if (!matched) {
-      errors.push(`ledgerEvent.eventType: unsupported ledger event type "${envelope.eventType}"`);
-    }
+  const hasEventName = isPlainObject(envelope) && typeof envelope.eventType === 'string';
+  const hasEventVersion = isPlainObject(envelope) && Number.isSafeInteger(envelope.eventVersion);
+  const eventType = hasEventName ? envelope.eventType : null;
+  const eventVersion = hasEventVersion ? envelope.eventVersion : null;
+
+  // Optional caller-supplied inventories are an additional exact allow-list,
+  // never a case-insensitive or whitespace-normalising alias mechanism.
+  if (hasEventName && Array.isArray(supportedEventTypes) && !supportedEventTypes.includes(eventType)) {
+    errors.push(`ledgerEvent.eventType: unsupported ledger event type "${eventType}"`);
   }
 
   let payloadSchemaId = null;
-  if (isPlainObject(envelope) && isPlainObject(envelope.payload) && typeof envelope.eventType === 'string' && envelope.eventType.trim()) {
-    const payloadSchema = buildLedgerEventPayloadSchema(envelope.eventType.trim(), envelope.eventVersion);
+  let payloadSchema = null;
+  if (hasEventName && hasEventVersion) {
+    payloadSchema = buildLedgerEventPayloadSchema(eventType, eventVersion);
     if (!payloadSchema) {
-      errors.push(`ledgerEvent(${envelope.eventType.trim()}).eventVersion: no schema is registered for this exact event type/version pair`);
+      errors.push(`ledgerEvent(${eventType}).eventVersion: no ACTIVE schema registration exists for this exact event type/version pair`);
     } else {
       payloadSchemaId = payloadSchema.$id;
-      const payloadRes = validateAgainstSchema(payloadSchema, envelope.payload, {
-        path: `ledgerEvent(${envelope.eventType.trim()}).payload`,
-      });
-      errors.push(...payloadRes.errors);
+      if (isPlainObject(envelope.payload)) {
+        const payloadRes = validateAgainstSchema(payloadSchema, envelope.payload, {
+          path: `ledgerEvent(${eventType}).payload`,
+        });
+        errors.push(...payloadRes.errors);
+      }
     }
   }
 
-  if (isPlainObject(envelope) &&
-      String(envelope.eventType || '').trim().toUpperCase() === 'STOCK_INVENTORY_COST_REVALUED' &&
-      isPlainObject(envelope.payload)) {
+  if (payloadSchema && eventType === 'STOCK_INVENTORY_COST_REVALUED' && isPlainObject(envelope.payload)) {
     const {
       correctionId, replayId, affectedIssueMovementId,
       recordedCostCents, recalculatedCostCents, costDeltaCents,
@@ -499,7 +444,7 @@ export function validateLiveLedgerEventContract(envelope, { supportedEventTypes 
   return {
     valid: errors.length === 0,
     errors,
-    schemaId: payloadSchemaId || LIVE_LEDGER_EVENT_ENVELOPE_SCHEMA.$id,
+    schemaId: payloadSchemaId,
   };
 }
 
