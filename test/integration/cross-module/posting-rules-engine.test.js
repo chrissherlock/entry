@@ -868,6 +868,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       description: 'Imported bank receipt settlement',
       payload: {
         sourceArReceiptEventId: sourceReceipt.data.eventId,
+        transactionId: 71,
         treasuryTransactionId: 71,
         treasuryAccountId: 9,
         statementImportId: 5,
