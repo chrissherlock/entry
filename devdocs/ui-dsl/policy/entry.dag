@@ -18,13 +18,18 @@
     release: [read]
     void: [read]
   resources:
+    resource assets:outbox refs=[]
     resource books:journal refs=[]
+    resource investments:outbox refs=[]
     resource investments:trade refs=[]
     resource payables:batch refs=[]
     resource payables:bill refs=[]
+    resource payables:outbox refs=[]
     resource payroll:run refs=[]
     resource projects:entry refs=[]
+    resource projects:outbox refs=[]
     resource receivables:invoice refs=[]
+    resource receivables:outbox refs=[]
     resource receivables:receipt refs=[]
     resource stock:movement refs=[]
     resource stock:outbox refs=[]
@@ -35,6 +40,9 @@
     node assets:asset:create { module: assets, kind: write, role: maker, requires: [], slots: [assets.action.capitalize] }
     node assets:asset:lookup { module: assets, kind: lookup, role: observer, requires: [], slots: [] }
     node assets:asset:read { module: assets, kind: read, role: observer, requires: [], slots: [assets.tab.register] }
+    node assets:outbox:lookup { module: assets, kind: lookup, role: observer, requires: [], slots: [] }
+    node assets:outbox:read { module: assets, kind: read, role: observer, requires: [], slots: [] }
+    node assets:outbox:release { module: assets, kind: approve, role: releaser, requires: [], slots: [] }
     node books:account:lookup { module: books, kind: lookup, role: observer, requires: [], slots: [] }
     node books:account:manage { module: books, kind: admin, role: custodian, requires: [], slots: [books.action.manage_coa] }
     node books:account:read { module: books, kind: read, role: observer, requires: [], slots: [books.tab.accounts] }
@@ -45,6 +53,9 @@
     node books:journal:void { module: books, kind: write, role: checker, requires: [], slots: [books.action.void_journal] }
     node books:period:manage { module: books, kind: admin, role: checker, requires: [books:journal:read], slots: [books.tab.period_close] }
     node books:tax_code:lookup { module: books, kind: lookup, role: observer, requires: [], slots: [] }
+    node investments:outbox:lookup { module: investments, kind: lookup, role: observer, requires: [], slots: [] }
+    node investments:outbox:read { module: investments, kind: read, role: observer, requires: [], slots: [] }
+    node investments:outbox:release { module: investments, kind: approve, role: releaser, requires: [], slots: [] }
     node investments:security:lookup { module: investments, kind: lookup, role: observer, requires: [], slots: [] }
     node investments:security:read { module: investments, kind: read, role: observer, requires: [], slots: [investments.tab.holdings] }
     node investments:trade:approve { module: investments, kind: approve, role: checker, requires: [], slots: [investments.action.approve_corporate_action] }
@@ -68,6 +79,9 @@
     node payables:bill:edit { module: payables, kind: write, role: maker, requires: [], slots: [payables.action.edit_bill] }
     node payables:bill:lookup { module: payables, kind: lookup, role: observer, requires: [], slots: [] }
     node payables:bill:read { module: payables, kind: read, role: observer, requires: [], slots: [payables.tab.bills] }
+    node payables:outbox:lookup { module: payables, kind: lookup, role: observer, requires: [], slots: [] }
+    node payables:outbox:read { module: payables, kind: read, role: observer, requires: [], slots: [] }
+    node payables:outbox:release { module: payables, kind: approve, role: releaser, requires: [], slots: [] }
     node payables:supplier:lookup { module: payables, kind: lookup, role: observer, requires: [], slots: [] }
     node payables:supplier:manage { module: payables, kind: write, role: custodian, requires: [], slots: [payables.action.manage_supplier] }
     node payables:supplier:read { module: payables, kind: read, role: observer, requires: [], slots: [payables.tab.suppliers] }
@@ -82,6 +96,9 @@
     node projects:entry:create { module: projects, kind: write, role: maker, requires: [], slots: [projects.action.log_time_materials] }
     node projects:entry:lookup { module: projects, kind: lookup, role: observer, requires: [], slots: [] }
     node projects:entry:read { module: projects, kind: read, role: observer, requires: [], slots: [projects.tab.entries] }
+    node projects:outbox:lookup { module: projects, kind: lookup, role: observer, requires: [], slots: [] }
+    node projects:outbox:read { module: projects, kind: read, role: observer, requires: [], slots: [] }
+    node projects:outbox:release { module: projects, kind: approve, role: releaser, requires: [], slots: [] }
     node projects:project:lookup { module: projects, kind: lookup, role: observer, requires: [], slots: [] }
     node projects:project:read { module: projects, kind: read, role: observer, requires: [], slots: [projects.tab.projects] }
     node receivables:credit_limit:acknowledge_warning { module: receivables, kind: write, role: maker, requires: [receivables:credit_limit:read_policy, receivables:invoice:create], slots: [] }
@@ -96,6 +113,9 @@
     node receivables:invoice:create { module: receivables, kind: write, role: maker, requires: [], slots: [receivables.action.new_invoice] }
     node receivables:invoice:lookup { module: receivables, kind: lookup, role: observer, requires: [], slots: [] }
     node receivables:invoice:read { module: receivables, kind: read, role: observer, requires: [], slots: [receivables.tab.invoices] }
+    node receivables:outbox:lookup { module: receivables, kind: lookup, role: observer, requires: [], slots: [] }
+    node receivables:outbox:read { module: receivables, kind: read, role: observer, requires: [], slots: [] }
+    node receivables:outbox:release { module: receivables, kind: approve, role: releaser, requires: [], slots: [] }
     node receivables:receipt:create { module: receivables, kind: write, role: releaser, requires: [], slots: [receivables.action.record_receipt] }
     node receivables:receipt:lookup { module: receivables, kind: lookup, role: observer, requires: [], slots: [] }
     node receivables:receipt:read { module: receivables, kind: read, role: observer, requires: [], slots: [receivables.tab.receipts] }
@@ -129,37 +149,52 @@
     node treasury:transfer:release { module: treasury, kind: approve, role: releaser, requires: [], slots: [treasury.action.release_transfer] }
   sod (identity-aware, no SINGLE_OWNER bypass):
     edge assets:asset:approve != assets:asset:create
+    edge assets:asset:approve != assets:outbox:release
+    edge assets:asset:create != assets:outbox:release
     edge books:journal:approve != books:journal:create
     edge books:journal:create != books:journal:void
+    edge investments:outbox:release != investments:trade:approve
+    edge investments:outbox:release != investments:trade:create
     edge investments:trade:approve != investments:trade:create
     edge leases:contract:approve != leases:contract:create
     edge loans:facility:approve != loans:facility:create
     edge payables:batch:draft != payables:batch:release
     edge payables:batch:draft != payables:bill:approve
+    edge payables:batch:draft != payables:outbox:release
     edge payables:batch:release != payables:bill:approve
     edge payables:batch:release != payables:bill:create
     edge payables:batch:release != payables:bill:edit
     edge payables:batch:release != payables:supplier:manage
     edge payables:bill:approve != payables:bill:create
     edge payables:bill:approve != payables:bill:edit
+    edge payables:bill:approve != payables:outbox:release
+    edge payables:bill:create != payables:outbox:release
     edge payables:bill:create != treasury:statement:manage
+    edge payables:bill:edit != payables:outbox:release
     edge payroll:employee:manage != payroll:run:approve
     edge payroll:run:approve != payroll:run:create
     edge projects:entry:approve != projects:entry:create
+    edge projects:entry:approve != projects:outbox:release
+    edge projects:entry:create != projects:outbox:release
     edge receivables:credit_limit:acknowledge_warning != receivables:credit_limit:approve_override
     edge receivables:credit_limit:acknowledge_warning != receivables:credit_limit:manage_policy
     edge receivables:credit_limit:acknowledge_warning != receivables:invoice:approve
+    edge receivables:credit_limit:acknowledge_warning != receivables:outbox:release
     edge receivables:credit_limit:acknowledge_warning != receivables:receipt:create
     edge receivables:credit_limit:approve_override != receivables:credit_limit:manage_policy
     edge receivables:credit_limit:approve_override != receivables:credit_limit:prepare_exception
     edge receivables:credit_limit:approve_override != receivables:invoice:create
+    edge receivables:credit_limit:approve_override != receivables:outbox:release
     edge receivables:credit_limit:approve_override != receivables:receipt:create
     edge receivables:credit_limit:manage_policy != receivables:credit_limit:prepare_exception
     edge receivables:credit_limit:prepare_exception != receivables:invoice:approve
+    edge receivables:credit_limit:prepare_exception != receivables:outbox:release
     edge receivables:credit_limit:prepare_exception != receivables:receipt:create
     edge receivables:customer:manage != receivables:receipt:create
     edge receivables:invoice:approve != receivables:invoice:create
+    edge receivables:invoice:approve != receivables:outbox:release
     edge receivables:invoice:approve != receivables:receipt:create
+    edge receivables:invoice:create != receivables:outbox:release
     edge receivables:invoice:create != receivables:receipt:create
     edge receivables:receipt:create != treasury:statement:manage
     edge stock:movement:approve != stock:movement:create

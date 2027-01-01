@@ -76,7 +76,7 @@ export function loadPermissionGraph() {
 // 2. enumerateValidIdeals (no SINGLE_OWNER conflict bypass)
 export function enumerateValidIdeals(graph, moduleKey) {
   const modCaps = Object.values(graph.capabilities)
-    .filter((c) => c.module === moduleKey && c.kind !== 'lookup')
+    .filter((c) => c.module === moduleKey && c.kind !== 'lookup' && c.backendOnly !== true)
     .map((c) => c.key)
     .sort();
   const ideals = [];
