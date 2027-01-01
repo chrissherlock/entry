@@ -612,3 +612,14 @@ Evidence:
 - `test/contracts/events/interaction-contract-registry.test.js` verifies the interaction catalogue advertises the enforced exact-pair receiver behaviour.
 
 This gate does not change event payload semantics, producer behaviour, Posting Rule matching, the supported v1-only policy, security-envelope versioning or Books accounting treatment. AC-04 owns the broader API/OpenAPI/catalogue reconciliation.
+
+## Projects-to-Books cost/WIP business contract — #1181 AC-02
+
+Normative contract: [Projects-to-Books Project Cost and WIP Business Contract](projects-books-cost-wip-business-contract.md).
+
+The current schema registry entries must not be mistaken for approved business semantics:
+- `PROJECT_COST_ALLOCATED` v1 is currently producer-backed but its payload lacks source-posting identity/currency, and the current shared Books handler debits project cost/WIP while crediting cash/payable/clearing. This is not sufficient to prove that the underlying cost was not already recognised. It is **not contract-conformant** under #1181 AC-02.
+- `PROJECT_WIP_RECOGNIZED` remains receiver-only/deprecated and is not an approved umbrella business fact.
+- The approved target separates source-linked cost attribution, billable cost-WIP accumulation/release, and PoC period revaluation. Exact immutable schema registrations, producer changes, receiver treatment and mounted tests are AC-03 work.
+
+Do not upgrade either event's conformance status until AC-03 proves the exact mounted source-to-Books path and the AC-02 reconciliation invariants.
