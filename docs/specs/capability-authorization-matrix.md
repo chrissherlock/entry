@@ -52,3 +52,22 @@ All satellite reads and mutations must bind records to the active server-verifie
 2. **Delegation and SoD waivers:** In `DUAL_DUTY_MAKER_CHECKER` mode, CRITICAL SoD conflicts are hard-blocked with no waiver. HIGH conflicts require an explicit time-bound waiver (`sod_conflict_waivers`, max 365 days) with mitigating control text. Every waiver logs to `erp_audit_logs`.
 3. **Grant revocation:** Revoking or downgrading a module grant in `erp.db:user_module_grants` takes effect on the next request without positive route caching. Downgrading to `none` or `viewer` clears specialist `domain_role` assignments.
 4. **Audit trail:** Every grant mutation, SoD waiver change, and denied privileged access check emits a structured audit record. Each record stores server-derived actor identity, request ID, and trace ID.
+
+## 5. Natural-Person Independence and External Reviewer Boundaries (`#1069`)
+
+### 5.1 Natural-person attribution
+
+Independence and dual-approval checks evaluate the **natural person** controlling or performing an activity, never a login name, account ID, session, API token or service principal. A natural-person binding maps each identity (`user`, `login`, `account`, `session`, `api_token`, `service_principal`) to one stable `natural_person_id`. Multiple identities bound to the same natural person collapse to one person for human-separation and joint-authority tests.
+
+Shared credentials are **never** evidence of independence: attempting to register a binding as a shared credential is rejected (`NATURAL_PERSON_BINDING_INVALID` / `SHARED_CREDENTIAL_REJECTED`), and recorded shared-credential references cause independence checks to fail closed. Unbound identities fail closed (`MISSING_NATURAL_PERSON_BINDING`), and a single identity reference cannot map to two natural persons (`IDENTITY_BINDING_CONFLICT`). The operating-arrangement joint-authority evaluator resolves approver/initiator identities through these bindings before applying partner thresholds, value limits, expiry and related-party disqualification.
+
+### 5.2 External reviewer/provider contract
+
+External accountants, bookkeepers, payroll providers, banks and other service providers are recorded with explicit contract fields: accountable organisation, named responsible contact, engagement scope, minimum access boundary, conflict disclosures, review frequency/trigger, evidence returned, escalation route, processed activities and independent review scope.
+
+- External reviewers receive only the minimum scoped permissions in their recorded contract; out-of-scope requests fail (`ACCESS_OUTSIDE_MINIMUM_BOUNDARY`).
+- External reviewers **never** receive automatic business approval, payment-release, director/partner, delegated-authority or bank-signatory authority (`EXTERNAL_REVIEWER_AUTHORITY_FORBIDDEN`).
+- Outsourced processing is never independent review of that same processing (`OUTSOURCED_PROCESSING_SELF_REVIEW`).
+- Engagement alone never counts as completed review; completion requires verified reviewer contact, completion timestamp, reviewed scope within the engagement scope and an evidence reference (`REVIEW_NOT_COMPLETED` / `REVIEW_EVIDENCE_INCOMPLETE` / `REVIEW_OUTSIDE_ENGAGEMENT_SCOPE`).
+
+The **ERP administration API** (`/api/v1/erp/natural-person-bindings`, `/api/v1/erp/natural-person-independence/evaluate`, `/api/v1/erp/external-party-contracts/:id/{independence,authorize,review-completion}`) enforces these checks at the HTTP boundary for ERP Administrators in Admin Duty. The canonical domain implementation is `src/models/erp/natural-person-independence.js`; operating-arrangement authority integration is in `src/models/erp/operating-arrangements.js`.
