@@ -2,8 +2,8 @@
  * Immutable Books ledger-event payload schemas for Payroll, Projects,
  * Investments, Assets and Books operational event vocabulary.
  *
- * These registrations are source-controlled artifacts only. #1269 AC-03.1
- * owns exact-pair runtime integration and generic-fallback removal.
+ * These registrations are composed into the canonical Books registry and
+ * selected by the live receiver through exact ACTIVE event/version lookup.
  * Producerless declarations intentionally keep an open payload boundary and
  * only describe fields read by the current Books handler.
  */

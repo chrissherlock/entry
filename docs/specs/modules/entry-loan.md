@@ -441,7 +441,7 @@ Base path: `/loans/api/v1`.
 
 ### Books v1 event payload schema registrations (#1275)
 
-The Books receiver's immutable v1 payload artifacts for Loans are published in `src/models/shared/books-ledger-event-schemas/treasury-and-loans.js`. The producer-backed contracts preserve the current drawdown, undrawn commitment-fee accrual, repayment split, liability reclassification and loan modification facts. `LOAN_INTEREST_ADJUSTED` remains a receiver-vocabulary declaration only, with an empty producer list and no invented required fields. The artifact is not runtime-wired; #1269 AC-03.1 owns exact registry lookup.
+The Books receiver's immutable v1 payload artifacts for Loans are published in `src/models/shared/books-ledger-event-schemas/treasury-and-loans.js`. The producer-backed contracts preserve the current drawdown, undrawn commitment-fee accrual, repayment split, liability reclassification and loan modification facts. `LOAN_INTEREST_ADJUSTED` remains a receiver-vocabulary declaration only, with an empty producer list and no invented required fields. The aggregate registry is now wired to the production receiver, which selects only the ACTIVE exact event/version registration. The receiver-only declaration remains distinct from a verified Loan producer.
 
 | Event | Producer status | Payload boundary |
 |---|---|---|

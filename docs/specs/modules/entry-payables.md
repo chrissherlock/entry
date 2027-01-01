@@ -315,7 +315,7 @@ All multi-field creation workflows render as **full-page inline views** with `â†
 
 The Books receiver's source-controlled v1 schema artifacts for Payables and Receivables are published in `src/models/shared/books-ledger-event-schemas/payables-and-receivables.js` and tested by `test/contracts/events/payables-and-receivables-ledger-event-schema-artifacts.test.js`. Payables owns the `PAYABLES_INVOICE_POSTED` producer from `captureAndMatchInvoice()`; its payload contains `invoiceId`, `supplierId`, `subtotalCents`, `taxCents`, `taxTreatment` and gross `amountCents`. The legacy `PAYABLES_PAYMENT_DISPATCHED` Books handler reads `debitAccountId`, `creditAccountId` and `amountCents`, but has no verified Payables producer; current batch handoff to Treasury is a distinct interaction.
 
-The schema artifacts do not change the producer, Posting Rules or live Books validator. Runtime exact-pair lookup remains #1269 AC-03.1.
+The schema artifacts do not change the producer or Posting Rules. The live Books receiver now selects the ACTIVE immutable schema for the exact event/version pair and rejects unregistered pairs before inbox/journal mutation.
 
 ## 16. Document History
 
