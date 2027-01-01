@@ -56,42 +56,42 @@ Historical runtime classification (before #1269 AC-03.1): the builder had dedica
 
 | Event type | Producer / outbox (source-audited registry) | Current disposition | Follow-up | Current payload-schema behaviour |
 |---|---|---|---|---|
-| `lease.accepted` | apps/leasing/app.js · shared /api/v1/contracts/:id/events route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.commenced` | apps/leasing/app.js · shared /api/v1/contracts/:id/events route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.schedule_posted` | apps/leasing/public/leasing-app.js → apps/leasing/app.js shared event route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.modified` | apps/leasing/app.js · shared /api/v1/contracts/:id/events route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.rate_adjusted` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.casualty_settled` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.terminated_early` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.expired` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.asset_disposed` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_COMMENCED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_RENT_BILLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_PERIOD_ACCRUAL` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_PAYMENT_SETTLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_MODIFIED_OR_REMEASURED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_LIABILITY_RECLASSIFIED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_CASUALTY_OR_TERMINATED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_RESIDUAL_DISPOSED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_CREDIT_ADJUSTMENT` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_NOVATED_OPENING_RECORDED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
-| `LEASE_NOVATED_OPENING_REVERSED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
-| `TREASURY_OPENING_RECORDED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1133 | immutable v1 artifact — not runtime-wired |
-| `TREASURY_TRANSFER_SETTLED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
-| `TREASURY_AR_RECEIPT_SETTLED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | immutable v1 artifact — not runtime-wired |
+| `lease.accepted` | apps/leasing/app.js · shared /api/v1/contracts/:id/events route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.commenced` | apps/leasing/app.js · shared /api/v1/contracts/:id/events route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.schedule_posted` | apps/leasing/public/leasing-app.js → apps/leasing/app.js shared event route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.modified` | apps/leasing/app.js · shared /api/v1/contracts/:id/events route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.rate_adjusted` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.casualty_settled` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.terminated_early` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.expired` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.asset_disposed` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_COMMENCED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_RENT_BILLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_PERIOD_ACCRUAL` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_PAYMENT_SETTLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_MODIFIED_OR_REMEASURED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_LIABILITY_RECLASSIFIED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_CASUALTY_OR_TERMINATED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_RESIDUAL_DISPOSED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_CREDIT_ADJUSTMENT` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_NOVATED_OPENING_RECORDED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_NOVATED_OPENING_REVERSED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_OPENING_RECORDED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1133 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_TRANSFER_SETTLED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_AR_RECEIPT_SETTLED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | immutable v1 artifact — exact-pair runtime selection enforced |
 | `TREASURY_AP_PAYMENT_RETURNED` | `contractVersion`, `originalSettlement{treasuryEventId,booksSettlementRegisterId,booksLedgerEventId,booksJournalEntryId,payablesPaymentBatchId,payablesPaymentItemId,invoiceId,supplierId,treasuryPaymentId,outgoingTreasuryTransactionId,outgoingStatementImportId,outgoingStatementLineId}`, `returnEvidence{treasuryReturnTransactionId,statementImportId,statementFileSha256,sourceFormat,parserVersion,statementLineId,lineNumber,parsedRecordSha256,signedAmountCents,currency,externalReference,valueDate,matchDecisionId,matchApprovedBy}` | Bank-evidenced return references the original settlement and its Books/Treasury/Payables lineage, plus the independently matched return statement evidence. |
-| `TREASURY_AP_PAYMENT_SETTLED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | immutable v1 artifact — not runtime-wired |
-| `TREASURY_AP_PAYMENT_RETURNED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | immutable v1 artifact — not runtime-wired |
-| `TREASURY_BANK_FEE_POSTED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
-| `TREASURY_INTEREST_EARNED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
-| `TREASURY_DEPOSIT_PLACED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | immutable v1 artifact — not runtime-wired |
-| `TREASURY_DEPOSIT_MATURED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | immutable v1 artifact — not runtime-wired |
-| `LOAN_OPENING_RECORDED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
-| `LOAN_INTEREST_ACCRUED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
-| `LOAN_REPAYMENT_POSTED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
-| `LOAN_INTEREST_ADJUSTED` | — (handler/vocabulary only) | DECLARED_ONLY | #1112 | immutable v1 artifact — not runtime-wired |
-| `LOAN_LIABILITY_RECLASSIFIED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
-| `LOAN_MODIFIED_OR_EXTINGUISHED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
+| `TREASURY_AP_PAYMENT_SETTLED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_AP_PAYMENT_RETURNED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_BANK_FEE_POSTED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_INTEREST_EARNED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_DEPOSIT_PLACED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_DEPOSIT_MATURED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_OPENING_RECORDED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_INTEREST_ACCRUED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_REPAYMENT_POSTED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_INTEREST_ADJUSTED` | — (handler/vocabulary only) | DECLARED_ONLY | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_LIABILITY_RECLASSIFIED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_MODIFIED_OR_EXTINGUISHED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
 | `PAYABLES_INVOICE_POSTED` | apps/payables/service.js · payables_events_outbox | IMPLEMENTED | — | immutable v1 schema |
 | `PAYABLES_PAYMENT_DISPATCHED` | — (handler/vocabulary only) | DECLARED_ONLY | #1030 | immutable v1 schema |
 | `AR_INVOICE_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
