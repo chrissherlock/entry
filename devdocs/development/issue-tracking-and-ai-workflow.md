@@ -107,7 +107,7 @@ Every maintained issue body **must begin with the canonical metadata table**. Th
 | Issue attribute | Details |
 |---|---|
 
-Include applicable metadata rows for **Issue type, Scope, Impact, Urgency, Priority, Wave, Parent, Depends on, Resolved prerequisites and Related work**. The **Parent** row is mandatory for every child or issue nested beneath a parent/umbrella issue; omit it only for a genuinely top-level issue. Do not add an explanatory third column. Put the selected value and its concise rationale together in the **Details** cell. The detailed sections below provide the full explanation; the table is the quick-reference index.
+Include applicable metadata rows for **Issue type, Scope, Impact, Urgency, Priority, Wave, Parent, Project, Depends on, Resolved prerequisites and Related work**. The **Parent** row is mandatory for every child or issue nested beneath a parent/umbrella issue; omit it only for a genuinely top-level issue. The **Project** row is mandatory for every issue and must name the GitHub Project that tracks the work. Do not add an explanatory third column. Put the selected value and its concise rationale together in the **Details** cell. The detailed sections below provide the full explanation; the table is the quick-reference index.
 
 After the metadata table, use the following section order. This sequence is normative, not an illustrative preference:
 
@@ -222,6 +222,7 @@ Metadata is the classification and scheduling layer of an issue. It lets QA, dev
 - **How quickly must we respond?** Urgency.
 - **What overall order should the work receive?** Priority.
 - **Where does it sit in the planned execution sequence?** Wave.
+- **Which GitHub Project tracks delivery?** Project.
 - **What must happen first?** Dependencies.
 - **What has already been satisfied?** Resolved prerequisites.
 - **What is connected but not a blocker?** Related work.
@@ -389,6 +390,14 @@ A prerequisite issue may be closed, a new blocker may be discovered, or an archi
 
 Use Parent for the issue hierarchy: link the immediate parent issue and briefly state the deliverable this issue contributes. Every child issue must identify its immediate parent. A top-level issue omits Parent. Parentage describes ownership and roll-up; it does not, by itself, mean the parent blocks the child or vice versa. Preserve the real hierarchy rather than linking every descendant directly to the top-level umbrella.
 
+### Project
+
+**Question answered:** Which GitHub Project tracks delivery of this issue?
+
+Every maintained issue must list its target GitHub Project in the `Project` metadata row and be added to that same project on GitHub. Record the exact project name and link. Include the project workflow or status only when it adds useful context. Keep the metadata row and actual GitHub Project membership consistent.
+
+The `Project` row is mandatory for every issue. Do not omit it when the repository has no obvious project. If no active project exists, record `None — [reason]` and obtain a maintainer decision before treating the issue as ready. A Wave value, milestone, label or parent issue does not replace the Project row or GitHub Project membership.
+
 ### Depends on
 
 **Question answered:** Which issue(s) must be completed before this issue can be implemented or accepted safely?
@@ -420,10 +429,10 @@ Labels such as `bug`, `security`, `architecture`, `area:core`, `impact:high` or 
 
 ### Metadata table: canonical meaning and consistency
 
-Use the compact table headed `Issue attribute` / `Details` at the beginning of the issue body. Include applicable rows for **Scope, Impact, Urgency, Priority, Wave, Parent, Depends on, Resolved prerequisites and Related work**. Include issue type when the repository's issue-type mechanism supports it. Each value should be concise, linked where appropriate, and explain non-obvious choices. The detailed problem, impact and acceptance sections provide the fuller explanation; the table is the quick-reference index, not a substitute for those sections.
+Use the compact table headed `Issue attribute` / `Details` at the beginning of the issue body. Include applicable rows for **Scope, Impact, Urgency, Priority, Wave, Parent, Project, Depends on, Resolved prerequisites and Related work**. Include issue type when the repository's issue-type mechanism supports it. Each value should be concise, linked where appropriate, and explain non-obvious choices. The detailed problem, impact and acceptance sections provide the fuller explanation; the table is the quick-reference index, not a substitute for those sections.
 
 Before saving an issue, check that:
-- metadata values agree with the issue body, labels and actual dependency/parent links;
+- metadata values agree with the issue body, labels, actual dependency/parent links and GitHub Project membership;
 - the priority is justified by impact, urgency and control/integrity risk;
 - the wave reflects readiness and dependency order, not simply priority;
 - every listed dependency is genuinely blocking and every related item is explicitly non-blocking;
@@ -689,7 +698,7 @@ Review the issue as a reader sees it in GitHub:
 - **Readability:** paragraphs express one coherent point and are short enough to scan; multi-topic explanations are divided into descriptive subheadings, short paragraphs or bullets; lists have clear grouping and indentation.
 - **Tables:** use tables for compact, genuinely tabular information. Do not force long explanations, multiple actions, dense evidence or multi-line prose into wide tables. Convert those sections into descriptive headings and bullets, or a short table with supporting detail below it.
 - **Information architecture:** separate purpose, scope, decisions, current status, next actions, acceptance criteria, gate evidence, dependencies, related work and historical notes. Put each fact in its authoritative section; avoid duplicated explanations and repeated link chains.
-- **Consistency and preservation:** check that titles, metadata, labels, parent/child relationships, acceptance IDs, checkboxes, progress totals, statuses, PR/commit state, evidence and update history agree. Preserve exact meaning, scope, ownership, links, technical detail and evidence when restructuring. Do not silently weaken, remove, reclassify or mark work complete.
+- **Consistency and preservation:** check that titles, metadata, labels, parent/child relationships, GitHub Project membership, acceptance IDs, checkboxes, progress totals, statuses, PR/commit state, evidence and update history agree. Preserve exact meaning, scope, ownership, links, technical detail and evidence when restructuring. Do not silently weaken, remove, reclassify or mark work complete.
 - **Language and rendering:** use descriptive headings and link labels, consistent terminology, valid Markdown, readable code spans/fences and no malformed tables or accidental raw markup.
 
 If any part of the issue is hard to scan, structurally inconsistent, overly dense, repetitive or malformed, **repair it as part of the same update**. Do not merely append a readable paragraph to an otherwise unreadable issue or leave neighbouring dense content untouched. Prefer small structural repairs that improve the whole issue without unnecessary cosmetic churn. For wide tables, move long prose into per-topic headings and bullets while retaining concise comparison tables only where they add value.

@@ -8,6 +8,7 @@ import { dispatchPayrollAcknowledgementOutbox, dispatchPayrollAcknowledgementOut
 import { openTreasuryDatabase } from '../../../../apps/treasury/db.js';
 import { createTreasuryService } from '../../../../apps/treasury/service.js';
 import { dispatchTreasuryRemittanceOutbox } from '../../../../apps/treasury/remittance-outbox-dispatcher.js';
+import { dispatchTreasuryOutbox } from '../../../../apps/treasury/outbox-dispatcher.js';
 
 test('signed Payroll deduction acknowledgements are immutable, scoped and never create pool or Books movements', async () => {
   const priorSecret = process.env.ENTRY_INTERNAL_DISPATCH_SECRET;
@@ -263,7 +264,7 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
       const treasuryDb = openTreasuryDatabase(':memory:');
       try {
         const treasury = createTreasuryService(treasuryDb);
-        const account = treasury.createAccount({ name: 'Provider Settlement Account', currency: 'AUD' });
+        const account = treasury.createAccount({ name: 'Provider Settlement Account', currency: 'AUD', glAccountId: 66 });
         const payment = treasury.initiatePayment({
           sourceAccountId: account.id,
           beneficiaryName: 'Vehicle Financier',
@@ -319,6 +320,8 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
         const bankImport = treasury.importStatementCsv({
           accountId: account.id,
           importedBy: 'treasury.bank.reconciler',
+          entityId: 'entity-1',
+          ledgerId: 1,
           csvText: [
             'external_ref,posted_date,value_date,amount_cents,currency,txn_type,counterparty_name,description',
             'BANK-REMIT-001,2026-12-18,2026-12-18,-12500,AUD,PAYMENT,"Vehicle Financier","Verified provider remittance"',
@@ -326,11 +329,18 @@ test('signed Payroll deduction acknowledgements are immutable, scoped and never 
         });
         const bankLine = treasury.listStatementLines({ importId: bankImport.importId })[0];
         assert.equal(bankLine.status, 'MATCHED');
-        treasuryDb.prepare(`
-          UPDATE treasury_transactions
-          SET reconciliation_status = 'POSTED', books_ledger_event_id = 1701, journal_entry_id = 1801
-          WHERE id = ?
-        `).run(pendingPayment.transactionId);
+        const paymentOutbox = await dispatchTreasuryOutbox(treasuryDb, {
+          erpBooksBaseUrl: 'http://books.test',
+          moduleGuid: '11111111-1111-4111-8111-111111111111',
+          entityId: 'entity-1',
+          ledgerId: 1,
+          fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ eventId: 1701, journalEntryId: 1801 }) }),
+        });
+        assert.equal(paymentOutbox.postedCount ?? paymentOutbox.posted, 1);
+        const postedPaymentTx = treasuryDb.prepare('SELECT reconciliation_status AS status, books_ledger_event_id AS booksLedgerEventId, journal_entry_id AS journalEntryId FROM treasury_transactions WHERE id = ?').get(pendingPayment.transactionId);
+        assert.equal(postedPaymentTx.status, 'POSTED');
+        assert.equal(postedPaymentTx.booksLedgerEventId, 1701);
+        assert.equal(postedPaymentTx.journalEntryId, 1801);
         const settlement = treasury.settleProviderRemittance({
           paymentId: payment.id,
           statementLineId: bankLine.statementLineId,

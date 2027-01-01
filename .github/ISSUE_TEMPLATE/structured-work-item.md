@@ -14,11 +14,12 @@ labels: []
 | Priority | [P0 / P1 / P2 and triage rationale] |
 | Wave | [Execution wave and dependency/readiness rationale] |
 | Parent | [None for top-level issue / linked parent issue and role] |
+| Project | [GitHub Project name and link that tracks this issue] |
 | Depends on | [Active blocking prerequisites, or None] |
 | Resolved prerequisites | [Completed prerequisites, or None] |
 | Related work | [Non-blocking related issues, or None] |
 
-> Follow the [GitHub Issue Tracking & AI Work Execution Standard](../../devdocs/development/issue-tracking-and-ai-workflow.md). This table must remain the first content in the issue body. Do not add a Metadata heading or a third table column. Remove metadata rows only when genuinely inapplicable; Parent is mandatory for child issues.
+> Follow the [GitHub Issue Tracking & AI Work Execution Standard](../../devdocs/development/issue-tracking-and-ai-workflow.md). This table must remain the first content in the issue body. Do not add a Metadata heading or a third table column. Remove metadata rows only when genuinely inapplicable; Parent is mandatory for child issues and Project is mandatory for every issue. Add the issue to the GitHub Project listed in the Project row.
 
 <!-- Readability rule: A sentence may reference at most two distinct issues and/or PRs. If three or more references are needed, introduce a grouped bulleted/numbered list instead. Preserve every link and relationship. -->
 <!-- AI maintenance rule: Before every issue-body update, inspect the entire live issue for readability and canonical structure, not just the targeted passage. If any section is dense, repetitive, malformed, hard to scan or out of order, repair it in the same update (for example, split multi-topic prose, group bullets under descriptive headings, and replace wide prose-heavy tables with readable lists). Preserve scope, acceptance IDs, ownership, links, status and evidence. Re-fetch and review the complete issue after saving. See the mandatory whole-issue readability and structure review in the canonical issue-tracking standard and AGENTS.md. -->

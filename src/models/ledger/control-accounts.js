@@ -757,6 +757,71 @@ export function validateControlAccountLines(
     const contract = callerContext.settlementContract || null;
     const lines = Array.isArray(journalDraft.lines) ? journalDraft.lines : [];
 
+    if (contract?.kind === 'TREASURY_PROVIDER_PAYMENT_SETTLEMENT') {
+      const bankAccountId = Number(contract.bankAccountId);
+      const debitAccountId = Number(contract.debitAccountId);
+      const expectedAmountCents = Number(contract.amountCents);
+      const expectedLedgerId = Number(contract.ledgerId);
+      const bank = rows.find((a) => Number(a.id) === bankAccountId);
+      const debit = rows.find((a) => Number(a.id) === debitAccountId);
+      const bankLine = lines.find((line) => Number(line.accountId) === bankAccountId);
+      const debitLine = lines.find((line) => Number(line.accountId) === debitAccountId);
+      const bankRole = bank ? resolveCanonicalTieOutRole(db, bank.ledgerId, bank.id) : null;
+      const debitRole = debit ? resolveCanonicalTieOutRole(db, debit.ledgerId, debit.id) : null;
+      const debitIsControl = Boolean(debit?.isControlAccount);
+      const debitOwnerValid = !debitIsControl || Boolean(
+        debit && debit.type === 'liability' && Boolean(debit.isActive) && !Boolean(debit.isContra) &&
+        normalizeOwnerModuleKey(debit.ownerModuleKey) === 'entry.pay' &&
+        (debitRole === 'PAYROLL_CLEARING' ||
+          /novated.*(pre.?tax|post.?tax|deduction).*clearing|payroll\s+clearing/i.test(`${debit.code || ''} ${debit.name || ''}`)) &&
+        (!debit.ownerModuleGuid || !contract.payrollModuleGuid ||
+          String(debit.ownerModuleGuid) === String(contract.payrollModuleGuid))
+      );
+      const valid =
+        moduleKey === 'entry.treasury' &&
+        Boolean(moduleGuid) &&
+        Number.isSafeInteger(expectedLedgerId) && expectedLedgerId > 0 &&
+        Number.isSafeInteger(expectedAmountCents) && expectedAmountCents > 0 &&
+        accountIds.length === 2 &&
+        rows.length === 2 &&
+        lines.length === 2 &&
+        bankAccountId !== debitAccountId &&
+        bank && debit && bankLine && debitLine &&
+        Number(bank.ledgerId) === expectedLedgerId &&
+        Number(debit.ledgerId) === expectedLedgerId &&
+        bank.type === 'asset' && Boolean(bank.isActive) && !Boolean(bank.isContra) &&
+        normalizeOwnerModuleKey(bank.ownerModuleKey) === 'entry.treasury' &&
+        /cash|bank|treasury|offset/i.test(`${bank.code || ''} ${bank.name || ''}`) &&
+        (!bank.ownerModuleGuid || String(bank.ownerModuleGuid) === String(moduleGuid)) &&
+        (!bankRole || bankRole === 'TREASURY_CASH') &&
+        ['asset', 'expense', 'liability'].includes(debit.type) &&
+        Boolean(debit.isActive) && !Boolean(debit.isContra) &&
+        debitOwnerValid &&
+        Number(debitLine.debitCents || 0) === expectedAmountCents &&
+        Number(debitLine.creditCents || 0) === 0 &&
+        Number(bankLine.debitCents || 0) === 0 &&
+        Number(bankLine.creditCents || 0) === expectedAmountCents;
+      if (!valid) {
+        throw makeControlError(
+          ErrorClass,
+          'Cross-module provider payment is restricted to a configured approved debit account and the mapped Treasury-owned bank control account.',
+          403,
+          'CROSS_MODULE_SETTLEMENT_FORBIDDEN',
+          {
+            nonRetryable: true,
+            channel,
+            moduleKey,
+            contractKind: contract.kind,
+            bankAccountId: bankAccountId || null,
+            debitAccountId: debitAccountId || null,
+          }
+        );
+      }
+      provenance.sourceModuleKey = moduleKey;
+      provenance.sourceModuleGuid = moduleGuid;
+      return provenance;
+    }
+
     if (contract?.kind === 'TREASURY_AP_PAYMENT_SETTLEMENT' || contract?.kind === 'TREASURY_AP_PAYMENT_RETURN') {
       const isReturn = contract.kind === 'TREASURY_AP_PAYMENT_RETURN';
       const apAccountId = Number(contract.apControlAccountId);

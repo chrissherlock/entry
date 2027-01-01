@@ -307,7 +307,7 @@ export function createPostingRulesService(db, ledger) {
     LEFT JOIN accounts ta ON ta.id = r.tax_account_id
   `;
 
-  function assertAccountValidForRule(ledgerId, accountId, label, moduleKey) {
+  function assertAccountValidForRule(ledgerId, accountId, label, moduleKey, eventType = '') {
     const id = Number(accountId);
     if (!Number.isInteger(id) || id <= 0) {
       throw new LedgerError(`${label} is required.`, 400);
@@ -333,7 +333,14 @@ export function createPostingRulesService(db, ledger) {
     }
     if (acc.isControlAccount) {
       const owner = normalizeOwnerModuleKey(acc.ownerModuleKey);
-      if (owner && (moduleKey === '*' || owner !== moduleKey)) {
+      const approvedProviderPaymentDebit =
+        label === 'Debit account' &&
+        eventType === 'treasury_provider_payment_posted' &&
+        moduleKey === 'entry.treasury' &&
+        owner === 'entry.pay' &&
+        acc.type === 'liability' &&
+        /novated.*(pre.?tax|post.?tax|deduction).*clearing|payroll\s+clearing/i.test(`${acc.code} ${acc.name}`);
+      if (owner && (moduleKey === '*' || owner !== moduleKey) && !approvedProviderPaymentDebit) {
         throw new LedgerError(
           `Cannot map ${label} "${acc.code} ${acc.name}" (Control Account owned by ${getOwnerModuleLabel(owner)}) to a posting rule for "${moduleKey}".`,
           403,
@@ -421,8 +428,8 @@ export function createPostingRulesService(db, ledger) {
     }
     const prio = Number.isInteger(Number(priority)) ? Number(priority) : 100;
 
-    assertAccountValidForRule(resolvedLedger.id, debitAccountId, 'Debit account', normModule);
-    assertAccountValidForRule(resolvedLedger.id, creditAccountId, 'Credit account', normModule);
+    assertAccountValidForRule(resolvedLedger.id, debitAccountId, 'Debit account', normModule, normEvent);
+    assertAccountValidForRule(resolvedLedger.id, creditAccountId, 'Credit account', normModule, normEvent);
     if (Number(debitAccountId) === Number(creditAccountId)) {
       throw new LedgerError('Debit account and Credit account must be different.', 400);
     }
@@ -436,11 +443,11 @@ export function createPostingRulesService(db, ledger) {
             400
           );
         }
-        assertAccountValidForRule(resolvedLedger.id, taxAccountId, 'Tax account', normModule);
+        assertAccountValidForRule(resolvedLedger.id, taxAccountId, 'Tax account', normModule, normEvent);
         cleanTaxAccountId = Number(taxAccountId);
       }
     } else if (taxAccountId) {
-      assertAccountValidForRule(resolvedLedger.id, taxAccountId, 'Tax account', normModule);
+      assertAccountValidForRule(resolvedLedger.id, taxAccountId, 'Tax account', normModule, normEvent);
       cleanTaxAccountId = Number(taxAccountId);
     }
 

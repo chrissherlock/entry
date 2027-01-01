@@ -9,17 +9,17 @@ import {
   validateBooksLedgerEventSchemaRegistry,
 } from '../../../src/models/shared/books-ledger-event-schema-registry.js';
 
-test('#1269 AC-02.2: the canonical Books registry composes exactly 72 immutable event/schema registrations', () => {
+test('#1269 AC-02.2: the canonical Books registry composes exactly 73 immutable event/schema registrations', () => {
   const result = validateBooksLedgerEventSchemaRegistry();
   assert.equal(result.valid, true, result.errors.join('\n'));
   assert.equal(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY_VERSION, '1.0.0');
-  assert.equal(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRATION_COUNT, 72);
-  assert.equal(result.counts.registrations, 72);
-  assert.equal(result.counts.supportedEventTypes, 71);
-  assert.equal(result.counts.uniqueEventTypes, 71);
-  assert.equal(result.counts.uniqueContractIds, 72);
-  assert.equal(result.counts.uniqueSchemaIds, 72);
-  assert.equal(Object.keys(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY).length, 72);
+  assert.equal(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRATION_COUNT, 73);
+  assert.equal(result.counts.registrations, 73);
+  assert.equal(result.counts.supportedEventTypes, 72);
+  assert.equal(result.counts.uniqueEventTypes, 72);
+  assert.equal(result.counts.uniqueContractIds, 73);
+  assert.equal(result.counts.uniqueSchemaIds, 73);
+  assert.equal(Object.keys(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY).length, 73);
 
   const registeredTypes = [...new Set(Object.values(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY)
     .map((entry) => entry.eventType))].sort();
@@ -28,7 +28,7 @@ test('#1269 AC-02.2: the canonical Books registry composes exactly 72 immutable 
 
 test('#1269 AC-02.2: exact pair keys are canonical, unique and do not alias versions or event-name variants', () => {
   const keys = Object.keys(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY);
-  assert.equal(new Set(keys).size, 72);
+  assert.equal(new Set(keys).size, 73);
   for (const eventType of SUPPORTED_LEDGER_EVENT_TYPES) {
     const registration = BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY[booksLedgerEventSchemaPairKey(eventType, 1)];
     assert.ok(registration, `missing ${eventType}/1`);
