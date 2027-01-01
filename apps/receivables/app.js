@@ -25,6 +25,7 @@ export function createReceivablesApp({
   requireAuth,
   requireAppAccess = null,
   getLedgerId = null,
+  resolveModuleGuid = null,
   resolveEntryLedger = null,
   resolveEntryTax = null,
   idempotencyTtlMs,
@@ -787,12 +788,7 @@ export function createReceivablesApp({
   router.post('/api/v1/outbox/dispatch', async (req, res) => {
     try {
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
-      const modules = req.system?.modules || req.ctx?.system?.modules || [];
-      const moduleRow = modules.find((m) => m.moduleType === 'receivables' || m.moduleKey === 'entry.books.ar');
-      // Never let a caller choose the producer GUID that the dispatcher signs.
-      // In catalog mode this comes from the system's registered module record;
-      // single-database mode may legitimately have no module GUID.
-      const moduleGuid = moduleRow?.moduleGuid || null;
+      const moduleGuid = resolveModuleGuid(req, 'receivables');
       // Preserve the initiating principal for attribution and ledger scope.
       // Books separately verifies the first-party module HMAC before posting.
       const authHeaders = {};
