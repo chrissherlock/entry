@@ -11,7 +11,10 @@ import {
   resolveRegisteredCustomEventProducerOwner,
   SUPPORTED_LEDGER_EVENT_TYPES,
 } from '../../../src/models/accounting/ledger-events.js';
-import { booksLedgerEventSchemaPairKey } from '../../../src/models/shared/books-ledger-event-schema-registry.js';
+import {
+  booksLedgerEventSchemaPairKey,
+  findBooksLedgerEventSchemaRegistration,
+} from '../../../src/models/shared/books-ledger-event-schema-registry.js';
 import {
   buildLedgerEventPayloadSchema,
   validateAccountingCommandPayload,
@@ -191,17 +194,26 @@ test('#1269 AC-03.1: Books resolves schemas only for exact ACTIVE event-name/ver
 
 test('#1269 AC-03.1: registered custom event names resolve only to their exact ACTIVE producer owner', () => {
   const eventType = 'custom.entry.loan.commitment_fee_adjusted';
+  const schema = Object.freeze({
+    $id: 'entry://schemas/custom/entry.loan/commitment-fee-adjusted/v1',
+    type: 'object',
+    additionalProperties: false,
+  });
   const registration = Object.freeze({
     eventType,
     eventVersion: 1,
     lifecycleStatus: 'ACTIVE',
     businessOwner: 'entry.loan',
     producers: Object.freeze([Object.freeze({ module: 'entry.loan' })]),
+    schema,
   });
   const registry = Object.freeze({
     [booksLedgerEventSchemaPairKey(eventType, 1)]: registration,
   });
 
+  assert.equal(findBooksLedgerEventSchemaRegistration(eventType, 1, registry), registration);
+  assert.equal(findBooksLedgerEventSchemaRegistration(eventType, 2, registry), null);
+  assert.equal(findBooksLedgerEventSchemaRegistration(`${eventType} `, 1, registry), null);
   assert.equal(resolveRegisteredCustomEventProducerOwner(eventType, 1, registry), 'entry.loan');
   assert.equal(resolveRegisteredCustomEventProducerOwner(`${eventType} `, 1, registry), null);
   assert.equal(resolveRegisteredCustomEventProducerOwner(eventType, 2, registry), null);
