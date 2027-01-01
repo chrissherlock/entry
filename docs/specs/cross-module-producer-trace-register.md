@@ -5,14 +5,14 @@
 
 ## 1. Summary Counts (Verified Against `main`)
 
-| Interaction Class | Total | Verified Production Producer/Caller | Handler-Only / No First-Party Caller |
+| Interaction Class | Total | Source-backed Producer/Caller Path | Handler-Only / No First-Party Caller |
 |---|---:|---:|---:|
 | Books commands (`POST /api/v1/accounting/commands`) | 6 | 1 (`journal.post_external` via Payroll) | 5 (external API commands) |
 | Books supported ledger events (`POST /api/v1/ledger-events`) | 68 | 48 | 20 (receiver vocabulary only) |
 | Distinct non-posting interactions (queries, acknowledgements, handoffs, Tax read-only, Stock direct, Catalog promotion) | 9 | 8 | 1 (`ingestLoanInterestSummary`) |
 | **Total tracked interactions** | **83** | **57** | **26** |
 
-Counts are derived from `src/models/shared/interaction-contract-registry.js` version `2.3.0`: 68 `SUPPORTED_LEDGER_EVENT_TYPES` entries comprise 48 non-null production `sourcePath` traces and 20 receiver-only declarations. The totals include the six command contracts and nine distinct non-posting interactions; a source declaration is not treated as a production producer unless its trace identifies a source path.
+Counts are derived from `src/models/shared/interaction-contract-registry.js` version `2.3.0`: 68 `SUPPORTED_LEDGER_EVENT_TYPES` entries comprise 48 non-null sourcePath declarations and 20 receiver-only declarations. The 48 source-backed event declarations split into 23 IMPLEMENTED production paths and 25 PARTIAL paths. A non-null sourcePath alone does not prove a mounted production route or outbox delivery; the event disposition is authoritative. The totals include six command contracts and nine distinct non-posting interactions.
 
 ## 2. Reconciled Registry Discrepancies
 

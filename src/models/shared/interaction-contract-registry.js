@@ -108,9 +108,9 @@ const COMMAND_CALLER_TRACE = Object.freeze({
 });
 
 /**
- * Verified source-level producer trace for all 68 SUPPORTED_LEDGER_EVENT_TYPES (#1197 AC-01.1a, AC-02.1).
- * Entries with sourcePath: null are receiver-side handler/vocabulary declarations with NO verified
- * production producer in apps/ (never counted as active producers).
+ * Source-backed producer trace for all 68 SUPPORTED_LEDGER_EVENT_TYPES (#1197 AC-01.1a, AC-02.1).
+ * A non-null sourcePath proves a source declaration only; disposition distinguishes IMPLEMENTED
+ * production paths from PARTIAL service-level/unmounted paths. sourcePath: null is receiver-only.
  */
 const EVENT_PRODUCER_TRACE = Object.freeze({
   // Leasing (14 active producers, 6 handler-only vocabulary entries)
@@ -135,12 +135,12 @@ const EVENT_PRODUCER_TRACE = Object.freeze({
   LEASE_NOVATED_OPENING_RECORDED: { sourcePath: 'apps/leasing/novated-opening.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
   LEASE_NOVATED_OPENING_REVERSED: { sourcePath: 'apps/leasing/novated-opening.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
 
-  // Treasury (7 active producers, 2 handler-only vocabulary entries)
+  // Treasury (5 Books outbox producers; 2 service-level direct Books callbacks not mounted; 2 handler-only entries)
   TREASURY_OPENING_RECORDED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1133' },
   TREASURY_TRANSFER_SETTLED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   TREASURY_AR_RECEIPT_SETTLED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1042' },
-  TREASURY_AP_PAYMENT_SETTLED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1042' },
-  TREASURY_AP_PAYMENT_RETURNED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1042' },
+  TREASURY_AP_PAYMENT_SETTLED: { sourcePath: 'apps/treasury/service.js', outboxTable: null, disposition: 'PARTIAL', followUpIssue: '#1111' },
+  TREASURY_AP_PAYMENT_RETURNED: { sourcePath: 'apps/treasury/service.js', outboxTable: null, disposition: 'PARTIAL', followUpIssue: '#1042' },
   TREASURY_BANK_FEE_POSTED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   TREASURY_INTEREST_EARNED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   TREASURY_DEPOSIT_PLACED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1133' },
@@ -270,7 +270,11 @@ const eventRecords = SUPPORTED_LEDGER_EVENT_TYPES.map((eventType) => {
       owner: owner || 'external-or-books-internal',
       sourcePath: trace?.sourcePath || null,
       outboxTable: trace?.outboxTable || null,
-      sourceStatus: hasProducer ? 'verified-production-producer' : 'receiver-handler-only-no-producer',
+      sourceStatus: !hasProducer
+        ? 'receiver-handler-only-no-producer'
+        : trace?.disposition === 'IMPLEMENTED'
+          ? 'verified-production-producer'
+          : `source-backed-${String(trace?.disposition || 'PARTIAL').toLowerCase()}`,
     }),
     receiver: freeze({
       owner: 'entry.books',
@@ -593,7 +597,9 @@ export function validateInteractionContractInventory({ repoRoot = DEFAULT_REPO_R
       events: eventRecords.length,
       nonPosting: nonPostingInteractionRecords.length,
       total: INTERACTION_CONTRACT_REGISTRY.length,
-      verifiedProducers: eventRecords.filter((c) => c.producer.sourcePath !== null).length,
+      sourceBackedProducers: eventRecords.filter((c) => c.producer.sourcePath !== null).length,
+      verifiedProducers: eventRecords.filter((c) => c.producer.sourcePath !== null && c.disposition === 'IMPLEMENTED').length,
+      partialProducers: eventRecords.filter((c) => c.producer.sourcePath !== null && c.disposition === 'PARTIAL').length,
       handlerOnlyEvents: eventRecords.filter((c) => c.producer.sourcePath === null).length,
       implemented: INTERACTION_CONTRACT_REGISTRY.filter((c) => c.disposition === 'IMPLEMENTED').length,
       partial: INTERACTION_CONTRACT_REGISTRY.filter((c) => c.disposition === 'PARTIAL').length,
