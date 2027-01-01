@@ -15,7 +15,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
-export function createInvestmentsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, getLedgerId } = {}) {
+export function createInvestmentsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, getLedgerId, resolveModuleGuid = null } = {}) {
   const router = express.Router();
   const dbCache = new Map();
 
@@ -36,6 +36,9 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
 
   function handleError(res, req, err) {
     if (err instanceof InvestmentsError) {
+      return res.status(err.status).json({ error: err.message, code: err.code, requestId: req.requestId || null });
+    }
+    if (Number.isInteger(err?.status) && err?.code) {
       return res.status(err.status).json({ error: err.message, code: err.code, requestId: req.requestId || null });
     }
     return res.status(500).json({ error: err?.message || 'Internal investments error', requestId: req.requestId || null });
@@ -118,7 +121,8 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
       const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
-      res.json(await getContext(req).service.dispatchInvestmentsOutbox({ erpBooksBaseUrl: baseUrl, authHeaders, ledgerId }));
+      const moduleGuid = resolveModuleGuid(req, 'investments');
+      res.json(await getContext(req).service.dispatchInvestmentsOutbox({ erpBooksBaseUrl: baseUrl, authHeaders, ledgerId, moduleGuid }));
     } catch (err) {
       if (err instanceof UntrustedServiceUrlError) {
         return res.status(err.status).json({ error: { code: err.code, message: err.message } });
