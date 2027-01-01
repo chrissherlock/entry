@@ -160,7 +160,7 @@ export function createLedgerEventsRouter({
         idempotencyKey,
       }
     );
-    const eventProducer = resolveEventNamespaceOwner(body.eventType);
+    const eventProducer = resolveEventNamespaceOwner(body.eventType, eventVersion);
     const canonicalSource = resolveCanonicalModuleId(sourceSystem, { allowExternal: false });
     const authenticatedModuleEvent = Boolean(
       verifiedModuleProducer && eventProducer && canonicalSource === eventProducer
