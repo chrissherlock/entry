@@ -247,6 +247,17 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     assert.ok(modificationRes.data.outboxEvent?.outboxEventId > 0);
     assert.equal(modificationRes.data.outboxEvent.eventType, 'LOAN_MODIFIED_OR_EXTINGUISHED');
 
+    // Clear the new tranche's earlier opening event first. Shared outbox delivery
+    // preserves per-aggregate order, so later events on that facility are not eligible
+    // until this predecessor has been acknowledged by Books.
+    const openingDispatch = await reqJson(base, 'POST', '/loans/api/v1/outbox/dispatch', {
+      cookie,
+      body: { erpBooksBaseUrl: base },
+    });
+    assert.equal(openingDispatch.status, 200);
+    assert.equal(openingDispatch.data.postedCount, 1);
+    assert.equal(openingDispatch.data.results[0].eventType, 'LOAN_OPENING_RECORDED');
+
     const unmappedLoanDispatch = await reqJson(base, 'POST', '/loans/api/v1/outbox/dispatch', {
       cookie,
       body: { erpBooksBaseUrl: base },
