@@ -3097,3 +3097,15 @@ These are separate facts, not alternate descriptions of one “project cost” e
 The canonical Books event-schema registry is source-controlled at `src/models/shared/books-ledger-event-schema-registry.js`. It composes the five domain-owned artifact sets (Leasing 20; Treasury and Loans 15; Payables and Receivables 10; Stock 8; Payroll, Projects, Investments, Assets and operational 15) into 68 exact `(eventType, eventVersion: 1)` registrations. Each registration has a stable contract ID, unique schema ID, artifact locator, canonical SHA-256 digest, accountable business owner, producer evidence (or an explicitly empty producer list for `DECLARED_ONLY`), Books receiver boundary, lifecycle and implementation status. The aggregate validator checks completeness against `SUPPORTED_LEDGER_EVENT_TYPES`, global uniqueness and artifact integrity.
 
 This registry is the authoritative published contract inventory and governs production event acceptance through exact `(eventType,eventVersion)` lookup under #1269 AC-03.1. AC-03.2 verifies that unknown/unregistered pairs are rejected before inbox/journal side effects. Posting Rules remain independent accounting mappings and cannot create schema registrations. Posting Rules remain independent accounting mappings and cannot create schema registrations.
+
+## Projects ↔ Books cost/WIP contract decision — #1181 AC-02
+
+The canonical business contract is [Projects-to-Books Project Cost and WIP Business Contract](projects-books-cost-wip-business-contract.md).
+
+The interaction is not one generic "project WIP" posting:
+- Project cost allocation is source-linked attribution of a cost already recognised by its authoritative source; it must not duplicate the source cash/AP/inventory/payroll credit.
+- CIP, billable cost-WIP accumulation/release, and PoC contract-asset/liability revaluation are distinct business facts.
+- `PROJECT_WIP_RECOGNIZED` is not an approved canonical event.
+- The current `PROJECT_COST_ALLOCATED` v1 payload is non-conformant because it omits source-posting identity and currency; v2 contract adoption and mounted receiver enforcement remain AC-03 work.
+
+This decision does not absorb Payables→Projects (#1115), Stock→Projects (#1116), Projects→Assets (#1114), or Projects→Receivables (#1117).
