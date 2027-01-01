@@ -21,15 +21,15 @@ function deepFreeze(value) {
   return value;
 }
 
-function registration({ contractId, eventType, schemaId, schemaSha256, businessOwner, implementationStatus, producers, evidence, schema }) {
+function registration({ contractId, eventType, eventVersion = 1, exportKey = eventType, schemaId, schemaSha256, businessOwner, implementationStatus, producers, evidence, schema }) {
   return deepFreeze({
     contractId,
     eventType,
-    eventVersion: 1,
+    eventVersion,
     schemaId,
     schemaArtifact: {
       path: ARTIFACT_PATH,
-      exportName: `PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATIONS[${JSON.stringify(eventType)}].schema`,
+      exportName: `PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATIONS[${JSON.stringify(exportKey)}].schema`,
     },
     schemaSha256,
     businessOwner,
@@ -51,10 +51,10 @@ function registration({ contractId, eventType, schemaId, schemaSha256, businessO
   });
 }
 
-function schema(eventType, properties = {}, required = [], additionalProperties = false) {
+function schema(eventType, properties = {}, required = [], additionalProperties = false, version = 1) {
   const slug = eventType.toLowerCase().replaceAll('_', '.').replace(/^investment\./, 'investments.');
   return {
-    $id: `entry://schemas/books/ledger-event/${slug}/v1`,
+    $id: `entry://schemas/books/ledger-event/${slug}/v${version}`,
     type: 'object',
     additionalProperties,
     required,
@@ -111,6 +111,156 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
       effectiveTreatment: { type: 'string', minLength: 1 },
       amountCents: { type: 'integer', minimum: 1 },
     }, ['projectId', 'wbsElementId', 'costEntryId', 'costType', 'effectiveTreatment', 'amountCents']),
+  }),
+
+  PROJECT_COST_ALLOCATED_V2: registration({
+    contractId: 'books.event.projects.cost.allocated.v2',
+    eventType: 'PROJECT_COST_ALLOCATED',
+    eventVersion: 2,
+    exportKey: 'PROJECT_COST_ALLOCATED_V2',
+    schemaId: 'entry://schemas/books/ledger-event/project.cost.allocated/v2',
+    schemaSha256: '0b3e1eebd57aefb64628313ac3d6e8213e2de930a0a7b528c594f21395f7ec7a',
+    businessOwner: 'entry.projects',
+    implementationStatus: 'IMPLEMENTED',
+    producers: [{
+      module: 'entry.projects',
+      sourcePath: 'apps/projects/service.js',
+      sourceActionRef: 'projects.cost_entry.record',
+      outboxTable: 'project_events_outbox',
+    }],
+    evidence: [
+      'apps/projects/service.js::recordCostEntry()',
+      'src/models/accounting/ledger-events.js::createLedgerEventsService().buildPostingLinesForEvent()',
+      'test/integration/cross-module/projects-books-ac03-production-boundary.test.js',
+    ],
+    schema: schema('PROJECT_COST_ALLOCATED', {
+      projectId: { type: 'integer', minimum: 1 },
+      wbsElementId: { type: 'integer', minimum: 1 },
+      costEntryId: { type: 'integer', minimum: 1 },
+      costType: { type: 'string', minLength: 1 },
+      effectiveTreatment: { type: 'string', enum: ['CAPITALIZE_TO_CIP', 'EXPENSE_IMMEDIATE', 'ACCUMULATE_CLIENT_WIP'] },
+      amountCents: { type: 'integer', minimum: 1 },
+      currency: { type: 'string', pattern: '^[A-Z]{3}$' },
+      effectiveDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+      sourceModuleKey: { type: 'string', minLength: 1 },
+      sourceRecordRef: { type: 'string', minLength: 1 },
+      sourceBooksEventId: { type: 'string', minLength: 1 },
+      allocationIdentity: { type: 'string', minLength: 1 },
+      allocationRevision: { type: 'integer', minimum: 1 },
+      originalEventId: { type: 'string' },
+      correctionSequence: { type: 'integer', minimum: 0 },
+    }, ['projectId', 'wbsElementId', 'costEntryId', 'costType', 'effectiveTreatment', 'amountCents', 'currency', 'effectiveDate', 'sourceModuleKey', 'sourceRecordRef', 'sourceBooksEventId', 'allocationIdentity', 'allocationRevision'], false, 2),
+  }),
+
+  PROJECT_BILLABLE_WIP_ACCUMULATED: registration({
+    contractId: 'books.event.projects.billable_wip.accumulated.v1',
+    eventType: 'PROJECT_BILLABLE_WIP_ACCUMULATED',
+    schemaId: 'entry://schemas/books/ledger-event/project.billable.wip.accumulated/v1',
+    schemaSha256: '2c0e5bb2e4210eee69f890e28e0098a6ebb9f2d4f8aff649eaa81c40ac0245b2',
+    businessOwner: 'entry.projects',
+    implementationStatus: 'IMPLEMENTED',
+    producers: [{
+      module: 'entry.projects',
+      sourcePath: 'apps/projects/service.js',
+      sourceActionRef: 'projects.billable_wip.accumulate',
+      outboxTable: 'project_events_outbox',
+    }],
+    evidence: [
+      'apps/projects/service.js::accumulateBillableWip()',
+      'src/models/accounting/ledger-events.js::createLedgerEventsService().buildPostingLinesForEvent()',
+      'test/integration/cross-module/projects-books-ac03-production-boundary.test.js',
+    ],
+    schema: schema('PROJECT_BILLABLE_WIP_ACCUMULATED', {
+      projectId: { type: 'integer', minimum: 1 },
+      wbsElementId: { type: 'integer', minimum: 1 },
+      costEntryId: { type: 'integer', minimum: 1 },
+      amountCents: { type: 'integer', minimum: 1 },
+      currency: { type: 'string', pattern: '^[A-Z]{3}$' },
+      effectiveDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+      sourceModuleKey: { type: 'string', minLength: 1 },
+      sourceRecordRef: { type: 'string', minLength: 1 },
+      sourceBooksEventId: { type: 'string', minLength: 1 },
+      operationIdentity: { type: 'string', minLength: 1 },
+      operationRevision: { type: 'integer', minimum: 1 },
+      originalEventId: { type: 'string' },
+      correctionSequence: { type: 'integer', minimum: 0 },
+    }, ['projectId', 'wbsElementId', 'costEntryId', 'amountCents', 'currency', 'effectiveDate', 'sourceModuleKey', 'sourceRecordRef', 'sourceBooksEventId', 'operationIdentity', 'operationRevision']),
+  }),
+
+  PROJECT_BILLABLE_WIP_RELEASED: registration({
+    contractId: 'books.event.projects.billable_wip.released.v1',
+    eventType: 'PROJECT_BILLABLE_WIP_RELEASED',
+    schemaId: 'entry://schemas/books/ledger-event/project.billable.wip.released/v1',
+    schemaSha256: 'e7a6d030bc3624228b26c6678c70b0ac0c52e695336590f2536c31756b2ad141',
+    businessOwner: 'entry.projects',
+    implementationStatus: 'IMPLEMENTED',
+    producers: [{
+      module: 'entry.projects',
+      sourcePath: 'apps/projects/service.js',
+      sourceActionRef: 'projects.billable_wip.release',
+      outboxTable: 'project_events_outbox',
+    }],
+    evidence: [
+      'apps/projects/service.js::releaseBillableWip()',
+      'src/models/accounting/ledger-events.js::createLedgerEventsService().buildPostingLinesForEvent()',
+      'test/integration/cross-module/projects-books-ac03-production-boundary.test.js',
+    ],
+    schema: schema('PROJECT_BILLABLE_WIP_RELEASED', {
+      projectId: { type: 'integer', minimum: 1 },
+      wbsElementId: { type: 'integer', minimum: 1 },
+      costEntryId: { type: 'integer', minimum: 1 },
+      accumulationReference: { type: 'string', minLength: 1 },
+      amountCents: { type: 'integer', minimum: 1 },
+      currency: { type: 'string', pattern: '^[A-Z]{3}$' },
+      effectiveDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+      sourceModuleKey: { type: 'string', minLength: 1 },
+      sourceRecordRef: { type: 'string', minLength: 1 },
+      sourceBooksEventId: { type: 'string', minLength: 1 },
+      operationIdentity: { type: 'string', minLength: 1 },
+      operationRevision: { type: 'integer', minimum: 1 },
+      originalEventId: { type: 'string' },
+      correctionSequence: { type: 'integer', minimum: 0 },
+    }, ['projectId', 'wbsElementId', 'costEntryId', 'accumulationReference', 'amountCents', 'currency', 'effectiveDate', 'sourceModuleKey', 'sourceRecordRef', 'sourceBooksEventId', 'operationIdentity', 'operationRevision']),
+  }),
+
+  PROJECT_POC_REVALUED: registration({
+    contractId: 'books.event.projects.poc.revalued.v1',
+    eventType: 'PROJECT_POC_REVALUED',
+    schemaId: 'entry://schemas/books/ledger-event/project.poc.revalued/v1',
+    schemaSha256: 'ecf30f07f4db950f6bdfe4ffbf7aaf73ab657286de35ca18d81607eb73c8a89d',
+    businessOwner: 'entry.projects',
+    implementationStatus: 'IMPLEMENTED',
+    producers: [{
+      module: 'entry.projects',
+      sourcePath: 'apps/projects/service.js',
+      sourceActionRef: 'projects.poc.revalue',
+      outboxTable: 'project_events_outbox',
+    }],
+    evidence: [
+      'apps/projects/service.js::revaluePercentageOfCompletion()',
+      'src/models/accounting/ledger-events.js::createLedgerEventsService().buildPostingLinesForEvent()',
+      'test/integration/cross-module/projects-books-ac03-production-boundary.test.js',
+    ],
+    schema: schema('PROJECT_POC_REVALUED', {
+      projectId: { type: 'integer', minimum: 1 },
+      valuationPeriod: { type: 'string', pattern: '^\\d{4}-\\d{2}$' },
+      asOfDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+      measurementMethod: { type: 'string', enum: ['COST_TO_COST'] },
+      eligibleCostCents: { type: 'integer', minimum: 0 },
+      estimatedTotalCostCents: { type: 'integer', minimum: 1 },
+      transactionPriceCents: { type: 'integer', minimum: 0 },
+      cumulativeEarnedRevenueCents: { type: 'integer', minimum: 0 },
+      cumulativeBillingsCents: { type: 'integer', minimum: 0 },
+      contractAssetCents: { type: 'integer', minimum: 0 },
+      contractLiabilityCents: { type: 'integer', minimum: 0 },
+      currency: { type: 'string', pattern: '^[A-Z]{3}$' },
+      effectiveDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+      amountCents: { type: 'integer', minimum: 1 },
+      valuationRevision: { type: 'integer', minimum: 1 },
+      operationIdentity: { type: 'string', minLength: 1 },
+      originalEventId: { type: 'string' },
+      correctionSequence: { type: 'integer', minimum: 0 },
+    }, ['projectId', 'valuationPeriod', 'asOfDate', 'measurementMethod', 'eligibleCostCents', 'estimatedTotalCostCents', 'transactionPriceCents', 'cumulativeEarnedRevenueCents', 'cumulativeBillingsCents', 'contractAssetCents', 'contractLiabilityCents', 'currency', 'effectiveDate', 'valuationRevision', 'operationIdentity']),
   }),
 
   PROJECT_WIP_RECOGNIZED: registration({

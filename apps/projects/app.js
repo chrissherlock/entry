@@ -129,7 +129,63 @@ export function createProjectsApp({ express, dataDir, inMemory = false, resolveS
 
   router.post('/api/v1/projects/:id/costs', authMw, (req, res) => {
     try {
-      res.status(201).json(getContext(req).service.recordCostEntry({ ...(req.body ?? {}), projectId: req.params.id, actor: req.user }));
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : Number(req.body?.ledgerId || 1);
+      const result = getContext(req).service.recordCostEntry({
+        ...(req.body ?? {}),
+        projectId: req.params.id,
+        idempotencyKey: req.headers['idempotency-key'] || '',
+        ledgerId: Number.isSafeInteger(ledgerId) && ledgerId > 0 ? ledgerId : 1,
+        actor: req.user,
+      });
+      res.status(201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/projects/:id/wip/accumulate', authMw, (req, res) => {
+    try {
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : Number(req.body?.ledgerId || 1);
+      const result = getContext(req).service.accumulateBillableWip({
+        ...(req.body ?? {}),
+        projectId: req.params.id,
+        idempotencyKey: req.headers['idempotency-key'] || '',
+        ledgerId: Number.isSafeInteger(ledgerId) && ledgerId > 0 ? ledgerId : 1,
+        actor: req.user,
+      });
+      res.status(201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/projects/:id/wip/release', authMw, (req, res) => {
+    try {
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : Number(req.body?.ledgerId || 1);
+      const result = getContext(req).service.releaseBillableWip({
+        ...(req.body ?? {}),
+        projectId: req.params.id,
+        idempotencyKey: req.headers['idempotency-key'] || '',
+        ledgerId: Number.isSafeInteger(ledgerId) && ledgerId > 0 ? ledgerId : 1,
+        actor: req.user,
+      });
+      res.status(201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/projects/:id/poc/revalue', authMw, (req, res) => {
+    try {
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : Number(req.body?.ledgerId || 1);
+      const result = getContext(req).service.revaluePercentageOfCompletion({
+        ...(req.body ?? {}),
+        projectId: req.params.id,
+        idempotencyKey: req.headers['idempotency-key'] || '',
+        ledgerId: Number.isSafeInteger(ledgerId) && ledgerId > 0 ? ledgerId : 1,
+        actor: req.user,
+      });
+      res.status(201).json(result);
     } catch (err) {
       handleError(res, req, err);
     }

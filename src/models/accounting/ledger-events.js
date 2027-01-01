@@ -1952,12 +1952,121 @@ export function createLedgerEventsService(db, ledger) {
       ];
     }
 
-    if (eventType === 'PROJECT_COST_ALLOCATED' || eventType === 'PROJECT_WIP_RECOGNIZED') {
-      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset', 'expense'], /wip|work\s+in\s+progress|project|expense/i, 'Project WIP / Cost Account');
-      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'liability'], /cash|bank|payable|clearing/i, 'Cash / Payable Account');
+    if (eventType === 'PROJECT_WIP_RECOGNIZED') {
+      throw new LedgerError(
+        'PROJECT_WIP_RECOGNIZED is retired as an ambiguous umbrella event; use PROJECT_BILLABLE_WIP_ACCUMULATED, PROJECT_BILLABLE_WIP_RELEASED or PROJECT_POC_REVALUED.',
+        422,
+        'PROJECT_EVENT_TYPE_RETIRED',
+        { eventType, nonRetryable: true }
+      );
+    }
+
+    const resolveProjectSourceCostLine = (sourceBooksEventId, expectedAmountCents) => {
+      const sourceId = Number(sourceBooksEventId);
+      if (!Number.isSafeInteger(sourceId) || sourceId <= 0) {
+        throw new LedgerError('Project sourceBooksEventId must identify an accepted Books ledger event.', 422, 'PROJECT_SOURCE_POSTING_REQUIRED', { nonRetryable: true });
+      }
+      const sourceEvent = db.prepare(
+        'SELECT id, ledger_id AS ledgerId, journal_entry_id AS journalEntryId, event_type AS eventType FROM ledger_events_inbox WHERE id = ? AND ledger_id = ?'
+      ).get(sourceId, Number(ledgerId));
+      if (!sourceEvent) {
+        throw new LedgerError('Project source books event was not found in this ledger.', 409, 'PROJECT_SOURCE_POSTING_NOT_FOUND', { sourceBooksEventId: sourceId, nonRetryable: true });
+      }
+      const sourceLines = db.prepare(
+        `SELECT jl.account_id AS accountId, jl.debit_cents AS debitCents, jl.credit_cents AS creditCents,
+                a.code, a.name, a.type, a.is_active AS isActive
+         FROM journal_lines jl JOIN accounts a ON a.id = jl.account_id
+         WHERE jl.entry_id = ? ORDER BY jl.id ASC`
+      ).all(Number(sourceEvent.journalEntryId));
+      const debitLines = sourceLines.filter((line) => Number(line.debitCents) > 0 && line.type === 'expense');
+      const sourceLine = debitLines.length === 1 ? debitLines[0] : debitLines.find((line) => Number(line.debitCents) === Number(expectedAmountCents));
+      if (!sourceLine) {
+        throw new LedgerError('Project source posting does not contain an identifiable source cost line.', 409, 'PROJECT_SOURCE_COST_LINE_NOT_FOUND', { sourceBooksEventId: sourceId, nonRetryable: true });
+      }
+      if (Number(sourceLine.debitCents) !== Number(expectedAmountCents)) {
+        throw new LedgerError('Project allocation amount does not match the recognised source cost amount.', 422, 'PROJECT_SOURCE_AMOUNT_MISMATCH', { expectedAmountCents: Number(sourceLine.debitCents), actualAmountCents: Number(expectedAmountCents), nonRetryable: true });
+      }
+      return {
+        sourceEventId: sourceId,
+        sourceAccount: sourceLines.find((line) => Number(line.accountId) === Number(sourceLine.accountId)),
+      };
+    };
+
+    if (eventType === 'PROJECT_COST_ALLOCATED') {
+      // v1 compatibility path: legacy producer without source identity.
+      if (!payload.sourceBooksEventId) {
+        const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset', 'expense'], /wip|work\s+in\s+progress|project|expense/i, 'Project WIP / Cost Account');
+        const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'liability'], /cash|bank|payable|clearing/i, 'Cash / Payable Account');
+        return [
+          { accountId: debitAcc.id, debit: amountDec, credit: '0' },
+          { accountId: creditAcc.id, debit: '0', credit: amountDec },
+        ];
+      }
+      const { sourceAccount } = resolveProjectSourceCostLine(payload.sourceBooksEventId, amountCents);
+      if (payload.effectiveTreatment === 'CAPITALIZE_TO_CIP') {
+        const cipAcc = resolveAccountByIdOrFallback(ledgerId, null, ['asset'], /project\s*(wip|cip)|work\s+in\s+progress|capital\s+work/i, 'Project CIP / WIP Asset Account');
+        return [
+          { accountId: cipAcc.id, debit: amountDec, credit: '0' },
+          { accountId: sourceAccount.accountId, debit: '0', credit: amountDec },
+        ];
+      }
+      if (payload.effectiveTreatment === 'ACCUMULATE_CLIENT_WIP') {
+        const wipAcc = resolveAccountByIdOrFallback(ledgerId, null, ['asset'], /contract\s+asset|client\s+wip|work\s+in\s+progress|wip/i, 'Client Billable WIP / Contract Asset Account');
+        return [
+          { accountId: wipAcc.id, debit: amountDec, credit: '0' },
+          { accountId: sourceAccount.accountId, debit: '0', credit: amountDec },
+        ];
+      }
+      const expenseAcc = resolveAccountByIdOrFallback(ledgerId, null, ['expense'], /project.*cost|job\s+cost|cost\s+of\s+sales|expense/i, 'Project Cost Expense Account');
       return [
-        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
-        { accountId: creditAcc.id, debit: '0', credit: amountDec },
+        { accountId: expenseAcc.id, debit: amountDec, credit: '0' },
+        { accountId: sourceAccount.accountId, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'PROJECT_BILLABLE_WIP_ACCUMULATED') {
+      const { sourceAccount } = resolveProjectSourceCostLine(payload.sourceBooksEventId, amountCents);
+      const wipAcc = resolveAccountByIdOrFallback(ledgerId, null, ['asset'], /contract\s+asset|client\s+wip|work\s+in\s+progress|wip/i, 'Client Billable WIP / Contract Asset Account');
+      return [
+        { accountId: wipAcc.id, debit: amountDec, credit: '0' },
+        { accountId: sourceAccount.accountId, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'PROJECT_BILLABLE_WIP_RELEASED') {
+      const wipAcc = resolveAccountByIdOrFallback(ledgerId, null, ['asset'], /contract\s+asset|client\s+wip|work\s+in\s+progress|wip/i, 'Client Billable WIP / Contract Asset Account');
+      const costAcc = resolveAccountByIdOrFallback(ledgerId, null, ['expense'], /cost\s+of\s+sales|contract\s+cost|project.*cost|expense/i, 'Cost of Sales / Contract Cost Account');
+      return [
+        { accountId: costAcc.id, debit: amountDec, credit: '0' },
+        { accountId: wipAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'PROJECT_POC_REVALUED') {
+      const contractAssetCents = Number(payload.contractAssetCents);
+      const contractLiabilityCents = Number(payload.contractLiabilityCents);
+      if (contractAssetCents > 0 && contractLiabilityCents > 0) {
+        throw new LedgerError('PoC valuation cannot be both a contract asset and contract liability at the same time.', 422, 'INVALID_PROJECT_POC_POSITION', { nonRetryable: true });
+      }
+      if (!String(payload.valuationPeriod || '').startsWith(String(payload.asOfDate || '').slice(0, 7))) {
+        throw new LedgerError('PoC valuationPeriod must match the asOfDate period.', 422, 'INVALID_PROJECT_POC_PERIOD', { nonRetryable: true });
+      }
+      const netPositionCents = contractAssetCents - contractLiabilityCents;
+      if (netPositionCents === 0) {
+        throw new LedgerError('PoC revaluation must change the contract asset/liability position.', 422, 'INVALID_PROJECT_POC_ZERO_POSITION', { nonRetryable: true });
+      }
+      const revenueAcc = resolveAccountByIdOrFallback(ledgerId, null, ['income'], /revenue|contract\s+income|sales/i, 'Project Contract Revenue Account');
+      if (netPositionCents > 0) {
+        const assetAcc = resolveAccountByIdOrFallback(ledgerId, null, ['asset'], /contract\s+asset|unbilled\s+revenue|wip/i, 'Contract Asset Account');
+        return [
+          { accountId: assetAcc.id, debit: formatCentsToDecimal(netPositionCents), credit: '0' },
+          { accountId: revenueAcc.id, debit: '0', credit: formatCentsToDecimal(netPositionCents) },
+        ];
+      }
+      const liabilityAcc = resolveAccountByIdOrFallback(ledgerId, null, ['liability'], /contract\s+liability|deferred\s+revenue|unearned/i, 'Contract Liability Account');
+      return [
+        { accountId: revenueAcc.id, debit: formatCentsToDecimal(-netPositionCents), credit: '0' },
+        { accountId: liabilityAcc.id, debit: '0', credit: formatCentsToDecimal(-netPositionCents) },
       ];
     }
 

@@ -182,6 +182,11 @@ function ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColum
     catch (error) { if (!/duplicate column name/i.test(String(error?.message || error))) throw error; }
     columns = getTableColumns(db, tableName);
   }
+  if (!columns.has('event_version')) {
+    try { db.exec(`ALTER TABLE ${tableName} ADD COLUMN event_version INTEGER NOT NULL DEFAULT 1`); }
+    catch (error) { if (!/duplicate column name/i.test(String(error?.message || error))) throw error; }
+    columns = getTableColumns(db, tableName);
+  }
   return columns;
 }
 
@@ -267,7 +272,9 @@ export function createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCo
         },
         signal,
         body: JSON.stringify({
-          eventType: event.event_type, sourceSystem,
+          eventType: event.event_type,
+          eventVersion: Number.isSafeInteger(Number(event?.event_version)) && Number(event.event_version) > 0 ? Number(event.event_version) : 1,
+          sourceSystem,
           ...(moduleGuid ? { sourceModuleGuid: moduleGuid } : {}),
           entityId, ledgerId, effectiveDate: event.effective_date,
           externalRef: context.externalRef, description: context.description, payload,
