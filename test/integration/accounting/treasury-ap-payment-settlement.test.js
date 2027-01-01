@@ -132,10 +132,8 @@ function postSourceInvoice(fx, { invoiceId = 101, supplierId = 55, amountCents =
       supplierId,
       subtotalCents: amountCents,
       taxCents: 0,
-      totalCents: amountCents,
-      amountCents,
       taxTreatment: 'NONE',
-      currency: fx.currency,
+      amountCents,
     },
   });
 }
