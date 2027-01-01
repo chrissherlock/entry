@@ -32,7 +32,7 @@ A **project** (or **job**) is a time-bounded piece of work with a defined budget
 
 ### 1.2 Where `Entry.Projects` Fits in Entry.ERP
 
-`Entry.Projects` is the **authoritative job-costing, WBS, CapEx-gate, and project-profitability subledger**. It currently emits `PROJECT_COST_ALLOCATED` to `Entry.Books` through `project_events_outbox`. Its EVM/PoC endpoint computes metrics, including earned-revenue and under/over-billing figures, but the inspected producer does not persist a WIP-recognition transition or enqueue a Books revenue-recognition event. The Payables, Stock, Assets and Receivables interactions below are separate hand-offs with their own owners and implementation status.
+`Entry.Projects` is the **authoritative job-costing, WBS, CapEx-gate, and project-profitability subledger**. It emits source-linked `PROJECT_COST_ALLOCATED` v2, `PROJECT_BILLABLE_WIP_ACCUMULATED`, `PROJECT_BILLABLE_WIP_RELEASED` and `PROJECT_POC_REVALUED` to `Entry.Books` through `project_events_outbox` on mounted production routes (`/costs`, `/wip/accumulate`, `/wip/release`, `/poc/revalue`). Workpapers persist operation identity/revision, corrections and durable outbox facts; `PROJECT_WIP_RECOGNIZED` is retired as an umbrella event. The Payables, Stock, Assets and Receivables interactions below remain separate hand-offs with their own owners and implementation status.
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,7 @@ flowchart LR
 
     PAYABLES -.->|"Project / WBS bill lines"| PROJ
     STOCK -.->|"Material cost allocations"| PROJ
-    PROJ -->|"Transactional Outbox<br/>(PROJECT_COST_ALLOCATED,<br/>revenue_recognized)"| BOOKS
+    PROJ -->|"Transactional Outbox<br/>(PROJECT_COST_ALLOCATED v2,<br/>PROJECT_BILLABLE_WIP_*,<br/>PROJECT_POC_REVALUED)"| BOOKS
     BOOKS -->|"Books Event ID &<br/>Journal Entry ID Ack"| PROJ
     PROJ -.->|"Target CIP commissioning<br/>(not production-wired; #1114)"| ASSETS
     PROJ -.->|"Billable WIP / Milestones"| RECV
@@ -249,24 +249,24 @@ sequenceDiagram
 ```
 
 
-### 7.1 Source-audited Projects-to-Books WIP recognition status (2027-01-01)
+### 7.1 Projects-to-Books WIP recognition and production boundary — implemented (#1181 AC-03/AC-04)
 
-**Disposition: NOT IMPLEMENTED as a production-reachable WIP-recognition producer.** The existence of EVM/PoC calculations, a Books handler, a contract-registry declaration or a target workflow is not evidence of a persisted recognition decision or emitted event.
+**Disposition: IMPLEMENTED and verified at the mounted production boundary in PR #1308 (`4a37d79d`).** The earlier AC-01.2 "not implemented" source audit is superseded by the delivered source-linked contract; no `PROJECT_WIP_RECOGNIZED` producer exists or may be registered.
 
-- `apps/projects/app.js` mounts `POST /api/v1/projects/:id/evm-poc` and calls `computeProjectEvmAndPoc()`.
-- `apps/projects/service.js::computeProjectEvmAndPoc()` reads project/WBS budgets, `project_cost_entries`, CIP cost and caller-supplied billing/estimate inputs. It calculates EVM/PoC metrics and returns an object. It does not write a recognition journal intent, update a WIP-recognition lifecycle record, insert `PROJECT_WIP_RECOGNIZED` into `project_events_outbox`, or call the dispatcher.
-- The Projects service's inspected event-emission path is `recordCostEntry()`, which emits `PROJECT_COST_ALLOCATED`. The mounted `/api/v1/outbox/dispatch` route dispatches the existing outbox; it does not create a recognition fact.
-- `src/models/accounting/ledger-events.js` accepts `PROJECT_WIP_RECOGNIZED` and shares the project cost/WIP journal-line builder for it. This is receiver capability only, not producer evidence.
-- `test/integration/modules/projects/projects-profitability-service.test.js` verifies local job quote, billable time/expense, `billUnbilledWip()` and profitability calculations. It does not test Books WIP recognition. `test/integration/cross-module/layer4-projects-investments-assets-integration.test.js` verifies mounted Projects cost allocation to Books, then manually creates an Assets record; it does not exercise WIP recognition. No reviewed Projects test establishes a mounted WIP-recognition event delivery.
+- `POST /api/v1/projects/:id/costs` with `Idempotency-Key` and source fields emits source-linked `PROJECT_COST_ALLOCATED` v2; legacy v1 remains compatibility-only. `recordCostEntry()` performs idempotent replay/conflict and correction target checks.
+- `POST /api/v1/projects/:id/wip/accumulate`, `/wip/release` and `/poc/revalue` persist `project_wip_workpapers` and source-linked outbox facts for `PROJECT_BILLABLE_WIP_ACCUMULATED`, `PROJECT_BILLABLE_WIP_RELEASED` and `PROJECT_POC_REVALUED` with eligibility, period, amount, revision, idempotency and correction checks.
+- `computeProjectEvmAndPoc()` remains a metrics endpoint; production recognition facts are created only by the explicit WIP/PoC routes above.
+- `src/models/accounting/ledger-events.js` validates the authoritative source posting/amount and derives source-linked reclassification, billable-WIP and PoC journals; `PROJECT_WIP_RECOGNIZED` is rejected with `PROJECT_EVENT_TYPE_RETIRED`.
+- `test/integration/cross-module/projects-books-ac03-production-boundary.test.js` proves mounted producer → shared outbox → Books receiver delivery, acknowledgements, idempotency/conflict, ineligible/excess release, invalid schema/currency/period, wrong producer scope, retired event and correction linkage. `test/integration/cross-module/projects-books-control-balance-reconciliation.test.js` proves exact PROJECT_WIP and PROJECT_CONTRACT_LIABILITY control-balance tie-out including normal, pending, rejected, corrected and reversed cases plus stale/scope/unavailable fail-closed paths.
 
-The EVM/PoC result currently computes `earnedRevenueCents`, `underbillingAssetCents` and `overbillingLiabilityCents` as returned metrics. These figures must not be treated as posted revenue, recognised contract assets/liabilities, or a Books acknowledgement. The business trigger, persisted state transition, event semantics, eligibility and accounting treatment remain to be defined under #1181 AC-02.2 and the wider Projects lifecycle work in #1039. CIP commissioning to Assets and billable-WIP invoicing to Receivables remain separate interactions (#1114 and #1117).
+CIP commissioning to Assets and billable-WIP invoicing to Receivables remain separate interactions (#1114 and #1117).
 
 ### 7.2 Projects cross-module ownership boundary (source-audited 2027-01-01)
 
 | Business fact / interaction | Authoritative producer / owner | Receiver / financial effect | Current status and owner |
 |---|---|---|---|
-| Project/WBS cost entry and allocation to Books | Projects owns project/WBS attribution and local cost fact. | Books independently validates and derives the journal. | Mounted `PROJECT_COST_ALLOCATED` producer path verified under #1181 AC-01.1; delivery/retry/idempotency lifecycle remains subject to AC-02/AC-03. |
-| WIP / PoC revenue recognition | Projects must own the recognition decision and source facts; Books owns journal derivation. | Books `PROJECT_WIP_RECOGNIZED` handler exists. | No production Projects producer verified; #1181 AC-01.2 and AC-02.2. |
+| Project/WBS cost entry and allocation to Books | Projects owns project/WBS attribution and local cost fact. | Books independently validates source posting/amount/scope and derives source-linked reclassification. | Mounted `PROJECT_COST_ALLOCATED` v2 producer/receiver path verified under #1181 AC-03.1/AC-03.3 in PR #1308. |
+| WIP / PoC revenue recognition | Projects owns the recognition decision/source facts and workpapers; Books owns journal derivation. | Books handles billable-WIP accumulation/release and PoC contract asset/liability journals; umbrella `PROJECT_WIP_RECOGNIZED` retired. | Mounted producer/receiver paths verified under #1181 AC-03.2/AC-03.4 in PR #1308. |
 | CIP commissioning / fixed-asset creation | Projects owns approved CIP/WBS source costs and commissioning approval; Assets owns fixed-asset identity/register and acceptance. | Assets creates the asset; Books handles the distinct accounting effect under its own controls. | No automatic Projects→Assets path; #1114. A test/manual API call is not a producer. |
 | Supplier invoice cost attribution | Payables owns supplier invoice and invoice-line identity/approval; Projects owns accepted WBS cost attribution and project treatment. | Projects receives the attributable source cost; Books remains authoritative for AP journal. | No line-level Payables→Projects path verified; #1115. |
 | Material request and actual consumption | Projects owns project/WBS demand; Stock owns inventory availability, physical issue and FIFO/WAC actual cost. | Stock validates/records issue and returns actual cost to Projects; Projects records WBS attribution. | Neither direction has a production adapter/source identity verified; #1116. |
@@ -278,7 +278,7 @@ The EVM/PoC result currently computes `earnedRevenueCents`, `underbillingAssetCe
 
 ### Books v1 event payload schema registrations (#1278)
 
-The Books receiver's immutable v1 schema registrations for Projects are published in `src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js`. `PROJECT_COST_ALLOCATED` preserves the current producer facts: project, WBS element, cost entry, cost type, effective treatment and integer-cent amount. `PROJECT_WIP_RECOGNIZED` and `PROJECT_ASSET_CAPITALIZED` remain `DECLARED_ONLY` because no current producer call site was verified. This publication does not decide or change the unresolved #1181 WIP/cost accounting treatment, nor does it introduce a Projects asset-commissioning producer. The aggregate registry is now wired to the production receiver, which selects only the ACTIVE exact event/version registration. Producerless declarations remain `DECLARED_ONLY`; this does not decide the separate #1181 WIP/cost accounting treatment.
+The Books receiver's immutable schema registrations for Projects are published in `src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js`. The current producer-backed contracts are `PROJECT_COST_ALLOCATED` v2 (source-linked, currency, allocation identity/revision, optional correction link), `PROJECT_BILLABLE_WIP_ACCUMULATED` v1, `PROJECT_BILLABLE_WIP_RELEASED` v1 and `PROJECT_POC_REVALUED` v1. The v1 `PROJECT_COST_ALLOCATED` registration remains legacy compatibility only. `PROJECT_WIP_RECOGNIZED` is a retired receiver declaration; `PROJECT_ASSET_CAPITALIZED` remains `DECLARED_ONLY` under #1114. Registry tests verify exact immutable event/version pair selection and fail-closed rejection for unregistered pairs.
 
 ## 8. Permissions, Permission Sets, Capability Graph & Actor/Use-Case Diagram
 
@@ -439,8 +439,8 @@ Base path: `/projects/api/v1`.
 The normative business contract is [Projects-to-Books Project Cost and WIP Business Contract](../projects-books-cost-wip-business-contract.md). It supersedes the earlier generic posting descriptions in this module specification wherever they imply that a Projects allocation creates a new cash/AP/payroll/inventory credit or that one `PROJECT_WIP_RECOGNIZED` event covers CIP, billable cost WIP and PoC revenue.
 
 Key decisions:
-- `PROJECT_COST_ALLOCATED` means attribution of an already-recognised source cost. Books must not recognise the original cash, AP, inventory or payroll credit again. The current v1 payload is non-conformant because it lacks source-posting identity and currency; v2 adoption is an AC-03 implementation gate.
-- `PROJECT_WIP_RECOGNIZED` is not an approved canonical event. CIP cost classification, billable cost-WIP accumulation/release, and PoC contract-asset/liability revaluation are separate facts and event families.
-- EVM/PoC metrics remain non-posting until an approved period workpaper is persisted and a durable recognition event is emitted.
-- Tenant/principal identity comes from trusted security context; project/WBS, entity/book/ledger, effective date and currency must be explicit and validated.
-- Books acknowledgements, idempotency, correction/reversal and reconciliation follow the normative contract. Runtime adoption remains AC-03; this documentation does not claim production conformance.
+- `PROJECT_COST_ALLOCATED` v2 is the implemented source-linked attribution of an already-recognised source cost; Books validates the source posting/amount and refuses a second cash/AP/inventory/payroll credit. v1 remains legacy compatibility only.
+- `PROJECT_WIP_RECOGNIZED` is retired (`PROJECT_EVENT_TYPE_RETIRED`). CIP cost classification, billable cost-WIP accumulation/release (`PROJECT_BILLABLE_WIP_ACCUMULATED` / `PROJECT_BILLABLE_WIP_RELEASED`) and PoC contract-asset/liability revaluation (`PROJECT_POC_REVALUED`) are separate implemented facts/families.
+- EVM/PoC metrics remain non-posting; recognition requires a persisted period workpaper/outbox fact through `/poc/revalue`.
+- Tenant/principal identity comes from trusted security context; project/WBS, entity/book/ledger, effective date and currency are explicit and validated.
+- Books acknowledgements (`ledger_event_id` + `journal_entry_id`), idempotency/replay/conflict, correction linkage and PROJECT_WIP/PROJECT_CONTRACT_LIABILITY control-balance reconciliation are verified in PR #1308; AC-04 documentation is reconciled here.

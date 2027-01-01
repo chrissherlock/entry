@@ -33,8 +33,17 @@ export function parseReconciliationControlBalancesQuery(query = {}, headers = {}
   if (moduleGuid && !UUID_REGEX.test(moduleGuid)) {
     throw new ProjectsError('moduleGuid must be a valid UUID when provided.', 400, 'INVALID_MODULE_GUID');
   }
-
-  return { asOfDate: rawAsOf, moduleGuid };
+  const rawLedger = query?.ledgerId ?? headers?.['x-ledger-id'] ?? null;
+  let ledgerId = null;
+  if (rawLedger !== null && rawLedger !== undefined && String(rawLedger).trim() !== '') {
+    ledgerId = Number(rawLedger);
+    if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+      throw new ProjectsError('Query/header ledgerId must be a positive integer when provided.', 400, 'INVALID_LEDGER_ID');
+    }
+  }
+  const rawEntity = query?.entityId || headers?.['x-entity-id'] || null;
+  const entityId = rawEntity ? String(rawEntity).trim().slice(0, 80) : null;
+  return { asOfDate: rawAsOf, moduleGuid, ledgerId, entityId };
 }
 
 export function parseCreateProjectBody(body) {

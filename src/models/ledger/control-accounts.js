@@ -197,6 +197,11 @@ export const MODULE_CONTROL_ACCOUNT_PATTERNS = Object.freeze({
       match: /project.*wip|work\s+in\s+progress|\bwip\b/i,
       types: ['asset'],
     },
+    {
+      role: 'PROJECT_CONTRACT_LIABILITY',
+      match: /contract\s+liability|deferred\s+revenue|unearned/i,
+      types: ['liability'],
+    },
   ],
 });
 

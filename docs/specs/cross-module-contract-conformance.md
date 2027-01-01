@@ -110,8 +110,11 @@ Historical runtime classification (before #1269 AC-03.1): the builder had dedica
 | `STOCK_INVENTORY_MOVEMENT_REVERSED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1202 | dedicated v1 |
 | `STOCK_INVENTORY_COST_REVALUED` | — (contract-only; no producer) | DECLARED_ONLY | #1205 | dedicated v1 |
 | `PAYROLL_RUN_POSTED` | — (handler/vocabulary only; Payroll uses `journal.post_external`) | DECLARED_ONLY | #1179 | dedicated v1 |
-| `PROJECT_COST_ALLOCATED` | `apps/projects/service.js` · `project_events_outbox` | IMPLEMENTED | — | dedicated v1 |
-| `PROJECT_WIP_RECOGNIZED` | — (handler/vocabulary only) | DECLARED_ONLY | #1181 | dedicated v1 |
+| `PROJECT_COST_ALLOCATED` | `apps/projects/service.js` · `project_events_outbox` | IMPLEMENTED | — | dedicated v1 legacy + v2 source-linked |
+| `PROJECT_BILLABLE_WIP_ACCUMULATED` | `apps/projects/service.js` · `project_events_outbox` | IMPLEMENTED | — | dedicated v1 |
+| `PROJECT_BILLABLE_WIP_RELEASED` | `apps/projects/service.js` · `project_events_outbox` | IMPLEMENTED | — | dedicated v1 |
+| `PROJECT_POC_REVALUED` | `apps/projects/service.js` · `project_events_outbox` | IMPLEMENTED | — | dedicated v1 |
+| `PROJECT_WIP_RECOGNIZED` | — (retired receiver declaration only) | DECLARED_ONLY | #1181 | dedicated v1; receiver rejects `PROJECT_EVENT_TYPE_RETIRED` |
 | `PROJECT_ASSET_CAPITALIZED` | — (handler/vocabulary only) | DECLARED_ONLY | #1114 | dedicated v1 |
 | `INVESTMENT_TRADE_SETTLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1040 | dedicated v1 |
 | `investment.trade_buy` | `apps/investments/service.js` · `investment_events_outbox` | IMPLEMENTED | — | dedicated v1 |
@@ -172,7 +175,8 @@ The following field inventories are taken from the producer-side payload constru
 | `STOCK_INVENTORY_COUNT_ADJUSTED` | `movementId`, `itemId`, `sku`, `quantityDelta`, `adjustmentDirection`, `amountCents`, `shrinkageAccountId`, `inventoryAccountId` | Count adjustment is signed by `quantityDelta`; direction is also explicitly emitted. |
 | `STOCK_INVENTORY_MOVEMENT_REVERSED` | `originalMovementId`, `originalBooksEventId`, `originalJournalEntryId`, `compensatingMovementId`, `originalEventType`, `reason`, `reversalDate` | Reversal references both the original Stock movement and its Books event/journal, plus the compensating movement. |
 | `STOCK_INVENTORY_COST_REVALUED` | `correctionId`, `replayId`, `itemId`, `correctedMovementId`, `affectedIssueMovementId`, corrected/affected Books event and journal IDs, `correctedMovementEventType`, `affectedIssueEventType`, `costingMethod`, `recordedCostCents`, `recalculatedCostCents`, `costDeltaCents` | Source-derived by `apps/stock/inventory-revaluation-facts.js` and persisted by `apps/stock/inventory-revaluation-persistence.js`; delivery remains opt-in. The exact canonical constraints are already documented in the Stock/Books API specifications and covered by the dedicated schema branch. |
-| `PROJECT_COST_ALLOCATED` | `projectId`, `wbsElementId`, `costEntryId`, `costType`, `effectiveTreatment`, `amountCents` | Projects-originated cost attribution. Current producer uppercases `costType`; `effectiveTreatment` is producer-resolved. This does not establish whether the cost was first recognised by Payables/Stock/Payroll; #1181 owns that accounting treatment decision. |
+| `PROJECT_COST_ALLOCATED` (v2) | `projectId`, `wbsElementId`, `costEntryId`, `costType`, `effectiveTreatment`, `amountCents`, `currency`, `effectiveDate`, `sourceModuleKey`, `sourceRecordRef`, `sourceBooksEventId`, `allocationIdentity`, `allocationRevision` (optional correction link) | Source-linked attribution/reclassification of an already-recognised source posting; Books validates source posting/amount and does not credit cash/AP/inventory/payroll again. v1 remains legacy-only. |
+| `PROJECT_BILLABLE_WIP_ACCUMULATED` / `PROJECT_BILLABLE_WIP_RELEASED` / `PROJECT_POC_REVALUED` | Scoped project/WBS/source-cost/WIP facts; PoC carries cumulative earned revenue, billings and contract asset/liability with period/revision | Distinct approved facts; AC-03 production producer/receiver paths verified in PR #1308 (`4a37d79d`). |
 | `investment.trade_buy` | `tradeId`, `securityId`, `side: 'BUY'`, `amountCents`, `costBasisCents` | Buy event carries net settlement as both amount and cost basis. |
 | `investment.trade_sell` | `tradeId`, `securityId`, `side: 'SELL'`, `amountCents`, `netSettlementCents`, `grossProceedsCents`, `feeCents`, `costBasisCents`, `realizedGainCents` | Sell event preserves gross proceeds, fees, net settlement, cost basis and realised gain separately. |
 | `ASSET_CAPITALIZED` | `assetId`, `sourceProjectId`, `amountCents` (manual path); or `assetId`, `amountCents`, `acquisitionRequestId`, `sourceSystem`, `sourceInvoiceId`, `sourceInvoiceLineId`, `invoiceNumber` (Payables acquisition path) | Two real producer paths currently emit different payload shapes under the same event type. The schema must preserve both legitimate variants (or a precisely equivalent union) and must not assume `sourceProjectId` is always present. |
@@ -282,7 +286,10 @@ The current runtime supports only event version `1`. The Books controller valida
 
 | Event type | Current supported version | Current schema identifier | Approved target lookup |
 |---|---:|---|---|
-| `PROJECT_COST_ALLOCATED` | `1` | `entry://schemas/books/ledger-event/projects.cost.allocated/v1` | `(PROJECT_COST_ALLOCATED, 1)` |
+| `PROJECT_COST_ALLOCATED` | `1` (legacy) / `2` (source-linked current contract) | `v1` legacy / `entry://schemas/books/ledger-event/project.cost.allocated/v2` | `(PROJECT_COST_ALLOCATED, 2)` for v2 source-linked; v1 compatibility only |
+| `PROJECT_BILLABLE_WIP_ACCUMULATED` | `1` | `entry://schemas/books/ledger-event/project.billable.wip.accumulated/v1` | `(PROJECT_BILLABLE_WIP_ACCUMULATED, 1)` |
+| `PROJECT_BILLABLE_WIP_RELEASED` | `1` | `entry://schemas/books/ledger-event/project.billable.wip.released/v1` | `(PROJECT_BILLABLE_WIP_RELEASED, 1)` |
+| `PROJECT_POC_REVALUED` | `1` | `entry://schemas/books/ledger-event/project.poc.revalued/v1` | `(PROJECT_POC_REVALUED, 1)` |
 | `STOCK_INVENTORY_MOVEMENT_REVERSED` | `1` | `entry://schemas/books/ledger-event/stock.inventory.movement.reversed/v1` | `(STOCK_INVENTORY_MOVEMENT_REVERSED, 1)` |
 | `STOCK_INVENTORY_COST_REVALUED` | `1` | `entry://schemas/books/ledger-event/stock.inventory.cost.revalued/v1` | `(STOCK_INVENTORY_COST_REVALUED, 1)` |
 | Event type without an ACTIVE exact schema registration | `1` | No payload schema ID; no fallback is generated | Reject as `400 EVENT_SCHEMA_VALIDATION_FAILED` before inbox/journal mutation; durable rejection is recorded. |
@@ -564,8 +571,11 @@ Issue #1278 publishes fifteen immutable source-controlled (eventType, eventVersi
 | Event type | Schema ID | Implementation status | Producer |
 |---|---|---|---|
 | `PAYROLL_RUN_POSTED` | `entry://schemas/books/ledger-event/payroll.run.posted/v1` | DECLARED_ONLY | None; Payroll uses `journal.post_external` |
-| `PROJECT_COST_ALLOCATED` | `entry://schemas/books/ledger-event/project.cost.allocated/v1` | IMPLEMENTED | `apps/projects/service.js` |
-| `PROJECT_WIP_RECOGNIZED` | `entry://schemas/books/ledger-event/projects.wip.recognized/v1` | DECLARED_ONLY | None verified |
+| `PROJECT_COST_ALLOCATED` v2 | `entry://schemas/books/ledger-event/project.cost.allocated/v2` | IMPLEMENTED | `apps/projects/service.js::recordCostEntry()` (legacy v1 remains compatibility-only) |
+| `PROJECT_BILLABLE_WIP_ACCUMULATED` | `entry://schemas/books/ledger-event/project.billable.wip.accumulated/v1` | IMPLEMENTED | `apps/projects/service.js::accumulateBillableWip()` |
+| `PROJECT_BILLABLE_WIP_RELEASED` | `entry://schemas/books/ledger-event/project.billable.wip.released/v1` | IMPLEMENTED | `apps/projects/service.js::releaseBillableWip()` |
+| `PROJECT_POC_REVALUED` | `entry://schemas/books/ledger-event/project.poc.revalued/v1` | IMPLEMENTED | `apps/projects/service.js::revaluePercentageOfCompletion()` |
+| `PROJECT_WIP_RECOGNIZED` | `entry://schemas/books/ledger-event/project.wip.recognized/v1` (legacy declared) | DECLARED_ONLY | None; Books rejects as retired |
 | `PROJECT_ASSET_CAPITALIZED` | `entry://schemas/books/ledger-event/projects.asset.capitalized/v1` | DECLARED_ONLY | None verified |
 | `INVESTMENT_TRADE_SETTLED` | `entry://schemas/books/ledger-event/investments.trade.settled/v1` | DECLARED_ONLY | None verified |
 | `investment.trade_buy` | `entry://schemas/books/ledger-event/investments.trade.buy/v1` | IMPLEMENTED | `apps/investments/service.js` |
@@ -616,9 +626,9 @@ This gate does not change event payload semantics, producer behaviour, Posting R
 
 Normative contract: [Projects-to-Books Project Cost and WIP Business Contract](projects-books-cost-wip-business-contract.md).
 
-The current schema registry entries must not be mistaken for approved business semantics:
-- `PROJECT_COST_ALLOCATED` v1 is currently producer-backed but its payload lacks source-posting identity/currency, and the current shared Books handler debits project cost/WIP while crediting cash/payable/clearing. This is not sufficient to prove that the underlying cost was not already recognised. It is **not contract-conformant** under #1181 AC-02.
-- `PROJECT_WIP_RECOGNIZED` remains receiver-only/deprecated and is not an approved umbrella business fact.
-- The approved target separates source-linked cost attribution, billable cost-WIP accumulation/release, and PoC period revaluation. Exact immutable schema registrations, producer changes, receiver treatment and mounted tests are AC-03 work.
-
-Do not upgrade either event's conformance status until AC-03 proves the exact mounted source-to-Books path and the AC-02 reconciliation invariants.
+AC-03 production conformance is verified in PR #1308 (merged `4a37d79d`; exact-head CI 53117057261 22/22, post-merge CI 53117914381 success):
+- `PROJECT_COST_ALLOCATED` v2 is source-linked and Books validates the authoritative source posting/amount before reclassification; v1 remains legacy compatibility only.
+- `PROJECT_WIP_RECOGNIZED` is retired (`PROJECT_EVENT_TYPE_RETIRED`).
+- `PROJECT_BILLABLE_WIP_ACCUMULATED`, `PROJECT_BILLABLE_WIP_RELEASED` and `PROJECT_POC_REVALUED` are implemented, registered and receiver-validated.
+- `test/integration/cross-module/projects-books-ac03-production-boundary.test.js` proves the mounted producer→outbox→Books path, acknowledgements, idempotency/conflicts, corrections and fail-closed validation.
+- `test/integration/cross-module/projects-books-control-balance-reconciliation.test.js` proves exact PROJECT_WIP/PROJECT_CONTRACT_LIABILITY tie-out for normal, pending, rejected, corrected and reversed facts plus stale/scope/unavailable fail-closed cases.
