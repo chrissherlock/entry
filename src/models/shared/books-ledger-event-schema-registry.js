@@ -110,16 +110,16 @@ export function validateBooksLedgerEventSchemaRegistry({ repoRoot = process.cwd(
     if (lifecycleStatus !== 'ACTIVE') {
       errors.push(`Currently supported v1 pair is not ACTIVE: ${eventType}/${eventVersion} (${lifecycleStatus}).`);
     }
-    if (implementationStatus === 'DECLARED_ONLY' && producers.length !== 0) {
+    if (implementationStatus === 'DECLARED_ONLY' && Array.isArray(producers) && producers.length !== 0) {
       errors.push(`DECLARED_ONLY registration must have no verified producers: ${eventType}.`);
     }
-    if (implementationStatus !== 'DECLARED_ONLY' && producers.length === 0) {
+    if (implementationStatus !== 'DECLARED_ONLY' && Array.isArray(producers) && producers.length === 0) {
       errors.push(`Producer-backed implementation status has no producer evidence: ${eventType}.`);
     }
     if (schema?.$id !== schemaId) {
       errors.push(`Schema $id does not match schemaId: ${eventType}/${eventVersion}.`);
     }
-    if (!/^[a-f0-9]{64}$/.test(schemaSha256 || '') || digestBooksLedgerEventSchema(schema) !== schemaSha256) {
+    if (!schema || typeof schema !== 'object' || !/^[a-f0-9]{64}$/.test(schemaSha256 || '') || digestBooksLedgerEventSchema(schema) !== schemaSha256) {
       errors.push(`Schema SHA-256 mismatch: ${eventType}/${eventVersion}.`);
     }
     if (!schemaArtifact?.path || !schemaArtifact?.exportName) {
@@ -151,7 +151,7 @@ export function validateBooksLedgerEventSchemaRegistry({ repoRoot = process.cwd(
       uniqueEventTypes: eventTypes.size,
       uniqueContractIds: contractIds.size,
       uniqueSchemaIds: schemaIds.size,
-      producerBacked: registrations.filter((entry) => entry.producers.length > 0).length,
+      producerBacked: registrations.filter((entry) => Array.isArray(entry.producers) && entry.producers.length > 0).length,
       declaredOnly: registrations.filter((entry) => entry.implementationStatus === 'DECLARED_ONLY').length,
     },
   };
