@@ -34,6 +34,7 @@ export function createTreasuryApp({
   resolveSystemSlug,
   requireAuth,
   requireAppAccess = null,
+  requireSubrole = null,
   getLedgerId,
   resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
 } = {}) {
@@ -73,7 +74,7 @@ export function createTreasuryApp({
     // Receivables uses X-Entity-Id as the active entity context for its
     // AR_CASH_RECEIVED event. Mirror that context so Books can validate the
     // exact source event; never accept entityId from the request body.
-    const entityId = String(req?.headers?.['x-entity-id'] || 'default').trim().slice(0, 80) || 'default';
+    const entityId = String(req?.headers?.['x-entity-id'] || req?.system?.erpGuid || 'default').trim().slice(0, 80) || 'default';
     // getLedgerId resolves the request's selected ledger against the
     // authenticated user's ledger grants. Never trust a raw body ledgerId
     // or silently fall back to ledger 1 for accounting events.
@@ -99,11 +100,34 @@ export function createTreasuryApp({
   }
 
   function resolveTrustedLeasingBaseUrl(req) {
-    const configured = String(process.env.ENTRY_LEASING_BASE_URL || '').trim();
-    if (configured) return assertTrustedServiceUrl(configured, { allowLoopback: true });
     const localPort = req?.socket?.localPort || req?.connection?.localPort || null;
-    if (localPort) return assertTrustedServiceUrl(`http://127.0.0.1:${localPort}`, { allowLoopback: true });
+    const configured = String(process.env.ENTRY_LEASING_BASE_URL || '').trim();
+    const allowedOrigins = [];
+    if (localPort) {
+      allowedOrigins.push(`http://127.0.0.1:${localPort}`, `http://localhost:${localPort}`);
+    }
+    const trusted = configured
+      ? assertTrustedServiceUrl(configured, { allowLoopback: true })
+      : (localPort ? assertTrustedServiceUrl(`http://127.0.0.1:${localPort}`, { allowLoopback: true }) : null);
+    if (trusted) allowedOrigins.push(trusted);
+    const clientSupplied = String(req?.body?.leasingBaseUrl || '').trim();
+    if (clientSupplied) {
+      return assertTrustedServiceUrl(clientSupplied, { allowedOrigins, allowLoopback: false });
+    }
+    if (trusted) return trusted;
     throw new UntrustedServiceUrlError('Unable to determine trusted Entry.Lease base URL.');
+  }
+
+  function resolveTreasuryModuleGuid(req) {
+    try {
+      return String(resolveModuleGuid(req, 'treasury') || '');
+    } catch (err) {
+      throw new TreasuryError(
+        err?.message || 'The Treasury module registration is unavailable.',
+        Number.isInteger(err?.status) ? err.status : 403,
+        err?.code || 'PRODUCER_MODULE_IDENTITY_UNAVAILABLE'
+      );
+    }
   }
 
   function handleError(res, req, err) {
@@ -126,6 +150,20 @@ export function createTreasuryApp({
     typeof requireAppAccess === 'function'
       ? requireAppAccess('treasury', 'Entry.Treasury')
       : (_req, _res, next) => next();
+  const outboxReleaseMw =
+    typeof requireSubrole === 'function'
+      ? requireSubrole('treasury:outbox:releaser')
+      : (_req, res) => res.status(503).json({
+        error: 'Treasury outbox release authorisation is unavailable.',
+        code: 'TREASURY_OUTBOX_GUARD_UNAVAILABLE',
+      });
+  const remittanceReleaseMw =
+    typeof requireSubrole === 'function'
+      ? requireSubrole('treasury:remittance:releaser')
+      : (_req, res) => res.status(503).json({
+        error: 'Treasury remittance release authorisation is unavailable.',
+        code: 'TREASURY_REMITTANCE_GUARD_UNAVAILABLE',
+      });
 
   router.use(express.static(PUBLIC_DIR));
   router.get('/', (_req, res) => {
@@ -601,23 +639,21 @@ export function createTreasuryApp({
       handleError(res, req, err);
     }
   });
-  router.post('/api/v1/outbox/dispatch', authMw, async (req, res) => {
+  router.post('/api/v1/outbox/dispatch', authMw, outboxReleaseMw, async (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
       const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
-
-      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
-      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
-        throw new TreasuryError('An authorized ledger context is required for Treasury accounting events.', 403, 'TREASURY_LEDGER_CONTEXT_REQUIRED');
-      }
+      const moduleGuid = resolveTreasuryModuleGuid(req);
       const out = await dispatchTreasuryOutbox(ctx.treasuryDb, {
         erpBooksBaseUrl: baseUrl,
-        ledgerId,
+        entityId: eventContext.entityId,
+        ledgerId: eventContext.ledgerId,
         authHeaders,
-        moduleGuid: req.headers['x-module-guid'] || req.body?.moduleGuid || null,
+        moduleGuid,
         limit: req.body?.limit || 25,
       });
       res.json(out);
@@ -648,13 +684,17 @@ export function createTreasuryApp({
     }
   });
 
-  router.post('/api/v1/remittance-outbox/dispatch', authMw, async (req, res) => {
+  router.post('/api/v1/remittance-outbox/dispatch', authMw, remittanceReleaseMw, async (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
-      getTreasuryEventContext(req);
+      const eventContext = getTreasuryEventContext(req);
       const leasingBaseUrl = resolveTrustedLeasingBaseUrl(req);
+      const moduleGuid = resolveTreasuryModuleGuid(req);
       const result = await dispatchTreasuryRemittanceOutbox(ctx.treasuryDb, {
         leasingBaseUrl,
+        moduleGuid,
+        entityId: eventContext.entityId,
+        ledgerId: eventContext.ledgerId,
         limit: req.body?.limit || 25,
       });
       res.json(result);
@@ -666,7 +706,7 @@ export function createTreasuryApp({
     }
   });
 
-  router.post('/api/v1/remittance-outbox/:id/replay', authMw, (req, res) => {
+  router.post('/api/v1/remittance-outbox/:id/replay', authMw, remittanceReleaseMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
       const eventContext = getTreasuryEventContext(req);

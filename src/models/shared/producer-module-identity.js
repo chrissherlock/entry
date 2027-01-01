@@ -13,6 +13,7 @@ const CANONICAL_MODULE_TYPES = new Set([
   'projects',
   'payables',
   'receivables',
+  'treasury',
 ]);
 
 function reject(message, code = 'PRODUCER_MODULE_IDENTITY_UNAVAILABLE') {

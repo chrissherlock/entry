@@ -186,7 +186,8 @@ sequenceDiagram
 
 ## 8. Permissions, Permission Sets & Capability Graph
 
-- **Capabilities (`treasury:*`):** `account:lookup/read`, `transfer:lookup/read/create/release`, `statement:lookup/read/manage`.
+- **Capabilities (`treasury:*`):** `account:lookup/read`, `transfer:lookup/read/create/release`, `statement:lookup/read/manage`, `outbox:lookup/read/release`, `remittance:lookup/read/release`.
+- **Dispatch authority (#1107):** `treasury:outbox:releaser` releases Treasury Books events. `treasury:remittance:releaser` releases Treasury provider-remittance delivery and replay. These backend-only subroles are separate from `treasury:transfer:release` and from each other.
 - **Named Domain Roles:** `cash_handler` (Receipts & Disbursements), `bank_reconciler` (Statement Reconciliation Only).
 
 ```mermaid
@@ -224,7 +225,10 @@ flowchart LR
 - **Accounts & Balances:** `GET/POST /accounts`, `POST /transactions`, `GET /accounts/:id/daily-balances`.
 - **Statements & Reconciliation:** `POST /statements/import-csv`, `GET /statements/imports`, `GET /statements/imports/:id/lines`, `POST /statements/lines/:id/match|unmatch|exclude|create-transaction|settle-ar-receipt`, `GET /reconciliations`, `GET /reconciliations/:id`, `POST /reconciliations/:id/complete`.
 - **Buckets, Payments & Forecast:** `POST /buckets`, `POST /payments`, `POST /payments/:id/approve`, `POST /forecast`.
-- **Outbox & Tie-Out:** `GET /outbox`, `POST /outbox/dispatch`, `GET /reconciliation/control-balances`.
+- **Outbox & Tie-Out:** `GET /outbox`, `POST /outbox/dispatch`, `GET /remittance-outbox`, `POST /remittance-outbox/dispatch`, `POST /remittance-outbox/:id/replay`, `GET /reconciliation/control-balances`.
+  - `POST /outbox/dispatch` requires `treasury:outbox:releaser`, an authorized entity/ledger context and a server-derived Treasury module GUID. Caller-supplied `X-Module-Guid` or body `moduleGuid` values fail closed with `403 PRODUCER_MODULE_GUID_SPOOFING_REJECTED`. The route rejects untrusted Books URLs with `400 UNTRUSTED_SERVICE_URL`.
+  - `POST /remittance-outbox/dispatch` and `POST /remittance-outbox/:id/replay` require `treasury:remittance:releaser` and the authorized event context. The dispatch route resolves the trusted Leasing origin from `ENTRY_LEASING_BASE_URL`, server configuration or self-origin. Caller-supplied untrusted `leasingBaseUrl` values fail with `400 UNTRUSTED_SERVICE_URL`.
+  - Remittance delivery signs `entry.treasury` with the server-derived module GUID, the purpose-specific employee-vehicle signature key and the stable idempotency key. The `X-Module-Guid` header binds the same GUID. The Leasing receiver verifies the signature, module GUID registration, entity/ledger headers and envelope.
 - **Payables Hand-off Receiver (#1111):** `POST /payables-handoffs` accepts only signed `entry.books.ap` delivery envelopes. The receiver validates `X-Entry-Module-Key`, `X-Module-Guid`, `X-Idempotency-Key` and `X-Entry-Module-Auth`. It validates payload digest, entity/ledger scope, currency and unique active operating source account. Duplicate delivery returns the original `treasuryPaymentId`. Conflicting payload returns `409 PAYABLES_HANDOFF_CONFLICT`. Missing or ambiguous source accounts return `422 PAYABLES_SOURCE_ACCOUNT_NOT_FOUND` or `409 PAYABLES_SOURCE_ACCOUNT_AMBIGUOUS`.
 
 ---
@@ -292,6 +296,7 @@ Shared RFC-4180 CSV parser (`ADR-0017`), shared outbox dispatcher (`ADR-0018`), 
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
 | `1.2` | `2026-12-28` | Integrated bank-evidenced provider remittance tables, outbox (`treasury_remittance_outbox`), and Leasing acknowledgement/reversal routes. | `#556`, `#585` |
+| `1.3` | `2027-01-02` | Documented separate Books and remittance release subroles, server-derived module GUID and sender/receiver scope binding. | `#1107` |
 
 ### Books v1 event payload schema registrations (#1275)
 

@@ -82,6 +82,7 @@ const RESOURCE_LABELS = Object.freeze({
   location: 'Locations',
   movement: 'Stock Movements',
   outbox: 'Stock Outbox Events',
+  remittance: 'Treasury Remittance Events',
   employee: 'Employees',
   run: 'Pay Runs',
   transfer: 'Bank Transfers',
@@ -114,6 +115,7 @@ const RESOURCE_SINGULAR_LABELS = Object.freeze({
   location: 'Location',
   movement: 'Stock Movement',
   outbox: 'Stock Outbox Event',
+  remittance: 'Treasury Remittance Event',
   employee: 'Employee',
   run: 'Pay Run',
   transfer: 'Bank Transfer',
@@ -180,6 +182,7 @@ const OUTBOX_RESOURCE_LABELS = Object.freeze({
   projects: Object.freeze({ plural: 'Project Outbox Events', singular: 'Project Outbox Event' }),
   payables: Object.freeze({ plural: 'Payables Outbox Events', singular: 'Payables Outbox Event' }),
   receivables: Object.freeze({ plural: 'Receivables Outbox Events', singular: 'Receivables Outbox Event' }),
+  treasury: Object.freeze({ plural: 'Treasury Outbox Events', singular: 'Treasury Outbox Event' }),
 });
 
 export function formatResourceLabel(resource, modKey = '') {

@@ -144,6 +144,8 @@ export const RESOURCES = Object.freeze({
   'projects:outbox': Object.freeze({ references: Object.freeze([]) }),
   'payables:outbox': Object.freeze({ references: Object.freeze([]) }),
   'receivables:outbox': Object.freeze({ references: Object.freeze([]) }),
+  'treasury:outbox': Object.freeze({ references: Object.freeze([]) }),
+  'treasury:remittance': Object.freeze({ references: Object.freeze([]) }),
   'payroll:run': Object.freeze({ references: Object.freeze(['payroll:employee']) }),
   'projects:entry': Object.freeze({ references: Object.freeze(['projects:project']) }),
   'investments:trade': Object.freeze({ references: Object.freeze(['investments:security']) }),
@@ -216,6 +218,14 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   'treasury:statement:lookup': node('treasury:statement:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
   'treasury:statement:read': node('treasury:statement:read', { kind: 'read', controlRole: 'observer', uiSlots: ['treasury.tab.reconcile'] }),
   'treasury:statement:manage': node('treasury:statement:manage', { kind: 'write', controlRole: 'reconciler', uiSlots: ['treasury.action.reconcile'], sodConflicts: ['treasury:transfer:create', 'payables:bill:create', 'receivables:receipt:create'] }),
+  // Books outbox delivery release is separate from bank-transfer release authority.
+  'treasury:outbox:lookup': node('treasury:outbox:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
+  'treasury:outbox:read': node('treasury:outbox:read', { kind: 'read', controlRole: 'observer', backendOnly: true }),
+  'treasury:outbox:release': node('treasury:outbox:release', { kind: 'approve', controlRole: 'releaser', backendOnly: true }),
+  // Leasing provider-remittance delivery release is separate from Books outbox dispatch.
+  'treasury:remittance:lookup': node('treasury:remittance:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
+  'treasury:remittance:read': node('treasury:remittance:read', { kind: 'read', controlRole: 'observer', backendOnly: true }),
+  'treasury:remittance:release': node('treasury:remittance:release', { kind: 'approve', controlRole: 'releaser', backendOnly: true }),
 
   // ── Entry.Payables ───────────────────────────────────────────────────────
   'payables:supplier:lookup': node('payables:supplier:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
