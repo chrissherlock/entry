@@ -8,8 +8,10 @@ import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createAccountingCommands } from '../../../src/models/accounting/commands.js';
 import {
   createLedgerEventsService,
+  resolveRegisteredCustomEventProducerOwner,
   SUPPORTED_LEDGER_EVENT_TYPES,
 } from '../../../src/models/accounting/ledger-events.js';
+import { booksLedgerEventSchemaPairKey } from '../../../src/models/shared/books-ledger-event-schema-registry.js';
 import {
   buildLedgerEventPayloadSchema,
   validateAccountingCommandPayload,
@@ -185,6 +187,36 @@ test('#1269 AC-03.1: Books resolves schemas only for exact ACTIVE event-name/ver
     assert.equal(result.valid, false, `must reject unregistered pair ${JSON.stringify(eventType)}/${JSON.stringify(eventVersion)}`);
     assert.equal(result.schemaId, null);
   }
+});
+
+test('#1269 AC-03.1: registered custom event names resolve only to their exact ACTIVE producer owner', () => {
+  const eventType = 'custom.entry.loan.commitment_fee_adjusted';
+  const registration = Object.freeze({
+    eventType,
+    eventVersion: 1,
+    lifecycleStatus: 'ACTIVE',
+    businessOwner: 'entry.loan',
+    producers: Object.freeze([Object.freeze({ module: 'entry.loan' })]),
+  });
+  const registry = Object.freeze({
+    [booksLedgerEventSchemaPairKey(eventType, 1)]: registration,
+  });
+
+  assert.equal(resolveRegisteredCustomEventProducerOwner(eventType, 1, registry), 'entry.loan');
+  assert.equal(resolveRegisteredCustomEventProducerOwner(`${eventType} `, 1, registry), null);
+  assert.equal(resolveRegisteredCustomEventProducerOwner(eventType, 2, registry), null);
+  assert.equal(resolveRegisteredCustomEventProducerOwner(eventType, 1, Object.freeze({
+    [booksLedgerEventSchemaPairKey(eventType, 1)]: Object.freeze({
+      ...registration,
+      producers: Object.freeze([Object.freeze({ module: 'entry.treasury' })]),
+    }),
+  })), null);
+  assert.equal(resolveRegisteredCustomEventProducerOwner(eventType, 1, Object.freeze({
+    [booksLedgerEventSchemaPairKey(eventType, 1)]: Object.freeze({
+      ...registration,
+      producers: Object.freeze([]),
+    }),
+  })), null);
 });
 
 test('#1269 AC-03.2: unregistered pairs are durably rejected before inbox or journal side effects', () => {
