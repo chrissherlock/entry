@@ -4,6 +4,7 @@ import { openTreasuryDatabase } from '../../../../apps/treasury/db.js';
 import { createTreasuryService, TreasuryError } from '../../../../apps/treasury/service.js';
 import { parseTreasuryStatementCsv, TreasuryStatementCsvError } from '../../../../apps/treasury/statement-csv.js';
 import { createTreasuryRemittancePersistenceAdapter } from '../../../../apps/treasury/remittance-outbox-dispatcher.js';
+import { dispatchTreasuryOutbox } from '../../../../apps/treasury/outbox-dispatcher.js';
 
 function csv(rows) {
   return [
@@ -521,12 +522,12 @@ test('Treasury manual match and unmatch append decisions without rewriting state
 });
 
 
-test('Treasury releases a payment only after exact component allocation and emits bank-evidenced remittance outbox rows after Books posting', () => {
+test('Treasury releases a payment only after exact component allocation and emits bank-evidenced remittance outbox rows after Books posting', async () => {
   let db = null;
   try {
     db = openTreasuryDatabase(':memory:');
     const service = createTreasuryService(db);
-    const account = service.createAccount({ name: 'Provider Payments', currency: 'AUD' });
+    const account = service.createAccount({ name: 'Provider Payments', currency: 'AUD', glAccountId: 55 });
     const payment = service.initiatePayment({
       sourceAccountId: account.id,
       beneficiaryName: 'Example Financier',
@@ -596,6 +597,8 @@ test('Treasury releases a payment only after exact component allocation and emit
     const imported = service.importStatementCsv({
       accountId: account.id,
       importedBy: 'bank-reconciler',
+      entityId: 'entity-a',
+      ledgerId: 7,
       csvText: csv([
         'BANK-PAY-001,2026-12-18,2026-12-18,-12500,AUD,PAYMENT,"Example Financier","Provider remittance"',
       ]),
@@ -603,6 +606,12 @@ test('Treasury releases a payment only after exact component allocation and emit
     const line = service.listStatementLines({ importId: imported.importId })[0];
     assert.equal(line.status, 'MATCHED');
     assert.equal(line.transactionId, pending.transactionId);
+    const providerOutbox = db.prepare(
+      "SELECT id, event_type, entity_id, ledger_id, status FROM treasury_events_outbox WHERE event_type = 'TREASURY_PROVIDER_PAYMENT_POSTED'"
+    ).get();
+    assert.ok(providerOutbox);
+    assert.equal(providerOutbox.entity_id, 'entity-a');
+    assert.equal(providerOutbox.ledger_id, 7);
     assert.throws(
       () => service.settleProviderRemittance({
         paymentId: payment.id, statementLineId: line.statementLineId,
@@ -613,11 +622,18 @@ test('Treasury releases a payment only after exact component allocation and emit
     assert.equal(db.prepare('SELECT status FROM treasury_payments WHERE id = ?').get(payment.id).status, 'RELEASED');
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM treasury_remittance_outbox').get().n, 0);
 
-    db.prepare(`
-      UPDATE treasury_transactions
-      SET reconciliation_status = 'POSTED', books_ledger_event_id = 701, journal_entry_id = 801
-      WHERE id = ?
-    `).run(pending.transactionId);
+    const dispatchResult = await dispatchTreasuryOutbox(db, {
+      erpBooksBaseUrl: 'http://books.test',
+      moduleGuid: '11111111-1111-4111-8111-111111111111',
+      entityId: 'entity-a',
+      ledgerId: 7,
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ eventId: 701, journalEntryId: 801 }) }),
+    });
+    assert.equal(dispatchResult.postedCount ?? dispatchResult.posted, 1);
+    const postedTx = db.prepare('SELECT reconciliation_status AS status, books_ledger_event_id AS booksLedgerEventId, journal_entry_id AS journalEntryId FROM treasury_transactions WHERE id = ?').get(pending.transactionId);
+    assert.equal(postedTx.status, 'POSTED');
+    assert.equal(postedTx.booksLedgerEventId, 701);
+    assert.equal(postedTx.journalEntryId, 801);
     const settled = service.settleProviderRemittance({
       paymentId: payment.id,
       statementLineId: line.statementLineId,

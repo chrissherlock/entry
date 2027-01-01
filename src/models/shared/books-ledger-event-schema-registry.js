@@ -16,7 +16,7 @@ import { STOCK_LEDGER_EVENT_SCHEMA_REGISTRATIONS } from './books-ledger-event-sc
 import { PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATIONS } from './books-ledger-event-schemas/payroll-projects-investments-assets-operational.js';
 
 export const BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY_VERSION = '1.0.0';
-export const BOOKS_LEDGER_EVENT_SCHEMA_REGISTRATION_COUNT = 72;
+export const BOOKS_LEDGER_EVENT_SCHEMA_REGISTRATION_COUNT = 73;
 
 export function booksLedgerEventSchemaPairKey(eventType, eventVersion) {
   return `${eventType}\u0000${eventVersion}`;

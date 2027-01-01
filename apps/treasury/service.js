@@ -288,7 +288,7 @@ export function createTreasuryService(db) {
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
   }
 
-  function importStatementCsv({ accountId, fileName = 'statement.csv', csvText, importedBy = 'system' } = {}) {
+  function importStatementCsv({ accountId, fileName = 'statement.csv', csvText, importedBy = 'system', entityId = 'default', ledgerId = 1 } = {}) {
     const acct = getAccount(accountId);
     if (!acct) throw new TreasuryError('Treasury account #' + accountId + ' not found.', 404, 'ACCOUNT_NOT_FOUND');
     if (String(acct.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') throw new TreasuryError('Inactive Treasury accounts cannot import bank statements.', 409, 'TREASURY_ACCOUNT_INACTIVE');
@@ -357,6 +357,7 @@ export function createTreasuryService(db) {
         const existing = db.prepare('SELECT id, txn_type AS txnType, amount_cents AS amountCents, posted_date AS postedDate, value_date AS valueDate, clearing_status AS clearingStatus, reconciliation_status AS reconciliationStatus FROM treasury_transactions WHERE account_id = ? AND external_ref = ? ORDER BY id ASC').all(Number(accountId), row.externalRef);
         if (existing.length > 1) throw new TreasuryError('CSV row ' + row.lineNumber + ': external_ref matches multiple Treasury transactions.', 409, 'STATEMENT_TRANSACTION_AMBIGUOUS', { rowNumber: row.lineNumber });
         let transactionId = null;
+        let matchedTx = null;
         let lineStatus = 'UNMATCHED';
         if (existing.length === 1) {
           const tx = existing[0];
@@ -364,6 +365,7 @@ export function createTreasuryService(db) {
             throw new TreasuryError('CSV row ' + row.lineNumber + ': bank statement line conflicts with Treasury transaction #' + tx.id + '.', 409, 'STATEMENT_TRANSACTION_CONFLICT', { rowNumber: row.lineNumber, transactionId: Number(tx.id) });
           }
           transactionId = Number(tx.id);
+          matchedTx = tx;
           lineStatus = 'MATCHED';
           matchedTransactionIds.push(transactionId);
           db.prepare("UPDATE treasury_transactions SET clearing_status = 'CLEARED', reconciliation_status = CASE WHEN reconciliation_status = 'POSTED' THEN 'POSTED' ELSE 'MATCHED' END WHERE id = ?").run(transactionId);
@@ -378,6 +380,32 @@ export function createTreasuryService(db) {
             "INSERT INTO treasury_statement_matches (statement_line_id, decision, transaction_id, match_method, actor) VALUES (?, 'MATCH', ?, 'AUTO_REFERENCE', ?)"
           ).run(statementLineId, transactionId, cleanImportedBy);
           matchDecisionId = Number(decision.lastInsertRowid);
+          if (matchedTx && matchedTx.txnType === 'PAYMENT' && matchedTx.reconciliationStatus !== 'POSTED') {
+            enqueueStatementBackedEvent({
+              account: acct,
+              transactionId,
+              txnType: row.txnType,
+              amountCents: amount,
+              valueDate: row.valueDate,
+              externalRef: row.externalRef,
+              description: row.description,
+              entityId,
+              ledgerId,
+              statementEvidence: {
+                statementImportId: importId,
+                statementLineId,
+                lineNumber: row.lineNumber,
+                statementFileSha256: fileSha256,
+                sourceFormat: 'CSV',
+                parserVersion: '1',
+                parsedRecordSha256: parsedRecordHash,
+                externalReference: row.externalRef,
+                valueDate: row.valueDate,
+                postedDate: row.postedDate,
+                counterpartyName: row.counterpartyName,
+              },
+            });
+          }
         }
         db.prepare(
           "INSERT INTO treasury_reconciliation_items (reconciliation_id, statement_line_id, transaction_id, latest_match_id, status) VALUES (?, ?, ?, ?, ?)"
@@ -408,15 +436,125 @@ export function createTreasuryService(db) {
   }
 
 
-  function enqueueStatementBackedEvent({ account, transactionId, txnType, amountCents, valueDate, externalRef, description, entityId = 'default', ledgerId = 1 } = {}) {
+  function resolveProviderPaymentForTransaction({ account, transaction, entityId, ledgerId, counterpartyName }) {
+    if (!transaction || transaction.txnType !== 'PAYMENT' || Number(transaction.amountCents) >= 0) return null;
+    const absAmount = Math.abs(Number(transaction.amountCents));
+    const reference = String(transaction.externalRef || '').trim();
+    const party = String(counterpartyName || transaction.counterpartyName || '').trim();
+    if (!reference || !party) return null;
+    const candidates = db.prepare(`
+      SELECT p.id AS paymentId, p.entity_id AS entityId, p.ledger_id AS ledgerId, p.amount_cents AS amountCents
+      FROM treasury_payments p
+      WHERE p.source_account_id = ? AND p.amount_cents = ? AND UPPER(p.currency) = ?
+        AND p.status = 'RELEASED' AND p.release_reference = ?
+        AND lower(p.beneficiary_name) = lower(?) AND p.entity_id = ? AND p.ledger_id = ?
+    `).all(
+      Number(account.id), absAmount, String(account.currency || '').toUpperCase(),
+      reference, party, String(entityId), Number(ledgerId)
+    );
+    const matched = candidates.filter((payment) => {
+      const sums = db.prepare(
+        "SELECT COUNT(*) AS count, COALESCE(SUM(amount_cents), 0) AS total FROM treasury_payment_allocations WHERE payment_id = ? AND status = 'ALLOCATED'"
+      ).get(Number(payment.paymentId));
+      return Number(sums.count) > 0 && Number(sums.total) === absAmount;
+    });
+    if (matched.length > 1) {
+      throw new TreasuryError('Multiple released provider payments match this Treasury transaction.', 409, 'TREASURY_PROVIDER_PAYMENT_AMBIGUOUS');
+    }
+    return matched[0] || null;
+  }
+
+  function enqueueStatementBackedEvent({
+    account,
+    transactionId,
+    txnType,
+    amountCents,
+    valueDate,
+    externalRef,
+    description,
+    entityId = 'default',
+    ledgerId = 1,
+    counterpartyName = '',
+    statementEvidence = null,
+  } = {}) {
     const eventTypeMap = {
       FEE: 'TREASURY_BANK_FEE_POSTED',
       INTEREST_CREDIT: 'TREASURY_INTEREST_EARNED',
+      PAYMENT: 'TREASURY_PROVIDER_PAYMENT_POSTED',
     };
-    const eventType = eventTypeMap[String(txnType || '').toUpperCase()];
+    const upperType = String(txnType || '').toUpperCase();
+    const eventType = eventTypeMap[upperType];
     if (!eventType) return null;
     const existing = db.prepare('SELECT id FROM treasury_events_outbox WHERE aggregate_id = ? AND event_type = ? ORDER BY id DESC LIMIT 1').get(Number(transactionId), eventType);
     if (existing) return { outboxEventId: Number(existing.id), idempotentReplay: true };
+
+    if (eventType === 'TREASURY_PROVIDER_PAYMENT_POSTED') {
+      const tx = db.prepare(`
+        SELECT id, account_id AS accountId, external_ref AS externalRef, txn_type AS txnType,
+               amount_cents AS amountCents, posted_date AS postedDate, value_date AS valueDate,
+               counterparty_name AS counterpartyName, description
+        FROM treasury_transactions WHERE id = ?
+      `).get(Number(transactionId));
+      const payment = resolveProviderPaymentForTransaction({
+        account,
+        transaction: tx,
+        entityId,
+        ledgerId,
+        counterpartyName: statementEvidence?.counterpartyName || counterpartyName || tx?.counterpartyName,
+      });
+      if (!payment) return null;
+      if (!account.glAccountId) {
+        throw new TreasuryError('Map this Treasury bank account to its Books GL control account before posting provider payments.', 422, 'TREASURY_BANK_GL_MAPPING_REQUIRED');
+      }
+      if (
+        !statementEvidence ||
+        !Number.isSafeInteger(Number(statementEvidence.statementImportId)) ||
+        !Number.isSafeInteger(Number(statementEvidence.statementLineId)) ||
+        !Number.isSafeInteger(Number(statementEvidence.lineNumber)) ||
+        !String(statementEvidence.statementFileSha256 || '').trim() ||
+        !String(statementEvidence.parsedRecordSha256 || '').trim() ||
+        !String(statementEvidence.externalReference || '').trim() ||
+        !String(statementEvidence.valueDate || '').trim() ||
+        !String(statementEvidence.counterpartyName || tx?.counterpartyName || '').trim()
+      ) {
+        throw new TreasuryError('Provider payment Books posting requires complete matched statement evidence.', 422, 'TREASURY_PROVIDER_PAYMENT_EVIDENCE_REQUIRED');
+      }
+      const idempotencyKey = `tr_provider_payment_posted:${Number(ledgerId)}:${Number(transactionId)}:v1`;
+      const signedAmountCents = Number(tx.amountCents);
+      return enqueueOutboxEvent({
+        eventType,
+        aggregateId: Number(transactionId),
+        entityId: String(entityId),
+        ledgerId: Number(ledgerId),
+        effectiveDate: statementEvidence.valueDate,
+        externalRef: statementEvidence.externalReference,
+        description: description || tx.description || `Provider payment on ${account.name}`,
+        idempotencyKey,
+        payload: {
+          contractVersion: 1,
+          paymentId: Number(payment.paymentId),
+          sourceAccountId: Number(account.id),
+          bankGlAccountId: Number(account.glAccountId),
+          transactionId: Number(transactionId),
+          statementImportId: Number(statementEvidence.statementImportId),
+          statementFileSha256: String(statementEvidence.statementFileSha256).toLowerCase(),
+          sourceFormat: String(statementEvidence.sourceFormat || 'CSV').toUpperCase(),
+          parserVersion: String(statementEvidence.parserVersion || '1'),
+          statementLineId: Number(statementEvidence.statementLineId),
+          lineNumber: Number(statementEvidence.lineNumber),
+          parsedRecordSha256: String(statementEvidence.parsedRecordSha256).toLowerCase(),
+          externalReference: String(statementEvidence.externalReference).trim(),
+          signedAmountCents,
+          amountCents: Math.abs(signedAmountCents),
+          currency: String(account.currency || '').toUpperCase(),
+          valueDate: statementEvidence.valueDate,
+          postedDate: statementEvidence.postedDate || tx.postedDate || statementEvidence.valueDate,
+          counterpartyName: String(statementEvidence.counterpartyName || tx.counterpartyName || '').trim(),
+          description: String(description || tx.description || '').trim(),
+        },
+      });
+    }
+
     return enqueueOutboxEvent({
       eventType,
       aggregateId: Number(transactionId),
@@ -443,7 +581,7 @@ export function createTreasuryService(db) {
     if (!actor) throw new TreasuryError('Statement match actor is required.', 400, 'STATEMENT_MATCH_ACTOR_REQUIRED');
 
     return withTransaction(db, () => {
-      const line = db.prepare('SELECT id, account_id AS accountId, external_ref AS externalRef, txn_type AS txnType, amount_cents AS amountCents, posted_date AS postedDate, value_date AS valueDate, currency, status, transaction_id AS transactionId FROM treasury_statement_lines WHERE id = ?').get(lineId);
+      const line = db.prepare('SELECT l.id, l.import_id AS statementImportId, l.line_number AS lineNumber, l.account_id AS accountId, l.external_ref AS externalRef, l.txn_type AS txnType, l.amount_cents AS amountCents, l.posted_date AS postedDate, l.value_date AS valueDate, l.currency, l.counterparty_name AS counterpartyName, l.description, l.parsed_record_sha256 AS parsedRecordSha256, l.status, l.transaction_id AS transactionId, i.file_sha256 AS statementFileSha256, i.source_format AS sourceFormat, i.parser_version AS parserVersion FROM treasury_statement_lines l JOIN treasury_statement_imports i ON i.id = l.import_id WHERE l.id = ?').get(lineId);
       if (!line) throw new TreasuryError('Imported statement line not found.', 404, 'STATEMENT_LINE_NOT_FOUND');
       if (line.status !== 'UNMATCHED' || line.transactionId) throw new TreasuryError('Only an unmatched statement line can be matched.', 409, 'STATEMENT_LINE_NOT_UNMATCHED');
       const acct = getAccount(line.accountId);
@@ -466,7 +604,30 @@ export function createTreasuryService(db) {
       db.prepare("UPDATE treasury_reconciliation_items SET transaction_id = ?, latest_match_id = ?, status = 'MATCHED', updated_at = ? WHERE statement_line_id = ?").run(txId, decisionId, utcNowIso(), lineId);
       if (Number(updated.changes || 0) !== 1) throw new TreasuryError('Statement line changed while it was being matched; retry after refreshing it.', 409, 'STATEMENT_LINE_MATCH_CONFLICT');
       recomputeAccountBalances(line.accountId);
-      const outboxEvent = tx.reconciliationStatus === 'POSTED' ? null : enqueueStatementBackedEvent({ account: acct, transactionId: txId, txnType: line.txnType, amountCents: line.amountCents, valueDate: line.valueDate, externalRef: line.externalRef, description: line.description, entityId, ledgerId });
+      const outboxEvent = tx.reconciliationStatus === 'POSTED' ? null : enqueueStatementBackedEvent({
+        account: acct,
+        transactionId: txId,
+        txnType: line.txnType,
+        amountCents: line.amountCents,
+        valueDate: line.valueDate,
+        externalRef: line.externalRef,
+        description: line.description,
+        entityId,
+        ledgerId,
+        statementEvidence: {
+          statementImportId: line.statementImportId,
+          statementLineId: line.id,
+          lineNumber: line.lineNumber,
+          statementFileSha256: line.statementFileSha256,
+          sourceFormat: line.sourceFormat,
+          parserVersion: line.parserVersion,
+          parsedRecordSha256: line.parsedRecordSha256,
+          externalReference: line.externalRef,
+          valueDate: line.valueDate,
+          postedDate: line.postedDate,
+          counterpartyName: line.counterpartyName,
+        },
+      });
       return { statementLineId: lineId, transactionId: txId, status: 'MATCHED', matchedBy: actor, outboxEvent };
     });
   }
@@ -478,7 +639,7 @@ export function createTreasuryService(db) {
     if (!actor) throw new TreasuryError('Statement transaction creation actor is required.', 400, 'STATEMENT_CREATE_ACTOR_REQUIRED');
 
     return withTransaction(db, () => {
-      const line = db.prepare('SELECT id, account_id AS accountId, external_ref AS externalRef, txn_type AS txnType, amount_cents AS amountCents, posted_date AS postedDate, value_date AS valueDate, currency, counterparty_name AS counterpartyName, description, status, transaction_id AS transactionId FROM treasury_statement_lines WHERE id = ?').get(lineId);
+      const line = db.prepare('SELECT l.id, l.import_id AS statementImportId, l.line_number AS lineNumber, l.account_id AS accountId, l.external_ref AS externalRef, l.txn_type AS txnType, l.amount_cents AS amountCents, l.posted_date AS postedDate, l.value_date AS valueDate, l.currency, l.counterparty_name AS counterpartyName, l.description, l.parsed_record_sha256 AS parsedRecordSha256, l.status, l.transaction_id AS transactionId, i.file_sha256 AS statementFileSha256, i.source_format AS sourceFormat, i.parser_version AS parserVersion FROM treasury_statement_lines l JOIN treasury_statement_imports i ON i.id = l.import_id WHERE l.id = ?').get(lineId);
       if (!line) throw new TreasuryError('Imported statement line not found.', 404, 'STATEMENT_LINE_NOT_FOUND');
       if (line.status !== 'UNMATCHED' || line.transactionId) throw new TreasuryError('Only an unmatched statement line can create a Treasury transaction.', 409, 'STATEMENT_LINE_NOT_UNMATCHED');
       const acct = getAccount(line.accountId);
@@ -497,7 +658,30 @@ export function createTreasuryService(db) {
       const decisionId = Number(decision.lastInsertRowid);
       db.prepare("UPDATE treasury_reconciliation_items SET transaction_id = ?, latest_match_id = ?, status = 'MATCHED', updated_at = ? WHERE statement_line_id = ?").run(txId, decisionId, utcNowIso(), lineId);
       recomputeAccountBalances(line.accountId);
-      const outboxEvent = enqueueStatementBackedEvent({ account: acct, transactionId: txId, txnType: line.txnType, amountCents: line.amountCents, valueDate: line.valueDate, externalRef: line.externalRef, description: line.description, entityId, ledgerId });
+      const outboxEvent = enqueueStatementBackedEvent({
+        account: acct,
+        transactionId: txId,
+        txnType: line.txnType,
+        amountCents: line.amountCents,
+        valueDate: line.valueDate,
+        externalRef: line.externalRef,
+        description: line.description,
+        entityId,
+        ledgerId,
+        statementEvidence: {
+          statementImportId: line.statementImportId,
+          statementLineId: line.id,
+          lineNumber: line.lineNumber,
+          statementFileSha256: line.statementFileSha256,
+          sourceFormat: line.sourceFormat,
+          parserVersion: line.parserVersion,
+          parsedRecordSha256: line.parsedRecordSha256,
+          externalReference: line.externalRef,
+          valueDate: line.valueDate,
+          postedDate: line.postedDate,
+          counterpartyName: line.counterpartyName,
+        },
+      });
       return { statementLineId: lineId, transactionId: txId, status: 'MATCHED', createdBy: actor, outboxEvent };
     });
   }

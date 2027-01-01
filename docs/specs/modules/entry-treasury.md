@@ -62,7 +62,7 @@ flowchart LR
 - **International (`NZ`, `UK`, `US`, `EU`):** IBAN/SWIFT/Sort-Code/Routing-Number institutional metadata, ISO-4217 account currency, and MT940/CAMT.053 bank statement formats.
 
 ### 3.1 Bank-evidenced provider remittance boundary (#556, #585)
-Payment approval is a segregation-of-duties decision, not proof of payment. The mounted lifecycle is `POST /api/v1/payments` → `initiatePayment()`, `POST /api/v1/payments/:id/approve` → `approvePayment()`, and `POST /api/v1/payments/:id/release` → `releasePayment()`. Bank evidence is imported and matched through the statement APIs; `POST /api/v1/payments/:id/settle-bank-evidence` calls `settleProviderRemittance()`, which requires a cleared `PAYMENT` transaction with persisted Books event and journal IDs before creating `treasury_remittance_outbox` rows (`PROVIDER_REMITTANCE_ACKNOWLEDGED` / `PROVIDER_REMITTANCE_REVERSED`) for the Leasing operational inbox. **Current-state gap:** neither supported transaction-creation path produces a Books event for `PAYMENT`. Statement import auto-matches an existing transaction without calling `enqueueStatementBackedEvent()`; manual match and `POST /api/v1/statements/lines/:id/create-transaction` both call that helper, whose event map contains only FEE → `TREASURY_BANK_FEE_POSTED` and INTEREST_CREDIT → `TREASURY_INTEREST_EARNED`, returning `null` for PAYMENT. The mounted `POST /api/v1/outbox/dispatch` can deliver existing Treasury Books events, and its `onPosted` callback persists Books IDs, but no PAYMENT event enters that outbox through these paths. Consequently settlement correctly fails with `PAYMENT_BOOKS_EVIDENCE_PENDING` unless those IDs already exist. Both `test/integration/modules/treasury/statement-import-reconciliation.test.js` and `test/integration/modules/leasing/employee-vehicle-payroll-events.test.js` directly update `treasury_transactions` with synthetic Books IDs after proving/assuming the guard; they verify the downstream remittance/Leasing hand-off only, not a Treasury PAYMENT-to-Books posting. The complete payment-to-Books-to-Leasing path therefore remains PARTIAL; do not treat these tests as end-to-end accounting proof.
+Payment approval is a segregation-of-duties decision, not proof of payment. The mounted lifecycle is `POST /api/v1/payments` → `initiatePayment()`, `POST /api/v1/payments/:id/approve` → `approvePayment()`, and `POST /api/v1/payments/:id/release` → `releasePayment()`. Bank evidence is imported and matched through the statement APIs. A cleared negative `PAYMENT` transaction that uniquely matches a released provider payment with fully allocated components emits `TREASURY_PROVIDER_PAYMENT_POSTED` through `treasury_events_outbox` from all supported statement paths: manual match, statement import auto-match, and create-transaction from statement line. Books requires a per-ledger posting rule for the debit account and credits the Treasury-owned bank control account mapped by `bankGlAccountId`. `POST /api/v1/outbox/dispatch` persists the Books event and journal identifiers on `treasury_transactions`. `POST /api/v1/payments/:id/settle-bank-evidence` calls `settleProviderRemittance()`, which continues to require `reconciliation_status = 'POSTED'` and real Books identifiers before creating `treasury_remittance_outbox` rows (`PROVIDER_REMITTANCE_ACKNOWLEDGED` / `PROVIDER_REMITTANCE_REVERSED`) for the Leasing operational inbox. The complete provider PAYMENT-to-Books-to-Leasing path is implemented. Provider return bank `RECEIPT` cash posting remains a separate Treasury receipt contract and is not covered by `TREASURY_PROVIDER_PAYMENT_POSTED`.
 
 Current-state route sequence:
 
@@ -89,8 +89,11 @@ sequenceDiagram
     Operator->>API: POST /payments/:id/settle-bank-evidence
     API->>DB: settleProviderRemittance() checks Books event and journal IDs
     DB-->>API: IDs absent
-    API-->>Operator: 409 PAYMENT_BOOKS_EVIDENCE_PENDING
-    Note over Remit,Lease: Downstream hand-off is reachable only after a Books acknowledgement exists; fixtures bypass the missing producer by seeding IDs
+    API-->>Operator: Emit TREASURY_PROVIDER_PAYMENT_POSTED outbox event
+    Operator->>API: POST /api/v1/outbox/dispatch
+    API->>Books: Signed Books ledger event from statement evidence
+    Books-->>API: Books event and journal identifiers
+    API-->>Operator: 409 PAYMENT_BOOKS_EVIDENCE_PENDING (only if posting is still pending)
 ```
 
 ---
@@ -297,6 +300,7 @@ Shared RFC-4180 CSV parser (`ADR-0017`), shared outbox dispatcher (`ADR-0018`), 
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
 | `1.2` | `2026-12-28` | Integrated bank-evidenced provider remittance tables, outbox (`treasury_remittance_outbox`), and Leasing acknowledgement/reversal routes. | `#556`, `#585` |
 | `1.3` | `2027-01-02` | Documented separate Books and remittance release subroles, server-derived module GUID and sender/receiver scope binding. | `#1107` |
+| `1.4` | `2027-01-02` | Documented the provider PAYMENT Books event producer, posting-rule debit selection, statement evidence and acknowledgement flow. | `#1133` |
 
 ### Books v1 event payload schema registrations (#1275)
 

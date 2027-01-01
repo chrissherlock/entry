@@ -138,6 +138,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/shared/shared-outbox-and-stock-dispatch.test.js`
 - `test/integration/modules/treasury/treasury-outbox-forecast.test.js`
 - `test/integration/modules/treasury/treasury-outbox-dispatch-authority.test.js` — #1107 Treasury Books/remittance dispatch capabilities, server-derived module GUID, scope, replay and mounted Leasing receiver validation.
+- `test/integration/modules/treasury/provider-payment-books-posting.test.js` — #1133 provider PAYMENT Books posting, posting-rule ownership, mounted statement route, retry acknowledgement and real Books IDs for provider remittance.
 - `test/integration/modules/assets/assets-outbox-dispatch-authority.test.js` — #1108 AC-03.1 mounted Assets dispatch authority.
 - `test/integration/modules/investments/investments-outbox-dispatch-authority.test.js` — #1108 AC-03.2 mounted Investments dispatch authority.
 - `test/integration/modules/projects/projects-outbox-dispatch-authority.test.js` — #1108 AC-03.3 mounted Projects dispatch authority.
@@ -225,6 +226,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/treasury/treasury-app-context.test.js`
 - `test/integration/modules/treasury/treasury-outbox-forecast.test.js`
 - `test/integration/modules/treasury/treasury-outbox-dispatch-authority.test.js` — #1107 Treasury Books/remittance dispatch capabilities, server-derived module GUID, scope, replay and mounted Leasing receiver validation.
+- `test/integration/modules/treasury/provider-payment-books-posting.test.js` — #1133 provider PAYMENT Books posting, posting-rule ownership, mounted statement route, retry acknowledgement and real Books IDs for provider remittance.
 - `test/integration/modules/treasury/treasury-balances.test.js`
 - `test/unit/modules/treasury/statement-csv.test.js`
 - `test/integration/modules/treasury/statement-import-reconciliation.test.js`

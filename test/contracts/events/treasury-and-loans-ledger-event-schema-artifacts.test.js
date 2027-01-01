@@ -39,6 +39,15 @@ const validPayloads = {
     originalSettlement: { treasuryEventId: 'ap-settlement-1', booksSettlementRegisterId: 61, booksLedgerEventId: 62, booksJournalEntryId: 63, payablesPaymentBatchId: 1, payablesPaymentItemId: 2, invoiceId: 3, supplierId: 4, treasuryPaymentId: 51, outgoingTreasuryTransactionId: 52, outgoingStatementImportId: 5, outgoingStatementLineId: 22 },
     returnEvidence: { treasuryReturnTransactionId: 70, statementImportId: 6, statementFileSha256: 'e'.repeat(64), sourceFormat: 'CSV', parserVersion: '1', statementLineId: 30, lineNumber: 8, parsedRecordSha256: 'f'.repeat(64), signedAmountCents: 9500, currency: 'AUD', externalReference: 'RETURN-1', valueDate: '2027-01-01', matchDecisionId: 'decision-1', matchApprovedBy: 'approver-1' },
   },
+  TREASURY_PROVIDER_PAYMENT_POSTED: {
+    contractVersion: 1, paymentId: 51, sourceAccountId: 2, bankGlAccountId: 100,
+    transactionId: 52, statementImportId: 5, statementFileSha256: 'a'.repeat(64),
+    sourceFormat: 'CSV', parserVersion: '1', statementLineId: 22, lineNumber: 4,
+    parsedRecordSha256: 'b'.repeat(64), externalReference: 'BANK-PAY-51',
+    signedAmountCents: -12500, amountCents: 12500, currency: 'AUD',
+    valueDate: '2027-01-02', postedDate: '2027-01-02',
+    counterpartyName: 'Vehicle Financier', description: 'Provider payment',
+  },
   TREASURY_BANK_FEE_POSTED: { accountId: 2, transactionId: 13, amountCents: 250 },
   TREASURY_INTEREST_EARNED: { accountId: 2, transactionId: 14, amountCents: 85 },
   TREASURY_DEPOSIT_PLACED: {},
@@ -62,9 +71,9 @@ const validPayloads = {
   },
 };
 
-test('#1275 AC-01: Treasury and Loans publish exactly fifteen immutable v1 event/schema registrations', () => {
+test('#1275 AC-01: Treasury and Loans publish exactly sixteen immutable v1 event/schema registrations', () => {
   const entries = Object.values(REGISTRATIONS);
-  assert.equal(entries.length, 15);
+  assert.equal(entries.length, 16);
   assert.deepEqual(entries.map((entry) => entry.eventType).sort(), Object.keys(validPayloads).sort());
   const pairs = new Set();
   const contractIds = new Set();

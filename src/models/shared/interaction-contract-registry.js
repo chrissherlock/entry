@@ -141,6 +141,7 @@ const EVENT_PRODUCER_TRACE = Object.freeze({
   TREASURY_AR_RECEIPT_SETTLED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1042' },
   TREASURY_AP_PAYMENT_SETTLED: { sourcePath: 'apps/treasury/service.js', outboxTable: null, disposition: 'PARTIAL', followUpIssue: '#1042' },
   TREASURY_AP_PAYMENT_RETURNED: { sourcePath: 'apps/treasury/service.js', outboxTable: null, disposition: 'PARTIAL', followUpIssue: '#1042' },
+  TREASURY_PROVIDER_PAYMENT_POSTED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   TREASURY_BANK_FEE_POSTED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   TREASURY_INTEREST_EARNED: { sourcePath: 'apps/treasury/service.js', outboxTable: 'treasury_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   TREASURY_DEPOSIT_PLACED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1133' },

@@ -276,6 +276,37 @@ export function ensureLedgerEventsSchema(db) {
       UNIQUE (entity_id, ledger_id, source_module_guid, invoice_id)
     );
 
+    CREATE TABLE IF NOT EXISTS treasury_provider_payment_postings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_id TEXT NOT NULL,
+      ledger_id INTEGER NOT NULL,
+      treasury_module_guid TEXT NOT NULL,
+      payment_id INTEGER NOT NULL CHECK (payment_id > 0),
+      source_account_id INTEGER NOT NULL CHECK (source_account_id > 0),
+      bank_gl_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      debit_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+      transaction_id INTEGER NOT NULL CHECK (transaction_id > 0),
+      statement_import_id INTEGER NOT NULL CHECK (statement_import_id > 0),
+      statement_file_sha256 TEXT NOT NULL,
+      source_format TEXT NOT NULL,
+      parser_version TEXT NOT NULL,
+      statement_line_id INTEGER NOT NULL CHECK (statement_line_id > 0),
+      line_number INTEGER NOT NULL CHECK (line_number > 0),
+      parsed_record_sha256 TEXT NOT NULL,
+      external_reference TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL,
+      value_date TEXT NOT NULL,
+      posted_date TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      books_ledger_event_id INTEGER NOT NULL UNIQUE REFERENCES ledger_events_inbox(id) ON DELETE RESTRICT,
+      journal_entry_id INTEGER NOT NULL UNIQUE REFERENCES journal_entries(id) ON DELETE RESTRICT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      UNIQUE (entity_id, ledger_id, treasury_module_guid, payment_id),
+      UNIQUE (entity_id, ledger_id, treasury_module_guid, transaction_id),
+      UNIQUE (entity_id, ledger_id, treasury_module_guid, statement_import_id, statement_line_id)
+    );
+
     CREATE TABLE IF NOT EXISTS treasury_ap_payment_settlements (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       entity_id TEXT NOT NULL,
@@ -1514,6 +1545,171 @@ export function createLedgerEventsService(db, ledger) {
       'TREASURY_AP_RETURN_NO_OPEN_PERIOD',
       { ledgerId: Number(ledgerId), bankValueDate: cleanDate, nonRetryable: false }
     );
+  }
+
+  function buildTreasuryProviderPaymentPosting({
+    resolvedLedger,
+    sourceModuleGuid,
+    entityId,
+    matchedRule,
+    payload = {},
+  } = {}) {
+    const code = 'TREASURY_PROVIDER_PAYMENT_PAYLOAD_INVALID';
+    const requiredPositiveIds = [
+      'paymentId', 'sourceAccountId', 'bankGlAccountId', 'transactionId',
+      'statementImportId', 'statementLineId', 'lineNumber',
+    ];
+    if (Number(payload.contractVersion) !== 1) {
+      throw new LedgerError('TREASURY_PROVIDER_PAYMENT_POSTED requires contractVersion = 1.', 400, code, { nonRetryable: true });
+    }
+    for (const field of requiredPositiveIds) {
+      if (!isPositiveInt(payload[field])) {
+        throw new LedgerError(`TREASURY_PROVIDER_PAYMENT_POSTED requires a positive integer ${field}.`, 400, code, { field, nonRetryable: true });
+      }
+    }
+    const amountCents = Number(payload.amountCents);
+    const signedAmountCents = Number(payload.signedAmountCents);
+    const currency = String(payload.currency || '').trim().toUpperCase();
+    const sourceFormat = String(payload.sourceFormat || '').trim().toUpperCase();
+    const parserVersion = String(payload.parserVersion || '').trim();
+    const externalReference = String(payload.externalReference || '').trim();
+    const counterpartyName = String(payload.counterpartyName || '').trim();
+    const statementFileSha256 = String(payload.statementFileSha256 || '').trim().toLowerCase();
+    const parsedRecordSha256 = String(payload.parsedRecordSha256 || '').trim().toLowerCase();
+    const valueDate = String(payload.valueDate || '').trim();
+    const postedDate = String(payload.postedDate || '').trim();
+    if (
+      !Number.isSafeInteger(amountCents) || amountCents <= 0 ||
+      !Number.isSafeInteger(signedAmountCents) || signedAmountCents !== -amountCents ||
+      !/^[A-Z]{3}$/.test(currency) ||
+      sourceFormat !== 'CSV' ||
+      !parserVersion || !externalReference || !counterpartyName ||
+      !isSha256Hex(statementFileSha256) || !isSha256Hex(parsedRecordSha256) ||
+      !isIsoDateOnly(valueDate) || !isIsoDateOnly(postedDate)
+    ) {
+      throw new LedgerError(
+        'TREASURY_PROVIDER_PAYMENT_POSTED requires complete matched statement evidence, a negative signed amount and a positive matching payment amount in ledger currency.',
+        422,
+        code,
+        { nonRetryable: true }
+      );
+    }
+    if (String(resolvedLedger.currency || '').trim().toUpperCase() !== currency) {
+      throw new LedgerError('Provider payment currency must equal the Books ledger functional currency.', 422, 'TREASURY_PROVIDER_PAYMENT_CURRENCY_MISMATCH', { nonRetryable: true });
+    }
+    if (!matchedRule) {
+      throw new LedgerError(
+        'TREASURY_PROVIDER_PAYMENT_POSTED requires an explicit Books posting rule for its debit account.',
+        422,
+        'TREASURY_PROVIDER_PAYMENT_POSTING_RULE_REQUIRED',
+        { moduleKey: 'entry.treasury', eventType: 'TREASURY_PROVIDER_PAYMENT_POSTED', nonRetryable: true }
+      );
+    }
+    if (
+      String(matchedRule.taxTreatment || 'NONE').toUpperCase() !== 'NONE' ||
+      Number(matchedRule.taxRateBps || 0) !== 0 ||
+      matchedRule.taxAccountId
+    ) {
+      throw new LedgerError('TREASURY_PROVIDER_PAYMENT_POSTED posting rule must be a zero-tax NONE rule.', 422, 'TREASURY_PROVIDER_PAYMENT_TAX_RULE_INVALID', { postingRuleId: matchedRule.id, nonRetryable: true });
+    }
+
+    const ledgerId = Number(resolvedLedger.id);
+    const accounts = ledger.listAccounts(ledgerId);
+    const byId = (id) => accounts.find((account) => Number(account.id) === Number(id));
+    const debitAccount = byId(matchedRule.debitAccountId);
+    const bankAccount = byId(matchedRule.creditAccountId);
+    if (!debitAccount || !debitAccount.isActive || debitAccount.isContra ||
+        !['asset', 'expense', 'liability'].includes(debitAccount.type)) {
+      throw new LedgerError(
+        'Provider payment posting rule debit side must be an active, non-contra asset, expense or liability account.',
+        422,
+        'TREASURY_PROVIDER_PAYMENT_DEBIT_ACCOUNT_INVALID',
+        { postingRuleId: matchedRule.id, accountId: Number(matchedRule.debitAccountId), nonRetryable: true }
+      );
+    }
+    const debitIsControl = Boolean(debitAccount.isControlAccount);
+    if (debitIsControl) {
+      const debitRole = resolveCanonicalTieOutRole(db, ledgerId, debitAccount.id);
+      const inferredRole = inferControlAccountRole(debitAccount);
+      const name = `${debitAccount.code} ${debitAccount.name}`;
+      const approvedPayrollClearing =
+        normalizeOwnerModuleKey(debitAccount.ownerModuleKey) === 'entry.pay' &&
+        (debitRole === 'PAYROLL_CLEARING' || inferredRole === 'NOVATED_PRETAX_DEDUCTION_LIABILITY' ||
+          /novated.*(pre.?tax|post.?tax|deduction).*clearing|payroll\s+clearing/i.test(name));
+      if (!approvedPayrollClearing) {
+        throw new LedgerError(
+          'Provider payment control-account debit must be an approved Payroll novated-clearing liability account.',
+          403,
+          'TREASURY_PROVIDER_PAYMENT_DEBIT_OWNERSHIP_INVALID',
+          { postingRuleId: matchedRule.id, accountId: Number(debitAccount.id), nonRetryable: true }
+        );
+      }
+    }
+    const bankRole = resolveCanonicalTieOutRole(db, ledgerId, bankAccount?.id);
+    if (!bankAccount || !bankAccount.isActive || bankAccount.isContra ||
+        bankAccount.type !== 'asset' || !bankAccount.isControlAccount ||
+        normalizeOwnerModuleKey(bankAccount.ownerModuleKey) !== 'entry.treasury' ||
+        Number(bankAccount.id) !== Number(payload.bankGlAccountId) ||
+        !/cash|bank|treasury|offset/i.test(`${bankAccount.code} ${bankAccount.name}`) ||
+        (bankAccount.ownerModuleGuid && String(bankAccount.ownerModuleGuid) !== String(sourceModuleGuid)) ||
+        (bankRole && bankRole !== 'TREASURY_CASH')) {
+      throw new LedgerError(
+        'Provider payment posting rule credit side must be the active Treasury-owned bank control account mapped by bankGlAccountId.',
+        403,
+        'TREASURY_PROVIDER_PAYMENT_BANK_ACCOUNT_INVALID',
+        { postingRuleId: matchedRule.id, accountId: matchedRule.creditAccountId, bankGlAccountId: Number(payload.bankGlAccountId), nonRetryable: true }
+      );
+    }
+
+    const prior = db.prepare(
+      `SELECT id FROM treasury_provider_payment_postings
+       WHERE entity_id = ? AND ledger_id = ? AND treasury_module_guid = ? AND
+             (payment_id = ? OR transaction_id = ? OR (statement_import_id = ? AND statement_line_id = ?))`
+    ).get(
+      String(entityId), ledgerId, String(sourceModuleGuid),
+      Number(payload.paymentId), Number(payload.transactionId),
+      Number(payload.statementImportId), Number(payload.statementLineId)
+    );
+    if (prior) {
+      throw new LedgerError(
+        'Provider payment, Treasury transaction or statement line has already been posted to Books.',
+        409,
+        'TREASURY_PROVIDER_PAYMENT_ALREADY_POSTED',
+        { postingId: Number(prior.id), nonRetryable: true }
+      );
+    }
+
+    return {
+      paymentId: Number(payload.paymentId),
+      sourceAccountId: Number(payload.sourceAccountId),
+      bankGlAccountId: Number(payload.bankGlAccountId),
+      debitAccountId: Number(debitAccount.id),
+      transactionId: Number(payload.transactionId),
+      statementImportId: Number(payload.statementImportId),
+      statementFileSha256,
+      sourceFormat,
+      parserVersion,
+      statementLineId: Number(payload.statementLineId),
+      lineNumber: Number(payload.lineNumber),
+      parsedRecordSha256,
+      externalReference,
+      amountCents,
+      currency,
+      valueDate,
+      postedDate,
+      lines: [
+        { accountId: Number(debitAccount.id), debit: formatCentsToDecimal(amountCents), credit: '0' },
+        { accountId: Number(bankAccount.id), debit: '0', credit: formatCentsToDecimal(amountCents) },
+      ],
+      settlementContract: {
+        kind: 'TREASURY_PROVIDER_PAYMENT_SETTLEMENT',
+        ledgerId,
+        bankAccountId: Number(bankAccount.id),
+        debitAccountId: Number(debitAccount.id),
+        payrollModuleGuid: debitIsControl ? (debitAccount.ownerModuleGuid || null) : null,
+        amountCents,
+      },
+    };
   }
 
   function buildTreasuryApPaymentSettlement({ resolvedLedger, sourceModuleGuid, entityId, payload = {} } = {}) {
@@ -3075,6 +3271,7 @@ export function createLedgerEventsService(db, ledger) {
           'LEASE_MODIFIED_OR_REMEASURED',
           'LEASE_LIABILITY_RECLASSIFIED',
           'LEASE_CASUALTY_OR_TERMINATED',
+          'TREASURY_PROVIDER_PAYMENT_POSTED',
           'STOCK_INVENTORY_MOVEMENT_REVERSED',
           'STOCK_INVENTORY_COST_REVALUED',
         ].includes(String(rawType || '').toUpperCase());
@@ -3097,6 +3294,7 @@ export function createLedgerEventsService(db, ledger) {
         let settlementData = null;
         let apSettlementData = null;
         let apReturnData = null;
+        let providerPaymentData = null;
         let payablesInvoiceProvenanceData = null;
         let novatedOpeningData = null;
         let novatedOpeningReversalData = null;
@@ -3232,6 +3430,18 @@ export function createLedgerEventsService(db, ledger) {
             payload,
           });
           lines = apReturnData.lines;
+        } else if (cleanType === 'TREASURY_PROVIDER_PAYMENT_POSTED') {
+          if (cleanSource !== 'entry.treasury' || !verifiedModuleProducer || !sourceModuleGuid) {
+            throw new LedgerError('TREASURY_PROVIDER_PAYMENT_POSTED requires the signed Entry.Treasury module producer identity.', 403, 'UNTRUSTED_EVENT_PRODUCER', { nonRetryable: true });
+          }
+          providerPaymentData = buildTreasuryProviderPaymentPosting({
+            resolvedLedger,
+            sourceModuleGuid,
+            entityId: cleanEntity,
+            matchedRule,
+            payload,
+          });
+          lines = providerPaymentData.lines;
         } else if (cleanType === 'PAYABLES_INVOICE_POSTED') {
           const subtotalCents = Number(payload.subtotalCents);
           const taxAccount = Number(payload.taxCents) > 0
@@ -3641,6 +3851,7 @@ export function createLedgerEventsService(db, ledger) {
           settlementData?.settlementContract ||
           apSettlementData?.settlementContract ||
           apReturnData?.settlementContract ||
+          providerPaymentData?.settlementContract ||
           null;
         const effectiveEntryDate = apReturnData ? apReturnData.postingDate : validDate;
         let journalEntry;
@@ -3916,6 +4127,41 @@ export function createLedgerEventsService(db, ledger) {
           );
         }
 
+        let providerPaymentPostingId = null;
+        if (providerPaymentData) {
+          const postingInfo = db.prepare(
+            `INSERT INTO treasury_provider_payment_postings
+             (entity_id, ledger_id, treasury_module_guid, payment_id, source_account_id,
+              bank_gl_account_id, debit_account_id, transaction_id, statement_import_id,
+              statement_file_sha256, source_format, parser_version, statement_line_id,
+              line_number, parsed_record_sha256, external_reference, amount_cents, currency,
+              value_date, posted_date, idempotency_key, books_ledger_event_id,
+              journal_entry_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            cleanEntity, Number(resolvedLedger.id), String(sourceModuleGuid),
+            providerPaymentData.paymentId, providerPaymentData.sourceAccountId,
+            providerPaymentData.bankGlAccountId, providerPaymentData.debitAccountId,
+            providerPaymentData.transactionId, providerPaymentData.statementImportId,
+            providerPaymentData.statementFileSha256, providerPaymentData.sourceFormat,
+            providerPaymentData.parserVersion, providerPaymentData.statementLineId,
+            providerPaymentData.lineNumber, providerPaymentData.parsedRecordSha256,
+            providerPaymentData.externalReference, providerPaymentData.amountCents,
+            providerPaymentData.currency, providerPaymentData.valueDate,
+            providerPaymentData.postedDate, cleanKey, booksEventId,
+            Number(journalEntry.id), now
+          );
+          providerPaymentPostingId = Number(postingInfo.lastInsertRowid);
+          db.prepare('UPDATE ledger_events_inbox SET result_json = ? WHERE id = ?').run(
+            JSON.stringify({
+              postingRuleId: matchedRule ? matchedRule.id : null,
+              lineTaxAllocations,
+              providerPaymentPostingId,
+            }),
+            booksEventId
+          );
+        }
+
         if (novatedOpeningData) {
           db.prepare(
             'INSERT INTO novated_opening_balance_postings ' +
@@ -3964,6 +4210,7 @@ export function createLedgerEventsService(db, ledger) {
           lineTaxAllocations,
           ...(settlementId ? { settlementId } : {}),
           ...(settlementRegisterId ? { settlementRegisterId } : {}),
+          ...(providerPaymentPostingId ? { providerPaymentPostingId } : {}),
           ...(returnRegisterId ? {
             returnRegisterId,
             postingDate: apReturnData.postingDate,

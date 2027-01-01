@@ -332,11 +332,13 @@ export function createTreasuryApp({
   router.post('/api/v1/statements/import-csv', express.json({ limit: '7mb' }), authMw, (req, res) => {
     try {
       const ctx = getTreasuryContext(req);
+      const eventContext = getTreasuryEventContext(req);
       const result = ctx.service.importStatementCsv({
         accountId: req.body?.accountId,
         fileName: req.body?.fileName,
         csvText: req.body?.csvText,
         importedBy: getTreasuryActor(req),
+        ...eventContext,
       });
       res.status(201).json({ import: result });
     } catch (err) {
