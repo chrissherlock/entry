@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const { StringDecoder } = require('string_decoder');
 const { execFileSync } = require('child_process');
+const { loadTheme } = require(path.join(__dirname, 'qwen-entry-themes.js'));
 
 function readArg(name, fallback) {
   const idx = process.argv.indexOf(name);
@@ -40,16 +41,28 @@ function fg(hex) {
   return `\x1b[38;2;${(n >> 16) & 255};${(n >> 8) & 255};${n & 255}m`;
 }
 
-const ANSI = {
-  reset: '\x1b[0m',
-  dim: fg('#71717A'),
-  bold: '\x1b[1m',
-  user: fg('#8B7CF6'),
-  active: fg('#8B7CF6'),
-  done: fg('#5FA870'),
-  warn: fg('#C9A24B'),
-  idle: fg('#71717A'),
-};
+function buildAnsi(theme) {
+  return {
+    reset: '\x1b[0m',
+    dim: fg(theme.dim),
+    bold: '\x1b[1m',
+    user: fg(theme.accent),
+    active: fg(theme.accent),
+    done: fg(theme.green),
+    warn: fg(theme.warn),
+    idle: fg(theme.dim),
+  };
+}
+
+let currentTheme = null;
+let ANSI = null;
+
+function applyThemePalette(theme) {
+  currentTheme = theme;
+  ANSI = buildAnsi(theme);
+}
+
+applyThemePalette(loadTheme());
 
 const transcript = [];
 const pendingTools = new Map();
@@ -828,5 +841,12 @@ process.on('SIGINT', () => {
 process.on('exit', cleanup);
 
 setInterval(pollEvents, 50);
+setInterval(() => {
+  const theme = loadTheme();
+  if (!currentTheme || theme.name !== currentTheme.name) {
+    applyThemePalette(theme);
+    scheduleRender();
+  }
+}, 250);
 pollEvents();
 scheduleRender();

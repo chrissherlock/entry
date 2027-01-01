@@ -14,14 +14,40 @@ const ART = [
   '  ╚██████╔╝╚███╔███╔╝███████╗██║ ╚████║',
   '   ╚══▀▀═╝  ╚══╝╚══╝ ╚══════╝╚═╝  ╚═══╝',
 ];
-const GRADIENT_START = [0xa5, 0x94, 0xe8];
-const GRADIENT_END = [0xc4, 0xb5, 0xfd];
+const { loadTheme } = require(path.join(__dirname, 'qwen-entry-themes.js'));
+
 const RESET = '\x1b[0m';
 const BOLD = '\x1b[1m';
-const DIM = '\x1b[38;2;113;113;122m';
-const SECONDARY = '\x1b[38;2;161;161;170m';
-const BORDER = '\x1b[38;2;58;58;63m';
-const FOREGROUND = '\x1b[38;2;236;236;239m';
+
+function rgb(hex) {
+  const n = parseInt(String(hex).replace('#', ''), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function ansi(hex) {
+  const [r, g, b] = rgb(hex);
+  return `\x1b[38;2;${r};${g};${b}m`;
+}
+
+let currentTheme = null;
+let GRADIENT_START = [0, 0, 0];
+let GRADIENT_END = [0, 0, 0];
+let DIM = '';
+let SECONDARY = '';
+let BORDER = '';
+let FOREGROUND = '';
+
+function applyPalette(theme) {
+  currentTheme = theme;
+  GRADIENT_START = rgb(theme.gradientStart);
+  GRADIENT_END = rgb(theme.gradientEnd);
+  DIM = ansi(theme.dim);
+  SECONDARY = ansi(theme.secondary);
+  BORDER = ansi(theme.border);
+  FOREGROUND = ansi(theme.foreground);
+}
+
+applyPalette(loadTheme());
 const LABEL_WIDTH = 9;
 const MIN_RIGHT_WIDTH = 38;
 const MARGIN_X = 2;
@@ -268,4 +294,10 @@ process.on('SIGINT', () => {
 process.on('exit', cleanup);
 
 draw();
-setInterval(() => {}, 1 << 30);
+setInterval(() => {
+  const theme = loadTheme();
+  if (!currentTheme || theme.name !== currentTheme.name) {
+    applyPalette(theme);
+    draw();
+  }
+}, 250);

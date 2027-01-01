@@ -2,6 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SELF_SCRIPT="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
 default_repo() {
   local base="${SCRIPT_DIR##*/}"
   local parent="${SCRIPT_DIR%/*}"
@@ -21,6 +22,8 @@ TOOL_FOLLOWER="${QWEN_ENTRY_TOOL_FOLLOWER:-$SCRIPT_DIR/qwen-entry-follow.js}"
 UI_SCRIPT="${QWEN_ENTRY_UI:-$SCRIPT_DIR/qwen-entry-ui.js}"
 BANNER_SCRIPT="${QWEN_ENTRY_BANNER:-$SCRIPT_DIR/qwen-entry-banner.js}"
 COMMAND_MENU="${QWEN_ENTRY_COMMAND_MENU:-$SCRIPT_DIR/qwen-entry-commands.js}"
+THEMES_SCRIPT="${QWEN_ENTRY_THEMES:-$SCRIPT_DIR/qwen-entry-themes.js}"
+TOOL_COLORS="${QWEN_ENTRY_TOOL_COLORS:-$SCRIPT_DIR/qwen-entry-tool-colors.js}"
 BANNER_HEIGHT="${QWEN_ENTRY_BANNER_HEIGHT:-6}"
 MIN_NODE_VERSION="22.16.0"
 MIN_JQ_VERSION="1.6"
@@ -111,10 +114,20 @@ if [[ ! -f "$COMMAND_MENU" ]]; then
   exit 1
 fi
 
+if [[ ! -f "$THEMES_SCRIPT" ]]; then
+  echo "qwen-entry: themes script not found: $THEMES_SCRIPT" >&2
+  exit 1
+fi
+
+if [[ ! -f "$TOOL_COLORS" ]]; then
+  echo "qwen-entry: tool color filter not found: $TOOL_COLORS" >&2
+  exit 1
+fi
+
 mkdir -p "$(dirname "$EVENTS")" "$(dirname "$INPUT")"
 
 QWEN_CMD="qwen --json-file \"$EVENTS\" --input-file \"$INPUT\" --exclude-tools ask_user_question; tmux kill-session -t \"=$SESSION\" 2>/dev/null || true"
-TOOL_CMD="node \"$TOOL_FOLLOWER\" \"$EVENTS\" | jq --unbuffered -C -r -R -f \"$TOOL_FILTER\""
+TOOL_CMD="node \"$TOOL_FOLLOWER\" \"$EVENTS\" | jq --unbuffered -C -r -R -f \"$TOOL_FILTER\" | node \"$TOOL_COLORS\""
 UI_CMD="node \"$UI_SCRIPT\" --events \"$EVENTS\" --input \"$INPUT\" --session \"$SESSION\""
 BANNER_CMD="node \"$BANNER_SCRIPT\""
 
@@ -134,8 +147,18 @@ window_index() {
 # Matches Qwen Code's default dark theme palette.
 apply_theme() {
   local surface="#242428" gray="#A0A0A6" accent="#8B7CF6" border="#3A3A3F" red="#CF6670" index
-  local border_format="#{?#{==:#{pane_index},0},─#{R:─,#{e|-:#{pane_width},6}}#[range=control|6]#[fg=$red][x]#[default]#[norange], #{pane_title} #{?#{==:#{pane_index},1},#[range=control|3]#[fg=$accent][Commands ▼]#[default]#[norange] #[range=control|4],#[range=control|5]}#[fg=$accent][clear]#[default]#[norange] }"
+  local theme_shell
+  if theme_shell="$(node "$THEMES_SCRIPT" --shell 2>/dev/null)"; then
+    eval "$theme_shell"
+  fi
+  surface="${THEME_SURFACE:-$surface}"
+  gray="${THEME_GRAY:-$gray}"
+  accent="${THEME_ACCENT:-$accent}"
+  border="${THEME_BORDER:-$border}"
+  red="${THEME_RED:-$red}"
+  local border_format="#{?#{==:#{pane_index},0},─#{R:─,#{e|-:#{pane_width},6}}#[range=control|6]#[fg=$red][x]#[default]#[norange], #{pane_title} #{?#{==:#{pane_index},1},#[range=control|3]#[fg=$accent][Commands ▼]#[default]#[norange] #[range=control|2]#[fg=$accent][Themes ▼]#[default]#[norange] #[range=control|4],#[range=control|5]}#[fg=$accent][clear]#[default]#[norange] }"
   node "$COMMAND_MENU" --install
+  node "$THEMES_SCRIPT" --install --session "$SESSION" --launcher "$SELF_SCRIPT"
   tmux bind-key -T root MouseDown1Control4 send-keys -t '{mouse}' C-l
   tmux bind-key -T root MouseDown1Control5 run-shell -b 'tmux send-keys -t "#{pane_id}" -R && tmux clear-history -t "#{pane_id}"'
   tmux bind-key -T root MouseDown1Control6 run-shell -b 'tmux kill-session -t "#{session_name}"'
@@ -180,6 +203,15 @@ create_ui_window() {
   fit_banner "$index"
   tmux select-pane -t "$SESSION:$index.1"
 }
+
+if [[ "${1:-}" == "--apply-theme" ]]; then
+  apply_theme
+  APPLY_UI_WINDOW="$(window_index "qwen-entry")"
+  if [[ -n "$APPLY_UI_WINDOW" ]]; then
+    tmux respawn-pane -k -t "=$SESSION:$APPLY_UI_WINDOW.2" -c "$REPO" "$TOOL_CMD" 2>/dev/null || true
+  fi
+  exit 0
+fi
 
 if tmux has-session -t "=$SESSION" 2>/dev/null; then
   UI_WINDOW="$(window_index "qwen-entry")"
