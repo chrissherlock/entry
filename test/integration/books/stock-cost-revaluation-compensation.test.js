@@ -56,7 +56,7 @@ function setupBooksWithPostedStockPurchaseAndSale() {
     ledgerId: 1,
     effectiveDate: '2026-11-10',
     externalRef: 'stock-inventory-movement:101',
-    payload: { movementId: 101, itemId: 5, sku: 'REVALUATION-ITEM-5', quantity: 10, unitCostCents: 100, amountCents: 1000, costingMethod: 'fifo', inventoryAccountId: invAcct.id, cogsAccountId: cogsAcct.id },
+    payload: { movementId: 101, itemId: 5, sku: 'REVALUATION-ITEM-5', quantity: 10, amountCents: 1000, costingMethod: 'fifo', inventoryAccountId: invAcct.id, cogsAccountId: cogsAcct.id },
     verifiedModuleProducer: true,
   });
 
