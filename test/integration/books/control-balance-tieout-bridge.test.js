@@ -432,7 +432,7 @@ test('#1205 AC-04.7: FIFO and moving-average correction compensation reconcile t
         externalRef: `stock-inventory-movement:${issueMovementId}`,
         payload: {
           movementId: issueMovementId, itemId, sku: `STOCK-${itemId}`, quantity: 5,
-          unitCostCents: issueCents / 5, amountCents: issueCents,
+          amountCents: issueCents,
           costingMethod: method, inventoryAccountId: inventory.id, cogsAccountId: cogs.id,
         },
         verifiedModuleProducer: true,
