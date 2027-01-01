@@ -43,6 +43,7 @@ export function resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode 
   const suppliedGuids = [
     req?.headers?.['x-module-guid'],
     req?.body?.moduleGuid,
+    req?.body?.sourceModuleGuid,
   ].map(normalizeGuid).filter(Boolean);
 
   if (!catalogMode) {
