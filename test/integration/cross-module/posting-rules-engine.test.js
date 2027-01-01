@@ -7,7 +7,7 @@
  * 2. CRUD & Admin/Operational RBAC on `/api/v1/posting-rules`
  * 3. Cross-module Control Account ownership validation at rule creation (`403 CONTROL_ACCOUNT_OWNER_MISMATCH`)
  * 4. Specificity resolution (moduleKey, roleScope, taxTreatment) + exact integer-cent TAX_INCLUSIVE / TAX_EXCLUSIVE splits
- * 5. End-to-end `POST /api/v1/ledger-events` for new Tier 3 module events (`entry.loan` / `loan.interest_accrued`) with zero hardcoded GL accounts
+ * 5. End-to-end `POST /api/v1/ledger-events` for the registered Tier 3 event `LOAN_INTEREST_ACCRUED` with zero hardcoded GL accounts
  * 6. Unmapped event / `strictPostingRules: true` returning deterministic `422 UNMAPPED_EVENT_TYPE` (`details.nonRetryable: true`)
  * 7. Dry-run preview (`POST /api/v1/posting-rules/preview`)
  */
@@ -154,7 +154,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(loanRule.moduleKey, 'entry.loan');
     assert.equal(loanRule.eventType, 'loan_interest_accrued');
 
-    // 5. Post a brand-new Tier 3 event via POST /api/v1/ledger-events with ZERO account IDs in payload
+    // 5. Post the registered Tier 3 event via POST /api/v1/ledger-events with ZERO account IDs in payload
     const postEventRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
       headers: {
         ...ownerHeaders,
