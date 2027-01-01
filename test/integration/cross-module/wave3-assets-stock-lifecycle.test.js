@@ -48,7 +48,6 @@ test('#228: Books posts balanced multi-line ASSET_DISPOSED journals for gain, lo
   const events = createLedgerEventsService(booksDb, ledger);
   try {
     const ledgerId = ledger.listLedgers()[0].id;
-    const accounts = ledger.listAccounts(ledgerId);
     ledger.createAccount({ code: '1510', name: 'Plant & Equipment', type: 'asset' }, ledgerId);
     ledger.createAccount({ code: '1519', name: 'Accumulated Depreciation - Plant', type: 'asset', isContra: true }, ledgerId);
     ledger.createAccount({ code: '4910', name: 'Gain on Asset Disposal', type: 'income' }, ledgerId);
