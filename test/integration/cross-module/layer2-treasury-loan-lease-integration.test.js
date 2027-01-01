@@ -194,6 +194,78 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     assert.equal(lnDispatch.data.postedCount, 1);
     assert.ok(lnDispatch.data.results[0].journalEntryId > 0);
 
+    // The two later Loan lifecycle producers have exact v1 schemas but no built-in
+    // Books journal mapping or seeded Loan Posting Rule. Prove the default receiver
+    // outcome through the real producer -> durable outbox -> dispatcher -> Books API path.
+    const lifecycleFacilityRes = await reqJson(base, 'POST', '/loans/api/v1/master-facilities', {
+      cookie,
+      body: {
+        facilityCode: 'L2-LIFECYCLE-001',
+        name: 'Layer 2 lifecycle contract facility',
+        facilityType: 'TERM',
+        currency: 'AUD',
+        totalCommitmentCents: 500000000,
+        expiryDate: '2030-06-30',
+      },
+    });
+    assert.equal(lifecycleFacilityRes.status, 201);
+    const lifecycleFacilityId = lifecycleFacilityRes.data.facility.id;
+    const lifecycleTrancheRes = await reqJson(base, 'POST', '/loans/api/v1/master-facilities/' + lifecycleFacilityId + '/tranches', {
+      cookie,
+      body: {
+        trancheCode: 'L2-LIFECYCLE-T1',
+        drawdownDate: '2026-07-01',
+        principalCents: 360000000,
+        annualRateBps: 600,
+        termMonths: 36,
+        repaymentType: 'AMORTIZING',
+      },
+    });
+    assert.equal(lifecycleTrancheRes.status, 201);
+    const lifecycleTrancheId = lifecycleTrancheRes.data.tranche.id;
+
+    const reclassificationRes = await reqJson(base, 'POST', '/loans/api/v1/reclassifications/run', {
+      cookie,
+      body: { asOfDate: '2026-11-30', entityId: 'default', ledgerId: 1, emitOutbox: true },
+    });
+    assert.equal(reclassificationRes.status, 201);
+    assert.ok(reclassificationRes.data.outboxEvent?.outboxEventId > 0);
+    assert.equal(reclassificationRes.data.outboxEvent.eventType, 'LOAN_LIABILITY_RECLASSIFIED');
+
+    const modificationRes = await reqJson(base, 'POST', '/loans/api/v1/tranches/' + lifecycleTrancheId + '/modifications', {
+      cookie,
+      body: {
+        modificationType: 'REFINANCING_MODIFICATION',
+        effectiveDate: '2026-12-01',
+        revisedAnnualRateBps: 625,
+        revisedTermMonths: 36,
+        reason: 'Layer 2 receiver contract verification',
+        emitOutbox: true,
+      },
+    });
+    assert.equal(modificationRes.status, 201);
+    assert.ok(modificationRes.data.outboxEvent?.outboxEventId > 0);
+    assert.equal(modificationRes.data.outboxEvent.eventType, 'LOAN_MODIFIED_OR_EXTINGUISHED');
+
+    const unmappedLoanDispatch = await reqJson(base, 'POST', '/loans/api/v1/outbox/dispatch', {
+      cookie,
+      body: { erpBooksBaseUrl: base },
+    });
+    assert.equal(unmappedLoanDispatch.status, 200);
+    assert.equal(unmappedLoanDispatch.data.processed, 2);
+    assert.equal(unmappedLoanDispatch.data.postedCount, 0);
+    assert.equal(unmappedLoanDispatch.data.deadLettered, 2);
+    const rejectedByType = new Map(unmappedLoanDispatch.data.results.map((result) => [result.eventType, result]));
+    for (const eventType of ['LOAN_LIABILITY_RECLASSIFIED', 'LOAN_MODIFIED_OR_EXTINGUISHED']) {
+      const result = rejectedByType.get(eventType);
+      assert.ok(result, 'Books dispatch result exists for ' + eventType);
+      assert.equal(result.status, 'dead_letter');
+      assert.equal(result.httpStatus, 422);
+      assert.equal(result.code, 'UNMAPPED_EVENT_TYPE');
+      assert.equal(result.journalEntryId, undefined, 'unmapped Loan event must not claim a Books journal');
+    }
+
+
     // 3. All 3 Wave 2 subledgers respond with standardized control-reconciliation 1.1 payloads
     const [trRecon, lnRecon, lsRecon] = await Promise.all([
       reqJson(base, 'GET', '/treasury/api/v1/reconciliation/control-balances?asOf=2026-11-30', { cookie }),
