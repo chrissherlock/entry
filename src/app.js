@@ -961,10 +961,8 @@ export function createApp(dbOrCatalog, options = {}) {
   function setSessionCookie(req, res, token) {
     const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
     const isCatalogSession = String(token || '').startsWith('catalog.');
-    const usePlatformCookie = isCatalogSession && (
-      req.platformAdminContext?.isPlatform === true ||
-      !platformAdminEndpointConfig.configured
-    );
+    const requestPath = String(req.originalUrl || req.path || '').split('?')[0];
+    const usePlatformCookie = isCatalogSession && requestPath.startsWith('/api/v1/platform-admin/');
     const cookieName = usePlatformCookie ? PLATFORM_ADMIN_COOKIE_NAME : SESSION_COOKIE_NAME;
     const sameSite = usePlatformCookie ? 'Strict' : 'Lax';
     const parts = [

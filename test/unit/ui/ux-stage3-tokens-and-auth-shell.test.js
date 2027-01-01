@@ -137,7 +137,9 @@ test('UX Stage 3.2: public/index.html and public/systems.html load shared tokens
   }
   assert.match(indexHtml, /id="auth-env-strip"/);
   assert.match(indexHtml, /id="auth-session-expired"/);
-  assert.match(indexHtml, /id="auth-mode-tabs"/);
+  assert.doesNotMatch(indexHtml, /id="auth-mode-tabs"/);
+  assert.doesNotMatch(indexHtml, /data-auth-mode="catalog"/);
+  assert.doesNotMatch(indexHtml, /Catalog Admin/);
   assert.match(indexHtml, /class="auth-card entry-auth-card"/);
   assert.match(indexHtml, /src="\/erp-shared\/entry-logo\.svg"/);
   assert.match(systemsHtml, /class="card entry-auth-card"/);
