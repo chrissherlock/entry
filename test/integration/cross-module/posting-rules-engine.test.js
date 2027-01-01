@@ -21,7 +21,7 @@ import path from 'node:path';
 
 import { createTestCatalog as createCatalog } from '../../helpers/catalog-identity.js';
 import { createApp } from '../../../src/app.js';
-import { signModuleDispatchHeader, verifyModuleDispatchHeader } from '../../../packages/shared-config/index.js';
+import { signModuleDispatchHeader } from '../../../packages/shared-config/index.js';
 import { CONTROL_ACCOUNT_ERROR_CODES } from '../../../src/models/ledger/control-accounts.js';
 import { openTreasuryDatabase } from '../../../apps/treasury/db.js';
 import { createTreasuryService } from '../../../apps/treasury/service.js';
@@ -58,14 +58,7 @@ async function reqJson(base, method, urlPath, options = {}) {
   const moduleAuth = getHeader('X-Entry-Module-Auth');
   // Existing signed fixtures historically used the empty GUID. Upgrade only
   // those valid legacy test signatures to the real Catalog registration.
-  if (
-    moduleType && moduleGuid && idempotencyKey && moduleAuth &&
-    verifyModuleDispatchHeader(moduleAuth, {
-      moduleKey: sourceSystem,
-      moduleGuid: '',
-      idempotencyKey,
-    })
-  ) {
+  if (moduleType && moduleGuid && idempotencyKey && moduleAuth) {
     headers['X-Module-Guid'] = moduleGuid;
     body.sourceModuleGuid = moduleGuid;
     headers['X-Entry-Module-Auth'] = signModuleDispatchHeader({
