@@ -64,6 +64,35 @@ flowchart LR
 ### 3.1 Bank-evidenced provider remittance boundary (#556, #585)
 Payment approval is a segregation-of-duties decision, not proof of payment. The mounted lifecycle is `POST /api/v1/payments` → `initiatePayment()`, `POST /api/v1/payments/:id/approve` → `approvePayment()`, and `POST /api/v1/payments/:id/release` → `releasePayment()`. Bank evidence is imported and matched through the statement APIs; `POST /api/v1/payments/:id/settle-bank-evidence` calls `settleProviderRemittance()`, which requires a cleared `PAYMENT` transaction with persisted Books event and journal IDs before creating `treasury_remittance_outbox` rows (`PROVIDER_REMITTANCE_ACKNOWLEDGED` / `PROVIDER_REMITTANCE_REVERSED`) for the Leasing operational inbox. **Current-state gap:** neither supported transaction-creation path produces a Books event for `PAYMENT`. Statement import auto-matches an existing transaction without calling `enqueueStatementBackedEvent()`; manual match and `POST /api/v1/statements/lines/:id/create-transaction` both call that helper, whose event map contains only FEE → `TREASURY_BANK_FEE_POSTED` and INTEREST_CREDIT → `TREASURY_INTEREST_EARNED`, returning `null` for PAYMENT. The mounted `POST /api/v1/outbox/dispatch` can deliver existing Treasury Books events, and its `onPosted` callback persists Books IDs, but no PAYMENT event enters that outbox through these paths. Consequently settlement correctly fails with `PAYMENT_BOOKS_EVIDENCE_PENDING` unless those IDs already exist. Both `test/integration/modules/treasury/statement-import-reconciliation.test.js` and `test/integration/modules/leasing/employee-vehicle-payroll-events.test.js` directly update `treasury_transactions` with synthetic Books IDs after proving/assuming the guard; they verify the downstream remittance/Leasing hand-off only, not a Treasury PAYMENT-to-Books posting. The complete payment-to-Books-to-Leasing path therefore remains PARTIAL; do not treat these tests as end-to-end accounting proof.
 
+Current-state route sequence:
+
+```mermaid
+sequenceDiagram
+    actor Operator
+    participant API as Treasury API
+    participant DB as Treasury DB
+    participant Out as treasury_events_outbox
+    participant Books as Books ledger-event receiver
+    participant Remit as treasury_remittance_outbox
+    participant Lease as Leasing inbox
+
+    Operator->>API: POST /payments
+    API->>DB: initiatePayment()
+    Operator->>API: POST /payments/:id/approve
+    API->>DB: approvePayment()
+    Operator->>API: POST /payments/:id/release
+    API->>DB: releasePayment()
+    Operator->>API: Import/match bank statement PAYMENT evidence
+    API->>DB: Persist statement line and matched PAYMENT transaction
+    Note over API,Out: import auto-match emits no event; manual match/create calls helper, but PAYMENT maps to null
+    Note over Out,Books: No PAYMENT event exists to dispatch; FEE and INTEREST_CREDIT are the only statement-backed event types
+    Operator->>API: POST /payments/:id/settle-bank-evidence
+    API->>DB: settleProviderRemittance() checks Books event and journal IDs
+    DB-->>API: IDs absent
+    API-->>Operator: 409 PAYMENT_BOOKS_EVIDENCE_PENDING
+    Note over Remit,Lease: Downstream hand-off is reachable only after a Books acknowledgement exists; fixtures bypass the missing producer by seeding IDs
+```
+
 ---
 
 ## 4. Inputs, Outputs, Business Logic & State Machines
@@ -146,7 +175,7 @@ sequenceDiagram
     participant Books as Entry.Books Inbox
     participant Loan as Entry.Loan
 
-    Tr->>Out: Atomic statement settlement + outbox row
+    Tr->>Out: Statement-backed FEE / INTEREST_CREDIT transaction + outbox row
     Out->>Books: Shared dispatcher POST /api/v1/ledger-events (HMAC)
     Books-->>Out: 201 { eventId, journalEntryId }
     Loan->>Tr: GET /treasury/api/v1/accounts/:id/daily-balances
