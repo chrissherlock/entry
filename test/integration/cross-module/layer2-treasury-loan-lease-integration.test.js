@@ -20,7 +20,7 @@ async function reqJson(base, method, urlPath, { cookie = '', body = null, header
   return { status: res.status, data };
 }
 
-test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan interest audit -> Entry.Books outbox & control-reconciliation 1.1', async () => {
+test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan interest audit and commitment-fee accrual -> Entry.Books outbox & control-reconciliation 1.1', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-layer2-'));
   let catalog = null;
   let app = null;
@@ -162,20 +162,30 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     assert.equal(auditRes.data.audit.auditStatus, 'UNEXPLAINED_OVERCHARGE');
     assert.ok(auditRes.data.audit.varianceCents > 7000);
 
-    // Enqueue & dispatch LOAN_INTEREST_ACCRUED -> live Entry.Books!
-    const lnEnq = await reqJson(base, 'POST', '/loans/api/v1/outbox/enqueue', {
+    // Create a source-backed undrawn commitment-fee accrual; its producer owns the full v1 payload.
+    const feeFacilityRes = await reqJson(base, 'POST', '/loans/api/v1/master-facilities', {
       cookie,
       body: {
-        eventType: 'LOAN_INTEREST_ACCRUED',
-        facilityId: 1,
-        effectiveDate: '2026-11-30',
-        idempotencyKey: 'ln:interest:1:2026-11-30',
-        description: 'November home loan interest accrual',
-        payload: { amountCents: auditRes.data.audit.totalCalculatedInterestCents },
+        facilityCode: 'L2-COMMFEE-001',
+        name: 'Layer 2 commitment-fee facility',
+        facilityType: 'REVOLVING',
+        currency: 'AUD',
+        totalCommitmentCents: 50000000,
+        expiryDate: '2027-11-30',
+        undrawnCommitmentFeeBps: 100,
+        dayCountBasis: 'ACT_365',
       },
     });
-    assert.equal(lnEnq.status, 201);
+    assert.equal(feeFacilityRes.status, 201);
+    const feeFacilityId = feeFacilityRes.data.facility.id;
+    const feeAccrualRes = await reqJson(base, 'POST', `/loans/api/v1/master-facilities/${feeFacilityId}/commitment-fee`, {
+      cookie,
+      body: { fromDate: '2026-11-01', toDate: '2026-11-30', emitOutbox: true },
+    });
+    assert.equal(feeAccrualRes.status, 201);
+    assert.ok(feeAccrualRes.data.outboxEvent?.outboxEventId > 0);
 
+    // Dispatch the producer-generated LOAN_INTEREST_ACCRUED event to live Entry.Books.
     const lnDispatch = await reqJson(base, 'POST', '/loans/api/v1/outbox/dispatch', {
       cookie,
       body: { erpBooksBaseUrl: base },

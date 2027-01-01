@@ -2,13 +2,13 @@
  * Canonical immutable Books ledger-event schema registry (#1269 AC-02).
  *
  * This module composes the five reviewed domain-owned v1 artifact sets into one
- * Books-wide registry. It defines identity and integrity only; production
- * acceptance/lookup is deliberately wired by #1269 AC-03.1.
+ * Books-wide registry. The canonical validator uses its ACTIVE exact-pair
+ * registrations as the production payload-schema selection boundary (#1269 AC-03).
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { SUPPORTED_LEDGER_EVENT_TYPES } from '../accounting/ledger-events.js';
+import { SUPPORTED_LEDGER_EVENT_TYPES } from './books-ledger-event-types.js';
 import { LEASE_LEDGER_EVENT_SCHEMA_REGISTRATIONS } from './books-ledger-event-schemas/leasing.js';
 import { TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS } from './books-ledger-event-schemas/treasury-and-loans.js';
 import { PAYABLES_AND_RECEIVABLES_LEDGER_EVENT_SCHEMA_REGISTRATIONS } from './books-ledger-event-schemas/payables-and-receivables.js';
@@ -20,6 +20,22 @@ export const BOOKS_LEDGER_EVENT_SCHEMA_REGISTRATION_COUNT = 68;
 
 export function booksLedgerEventSchemaPairKey(eventType, eventVersion) {
   return `${eventType}\u0000${eventVersion}`;
+}
+
+export function findBooksLedgerEventSchemaRegistration(
+  eventType,
+  eventVersion,
+  registry = BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY
+) {
+  if (typeof eventType !== 'string'
+    || !Number.isSafeInteger(eventVersion)
+    || eventVersion <= 0) return null;
+  const registration = registry?.[booksLedgerEventSchemaPairKey(eventType, eventVersion)];
+  if (!registration
+    || registration.eventType !== eventType
+    || registration.eventVersion !== eventVersion
+    || registration.lifecycleStatus !== 'ACTIVE') return null;
+  return registration;
 }
 
 function canonicalize(value) {
@@ -115,6 +131,16 @@ export function validateBooksLedgerEventSchemaRegistry({ repoRoot = process.cwd(
     }
     if (implementationStatus !== 'DECLARED_ONLY' && Array.isArray(producers) && producers.length === 0) {
       errors.push(`Producer-backed implementation status has no producer evidence: ${eventType}.`);
+    }
+    if (eventType.toLowerCase().startsWith('custom.')) {
+      const ownerPrefix = `custom.${businessOwner}.`;
+      const suffix = eventType.startsWith(ownerPrefix) ? eventType.slice(ownerPrefix.length) : '';
+      if (!suffix || !/^[a-z][a-z0-9._:-]{0,99}$/.test(suffix)) {
+        errors.push(`Custom event name must use custom.<businessOwner>.<lower-case-name>: ${eventType}.`);
+      }
+      if (Array.isArray(producers) && producers.some((producer) => producer?.module !== businessOwner)) {
+        errors.push(`Custom event producer module must match businessOwner: ${eventType}.`);
+      }
     }
     if (schema?.$id !== schemaId) {
       errors.push(`Schema $id does not match schemaId: ${eventType}/${eventVersion}.`);

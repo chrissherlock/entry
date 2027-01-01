@@ -9,19 +9,21 @@ import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createLedgerEventsService } from '../../../src/models/accounting/ledger-events.js';
 import { createPostingRulesService } from '../../../src/models/accounting/posting-rules.js';
 
-test('Issues #114 & #116: canonical key-sorted payload hash allows key-reordered replay and unmapped events fail fast', () => {
+test('Issues #114 & #116: canonical key-sorted payload hash allows key-reordered replay and unregistered events fail fast', () => {
   let db = null;
   try {
     db = createDatabase(':memory:');
     const ledger = createLedger(db);
     const svc = createLedgerEventsService(db, ledger);
+    const bankAccount = ledger.listAccounts(1).find((account) => account.type === 'asset');
+    assert.ok(bankAccount);
     const res1 = svc.processLedgerEvent({
       idempotencyKey: 'canon-key-1',
       eventType: 'TREASURY_BANK_FEE_POSTED',
       sourceSystem: 'entry.treasury',
       verifiedModuleProducer: true,
       effectiveDate: '2026-12-10',
-      payload: { amountCents: 1500, reference: 'FEE-1', meta: { b: 2, a: 1 } },
+      payload: { accountId: bankAccount.id, transactionId: 1, amountCents: 1500 },
     });
     assert.equal(res1.status, 'posted');
     assert.equal(res1.idempotentReplay, false);
@@ -33,12 +35,12 @@ test('Issues #114 & #116: canonical key-sorted payload hash allows key-reordered
       sourceSystem: 'entry.treasury',
       verifiedModuleProducer: true,
       effectiveDate: '2026-12-10',
-      payload: { meta: { a: 1, b: 2 }, reference: 'FEE-1', amountCents: 1500 },
+      payload: { amountCents: 1500, transactionId: 1, accountId: bankAccount.id },
     });
     assert.equal(res2.idempotentReplay, true);
     assert.equal(res2.journalEntryId, res1.journalEntryId);
 
-    // Unknown event type fails fast with 422 UNMAPPED_EVENT_TYPE
+    // Unknown event type fails before Posting Rule resolution because no schema is registered
     assert.throws(
       () =>
         svc.processLedgerEvent({
@@ -48,7 +50,7 @@ test('Issues #114 & #116: canonical key-sorted payload hash allows key-reordered
           effectiveDate: '2026-12-10',
           payload: { amountCents: 1000 },
         }),
-      (err) => err.status === 422 && err.code === 'UNMAPPED_EVENT_TYPE'
+      (err) => err.status === 400 && err.code === 'EVENT_SCHEMA_VALIDATION_FAILED'
     );
   } finally {
     db?.close();
@@ -75,6 +77,8 @@ test('Books rejects an explicitly selected ledger account whose type violates th
         verifiedModuleProducer: true,
         effectiveDate: '2026-12-10',
         payload: {
+          accountId: asset.id,
+          transactionId: 2,
           amountCents: 1500,
           debitAccountId: liability.id,
           creditAccountId: asset.id,
@@ -97,7 +101,7 @@ test('Books rejects an explicitly selected ledger account whose type violates th
   }
 });
 
-test('idempotency lookup precedes posting-rule validation for replays and conflicting unmapped events', () => {
+test('idempotency lookup precedes posting-rule validation for registered-event replays and payload conflicts', () => {
   let db = null;
   try {
     db = createDatabase(':memory:');
@@ -110,48 +114,44 @@ test('idempotency lookup precedes posting-rule validation for replays and confli
     const creditAcc = accounts.find((a) => a.type === 'asset');
     const rule = rulesSvc.upsertPostingRule({
       moduleKey: 'entry.treasury',
-      eventType: 'CUSTOM_IDEMPOTENCY_RULE_EVENT',
+      eventType: 'TREASURY_BANK_FEE_POSTED',
       debitAccountId: debitAcc.id,
       creditAccountId: creditAcc.id,
-      descriptionTemplate: 'Custom rule event',
+      descriptionTemplate: 'Treasury bank fee',
     }, 1);
 
-    const first = svc.processLedgerEvent({
-      idempotencyKey: 'ordering-key-1',
-      eventType: 'CUSTOM_IDEMPOTENCY_RULE_EVENT',
+    const event = {
+      eventType: 'TREASURY_BANK_FEE_POSTED',
       sourceSystem: 'entry.treasury',
       verifiedModuleProducer: true,
       effectiveDate: '2026-12-10',
-      payload: { amountCents: 4200 },
+      payload: { accountId: creditAcc.id, transactionId: 77, amountCents: 4200 },
+    };
+    const first = svc.processLedgerEvent({
+      ...event,
+      idempotencyKey: 'ordering-key-1',
     });
     assert.equal(first.status, 'posted');
     assert.equal(first.postingRuleId, rule.id);
 
-    // Deactivate the posting rule; exact replay must still return the original posted result (not 422)
+    // Deactivate the posting rule; exact replay must still return the original result.
     rulesSvc.updatePostingRule(rule.id, { isActive: false }, 1);
     const replay = svc.processLedgerEvent({
+      ...event,
       idempotencyKey: 'ordering-key-1',
-      eventType: 'CUSTOM_IDEMPOTENCY_RULE_EVENT',
-      sourceSystem: 'entry.treasury',
-      verifiedModuleProducer: true,
-      effectiveDate: '2026-12-10',
-      payload: { amountCents: 4200 },
     });
     assert.equal(replay.idempotentReplay, true);
     assert.equal(replay.journalEntryId, first.journalEntryId);
     assert.equal(replay.postingRuleId, rule.id);
 
-    // Reusing the same idempotency key with an unmapped event type must throw 409 conflict (not 422)
+    // A different payload for the same registered event/key is a 409 conflict,
+    // checked before the now-inactive Posting Rule is resolved.
     assert.throws(
-      () =>
-        svc.processLedgerEvent({
-          idempotencyKey: 'ordering-key-1',
-          eventType: 'TOTALLY_UNMAPPED_CONFLICT_EVENT',
-          sourceSystem: 'entry.treasury',
-          verifiedModuleProducer: true,
-          effectiveDate: '2026-12-10',
-          payload: { amountCents: 4200 },
-        }),
+      () => svc.processLedgerEvent({
+        ...event,
+        idempotencyKey: 'ordering-key-1',
+        payload: { ...event.payload, amountCents: 4300 },
+      }),
       (err) => err.status === 409 && /Idempotency-Key/.test(err.message)
     );
   } finally {

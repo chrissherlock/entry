@@ -35,7 +35,7 @@ The following inventory records the current runtime contract. These fields are n
 | Version field / identifier | Current meaning and value | Runtime validation / propagation | Accountable contract owner and source of truth |
 |---|---|---|---|
 | Books ledger-event `eventVersion` | Business-event version scoped to one `eventType`; the only live supported value is integer `1`. The contract identity is `(eventType, eventVersion)`, not a global version or the transport-security proof. | `POST /api/v1/ledger-events` defaults an omitted body field to exactly `1`; a supplied value must be a positive safe JSON integer in `SUPPORTED_LEDGER_EVENT_VERSIONS = [1]`. Strings, booleans, fractional values, null and other coercible values return `400 UNSUPPORTED_EVENT_VERSION` without coercion. The raw integer is passed unchanged into the canonical validator and model, which select the payload schema for the exact `(eventType, eventVersion)` pair. | Books owns the receiver boundary and canonical validator; the accountable business owner for each event remains the owning producer/domain recorded per interaction. Sources: `src/controllers/ledger-events.js`, `src/models/shared/compatibility.js`, `src/models/accounting/ledger-events.js`, `src/models/shared/contract-schema-validator.js`. |
-| Event payload schema identifier | Identifies the immutable payload schema for one exact `(eventType, eventVersion)` pair. All 68 currently supported v1 pairs now have stable schema IDs and source-controlled artifacts in `src/models/shared/books-ledger-event-schema-registry.js`. | The AC-02 registry composes the five domain artifacts, checks exact 68-pair parity, uniqueness, schema `$id`, canonical SHA-256 digest and immutable metadata. The live receiver is not yet selecting from this registry: `buildLedgerEventPayloadSchema()` still has legacy generic fallback paths until #1269 AC-03.1. Posting Rule resolution remains a separate later accounting control. | Books owns registry publication and receiver enforcement; each producer/domain owner owns business meaning. Source: `src/models/shared/books-ledger-event-schema-registry.js`; ADR-0038. |
+| Event payload schema identifier | Identifies the immutable payload schema for one exact `(eventType, eventVersion)` pair. All 68 currently supported v1 pairs now have stable schema IDs and source-controlled artifacts in `src/models/shared/books-ledger-event-schema-registry.js`. | The AC-02 registry composes the five domain artifacts, checks exact 68-pair parity, uniqueness, schema `$id`, canonical SHA-256 digest and immutable metadata. `buildLedgerEventPayloadSchema()` now returns a schema only on an exact ACTIVE registry match; it does not trim, case-fold, alias or fall back by version. Unregistered pairs fail as non-retryable `400 EVENT_SCHEMA_VALIDATION_FAILED` before inbox/journal mutation. Posting Rule resolution remains a separate later accounting control. | Books owns registry publication and receiver enforcement; each producer/domain owner owns business meaning. Source: `src/models/shared/books-ledger-event-schema-registry.js`; ADR-0038. |
 | Cross-module security envelope | Logical security-envelope version is `contractVersion`; current wire form is `v2.<payload>.<signature>` with signed payload member `v: 2`. The prefix and member are the compact wire representation of logical `contractVersion: 2`, not a `schemaVersion` property. | `signCrossModuleEnvelope()` emits `v: 2`; `verifyCrossModuleEnvelope()` requires the `v2.` prefix and decoded `v === 2`, then validates expiry, recipient, capability, producer, tenant/ledger scope, idempotency and provenance constraints. The Books ledger-event route evaluates this envelope through the cross-module authority policy. | #1104 owns security semantics; implementation is `packages/shared-config/trusted-url.js` and receiver policy is `src/models/shared/cross-module-security.js`. The logical-to-wire mapping is specified by [ADR-0037](../adr/0037-independent-business-event-and-security-envelope-versioning.md); the live wire format is unchanged. |
 | Module-dispatch HMAC proof | Its textual proof format is `v1.<mac>`; it authenticates the first-party dispatcher identity and idempotency tuple. The `v1` prefix is a proof-format marker, not the event payload version. | `signModuleDispatchHeader()` and `verifyModuleDispatchHeader()` use the `v1` prefix and HMAC over module key, module GUID and idempotency key. Books verifies it separately from the signed cross-module envelope. | Shared producer-authentication primitive: `packages/shared-config/trusted-url.js`; security ownership and any convergence/retirement decision remain with #1104 / ADR-0032. |
 | Per-interaction business `contractVersion` | Version fields scoped to individual interaction payloads, not a global event or envelope version. Examples include Payables-to-Assets capital-purchase `1.0`, Stock-to-Payables goods-receipt `1.0`, and Treasury-to-Books settlement/return `1`. | Each interaction's own validator checks its value (for example, `validatePayablesCapitalPurchaseRequest()`, `validateStockGoodsReceiptConfirmation()` and the Books Treasury settlement handlers). These values travel inside the business payload and do not replace the outer Books `eventVersion`. | The accountable owner and receiver are the specific interaction owners in the interaction catalogue/registry; sources include `src/models/shared/cross-module-contracts.js`, `apps/stock/payables-receipt-bridge.js`, `apps/treasury/service.js` and `src/models/accounting/ledger-events.js`. |
@@ -52,46 +52,46 @@ The following inventory records the current runtime contract. These fields are n
 
 The runtime vocabulary contains **68 event-type names**, all currently presented as event version `1`. This is an inventory of the receiver's declared vocabulary, not a claim that all 68 are production-emitted. Producer/disposition data is reconciled from `EVENT_PRODUCER_TRACE` in `src/models/shared/interaction-contract-registry.js`; receiver boundary is `POST /api/v1/ledger-events` in `src/controllers/ledger-events.js`, with processing in `src/models/accounting/ledger-events.js::processLedgerEvent()`.
 
-Historical runtime classification: the pre-AC-03.1 `buildLedgerEventPayloadSchema()` path has dedicated branches for selected event types and generic fallback paths for others. Separately, AC-02 now publishes all 68 event-specific immutable v1 artifacts in the canonical aggregate registry. A generated slug-based `$id` alone is not evidence of an event-specific contract; the source-controlled registration, schema artifact and pinned digest are. `validateLiveLedgerEventContract()` is not yet wired to the aggregate registry; that production integration is AC-03.1. Posting Rule lookup remains a separate accounting control.
+Historical runtime classification (before #1269 AC-03.1): the builder had dedicated branches for selected event types and generic fallback paths for others. The current runtime resolves all 68 v1 pairs from the canonical aggregate registry. A generated slug-based `$id` alone is not evidence of an event-specific contract; the source-controlled registration, schema artifact and pinned digest are. Posting Rule lookup remains a separate accounting control.
 
 | Event type | Producer / outbox (source-audited registry) | Current disposition | Follow-up | Current payload-schema behaviour |
 |---|---|---|---|---|
-| `lease.accepted` | apps/leasing/app.js · shared /api/v1/contracts/:id/events route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.commenced` | apps/leasing/app.js · shared /api/v1/contracts/:id/events route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.schedule_posted` | apps/leasing/public/leasing-app.js → apps/leasing/app.js shared event route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.modified` | apps/leasing/app.js · shared /api/v1/contracts/:id/events route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.rate_adjusted` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.casualty_settled` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.terminated_early` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.expired` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `lease.asset_disposed` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_COMMENCED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_RENT_BILLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_PERIOD_ACCRUAL` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_PAYMENT_SETTLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_MODIFIED_OR_REMEASURED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_LIABILITY_RECLASSIFIED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_CASUALTY_OR_TERMINATED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_RESIDUAL_DISPOSED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_CREDIT_ADJUSTMENT` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — not runtime-wired |
-| `LEASE_NOVATED_OPENING_RECORDED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
-| `LEASE_NOVATED_OPENING_REVERSED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
-| `TREASURY_OPENING_RECORDED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1133 | immutable v1 artifact — not runtime-wired |
-| `TREASURY_TRANSFER_SETTLED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
-| `TREASURY_AR_RECEIPT_SETTLED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | immutable v1 artifact — not runtime-wired |
+| `lease.accepted` | apps/leasing/app.js · shared /api/v1/contracts/:id/events route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.commenced` | apps/leasing/app.js · shared /api/v1/contracts/:id/events route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.schedule_posted` | apps/leasing/public/leasing-app.js → apps/leasing/app.js shared event route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.modified` | apps/leasing/app.js · shared /api/v1/contracts/:id/events route → outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.rate_adjusted` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.casualty_settled` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.terminated_early` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.expired` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `lease.asset_disposed` | apps/leasing/app.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_COMMENCED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_RENT_BILLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_PERIOD_ACCRUAL` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_PAYMENT_SETTLED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_MODIFIED_OR_REMEASURED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_LIABILITY_RECLASSIFIED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_CASUALTY_OR_TERMINATED` | apps/leasing/enterprise-service.js · outbox_events | PARTIAL | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_RESIDUAL_DISPOSED` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_CREDIT_ADJUSTMENT` | — (handler/vocabulary only) | DECLARED_ONLY | #1178 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_NOVATED_OPENING_RECORDED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LEASE_NOVATED_OPENING_REVERSED` | apps/leasing/novated-opening.js · outbox_events | IMPLEMENTED | — | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_OPENING_RECORDED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1133 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_TRANSFER_SETTLED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_AR_RECEIPT_SETTLED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | immutable v1 artifact — exact-pair runtime selection enforced |
 | `TREASURY_AP_PAYMENT_RETURNED` | `contractVersion`, `originalSettlement{treasuryEventId,booksSettlementRegisterId,booksLedgerEventId,booksJournalEntryId,payablesPaymentBatchId,payablesPaymentItemId,invoiceId,supplierId,treasuryPaymentId,outgoingTreasuryTransactionId,outgoingStatementImportId,outgoingStatementLineId}`, `returnEvidence{treasuryReturnTransactionId,statementImportId,statementFileSha256,sourceFormat,parserVersion,statementLineId,lineNumber,parsedRecordSha256,signedAmountCents,currency,externalReference,valueDate,matchDecisionId,matchApprovedBy}` | Bank-evidenced return references the original settlement and its Books/Treasury/Payables lineage, plus the independently matched return statement evidence. |
-| `TREASURY_AP_PAYMENT_SETTLED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | immutable v1 artifact — not runtime-wired |
-| `TREASURY_AP_PAYMENT_RETURNED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | immutable v1 artifact — not runtime-wired |
-| `TREASURY_BANK_FEE_POSTED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
-| `TREASURY_INTEREST_EARNED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — not runtime-wired |
-| `TREASURY_DEPOSIT_PLACED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | immutable v1 artifact — not runtime-wired |
-| `TREASURY_DEPOSIT_MATURED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | immutable v1 artifact — not runtime-wired |
-| `LOAN_OPENING_RECORDED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
-| `LOAN_INTEREST_ACCRUED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
-| `LOAN_REPAYMENT_POSTED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
-| `LOAN_INTEREST_ADJUSTED` | — (handler/vocabulary only) | DECLARED_ONLY | #1112 | immutable v1 artifact — not runtime-wired |
-| `LOAN_LIABILITY_RECLASSIFIED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
-| `LOAN_MODIFIED_OR_EXTINGUISHED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — not runtime-wired |
+| `TREASURY_AP_PAYMENT_SETTLED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_AP_PAYMENT_RETURNED` | apps/treasury/service.js · treasury_events_outbox | PARTIAL | #1042 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_BANK_FEE_POSTED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_INTEREST_EARNED` | apps/treasury/service.js · treasury_events_outbox | IMPLEMENTED | — | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_DEPOSIT_PLACED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `TREASURY_DEPOSIT_MATURED` | — (handler/vocabulary only) | DECLARED_ONLY | #1133 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_OPENING_RECORDED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_INTEREST_ACCRUED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_REPAYMENT_POSTED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_INTEREST_ADJUSTED` | — (handler/vocabulary only) | DECLARED_ONLY | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_LIABILITY_RECLASSIFIED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
+| `LOAN_MODIFIED_OR_EXTINGUISHED` | apps/loans/corporate-debt-service.js · loan_events_outbox | PARTIAL | #1112 | immutable v1 artifact — exact-pair runtime selection enforced |
 | `PAYABLES_INVOICE_POSTED` | apps/payables/service.js · payables_events_outbox | IMPLEMENTED | — | immutable v1 schema |
 | `PAYABLES_PAYMENT_DISPATCHED` | — (handler/vocabulary only) | DECLARED_ONLY | #1030 | immutable v1 schema |
 | `AR_INVOICE_POSTED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
@@ -102,12 +102,12 @@ Historical runtime classification: the pre-AC-03.1 `buildLedgerEventPayloadSchem
 | `AR_CASH_APPLIED` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
 | `AR_BAD_DEBT_PROVISION` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
 | `AR_WRITE_OFF` | apps/receivables/service.js · ar_events_outbox | IMPLEMENTED | — | immutable v1 schema |
-| `STOCK_CONSUMABLE_PURCHASED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | generic v1 |
-| `STOCK_CONSUMABLE_CONSUMED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | generic v1 |
-| `STOCK_CONSUMABLE_ADJUSTED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | generic v1 |
-| `STOCK_INVENTORY_PURCHASED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | generic v1 |
-| `STOCK_INVENTORY_SOLD` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | generic v1 |
-| `STOCK_INVENTORY_COUNT_ADJUSTED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | generic v1 |
+| `STOCK_CONSUMABLE_PURCHASED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | immutable v1 schema artifact |
+| `STOCK_CONSUMABLE_CONSUMED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | immutable v1 schema artifact |
+| `STOCK_CONSUMABLE_ADJUSTED` | apps/stock/consumables.js · stock_outbox | IMPLEMENTED | — | immutable v1 schema artifact |
+| `STOCK_INVENTORY_PURCHASED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | immutable v1 schema artifact |
+| `STOCK_INVENTORY_SOLD` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | immutable v1 schema artifact |
+| `STOCK_INVENTORY_COUNT_ADJUSTED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | immutable v1 schema artifact |
 | `STOCK_INVENTORY_MOVEMENT_REVERSED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1202 | dedicated v1 |
 | `STOCK_INVENTORY_COST_REVALUED` | — (contract-only; no producer) | DECLARED_ONLY | #1205 | dedicated v1 |
 | `PAYROLL_RUN_POSTED` | — (handler/vocabulary only; Payroll uses `journal.post_external`) | DECLARED_ONLY | #1179 | dedicated v1 |
@@ -128,7 +128,7 @@ Historical runtime classification: the pre-AC-03.1 `buildLedgerEventPayloadSchem
 
 #### AC-02.2 published immutable schema artifacts — Stock
 
-The Stock domain child #1277 publishes eight source-controlled v1 schema registrations in `src/models/shared/books-ledger-event-schemas/stock.js`. These artifacts have stable contract/schema IDs and pinned SHA-256 digests. They are not yet selected by the live validator; runtime integration and generic-fallback removal remain AC-03.1.
+The Stock domain child #1277 publishes eight source-controlled v1 schema registrations in `src/models/shared/books-ledger-event-schemas/stock.js`. These artifacts have stable contract/schema IDs and pinned SHA-256 digests. They are selected by the live validator through the aggregate registry's exact-pair lookup.
 
 | Event type | Schema ID | Implementation status | Producer |
 |---|---|---|---|
@@ -193,26 +193,26 @@ The following field inventories are taken from the producer-side payload constru
 - `LEASE_LIABILITY_RECLASSIFIED` and `LOAN_LIABILITY_RECLASSIFIED` retain their exact `journalLinesSpec[]` item shapes in their published artifacts.
 - The source inventory's historical Leasing producer trace should be read alongside the domain artifact's evidence: the shared route is `apps/leasing/app.js::POST /api/v1/contracts/:id/events` → `apps/leasing/service.js::transitionAndEmitEvent()`. The published schemas intentionally preserve the currently observed extensible legacy payload boundary; they do not claim a stricter producer contract than the source supports.
 - `LEASE_NOVATED_OPENING_RECORDED` is source-traced to `apps/leasing/novated-opening.js::postOpeningBalance()`; its exact payload constructor is recorded in the table above. `LEASE_NOVATED_OPENING_REVERSED` has its own smaller reversal shape.
-- The interaction registry now sources each Books event's `payloadSchema`, stable `contractId`, `schemaId`, artifact locator and digest from the canonical immutable registration. Its `currentValidation` text distinguishes publication from production enforcement; the live receiver remains unwired until AC-03.1.
+- The interaction registry now sources each Books event's `payloadSchema`, stable `contractId`, `schemaId`, artifact locator and digest from the canonical immutable registration. Its `currentValidation` text records that the live receiver resolves the exact ACTIVE pair before inbox/journal mutation.
 
 **Custom Posting Rule event types**
 
-`posting_rules.event_type` is data-defined, not a closed source-code enum. `createPostingRule()` normalizes it to lowercase and accepts any 1–100 character value matching `[a-z0-9._:-]+`; it does not require membership in `SUPPORTED_LEDGER_EVENT_TYPES` or an event-schema registration. Therefore there is no finite, repository-only list of custom event names to enumerate. No deployed ledger database was available to this source audit, so the current active persisted custom-rule values cannot be asserted. For this alpha repository, the auditable finding is that the code permits arbitrary custom names and does not bind them to an explicit payload schema. AC-02.1 and ADR-0038 define the source-controlled custom-event registration policy; AC-03.1 must reject custom names without an ACTIVE exact-pair registration before mutation. Do not treat Posting Rule rows as event-schema registrations.
+`posting_rules.event_type` is data-defined, not a closed source-code enum. `createPostingRule()` normalizes it to lowercase and accepts any 1–100 character value matching `[a-z0-9._:-]+`; it does not require membership in `SUPPORTED_LEDGER_EVENT_TYPES` or an event-schema registration. Therefore there is no finite, repository-only list of custom event names to enumerate. No deployed ledger database was available to this source audit, so the current active persisted custom-rule values cannot be asserted. For this alpha repository, the auditable runtime policy is that custom names are rejected unless an ACTIVE exact-pair source-controlled registration exists. No deployed ledger database was available to enumerate any persisted custom-rule values. Do not treat Posting Rule rows as event-schema registrations.
 
 **Inventory interpretation and limitations**
 
 - **68 declared names ≠ 68 active producers.** The source registry records verified producer paths for active/partial paths; `DECLARED_ONLY` rows are handler/vocabulary declarations or contract-only/API-level entries and must not be counted as live producer emissions.
-- **Payload semantics are producer-owned.** For rows with a producer path, the producer service and outbox construction are the source of business facts; Books receiver handlers and Posting Rules derive accounting effects. The inventory identifies the authoritative producer file and transport table, but the current generic schema does not capture each producer's complete required-field, enum, units, ownership or cross-field invariants. Those payload details have been transcribed into the immutable v1 artifacts published under AC-02.2; do not infer them from event names or the event-discovery list.
-- **Custom Posting Rule event types are not a second supported-event vocabulary.** `SUPPORTED_LEDGER_EVENT_TYPES` is the 68-name receiver vocabulary; Posting Rule records separately map configured event types to accounting rules. The current live validator does not pass the allow-list, and the generic builder can create a v1 schema for an arbitrary non-empty event name. Thus a custom Posting Rule name can reach payload validation without an explicit event-schema registration; Posting Rule resolution may reject it later if no rule exists, but that is not schema registration.
+- **Payload semantics are producer-owned.** For rows with a producer path, the producer service and outbox construction are the source of business facts; Books receiver handlers and Posting Rules derive accounting effects. The inventory identifies the authoritative producer file and transport table, but the 68 immutable v1 artifacts record the source-backed required-field, enum, units, ownership and cross-field contract details. Those payload details have been transcribed into the immutable v1 artifacts published under AC-02.2; do not infer them from event names or the event-discovery list.
+- **Custom Posting Rule event types are not a second supported-event vocabulary.** `SUPPORTED_LEDGER_EVENT_TYPES` is the 68-name receiver vocabulary; Posting Rule records separately map configured event types to accounting rules. The validator resolves the exact event name and version against the aggregate registry and does not generate schemas for arbitrary names. Custom names require their own source-controlled ACTIVE registration. Posting Rule resolution remains a separate accounting control.
 - **Receiver:** every row is delivered to `POST /api/v1/ledger-events`; the service dispatches to Books-owned event handlers and Posting Rule resolution. `entry.books` is the receiver/schema enforcement owner. The producer/domain owner is the namespace owner where `resolveEventNamespaceOwner()` identifies one; generic operational events are external/Books-internal.
-- **Published schema coverage:** all 68 supported v1 event names have explicit immutable schema registrations in the aggregate registry. Some legacy Leasing schemas intentionally preserve their observed open-object extension boundary, and producerless declarations remain `DECLARED_ONLY`; neither is a generic schema fallback. Runtime selection of these artifacts remains AC-03.1.
+- **Published schema coverage:** all 68 supported v1 event names have explicit immutable schema registrations in the aggregate registry. Some legacy Leasing schemas intentionally preserve their observed open-object extension boundary, and producerless declarations remain `DECLARED_ONLY`; neither is a generic schema fallback. These artifacts are selected at runtime by exact pair.
 - **No new versions are enabled.** The only supported Books event version remains `1`; this inventory makes no change to the omitted-field v1 default, wire format, event meaning or producer activation.
 
 **Source references:** `src/models/accounting/ledger-events.js` (`SUPPORTED_LEDGER_EVENT_TYPES`, `resolveEventNamespaceOwner()`); `src/models/shared/interaction-contract-registry.js` (`EVENT_PRODUCER_TRACE`, `eventRecords`); `src/models/shared/contract-schema-validator.js` (`buildLedgerEventPayloadSchema()`, `validateLiveLedgerEventContract()`); `src/controllers/ledger-events.js` (`POST /ledger-events`); Books posting-rule resolution in `src/models/accounting/ledger-events.js` and `src/models/accounting/posting-rules.js`.
 
 ### 2.3 Treasury and Loans immutable v1 payload artifacts (#1275)
 
-Issue #1275 publishes fifteen explicit `(eventType, eventVersion: 1)` schema registrations in `src/models/shared/books-ledger-event-schemas/treasury-and-loans.js`. Each has a unique contract ID and schema ID, pinned SHA-256 digest, business owner, Books receiver boundary, producer evidence and truthful implementation disposition. The artifact is not selected by the live validator yet; #1269 AC-03.1 owns exact-pair runtime integration.
+Issue #1275 publishes fifteen explicit `(eventType, eventVersion: 1)` schema registrations in `src/models/shared/books-ledger-event-schemas/treasury-and-loans.js`. Each has a unique contract ID and schema ID, pinned SHA-256 digest, business owner, Books receiver boundary, producer evidence and truthful implementation disposition. The live validator selects these artifacts through exact-pair registry lookup.
 
 | Event | Schema ID suffix | Producer disposition | Payload contract boundary |
 |---|---|---|---|
@@ -252,7 +252,7 @@ Issue #1275 publishes fifteen explicit `(eventType, eventVersion: 1)` schema reg
 The three producerless declarations do not imply producer implementation or activation. Artifact publication does not alter producer behaviour, posting rules, accounting treatment, event vocabulary or live runtime validation.
 ### 2.2 Approved independent versioning model (#1265 AC-02)
 
-The normative versioning decision is [ADR-0037 — Independent Business-Event and Security-Envelope Versioning](../adr/0037-independent-business-event-and-security-envelope-versioning.md). PR #1268 enforces strict raw event-version typing and preserves the omitted-field v1 default. AC-02 now publishes the exact-pair immutable schema registry; #1269 AC-03.1 remains responsible for replacing the live generic schema builder path with exact registry lookup.
+The normative versioning decision is [ADR-0037 — Independent Business-Event and Security-Envelope Versioning](../adr/0037-independent-business-event-and-security-envelope-versioning.md). PR #1268 enforces strict raw event-version typing and preserves the omitted-field v1 default. AC-02 now publishes the exact-pair immutable schema registry; #1269 AC-03.1 now enforces exact ACTIVE registry lookup in the live receiver and removes generic schema synthesis.
 
 **Independent identities and ownership**
 
@@ -279,14 +279,14 @@ The normative versioning decision is [ADR-0037 — Independent Business-Event an
 
 **Current event-type/version inventory and target schema key**
 
-The current runtime supports only event version `1`. The Books controller validates the raw value and passes the exact `(eventType, eventVersion)` pair through the receiver path. AC-02 has published complete immutable v1 artifact coverage for all 68 supported names; however, the production receiver still needs to select those artifacts by exact pair under AC-03.1. The rows below are representative, not the registry itself.
+The current runtime supports only event version `1`. The Books controller validates the raw version and passes it unchanged; the Books service preserves the exact event name. AC-02 has published complete immutable v1 artifact coverage for all 68 supported names, and the production receiver selects those artifacts by exact pair. The rows below are representative, not the registry itself.
 
 | Event type | Current supported version | Current schema identifier | Approved target lookup |
 |---|---:|---|---|
 | `PROJECT_COST_ALLOCATED` | `1` | `entry://schemas/books/ledger-event/projects.cost.allocated/v1` | `(PROJECT_COST_ALLOCATED, 1)` |
 | `STOCK_INVENTORY_MOVEMENT_REVERSED` | `1` | `entry://schemas/books/ledger-event/stock.inventory.movement.reversed/v1` | `(STOCK_INVENTORY_MOVEMENT_REVERSED, 1)` |
 | `STOCK_INVENTORY_COST_REVALUED` | `1` | `entry://schemas/books/ledger-event/stock.inventory.cost.revalued/v1` | `(STOCK_INVENTORY_COST_REVALUED, 1)` |
-| Event type without a dedicated schema registration | `1` currently passes the generic v1 schema builder | Generated slug-based `/v1` schema ID using generic payload rules | Not conformant to ADR-0037; explicit registration required under #1269. Posting Rule resolution separately rejects unmapped event types before posting. |
+| Event type without an ACTIVE exact schema registration | `1` | No payload schema ID; no fallback is generated | Reject as `400 EVENT_SCHEMA_VALIDATION_FAILED` before inbox/journal mutation; durable rejection is recorded. |
 | A registered event type with an unregistered version | — | No schema for that pair | Reject; do not select the nearest/latest schema |
 
 **Receiver validation decision matrix**
@@ -300,7 +300,7 @@ The current runtime supports only event version `1`. The Books controller valida
 | Event schema is valid, but producer authority, tenant/ledger scope, idempotency or Books business/accounting controls fail | Reject under the independent failing control; schema validity is not authorisation or posting approval. |
 | Envelope and exact event schema both validate and all independent authority/scope/business controls pass | Continue to the receiver-owned business handler and posting lifecycle. |
 
-The Books controller enforces positive safe integer eventVersion `1` (with the explicit omitted-field default), and unsupported event versions fail closed. The canonical registry now contains all 68 exact v1 pairs, but the live receiver has not yet been changed to select from it; that is AC-03.1. Posting Rule mapping remains a separate accounting control and does not register custom event types. The signed security-envelope verifier independently enforces the current v2 wire representation; its version lifecycle remains owned by #1104.
+The Books controller enforces positive safe integer eventVersion `1` (with the explicit omitted-field default), and unsupported HTTP event versions fail closed as `400 UNSUPPORTED_EVENT_VERSION`. The canonical registry contains all 68 exact v1 pairs, and the live receiver selects only an ACTIVE exact v1 registry pair. Posting Rule mapping remains a separate accounting control and does not register custom event types. The signed security-envelope verifier independently enforces the current v2 wire representation; its version lifecycle remains owned by #1104.
 
 **Separate protocol domains**
 
@@ -311,12 +311,12 @@ Accounting command schema IDs (and any future `commandVersion`), governance-audi
 1. A shared Books outbox producer validates its event type, source system, idempotency key, ledger, effective date and payload before dispatch. The adapter signs the module-dispatch HMAC and v2 cross-module security envelope, then POSTs the event body. The adapter's JSON body does **not** include `eventVersion`.
 2. The Books HTTP controller reads `body.eventVersion`; if absent it defaults to `1`. It rejects any value outside `SUPPORTED_LEDGER_EVENT_VERSIONS` before calling the model.
 3. The controller verifies the security envelope and module-dispatch proof as separate controls. It does not translate the envelope's `v: 2` into a business-event version.
-4. The controller passes the validated raw `eventVersion` through to `processLedgerEvent()`, which passes it unchanged to `validateLiveLedgerEventContract()`. The schema builder checks the exact event/version pair; it has dedicated schemas for selected event types and a generic v1 fallback for other types, tracked by #1269.
+4. The controller passes the validated raw `eventVersion` through to `processLedgerEvent()`. The service preserves the original event name, and `validateLiveLedgerEventContract()` resolves only the exact ACTIVE `(eventType, eventVersion)` registration. There is no generic schema synthesis, case/whitespace aliasing or version fallback.
 5. A schema failure is rejected as non-retryable `400 EVENT_SCHEMA_VALIDATION_FAILED` and recorded in `ledger_events_rejections`; unsupported HTTP event versions are rejected earlier as `400 UNSUPPORTED_EVENT_VERSION`.
 
-The completed historical plan `devdocs/plans/completed/2026-12-08-versioning-and-compatibility-matrix-plan.md` describes outbox messages carrying `eventVersion` and overlapping Books support for v1/v2. That is not the current implementation: the shared Books adapter omits the field from its request body, the controller defaults it to v1, and the current supported set is `[1]`. Treat the plan's v1/v2 text as historical planning, not a live compatibility guarantee. PR #1268 reconciles the OpenAPI integer declaration with strict controller validation; the generic v1 schema fallback remains a separate gap under #1269.
+The completed historical plan `devdocs/plans/completed/2026-12-08-versioning-and-compatibility-matrix-plan.md` describes outbox messages carrying `eventVersion` and overlapping Books support for v1/v2. That is not the current implementation: the shared Books adapter omits the field from its request body, the controller defaults it to v1, and the current supported set is `[1]`. Treat the plan's v1/v2 text as historical planning, not a live compatibility guarantee. PR #1268 reconciles the OpenAPI integer declaration with strict controller validation; #1269 AC-03.1 now enforces exact registry lookup with no generic fallback.
 
-The runtime has one live Books ledger-event version today. Strict version typing and exact version rejection are implemented, and the schema builder receives the exact pair. However, the builder still synthesises generic v1 schemas for event types without dedicated schemas; an explicit immutable pair registry and no-generic-fallback behaviour remain outstanding under #1269. Extending the global supported-version list alone is not sufficient.
+The runtime has one live Books ledger-event version today. Strict version typing and exact version rejection are implemented, and the schema builder receives the exact pair. The validator resolves the exact pair from the immutable registry; event names are case-sensitive and are not trimmed or normalised before lookup. Unknown names, unregistered versions and custom Posting Rule names without an explicit ACTIVE schema registration fail closed. Extending the global supported-version list alone is not sufficient.
 
 #### Evidence and test coverage
 
@@ -353,8 +353,8 @@ The business catalogue's AC-03.1 reconciliation (§13) is authoritative for the 
 
 The following are explicit conformance limitations, not implied successes:
 
-- `CROSS_MODULE_CONTRACT_REGISTRY` covers 12 module declarations; per-interaction schemas and lifecycle metadata live in `src/models/shared/interaction-contract-registry.js` (`v2.2.0`, 83 interactions, `schemaGaps: 0`) backed by `src/models/shared/contract-schema-validator.js`.
-- `validateEventEnvelope()` remains a legacy generic helper covered by `#129` unit tests; live Books event runtime enforcement uses `validateLiveLedgerEventContract()` (preserving `eventVersion: 1` and the mixed-case `SUPPORTED_LEDGER_EVENT_TYPES` vocabulary) inside `src/models/accounting/ledger-events.js::processLedgerEvent()` and producer-side pre-dispatch validation inside `packages/shared-outbox/index.js::createBooksOutboxAdapter`.
+- `CROSS_MODULE_CONTRACT_REGISTRY` covers 12 module declarations; per-interaction schemas and lifecycle metadata live in `src/models/shared/interaction-contract-registry.js` (`v2.3.0`, 83 interactions, `schemaGaps: 0`) backed by `src/models/shared/contract-schema-validator.js`.
+- `validateEventEnvelope()` remains a legacy generic helper covered by `#129` unit tests; live Books event runtime enforcement uses `validateLiveLedgerEventContract()` and resolves the exact ACTIVE immutable registry pair inside `src/models/accounting/ledger-events.js::processLedgerEvent()` and producer-side pre-dispatch validation inside `packages/shared-outbox/index.js::createBooksOutboxAdapter`.
 - Books accounting commands enforce machine-readable per-command payload schemas via `validateAccountingCommandPayload()` inside `src/models/accounting/commands.js::executeCommand()` before opening a mutation transaction (`400 COMMAND_SCHEMA_VALIDATION_FAILED`) and publish `payloadSchema` on `GET /api/v1/accounting/commands/contracts`.
 - Books-to-ERP governance audit v2 contract ownership is extracted into `src/models/shared/governance-audit-contract.js`, consumed independently by Books and the ERP receiver with zero Books-to-ERP-receiver imports.
 - A Books handler without a verified producer remains handler-only (`DECLARED_ONLY`); a module-specification target without a runtime path remains declared/target-only.
@@ -459,7 +459,7 @@ Per [ADR-0036](../adr/0036-module-scoped-permission-isolation-and-inter-module-t
 
 ## Leasing immutable v1 payload-schema registrations — #1274
 
-The twenty Leasing-owned Books event names now have explicit source-controlled v1 registrations in `src/models/shared/books-ledger-event-schemas/leasing.js`. The registrations are keyed by the exact case-sensitive `(eventType, eventVersion: 1)` pair, use collision-safe stable contract/schema IDs, pin SHA-256 over canonical schema JSON, and identify the owning module, receiver boundary, producer disposition and evidence. These artifacts are **not yet wired into the production validator**; runtime exact lookup and generic-fallback removal remain #1269 AC-03.1.
+The twenty Leasing-owned Books event names now have explicit source-controlled v1 registrations in `src/models/shared/books-ledger-event-schemas/leasing.js`. The registrations are keyed by the exact case-sensitive `(eventType, eventVersion: 1)` pair, use collision-safe stable contract/schema IDs, pin SHA-256 over canonical schema JSON, and identify the owning module, receiver boundary, producer disposition and evidence. The live validator selects these artifacts through the aggregate registry's exact-pair lookup.
 
 | Event type | Contract ID | Schema ID | SHA-256 | Producer disposition |
 |---|---|---|---|---|
@@ -522,7 +522,7 @@ Ten explicit source-controlled Books schema registrations are published in `src/
 - Receipt and bad-debt provision `customerId` values are nullable. Receipt methods and bad-debt risk classes retain producer allow-lists.
 - Cash application, provision and write-off schemas preserve their exact source record IDs and integer-cent amount fields. Nullable/optional customer scope and the empty default risk class remain valid source variants.
 
-Publication does not change producer code, Posting Rules, accounting treatment, delivery or runtime validation. Runtime exact-pair lookup and generic-fallback removal remain #1269 AC-03.1.
+Publication does not change producer code, Posting Rules, accounting treatment, delivery or runtime validation. Runtime exact-pair lookup and generic-fallback removal are now implemented and verified under #1269 AC-03.1.
 
 #### AC-02.2 published immutable schema artifacts — Payroll, Projects, Investments, Assets and operational
 
@@ -548,7 +548,7 @@ Issue #1278 publishes fifteen immutable source-controlled (eventType, eventVersi
 
 The two distinct `ASSET_CAPITALIZED` producers are preserved in one schema because both emit the same event name and compatible required core fields; the acquisition-request variant retains its Payables invoice/source references. The Investments sell contract retains signed net settlement, gross proceeds, fees, cost basis and realised gain facts. Producerless declarations keep an open payload boundary with no invented required producer fields; only optional account identifiers read by the Books handlers are described.
 
-Publication does not alter producer code, Posting Rules, accounting treatment, delivery or runtime validation. Exact-pair runtime lookup and generic-fallback removal remain #1269 AC-03.1.
+Publication does not alter producer code, Posting Rules, accounting treatment, delivery or runtime validation. Exact-pair runtime lookup and generic-fallback removal are now implemented and verified under #1269 AC-03.1.
 
 ## 12. Canonical immutable Books event-schema registry — AC-02
 
@@ -563,4 +563,18 @@ The canonical aggregate is `src/models/shared/books-ledger-event-schema-registry
 | Payroll, Projects, Investments, Assets and operational | 15 |
 | **Total** | **68** |
 
-All five domain artifact suites and the aggregate registry suite are required evidence for AC-02. This is registry publication, not live enforcement: `processLedgerEvent()` remains on the existing validator path until AC-03.1. The aggregate module is intentionally not imported by the production event receiver in this gate.
+All five domain artifact suites and the aggregate registry suite are required evidence for AC-02 publication. AC-03.1 imports the aggregate registry through the canonical validator and uses exact ACTIVE pair lookup in `processLedgerEvent()` before inbox/journal mutation.
+
+## 13. AC-03 exact Books receiver enforcement (#1269)
+
+The production validator imports the canonical aggregate registry. `buildLedgerEventPayloadSchema(eventType, eventVersion)` returns a schema only when the original event name and positive safe-integer version identify an ACTIVE registration; it returns the immutable artifact object itself. There is no generated generic schema, latest/nearest-version fallback, case folding, whitespace trimming or Posting Rule-derived registration. The supported built-in event-name vocabulary is held in `src/models/shared/books-ledger-event-types.js` and re-exported by the Books event service, avoiding a validator/service import cycle. A source-registered custom name must follow `custom.<businessOwner>.<lower-case-name>`; producer ownership is resolved from that exact ACTIVE registration and its producer evidence, never from an unregistered Posting Rule.
+
+The Books service preserves the exact event name received at its boundary before validation. The HTTP controller continues to reject malformed/unsupported versions as `400 UNSUPPORTED_EVENT_VERSION`; omission still means exactly v1 for compatibility. For a well-formed request whose exact pair is not registered—including an unregistered custom Posting Rule name—the validator returns a non-retryable `400 EVENT_SCHEMA_VALIDATION_FAILED`. The service records the rejection in `ledger_events_rejections` before entering the inbox/journal transaction. The rejection audit is the only intended durable write: tests assert zero `ledger_events_inbox` and `journal_entries` rows.
+
+Evidence:
+- `test/contracts/events/runtime-schema-enforcement.test.js`: every supported event name resolves to v1; unregistered custom, case-variant, whitespace-variant and unsupported-version pairs return no schema; a synthetic ACTIVE custom registration proves producer ownership resolves only for the exact event/version and matching producer module; service rejection persists the rejection audit and leaves inbox/journal empty.
+- `test/integration/books/ledger-event-idempotency-tracing.test.js`: real HTTP receiver rejects unregistered custom and non-canonical event names with `400 EVENT_SCHEMA_VALIDATION_FAILED`, records durable rejections and leaves inbox/journal empty.
+- `test/contracts/events/books-ledger-event-schema-registry.test.js` and the five domain artifact suites continue to verify the immutable 68-pair registry and artifact integrity.
+- `test/contracts/events/interaction-contract-registry.test.js` verifies the interaction catalogue advertises the enforced exact-pair receiver behaviour.
+
+This gate does not change event payload semantics, producer behaviour, Posting Rule matching, the supported v1-only policy, security-envelope versioning or Books accounting treatment. AC-04 owns the broader API/OpenAPI/catalogue reconciliation.

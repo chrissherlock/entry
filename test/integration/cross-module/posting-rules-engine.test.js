@@ -7,7 +7,7 @@
  * 2. CRUD & Admin/Operational RBAC on `/api/v1/posting-rules`
  * 3. Cross-module Control Account ownership validation at rule creation (`403 CONTROL_ACCOUNT_OWNER_MISMATCH`)
  * 4. Specificity resolution (moduleKey, roleScope, taxTreatment) + exact integer-cent TAX_INCLUSIVE / TAX_EXCLUSIVE splits
- * 5. End-to-end `POST /api/v1/ledger-events` for new Tier 3 module events (`entry.loan` / `loan.interest_accrued`) with zero hardcoded GL accounts
+ * 5. End-to-end `POST /api/v1/ledger-events` for the registered Tier 3 event `LOAN_INTEREST_ACCRUED` with zero hardcoded GL accounts
  * 6. Unmapped event / `strictPostingRules: true` returning deterministic `422 UNMAPPED_EVENT_TYPE` (`details.nonRetryable: true`)
  * 7. Dry-run preview (`POST /api/v1/posting-rules/preview`)
  */
@@ -136,12 +136,12 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(wildcardCtrlRes.status, 403);
     assert.equal(wildcardCtrlRes.data.code, CONTROL_ACCOUNT_ERROR_CODES.OWNER_MISMATCH);
 
-    // 4. Create valid posting rule for entry.loan / loan.interest_accrued
+    // 4. Create valid posting rule for the registered entry.loan / LOAN_INTEREST_ACCRUED event
     const loanRuleRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/posting-rules', {
       headers: adminHeaders,
       body: {
         moduleKey: 'entry.loan',
-        eventType: 'loan.interest_accrued',
+        eventType: 'LOAN_INTEREST_ACCRUED',
         roleScope: '*',
         taxTreatment: 'NONE',
         debitAccountId: interestExpAcc.id,
@@ -152,9 +152,9 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(loanRuleRes.status, 201);
     const loanRule = loanRuleRes.data.rule;
     assert.equal(loanRule.moduleKey, 'entry.loan');
-    assert.equal(loanRule.eventType, 'loan.interest_accrued');
+    assert.equal(loanRule.eventType, 'loan_interest_accrued');
 
-    // 5. Post a brand-new Tier 3 event via POST /api/v1/ledger-events with ZERO account IDs in payload
+    // 5. Post the registered Tier 3 event via POST /api/v1/ledger-events with ZERO account IDs in payload
     const postEventRes = await reqJson(srv.baseUrl, 'POST', '/api/v1/ledger-events', {
       headers: {
         ...ownerHeaders,
@@ -165,11 +165,11 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         }),
       },
       body: {
-        eventType: 'loan.interest_accrued',
+        eventType: 'LOAN_INTEREST_ACCRUED',
         sourceSystem: 'entry.loan',
         effectiveDate: '2026-12-08',
         externalRef: 'HL-001',
-        payload: { amountCents: 145000 }, // $1,450.00
+        payload: { facilityId: 1, amountCents: 145000, days: 30, undrawnLimitCents: 50000000 }, // source-backed commitment-fee contract shape
       },
     });
     assert.equal(postEventRes.status, 201);
@@ -271,6 +271,10 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       externalRef: 'AR-1001',
       payload: {
         invoiceId: 3000,
+        invoiceType: 'INVOICE',
+        invoiceNumber: 'AR-1001',
+        customerId: 300,
+        currency: 'AUD',
         amountCents: 11000, subtotalCents: 10000, taxCents: 1000,
         taxTreatment: 'TAX_EXCLUSIVE',
         lines: [{ sourceLineId: 300, lineNumber: 1, amountCents: 10000, taxCode: 'GST' }],
@@ -342,6 +346,16 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(taxPreset.status, 200, JSON.stringify(taxPreset.data));
     assert.ok(taxPreset.data.taxConfig.codes.some((code) => code.code === 'GST' && code.rateBps === 1000));
     assert.ok(taxPreset.data.taxConfig.codes.some((code) => code.code === 'GST_FREE' && code.rateBps === 0));
+    const gstTaxCode = taxPreset.data.taxConfig.codes.find((code) => code.code === 'GST');
+    assert.ok(gstTaxCode, 'GST tax-code version must be available for Receivables memo fixtures');
+    const gstTaxLineMetadata = {
+      taxCodeId: gstTaxCode.id,
+      taxCodeVersionId: gstTaxCode.versionId,
+      taxRateBps: gstTaxCode.rateBps,
+      taxAppliesTo: gstTaxCode.appliesTo,
+      taxIsRecoverable: gstTaxCode.isRecoverable,
+      taxReportCategory: gstTaxCode.reportCategory,
+    };
 
 
     const mixedInvoiceKey = 'ar-mixed-tax-invoice-001';
@@ -359,6 +373,10 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         externalRef: 'AR-MIXED-TAX-INVOICE',
         payload: {
           invoiceId: 3001,
+          invoiceType: 'INVOICE',
+          invoiceNumber: 'AR-1002',
+          customerId: 300,
+          currency: 'AUD',
           amountCents: 16000,
           subtotalCents: 15000,
           taxCents: 1000,
@@ -383,15 +401,19 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       {
         key: 'ar-mixed-tax-missing-lines',
         expectedStatus: 400,
-        expectedCode: 'INVALID_AR_TAX_LINES',
-        payload: { invoiceId: 3002, amountCents: 16000, subtotalCents: 15000, taxCents: 1000, taxTreatment: 'TAX_EXCLUSIVE' },
+        expectedCode: 'EVENT_SCHEMA_VALIDATION_FAILED',
+        payload: {
+          invoiceId: 3002, invoiceType: 'INVOICE', invoiceNumber: 'AR-1003', customerId: 300, currency: 'AUD',
+          amountCents: 16000, subtotalCents: 15000, taxCents: 1000, taxTreatment: 'TAX_EXCLUSIVE',
+        },
       },
       {
         key: 'ar-mixed-tax-unknown-code',
         expectedStatus: 422,
         expectedCode: 'AR_TAX_CODE_INVALID',
         payload: {
-          invoiceId: 3003, amountCents: 16000, subtotalCents: 15000, taxCents: 1000, taxTreatment: 'TAX_EXCLUSIVE',
+          invoiceId: 3003, invoiceType: 'INVOICE', invoiceNumber: 'AR-1004', customerId: 300, currency: 'AUD',
+          amountCents: 16000, subtotalCents: 15000, taxCents: 1000, taxTreatment: 'TAX_EXCLUSIVE',
           lines: [
             { sourceLineId: 303, lineNumber: 1, amountCents: 10000, taxCode: 'NOT_CONFIGURED' },
             { sourceLineId: 304, lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
@@ -403,7 +425,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         expectedStatus: 422,
         expectedCode: 'AR_TAX_AMOUNT_MISMATCH',
         payload: {
-          invoiceId: 3004, amountCents: 16500, subtotalCents: 15000, taxCents: 1500, taxTreatment: 'TAX_EXCLUSIVE',
+          invoiceId: 3004, invoiceType: 'INVOICE', invoiceNumber: 'AR-1005', customerId: 300, currency: 'AUD',
+          amountCents: 16500, subtotalCents: 15000, taxCents: 1500, taxTreatment: 'TAX_EXCLUSIVE',
           lines: [
             { sourceLineId: 305, lineNumber: 1, amountCents: 10000, taxCode: 'GST' },
             { sourceLineId: 306, lineNumber: 2, amountCents: 5000, taxCode: 'GST_FREE' },
@@ -573,6 +596,9 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         eventType: 'AR_CREDIT_MEMO_POSTED',
         invoiceId: 3002,
         originalInvoiceId: 3001,
+        invoiceType: 'CREDIT_MEMO',
+        invoiceNumber: 'AR-CM-3002',
+        customerId: 300,
         debitAccountId: salesReturnsAcc.id,
         creditAccountId: arControlAcc.id,
         taxAccountId: gstCollectedAcc.id,
@@ -591,6 +617,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         invoiceId: 3003,
         relatedInvoiceId: 3001,
         invoiceType: 'DEBIT_MEMO',
+        invoiceNumber: 'AR-DM-3003',
+        customerId: 300,
         debitAccountId: arControlAcc.id,
         creditAccountId: arRevenueAcc.id,
         taxAccountId: gstCollectedAcc.id,
@@ -599,13 +627,15 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         taxCents: 100,
         taxTreatment: 'TAX_EXCLUSIVE',
         taxRateBps: 1000,
-        lines: [{ sourceLineId: 303, lineNumber: 1, amountCents: 1000, taxCode: 'GST' }],
+        lines: [{ sourceLineId: 303, lineNumber: 1, quantityMilli: 1000, unitPriceCents: 1000, amountCents: 1000, taxCode: 'GST', ...gstTaxLineMetadata }],
       },
       {
         eventType: 'AR_LATE_FEE_POSTED',
         invoiceId: 3004,
         relatedInvoiceId: 3001,
         invoiceType: 'LATE_FEE',
+        invoiceNumber: 'AR-LF-3004',
+        customerId: 300,
         debitAccountId: arControlAcc.id,
         creditAccountId: arRevenueAcc.id,
         taxAccountId: gstCollectedAcc.id,
@@ -614,28 +644,38 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         taxCents: 50,
         taxTreatment: 'TAX_EXCLUSIVE',
         taxRateBps: 1000,
-        lines: [{ sourceLineId: 304, lineNumber: 1, amountCents: 500, taxCode: 'GST' }],
+        lines: [{ sourceLineId: 304, lineNumber: 1, quantityMilli: 1000, unitPriceCents: 500, amountCents: 500, taxCode: 'GST', ...gstTaxLineMetadata }],
       },
       {
         eventType: 'AR_CASH_RECEIVED',
+        receiptId: 4001,
+        method: 'EFT',
         debitAccountId: cashClearingAcc.id,
         creditAccountId: unappliedReceiptsAcc.id,
         amountCents: 3202,
       },
       {
         eventType: 'AR_CASH_APPLIED',
+        receiptId: 4001,
+        invoiceId: 3001,
+        applicationId: 5001,
+        customerId: 300,
         debitAccountId: unappliedReceiptsAcc.id,
         creditAccountId: arControlAcc.id,
         amountCents: 1101,
       },
       {
         eventType: 'AR_BAD_DEBT_PROVISION',
+        provisionId: 6001,
+        period: '2026-12',
         debitAccountId: badDebtExpenseAcc.id,
         creditAccountId: allowanceAcc.id,
         amountCents: 405,
       },
       {
         eventType: 'AR_WRITE_OFF',
+        invoiceId: 3001,
+        writeOffId: 7001,
         debitAccountId: allowanceAcc.id,
         creditAccountId: arControlAcc.id,
         amountCents: 303,
@@ -683,7 +723,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
             eventType: 'AR_CASH_RECEIVED', sourceSystem: 'entry.books.ar',
             ledgerId: arControlCandidate.ledgerId, effectiveDate: today,
             externalRef: 'AR-CASH-BANK-BOUNDARY',
-            payload: { amountCents: item.amountCents },
+            payload: { amountCents: item.amountCents, receiptId: 4001, method: 'EFT' },
           },
         });
         assert.equal(invalidCashPost.status, 422);
@@ -709,6 +749,15 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
           ...(item.originalInvoiceId ? { originalInvoiceId: item.originalInvoiceId } : {}),
           ...(item.relatedInvoiceId ? { relatedInvoiceId: item.relatedInvoiceId } : {}),
           ...(item.invoiceType ? { invoiceType: item.invoiceType } : {}),
+          ...(item.invoiceNumber ? { invoiceNumber: item.invoiceNumber } : {}),
+          ...(item.customerId ? { customerId: item.customerId } : {}),
+          ...(item.currency ? { currency: item.currency } : {}),
+          ...(item.receiptId ? { receiptId: item.receiptId } : {}),
+          ...(item.method ? { method: item.method } : {}),
+          ...(item.applicationId ? { applicationId: item.applicationId } : {}),
+          ...(item.provisionId ? { provisionId: item.provisionId } : {}),
+          ...(item.period ? { period: item.period } : {}),
+          ...(item.writeOffId ? { writeOffId: item.writeOffId } : {}),
           ...(item.lines ? { lines: item.lines } : {}),
         },
       };
@@ -791,7 +840,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         ledgerId: arControlCandidate.ledgerId,
         effectiveDate: today,
         externalRef: 'AR-SETTLEMENT-SOURCE-001',
-        payload: { amountCents: 5000 },
+        payload: { amountCents: 5000, receiptId: 4101, method: 'EFT' },
       },
     });
     assert.equal(sourceReceipt.status, 201, JSON.stringify(sourceReceipt.data));
@@ -819,6 +868,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
       description: 'Imported bank receipt settlement',
       payload: {
         sourceArReceiptEventId: sourceReceipt.data.eventId,
+        transactionId: 71,
         treasuryTransactionId: 71,
         treasuryAccountId: 9,
         statementImportId: 5,
@@ -885,6 +935,8 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         effectiveDate: today,
         externalRef: 'GENERIC-MUST-NOT-CROSS-OWNER',
         payload: {
+          accountId: treasuryBankAccount.id,
+          transactionId: 73,
           amountCents: 5000,
           debitAccountId: treasuryBankAccount.id,
           creditAccountId: cashClearingAcc.id,
@@ -910,7 +962,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         ledgerId: arControlCandidate.ledgerId,
         effectiveDate: today,
         externalRef: 'AR-SETTLEMENT-E2E-002',
-        payload: { amountCents: 7800 },
+        payload: { amountCents: 7800, receiptId: 4102, method: 'EFT' },
       },
     });
     assert.equal(sourceReceipt2.status, 201, JSON.stringify(sourceReceipt2.data));
@@ -981,13 +1033,13 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         eventType: 'AR_CASH_APPLIED',
         debitAccountId: cashClearingAcc.id,
         creditAccountId: arControlAcc.id,
-        payload: { amountCents: 250 },
+        payload: { amountCents: 250, receiptId: 4001, invoiceId: 3001, applicationId: 5001, customerId: 300 },
       },
       {
         eventType: 'AR_BAD_DEBT_PROVISION',
         debitAccountId: badDebtExpenseAcc.id,
         creditAccountId: arControlAcc.id,
-        payload: { amountCents: 250 },
+        payload: { amountCents: 250, provisionId: 6101, period: '2026-12' },
       },
     ];
     for (const [index, item] of invalidArRoleCases.entries()) {

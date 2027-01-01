@@ -1,6 +1,6 @@
 # ADR-0038: Books Ledger-Event Schema Registration and Custom-Event Policy
 
-- **Status:** Accepted — canonical 68-pair v1 registry and immutable schema artifacts published; production exact-pair enforcement remains under [#1269 AC-03](https://github.com/chrissherlock/entry/issues/1269).
+- **Status:** Accepted and implemented — canonical 68-pair v1 registry is enforced by exact-pair Books receiver lookup; AC-03.2 tests prove fail-closed rejection before inbox/journal mutation.
 - **Date:** 2027-01-01
 - **Tracks:** [#1269](https://github.com/chrissherlock/entry/issues/1269)
 - **Depends on:** [ADR-0037](0037-independent-business-event-and-security-envelope-versioning.md), [#1131](https://github.com/chrissherlock/entry/issues/1131)
@@ -8,7 +8,7 @@
 
 ## Context
 
-ADR-0037 requires Books to select an immutable payload schema using the exact `(eventType, eventVersion)` pair and forbids generic, latest, nearest or default schema fallback. The source inventory in #1269 AC-01.1 identified all 68 built-in Books event names and reconciled their producer payload semantics. The current implementation still synthesises a generic v1 payload schema for most event names, and the interaction registry currently overstates schema status.
+ADR-0037 requires Books to select an immutable payload schema using the exact `(eventType, eventVersion)` pair and forbids generic, latest, nearest or default schema fallback. The source inventory in #1269 AC-01.1 identified all 68 built-in Books event names and reconciled their producer payload semantics. At the time of the original decision, the implementation still synthesised a generic v1 payload schema for most event names. #1269 AC-03 now removes that fallback and uses the canonical registry at the live receiver.
 
 Books Posting Rules are separately configurable, ledger-scoped accounting mappings. Their event names are normalised and may be open-ended; a Posting Rule does not define the business meaning or payload shape of the event it maps. Treating a Posting Rule as event registration would allow a database configuration row to implicitly expand the receiver's accepted protocol.
 
@@ -66,13 +66,13 @@ Lifecycle, implementation status and schema registration status are separate dim
 
 - The 68-name inventory from #1269 AC-01.1 is now represented by 68 explicit source-controlled v1 registrations in src/models/shared/books-ledger-event-schema-registry.js. The five domain artifact files preserve each schema, stable contract/schema IDs, digest, business owner, producer evidence, receiver, lifecycle and implementation status. AC-02.2 verifies exact parity with SUPPORTED_LEDGER_EVENT_TYPES; this publication does not itself change production acceptance.
 - The current array-index-derived interaction-catalogue IDs are no longer used for Books event contracts: the interaction registry now references each domain artifact's stable contract ID, schema ID, artifact locator and digest. The aggregate AC-02 registry checks global uniqueness and exact pair coverage.
-- The interaction registry's `schema-defined` metadata now references the corresponding immutable artifact registration and digest. Its `currentValidation` field explicitly distinguishes published schema registration from production enforcement, which remains pending AC-03.1.
+- The interaction registry's `schema-defined` metadata references the corresponding immutable artifact registration and digest. Its `currentValidation` field now records exact ACTIVE pair lookup and pre-mutation enforcement.
 - The existing eventVersion omitted-field default of v1 remains governed by ADR-0037. This ADR does not change the Books API wire format, event names, payload meanings, posting rules, security envelope or authentication/authorisation semantics.
-- Runtime rejection of unregistered pairs, removal of generic schema synthesis, producer migration and no-side-effect tests remain implementation work under #1269 AC-02.2 and AC-03.
+- Runtime rejection of unregistered pairs, removal of generic schema synthesis and no-side-effect tests are implemented and verified under #1269 AC-03. Producer migration remains governed by the owning module issues; no producer payload or accounting treatment was changed here.
 
 ## Approval boundary
 
-This ADR defines the registry contract and custom-event registration policy. It does not authorise enabling new event versions or changing current payloads. Schema artifact publication and runtime enforcement must follow the dependency order in #1269 and pass exact-head CI before their acceptance gates are marked complete.
+This ADR defines the registry contract and custom-event registration policy. It does not authorise enabling new event versions or changing current payloads. Schema artifact publication and runtime enforcement followed the dependency order in #1269 and passed exact-head CI before their acceptance gates were marked complete.
 
 
 ## 6. Published AC-02 registry baseline
@@ -87,4 +87,15 @@ The canonical registry is composed in `src/models/shared/books-ledger-event-sche
 
 The aggregate registry is keyed by the exact event name and positive integer event version, with no case folding, whitespace trimming, version fallback or Posting Rule-derived registration. Its integrity validator checks the 68-pair count and parity against `SUPPORTED_LEDGER_EVENT_TYPES`, global uniqueness of contract and schema IDs, schema `$id` equality, canonical SHA-256 digest, source artifact existence, immutable object graphs, accountable owner, receiver, lifecycle, implementation status and producer evidence. Producerless `DECLARED_ONLY` records must have an empty producer list.
 
-This registry is a publication and architecture boundary. It is not yet the production receiver's schema selector. The production service continues using the pre-existing validator path until #1269 AC-03.1 replaces generic synthesis with exact registry lookup. AC-03.2 separately proves rejection before inbox/journal side effects.
+This registry is both the publication and production selection boundary. The canonical validator resolves only an ACTIVE exact `(eventType, eventVersion)` pair and returns the immutable schema artifact; generic synthesis, case/whitespace aliases and version fallback are forbidden. The Books service validates this pair before entering the inbox/journal transaction. An unregistered pair returns non-retryable `400 EVENT_SCHEMA_VALIDATION_FAILED` and is recorded in `ledger_events_rejections`; no inbox or journal row is created. The HTTP controller continues to reject malformed/unsupported supplied versions as `400 UNSUPPORTED_EVENT_VERSION`, preserving the omitted-field v1 default.
+
+
+## 7. Runtime enforcement evidence — #1269 AC-03
+
+`src/models/shared/contract-schema-validator.js::buildLedgerEventPayloadSchema()` performs an exact lookup in `BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY` using the unmodified event name and positive safe-integer version. It returns `null` unless the matching record is ACTIVE; it never synthesises a generic schema or selects a different version. `validateLiveLedgerEventContract()` applies the selected immutable artifact and retains the existing event-specific Stock cost-revaluation cross-field/idempotency checks.
+
+`src/models/accounting/ledger-events.js::processLedgerEvent()` preserves the original wire event name rather than trimming or case-folding it before validation. For registered custom names, `resolveEventNamespaceOwner()` derives the producer module from the exact ACTIVE registration's `businessOwner` and producer evidence; the registry enforces the `custom.<businessOwner>.<lower-case-name>` form and producer/business-owner agreement. Registry validation occurs before the Books inbox/journal transaction. Rejections are recorded by the existing durable `ledger_events_rejections` policy; this audit row is intentionally distinct from accepted inbox/journal side effects.
+
+Verification is provided by `test/contracts/events/runtime-schema-enforcement.test.js` (all 68 registered names resolve; unregistered custom/case/whitespace/version variants fail; a synthetic ACTIVE custom registration resolves its producer owner only for the exact pair and matching module; service rejection creates no inbox/journal rows) and `test/integration/books/ledger-event-idempotency-tracing.test.js` (real HTTP receiver rejects unregistered custom and non-canonical names with the same no-side-effect invariant). `test/contracts/events/interaction-contract-registry.test.js` verifies the published interaction metadata reflects the enforced runtime behaviour.
+
+The exact-pair implementation does not alter event payload semantics, producer implementations, Posting Rule matching, supported versions, security-envelope validation or accounting treatment. AC-04 retains the wider API/OpenAPI and catalogue reconciliation.

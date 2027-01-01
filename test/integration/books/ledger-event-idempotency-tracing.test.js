@@ -161,6 +161,75 @@ test('unsigned first-party ledger events are rejected even when the human has jo
 });
 
 
+
+test('#1269 AC-03.2: HTTP receiver rejects unregistered event pairs before inbox or journal mutation', async (t) => {
+  const db = createDatabase(':memory:', {
+    initialAdmin: { username: 'admin.schema-registry', password: 'AdminPassword123!' },
+  });
+  const ledger = createLedger(db);
+  const actor = { id: 1, username: 'admin.schema-registry', permissions: ['journal.create'] };
+  const app = express();
+  app.use(express.json());
+  app.use('/api/v1', createLedgerEventsRouter({
+    resolveDb: () => db,
+    ledger,
+    audit: { record() {} },
+    requireAuth: (req, _res, next) => {
+      req.user = actor;
+      req.ctx = { db, ledger };
+      next();
+    },
+    requirePermission: () => (_req, _res, next) => next(),
+    getLedgerId: () => 1,
+    resolveAuthorizedLedgerId: (_user, ledgerId) => ledgerId,
+  }));
+  app.use((error, _req, res, _next) => res.status(error.status || 500).json({
+    error: error.message,
+    code: error.code || 'INTERNAL_ERROR',
+    details: error.details || null,
+  }));
+
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    db.close();
+  });
+
+  const post = (eventType, idempotencyKey) => fetch(
+    `http://127.0.0.1:${server.address().port}/api/v1/ledger-events`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify({
+        eventType,
+        sourceSystem: 'external',
+        effectiveDate: '2026-12-31',
+        payload: { amountCents: 1200, currency: 'AUD' },
+      }),
+    },
+  );
+
+  for (const [eventType, key] of [
+    ['custom.entry.books.unregistered', 'http-unregistered-custom-1'],
+    [' operational.expense ', 'http-noncanonical-event-name-1'],
+  ]) {
+    const response = await post(eventType, key);
+    assert.equal(response.status, 400);
+    const body = await response.json();
+    assert.equal(body.code, 'EVENT_SCHEMA_VALIDATION_FAILED');
+    assert.equal(body.details?.nonRetryable, true);
+  }
+
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledger_events_inbox').get().count, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count, 0);
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledger_events_rejections').get().count, 2);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM ledger_events_rejections WHERE error_code = 'EVENT_SCHEMA_VALIDATION_FAILED'").get().count,
+    2,
+  );
+});
+
 test('#1202: signed Stock compensation HTTP event reverses the exact original Books journal with verified provenance', async (t) => {
   const db = createDatabase(':memory:', {
     initialAdmin: { username: 'admin.stock-reversal', password: 'AdminPassword123!' },

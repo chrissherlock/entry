@@ -8,9 +8,15 @@ import { createLedger } from '../../../src/models/ledger/ledger.js';
 import { createAccountingCommands } from '../../../src/models/accounting/commands.js';
 import {
   createLedgerEventsService,
+  resolveRegisteredCustomEventProducerOwner,
   SUPPORTED_LEDGER_EVENT_TYPES,
 } from '../../../src/models/accounting/ledger-events.js';
 import {
+  booksLedgerEventSchemaPairKey,
+  findBooksLedgerEventSchemaRegistration,
+} from '../../../src/models/shared/books-ledger-event-schema-registry.js';
+import {
+  buildLedgerEventPayloadSchema,
   validateAccountingCommandPayload,
   validateLiveLedgerEventContract,
 } from '../../../src/models/shared/contract-schema-validator.js';
@@ -146,6 +152,119 @@ test('#1265 AC-03.1: Books validates exact event-version pairs and rejects coerc
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledger_events_inbox').get().count, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count, 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledger_events_rejections').get().count, 1);
+  } finally {
+    db.close();
+  }
+});
+
+test('#1269 AC-03.1: Books resolves schemas only for exact ACTIVE event-name/version registrations', () => {
+  for (const eventType of SUPPORTED_LEDGER_EVENT_TYPES) {
+    const schema = buildLedgerEventPayloadSchema(eventType, 1);
+    assert.ok(schema, `missing exact v1 schema for ${eventType}`);
+    assert.ok(schema.$id, `missing schema ID for ${eventType}`);
+  }
+
+  for (const [eventType, eventVersion] of [
+    ['custom.entry.books.unregistered', 1],
+    ['Operational.expense', 1],
+    [' operational.expense', 1],
+    ['operational.expense ', 1],
+    ['operational.expense', 2],
+    ['operational.expense', '1'],
+    ['operational.expense', 0],
+  ]) {
+    assert.equal(
+      buildLedgerEventPayloadSchema(eventType, eventVersion),
+      null,
+      `must not synthesize or alias ${JSON.stringify(eventType)}/${JSON.stringify(eventVersion)}`,
+    );
+    const result = validateLiveLedgerEventContract({
+      eventVersion,
+      eventType,
+      sourceSystem: 'external',
+      idempotencyKey: `exact-registration:${String(eventType)}:${String(eventVersion)}`,
+      ledgerId: 1,
+      effectiveDate: '2026-12-31',
+      payload: {},
+    });
+    assert.equal(result.valid, false, `must reject unregistered pair ${JSON.stringify(eventType)}/${JSON.stringify(eventVersion)}`);
+    assert.equal(result.schemaId, null);
+  }
+});
+
+test('#1269 AC-03.1: registered custom event names resolve only to their exact ACTIVE producer owner', () => {
+  const eventType = 'custom.entry.loan.commitment_fee_adjusted';
+  const schema = Object.freeze({
+    $id: 'entry://schemas/custom/entry.loan/commitment-fee-adjusted/v1',
+    type: 'object',
+    additionalProperties: false,
+  });
+  const registration = Object.freeze({
+    eventType,
+    eventVersion: 1,
+    lifecycleStatus: 'ACTIVE',
+    businessOwner: 'entry.loan',
+    producers: Object.freeze([Object.freeze({ module: 'entry.loan' })]),
+    schema,
+  });
+  const registry = Object.freeze({
+    [booksLedgerEventSchemaPairKey(eventType, 1)]: registration,
+  });
+
+  assert.equal(findBooksLedgerEventSchemaRegistration(eventType, 1, registry), registration);
+  assert.equal(findBooksLedgerEventSchemaRegistration(eventType, 2, registry), null);
+  assert.equal(findBooksLedgerEventSchemaRegistration(`${eventType} `, 1, registry), null);
+  assert.equal(resolveRegisteredCustomEventProducerOwner(eventType, 1, registry), 'entry.loan');
+  assert.equal(resolveRegisteredCustomEventProducerOwner(`${eventType} `, 1, registry), null);
+  assert.equal(resolveRegisteredCustomEventProducerOwner(eventType, 2, registry), null);
+  assert.equal(resolveRegisteredCustomEventProducerOwner(eventType, 1, Object.freeze({
+    [booksLedgerEventSchemaPairKey(eventType, 1)]: Object.freeze({
+      ...registration,
+      producers: Object.freeze([Object.freeze({ module: 'entry.treasury' })]),
+    }),
+  })), null);
+  assert.equal(resolveRegisteredCustomEventProducerOwner(eventType, 1, Object.freeze({
+    [booksLedgerEventSchemaPairKey(eventType, 1)]: Object.freeze({
+      ...registration,
+      producers: Object.freeze([]),
+    }),
+  })), null);
+});
+
+test('#1269 AC-03.2: unregistered pairs are durably rejected before inbox or journal side effects', () => {
+  const db = createDatabase(':memory:');
+  try {
+    const ledger = createLedger(db);
+    const svc = createLedgerEventsService(db, ledger);
+    const invalidPairs = [
+      ['custom.entry.books.unregistered', 1],
+      ['Operational.expense', 1],
+      ['operational.expense ', 1],
+      ['operational.expense', 2],
+    ];
+
+    for (const [index, [eventType, eventVersion]] of invalidPairs.entries()) {
+      assert.throws(() => svc.processLedgerEvent({
+        idempotencyKey: `unregistered-pair:${index}:${String(eventType)}`,
+        eventType,
+        eventVersion,
+        sourceSystem: 'external',
+        ledgerId: 1,
+        effectiveDate: '2026-12-31',
+        payload: { amountCents: 1200, currency: 'AUD' },
+        actor: OPERATOR_ACTOR,
+      }), (error) => error.status === 400
+        && error.code === 'EVENT_SCHEMA_VALIDATION_FAILED'
+        && error.details?.nonRetryable === true);
+    }
+
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledger_events_inbox').get().count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM journal_entries').get().count, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM ledger_events_rejections').get().count, invalidPairs.length);
+    assert.equal(
+      db.prepare("SELECT COUNT(*) AS count FROM ledger_events_rejections WHERE error_code = 'EVENT_SCHEMA_VALIDATION_FAILED'").get().count,
+      invalidPairs.length,
+    );
   } finally {
     db.close();
   }

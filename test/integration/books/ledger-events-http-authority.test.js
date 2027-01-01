@@ -44,7 +44,7 @@ test('HTTP ledger-events requires a matching signed producer and persists replay
       effectiveDate: '2026-12-10',
       externalRef: 'FEE-HTTP-1',
       description: 'Treasury bank fee',
-      payload: { amountCents: 1500, reference: 'FEE-HTTP-1', meta: { b: 2, a: 1 } },
+      payload: { accountId: 1, transactionId: 1, amountCents: 1500 },
     };
     const idempotencyKey = 'treasury-http-event-1';
     const requestId = 'req_treasury_http_event_1';

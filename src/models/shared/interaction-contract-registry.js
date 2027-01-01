@@ -33,7 +33,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, '../../..');
 
-export const INTERACTION_CONTRACT_REGISTRY_VERSION = '2.2.0';
+export const INTERACTION_CONTRACT_REGISTRY_VERSION = '2.3.0';
 
 export const VALID_INTERACTION_DISPOSITIONS = Object.freeze([
   'IMPLEMENTED',
@@ -284,7 +284,7 @@ const eventRecords = SUPPORTED_LEDGER_EVENT_TYPES.map((eventType) => {
     responseSchema: LEDGER_EVENT_RESPONSE_SCHEMA,
     schemaStatus: 'schema-defined',
     enforcementBoundary: 'src/models/accounting/ledger-events.js::processLedgerEvent',
-    currentValidation: 'Immutable payload schema is explicitly registered and digest-pinned; production exact-pair selection is pending #1269 AC-03.1.',
+    currentValidation: 'Production receiver resolves the exact ACTIVE immutable (eventType, eventVersion) registration and validates its pinned payload schema before inbox/journal mutation; unregistered pairs fail closed as EVENT_SCHEMA_VALIDATION_FAILED.',
     scope: freeze({ tenantScoped: true, ledgerScoped: true, entityScoped: true }),
     securityAuthority: freeze({
       authentication: owner ? 'signed-module-hmac+provenance' : 'session-or-api-token+journal.create',

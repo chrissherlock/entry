@@ -59,7 +59,7 @@ try {
       sourceSystem: 'entry.treasury',
       verifiedModuleProducer: true,
       effectiveDate: '2026-12-10',
-      payload: { amountCents: workerData.amountCents, reference: 'CONCURRENT-FEE' },
+      payload: { accountId: 1, transactionId: 1, amountCents: workerData.amountCents },
     });
     parentPort.postMessage({ type: 'outcome', outcome: { kind: 'result', result } });
   } catch (error) {

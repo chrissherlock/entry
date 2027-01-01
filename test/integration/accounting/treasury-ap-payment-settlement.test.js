@@ -132,10 +132,8 @@ function postSourceInvoice(fx, { invoiceId = 101, supplierId = 55, amountCents =
       supplierId,
       subtotalCents: amountCents,
       taxCents: 0,
-      totalCents: amountCents,
-      amountCents,
       taxTreatment: 'NONE',
-      currency: fx.currency,
+      amountCents,
     },
   });
 }
@@ -188,9 +186,12 @@ function buildSettlementPayload(fx, invoiceAck, overrides = {}) {
       valueDate,
     },
   };
+  const payloadOverrides = { ...overrides };
+  delete payloadOverrides.amountCents;
+  delete payloadOverrides.valueDate;
   return {
     ...base,
-    ...overrides,
+    ...payloadOverrides,
     payables: { ...base.payables, ...(overrides.payables || {}) },
     booksInvoice: { ...base.booksInvoice, ...(overrides.booksInvoice || {}) },
     treasuryPayment: { ...base.treasuryPayment, ...(overrides.treasuryPayment || {}) },
