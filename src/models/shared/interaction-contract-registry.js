@@ -180,8 +180,7 @@ const EVENT_PRODUCER_TRACE = Object.freeze({
   STOCK_CONSUMABLE_CONSUMED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   STOCK_CONSUMABLE_ADJUSTED: { sourcePath: 'apps/stock/consumables.js', outboxTable: 'stock_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
 
-  // Payroll (handler-only; Payroll uses journal.post_external command)
-  PAYROLL_RUN_POSTED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1179' },
+  // Payroll posts exclusively through the durable journal.post_external command path; no ledger-event producer exists.
 
   // Projects (1 active producer, 2 handler-only vocabulary entries)
   PROJECT_COST_ALLOCATED: { sourcePath: 'apps/projects/service.js', outboxTable: 'project_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },

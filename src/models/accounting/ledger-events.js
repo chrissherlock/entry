@@ -1996,12 +1996,12 @@ export function createLedgerEventsService(db, ledger) {
     }
 
     if (eventType === 'PAYROLL_RUN_POSTED') {
-      const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense'], /wages|salary|payroll|expense/i, 'Wages & Salaries Expense Account');
-      const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['liability', 'asset'], /payroll|clearing|cash|bank|payable/i, 'Payroll Clearing / Bank Account');
-      return [
-        { accountId: debitAcc.id, debit: amountDec, credit: '0' },
-        { accountId: creditAcc.id, debit: '0', credit: amountDec },
-      ];
+      throw new LedgerError(
+        'PAYROLL_RUN_POSTED is retired; Payroll posts through the durable payroll_posting_operations + Books journal.post_external command path.',
+        422,
+        'PAYROLL_EVENT_TYPE_RETIRED',
+        { eventType, nonRetryable: true }
+      );
     }
 
     if (eventType === 'PROJECT_WIP_RECOGNIZED') {

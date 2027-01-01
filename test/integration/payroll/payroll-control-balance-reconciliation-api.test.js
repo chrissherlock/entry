@@ -10,6 +10,8 @@ import { buildSystemContext } from '../../../src/models/catalog/catalog.js';
 import { openPayrollDatabase } from '../../../apps/payroll/db.js';
 import { createPayroll } from '../../../apps/payroll/payroll-service.js';
 import { createPayrollApp } from '../../../apps/payroll/app.js';
+import { computeControlAccountTieOut } from '../../../src/models/ledger/control-accounts.js';
+import { fetchSubledgerControlBalances } from '../../../src/models/ledger/subledger-balance-client.js';
 
 async function startPayrollReconciliationFixture(t, { entityRef = 'ae_0123456789abcdef0123456789abcdef' } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-payroll-613-api-'));
@@ -250,4 +252,48 @@ test('#613 AC-02/AC-03/AC-04: reconciliation endpoint enforces strict asOf, empt
   const paygOob = oobBody.balances.find((b) => b.controlAccountRole === 'PAYG_WITHHOLDING_LIABILITY');
   assert.equal(paygOob.status, 'OUT_OF_BALANCE');
   assert.equal(paygOob.varianceCents, -1000);
+});
+
+test('#1179 AC-04.2: mounted Payroll control-balance API reconciles exact-cent through Books #1119 HTTP bridge and fails closed on stale/scope/unavailable', async (t) => {
+  const { baseUrl, booksDb, ledger, activeLedger, payroll, actor, entityRef, accounts } = await startPayrollReconciliationFixture(t);
+  const guid = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const markControl = booksDb.prepare('UPDATE accounts SET is_control_account = 1, is_active = 1, owner_module_key = ? WHERE id = ?');
+  for (const acc of [accounts.netPayLiab, accounts.paygLiab, accounts.superLiab, accounts.payrollTaxLiab]) {
+    markControl.run('entry.pay', acc.id);
+  }
+  postSampleRun(payroll, activeLedger, actor, entityRef, 'bridge-1', '2026-06-15');
+  postSampleRun(payroll, activeLedger, actor, entityRef, 'bridge-2', '2026-06-29');
+  booksDb.prepare('UPDATE accounts SET owner_module_guid = ? WHERE is_control_account = 1 AND owner_module_key = ?').run(guid, 'entry.pay');
+  const localPort = Number(new URL(baseUrl).port);
+
+  const fetchPayrollBalances = () => fetchSubledgerControlBalances({
+    moduleKey: 'entry.pay', asOfDate: '2026-06-30', ledgerId: activeLedger.id,
+    req: { socket: { localPort }, ctx: { system: { modules: [{ moduleType: 'payroll', moduleGuid: guid }] } } },
+    env: {},
+  });
+  const report = await computeControlAccountTieOut(booksDb, {
+    ledgerId: activeLedger.id, asOfDate: '2026-06-30', fetchSubledgerBalances: async () => fetchPayrollBalances(),
+  });
+  const payrollItems = report.items.filter((item) => item.ownerModuleKey === 'entry.pay');
+  assert.equal(payrollItems.length, 4);
+  assert.ok(payrollItems.every((item) => item.status === 'IN_BALANCE'), JSON.stringify(payrollItems));
+  assert.equal(payrollItems.find((i) => i.controlAccountRole === 'PAYG_WITHHOLDING_LIABILITY').subledgerBalanceCents, 80000);
+
+  const scopeReport = await computeControlAccountTieOut(booksDb, {
+    ledgerId: activeLedger.id, asOfDate: '2026-06-30',
+    fetchSubledgerBalances: async (modKey) => modKey === 'entry.pay'
+      ? { ...(await fetchPayrollBalances()), moduleGuid: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' }
+      : null,
+  });
+  assert.equal(scopeReport.items.find((i) => i.ownerModuleKey === 'entry.pay').status, 'SCOPE_MISMATCH');
+
+  const staleReport = await computeControlAccountTieOut(booksDb, {
+    ledgerId: activeLedger.id, asOfDate: '2026-06-30',
+    fetchSubledgerBalances: async (modKey) => modKey === 'entry.pay'
+      ? { ...(await fetchPayrollBalances()), asOfDate: '2026-06-29' }
+      : null,
+  });
+  assert.equal(staleReport.items.find((i) => i.ownerModuleKey === 'entry.pay').status, 'STALE_DATA');
+
+  await assert.rejects(() => fetchSubledgerControlBalances({ moduleKey: 'entry.pay', asOfDate: '2026-06-30', ledgerId: activeLedger.id, req: {}, env: {} }), (err) => err.code === 'SUBLEDGER_ENDPOINT_UNAVAILABLE');
 });
