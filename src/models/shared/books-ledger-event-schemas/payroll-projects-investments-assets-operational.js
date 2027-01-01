@@ -87,7 +87,7 @@ export const PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATION
   PROJECT_COST_ALLOCATED: registration({
     contractId: 'books.event.projects.cost.allocated.v1',
     eventType: 'PROJECT_COST_ALLOCATED',
-    schemaId: 'entry://schemas/books/ledger-event/project.cost.allocated/v1',
+    schemaId: 'entry://schemas/books/ledger-event/projects.cost.allocated/v1',
     schemaSha256: '52d5978ef0f9eb1888b1a21b09b681b6f9b4aa7170557fa68ed2c5a572871b40',
     businessOwner: 'entry.projects',
     implementationStatus: 'IMPLEMENTED',
