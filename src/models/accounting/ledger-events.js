@@ -27,6 +27,8 @@ import {
 } from './posting-rules.js';
 import { resolveCanonicalModuleId } from '../shared/module-registry.js';
 import { validateLiveLedgerEventContract } from '../shared/contract-schema-validator.js';
+import { SUPPORTED_LEDGER_EVENT_TYPES } from '../shared/books-ledger-event-types.js';
+export { SUPPORTED_LEDGER_EVENT_TYPES } from '../shared/books-ledger-event-types.js';
 import { recordCurrentTraceEvent } from '../../middleware/request-tracing.js';
 import { inferControlAccountRole, verifySubledgerAccountOwnership } from '../ledger/control-accounts.js';
 import { resolveCanonicalTieOutRole } from '../ledger/control-account-role-resolver.js';
@@ -131,76 +133,6 @@ export function assertNoArbitraryEventLines(eventType, payload = {}) {
   }
 }
 
-export const SUPPORTED_LEDGER_EVENT_TYPES = Object.freeze([
-  'lease.accepted',
-  'lease.commenced',
-  'lease.schedule_posted',
-  'lease.modified',
-  'lease.rate_adjusted',
-  'lease.casualty_settled',
-  'lease.terminated_early',
-  'lease.expired',
-  'lease.asset_disposed',
-  'LEASE_COMMENCED',
-  'LEASE_RENT_BILLED',
-  'LEASE_PERIOD_ACCRUAL',
-  'LEASE_PAYMENT_SETTLED',
-  'LEASE_MODIFIED_OR_REMEASURED',
-  'LEASE_LIABILITY_RECLASSIFIED',
-  'LEASE_CASUALTY_OR_TERMINATED',
-  'LEASE_RESIDUAL_DISPOSED',
-  'LEASE_CREDIT_ADJUSTMENT',
-  'LEASE_NOVATED_OPENING_RECORDED',
-  'LEASE_NOVATED_OPENING_REVERSED',
-  'TREASURY_OPENING_RECORDED',
-  'TREASURY_TRANSFER_SETTLED',
-  'TREASURY_AR_RECEIPT_SETTLED',
-  'TREASURY_AP_PAYMENT_SETTLED',
-  'TREASURY_AP_PAYMENT_RETURNED',
-  'TREASURY_BANK_FEE_POSTED',
-  'TREASURY_INTEREST_EARNED',
-  'TREASURY_DEPOSIT_PLACED',
-  'TREASURY_DEPOSIT_MATURED',
-  'LOAN_OPENING_RECORDED',
-  'LOAN_INTEREST_ACCRUED',
-  'LOAN_REPAYMENT_POSTED',
-  'LOAN_INTEREST_ADJUSTED',
-  'LOAN_LIABILITY_RECLASSIFIED',
-  'LOAN_MODIFIED_OR_EXTINGUISHED',
-  'PAYABLES_INVOICE_POSTED',
-  'PAYABLES_PAYMENT_DISPATCHED',
-  'AR_INVOICE_POSTED',
-  'AR_CREDIT_MEMO_POSTED',
-  'AR_DEBIT_MEMO_POSTED',
-  'AR_LATE_FEE_POSTED',
-  'AR_CASH_RECEIVED',
-  'AR_CASH_APPLIED',
-  'AR_BAD_DEBT_PROVISION',
-  'AR_WRITE_OFF',
-  'STOCK_CONSUMABLE_PURCHASED',
-  'STOCK_CONSUMABLE_CONSUMED',
-  'STOCK_CONSUMABLE_ADJUSTED',
-  'STOCK_INVENTORY_PURCHASED',
-  'STOCK_INVENTORY_SOLD',
-  'STOCK_INVENTORY_COUNT_ADJUSTED',
-  'STOCK_INVENTORY_MOVEMENT_REVERSED',
-  'STOCK_INVENTORY_COST_REVALUED',
-  'PAYROLL_RUN_POSTED',
-  'PROJECT_COST_ALLOCATED',
-  'PROJECT_WIP_RECOGNIZED',
-  'PROJECT_ASSET_CAPITALIZED',
-  'INVESTMENT_TRADE_SETTLED',
-  'investment.trade_buy',
-  'investment.trade_sell',
-  'investment.dividend_received',
-  'investment.realized_gain',
-  'ASSET_CAPITALIZED',
-  'ASSET_DEPRECIATION_POSTED',
-  'ASSET_DISPOSED',
-  'operational.expense',
-  'operational.revenue',
-  'operational.transfer',
-]);
 
 export function ensureLedgerEventsSchema(db) {
   db.exec(`
@@ -2087,10 +2019,10 @@ export function createLedgerEventsService(db, ledger) {
     if (!cleanKey) {
       throw new LedgerError('Idempotency-Key header is required for POST /api/v1/ledger-events.', 400);
     }
-    const rawType = String(eventType || '').trim();
-    const matchedSupported = SUPPORTED_LEDGER_EVENT_TYPES.find(
-      (t) => t.toLowerCase() === rawType.toLowerCase()
-    );
+    // Preserve the original wire name. Registry identity is case-sensitive and
+    // rejects surrounding whitespace; normalising here would alias unregistered names.
+    const rawType = typeof eventType === 'string' ? eventType : '';
+    const matchedSupported = SUPPORTED_LEDGER_EVENT_TYPES.find((type) => type === rawType);
 
     const resolvedLedger = ledger.resolveLedger(ledgerId);
     recordCurrentTraceEvent('ledger_event.received', { eventType: rawType, sourceSystem: String(sourceSystem || 'external').slice(0, 80), ledgerId: Number(resolvedLedger.id), requestId: String(requestId || '').slice(0, 128) });
