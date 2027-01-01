@@ -263,7 +263,7 @@ Shared RFC-4180 CSV parser (`ADR-0017`), shared outbox dispatcher (`ADR-0018`), 
 
 ### Books v1 event payload schema registrations (#1275)
 
-The Books receiver's immutable v1 payload artifacts for Treasury are published in `src/models/shared/books-ledger-event-schemas/treasury-and-loans.js`. The seven producer-backed event contracts preserve the shared transaction shape, AR receipt statement linkage and nested bank-evidenced AP settlement/return lineage. `TREASURY_DEPOSIT_PLACED` and `TREASURY_DEPOSIT_MATURED` are receiver-vocabulary declarations only: they have empty producer lists and no invented required fields. These artifacts are not runtime-wired; #1269 AC-03.1 owns exact registry lookup.
+The Books receiver's immutable v1 payload artifacts for Treasury are published in `src/models/shared/books-ledger-event-schemas/treasury-and-loans.js`. The seven producer-backed event contracts preserve the shared transaction shape, AR receipt statement linkage and nested bank-evidenced AP settlement/return lineage. `TREASURY_DEPOSIT_PLACED` and `TREASURY_DEPOSIT_MATURED` are receiver-vocabulary declarations only: they have empty producer lists and no invented required fields. The aggregate registry is now wired to the production receiver, which selects only the ACTIVE exact event/version registration. The receiver-only deposit declarations remain distinct from verified Treasury producers.
 
 | Event | Producer status | Payload boundary |
 |---|---|---|
