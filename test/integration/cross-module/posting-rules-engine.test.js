@@ -346,6 +346,16 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
     assert.equal(taxPreset.status, 200, JSON.stringify(taxPreset.data));
     assert.ok(taxPreset.data.taxConfig.codes.some((code) => code.code === 'GST' && code.rateBps === 1000));
     assert.ok(taxPreset.data.taxConfig.codes.some((code) => code.code === 'GST_FREE' && code.rateBps === 0));
+    const gstTaxCode = taxPreset.data.taxConfig.codes.find((code) => code.code === 'GST');
+    assert.ok(gstTaxCode, 'GST tax-code version must be available for Receivables memo fixtures');
+    const gstTaxLineMetadata = {
+      taxCodeId: gstTaxCode.id,
+      taxCodeVersionId: gstTaxCode.versionId,
+      taxRateBps: gstTaxCode.rateBps,
+      taxAppliesTo: gstTaxCode.appliesTo,
+      taxIsRecoverable: gstTaxCode.isRecoverable,
+      taxReportCategory: gstTaxCode.reportCategory,
+    };
 
 
     const mixedInvoiceKey = 'ar-mixed-tax-invoice-001';
@@ -617,7 +627,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         taxCents: 100,
         taxTreatment: 'TAX_EXCLUSIVE',
         taxRateBps: 1000,
-        lines: [{ sourceLineId: 303, lineNumber: 1, amountCents: 1000, taxCode: 'GST' }],
+        lines: [{ sourceLineId: 303, lineNumber: 1, quantityMilli: 1000, unitPriceCents: 1000, amountCents: 1000, taxCode: 'GST', ...gstTaxLineMetadata }],
       },
       {
         eventType: 'AR_LATE_FEE_POSTED',
@@ -634,7 +644,7 @@ test('Posting Rules Engine: CRUD, Control-Account Guard, Specificity, Tax Splits
         taxCents: 50,
         taxTreatment: 'TAX_EXCLUSIVE',
         taxRateBps: 1000,
-        lines: [{ sourceLineId: 304, lineNumber: 1, amountCents: 500, taxCode: 'GST' }],
+        lines: [{ sourceLineId: 304, lineNumber: 1, quantityMilli: 1000, unitPriceCents: 500, amountCents: 500, taxCode: 'GST', ...gstTaxLineMetadata }],
       },
       {
         eventType: 'AR_CASH_RECEIVED',
