@@ -242,6 +242,15 @@ function setStatus(text, kind = 'active') {
   scheduleRender();
 }
 
+function clearTranscript() {
+  transcript.length = 0;
+  currentAssistantBlock = null;
+  pendingTools.clear();
+  messageHasToolUse = false;
+  scrollOffset = 0;
+  scheduleRender();
+}
+
 function addBlock(role, text) {
   if (!text) return;
   transcript.push({ role, text: String(text) });
@@ -478,6 +487,7 @@ function handleKeys(data) {
         i++;
         continue;
       }
+      cancelActiveTurn();
       i++;
       continue;
     }
@@ -500,10 +510,19 @@ function handleKeys(data) {
       i++;
       continue;
     }
+    if (ch === '\x0c') {
+      clearTranscript();
+      i++;
+      continue;
+    }
     if (ch === '\x03') {
-      input = '';
-      historyPos = history.length;
-      scheduleRender();
+      if (input !== '') {
+        input = '';
+        historyPos = history.length;
+        scheduleRender();
+      } else if (turnActive || pendingTools.size > 0) {
+        cancelActiveTurn();
+      }
       i++;
       continue;
     }
@@ -534,6 +553,44 @@ function handleKeys(data) {
     }
     i++;
   }
+}
+
+function cancelActiveTurn() {
+  if (!SESSION) {
+    setStatus('Cancel unavailable: session unknown', 'warn');
+    return;
+  }
+  let target = null;
+  try {
+    const out = execFileSync(
+      'tmux',
+      ['list-windows', '-t', `=${SESSION}`, '-F', '#{window_index}\t#{window_name}'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+    );
+    for (const line of out.split('\n')) {
+      const [index, name] = line.split('\t');
+      if (name === 'Qwen TUI') {
+        target = `=${SESSION}:${index}`;
+        break;
+      }
+    }
+  } catch {
+    target = null;
+  }
+  if (!target) {
+    setStatus('Cancel failed: Qwen TUI window not found', 'warn');
+    return;
+  }
+  try {
+    execFileSync('tmux', ['send-keys', '-t', target, 'Escape'], { stdio: 'ignore' });
+  } catch (error) {
+    setStatus(`Cancel failed: ${error.message}`, 'warn');
+    return;
+  }
+  pendingTools.clear();
+  messageHasToolUse = false;
+  turnActive = false;
+  setStatus('Cancelled', 'warn');
 }
 
 function killSession() {
