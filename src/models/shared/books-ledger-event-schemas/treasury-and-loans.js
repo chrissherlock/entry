@@ -1,6 +1,7 @@
 /**
  * Immutable Books ledger-event payload schemas owned by Entry.Treasury and Entry.Loan.
- * These source-controlled v1 artifacts are not runtime-wired; #1269 AC-03.1 owns that integration.
+ * These source-controlled v1 artifacts are composed into the canonical Books
+ * registry and selected by the live receiver through exact ACTIVE pair lookup.
  * Producerless declarations preserve only the receiver-observed open-object boundary; no producer fields are invented.
  */
 const ARTIFACT_PATH = 'src/models/shared/books-ledger-event-schemas/treasury-and-loans.js';
