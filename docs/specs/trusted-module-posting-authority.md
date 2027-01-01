@@ -114,6 +114,18 @@ Each `*:outbox:release` capability is declared `kind: approve`, `controlRole: re
 
 Producer identity, ledger scope and initiating principal remain independent checks at Books. The v1 HMAC binds `moduleKey`, `moduleGuid` and `idempotencyKey`; the v2 `X-Entry-Security-Envelope` additionally binds producer/recipient module, capability, ledger and idempotency identity. The dispatch authority check does not replace these receiver-side controls.
 
+### Payables-to-Treasury hand-off signed transport (#1111)
+
+Payables uses the same v1 module HMAC format for the separate Treasury hand-off delivery boundary. This boundary is not a Books posting and does not create a Books journal.
+
+| Action | Mounted route | Required authority | Producer identity |
+|---|---|---|---|
+| Create durable hand-off | `POST /payables/api/v1/payment-batches/:id/treasury-handoffs` | `payables:batch:releaser`, authenticated releaser distinct from preparer, authorized ledger | Local Payables record only |
+| Dispatch or recover hand-off | `POST /payables/api/v1/treasury-handoffs/dispatch` | `payables:outbox:releaser`, authorized ledger | `entry.books.ap` HMAC, `X-Module-Guid` from Catalog registration, stable idempotency key |
+| Receive hand-off | `POST /treasury/api/v1/payables-handoffs` | Valid signed producer proof and forwarded authenticated principal; no foreign Treasury app permission | Rejects wrong module key, bad HMAC, GUID mismatch, digest mismatch and idempotency mismatch |
+
+Treasury resolves the trusted origin from `ENTRY_TREASURY_BASE_URL`, server configuration or the local self-origin. Caller-supplied untrusted URLs fail closed. The HMAC binds producer key, module GUID and idempotency key. Treasury independently validates the payload SHA-256 digest and the envelope idempotency key. The receiver verifies the Payables module GUID against the trusted Catalog registration in Catalog mode. Single-database mode accepts the empty GUID only after HMAC verification. `test/integration/cross-module/payables-treasury-production-handoff.test.js` provides the mounted evidence.
+
 ### Reserved headers
 
 `dispatchSharedOutbox` rejects supplemental `authHeaders` that attempt to set or override reserved delivery headers (case-insensitive), including `Idempotency-Key`, `X-Request-Id`, `X-Trace-Id`, `X-Entity-Id`, `X-Ledger-Id`, `X-Entry-Module-Auth`, `X-Module-Guid`, `Content-Type`, and `X-Requested-With`. The shared dispatcher constructs these values itself. Payroll and Loan now use the shared dispatcher, which owns reserved transport headers. Their production call sites pass only the initiating `Cookie` and/or `Authorization` as supplemental headers; `X-Requested-With` is constructed by the Books adapter. Leasing remains on its standalone transitional dispatcher and must retain its explicit header whitelist until its migration is complete.
@@ -238,7 +250,7 @@ The following first-party module outbox APIs expose the three identities separat
 | Loan | `GET /api/v1/outbox` | Merged in PR #496; standalone dispatcher persists the Books acknowledgement pair. |
 | Receivables | `GET /api/v1/outbox` | Merged in PR #494; additive schema migration persists `ledger_event_id`. |
 | Treasury | `GET /api/v1/outbox` | Recovery projection merged in PR #496. |
-| Payables | `GET /api/v1/outbox` | Recovery projection merged in PR #496. |
+| Payables | `GET /api/v1/outbox`, `GET /api/v1/treasury-handoffs` | Books recovery projection merged in PR #496. The Treasury hand-off list exposes ledger-scoped hand-off state, attempts, `treasuryPaymentId` and last error (#1111). |
 | Assets | `GET /api/v1/outbox` | Recovery projection merged in PR #496. |
 | Projects | `GET /api/v1/outbox` | Recovery projection merged in PR #496. |
 | Stock | `GET /api/v1/outbox`, `POST /api/v1/outbox/dispatch`, `POST /api/v1/inventory-outbox/:id/replay`, `GET /api/v1/inventory-outbox/:id/replays`, `POST /api/v1/inventory-movements/:id/reverse`, `POST /api/v1/inventory-outbox/dispatch` | Core perpetual inventory uses ledger-scoped `stock_inventory_outbox` rows with Books acknowledgement IDs and append-only, principal-attributed dead-letter replay history. Posted-movement compensation uses a new signed `STOCK_INVENTORY_MOVEMENT_REVERSED` event; Books permits the internal reversal only after exact original event/journal and same Stock module-instance validation. Consumables remain on the separate `stock_outbox` contract. |

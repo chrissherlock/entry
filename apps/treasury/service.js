@@ -1585,16 +1585,46 @@ export function createTreasuryService(db) {
     return null;
   }
 
+  function resolvePayablesHandoffSourceAccount({ entityId = 'default', currency = '' } = {}) {
+    const cleanEntity = String(entityId || 'default').trim() || 'default';
+    const cleanCurrency = String(currency || '').trim().toUpperCase();
+    if (!cleanCurrency) {
+      throw new TreasuryError('Payables hand-off currency is required to resolve a Treasury source account.', 400, 'PAYABLES_HANDOFF_PAYLOAD_INVALID');
+    }
+    const matches = listAccounts({ bookId: cleanEntity }).filter(
+      (account) =>
+        String(account.status || '').toUpperCase() === 'ACTIVE' &&
+        String(account.accountType || '').toUpperCase() === 'OPERATING_TRANSACTION' &&
+        String(account.currency || '').toUpperCase() === cleanCurrency
+    );
+    if (matches.length === 0) {
+      throw new TreasuryError(
+        `No active OPERATING_TRANSACTION Treasury account matches entity ${cleanEntity} and currency ${cleanCurrency}.`,
+        422,
+        'PAYABLES_SOURCE_ACCOUNT_NOT_FOUND'
+      );
+    }
+    if (matches.length > 1) {
+      throw new TreasuryError(
+        `Multiple active OPERATING_TRANSACTION Treasury accounts match entity ${cleanEntity} and currency ${cleanCurrency}.`,
+        409,
+        'PAYABLES_SOURCE_ACCOUNT_AMBIGUOUS'
+      );
+    }
+    return matches[0];
+  }
+
   function acceptPayablesHandoff({
     entityId = 'default',
     ledgerId = 1,
     payablesModuleGuid,
+    payablesProducerVerified = false,
     sourceAccountId,
     handoff,
   } = {}) {
     return withTransaction(db, () => {
       const cleanGuid = String(payablesModuleGuid || '').trim();
-      if (!cleanGuid) {
+      if (!cleanGuid && payablesProducerVerified !== true) {
         throw new TreasuryError('Authenticated Payables module GUID is required to accept a payment hand-off.', 403, 'UNTRUSTED_PAYABLES_PRODUCER');
       }
       const payload = handoff?.payload || handoff || {};
@@ -1602,8 +1632,17 @@ export function createTreasuryService(db) {
       const payloadJson = JSON.stringify(payload);
       const computedSha = crypto.createHash('sha256').update(payloadJson).digest('hex');
       const suppliedSha = String(handoff?.payloadSha256 || '').trim().toLowerCase();
-      if (suppliedSha && suppliedSha !== computedSha) {
+      if (!suppliedSha || suppliedSha !== computedSha) {
         throw new TreasuryError('Payables hand-off payload digest mismatch.', 400, 'PAYABLES_HANDOFF_DIGEST_MISMATCH');
+      }
+      if (
+        Number(payload.contractVersion) !== 1 ||
+        String(payload.eventType || '').trim() !== 'PAYABLES_PAYMENT_BATCH_HANDED_OFF'
+      ) {
+        throw new TreasuryError('Payables hand-off contract version or event type is invalid.', 400, 'PAYABLES_HANDOFF_PAYLOAD_INVALID');
+      }
+      if (payload.handoffEventId && String(payload.handoffEventId).trim() !== handoffEventId) {
+        throw new TreasuryError('Payables hand-off event identity is inconsistent.', 400, 'PAYABLES_HANDOFF_PAYLOAD_INVALID');
       }
 
       const batchId = Number(payload.paymentBatchId);
@@ -1619,8 +1658,10 @@ export function createTreasuryService(db) {
 
       if (
         !handoffEventId ||
-        String(payload.entityId || cleanEntity) !== cleanEntity ||
-        Number(payload.ledgerId || cleanLedger) !== cleanLedger ||
+        !String(payload.entityId || '').trim() ||
+        String(payload.entityId).trim() !== cleanEntity ||
+        !Number.isSafeInteger(Number(payload.ledgerId)) ||
+        Number(payload.ledgerId) !== cleanLedger ||
         [batchId, itemId, invoiceId, supplierId, amountCents, booksInvoiceEventId, booksInvoiceJournalEntryId].some((v) => !Number.isSafeInteger(v) || v <= 0) ||
         !String(payload.paymentItemIdempotencyKey || '').trim() ||
         !String(payload.supplierName || '').trim() ||
@@ -1631,6 +1672,12 @@ export function createTreasuryService(db) {
 
       const acct = getAccount(sourceAccountId);
       if (!acct) throw new TreasuryError(`Source Treasury account #${sourceAccountId} not found.`, 404, 'ACCOUNT_NOT_FOUND');
+      if (String(acct.status || '').toUpperCase() !== 'ACTIVE') {
+        throw new TreasuryError('Treasury source account must be ACTIVE.', 422, 'PAYABLES_SOURCE_ACCOUNT_INACTIVE');
+      }
+      if (String(acct.bookId || 'default') !== cleanEntity) {
+        throw new TreasuryError('Treasury source account does not belong to the hand-off entity.', 422, 'PAYABLES_SOURCE_ACCOUNT_SCOPE_MISMATCH');
+      }
       if (String(acct.currency || '').toUpperCase() !== currency) {
         throw new TreasuryError('Treasury source account currency must match Payables payment currency.', 422, 'CURRENCY_MISMATCH');
       }
@@ -2080,6 +2127,7 @@ export function createTreasuryService(db) {
     allocatePayment,
     approvePayment,
     getPayablesPaymentLink,
+    resolvePayablesHandoffSourceAccount,
     acceptPayablesHandoff,
     recordPayablesPaymentExecution,
     settlePayablesPaymentWithBankEvidence,

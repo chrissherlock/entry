@@ -10,6 +10,7 @@
 
 import path from 'node:path';
 import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
+import { resolveTrustedProducerModuleGuid } from '../../src/models/shared/producer-module-identity.js';
 import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
 import { fileURLToPath } from 'node:url';
 import { openTreasuryDatabase } from './db.js';
@@ -20,6 +21,7 @@ import {
   assertTrustedServiceUrl,
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
+  verifyModuleDispatchHeader,
 } from '../../packages/shared-config/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -33,6 +35,7 @@ export function createTreasuryApp({
   requireAuth,
   requireAppAccess = null,
   getLedgerId,
+  resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
@@ -139,10 +142,92 @@ export function createTreasuryApp({
     });
   });
 
-  router.use('/api/v1', authMw, appAccessMw, createModuleMutationAuditMiddleware({
+  const moduleAuditMw = createModuleMutationAuditMiddleware({
     moduleKey: 'entry.treasury',
     getDb: (req) => getTreasuryContext(req).treasuryDb,
-  }));
+  });
+
+  // Signed Payables-to-Treasury hand-off receiver (#1111). This internal module
+  // boundary requires producer HMAC verification, not foreign Treasury app access
+  // for the initiating Payables operator (ADR-0036).
+  router.post('/api/v1/payables-handoffs', authMw, moduleAuditMw, (req, res) => {
+    try {
+      const ctx = getTreasuryContext(req);
+      const envelope = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+      const moduleKey = String(req.headers['x-entry-module-key'] || '').trim().toLowerCase();
+      const moduleGuid = String(req.headers['x-module-guid'] || '').trim();
+      const idempotencyKey = String(req.headers['x-idempotency-key'] || '').trim();
+      if (moduleKey !== 'entry.books.ap' || !idempotencyKey) {
+        return res.status(403).json({
+          error: 'Valid signed Entry.Payables producer identity is required.',
+          code: 'UNTRUSTED_PAYABLES_PRODUCER',
+        });
+      }
+      const verified = verifyModuleDispatchHeader(req.headers['x-entry-module-auth'], {
+        moduleKey,
+        moduleGuid,
+        idempotencyKey,
+      });
+      if (!verified) {
+        return res.status(403).json({
+          error: 'Valid signed Entry.Payables producer identity is required.',
+          code: 'UNTRUSTED_PAYABLES_PRODUCER',
+        });
+      }
+      let expectedGuid = '';
+      try {
+        expectedGuid = String(resolveModuleGuid(req, 'payables') || '').trim();
+      } catch (err) {
+        throw new TreasuryError(
+          err?.message || 'The Payables module registration is unavailable.',
+          Number.isInteger(err?.status) ? err.status : 403,
+          err?.code || 'UNTRUSTED_PAYABLES_PRODUCER'
+        );
+      }
+      if (moduleGuid.toLowerCase() !== expectedGuid.toLowerCase()) {
+        return res.status(403).json({
+          error: 'The signed Payables module identity does not match the trusted registration.',
+          code: 'UNTRUSTED_PAYABLES_PRODUCER',
+        });
+      }
+      if (String(envelope.idempotencyKey || '') !== idempotencyKey) {
+        throw new TreasuryError(
+          'Payables hand-off idempotency key does not match the signed request header.',
+          400,
+          'PAYABLES_HANDOFF_IDEMPOTENCY_MISMATCH'
+        );
+      }
+      if (!envelope.payload || typeof envelope.payload !== 'object' || Array.isArray(envelope.payload)) {
+        throw new TreasuryError('Payables hand-off delivery envelope is missing the payload object.', 400, 'PAYABLES_HANDOFF_PAYLOAD_INVALID');
+      }
+      if (!String(envelope.handoffEventId || '').trim() || !String(envelope.payloadSha256 || '').trim()) {
+        throw new TreasuryError('Payables hand-off delivery envelope is missing handoffEventId or payloadSha256.', 400, 'PAYABLES_HANDOFF_PAYLOAD_INVALID');
+      }
+      const payload = envelope.payload;
+      const entityId = String(payload.entityId || 'default').trim() || 'default';
+      const ledgerId = Number(payload.ledgerId);
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        throw new TreasuryError('Payables hand-off payload must include a positive integer ledgerId.', 400, 'PAYABLES_HANDOFF_PAYLOAD_INVALID');
+      }
+      const sourceAccount = ctx.service.resolvePayablesHandoffSourceAccount({
+        entityId,
+        currency: payload.currency,
+      });
+      const result = ctx.service.acceptPayablesHandoff({
+        entityId,
+        ledgerId,
+        payablesModuleGuid: moduleGuid,
+        payablesProducerVerified: true,
+        sourceAccountId: sourceAccount.id,
+        handoff: envelope,
+      });
+      res.status(result.idempotentReplay ? 200 : 201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.use('/api/v1', authMw, appAccessMw, moduleAuditMw);
 
   router.get('/api/v1/accounts', authMw, (req, res) => {
     try {

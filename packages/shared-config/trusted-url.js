@@ -524,11 +524,38 @@ export function assertTrustedServiceUrl(rawUrl, { allowedOrigins = [], allowLoop
  *   rejected with HTTP 400 `UNTRUSTED_SERVICE_URL`.
  */
 export function resolveTrustedErpBooksBaseUrl(req, { serverErpBooksBaseUrl = null } = {}) {
+  return resolveTrustedModuleBaseUrl(req, {
+    serverBaseUrl: serverErpBooksBaseUrl,
+    envVar: 'ENTRY_BOOKS_BASE_URL',
+    clientBodyField: 'erpBooksBaseUrl',
+    label: 'Entry.Books',
+  });
+}
+
+/**
+ * Resolves the authoritative Entry.Treasury base URL for signed Payables hand-off
+ * dispatch without trusting client-supplied URLs or the Host header (#1111).
+ */
+export function resolveTrustedTreasuryBaseUrl(req, { serverTreasuryBaseUrl = null } = {}) {
+  return resolveTrustedModuleBaseUrl(req, {
+    serverBaseUrl: serverTreasuryBaseUrl,
+    envVar: 'ENTRY_TREASURY_BASE_URL',
+    clientBodyField: 'treasuryBaseUrl',
+    label: 'Entry.Treasury',
+  });
+}
+
+function resolveTrustedModuleBaseUrl(req, {
+  serverBaseUrl = null,
+  envVar = '',
+  clientBodyField = '',
+  label = 'service',
+} = {}) {
   const localPort = req?.socket?.localPort || req?.connection?.localPort || null;
   const selfOrigin = localPort ? `http://127.0.0.1:${localPort}` : null;
 
-  const envBase = String(process.env.ENTRY_BOOKS_BASE_URL || '').trim();
-  const configured = serverErpBooksBaseUrl || envBase || null;
+  const envBase = envVar ? String(process.env[envVar] || '').trim() : '';
+  const configured = serverBaseUrl || envBase || null;
 
   const allowedOrigins = [];
   if (selfOrigin) {
@@ -540,7 +567,7 @@ export function resolveTrustedErpBooksBaseUrl(req, { serverErpBooksBaseUrl = nul
     allowedOrigins.push(validatedConfigured);
   }
 
-  const clientSupplied = String(req?.body?.erpBooksBaseUrl || '').trim();
+  const clientSupplied = clientBodyField ? String(req?.body?.[clientBodyField] || '').trim() : '';
   if (clientSupplied) {
     // Only allow if it strictly matches the server's own trusted origin(s)
     return assertTrustedServiceUrl(clientSupplied, {
@@ -556,5 +583,5 @@ export function resolveTrustedErpBooksBaseUrl(req, { serverErpBooksBaseUrl = nul
     return selfOrigin;
   }
 
-  throw new UntrustedServiceUrlError('Unable to determine trusted Entry.Books base URL.');
+  throw new UntrustedServiceUrlError(`Unable to determine trusted ${label} base URL.`);
 }

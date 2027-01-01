@@ -17,7 +17,7 @@
 ## 1. Domain Primer, Module Overview, Scope & Where It Fits in Entry.ERP
 
 ### 1.1 Module Overview & Role in Entry.ERP
-**`Entry.Payables`** is the **Accounts Payable (AP) / Procure-to-Pay (P2P)** module in Layer 3 of Entry.ERP. It manages everything a business owes to external vendors — from onboarding suppliers and issuing Purchase Orders (POs), to confirming goods arrived (Goods Received Notes / Service Sign-Offs), matching supplier bills against POs and receipts (**3-Way Match**), and preparing dual-controlled **Payment Batches** intended for Treasury release. The service-level hand-off exists, but production delivery to Treasury is not currently wired (#1111).
+**`Entry.Payables`** is the **Accounts Payable (AP) / Procure-to-Pay (P2P)** module in Layer 3 of Entry.ERP. It manages everything a business owes to external vendors — from onboarding suppliers and issuing Purchase Orders (POs), to confirming goods arrived (Goods Received Notes / Service Sign-Offs), matching supplier bills against POs and receipts (**3-Way Match**), and preparing dual-controlled **Payment Batches** intended for Treasury release. The production hand-off to Treasury is implemented through signed HTTP delivery (#1111).
 - **Who uses it:** Business bookkeepers, AP clerks (Makers), Finance Managers / Approvers (Checkers), and Treasurers (Releasers). Personal household users typically do not need POs or payment batches and use `Entry.Books` directly for everyday bills.
 
 ### 1.2 Plain-English Domain Glossary
@@ -26,7 +26,7 @@
 - **Goods Received Note (GRN) / Service Sign-Off:** Proof that physical goods were delivered (or a service was actually performed) and passed inspection.
 - **3-Way Match:** An automated fraud/error control that compares three independent documents — **PO amount ↔ Receipt amount ↔ Supplier Bill amount** — within a small tolerance (e.g., `$1.00`). If the supplier bills more than was ordered or received, the bill is placed on **Exception Hold**.
 - **Duplicate Invoice Blocking:** Normalising invoice numbers (stripping spaces, punctuation, and case) per supplier so `"INV-001"` and `"inv 001"` cannot be paid twice.
-- **Payment Batch / Run:** Grouping approved bills into a payment batch for intended Treasury execution. Independent approval is required; the production Payables→Treasury hand-off is not currently wired (#1111), so an approved batch is not proof that a bank payment was initiated or settled.
+- **Payment Batch / Run:** Grouping approved bills into a payment batch for intended Treasury execution. Independent approval is required. The production Payables→Treasury hand-off is wired (#1111). An accepted hand-off is not proof that a bank payment was initiated or settled.
 
 ### 1.3 Module Scope, Ownership & Boundaries (`ADR-0008`)
 - **In Scope:** Supplier master records (tax ID, bank details with verification controls, payment terms), Purchase Orders (`STANDARD`, `BLANKET`, `SERVICE_SOW`), Goods/Service Receipts, Supplier Bills with duplicate-invoice blocking & 3-Way Match, AP Aging, Payment Batch preparation & 4-eyes approval, and transactional outbox posting to `Entry.Books`.
@@ -39,14 +39,14 @@ flowchart LR
     APUI["v2 Entry.Payables Workbench\n(Bills, POs, Receipts, Suppliers, Batches)"] --> AP["Entry.Payables Service\n(apps/payables/)"]
     AP --> APDB[("payables/<slug>.db\n(Suppliers, POs, GRNs,\nBills, Batches, Outbox)")]
     AP -->|"Signed HMAC Outbox\nPAYABLES_INVOICE_POSTED"| Books["Entry.Books\n(GL Control: Accounts Payable)"]
-    AP -.->|"Target approved-batch hand-off\n(service contract; production route not wired)"| Treasury["Entry.Treasury\n(Cash Execution & Bank Rec)"]
+    AP -->|"Signed HMAC hand-off\nPOST /treasury/api/v1/payables-handoffs (#1111)"| Treasury["Entry.Treasury\n(Cash Execution & Bank Rec)"]
     Stock["Entry.Stock\n(Warehouse Receipts)"] -. "Optional Goods Receipt\nAlignment" .-> AP
 ```
 
 ### Current implementation status — module edges
 
 - **Payables→Books:** Implemented through the matched supplier-invoice outbox; Books validates tax treatment, account ownership and AP control semantics and returns event/journal provenance.
-- **Payables↔Treasury:** Payables has a durable service-level hand-off payload and Treasury has an acceptance method, but no concrete production `deliverFn`, mounted receiver route or caller is wired. The dashed diagram arrow is a target/service contract only. [#1111](https://github.com/chrissherlock/entry/issues/1111) owns production reachability; [#1042](https://github.com/chrissherlock/entry/issues/1042) owns settlement/return acknowledgement state propagation.
+- **Payables↔Treasury:** IMPLEMENTED (#1111). Payables exposes authenticated hand-off creation and signed dispatch/recovery routes. Treasury exposes the signed receiver route with entity, ledger, digest, idempotency, currency and source-account validation. Hand-off acceptance remains distinct from bank execution and settlement. [#1042](https://github.com/chrissherlock/entry/issues/1042) owns settlement/return acknowledgement state propagation.
 - **Payables↔Stock:** Payables' own receipt records do not carry Stock SKU, item, quantity, UoM, warehouse or movement identity; no Stock adapter exists. [#1120](https://github.com/chrissherlock/entry/issues/1120) owns the PO/expected-receipt and actual physical-receipt contract.
 - **Payables↔Projects:** Supplier invoice headers/receipt allocations have no invoice-line WBS/project attribution or Projects hand-off. [#1115](https://github.com/chrissherlock/entry/issues/1115) owns this gap.
 - **Payables↔Assets:** Assets' specification declares a capital-purchase reference, but Payables invoices currently contain no asset ID, asset class or capitalisation request and Assets has no Payables receiver. This is a declared/manual-or-planned boundary under [#1030](https://github.com/chrissherlock/entry/issues/1030) and [#1045](https://github.com/chrissherlock/entry/issues/1045), not a live integration.
@@ -62,7 +62,7 @@ flowchart LR
   - **Server-Derived Actor Attribution (`#71`):** Payment batch creation and approval strip any client-supplied `preparedBy`/`approvedBy` fields and derive actor identity strictly from authenticated `req.user`.
   - **Books Posting-Rule & AP Control Validation (`#562`, `1d4b71af`, `d158bed5`):** Every `PAYABLES_INVOICE_POSTED` event carries explicit `subtotalCents`, `taxCents`, gross `amountCents`, and tax treatment (the operational invoice record separately stores `totalCents`); Books validates the AP control account ownership (`entry.books.ap`) and retains full 3-ID provenance (`sourceOutboxId`, `ledgerEventId`, `journalEntryId`).
   - **Invoice-Backed Payment Items (`34aae121`):** Payment batches track itemised `payables_payment_items` linked to approved invoices and append-only `payables_payment_batch_events`.
-  - **Treasury Handoff Contract & Bank-Evidenced Return Lifecycle (`ADR-0027`, `#588`, `#597`):** Payables contains durable payment-handoff payload and dispatch service methods, and Treasury contains the matching service-level acceptance contract. However, Payables dispatch requires an injected `deliverFn`; no production delivery adapter or mounted Treasury hand-off route is currently wired ([#1111](https://github.com/chrissherlock/entry/issues/1111)). The intended lifecycle retains immutable Payables batch/item IDs; AP is cleared only by bank-evidenced `TREASURY_AP_PAYMENT_SETTLED` in Books. Treasury's bank-return event and Payables' return-state method exist, but the production Treasury→Payables status callback remains unverified/unwired under [#1042](https://github.com/chrissherlock/entry/issues/1042).
+  - **Treasury Handoff Contract & Bank-Evidenced Return Lifecycle (`ADR-0027`, `#588`, `#597`, `#1111`):** Payables contains durable payment-handoff creation and dispatch methods. Treasury contains the acceptance contract and mounted signed receiver route. The production adapter signs `X-Entry-Module-Key: entry.books.ap`, `X-Module-Guid`, `X-Idempotency-Key` and `X-Entry-Module-Auth`. It forwards the initiating `Cookie` or `Authorization` principal to Treasury. The lifecycle retains immutable Payables batch/item IDs. AP is cleared only by bank-evidenced `TREASURY_AP_PAYMENT_SETTLED` in Books. Treasury's bank-return event and Payables' return-state method exist, but the production Treasury→Payables status callback remains unverified/unwired under [#1042](https://github.com/chrissherlock/entry/issues/1042).
 - **Account Decisions:** Owns the `ACCOUNTS_PAYABLE` liability control account (`owner_module_key = 'entry.books.ap'`, `is_control_account = 1`) in `Entry.Books`. Expense/asset debit accounts and Input Tax Credit (`GST Paid`) accounts are resolved via Books Posting Rules.
 - **Domain Decisions:** Normalized supplier names prevent duplicate vendor master records (`409 DUPLICATE_SUPPLIER`); normalized invoice numbers prevent double-billing (`409 DUPLICATE_INVOICE`); off-cycle rush payment batches require an explicit `rushReason` (`>= 5` chars).
 
@@ -166,6 +166,7 @@ erDiagram
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
 - **Delivery recovery and producer authority (#1108):** `POST /payables/api/v1/outbox/dispatch` requires authentication, the explicit `payables:outbox:releaser` subrole, a positive-integer authorised ledger context, and the server-resolved producer module GUID; caller-supplied `X-Module-Guid`/`body.moduleGuid` substitution is rejected fail-closed with `403 PRODUCER_MODULE_GUID_SPOOFING_REJECTED` (`#1303`). Dispatch reuses the immutable payload and idempotency key, forwards the initiating principal, and attaches the signed `X-Entry-Module-Auth` and `v2` `X-Entry-Security-Envelope` headers. `payables:batch:release` and bill approval do not authorise outbox dispatch.
+- **Treasury hand-off production routes (#1111):** `POST /payables/api/v1/payment-batches/:id/treasury-handoffs` requires `payables:batch:releaser`, an authenticated releaser distinct from the batch preparer, and the authorized ledger context. Entity scope defaults to the batch `book_id` unless `X-Entity-Id` is present. `POST /payables/api/v1/treasury-handoffs/dispatch` requires `payables:outbox:releaser` and the authorized ledger context. It resolves the trusted Treasury origin from `ENTRY_TREASURY_BASE_URL`, server configuration or the local self-origin. Caller-supplied untrusted URLs fail with `400 UNTRUSTED_SERVICE_URL`. The adapter reuses each hand-off idempotency key and records one durable acknowledgement or failed/dead-letter outcome per hand-off. `GET /payables/api/v1/treasury-handoffs` lists ledger-scoped hand-off state.
 
 ```mermaid
 sequenceDiagram
@@ -178,7 +179,9 @@ sequenceDiagram
     Out->>Books: Shared dispatcher POST /api/v1/ledger-events (HMAC + Idempotency-Key)
     Books-->>Out: 201 { eventId, journalEntryId }
     Out->>AP: Atomic update posting_status='POSTED', ledger_event_id, journal_entry_id
-    AP-->>Tr: Target service-level hand-off contract (production adapter/route not wired; #1111)
+    AP->>Tr: Signed HMAC dispatch of PAYABLES_PAYMENT_BATCH_HANDED_OFF envelope
+    Tr-->>AP: Treasury acknowledgement with treasuryPaymentId
+    AP->>AP: Persist handed_off state and batch HANDED_TO_TREASURY
 ```
 
 ---
@@ -244,6 +247,9 @@ flowchart LR
 | `GET /invoices` / `POST /invoices` | List / capture & 3-way match bill | `ap_clerk` / Operator | `{ supplierId, purchaseOrderId?, invoiceNumber, invoiceDate, dueDate, subtotalCents, taxCents, requireThreeWayMatch, toleranceCents }` → `201` | `400`, `409 DUPLICATE_INVOICE` |
 | `GET /payment-batches` / `POST /payment-batches` | List / draft payment batch | Operator | `{ batchNumber?, paymentDate, paymentRail, totalCents, invoiceIds?, isOffCycleRush?, rushReason? }` → `201` | `400 RUSH_REASON_REQUIRED` |
 | `POST /payment-batches/:id/approve` | 4-eyes approve batch | `ap_approver` / Checker | `{}` → `200 { batch }` | `403 SOD_VIOLATION`, `404` |
+| `POST /payment-batches/:id/treasury-handoffs` | Create durable Treasury hand-off (`#1111`) | `payables:batch:releaser` | `{}` → `201 { handoffId, status: 'pending', payloadSha256 }` or `200` replay | `403 SOD_SELF_RELEASE_FORBIDDEN`, `409 BATCH_NOT_APPROVED` |
+| `GET /treasury-handoffs` | List ledger-scoped hand-offs (`#1111`) | Authenticated | `200 { handoffs }` | `401`, `403` |
+| `POST /treasury-handoffs/dispatch` | Deliver pending or failed hand-offs through signed Treasury HTTP adapter (`#1111`) | `payables:outbox:releaser` | `200 { dispatched, results }` | `400 UNTRUSTED_SERVICE_URL`, `403 MISSING_SUBROLE`, `403 PAYABLES_LEDGER_CONTEXT_REQUIRED` |
 | `GET /outbox` | Inspect outbox | Authenticated | `200 { events }` | `401`, `403` |
 | `POST /outbox/dispatch` | Dispatch eligible immutable Books outbox events (`#1108`) | `payables:outbox:releaser` | `200 { posted, failed }` | `401`, `403 MISSING_SUBROLE`, `403 PAYABLES_LEDGER_CONTEXT_REQUIRED` |
 | `GET /reconciliation/control-balances` | Subledger AP balance for tie-out | Authenticated | `200 { balances: [{ controlAccountRole: 'ACCOUNTS_PAYABLE', subledgerBalanceCents }] }` | `401` |
@@ -303,6 +309,8 @@ All multi-field creation workflows render as **full-page inline views** with `�
 ## 14. Test & Verification Matrix
 - `test/integration/modules/payables/payables-p2p.test.js` (3-way PO+Receipt matching, duplicate invoice blocking, SoD payment batch approvals)
 - `test/integration/cross-module/payables-stock-receipt-contract.test.js` (`#1120`: signed `Entry.Stock` → `Entry.Payables` `POST /payables/api/v1/internal/stock-receipt-confirmations` HMAC receiver, `payables_stock_receipt_links`, partial/landed-cost/return handling, idempotency, and authoritative 3-way match integration)
+- `test/integration/cross-module/payables-treasury-production-handoff.test.js` (`#1111`: mounted hand-off creation, dispatch authority, trusted URL, signed Treasury receiver validation, timeout-after-commit retry, dead-letter and identity reconciliation)
+- `test/integration/cross-module/payables-treasury-books-settlement-return.test.js` (`#588`, `#597`: service-level hand-off, execution, bank settlement and return lifecycle)
 - `test/integration/cross-module/control-account-enforcement.test.js`
 - `test/unit/ui/ux-stage4-*.test.js`
 - Run: `node --test test/integration/modules/payables/*.test.js`

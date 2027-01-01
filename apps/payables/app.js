@@ -11,6 +11,7 @@ import { openPayablesDatabase } from './db.js';
 import { createPayablesService, PayablesError } from './service.js';
 import {
   resolveTrustedErpBooksBaseUrl,
+  resolveTrustedTreasuryBaseUrl,
   UntrustedServiceUrlError,
   verifyModuleDispatchHeader,
 } from '../../packages/shared-config/index.js';
@@ -69,6 +70,34 @@ export function createPayablesApp({
         error: 'Payables outbox release authorisation is unavailable.',
         code: 'PAYABLES_OUTBOX_GUARD_UNAVAILABLE',
       });
+  const batchReleaseMw =
+    typeof requireSubrole === 'function'
+      ? requireSubrole('payables:batch:releaser')
+      : (_req, res) => res.status(503).json({
+        error: 'Payables payment-batch release authorisation is unavailable.',
+        code: 'PAYABLES_BATCH_RELEASE_GUARD_UNAVAILABLE',
+      });
+
+  function requireAuthorizedLedgerId(req) {
+    let ledgerId;
+    try {
+      ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+    } catch (err) {
+      throw new PayablesError(
+        err?.message || 'An authorized ledger context is required for Payables Treasury hand-offs.',
+        Number.isInteger(err?.status) ? err.status : 403,
+        'PAYABLES_LEDGER_CONTEXT_REQUIRED'
+      );
+    }
+    if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+      throw new PayablesError(
+        'An authorized ledger context is required for Payables Treasury hand-offs.',
+        403,
+        'PAYABLES_LEDGER_CONTEXT_REQUIRED'
+      );
+    }
+    return ledgerId;
+  }
 
   router.use(express.static(PUBLIC_DIR));
   router.get('/', (_req, res) => {
@@ -451,6 +480,61 @@ export function createPayablesApp({
         assetsBaseUrl: baseUrl,
         authHeaders,
         ledgerId: Number.isSafeInteger(ledgerId) && ledgerId > 0 ? ledgerId : null,
+        actor: req.user,
+      });
+      res.json(out);
+    } catch (err) {
+      if (err instanceof UntrustedServiceUrlError) {
+        return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      }
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/payment-batches/:id/treasury-handoffs', authMw, batchReleaseMw, (req, res) => {
+    try {
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const rawEntityId = req.headers['x-entity-id'];
+      const entityId = rawEntityId ? String(rawEntityId).trim().slice(0, 80) : null;
+      const result = getContext(req).service.handoffPaymentBatchToTreasury({
+        batchId: req.params.id,
+        releaserId: req.user?.username || '',
+        entityId,
+        ledgerId,
+      });
+      res.status(result.idempotentReplay ? 200 : 201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/treasury-handoffs', authMw, (req, res) => {
+    try {
+      const ledgerId = requireAuthorizedLedgerId(req);
+      res.json({
+        handoffs: getContext(req).service.listTreasuryHandoffs({
+          ledgerId,
+          status: req.query.status || '',
+        }),
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/treasury-handoffs/dispatch', authMw, outboxReleaseMw, async (req, res) => {
+    try {
+      const baseUrl = resolveTrustedTreasuryBaseUrl(req);
+      const authHeaders = {};
+      if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+      if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const moduleGuid = resolveModuleGuid(req, 'payables');
+      const out = await getContext(req).service.dispatchPayablesTreasuryHandoffs({
+        treasuryBaseUrl: baseUrl,
+        authHeaders,
+        ledgerId,
+        moduleGuid,
         actor: req.user,
       });
       res.json(out);
