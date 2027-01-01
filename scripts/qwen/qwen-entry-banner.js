@@ -71,7 +71,7 @@ function readSettings() {
   try {
     return JSON.parse(fs.readFileSync(path.join(QWEN_HOME, 'settings.json'), 'utf8'));
   } catch {
-    return {};
+    return null;
   }
 }
 
@@ -181,13 +181,31 @@ function contextFiles(settings) {
 }
 
 const VERSION = qwenVersion();
-const SETTINGS = readSettings();
-const MODEL_CONFIG = (SETTINGS.model && typeof SETTINGS.model === 'object' ? SETTINGS.model : {});
-const MODEL_ENTRY = findModelEntry(SETTINGS, MODEL_CONFIG);
-const MODEL = modelText(SETTINGS, MODEL_CONFIG, MODEL_ENTRY);
-const AUTH = authText(SETTINGS, MODEL_CONFIG, MODEL_ENTRY);
 const CWD_DISPLAY = displayPath(CWD);
-const CONTEXT_FILES = contextFiles(SETTINGS).map(displayPath);
+let MODEL = '';
+let AUTH = '';
+let CONTEXT_FILES = [];
+
+function refreshBannerState() {
+  const nextSettings = readSettings();
+  if (!nextSettings || typeof nextSettings !== 'object') return false;
+  const modelConfig = nextSettings.model && typeof nextSettings.model === 'object' ? nextSettings.model : {};
+  const entry = findModelEntry(nextSettings, modelConfig);
+  const nextModel = modelText(nextSettings, modelConfig, entry);
+  const nextAuth = authText(nextSettings, modelConfig, entry);
+  const nextContext = contextFiles(nextSettings).map(displayPath);
+  const changed = nextModel !== MODEL ||
+    nextAuth !== AUTH ||
+    JSON.stringify(nextContext) !== JSON.stringify(CONTEXT_FILES);
+  if (changed) {
+    MODEL = nextModel;
+    AUTH = nextAuth;
+    CONTEXT_FILES = nextContext;
+  }
+  return changed;
+}
+
+refreshBannerState();
 
 function gradient(text) {
   const chars = [...text];
@@ -215,10 +233,13 @@ function label(name) {
 }
 
 const LOGO_GAP_COUNT = Math.max(...ART.map((line) => [...line].length));
-const LOGO_LINES = ART.map((line) => {
-  const visible = [...line].length;
-  return gradient(line) + ' '.repeat(Math.max(0, LOGO_GAP_COUNT - visible));
-});
+
+function buildLogoLines() {
+  return ART.map((line) => {
+    const visible = [...line].length;
+    return gradient(line) + ' '.repeat(Math.max(0, LOGO_GAP_COUNT - visible));
+  });
+}
 
 function buildInfoLines(rightWidth) {
   const valueWidth = Math.max(8, rightWidth - LABEL_WIDTH);
@@ -257,7 +278,8 @@ function draw() {
   let blockWidth;
   if (showLogo) {
     const gap = ' '.repeat(LOGO_GAP);
-    contentLines = infoLines.map((info, i) => LOGO_LINES[i] + gap + info);
+    const logoLines = buildLogoLines();
+    contentLines = infoLines.map((info, i) => logoLines[i] + gap + info);
     blockWidth = LOGO_GAP_COUNT + LOGO_GAP + rightWidth;
   } else {
     contentLines = infoLines;
@@ -295,9 +317,12 @@ process.on('exit', cleanup);
 
 draw();
 setInterval(() => {
+  let redraw = false;
   const theme = loadTheme();
   if (!currentTheme || theme.name !== currentTheme.name) {
     applyPalette(theme);
-    draw();
+    redraw = true;
   }
+  if (refreshBannerState()) redraw = true;
+  if (redraw) draw();
 }, 250);

@@ -124,7 +124,21 @@ function readArg(name, fallback) {
 }
 
 function themeFilePath() {
-  return process.env.QWEN_ENTRY_THEME_FILE || path.join(os.homedir(), '.cache/qwen-entry/theme');
+  if (process.env.QWEN_ENTRY_THEME_FILE) return process.env.QWEN_ENTRY_THEME_FILE;
+  const configHome = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  return path.join(configHome, 'qwen-ui', 'theme');
+}
+
+function themeReadPaths() {
+  const paths = [];
+  if (process.env.QWEN_ENTRY_THEME_FILE) {
+    paths.push(process.env.QWEN_ENTRY_THEME_FILE);
+  } else {
+    const configHome = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+    paths.push(path.join(configHome, 'qwen-ui', 'theme'));
+    paths.push(path.join(os.homedir(), '.cache/qwen-entry/theme'));
+  }
+  return paths;
 }
 
 function getTheme(name) {
@@ -132,12 +146,15 @@ function getTheme(name) {
 }
 
 function loadTheme() {
-  try {
-    const raw = fs.readFileSync(themeFilePath(), 'utf8').trim();
-    return getTheme(raw);
-  } catch {
-    return getTheme(DEFAULT_NAME);
+  for (const file of themeReadPaths()) {
+    try {
+      const raw = fs.readFileSync(file, 'utf8').trim();
+      if (raw) return getTheme(raw);
+    } catch {
+      // Try the next candidate path.
+    }
   }
+  return getTheme(DEFAULT_NAME);
 }
 
 function shellSingle(value) {
