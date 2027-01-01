@@ -114,12 +114,13 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/catalog/catalog-settings-audit-rollback.test.js` — Catalog settings mutation rolls back when audit append fails.
 - `test/integration/catalog/entry-erp-satellite-app-entitlements.test.js` — per-app entitlement enforcement, 403 denial, filtered ERP app listing and audited grants.
 
-### Outbox, events and integration contracts (16)
+### Outbox, events and integration contracts (22)
 
 - `test/integration/catalog/audit-events.test.js`
 - `test/integration/core/core-api-http.test.js`
 - `test/integration/books/integration-observability.test.js`
 - `test/integration/books/integration-identities-http.test.js` — Integration lifecycle HTTP coverage, including credential issue/rotation/revocation, stable integration-record identity and permission boundaries.
+- `test/integration/cross-module/books-outbox-dispatch-authority-conformance.test.js` — #1108 AC-04.1 shared conformance across the five mounted Books outbox dispatch routes and their dedicated `*:outbox:release` / `*:outbox:releaser` capability mapping.
 - `test/integration/cross-module/layer1-dual-ui-onboarding-integration.test.js`
 - `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`
 - `test/integration/cross-module/layer3-commercial-payroll-stock-tax-integration.test.js` (also covers persisted, idempotent Novated payroll calculation snapshots)
@@ -132,6 +133,11 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/books/outbox-webhooks.test.js`
 - `test/integration/shared/shared-outbox-and-stock-dispatch.test.js`
 - `test/integration/modules/treasury/treasury-outbox-forecast.test.js`
+- `test/integration/modules/assets/assets-outbox-dispatch-authority.test.js` — #1108 AC-03.1 mounted Assets dispatch authority.
+- `test/integration/modules/investments/investments-outbox-dispatch-authority.test.js` — #1108 AC-03.2 mounted Investments dispatch authority.
+- `test/integration/modules/projects/projects-outbox-dispatch-authority.test.js` — #1108 AC-03.3 mounted Projects dispatch authority.
+- `test/integration/modules/payables/payables-outbox-dispatch-authority.test.js` — #1108 AC-03.4 mounted Payables dispatch authority.
+- `test/integration/modules/receivables/receivables-outbox-dispatch-authority.test.js` — #1108 AC-03.5 mounted Receivables dispatch authority.
 
 ### Request tracing and diagnostics (7)
 
@@ -172,10 +178,12 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/unit/shared/runtime-config-health.test.js`; `test/integration/runtime/runtime-lifecycle.test.js`; `test/integration/runtime/readiness-http.test.js`
 - `test/migrations/shared/schema-versioning.test.js`; `test/integration/catalog/versioning-compatibility-http.test.js`
 
-### Receivables and Payables (9)
+### Receivables and Payables (11)
 
 - `test/unit/modules/payables/supplier-normalization.test.js`
 - `test/integration/modules/payables/p2p-matching.test.js`
+- `test/integration/modules/payables/payables-outbox-dispatch-authority.test.js` — #1108 AC-03.4 mounted outbox dispatch authority.
+- `test/integration/modules/receivables/receivables-outbox-dispatch-authority.test.js` — #1108 AC-03.5 mounted outbox dispatch authority.
 - `test/integration/modules/receivables/receivables-adjustments-workbench.test.js`
 - `test/integration/modules/receivables/receivables-http.test.js`
 - `test/migrations/modules/receivables/receivables-legacy-migration.test.js`
@@ -244,10 +252,13 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/tax/employee-vehicle-tax-assessments.test.js` — invoice-component GST evidence, full/partial novation recipient tests, immutable FBT snapshots, exempt EV RFBA input and independent approval.
 - `test/integration/modules/tax/tax-redraw-workpaper.test.js`
 
-### Assets, Projects and Investments (12)
+### Assets, Projects and Investments (15)
 
 - `test/integration/modules/assets/assets-register-depreciation.test.js` — Wave 0.5 adds exact residual-value schedules, straight-line rounding/final-period cap, diminishing-value residual cap and post-depreciation disposal loss/outbox vectors.
 - `test/integration/modules/assets/asset-disposal-outbox.test.js`
+- `test/integration/modules/assets/assets-outbox-dispatch-authority.test.js` — #1108 AC-03.1 mounted outbox dispatch authority.
+- `test/integration/modules/projects/projects-outbox-dispatch-authority.test.js` — #1108 AC-03.3 mounted outbox dispatch authority.
+- `test/integration/modules/investments/investments-outbox-dispatch-authority.test.js` — #1108 AC-03.2 mounted outbox dispatch authority.
 - `test/integration/modules/projects/job-costing-time-entry.test.js` — Wave 0.5 adds exact fractional-hour cost/billable rounding assertions.
 - `test/integration/books/expense-business-metadata.test.js`
 - `test/integration/books/fx-service.test.js`; `test/integration/books/fx-http-api.test.js`

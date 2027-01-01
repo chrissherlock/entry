@@ -16,7 +16,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
-export function createInvestmentsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, getLedgerId, resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }) } = {}) {
+export function createInvestmentsApp({ express, dataDir, inMemory = false, resolveSystemSlug, requireAuth, requireAppAccess = null, requireSubrole = null, getLedgerId, resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }) } = {}) {
   const router = express.Router();
   const dbCache = new Map();
 
@@ -50,6 +50,13 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
     typeof requireAppAccess === 'function'
       ? requireAppAccess('investments', 'Entry.Investments')
       : (_req, _res, next) => next();
+  const outboxReleaseMw =
+    typeof requireSubrole === 'function'
+      ? requireSubrole('investments:outbox:releaser')
+      : (_req, res) => res.status(503).json({
+        error: 'Investments outbox release authorisation is unavailable.',
+        code: 'INVESTMENTS_OUTBOX_GUARD_UNAVAILABLE',
+      });
 
   router.use(express.static(PUBLIC_DIR));
   router.get('/', (_req, res) => {
@@ -114,7 +121,7 @@ export function createInvestmentsApp({ express, dataDir, inMemory = false, resol
     }
   });
 
-  router.post('/api/v1/outbox/dispatch', authMw, async (req, res) => {
+  router.post('/api/v1/outbox/dispatch', authMw, outboxReleaseMw, async (req, res) => {
     try {
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
       const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;

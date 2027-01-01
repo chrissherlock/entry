@@ -556,6 +556,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
 
   // Use Books' effective tax configuration instead of assuming a tax-code ID.
   const preparerSession = await loginPrincipal(baseURL, principals.preparer);
+  const outboxReleaserSession = await loginPrincipal(baseURL, principals.outboxReleaser);
   const taxResult = await api('get', '/api/v1/tax/config?effectiveDate=' + today, preparerSession.cookie);
   const zeroRate = (taxResult.body.taxConfig?.codes || []).find((code) =>
     code.isActive && ['both', 'sales'].includes(String(code.appliesTo || '').toLowerCase()) &&
@@ -588,7 +589,11 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   expect(invoiceResult.response.status()).toBe(202);
   const sourceInvoiceId = invoiceResult.body.invoice.id;
 
-  const dispatchResult = await api('post', '/receivables/api/v1/outbox/dispatch', preparerSession.cookie, {});
+  const deniedDispatch = await api('post', '/receivables/api/v1/outbox/dispatch', preparerSession.cookie, {});
+  expect(deniedDispatch.response.status(), JSON.stringify(deniedDispatch.body)).toBe(403);
+  expect(deniedDispatch.body.code).toBe('MISSING_SUBROLE');
+
+  const dispatchResult = await api('post', '/receivables/api/v1/outbox/dispatch', outboxReleaserSession.cookie, {});
   expect(dispatchResult.response.ok(), JSON.stringify(dispatchResult.body)).toBe(true);
   expect(dispatchResult.body.results, JSON.stringify(dispatchResult.body)).toEqual(expect.arrayContaining([
     expect.objectContaining({ eventType: 'AR_INVOICE_POSTED', status: 'posted' }),
@@ -636,7 +641,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
 
   let invoiceRead = await api('get', '/receivables/api/v1/invoices?invoiceNumber=' + invoiceNumber, approver.cookie);
   expect(invoiceRead.body.invoices[0].balanceCents).toBe(10000);
-  const debitDispatch = await api('post', '/receivables/api/v1/outbox/dispatch', approver.cookie, {});
+  const debitDispatch = await api('post', '/receivables/api/v1/outbox/dispatch', outboxReleaserSession.cookie, {});
   expect(debitDispatch.response.ok(), JSON.stringify(debitDispatch.body)).toBe(true);
   expect(debitDispatch.body.results, JSON.stringify(debitDispatch.body)).toEqual(expect.arrayContaining([
     expect.objectContaining({ eventType: 'AR_DEBIT_MEMO_POSTED', status: 'posted' }),
@@ -804,7 +809,7 @@ test('Receivables debit-memo and late-fee workbench enforces browser workflows a
   await expect(lateFeeApprovalRow).toBeVisible();
   await lateFeeApprovalRow.getByRole('button', { name: 'Approve' }).click();
   await expect(page.locator('#workbenchMessage')).toContainText('approved and queued for Books posting');
-  const lateFeeDispatch = await api('post', '/receivables/api/v1/outbox/dispatch', lateFeeApprover.cookie, {});
+  const lateFeeDispatch = await api('post', '/receivables/api/v1/outbox/dispatch', outboxReleaserSession.cookie, {});
   expect(lateFeeDispatch.response.ok(), JSON.stringify(lateFeeDispatch.body)).toBe(true);
   expect(lateFeeDispatch.body.results, JSON.stringify(lateFeeDispatch.body)).toEqual(expect.arrayContaining([
     expect.objectContaining({ eventType: 'AR_LATE_FEE_POSTED', status: 'posted' }),

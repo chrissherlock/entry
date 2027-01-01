@@ -10,11 +10,11 @@ import {
 } from '../../../src/models/auth/subrole-registry.js';
 import { CAPABILITY_REGISTRY } from '../../../src/models/auth/permission-graph.js';
 
-test('ADR-0035 AC-01.1: SUBROLE_REGISTRY has 157 finite subroles, zero orphan capabilities, and is acyclic', () => {
+test('ADR-0035 AC-01.1: SUBROLE_REGISTRY has 177 finite subroles, zero orphan capabilities, and is acyclic', () => {
   const report = validateSubroleRegistry();
   assert.equal(report.ok, true, `Validation errors: ${report.errors.join('; ')}`);
-  assert.equal(report.subroleCount, 157);
-  assert.equal(report.activeSubroleCount, 127);
+  assert.equal(report.subroleCount, 177);
+  assert.equal(report.activeSubroleCount, 142);
   assert.equal(report.coveredCapabilityCount, Object.keys(CAPABILITY_REGISTRY).length);
   assert.equal(SUBROLE_CATALOG.length, 13);
   assert.equal(SUBROLE_CATALOG[0].module, 'books');

@@ -1,7 +1,7 @@
 # Entry ERP — Resource Subroles Catalogue Specification
 
 > **Status:** Normative Reference (Implemented in v2 Roles & Permissions)  
-> **Date:** 2026-12-31  
+> **Date:** 2027-01-01  
 > **Canonical Source of Truth:** `src/models/auth/permission-graph.js` (`CAPABILITY_REGISTRY`, `ACTION_IMPLIES`, `getDirectPrerequisites`, `buildSodEdges`, `buildResourceSubroles`)  
 > **Related Documents:** [Entry UX/UI Architecture & DAG-First Projection DSL Specification](entry-ux-dag-projection-dsl-spec.md) · [ADR-0033](../adr/0033-custom-role-dag-prerequisite-enforcement.md) · [Managing Roles and Permissions](../guides/managing-roles-and-permissions.md) · [Permission Graph & Capabilities Guide](../guides/permission-graph-and-capabilities.md)
 
@@ -9,7 +9,7 @@
 
 ## 1. Purpose & Architectural Model
 
-Entry's Permission DAG defines **96 capabilities** across **13 modules** (12 ERP modules plus Settings/IAM) grouped into **30 resource rows**. Because every action obeys strict prerequisite edges (`lookup → read → create / edit / approve / release / void / manage`, plus explicit cross-resource `requires` edges), the vast majority of raw checkbox combinations are invalid.
+Entry's Permission DAG defines **111 capabilities** across **13 modules** (12 ERP modules plus Settings/IAM) grouped into **35 resource rows**. Because every action obeys strict prerequisite edges (`lookup → read → create / edit / approve / release / void / manage`, plus explicit cross-resource `requires` edges), the vast majority of raw checkbox combinations are invalid.
 
 Instead of asking administrators to compose roles from raw capability checkboxes, each **resource row** exposes its exact finite set of DAG-closed capability combinations as named **Resource Subroles**:
 
@@ -22,7 +22,7 @@ Instead of asking administrators to compose roles from raw capability checkboxes
 
 ## 2. Summary Index
 
-Across all **13 modules**, the **30 resource groups** yield **157 valid subroles** (**127 active subroles** + 30 `No Access` states): **99 SoD-clean** active subroles and **28 SoD-flagged** combined subroles.
+Across all **13 modules**, the **35 resource groups** yield **177 valid subroles** (**142 active subroles** + 35 `No Access` states): **114 SoD-clean** active subroles and **28 SoD-flagged** combined subroles.
 
 | Module | Resource Group | Total Subroles | Active Subroles | SoD-Clean Active | SoD-Flagged |
 |---|---|---:|---:|---:|---:|
@@ -36,10 +36,12 @@ Across all **13 modules**, the **30 resource groups** yield **157 valid subroles
 | **Entry.Payables** | Suppliers | 4 | 3 | 3 | 0 |
 | **Entry.Payables** | Supplier Bills | 8 | 7 | 5 | 2 |
 | **Entry.Payables** | Payment Batches | 6 | 5 | 4 | 1 |
+| **Entry.Payables** | Payables Outbox Events | 4 | 3 | 3 | 0 |
 | **Entry.Receivables** | Customers | 4 | 3 | 3 | 0 |
 | **Entry.Receivables** | Customer Invoices | 6 | 5 | 4 | 1 |
 | **Entry.Receivables** | Credit Limits | 17 | 16 | 6 | 10 |
 | **Entry.Receivables** | Customer Receipts | 4 | 3 | 3 | 0 |
+| **Entry.Receivables** | Receivables Outbox Events | 4 | 3 | 3 | 0 |
 | **Entry.Stock** | Inventory Items | 4 | 3 | 3 | 0 |
 | **Entry.Stock** | Locations | 2 | 1 | 1 | 0 |
 | **Entry.Stock** | Stock Movements | 10 | 9 | 6 | 3 |
@@ -47,16 +49,19 @@ Across all **13 modules**, the **30 resource groups** yield **157 valid subroles
 | **Entry.Pay** | Employees | 4 | 3 | 3 | 0 |
 | **Entry.Pay** | Pay Runs | 6 | 5 | 4 | 1 |
 | **Entry.Assets** | Fixed Assets | 6 | 5 | 4 | 1 |
+| **Entry.Assets** | Asset Outbox Events | 4 | 3 | 3 | 0 |
 | **Entry.Lease** | Lease Contracts | 6 | 5 | 4 | 1 |
 | **Entry.Loan** | Loan Facilities | 6 | 5 | 4 | 1 |
 | **Entry.Tax** | Tax / BAS Returns | 6 | 5 | 4 | 1 |
 | **Entry.Projects** | Projects | 3 | 2 | 2 | 0 |
 | **Entry.Projects** | Project Entries | 6 | 5 | 4 | 1 |
+| **Entry.Projects** | Project Outbox Events | 4 | 3 | 3 | 0 |
 | **Entry.Investments** | Securities | 3 | 2 | 2 | 0 |
 | **Entry.Investments** | Investment Trades | 6 | 5 | 4 | 1 |
+| **Entry.Investments** | Investment Outbox Events | 4 | 3 | 3 | 0 |
 | **Settings / IAM** | Users & Access | 3 | 2 | 2 | 0 |
 | **Settings / IAM** | Permission Graph | 2 | 1 | 1 | 0 |
-| **Total** | **30 resource groups** | **157** | **127** | **99** | **28** |
+| **Total** | **35 resource groups** | **177** | **142** | **114** | **28** |
 
 ---
 
@@ -186,6 +191,15 @@ Across all **13 modules**, the **30 resource groups** yield **157 valid subroles
 | 5 | Payment Batch Releaser | `lookup`, `read`, `release` | Supplier Bill Lookup, Treasury: Bank Account Lookup | Clean | Release payment batches / ABA files (Releaser) |
 | 6 | Payment Batch Self-Releaser *(SoD)* | `lookup`, `read`, `draft`, `release` | Supplier Bill Lookup, Treasury: Bank Account Lookup | **Conflict** (`draft ↔ release`) | Draft and release own payment batches |
 
+#### Payables Outbox Events (`payables:outbox`) — 4 Subroles
+
+| # | Subrole Name | Capabilities | External Prerequisite Subroles | SoD Status | Purpose |
+|---:|---|---|---|---|---|
+| 1 | No Access | `—` | None | Clean | No Payables outbox visibility |
+| 2 | Payables Outbox Event Lookup | `lookup` | None | Clean | Reference Payables outbox events |
+| 3 | Payables Outbox Event Viewer | `lookup`, `read` | None | Clean | Inspect Payables outbox delivery state |
+| 4 | Payables Outbox Event Releaser | `lookup`, `read`, `release` | None | Clean | Dispatch or recover eligible immutable Payables Books outbox events only (Releaser) |
+
 ---
 
 ### 4.4 Entry.Receivables
@@ -242,6 +256,15 @@ Across all **13 modules**, the **30 resource groups** yield **157 valid subroles
 | 2 | Customer Receipt Lookup | `lookup` | None | Clean | Reference customer receipts |
 | 3 | Customer Receipt Viewer | `lookup`, `read` | None | Clean | View customer payments and allocations |
 | 4 | Customer Receipt Recorder | `lookup`, `read`, `create` | Customer Invoice Lookup, Treasury: Bank Account Lookup | Clean | Record and allocate customer receipts |
+
+#### Receivables Outbox Events (`receivables:outbox`) — 4 Subroles
+
+| # | Subrole Name | Capabilities | External Prerequisite Subroles | SoD Status | Purpose |
+|---:|---|---|---|---|---|
+| 1 | No Access | `—` | None | Clean | No Receivables outbox visibility |
+| 2 | Receivables Outbox Event Lookup | `lookup` | None | Clean | Reference Receivables outbox events |
+| 3 | Receivables Outbox Event Viewer | `lookup`, `read` | None | Clean | Inspect Receivables outbox delivery state |
+| 4 | Receivables Outbox Event Releaser | `lookup`, `read`, `release` | None | Clean | Dispatch or recover eligible immutable Receivables Books outbox events only (Releaser) |
 
 ---
 
@@ -317,6 +340,15 @@ Across all **13 modules**, the **30 resource groups** yield **157 valid subroles
 | 5 | Fixed Asset Approver | `lookup`, `read`, `approve` | None | Clean | Approve asset additions, depreciation, and disposals (Checker) |
 | 6 | Fixed Asset Self-Approver *(SoD)* | `lookup`, `read`, `create`, `approve` | Books: Tax Code Lookup | **Conflict** (`create ↔ approve`) | Create and approve own fixed asset entries |
 
+#### Asset Outbox Events (`assets:outbox`) — 4 Subroles
+
+| # | Subrole Name | Capabilities | External Prerequisite Subroles | SoD Status | Purpose |
+|---:|---|---|---|---|---|
+| 1 | No Access | `—` | None | Clean | No Assets outbox visibility |
+| 2 | Asset Outbox Event Lookup | `lookup` | None | Clean | Reference Assets outbox events |
+| 3 | Asset Outbox Event Viewer | `lookup`, `read` | None | Clean | Inspect Assets outbox delivery state |
+| 4 | Asset Outbox Event Releaser | `lookup`, `read`, `release` | None | Clean | Dispatch or recover eligible immutable Assets Books outbox events only (Releaser) |
+
 ---
 
 ### 4.8 Entry.Lease
@@ -385,6 +417,15 @@ Across all **13 modules**, the **30 resource groups** yield **157 valid subroles
 | 5 | Project Entry Approver | `lookup`, `read`, `approve` | None | Clean | Approve project entries for costing/billing (Checker) |
 | 6 | Project Entry Self-Approver *(SoD)* | `lookup`, `read`, `create`, `approve` | Project Lookup, Stock: Inventory Item Lookup | **Conflict** (`create ↔ approve`) | Record and approve own project entries |
 
+#### Project Outbox Events (`projects:outbox`) — 4 Subroles
+
+| # | Subrole Name | Capabilities | External Prerequisite Subroles | SoD Status | Purpose |
+|---:|---|---|---|---|---|
+| 1 | No Access | `—` | None | Clean | No Projects outbox visibility |
+| 2 | Project Outbox Event Lookup | `lookup` | None | Clean | Reference Projects outbox events |
+| 3 | Project Outbox Event Viewer | `lookup`, `read` | None | Clean | Inspect Projects outbox delivery state |
+| 4 | Project Outbox Event Releaser | `lookup`, `read`, `release` | None | Clean | Dispatch or recover eligible immutable Projects Books outbox events only (Releaser) |
+
 ---
 
 ### 4.12 Entry.Investments
@@ -407,6 +448,15 @@ Across all **13 modules**, the **30 resource groups** yield **157 valid subroles
 | 4 | Investment Trade Preparer | `lookup`, `read`, `create` | Security Lookup, Treasury: Bank Account Lookup | Clean | Record buy/sell/distribution trades (Maker) |
 | 5 | Investment Trade Approver | `lookup`, `read`, `approve` | None | Clean | Approve investment trades for posting (Checker) |
 | 6 | Investment Trade Self-Approver *(SoD)* | `lookup`, `read`, `create`, `approve` | Security Lookup, Treasury: Bank Account Lookup | **Conflict** (`create ↔ approve`) | Record and approve own investment trades |
+
+#### Investment Outbox Events (`investments:outbox`) — 4 Subroles
+
+| # | Subrole Name | Capabilities | External Prerequisite Subroles | SoD Status | Purpose |
+|---:|---|---|---|---|---|
+| 1 | No Access | `—` | None | Clean | No Investments outbox visibility |
+| 2 | Investment Outbox Event Lookup | `lookup` | None | Clean | Reference Investments outbox events |
+| 3 | Investment Outbox Event Viewer | `lookup`, `read` | None | Clean | Inspect Investments outbox delivery state |
+| 4 | Investment Outbox Event Releaser | `lookup`, `read`, `release` | None | Clean | Dispatch or recover eligible immutable Investments Books outbox events only (Releaser) |
 
 ---
 
@@ -441,3 +491,12 @@ Across all **13 modules**, the **30 resource groups** yield **157 valid subroles
 - `stock:outbox:releaser` — includes `stock:outbox:release` plus outbox read/lookup prerequisites. It authorises dispatch/replay of eligible immutable Stock outbox events only; it cannot reverse or create movements.
 
 Combined movement subroles remain subject to the normal `G_sod` conflicts. A role combining movement creation with reversal can carry maker/checker conflicts. The outbox releaser is independent of the movement reverser and neither permission adds a cross-module prerequisite on `books:journal:create`.
+
+### Books Outbox Dispatch Subroles (#1108)
+
+Assets, Investments, Projects, Payables and Receivables each expose a dedicated Books outbox dispatch subrole:
+
+- `<module>:outbox:viewer` — includes the module outbox `read`/`lookup` capabilities and authorises inspection only.
+- `<module>:outbox:releaser` — includes the module outbox `release` capability plus `read`/`lookup` prerequisites. It authorises dispatch/recovery of eligible immutable Books-bound events only. It does not grant any module business capability (such as asset, trade, project-entry, payment-batch or invoice approval), any other module's subrole, or `books:journal:create`.
+
+The outbox release capability is `backendOnly` and has no cross-module prerequisite. Business approval and operational recording subroles do not inherit outbox release authority.

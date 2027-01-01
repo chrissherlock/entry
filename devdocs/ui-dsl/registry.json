@@ -1,7 +1,7 @@
 {
   "dslVersion": "2.0.0",
   "dagFile": "devdocs/ui-dsl/policy/entry.dag",
-  "dagSha256": "3b145696d04329d77a2e69c16b6dd905433cf12a8ffb4315288cc8deb03cd9dc",
+  "dagSha256": "d350972ee30b108b1be52f2cedfd6b73041757eb201e6032284cb2d202cefd55",
   "screens": [
     {
       "id": "auth.shell",

@@ -174,13 +174,23 @@ export function sortActions(actions) {
   });
 }
 
+const OUTBOX_RESOURCE_LABELS = Object.freeze({
+  assets: Object.freeze({ plural: 'Asset Outbox Events', singular: 'Asset Outbox Event' }),
+  investments: Object.freeze({ plural: 'Investment Outbox Events', singular: 'Investment Outbox Event' }),
+  projects: Object.freeze({ plural: 'Project Outbox Events', singular: 'Project Outbox Event' }),
+  payables: Object.freeze({ plural: 'Payables Outbox Events', singular: 'Payables Outbox Event' }),
+  receivables: Object.freeze({ plural: 'Receivables Outbox Events', singular: 'Receivables Outbox Event' }),
+});
+
 export function formatResourceLabel(resource, modKey = '') {
   if (modKey === 'treasury' && resource === 'account') return 'Bank Accounts';
+  if (resource === 'outbox' && OUTBOX_RESOURCE_LABELS[modKey]) return OUTBOX_RESOURCE_LABELS[modKey].plural;
   return RESOURCE_LABELS[resource] || titleCase(resource);
 }
 
 function formatSingularResourceLabel(resource, modKey = '') {
   if (modKey === 'treasury' && resource === 'account') return 'Bank Account';
+  if (resource === 'outbox' && OUTBOX_RESOURCE_LABELS[modKey]) return OUTBOX_RESOURCE_LABELS[modKey].singular;
   return RESOURCE_SINGULAR_LABELS[resource] || titleCase(resource);
 }
 

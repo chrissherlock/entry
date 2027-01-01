@@ -25,6 +25,7 @@ export function createReceivablesApp({
   resolveSystemSlug,
   requireAuth,
   requireAppAccess = null,
+  requireSubrole = null,
   getLedgerId = null,
   resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
   resolveEntryLedger = null,
@@ -199,6 +200,13 @@ export function createReceivablesApp({
   const appAccessMw = typeof requireAppAccess === 'function'
     ? requireAppAccess('receivables', 'Entry.Receivables')
     : (_req, _res, next) => next();
+  const outboxReleaseMw =
+    typeof requireSubrole === 'function'
+      ? requireSubrole('receivables:outbox:releaser')
+      : (_req, res) => res.status(503).json({
+        error: 'Receivables outbox release authorisation is unavailable.',
+        code: 'RECEIVABLES_OUTBOX_GUARD_UNAVAILABLE',
+      });
 
   const enforceReceivablesIdempotency = createIdempotencyMiddleware({
     resolveDb: (req) => getContext(req).receivablesDb,
@@ -786,17 +794,21 @@ export function createReceivablesApp({
     } catch (err) { handleError(res, req, err); }
   });
 
-  router.post('/api/v1/outbox/dispatch', async (req, res) => {
+  router.post('/api/v1/outbox/dispatch', outboxReleaseMw, async (req, res) => {
     try {
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
       const moduleGuid = resolveModuleGuid(req, 'receivables');
+      const ledgerId = Number(ledgerIdFor(req));
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        return res.status(403).json({ error: 'An authorized ledger context is required for Receivables accounting events.', code: 'RECEIVABLES_LEDGER_CONTEXT_REQUIRED' });
+      }
       // Preserve the initiating principal for attribution and ledger scope.
       // Books separately verifies the first-party module HMAC before posting.
       const authHeaders = {};
       if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
       if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
       const result = await getContext(req).service.dispatchReceivablesOutbox({
-        erpBooksBaseUrl: baseUrl, authHeaders, moduleGuid, ledgerId: ledgerIdFor(req),
+        erpBooksBaseUrl: baseUrl, authHeaders, moduleGuid, ledgerId,
       });
       res.json(result);
     } catch (err) {

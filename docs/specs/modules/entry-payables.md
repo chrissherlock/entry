@@ -10,7 +10,7 @@
 | **Database File** | `data/apps/payables/<slug>.db` |
 | **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0018](../../adr/0018-shared-outbox-delivery-infrastructure.md) |
 | **Provenance Sources** | GitHub Issues/PRs `#71`, `#496`, `#562` · Commits `b5e1607e`, `6b9394f2`, `d158bed5`, `1d4b71af`, `34aae121` · Related Docs: [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md), [`docs/specs/erp-module-ownership-matrix.md`](../erp-module-ownership-matrix.md) |
-| **Last Source Audit** | `2026-12-22` against `main` |
+| **Last Source Audit** | `2027-01-01` against `main` |
 
 ---
 
@@ -165,6 +165,8 @@ erDiagram
 
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
+- **Delivery recovery and producer authority (#1108):** `POST /payables/api/v1/outbox/dispatch` requires authentication, the explicit `payables:outbox:releaser` subrole, a positive-integer authorised ledger context, and the server-resolved producer module GUID; caller-supplied `X-Module-Guid`/`body.moduleGuid` substitution is rejected fail-closed with `403 PRODUCER_MODULE_GUID_SPOOFING_REJECTED` (`#1303`). Dispatch reuses the immutable payload and idempotency key, forwards the initiating principal, and attaches the signed `X-Entry-Module-Auth` and `v2` `X-Entry-Security-Envelope` headers. `payables:batch:release` and bill approval do not authorise outbox dispatch.
+
 ```mermaid
 sequenceDiagram
     participant AP as Entry.Payables
@@ -191,6 +193,7 @@ sequenceDiagram
 | `payables:bill:approve` | `approve` | `checker` | `payables:bill:read` | `payables.action.approve_bill` |
 | `payables:batch:read` / `draft` | `read` / `write` | `observer` / `maker` | `payables:bill:lookup` | `payables.tab.batches`, `payables.action.draft_batch` |
 | `payables:batch:release` | `approve` | `releaser` | `payables:batch:read`, `treasury:account:lookup` | `payables.action.release_batch` |
+| `payables:outbox:lookup` / `read` / `release` | `lookup` / `read` / `approve` | `observer` / `releaser` | `payables:outbox:lookup` → `read` → `release` | Backend-only Books outbox inspection and dispatch (no UI slot) |
 
 ### 8.2 Actor & Use-Case Interaction Diagram (UML Use-Case)
 
@@ -241,7 +244,8 @@ flowchart LR
 | `GET /invoices` / `POST /invoices` | List / capture & 3-way match bill | `ap_clerk` / Operator | `{ supplierId, purchaseOrderId?, invoiceNumber, invoiceDate, dueDate, subtotalCents, taxCents, requireThreeWayMatch, toleranceCents }` → `201` | `400`, `409 DUPLICATE_INVOICE` |
 | `GET /payment-batches` / `POST /payment-batches` | List / draft payment batch | Operator | `{ batchNumber?, paymentDate, paymentRail, totalCents, invoiceIds?, isOffCycleRush?, rushReason? }` → `201` | `400 RUSH_REASON_REQUIRED` |
 | `POST /payment-batches/:id/approve` | 4-eyes approve batch | `ap_approver` / Checker | `{}` → `200 { batch }` | `403 SOD_VIOLATION`, `404` |
-| `GET /outbox` / `POST /outbox/dispatch` | Inspect / dispatch outbox | Operator / Admin | `200 { events }` / `200 { posted, failed }` | `403` |
+| `GET /outbox` | Inspect outbox | Authenticated | `200 { events }` | `401`, `403` |
+| `POST /outbox/dispatch` | Dispatch eligible immutable Books outbox events (`#1108`) | `payables:outbox:releaser` | `200 { posted, failed }` | `401`, `403 MISSING_SUBROLE`, `403 PAYABLES_LEDGER_CONTEXT_REQUIRED` |
 | `GET /reconciliation/control-balances` | Subledger AP balance for tie-out | Authenticated | `200 { balances: [{ controlAccountRole: 'ACCOUNTS_PAYABLE', subledgerBalanceCents }] }` | `401` |
 
 ---

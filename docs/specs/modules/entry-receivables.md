@@ -10,7 +10,7 @@
 | **Database File** | `data/apps/receivables/<slug>.db` |
 | **Governing ADRs** | [ADR-0006](../../adr/0006-control-account-enforcement-and-subledger-tie-out.md), [ADR-0008](../../adr/0008-cross-module-domain-ownership-matrix.md), [ADR-0010](../../adr/0010-transactional-outbox-and-event-delivery-lifecycle.md), [ADR-0012](../../adr/0012-per-module-rbac-and-cross-module-sod-conflict-matrix.md), [ADR-0013](../../adr/0013-line-level-tax-classification-for-receivables.md), [ADR-0015](../../adr/0015-effective-dated-tax-code-provenance.md), [ADR-0016](../../adr/0016-receivables-cash-settlement-across-treasury-and-books.md), [ADR-0018](../../adr/0018-shared-outbox-delivery-infrastructure.md), [ADR-0019](../../adr/0019-receivables-source-invoice-adjustments.md) |
 | **Provenance Sources** | GitHub Issues/PRs `#126`, `#134`, `#165`, `#166`, `#168`, `#169`, `#174`, `#175`, `#176`, `#179`, `#180`, `#181`, `#182`, `#184`, `#185`, `#187`, `#188`, `#189`, `#190`, `#192`, `#193`, `#194`, `#196`, `#205`, `#206`, `#207`, `#218`, `#220`, `#235`, `#316`, `#496` · Related Docs: [`docs/specs/receivables-books-posting-rules.md`](../receivables-books-posting-rules.md), [`docs/specs/accounting-posting-rules-register.md`](../accounting-posting-rules-register.md), [`docs/api/books-v1.md`](../../api/books-v1.md) |
-| **Last Source Audit** | `2026-12-22` against `main` |
+| **Last Source Audit** | `2027-01-01` against `main` |
 
 ---
 
@@ -174,6 +174,8 @@ erDiagram
 
 ## 7. Outbox, Inter-Module Flows & Event Contracts
 
+- **Delivery recovery and producer authority (#1108):** `POST /receivables/api/v1/outbox/dispatch` requires authentication, the explicit `receivables:outbox:releaser` subrole, a positive-integer authorised ledger context, and the server-resolved producer module GUID; caller-supplied `X-Module-Guid`/`body.moduleGuid` substitution is rejected fail-closed with `403 PRODUCER_MODULE_GUID_SPOOFING_REJECTED` (`#1303`). Dispatch reuses the immutable payload and idempotency key, forwards the initiating principal, and attaches the signed `X-Entry-Module-Auth` and `v2` `X-Entry-Security-Envelope` headers. `receivables:invoice:approve` and `receivables:receipt:create` do not authorise outbox dispatch.
+
 ```mermaid
 sequenceDiagram
     participant AR as Entry.Receivables
@@ -192,7 +194,7 @@ sequenceDiagram
 
 ## 8. Permissions, Permission Sets & Capability Graph
 
-- **Capabilities (`receivables:*`):** `customer:read/manage`, `invoice:read/create/approve`, `receipt:read/create` (with `treasury:statement:manage` conflict).
+- **Capabilities (`receivables:*`):** `customer:read/manage`, `invoice:read/create/approve`, `receipt:read/create` (with `treasury:statement:manage` conflict), and dedicated backend-only `outbox:lookup/read/release` for Books outbox inspection and dispatch (`receivables:outbox:releaser`).
 - **Named Domain Roles:** `ar_billing_clerk`, `ar_cash_applier`, `credit_analyst`, `collections_specialist`, `ar_approver`.
 
 ```mermaid
@@ -234,7 +236,7 @@ flowchart LR
 - **Customers & Credit:** `GET/POST /customers`, `GET /customers/:id/credit-exposure`, `POST /customers/:id/credit-hold` *(idempotent)*, `GET/POST /credit-limit-policies`, `POST /credit-limit-policies/:id/close` *(dedicated credit-policy capability; idempotent mutations; only HARD_STOP currently enabled)*.
 - **Invoices & Adjustments:** `GET/POST /invoices`, `GET /invoices/:id/credit-memo-source`, `POST /invoices/:id/credit-memos`, `GET /invoices/:id/adjustment-source`, `POST /invoices/:id/debit-memos`, `GET/POST /late-fee-policies`, `POST /invoices/:id/late-fees/assess`, `GET /adjustments`, `GET /adjustments/:id`, `POST /adjustments/:id/approve|reject`, `POST /invoices/:id/write-offs`, `POST /write-offs/:id/approve`.
 - **Receipts, Aging & Collections:** `GET /aging`, `GET/POST /receipts`, `GET /receipts/unapplied`, `POST /receipts/:id/applications`, `GET/POST /disputes`, `POST /disputes/:id/resolve`, `GET /collections/queue`, `POST /collections/activities`, `POST /payment-plans`, `POST /payment-plans/:id/approve`, `POST /bad-debt-provisions`.
-- **Audit, Outbox & Tie-Out:** `GET /audit`, `GET /workbench/capabilities`, `GET /reconciliation/control-balances`, `GET /outbox`, `POST /outbox/dispatch`.
+- **Audit, Outbox & Tie-Out:** `GET /audit`, `GET /workbench/capabilities`, `GET /reconciliation/control-balances`, `GET /outbox` (authenticated), `POST /outbox/dispatch` (requires `receivables:outbox:releaser`, valid ledger scope and server-resolved producer identity; `#1108`).
 
 ---
 

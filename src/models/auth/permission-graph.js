@@ -139,6 +139,11 @@ export const RESOURCES = Object.freeze({
   'receivables:receipt': Object.freeze({ references: Object.freeze(['receivables:invoice']) }),
   'stock:movement': Object.freeze({ references: Object.freeze(['stock:item', 'stock:location']) }),
   'stock:outbox': Object.freeze({ references: Object.freeze([]) }),
+  'assets:outbox': Object.freeze({ references: Object.freeze([]) }),
+  'investments:outbox': Object.freeze({ references: Object.freeze([]) }),
+  'projects:outbox': Object.freeze({ references: Object.freeze([]) }),
+  'payables:outbox': Object.freeze({ references: Object.freeze([]) }),
+  'receivables:outbox': Object.freeze({ references: Object.freeze([]) }),
   'payroll:run': Object.freeze({ references: Object.freeze(['payroll:employee']) }),
   'projects:entry': Object.freeze({ references: Object.freeze(['projects:project']) }),
   'investments:trade': Object.freeze({ references: Object.freeze(['investments:security']) }),
@@ -225,6 +230,10 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   'payables:batch:read': node('payables:batch:read', { kind: 'read', controlRole: 'observer', uiSlots: ['payables.tab.batches'] }),
   'payables:batch:draft': node('payables:batch:draft', { kind: 'write', controlRole: 'maker', uiSlots: ['payables.action.draft_batch'] }),
   'payables:batch:release': node('payables:batch:release', { kind: 'approve', controlRole: 'releaser', uiSlots: ['payables.action.release_batch'] }),
+  // Books outbox delivery release is separate from payment-batch release authority.
+  'payables:outbox:lookup': node('payables:outbox:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
+  'payables:outbox:read': node('payables:outbox:read', { kind: 'read', controlRole: 'observer', backendOnly: true }),
+  'payables:outbox:release': node('payables:outbox:release', { kind: 'approve', controlRole: 'releaser', backendOnly: true }),
 
   // ── Entry.Receivables ────────────────────────────────────────────────────
   'receivables:customer:lookup': node('receivables:customer:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
@@ -237,6 +246,10 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   'receivables:receipt:lookup': node('receivables:receipt:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
   'receivables:receipt:read': node('receivables:receipt:read', { kind: 'read', controlRole: 'observer', uiSlots: ['receivables.tab.receipts'] }),
   'receivables:receipt:create': node('receivables:receipt:create', { kind: 'write', controlRole: 'releaser', uiSlots: ['receivables.action.record_receipt'], sodConflicts: ['treasury:statement:manage'] }),
+  // Books outbox delivery release is separate from invoice approval and receipt recording.
+  'receivables:outbox:lookup': node('receivables:outbox:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
+  'receivables:outbox:read': node('receivables:outbox:read', { kind: 'read', controlRole: 'observer', backendOnly: true }),
+  'receivables:outbox:release': node('receivables:outbox:release', { kind: 'approve', controlRole: 'releaser', backendOnly: true }),
 
   // Credit-limit exception authority is explicit and never inherited from a
   // broad Receivables operational tier or the generic invoice/approval roles.
@@ -292,6 +305,10 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   'assets:asset:read': node('assets:asset:read', { kind: 'read', controlRole: 'observer', uiSlots: ['assets.tab.register'] }),
   'assets:asset:create': node('assets:asset:create', { kind: 'write', controlRole: 'maker', uiSlots: ['assets.action.capitalize'] }),
   'assets:asset:approve': node('assets:asset:approve', { kind: 'approve', controlRole: 'checker', uiSlots: ['assets.action.dispose_or_run_dep'] }),
+  // Books outbox delivery release is separate from asset capitalisation and disposal approval.
+  'assets:outbox:lookup': node('assets:outbox:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
+  'assets:outbox:read': node('assets:outbox:read', { kind: 'read', controlRole: 'observer', backendOnly: true }),
+  'assets:outbox:release': node('assets:outbox:release', { kind: 'approve', controlRole: 'releaser', backendOnly: true }),
 
   // ── Entry.Lease ──────────────────────────────────────────────────────────
   'leases:contract:lookup': node('leases:contract:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
@@ -318,6 +335,10 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   'projects:entry:read': node('projects:entry:read', { kind: 'read', controlRole: 'observer', uiSlots: ['projects.tab.entries'] }),
   'projects:entry:create': node('projects:entry:create', { kind: 'write', controlRole: 'maker', uiSlots: ['projects.action.log_time_materials'] }),
   'projects:entry:approve': node('projects:entry:approve', { kind: 'approve', controlRole: 'checker', uiSlots: ['projects.action.approve_milestone'] }),
+  // Books outbox delivery release is separate from project cost and WIP approval.
+  'projects:outbox:lookup': node('projects:outbox:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
+  'projects:outbox:read': node('projects:outbox:read', { kind: 'read', controlRole: 'observer', backendOnly: true }),
+  'projects:outbox:release': node('projects:outbox:release', { kind: 'approve', controlRole: 'releaser', backendOnly: true }),
 
   // ── Entry.Investments ────────────────────────────────────────────────────
   'investments:security:lookup': node('investments:security:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
@@ -326,6 +347,10 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   'investments:trade:read': node('investments:trade:read', { kind: 'read', controlRole: 'observer', uiSlots: ['investments.tab.trades'] }),
   'investments:trade:create': node('investments:trade:create', { kind: 'write', controlRole: 'maker', uiSlots: ['investments.action.record_trade'] }),
   'investments:trade:approve': node('investments:trade:approve', { kind: 'approve', controlRole: 'checker', uiSlots: ['investments.action.approve_corporate_action'] }),
+  // Books outbox delivery release is separate from trade recording and corporate-action approval.
+  'investments:outbox:lookup': node('investments:outbox:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
+  'investments:outbox:read': node('investments:outbox:read', { kind: 'read', controlRole: 'observer', backendOnly: true }),
+  'investments:outbox:release': node('investments:outbox:release', { kind: 'approve', controlRole: 'releaser', backendOnly: true }),
 
   // ── Tenant Settings / IAM ────────────────────────────────────────────────
   'settings:iam:read': node('settings:iam:read', { kind: 'admin', controlRole: 'admin', uiSlots: ['settings.tab.people_access'], sodConflicts: 'none' }),

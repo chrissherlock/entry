@@ -25,6 +25,7 @@ export function createPayablesApp({
   resolveSystemSlug,
   requireAuth,
   requireAppAccess = null,
+  requireSubrole = null,
   getLedgerId,
   resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
 } = {}) {
@@ -61,6 +62,13 @@ export function createPayablesApp({
     typeof requireAppAccess === 'function'
       ? requireAppAccess('payables', 'Entry.Payables')
       : (_req, _res, next) => next();
+  const outboxReleaseMw =
+    typeof requireSubrole === 'function'
+      ? requireSubrole('payables:outbox:releaser')
+      : (_req, res) => res.status(503).json({
+        error: 'Payables outbox release authorisation is unavailable.',
+        code: 'PAYABLES_OUTBOX_GUARD_UNAVAILABLE',
+      });
 
   router.use(express.static(PUBLIC_DIR));
   router.get('/', (_req, res) => {
@@ -371,7 +379,7 @@ export function createPayablesApp({
       handleError(res, req, err);
     }
   });
-  router.post('/api/v1/outbox/dispatch', authMw, async (req, res) => {
+  router.post('/api/v1/outbox/dispatch', authMw, outboxReleaseMw, async (req, res) => {
     try {
       const baseUrl = resolveTrustedErpBooksBaseUrl(req);
       const authHeaders = {};
