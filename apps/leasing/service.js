@@ -9,6 +9,7 @@
 import crypto from 'node:crypto';
 import { HttpError, withTransaction, utcNowIso  } from '../../packages/shared-runtime/index.js';
 import { attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
+import { assertNoLegacyCallerProtectedFields, assertValidLeasingProducerEvent } from './event-contract.js';
 /**
  * Create the standalone `erp.leasing` domain service bound to a leasing SQLite database.
  *
@@ -425,8 +426,9 @@ export function createLeasingService(db) {
       role: contract.role,
       leaseType: contract.leaseType,
       contractId: contract.id,
-      contractNumber: contract.contractNumber,
+      contractNumber: contract.contractNumber || `LEASE-${contract.id}`,
     };
+    assertValidLeasingProducerEvent({ eventType, payload: fullPayload, effectiveDate: effDate });
     const deterministicDigest = crypto
       .createHash('sha256')
       .update(`${contract.id}|${eventType}|${effDate}|${description}|${JSON.stringify(fullPayload)}`)
@@ -481,6 +483,28 @@ export function createLeasingService(db) {
     if (!Number.isInteger(Number(amountCents)) || Number(amountCents) <= 0) {
       throw new HttpError('Positive amountCents is required to emit a financial event.', 400);
     }
+    assertNoLegacyCallerProtectedFields(extraPayload);
+    if (eventType === 'lease.accepted' && contract.status !== 'draft') {
+      throw new HttpError(`Lease acceptance requires draft status (current status "${contract.status}").`, 409, 'LEASING_EVENT_STATUS_TRANSITION_INVALID');
+    }
+    if (eventType === 'lease.commenced' && !['draft', 'accepted'].includes(contract.status)) {
+      throw new HttpError(`Lease commencement is not valid from status "${contract.status}".`, 409, 'LEASING_EVENT_STATUS_TRANSITION_INVALID');
+    }
+    const effDate = effectiveDate || utcNowIso().slice(0, 10);
+    assertValidLeasingProducerEvent({
+      eventType,
+      effectiveDate: effDate,
+      payload: {
+        ...extraPayload,
+        amountCents: Number(amountCents),
+        debitAccountId: debitAccountId === null || debitAccountId === undefined ? undefined : Number(debitAccountId),
+        creditAccountId: creditAccountId === null || creditAccountId === undefined ? undefined : Number(creditAccountId),
+        role: contract.role,
+        leaseType: contract.leaseType,
+        contractId: contract.id,
+        contractNumber: contract.contractNumber || `LEASE-${contract.id}`,
+      },
+    });
     return withTransaction(db, () => {
       if (nextStatus) {
         db.prepare('UPDATE lease_contracts SET status = ?, updated_at = ? WHERE id = ?').run(
