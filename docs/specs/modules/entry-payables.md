@@ -37,7 +37,7 @@
 ```mermaid
 flowchart LR
     APUI["v2 Entry.Payables Workbench\n(Bills, POs, Receipts, Suppliers, Batches)"] --> AP["Entry.Payables Service\n(apps/payables/)"]
-    AP --> APDB[("payables/<slug>.db\n(Suppliers, POs, GRNs,\nBills, Batches, Outbox)")]
+    AP --> APDB[("payables/<slug>.db\n(Suppliers, POs, GRNs,\nBills, Batches, Outbox, Idempotency)")]
     AP -->|"Signed HMAC Outbox\nPAYABLES_INVOICE_POSTED"| Books["Entry.Books\n(GL Control: Accounts Payable)"]
     AP -.->|"Target approved-batch hand-off\n(service contract; production route not wired)"| Treasury["Entry.Treasury\n(Cash Execution & Bank Rec)"]
     Stock["Entry.Stock\n(Warehouse Receipts)"] -. "Optional Goods Receipt\nAlignment" .-> AP
@@ -160,6 +160,7 @@ erDiagram
 - **`payables_invoices`:** `id PK`, `book_id`, `supplier_id FK RESTRICT`, `purchase_order_id FK SET NULL`, `invoice_number_raw`, `invoice_number_normalized UNIQUE(book_id, supplier_id, invoice_number_normalized)`, `invoice_date`, `due_date`, `currency`, `subtotal_cents`, `tax_cents`, `total_cents`, `match_status ('UNMATCHED','MATCHED','EXCEPTION_HOLD','WAIVED')`, `approval_status ('DRAFT','PENDING_APPROVAL','APPROVED','REJECTED')`, `posting_status ('UNPOSTED','POSTED','REVERSED')`, `journal_entry_id`, `ledger_event_id`, `created_at`.
 - **`payables_payment_batches` / `payables_payment_items` / `payables_payment_batch_events`:** Batch header (`batch_number`, `payment_date`, `payment_rail`, `is_off_cycle_rush`, `rush_reason`, `total_cents`, `status`, `prepared_by`, `approved_by`), invoice line allocations, and immutable batch lifecycle audit trail.
 - **`payables_events_outbox`:** Shared transactional outbox (`idempotency_key UNIQUE`, `event_type`, `payload_json`, `status`, `attempts`, `ledger_event_id`, `journal_entry_id`, `last_error`).
+- **`idempotency_keys`:** Tenant-isolated request/response cache keyed by actor, method, route and caller `Idempotency-Key`; its request hash binds the canonical body, entity and ledger context.
 
 ---
 
@@ -176,6 +177,8 @@ sequenceDiagram
     Out->>Books: Shared dispatcher POST /api/v1/ledger-events (HMAC + Idempotency-Key)
     Books-->>Out: 201 { eventId, journalEntryId }
     Out->>AP: Atomic update posting_status='POSTED', ledger_event_id, journal_entry_id
+
+The mounted invoice route requires Idempotency-Key. Its canonical request hash and cached response are stored in the tenant Payables DB; the idempotency record, matched invoice and payables_events_outbox row commit together. An identical retry replays the original 201 response, while a changed body under the same key returns 422 without creating another invoice or Books event.
     AP-->>Tr: Target service-level hand-off contract (production adapter/route not wired; #1111)
 ```
 
@@ -238,7 +241,7 @@ flowchart LR
 | `POST /suppliers` | Create supplier | `ap_clerk` / Operator | `{ legalName, supplierCode?, taxIdRef?, netDays }` → `201 { supplier }` | `400`, `409 DUPLICATE_SUPPLIER` |
 | `GET /purchase-orders` / `POST /purchase-orders` | List / issue POs | Operator | `{ supplierId, poNumber?, orderType, orderDate, subtotalCents, taxCents }` → `201` | `400`, `409` |
 | `GET /receipts` / `POST /receipts` | List / record GRN | Operator | `{ purchaseOrderId, supplierId, receiptType, receivedCents, inspectionStatus }` → `201` | `400`, `404` |
-| `GET /invoices` / `POST /invoices` | List / capture & 3-way match bill | `ap_clerk` / Operator | `{ supplierId, purchaseOrderId?, invoiceNumber, invoiceDate, dueDate, subtotalCents, taxCents, requireThreeWayMatch, toleranceCents }` → `201` | `400`, `409 DUPLICATE_INVOICE` |
+| `GET /invoices` / `POST /invoices` | List / capture & 3-way match bill | `ap_clerk` / Operator | `{ supplierId, purchaseOrderId?, invoiceNumber, invoiceDate, dueDate, subtotalCents, taxCents, requireThreeWayMatch, toleranceCents }` → `201`; `POST` requires `Idempotency-Key` | `400 IDEMPOTENCY_KEY_REQUIRED`, `422` same key/different payload, `409 DUPLICATE_INVOICE` |
 | `GET /payment-batches` / `POST /payment-batches` | List / draft payment batch | Operator | `{ batchNumber?, paymentDate, paymentRail, totalCents, invoiceIds?, isOffCycleRush?, rushReason? }` → `201` | `400 RUSH_REASON_REQUIRED` |
 | `POST /payment-batches/:id/approve` | 4-eyes approve batch | `ap_approver` / Checker | `{}` → `200 { batch }` | `403 SOD_VIOLATION`, `404` |
 | `GET /outbox` / `POST /outbox/dispatch` | Inspect / dispatch outbox | Operator / Admin | `200 { events }` / `200 { posted, failed }` | `403` |
