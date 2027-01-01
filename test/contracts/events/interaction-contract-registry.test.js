@@ -18,10 +18,20 @@ test('#1197 & #1131: interaction registry traces every Books command, every supp
   assert.equal(result.counts.events, SUPPORTED_LEDGER_EVENT_TYPES.length);
   assert.ok(result.counts.nonPosting >= 10, 'Expected distinct non-posting query/acknowledgement/handoff/governance interactions');
   assert.equal(result.counts.total, result.counts.commands + result.counts.events + result.counts.nonPosting);
-  assert.equal(result.counts.verifiedProducers, 48); // Includes the three base Stock outbox producers (#1110) and linked compensation producer (#1202).
+  assert.equal(result.counts.sourceBackedProducers, 48); // Source-backed declarations include IMPLEMENTED and PARTIAL paths.
+  assert.equal(result.counts.verifiedProducers, 23); // Only IMPLEMENTED event producers are production-verified.
+  assert.equal(result.counts.partialProducers, 25); // Source exists, but production reachability/conformance is incomplete.
   assert.equal(result.counts.handlerOnlyEvents, 20);
   assert.equal(result.counts.schemaGaps, 0, 'Every registered interaction must have a machine-readable payloadSchema');
   assert.equal(result.counts.schemaDefined, result.counts.total);
+
+  for (const eventName of ['TREASURY_AP_PAYMENT_SETTLED', 'TREASURY_AP_PAYMENT_RETURNED']) {
+    const treasuryApEvent = INTERACTION_CONTRACT_REGISTRY.find((c) => c.name === eventName);
+    assert.equal(treasuryApEvent?.disposition, 'PARTIAL');
+    assert.equal(treasuryApEvent?.producer.sourcePath, 'apps/treasury/service.js');
+    assert.equal(treasuryApEvent?.producer.outboxTable, null, `${eventName} is a direct service callback, not a Treasury outbox event`);
+    assert.equal(treasuryApEvent?.producer.sourceStatus, 'source-backed-partial');
+  }
 
   const retiredStockDirect = INTERACTION_CONTRACT_REGISTRY.find((c) => c.contractId === 'stock.direct.perpetual_inventory');
   assert.equal(retiredStockDirect?.disposition, 'RETIRED');
