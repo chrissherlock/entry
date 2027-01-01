@@ -271,6 +271,10 @@ sequenceDiagram
 
 ---
 
+### Books v1 event payload schema registrations (#1278)
+
+The Books receiver's immutable v1 schema registrations for Investments are published in `src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js`. The active `investment.trade_buy` and `investment.trade_sell` producers retain their distinct payloads. The sell schema preserves net settlement (including a negative value), gross proceeds, fees, cost basis and realised gain; it does not reduce the contract to a simple two-account posting. `INVESTMENT_TRADE_SETTLED`, `investment.dividend_received` and `investment.realized_gain` remain `DECLARED_ONLY` because no current producer workflow was verified. These artifacts are not runtime-wired; #1269 AC-03.1 owns exact registry lookup.
+
 ## 8. Permissions, Permission Sets, Capability Graph & Actor/Use-Case Diagram
 
 ### 8.1 Capability Catalogue (from `src/models/auth/permission-graph.js`)
@@ -409,9 +413,6 @@ Base path: `/investments/api/v1`.
 
 ---
 
-### Books v1 event payload schema registrations (#1278)
-
-The Books receiver's immutable v1 schema registrations for Investments are published in `src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js`. The active `investment.trade_buy` and `investment.trade_sell` producers retain their distinct payloads. The sell schema preserves net settlement (including a negative value), gross proceeds, fees, cost basis and realised gain; it does not reduce the contract to a simple two-account posting. `INVESTMENT_TRADE_SETTLED`, `investment.dividend_received` and `investment.realized_gain` remain `DECLARED_ONLY` because no current producer workflow was verified. These artifacts are not runtime-wired; #1269 AC-03.1 owns exact registry lookup.
 
 ## 16. Document History
 
