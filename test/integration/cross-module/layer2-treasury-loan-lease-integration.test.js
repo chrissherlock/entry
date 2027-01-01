@@ -224,6 +224,36 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     assert.equal(lifecycleTrancheRes.status, 201);
     const lifecycleTrancheId = lifecycleTrancheRes.data.tranche.id;
 
+    // Use a separate facility for modification so the two target events have
+    // distinct aggregate identities and can be independently selected by the
+    // shared outbox's per-aggregate ordering rule.
+    const modificationFacilityRes = await reqJson(base, 'POST', '/loans/api/v1/master-facilities', {
+      cookie,
+      body: {
+        facilityCode: 'L2-MODIFICATION-001',
+        name: 'Layer 2 modification contract facility',
+        facilityType: 'TERM',
+        currency: 'AUD',
+        totalCommitmentCents: 500000000,
+        expiryDate: '2030-06-30',
+      },
+    });
+    assert.equal(modificationFacilityRes.status, 201);
+    const modificationFacilityId = modificationFacilityRes.data.facility.id;
+    const modificationTrancheRes = await reqJson(base, 'POST', '/loans/api/v1/master-facilities/' + modificationFacilityId + '/tranches', {
+      cookie,
+      body: {
+        trancheCode: 'L2-MODIFICATION-T1',
+        drawdownDate: '2026-07-01',
+        principalCents: 360000000,
+        annualRateBps: 600,
+        termMonths: 36,
+        repaymentType: 'AMORTIZING',
+      },
+    });
+    assert.equal(modificationTrancheRes.status, 201);
+    const modificationTrancheId = modificationTrancheRes.data.tranche.id;
+
     // Drawing the tranche also emits LOAN_OPENING_RECORDED; drain that supported
     // event separately so the following dispatch result isolates the two target events.
     const openingDispatch = await reqJson(base, 'POST', '/loans/api/v1/outbox/dispatch', {
@@ -231,9 +261,9 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
       body: { erpBooksBaseUrl: base },
     });
     assert.equal(openingDispatch.status, 200);
-    assert.equal(openingDispatch.data.processed, 1);
-    assert.equal(openingDispatch.data.postedCount, 1);
-    assert.equal(openingDispatch.data.results[0].eventType, 'LOAN_OPENING_RECORDED');
+    assert.equal(openingDispatch.data.processed, 2);
+    assert.equal(openingDispatch.data.postedCount, 2);
+    assert.ok(openingDispatch.data.results.every((result) => result.eventType === 'LOAN_OPENING_RECORDED' && result.status === 'posted'));
 
     const reclassificationRes = await reqJson(base, 'POST', '/loans/api/v1/reclassifications/run', {
       cookie,
@@ -243,7 +273,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     assert.ok(reclassificationRes.data.outboxEvent?.outboxEventId > 0);
     assert.equal(reclassificationRes.data.outboxEvent.eventType, 'LOAN_LIABILITY_RECLASSIFIED');
 
-    const modificationRes = await reqJson(base, 'POST', '/loans/api/v1/tranches/' + lifecycleTrancheId + '/modifications', {
+    const modificationRes = await reqJson(base, 'POST', '/loans/api/v1/tranches/' + modificationTrancheId + '/modifications', {
       cookie,
       body: {
         modificationType: 'REFINANCING_MODIFICATION',
@@ -257,17 +287,6 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
     assert.equal(modificationRes.status, 201);
     assert.ok(modificationRes.data.outboxEvent?.outboxEventId > 0);
     assert.equal(modificationRes.data.outboxEvent.eventType, 'LOAN_MODIFIED_OR_EXTINGUISHED');
-
-    // Clear the new tranche's earlier opening event first. Shared outbox delivery
-    // preserves per-aggregate order, so later events on that facility are not eligible
-    // until this predecessor has been acknowledged by Books.
-    const openingDispatch = await reqJson(base, 'POST', '/loans/api/v1/outbox/dispatch', {
-      cookie,
-      body: { erpBooksBaseUrl: base },
-    });
-    assert.equal(openingDispatch.status, 200);
-    assert.equal(openingDispatch.data.postedCount, 1);
-    assert.equal(openingDispatch.data.results[0].eventType, 'LOAN_OPENING_RECORDED');
 
     const pendingLoanOutbox = await reqJson(base, 'GET', '/loans/api/v1/outbox?status=pending', { cookie });
     assert.equal(pendingLoanOutbox.status, 200);
