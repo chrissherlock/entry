@@ -23,6 +23,23 @@ const producerPayloads = {
     projectId: 12, wbsElementId: 44, costEntryId: 91,
     costType: 'M', effectiveTreatment: 'CAPITALIZE_TO_CIP', amountCents: 12500,
   },
+  PROJECT_BILLABLE_WIP_ACCUMULATED: {
+    projectId: 12, wbsElementId: 44, costEntryId: 91, amountCents: 12500, currency: 'AUD',
+    effectiveDate: '2026-12-31', sourceModuleKey: 'entry.books', sourceRecordRef: 'ledger:1',
+    sourceBooksEventId: '1', operationIdentity: 'wip-op-1', operationRevision: 1,
+  },
+  PROJECT_BILLABLE_WIP_RELEASED: {
+    projectId: 12, wbsElementId: 44, costEntryId: 91, accumulationReference: 'wip-op-1',
+    amountCents: 12500, currency: 'AUD', effectiveDate: '2026-12-31', sourceModuleKey: 'entry.books',
+    sourceRecordRef: 'ledger:1', sourceBooksEventId: '1', operationIdentity: 'wip-rel-1', operationRevision: 1,
+  },
+  PROJECT_POC_REVALUED: {
+    projectId: 12, valuationPeriod: '2026-12', asOfDate: '2026-12-31', measurementMethod: 'COST_TO_COST',
+    eligibleCostCents: 50000, estimatedTotalCostCents: 100000, transactionPriceCents: 200000,
+    cumulativeEarnedRevenueCents: 100000, cumulativeBillingsCents: 60000,
+    contractAssetCents: 40000, contractLiabilityCents: 0, currency: 'AUD',
+    effectiveDate: '2026-12-31', valuationRevision: 1, operationIdentity: 'poc-op-1',
+  },
   'investment.trade_buy': {
     tradeId: 31, securityId: 7, side: 'BUY', amountCents: 10000, costBasisCents: 10000,
   },
@@ -61,18 +78,23 @@ const declaredOnly = [
   'operational.transfer',
 ];
 
-test('#1278 AC-01: all fifteen domain events have unique immutable v1 registrations', () => {
+test('#1278 AC-01: all nineteen domain registrations have unique immutable event/schema identities', () => {
   const entries = Object.values(REGISTRATIONS);
-  assert.equal(entries.length, 15);
+  assert.equal(entries.length, 19);
   assert.deepEqual(entries.map((entry) => entry.eventType).sort(), [
-    ...Object.keys(producerPayloads), ...declaredOnly,
+    ...Object.keys(producerPayloads), ...declaredOnly, 'PROJECT_COST_ALLOCATED',
   ].sort());
 
   const pairs = new Set();
   const contractIds = new Set();
   const schemaIds = new Set();
+  const entryKeys = new Map(Object.entries(REGISTRATIONS).map(([key, value]) => [value, key]));
   for (const entry of entries) {
-    assert.equal(entry.eventVersion, 1);
+    if (entry.eventType === 'PROJECT_COST_ALLOCATED' && entry.eventVersion === 2) {
+      assert.equal(entry.eventVersion, 2);
+    } else {
+      assert.equal(entry.eventVersion, 1);
+    }
     assert.ok(SUPPORTED_LEDGER_EVENT_TYPES.includes(entry.eventType), entry.eventType);
     assert.equal(entry.receiver.module, 'entry.books');
     assert.equal(entry.receiver.boundary, 'POST /api/v1/ledger-events');
@@ -80,7 +102,7 @@ test('#1278 AC-01: all fifteen domain events have unique immutable v1 registrati
     assert.ok(['IMPLEMENTED', 'PARTIAL', 'DECLARED_ONLY'].includes(entry.implementationStatus));
     assert.equal(entry.schema.$id, entry.schemaId);
     assert.equal(entry.schemaArtifact.path, 'src/models/shared/books-ledger-event-schemas/payroll-projects-investments-assets-operational.js');
-    assert.equal(entry.schemaArtifact.exportName, `PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATIONS[${JSON.stringify(entry.eventType)}].schema`);
+    assert.equal(entry.schemaArtifact.exportName, `PAYROLL_PROJECTS_INVESTMENTS_ASSETS_OPERATIONAL_SCHEMA_REGISTRATIONS[${JSON.stringify(entryKeys.get(entry))}].schema`);
     assert.equal(entry.schemaSha256, digest(entry.schema), `${entry.eventType} digest mismatch`);
     assert.ok(Object.isFrozen(entry));
     assert.ok(Object.isFrozen(entry.schema));

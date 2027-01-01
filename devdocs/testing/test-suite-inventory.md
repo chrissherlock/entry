@@ -268,6 +268,7 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/projects/projects-profitability-http.test.js` — retains the HTTP report boundary.
 - `test/integration/modules/projects/projects-profitability-service.test.js` — persisted project quote, time/expense, WIP billing and exact margin service case.
 - `test/integration/modules/projects/projects-wbs-job-costing.test.js` — Wave 0.5 adds independent multi-WBS EVM/PoC, CPI/SPI/EAC, underbilling, overbilling and onerous-contract vectors.
+- `test/integration/cross-module/projects-books-ac03-production-boundary.test.js` — #1181 AC-03 mounted Projects producer/outbox to Books receiver boundary for source-linked cost v2, billable WIP accumulation/release, PoC revaluation, retirement of umbrella WIP event, idempotency/conflict, correction linkage and durable acknowledgements.
 - `test/integration/books/shared-dimensions.test.js`
 
 #### Wave 2 satellite-module placement review — 2026-12-21

@@ -267,7 +267,11 @@ export function createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCo
         },
         signal,
         body: JSON.stringify({
-          eventType: event.event_type, sourceSystem,
+          eventType: event.event_type,
+          ...(Number.isSafeInteger(Number(event?.event_version)) && Number(event.event_version) > 1
+            ? { eventVersion: Number(event.event_version) }
+            : {}),
+          sourceSystem,
           ...(moduleGuid ? { sourceModuleGuid: moduleGuid } : {}),
           entityId, ledgerId, effectiveDate: event.effective_date,
           externalRef: context.externalRef, description: context.description, payload,

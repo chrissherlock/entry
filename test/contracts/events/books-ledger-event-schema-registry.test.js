@@ -9,27 +9,26 @@ import {
   validateBooksLedgerEventSchemaRegistry,
 } from '../../../src/models/shared/books-ledger-event-schema-registry.js';
 
-test('#1269 AC-02.2: the canonical Books registry composes exactly 68 immutable v1 event/schema registrations', () => {
+test('#1269 AC-02.2: the canonical Books registry composes exactly 72 immutable event/schema registrations', () => {
   const result = validateBooksLedgerEventSchemaRegistry();
   assert.equal(result.valid, true, result.errors.join('\n'));
   assert.equal(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY_VERSION, '1.0.0');
-  assert.equal(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRATION_COUNT, 68);
-  assert.equal(result.counts.registrations, 68);
-  assert.equal(result.counts.supportedEventTypes, 68);
-  assert.equal(result.counts.uniqueEventTypes, 68);
-  assert.equal(result.counts.uniqueContractIds, 68);
-  assert.equal(result.counts.uniqueSchemaIds, 68);
-  assert.equal(Object.keys(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY).length, 68);
+  assert.equal(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRATION_COUNT, 72);
+  assert.equal(result.counts.registrations, 72);
+  assert.equal(result.counts.supportedEventTypes, 71);
+  assert.equal(result.counts.uniqueEventTypes, 71);
+  assert.equal(result.counts.uniqueContractIds, 72);
+  assert.equal(result.counts.uniqueSchemaIds, 72);
+  assert.equal(Object.keys(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY).length, 72);
 
-  const registeredTypes = Object.values(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY)
-    .map((entry) => entry.eventType)
-    .sort();
+  const registeredTypes = [...new Set(Object.values(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY)
+    .map((entry) => entry.eventType))].sort();
   assert.deepEqual(registeredTypes, [...SUPPORTED_LEDGER_EVENT_TYPES].sort());
 });
 
 test('#1269 AC-02.2: exact pair keys are canonical, unique and do not alias versions or event-name variants', () => {
   const keys = Object.keys(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY);
-  assert.equal(new Set(keys).size, 68);
+  assert.equal(new Set(keys).size, 72);
   for (const eventType of SUPPORTED_LEDGER_EVENT_TYPES) {
     const registration = BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY[booksLedgerEventSchemaPairKey(eventType, 1)];
     assert.ok(registration, `missing ${eventType}/1`);
@@ -37,6 +36,10 @@ test('#1269 AC-02.2: exact pair keys are canonical, unique and do not alias vers
     assert.equal(registration.eventVersion, 1);
     assert.equal(registration.schema.$id, registration.schemaId);
   }
+  const v2 = BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY[booksLedgerEventSchemaPairKey('PROJECT_COST_ALLOCATED', 2)];
+  assert.ok(v2, 'missing PROJECT_COST_ALLOCATED/2');
+  assert.equal(v2.eventVersion, 2);
+  assert.equal(v2.schemaId, 'entry://schemas/books/ledger-event/project.cost.allocated/v2');
   assert.equal(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY[booksLedgerEventSchemaPairKey('AR_INVOICE_POSTED', 2)], undefined);
   assert.equal(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY[booksLedgerEventSchemaPairKey('ar_invoice_posted', 1)], undefined);
   assert.equal(BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY[booksLedgerEventSchemaPairKey(' AR_INVOICE_POSTED', 1)], undefined);

@@ -81,6 +81,51 @@ export function ensureProjectsSchema(db) {
       posted_at        TEXT,
       created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
     );
+    CREATE TABLE IF NOT EXISTS project_wip_workpapers (
+      id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id            INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      wbs_element_id        INTEGER REFERENCES wbs_elements(id) ON DELETE RESTRICT,
+      cost_entry_id         INTEGER REFERENCES project_cost_entries(id) ON DELETE RESTRICT,
+      event_type            TEXT NOT NULL,
+      idempotency_key       TEXT NOT NULL UNIQUE,
+      operation_identity    TEXT NOT NULL,
+      operation_revision    INTEGER NOT NULL DEFAULT 1,
+      valuation_period      TEXT NOT NULL DEFAULT '',
+      as_of_date            TEXT NOT NULL DEFAULT '',
+      amount_cents          INTEGER NOT NULL DEFAULT 0,
+      details_json          TEXT NOT NULL,
+      correction_of_event_id TEXT,
+      correction_sequence   INTEGER NOT NULL DEFAULT 0,
+      created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+  `);
+  const columnMigrations = [
+    ['project_cost_entries', 'currency', "TEXT NOT NULL DEFAULT 'AUD'"],
+    ['project_cost_entries', 'source_module_key', "TEXT NOT NULL DEFAULT 'entry.books'"],
+    ['project_cost_entries', 'source_record_ref', "TEXT NOT NULL DEFAULT ''"],
+    ['project_cost_entries', 'source_books_event_id', "TEXT NOT NULL DEFAULT ''"],
+    ['project_cost_entries', 'allocation_identity', "TEXT NOT NULL DEFAULT ''"],
+    ['project_cost_entries', 'allocation_revision', 'INTEGER NOT NULL DEFAULT 1'],
+    ['project_cost_entries', 'idempotency_key', 'TEXT'],
+    ['project_cost_entries', 'request_hash', 'TEXT'],
+    ['project_cost_entries', 'correction_of_event_id', 'TEXT'],
+    ['project_cost_entries', 'correction_sequence', 'INTEGER NOT NULL DEFAULT 0'],
+    ['project_events_outbox', 'event_version', 'INTEGER NOT NULL DEFAULT 1'],
+  ];
+  const existingColumns = new Map();
+  for (const [table, column, definition] of columnMigrations) {
+    if (!existingColumns.has(table)) {
+      existingColumns.set(table, new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name)));
+    }
+    if (!existingColumns.get(table).has(column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  }
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_project_cost_entries_idempotency
+      ON project_cost_entries(idempotency_key) WHERE idempotency_key IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_project_wip_workpapers_operation
+      ON project_wip_workpapers(operation_identity, operation_revision);
   `);
 }
 

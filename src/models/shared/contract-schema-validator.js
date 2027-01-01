@@ -354,7 +354,7 @@ export const LIVE_LEDGER_EVENT_ENVELOPE_SCHEMA = Object.freeze({
   required: ['eventVersion', 'eventType', 'sourceSystem', 'idempotencyKey', 'ledgerId', 'effectiveDate', 'payload'],
   forbiddenProperties: FORBIDDEN_TRUST_SPOOF_KEYS,
   properties: {
-    eventVersion: { type: 'integer', minimum: 1, enum: [1] },
+    eventVersion: { type: 'integer', minimum: 1 },
     eventType: { type: 'string', minLength: 1, maxLength: 100 },
     sourceSystem: { type: 'string', minLength: 1, maxLength: 80 },
     idempotencyKey: { type: 'string', minLength: 1, maxLength: 256 },
