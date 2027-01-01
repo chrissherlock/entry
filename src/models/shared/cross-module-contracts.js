@@ -72,9 +72,9 @@ export const CROSS_MODULE_CONTRACT_REGISTRY = Object.freeze({
   stock: Object.freeze({
     moduleKey: 'stock',
     role: 'hybrid',
-    entryPoint: 'apps/stock/inventory-service.js -> stock_inventory_outbox -> Books API + apps/stock/consumables.js -> stock_outbox -> shared outbox',
-    outboxTable: 'stock_inventory_outbox + stock_outbox',
-    dispatcher: 'dispatchInventoryOutbox + dispatchSharedOutbox',
+    entryPoint: 'apps/stock/app.js: core stock_inventory_outbox -> Books API; consumables stock_outbox -> shared outbox',
+    outboxTable: 'stock_outbox',
+    dispatcher: 'dispatchSharedOutbox (consumables) + dispatchInventoryOutbox (core perpetual inventory)',
     idempotencyScope: 'ledger_id + stock_movement_id + idempotency_key',
     reconciliationContract: 'Inventory valuation tie-out to Books Inventory/COGS control accounts',
     openFollowUps: Object.freeze(['#141']),
