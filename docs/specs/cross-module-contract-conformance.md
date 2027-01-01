@@ -109,7 +109,6 @@ Historical runtime classification (before #1269 AC-03.1): the builder had dedica
 | `STOCK_INVENTORY_COUNT_ADJUSTED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1110 | immutable v1 schema artifact |
 | `STOCK_INVENTORY_MOVEMENT_REVERSED` | apps/stock/inventory-service.js · stock_inventory_outbox | PARTIAL | #1202 | dedicated v1 |
 | `STOCK_INVENTORY_COST_REVALUED` | — (contract-only; no producer) | DECLARED_ONLY | #1205 | dedicated v1 |
-| `PAYROLL_RUN_POSTED` | — (handler/vocabulary only; Payroll uses `journal.post_external`) | DECLARED_ONLY | #1179 | dedicated v1 |
 | `PROJECT_COST_ALLOCATED` | `apps/projects/service.js` · `project_events_outbox` | IMPLEMENTED | — | dedicated v1 legacy + v2 source-linked |
 | `PROJECT_BILLABLE_WIP_ACCUMULATED` | `apps/projects/service.js` · `project_events_outbox` | IMPLEMENTED | — | dedicated v1 |
 | `PROJECT_BILLABLE_WIP_RELEASED` | `apps/projects/service.js` · `project_events_outbox` | IMPLEMENTED | — | dedicated v1 |
