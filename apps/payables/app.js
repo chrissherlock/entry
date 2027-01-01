@@ -4,6 +4,7 @@
 
 import path from 'node:path';
 import { createModuleMutationAuditMiddleware } from '../../src/models/shared/module-audit-adapter.js';
+import { resolveTrustedProducerModuleGuid } from '../../src/models/shared/producer-module-identity.js';
 import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
 import { fileURLToPath } from 'node:url';
 import { openPayablesDatabase } from './db.js';
@@ -25,7 +26,7 @@ export function createPayablesApp({
   requireAuth,
   requireAppAccess = null,
   getLedgerId,
-  resolveModuleGuid,
+  resolveModuleGuid = (req, moduleType) => resolveTrustedProducerModuleGuid(req, moduleType, { catalogMode: Boolean(req?.system?.erpGuid) }),
 } = {}) {
   const router = express.Router();
   const dbCache = new Map();
