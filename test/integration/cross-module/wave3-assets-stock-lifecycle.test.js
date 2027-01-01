@@ -49,11 +49,10 @@ test('#228: Books posts balanced multi-line ASSET_DISPOSED journals for gain, lo
   try {
     const ledgerId = ledger.listLedgers()[0].id;
     const accounts = ledger.listAccounts(ledgerId);
-    const cash = accounts.find((a) => a.code === '1000');
-    const equip = ledger.createAccount({ code: '1510', name: 'Plant & Equipment', type: 'asset' }, ledgerId);
-    const accum = ledger.createAccount({ code: '1519', name: 'Accumulated Depreciation - Plant', type: 'asset', isContra: true }, ledgerId);
-    const gain = ledger.createAccount({ code: '4910', name: 'Gain on Asset Disposal', type: 'income' }, ledgerId);
-    const loss = ledger.createAccount({ code: '5910', name: 'Loss on Asset Disposal', type: 'expense' }, ledgerId);
+    ledger.createAccount({ code: '1510', name: 'Plant & Equipment', type: 'asset' }, ledgerId);
+    ledger.createAccount({ code: '1519', name: 'Accumulated Depreciation - Plant', type: 'asset', isContra: true }, ledgerId);
+    ledger.createAccount({ code: '4910', name: 'Gain on Asset Disposal', type: 'income' }, ledgerId);
+    ledger.createAccount({ code: '5910', name: 'Loss on Asset Disposal', type: 'expense' }, ledgerId);
 
     // Case 1: Disposal at a GAIN (cost 100,000, accum 40,000 => NBV 60,000; proceeds 75,000; costs 2,000 => gain 13,000)
     const gainRes = events.processLedgerEvent({
@@ -65,23 +64,21 @@ test('#228: Books posts balanced multi-line ASSET_DISPOSED journals for gain, lo
       effectiveDate: '2026-07-15',
       description: 'Dispose CNC at gain',
       payload: {
+        assetId: 1,
         costCents: 100000,
         accumulatedDepreciationCents: 40000,
         proceedsCents: 75000,
         disposalCostsCents: 2000,
+        netBookValueCents: 60000,
+        gainLossCents: 13000,
         amountCents: 100000,
-        assetAccountId: equip.id,
-        accumulatedDepreciationAccountId: accum.id,
-        proceedsAccountId: cash.id,
-        disposalCostsAccountId: cash.id,
-        gainAccountId: gain.id,
       },
     });
     assert.ok(gainRes.journalEntryId > 0);
-    const gainLines = booksDb.prepare('SELECT account_id, debit_cents, credit_cents FROM journal_lines WHERE entry_id = ?').all(gainRes.journalEntryId);
+    const gainLines = booksDb.prepare('SELECT jl.account_id, jl.debit_cents, jl.credit_cents, a.type FROM journal_lines jl JOIN accounts a ON a.id = jl.account_id WHERE jl.entry_id = ?').all(gainRes.journalEntryId);
     assert.equal(gainLines.reduce((s, l) => s + l.debit_cents, 0), 115000);
     assert.equal(gainLines.reduce((s, l) => s + l.credit_cents, 0), 115000);
-    assert.equal(gainLines.find((l) => l.account_id === gain.id).credit_cents, 13000);
+    assert.equal(gainLines.find((l) => l.type === 'income').credit_cents, 13000);
 
     // Case 2: Disposal at a LOSS (cost 100,000, accum 20,000 => NBV 80,000; proceeds 50,000 => loss 30,000)
     const lossRes = events.processLedgerEvent({
@@ -93,19 +90,19 @@ test('#228: Books posts balanced multi-line ASSET_DISPOSED journals for gain, lo
       effectiveDate: '2026-07-16',
       description: 'Dispose van at loss',
       payload: {
+        assetId: 2,
         costCents: 100000,
         accumulatedDepreciationCents: 20000,
         proceedsCents: 50000,
+        disposalCostsCents: 0,
+        netBookValueCents: 80000,
+        gainLossCents: -30000,
         amountCents: 100000,
-        assetAccountId: equip.id,
-        accumulatedDepreciationAccountId: accum.id,
-        proceedsAccountId: cash.id,
-        lossAccountId: loss.id,
       },
     });
-    const lossLines = booksDb.prepare('SELECT account_id, debit_cents, credit_cents FROM journal_lines WHERE entry_id = ?').all(lossRes.journalEntryId);
+    const lossLines = booksDb.prepare('SELECT jl.account_id, jl.debit_cents, jl.credit_cents, a.type FROM journal_lines jl JOIN accounts a ON a.id = jl.account_id WHERE jl.entry_id = ?').all(lossRes.journalEntryId);
     assert.equal(lossLines.reduce((s, l) => s + l.debit_cents, 0), 100000);
-    assert.equal(lossLines.find((l) => l.account_id === loss.id).debit_cents, 30000);
+    assert.equal(lossLines.find((l) => l.type === 'expense').debit_cents, 30000);
 
     // Case 3: Zero-proceeds fully depreciated write-off (cost 50,000, accum 50,000, proceeds 0)
     const zeroRes = events.processLedgerEvent({
@@ -117,18 +114,20 @@ test('#228: Books posts balanced multi-line ASSET_DISPOSED journals for gain, lo
       effectiveDate: '2026-07-17',
       description: 'Scrap fully depreciated laptop',
       payload: {
+        assetId: 3,
         costCents: 50000,
         accumulatedDepreciationCents: 50000,
         proceedsCents: 0,
+        disposalCostsCents: 0,
+        netBookValueCents: 0,
+        gainLossCents: 0,
         amountCents: 50000,
-        assetAccountId: equip.id,
-        accumulatedDepreciationAccountId: accum.id,
       },
     });
-    const zeroLines = booksDb.prepare('SELECT account_id, debit_cents, credit_cents FROM journal_lines WHERE entry_id = ?').all(zeroRes.journalEntryId);
+    const zeroLines = booksDb.prepare('SELECT jl.account_id, jl.debit_cents, jl.credit_cents, a.is_contra AS isContra FROM journal_lines jl JOIN accounts a ON a.id = jl.account_id WHERE jl.entry_id = ?').all(zeroRes.journalEntryId);
     assert.equal(zeroLines.length, 2);
-    assert.equal(zeroLines.find((l) => l.account_id === accum.id).debit_cents, 50000);
-    assert.equal(zeroLines.find((l) => l.account_id === equip.id).credit_cents, 50000);
+    assert.equal(zeroLines.find((l) => Number(l.isContra) === 1).debit_cents, 50000);
+    assert.equal(zeroLines.find((l) => Number(l.isContra) === 0).credit_cents, 50000);
 
     // Case 4: Exact replay is idempotent (same journalEntryId)
     const replayRes = events.processLedgerEvent({
@@ -140,12 +139,14 @@ test('#228: Books posts balanced multi-line ASSET_DISPOSED journals for gain, lo
       effectiveDate: '2026-07-17',
       description: 'Scrap fully depreciated laptop',
       payload: {
+        assetId: 3,
         costCents: 50000,
         accumulatedDepreciationCents: 50000,
         proceedsCents: 0,
+        disposalCostsCents: 0,
+        netBookValueCents: 0,
+        gainLossCents: 0,
         amountCents: 50000,
-        assetAccountId: equip.id,
-        accumulatedDepreciationAccountId: accum.id,
       },
     });
     assert.equal(replayRes.journalEntryId, zeroRes.journalEntryId);
