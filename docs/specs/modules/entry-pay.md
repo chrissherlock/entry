@@ -452,12 +452,12 @@ Base path: `/payroll/api/v1`.
 
 | Version | Date | Summary of Changes | Reference |
 | :--- | :--- | :--- | :--- |
-| `1.2` | `2027-01-01` | Documented the Books `PAYROLL_RUN_POSTED` v1 receiver-only schema declaration and confirmed the current Payroll direct journal-posting path. | `#1278` |
 | `0.1` | `2026-12-14` | Initial canonical Level 4 module specification for Entry.Pay. | `812b190c` |
 | `0.2` | `2026-12-20` | Audited cross-module payroll posting rules and clearing accounts. | `#227`, `6917cc96` |
 | `0.3` | `2026-12-22` | Clarified Payroll source-of-truth, evidence-backed calculation snapshots, and Novated deduction acknowledgement contract. | `#529`, `#530`, `#541` |
 | `1.0` | `2026-12-22` | Upgraded to the Entry.ERP Module Specification Standard (16-section target contract, 6-diagram UML suite, metadata table, and Document History). | `2186e19c`, `318babf7` |
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
+| `1.2` | `2027-01-01` | Documented the Books `PAYROLL_RUN_POSTED` v1 receiver-only schema declaration and confirmed the current Payroll direct journal-posting path. | `#1278` |
 
 
 ## Background acknowledgement worker and tenant lifecycle — 2026-12-29
