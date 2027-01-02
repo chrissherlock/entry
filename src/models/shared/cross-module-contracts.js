@@ -15,7 +15,6 @@ export {
 } from './contract-schema-validator.js';
 
 export const CROSS_MODULE_CONTRACT_VERSION = '1.0.0';
-export const SUPPORTED_ENVELOPE_VERSIONS = Object.freeze(['1', '1.0', '2']);
 export const MODULE_CONTRACT_ROLES = Object.freeze(['consumer', 'trusted_events', 'commands', 'hybrid', 'none']);
 
 export const CROSS_MODULE_CONTRACT_REGISTRY = Object.freeze({
@@ -174,47 +173,6 @@ export function validateCrossModuleContractRegistry() {
     }
   }
 
-  return { valid: errors.length === 0, errors };
-}
-
-/**
- * Validate a versioned cross-module ledger-event envelope fail-closed.
- *
- * @param {Record<string, unknown>} envelope
- * @returns {{ valid: boolean, errors: string[] }}
- */
-export function validateEventEnvelope(envelope) {
-  const errors = [];
-  if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) {
-    return { valid: false, errors: ['Envelope must be a plain object.'] };
-  }
-  if (!SUPPORTED_ENVELOPE_VERSIONS.includes(String(envelope.schemaVersion || ''))) {
-    errors.push(`Unsupported schemaVersion "${envelope.schemaVersion}".`);
-  }
-  if (typeof envelope.eventType !== 'string' || !/^[A-Z][A-Z0-9_]{2,80}$/.test(envelope.eventType)) {
-    errors.push(`Invalid eventType "${envelope.eventType}".`);
-  }
-  if (typeof envelope.sourceSystem !== 'string' || !/^entry\.[a-z0-9._-]+$/.test(envelope.sourceSystem)) {
-    errors.push(`Invalid sourceSystem "${envelope.sourceSystem}".`);
-  }
-  if (typeof envelope.idempotencyKey !== 'string' || envelope.idempotencyKey.trim().length < 6) {
-    errors.push('idempotencyKey must be a stable non-empty string (min 6 chars).');
-  }
-  if (!Number.isSafeInteger(Number(envelope.ledgerId)) || Number(envelope.ledgerId) <= 0) {
-    errors.push('ledgerId must be a positive safe integer.');
-  }
-  if (typeof envelope.effectiveDate !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(envelope.effectiveDate)) {
-    errors.push('effectiveDate must start with YYYY-MM-DD.');
-  }
-  if (!envelope.payload || typeof envelope.payload !== 'object' || Array.isArray(envelope.payload)) {
-    errors.push('payload must be a JSON object.');
-  }
-  // Reject caller-supplied trust spoofing fields inside the envelope
-  for (const forbidden of ['trustedProducer', 'verifiedSignature', 'bypassAuth']) {
-    if (forbidden in envelope) {
-      errors.push(`Caller-supplied trust attribute "${forbidden}" is forbidden in event envelopes.`);
-    }
-  }
   return { valid: errors.length === 0, errors };
 }
 

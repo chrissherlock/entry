@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as crossModuleContracts from '../../../src/models/shared/cross-module-contracts.js';
 import {
   CROSS_MODULE_CONTRACT_VERSION,
   CROSS_MODULE_CONTRACT_REGISTRY,
   validateCrossModuleContractRegistry,
-  validateEventEnvelope,
+  validateLiveLedgerEventContract,
 } from '../../../src/models/shared/cross-module-contracts.js';
 import {
   signModuleDispatchHeader,
@@ -45,24 +46,50 @@ test('#129 AC-01.1: contract registry covers all 12 registered modules with zero
   assert.equal(CROSS_MODULE_CONTRACT_REGISTRY.stock.outboxTable, 'stock_outbox');
   assert.equal(CROSS_MODULE_CONTRACT_REGISTRY.stock.dispatcher, 'dispatchSharedOutbox (consumables) + dispatchInventoryOutbox (core perpetual inventory)');
 
-  // Valid v1 envelope passes
-  const ok = validateEventEnvelope({
-    schemaVersion: '1',
-    eventType: 'AP_INVOICE_APPROVED',
+  // Legacy #129 validateEventEnvelope helper is retired (#1206)
+  assert.equal('validateEventEnvelope' in crossModuleContracts, false);
+  assert.equal('SUPPORTED_ENVELOPE_VERSIONS' in crossModuleContracts, false);
+
+  // Valid live Books v1 envelopes pass (both uppercase and lowercase registered event types)
+  const ok = validateLiveLedgerEventContract({
+    eventVersion: 1,
+    eventType: 'PAYABLES_INVOICE_POSTED',
     sourceSystem: 'entry.books.ap',
     idempotencyKey: 'ap:inv:1001:post',
     ledgerId: 1,
     effectiveDate: '2026-07-15',
-    payload: { totalCents: 11000 },
+    payload: {
+      invoiceId: 1001,
+      supplierId: 42,
+      subtotalCents: 10000,
+      taxCents: 1000,
+      taxTreatment: 'TAX_EXCLUSIVE',
+      amountCents: 11000,
+    },
   });
   assert.equal(ok.valid, true);
+  assert.deepEqual(ok.errors, []);
+  assert.ok(ok.schemaId);
 
-  // Invalid version, forged trust field, and unstable/empty key fail closed
-  const bad = validateEventEnvelope({
-    schemaVersion: '99',
+  const okLowercase = validateLiveLedgerEventContract({
+    eventVersion: 1,
+    eventType: 'lease.commenced',
+    sourceSystem: 'entry.leasing',
+    idempotencyKey: 'lease:commenced:1001',
+    ledgerId: 1,
+    effectiveDate: '2026-07-15',
+    payload: { contractId: 1001, amountCents: 500000 },
+  });
+  assert.equal(okLowercase.valid, true);
+  assert.deepEqual(okLowercase.errors, []);
+  assert.ok(okLowercase.schemaId);
+
+  // Invalid version, unregistered eventType, empty source/key, invalid ledger/date, null payload, and forged trust field fail closed
+  const bad = validateLiveLedgerEventContract({
+    eventVersion: 99,
     eventType: 'bad-type',
-    sourceSystem: 'untrusted',
-    idempotencyKey: 'x',
+    sourceSystem: '',
+    idempotencyKey: '',
     ledgerId: 0,
     effectiveDate: 'bad-date',
     payload: null,
@@ -70,6 +97,8 @@ test('#129 AC-01.1: contract registry covers all 12 registered modules with zero
   });
   assert.equal(bad.valid, false);
   assert.ok(bad.errors.length >= 6);
+  assert.ok(bad.errors.some((e) => e.includes('trustedProducer')));
+  assert.ok(bad.errors.some((e) => e.includes('no ACTIVE schema registration')));
 });
 
 test('#129 AC-02.1: HMAC module dispatch signing authenticates trusted producer identity and rejects tampered payloads', () => {
