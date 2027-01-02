@@ -1,7 +1,7 @@
 # Entry Source-Backed Capability Audit
 
 **Audit date:** 2 January 2027  
-**Entry baseline:** `main` at [`a6e8f4e40ce25bf3d95947e21772089ae403e3e3`](https://github.com/chrissherlock/entry/commit/a6e8f4e40ce25bf3d95947e21772089ae403e3e3) — `docs(specs): add IFRS and AASB conformance specification (#1337)`; source implementation files and module registry were checked against this main baseline.  
+**Entry baseline:** `main` at [`aef5bf39460584fbeadbb848538e4691efc0c142`](https://github.com/chrissherlock/entry/commit/aef5bf39460584fbeadbb848538e4691efc0c142) — current-main source and registry refresh after the 2 January lifecycle/security/integration merges.  
 **Audit type:** Repository evidence review; not a production certification  
 **Competitor assessments supported:** [SAP Business Suite](sap.md), [Oracle NetSuite](oracle-netsuite.md)
 
@@ -16,18 +16,18 @@ The registry's current module-level completeness and verification summary is:
 | Entry.Core | Partial | Unverified | [#1329](https://github.com/chrissherlock/entry/issues/1329) | Platform foundations exist; end-to-end capability and assurance reconciliation remains open |
 | Books | Partial | Unverified | [#1029](https://github.com/chrissherlock/entry/issues/1029) | Substantial ledger, posting, reporting, tax and FX capabilities; broader Books lifecycle remains open |
 | Receivables | Partial | Unverified | [#1031](https://github.com/chrissherlock/entry/issues/1031) | Customer, invoice, adjustment, cash application and collections foundations; remaining workflows require reconciliation |
-| Payables | Partial | Unverified | [#1030](https://github.com/chrissherlock/entry/issues/1030) | Supplier, matching, invoice and payment-batch handoff; settlement lifecycle remains incomplete |
+| Payables | Implemented | Verified | [#1030](https://github.com/chrissherlock/entry/issues/1030) — closed | Supplier and bank-detail controls, PO/receipt lifecycle, invoice matching/exceptions, payment-batch approval, Treasury handoff, settlement/return state, scoped reconciliation, reporting and route authority; deferred #1115, #1042 and #1054 boundaries remain explicit |
 | Treasury | Partial | Unverified | [#1032](https://github.com/chrissherlock/entry/issues/1032) | Bank statements, feeds, cash, payments and reconciliation exist; some settlement paths remain incomplete |
 | Stock | Implemented | Verified | [#1036](https://github.com/chrissherlock/entry/issues/1036) — closed | Perpetual inventory, FIFO/WAC, warehouse/UoM, landed cost, stocktake and Books integration are verified within the registry's stated scope |
-| Assets | Partial | Unverified | [#1038](https://github.com/chrissherlock/entry/issues/1038) | Asset register, acquisition, depreciation and disposal foundations; complete workflow verification remains open |
-| Projects | Partial | Unverified | [#1039](https://github.com/chrissherlock/entry/issues/1039) | WBS/job costing, time/expense, WIP and PoC foundations; broader project lifecycle remains open |
+| Assets | Implemented | Verified | [#1038](https://github.com/chrissherlock/entry/issues/1038) — closed | Fixed-asset lifecycle, depreciation/impairment/disposal authority and book/entity-scoped control reconciliation; mounted Projects CIP and Leasing ROU integration paths are also present |
+| Projects | Implemented | Verified | [#1039](https://github.com/chrissherlock/entry/issues/1039) — closed | Project/WBS lifecycle, persisted status history, guarded closure/cancellation, book-scoped WIP reconciliation and approved CIP commissioning into Assets |
 | Payroll (Entry.Pay) | Partial | Unverified | [#1035](https://github.com/chrissherlock/entry/issues/1035) | Gross-to-net and Books journal workflows exist; full statutory payroll and HCM breadth are not claimed |
 | Loans | Implemented | Verified | [#1033](https://github.com/chrissherlock/entry/issues/1033) — closed | Facilities, interest, repayments, lender reconciliation, AASB 9 modification, disclosures and Books contracts verified within the stated scope |
-| Leases (Entry.Lease) | Partial | Unverified | [#1034](https://github.com/chrissherlock/entry/issues/1034) | Commercial/novated lifecycle and event-specific accounting exist; full module verification remains open |
+| Leases (Entry.Lease) | Implemented | Verified | [#1034](https://github.com/chrissherlock/entry/issues/1034) — closed | Commercial/novated lease lifecycle and accounting scope, worker lifecycle reliability and production Leasing-to-Assets ROU synchronisation (#1113) |
 | Investments | Partial | Unverified | [#1040](https://github.com/chrissherlock/entry/issues/1040) | Stage 1 trades, FIFO tax lots and settlement foundations; distributions/corporate actions and later stages remain incomplete |
 | Tax | Partial | Unverified | [#1037](https://github.com/chrissherlock/entry/issues/1037) | Workpapers, GST/BAS-related calculations and FBT/CGT support exist across Books and Tax; Tax is not a GL posting authority |
 
-**Count:** 2 of 13 registry entries are marked implemented/verified; 11 of 13 are partial/unverified. This is a module-level registry count, not a count of individual features. Many workflows inside a partial module already have meaningful source and test coverage.
+**Count:** 6 of 13 registry entries are marked implemented/verified (Payables, Leases, Loans, Stock, Assets and Projects); 7 of 13 remain partial/unverified (Core, Books, Receivables, Payroll, Treasury, Tax and Investments). This is a module-level registry count, not a count of individual features. Many workflows inside partial modules already have meaningful source and test coverage.
 
 The registry itself explicitly says module-level completeness is conservative and that the workflow-level implementation status belongs in the accounting posting rules register. Therefore neither “11 modules are incomplete” nor “only Stock and Loans work” would be a fair reading.
 
@@ -179,44 +179,33 @@ Important qualification:
 - `STOCK_INVENTORY_COST_REVALUED` is staged and excluded from the default production dispatcher; delivery requires explicit opt-in. A supported Books handler is not the same as default production delivery.
 - The current warehouse engine and inventory costing capabilities should not be conflated with advanced manufacturing execution, MRP, quality management or global supply-chain planning.
 
-### 3.6 Assets — asset accounting lifecycle, not enterprise asset management
+### 3.6 Assets — verified fixed-asset lifecycle, not enterprise asset management
 
 **Primary source:** `apps/assets/service.js`, Assets database and outbox.  
-**Registry:** partial / unverified.  
-**Existing owner:** #1038.
+**Registry:** implemented / verified within the declared fixed-asset scope.  
+**Existing owner:** #1038 (closed).
 
-Source-backed capabilities include asset records, acquisition/capitalisation, straight-line and diminishing-value depreciation, and disposal. Books handles `ASSET_CAPITALIZED`, `ASSET_DEPRECIATION_POSTED` and multi-line `ASSET_DISPOSED` payloads with cost, accumulated depreciation, proceeds, disposal costs and gain/loss.
+Source-backed capabilities include asset records, acquisition/capitalisation, straight-line and diminishing-value depreciation, impairment, disposal and scoped control-balance reconciliation. Route authority now requires the appropriate approval capability for depreciation, impairment, disposal and reversal. Projects CIP commissioning creates sourced fixed assets through the mounted #1114 workflow; Leasing ROU synchronisation is wired through the mounted #1113 workflow.
 
-Representative tests:
-- `test/integration/modules/assets/assets-register-depreciation.test.js`
-- `test/integration/modules/assets/asset-disposal-outbox.test.js`
-- `test/integration/cross-module/wave3-assets-stock-lifecycle.test.js`
-- `test/integration/cross-module/layer4-projects-investments-assets-integration.test.js`
+Representative prior test inventory remains relevant, with the merged #1038/#1113/#1114 work adding lifecycle, two-book reconciliation, mounted CIP and ROU synchronisation coverage. The exact merged PR verification records should be consulted for the latest test commands.
 
 Qualification:
-- The producer and receiver disposal tests are separate; the reviewed evidence did not establish one mounted HTTP test driving disposal end-to-end through the Assets dispatcher into Books.
-- Fixed-asset accounting is not SAP EAM / enterprise maintenance management: work orders, preventive maintenance, condition monitoring, reliability and spare-parts maintenance are not established as Entry capabilities.
+- Fixed-asset accounting and capitalisation are not SAP EAM / enterprise maintenance management: work orders, preventive maintenance, condition monitoring, reliability and spare-parts maintenance are not established as Entry capabilities.
 
-### 3.7 Projects — project costing and WIP foundations, not full PSA
+### 3.7 Projects — verified project/WBS lifecycle and scoped WIP, not full PSA
 
 **Primary source:** `apps/projects/service.js`, `apps/projects/job-costing.js`, Projects database/outbox.  
-**Registry:** partial / unverified.  
-**Existing owner:** #1039; declared-only capitalisation event relates to #1114.
+**Registry:** implemented / verified within the declared project/WBS scope.  
+**Existing owner:** #1039 (closed); CIP commissioning is integrated through #1114.
 
 Source-backed capabilities:
-- WBS/job costing, time and expense capture, project profitability.
-- Source-linked `PROJECT_COST_ALLOCATED` v2.
-- `PROJECT_BILLABLE_WIP_ACCUMULATED`, `PROJECT_BILLABLE_WIP_RELEASED` and `PROJECT_POC_REVALUED`.
-- Books validates source posting and amounts rather than accepting producer-supplied journal lines.
-
-Representative tests:
-- `test/integration/modules/projects/projects-wbs-job-costing.test.js`
-- `test/integration/modules/projects/job-costing-time-entry.test.js`
-- `test/integration/modules/projects/projects-profitability-service.test.js`
-- `test/integration/cross-module/projects-books-ac03-production-boundary.test.js`
+- WBS/job costing, time and expense capture, project profitability and project/WBS amendment history.
+- Persisted status history and bounded lifecycle transitions, with closure/cancellation mutation guards.
+- Book/entity/ledger/as-of scoped WIP reconciliation through the Books bridge.
+- Approved CIP commissioning with maker-checker approval, source-cost snapshot/version validation, idempotent recovery, sourced Assets creation and validated Books transfer.
 
 Qualification:
-- `PROJECT_WIP_RECOGNIZED` is retired; `PROJECT_ASSET_CAPITALIZED` remains declared-only. Project costing and PoC foundations are not equivalent to a full professional-services automation suite with resource staffing, utilisation, skills, capacity and end-to-end contract billing.
+- Project costing and controlled capital commissioning are not equivalent to a full professional-services automation suite with resource staffing, utilisation, skills, capacity, portfolio optimisation and complete contract billing.
 
 ### 3.8 Payroll — gross-to-net and posting foundation, statutory completeness unclaimed
 
@@ -256,22 +245,17 @@ Representative tests:
 Qualification:
 - This is a meaningful verified specialist domain. It does not establish parity with a universal lending origination, underwriting, consumer loan servicing, collections and securitisation platform.
 
-### 3.10 Leases — commercial and novated lease lifecycle, module-level assurance still open
+### 3.10 Leases — verified commercial and novated lifecycle, with production ROU asset synchronisation
 
 **Primary source:** `apps/leasing/service.js`, `apps/leasing/accounting-engine.js`, Leasing database and outbox.  
-**Registry:** partial / unverified.  
-**Existing owner:** #1034.
+**Registry:** implemented / verified within the declared lease lifecycle scope.  
+**Existing owner:** #1034 (closed); production ROU-to-Assets integration is #1113 (merged).
 
-Source-backed lifecycle includes lease acceptance/commencement, schedules, modifications, rate adjustments, casualty/early termination/expiry/disposal paths and specific novated-lease opening/reversal events. Books has fixed handlers for `LEASE_NOVATED_OPENING_RECORDED` and `LEASE_NOVATED_OPENING_REVERSED`.
-
-Representative tests:
-- `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js`
-- `test/integration/cross-module/entry-erp-leases-extraction.test.js`
-- The available cross-module integration evidence includes `test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js` and `test/integration/cross-module/entry-erp-leases-extraction.test.js`; module-level completeness remains unverified.
+Source-backed lifecycle includes lease acceptance/commencement, schedules, modifications, rate adjustments, casualty/early termination/expiry/disposal paths and specific novated-lease opening/reversal events. The production ROU synchronisation path calls the tenant Assets service through a mounted dispatch route, persists source identity, scope, version, attempts and outcome, and handles equal-version replay, stale-version rejection, modification and termination updates.
 
 Qualification:
-- Legacy event handlers are not proof that every event is emitted by a current producer. Payroll deductions and packaging-pool movements have distinct operational and accounting meanings; do not infer an employer GL posting from operational profile records.
-- The module remains partial/unverified in the registry.
+- This is a verified specialist lease lifecycle and ROU register integration, not a complete global lease-administration, contract sourcing or portfolio-risk suite.
+- Payroll deductions and packaging-pool movements retain distinct operational and accounting meanings; do not infer an employer GL posting from operational profile records.
 
 ### 3.11 Investments — Stage 1 trading and tax-lot foundation
 
@@ -597,7 +581,7 @@ The current main branch materially advances the cross-module audit and provenanc
 
 The canonical specification is [Business Action Lineage and Reporting](../specs/business-action-lineage-and-reporting.md); the accepted architecture decision is [ADR-0041](../adr/0041-business-action-lineage-registry-and-report.md). The implementation is a meaningful improvement to Entry's auditability, explainability and initiating-principal lineage. It should replace the older blanket statement that initiating-human provenance is not durably linked to cross-module reporting.
 
-**Important acceptance qualification:** #1127 is still open at **4/5 verified gates (80%)**. AC-01 through AC-04 are verified; AC-05.1 is now correctly marked NOT VERIFIED. The #1406 test `test/integration/core/business-action-lineage-report.test.js` manually creates in-memory registry/evidence rows with `registerBusinessActionEvidence()`. It validates report assembly, access filtering and outcome aggregation, but does not initiate a mounted module HTTP action, dispatch the real persisted module outbox, invoke the Books receiver, or reconcile actual module and Books database records. That real mounted end-to-end proof remains required.
+**Acceptance qualification:** PR #1408 closes the former synthetic-evidence limitation by testing mounted Payables and Stock requests through real outbox delivery, Books inbox/journal reconciliation and action-report navigation. The 7 targeted lineage tests passed; the broader audit/outbox/Payables regression run passed 68 tests; compatibility passed 19/19; lint and AI-directive lint passed; exact-head CI passed 22/22. The issue is closed at 5/5 verified. This evidence covers the tested representative workflows, not every module, adapter or external integration.
 
 Additional known limitations in the normative specification:
 - Background workers without an active business-action context create independent system actions unless the causal ID is explicitly supplied.
