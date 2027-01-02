@@ -500,6 +500,7 @@ export function ensureStockAppSchema(db) {
       effective_date        TEXT NOT NULL,
       payload_json          TEXT NOT NULL,
       payload_sha256        TEXT NOT NULL,
+      trace_context_json    TEXT,
       status                TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'delivered', 'failed', 'dead_letter')),
       attempts              INTEGER NOT NULL DEFAULT 0,
       payables_receipt_id   INTEGER,
@@ -528,5 +529,7 @@ export function openStockDatabase(dbPath) {
     db.exec('PRAGMA journal_mode = WAL;');
   }
   ensureStockAppSchema(db);
+  const receiptCols = new Set(db.prepare('PRAGMA table_info(stock_payables_receipt_outbox)').all().map((c) => c.name));
+  if (!receiptCols.has('trace_context_json')) db.exec('ALTER TABLE stock_payables_receipt_outbox ADD COLUMN trace_context_json TEXT');
   return db;
 }

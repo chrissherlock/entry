@@ -15,7 +15,7 @@
  */
 
 import crypto from 'node:crypto';
-import { createBooksOutboxAdapter, dispatchSharedOutbox, attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
+import { createBooksOutboxAdapter, dispatchSharedOutbox, attachOutboxProvenance, ensureOutboxTraceContextColumn } from '../../packages/shared-outbox/index.js';
 import {
   withTransaction,
   utcNowIso,
@@ -92,6 +92,8 @@ export function createLeasingOutboxPersistenceAdapter(db, { workerId = 'shared-l
         db.exec('ALTER TABLE outbox_events ADD COLUMN lease_token TEXT DEFAULT NULL');
         columns.add('lease_token');
       }
+      ensureOutboxTraceContextColumn(db, 'outbox_events');
+      columns = new Set(db.prepare('PRAGMA table_info(outbox_events)').all().map((column) => column.name));
       return new Set(columns);
     },
     recoverExhausted({ now, maxAttempts: requestedMax }) {

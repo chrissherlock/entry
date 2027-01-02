@@ -8,7 +8,7 @@
  */
 
 import crypto from 'node:crypto';
-import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
+import { withTransaction, utcNowIso, serializeCurrentTraceContext } from '../../packages/shared-runtime/index.js';
 import { attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { parseTreasuryStatementCsv, TreasuryStatementCsvError } from './statement-csv.js';
 
@@ -1316,14 +1316,15 @@ export function createTreasuryService(db) {
         const outbox = db.prepare(`
           INSERT INTO treasury_remittance_outbox (
             idempotency_key, source_event_id, event_type, aggregate_id, entity_id, ledger_id,
-            effective_date, external_ref, description, payload_json, status
-          ) VALUES (?, ?, 'PROVIDER_REMITTANCE_ACKNOWLEDGED', ?, ?, ?, ?, ?, ?, ?, 'pending')
+            effective_date, external_ref, description, payload_json, trace_context_json, status
+          ) VALUES (?, ?, 'PROVIDER_REMITTANCE_ACKNOWLEDGED', ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
         `).run(
           idempotencyKey, eventId, Number(allocation.id), entity, ledger,
           String(row.valueDate), String(allocation.source_reference),
           'Provider remittance for ' + allocation.agreement_id + ' / ' + allocation.component_type,
           JSON.stringify({ eventType: 'PROVIDER_REMITTANCE_ACKNOWLEDGED', schemaVersion: 1,
-            producerModule: 'entry.treasury', entityId: entity, ledgerId: ledger, eventId, idempotencyKey, payload })
+            producerModule: 'entry.treasury', entityId: entity, ledgerId: ledger, eventId, idempotencyKey, payload }),
+          serializeCurrentTraceContext()
         );
         const outboxId = Number(outbox.lastInsertRowid);
         db.prepare("UPDATE treasury_payment_allocations SET status = 'SETTLED', outbox_event_id = ? WHERE id = ? AND status = 'ALLOCATED'")
@@ -1514,11 +1515,12 @@ export function createTreasuryService(db) {
       const outbox = db.prepare(`
         INSERT INTO treasury_remittance_outbox (
           idempotency_key, source_event_id, event_type, aggregate_id, entity_id, ledger_id,
-          effective_date, external_ref, description, payload_json, status
-        ) VALUES (?, ?, 'PROVIDER_REMITTANCE_REVERSED', ?, ?, ?, ?, ?, ?, ?, 'pending')
+          effective_date, external_ref, description, payload_json, trace_context_json, status
+        ) VALUES (?, ?, 'PROVIDER_REMITTANCE_REVERSED', ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
       `).run(
         idempotencyKey, eventId, Number(allocation.id), entity, ledger, String(row.valueDate),
-        String(row.externalRef), 'Provider remittance reversal: ' + cleanReason, JSON.stringify(envelope)
+        String(row.externalRef), 'Provider remittance reversal: ' + cleanReason, JSON.stringify(envelope),
+        serializeCurrentTraceContext()
       );
       const outboxId = Number(outbox.lastInsertRowid);
       db.prepare(`

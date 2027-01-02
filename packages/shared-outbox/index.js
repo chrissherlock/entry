@@ -118,8 +118,20 @@ export function ensureOutboxProvenanceColumn(db, tableName) {
  * newly inserted outbox row inside the caller's active transaction (#1102).
  * Write-once: refuses to overwrite an existing `initiating_provenance_json`.
  */
+export function ensureOutboxTraceContextColumn(db, tableName) {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(tableName || ''))) {
+    throw new Error('Valid outbox table name is required.');
+  }
+  const columns = getTableColumns(db, tableName);
+  if (!columns.has('trace_context_json')) {
+    try { db.exec(`ALTER TABLE ${tableName} ADD COLUMN trace_context_json TEXT`); }
+    catch (error) { if (!/duplicate column name/i.test(String(error?.message || error))) throw error; }
+  }
+}
+
 export function attachOutboxProvenance(db, tableName, outboxRowId, actor = null, options = {}) {
   ensureOutboxProvenanceColumn(db, tableName);
+  ensureOutboxTraceContextColumn(db, tableName);
   const rowId = Number(outboxRowId);
   if (!Number.isSafeInteger(rowId) || rowId <= 0) return null;
   const serialized = serializeProvenanceEnvelope(actor, {
@@ -129,6 +141,20 @@ export function attachOutboxProvenance(db, tableName, outboxRowId, actor = null,
   db.prepare(
     `UPDATE ${tableName} SET initiating_provenance_json = ? WHERE id = ? AND (initiating_provenance_json IS NULL OR initiating_provenance_json = '')`
   ).run(serialized, rowId);
+  const currentTrace = getCurrentTraceContext();
+  if (currentTrace?.traceId) {
+    const traceJson = JSON.stringify({
+      traceId: currentTrace.traceId,
+      upstreamTraceId: currentTrace.upstreamTraceId || null,
+      requestId: currentTrace.requestId || null,
+      spanId: currentTrace.spanId || null,
+      parentSpanId: currentTrace.parentSpanId || null,
+      context: currentTrace.context || {},
+    });
+    db.prepare(
+      `UPDATE ${tableName} SET trace_context_json = COALESCE(NULLIF(trace_context_json, ''), ?) WHERE id = ?`
+    ).run(traceJson, rowId);
+  }
   return serialized;
 }
 
@@ -179,6 +205,11 @@ function ensureLeaseColumns(db, tableName, leaseTokenColumn, leaseExpiresAtColum
   }
   if (!columns.has('initiating_provenance_json')) {
     try { db.exec(`ALTER TABLE ${tableName} ADD COLUMN initiating_provenance_json TEXT`); }
+    catch (error) { if (!/duplicate column name/i.test(String(error?.message || error))) throw error; }
+    columns = getTableColumns(db, tableName);
+  }
+  if (!columns.has('trace_context_json')) {
+    try { db.exec(`ALTER TABLE ${tableName} ADD COLUMN trace_context_json TEXT`); }
     catch (error) { if (!/duplicate column name/i.test(String(error?.message || error))) throw error; }
     columns = getTableColumns(db, tableName);
   }
@@ -515,6 +546,7 @@ async function dispatchSharedOutboxInContext(
   const hasLastError = cols.has('last_error');
   const hasAttempts = cols.has('attempts');
   const hasAggregateId = cols.has('aggregate_id');
+  const hasTraceContextJson = cols.has('trace_context_json');
   if (!authHeaders || typeof authHeaders !== 'object' || Array.isArray(authHeaders)) throw new Error('authHeaders must be a plain header object.');
   const reservedHeaders = new Set(['content-type', 'x-requested-with', 'idempotency-key', 'x-request-id', 'x-trace-id', 'x-entity-id', 'x-ledger-id', 'x-entry-module-auth', 'x-entry-provenance-auth', 'x-module-guid']);
   for (const name of Object.keys(authHeaders)) if (reservedHeaders.has(String(name).toLowerCase())) throw new Error(`authHeaders cannot override reserved header: ${name}`);
@@ -563,8 +595,28 @@ async function dispatchSharedOutboxInContext(
     });
     if (!evt) continue;
     const requestId = `${requestPrefix}_${crypto.randomBytes(6).toString('hex')}`;
-    await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.event_type }, async (setSpanOutcome) => {
-    recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.event_type, deliveryRequestId: requestId });
+    let storedTraceContext = null;
+    try {
+      const parsedTrace = evt.trace_context_json ? JSON.parse(evt.trace_context_json) : null;
+      if (parsedTrace && /^[a-f0-9]{32}$/i.test(String(parsedTrace.traceId || ''))) {
+        storedTraceContext = parsedTrace;
+      }
+    } catch { storedTraceContext = null; }
+    const rowParentTrace = storedTraceContext || getCurrentTraceContext() || traceContext;
+    await runWithTraceContext(null, rowParentTrace, async () => {
+    const rowTraceContext = getCurrentTraceContext() || rowParentTrace;
+    const persistTraceJson = hasTraceContextJson && rowTraceContext?.traceId
+      ? JSON.stringify({
+          traceId: rowTraceContext.traceId,
+          upstreamTraceId: rowTraceContext.upstreamTraceId || storedTraceContext?.upstreamTraceId || null,
+          requestId: rowTraceContext.requestId || null,
+          spanId: rowTraceContext.spanId || null,
+          parentSpanId: rowTraceContext.parentSpanId || null,
+          context: rowTraceContext.context || storedTraceContext?.context || {},
+        })
+      : null;
+    await runWithCurrentTraceSpan('outbox.delivery', { outboxEventId: Number(evt.id), eventType: evt.event_type, attempt: Number(evt.attempts || 0), traceId: rowTraceContext?.traceId || null }, async (setSpanOutcome) => {
+    recordCurrentTraceEvent('outbox.event.dispatch.started', { outboxEventId: Number(evt.id), eventType: evt.event_type, deliveryRequestId: requestId, attempt: Number(evt.attempts || 0) });
     let responseBody = null;
 
     const idemKey = String(evt.idempotency_key || `${requestPrefix}_${evt.id}`);
@@ -584,6 +636,7 @@ async function dispatchSharedOutboxInContext(
       if (hasLastError) { setParts.push('last_error = ?'); params.push(`Malformed payload_json: ${parseErr.message}`.slice(0, 500)); }
       if (hasNextRetry) setParts.push('next_retry_at = NULL');
       if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
+      if (persistTraceJson) { setParts.push('trace_context_json = ?'); params.push(persistTraceJson); }
       setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
       const acknowledged = activePersistence.updateClaimed({
         id: evt.id, leaseToken: evt._leaseToken, assignments: setParts, values: params,
@@ -609,7 +662,7 @@ async function dispatchSharedOutboxInContext(
       let body;
       const controller = new AbortController();
       evt._timeout = setTimeout(() => controller.abort(new Error('Outbox delivery request timed out.')), timeoutMs);
-      res = await activeAdapter.deliver({ event: evt, payload, rawPayloadJson: evt.payload_json, requestId, idempotencyKey: idemKey, sourceSystem, moduleGuid, traceContext, authHeaders, fetchImpl, signal: controller.signal, entityId, ledgerId, externalRef, description, effectiveDate: evt.effective_date });
+      res = await activeAdapter.deliver({ event: evt, payload, rawPayloadJson: evt.payload_json, requestId, idempotencyKey: idemKey, sourceSystem, moduleGuid, traceContext: rowTraceContext || traceContext, authHeaders, fetchImpl, signal: controller.signal, entityId, ledgerId, externalRef, description, effectiveDate: evt.effective_date });
       if (!res || typeof res !== 'object' || typeof res.ok !== 'boolean') throw new Error('Outbox adapter deliver() must return { ok, status, body }.');
       body = res.body ?? null;
       responseBody = body;
@@ -638,6 +691,7 @@ async function dispatchSharedOutboxInContext(
         setParts.push('last_error = ?');
         params.push(Object.prototype.hasOwnProperty.call(activeAdapter, 'clearLastErrorValue') ? activeAdapter.clearLastErrorValue : '');
       }
+      if (persistTraceJson) { setParts.push('trace_context_json = ?'); params.push(persistTraceJson); }
       setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
       const acknowledged = activePersistence.updateClaimed({
         id: evt.id, leaseToken: evt._leaseToken, assignments: setParts, values: params,
@@ -699,6 +753,7 @@ async function dispatchSharedOutboxInContext(
         if (hasNextRetry) { setParts.push('next_retry_at = ?'); params.push(nextRetryAt); }
         if (hasRequestId) { setParts.push('request_id = ?'); params.push(requestId); }
         if (hasResponseJson) { setParts.push('response_json = ?'); params.push(responseBody === null ? null : JSON.stringify(responseBody)); }
+        if (persistTraceJson) { setParts.push('trace_context_json = ?'); params.push(persistTraceJson); }
         setParts.push(`${claimTokenColumn} = NULL`, `${claimExpiryColumn} = NULL`);
         return activePersistence.updateClaimed({
           id: evt.id, leaseToken: evt._leaseToken, assignments: setParts, values: params,
@@ -725,6 +780,7 @@ async function dispatchSharedOutboxInContext(
     } finally {
       if (evt._timeout) clearTimeout(evt._timeout);
     }
+    });
     });
   }
 

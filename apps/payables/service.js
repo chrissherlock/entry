@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import { dispatchSharedOutbox, attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 import { signModuleDispatchHeader } from '../../packages/shared-config/index.js';
-import { getCurrentTraceContext } from '../../packages/shared-runtime/index.js';
+import { getCurrentTraceContext, serializeCurrentTraceContext } from '../../packages/shared-runtime/index.js';
 import {
   PAYABLES_CAPITAL_PURCHASE_CONTRACT_VERSION,
   validatePayablesCapitalPurchaseRequest,
@@ -833,12 +833,12 @@ export function createPayablesService(db) {
         INSERT INTO payables_treasury_handoffs (
           idempotency_key, handoff_event_id, batch_id, payment_item_id, invoice_id, supplier_id,
           entity_id, ledger_id, amount_cents, currency, payload_json, payload_sha256,
-          status, released_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+          trace_context_json, status, released_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
       `).run(
         idempotencyKey, handoffEventId, Number(batch.id), Number(item.id), Number(invoice.id), Number(supplier.id),
         cleanEntity, Number(ledgerId), Number(item.amountCents), payload.currency,
-        payloadJson, payloadSha256, releaser
+        payloadJson, payloadSha256, serializeCurrentTraceContext(), releaser
       );
 
       return {
@@ -885,6 +885,7 @@ export function createPayablesService(db) {
 
     const results = [];
     for (const row of pending) {
+      const rowTrace = (() => { try { const p = row.trace_context_json ? JSON.parse(row.trace_context_json) : null; return p && /^[a-f0-9]{32}$/i.test(String(p.traceId || '')) ? p : null; } catch { return null; } })() || dispatchTrace;
       const payload = JSON.parse(row.payload_json);
       const delivery = {
         handoffId: Number(row.id),
@@ -896,7 +897,7 @@ export function createPayablesService(db) {
       try {
         let ack;
         if (typeof deliverFn === 'function') {
-          ack = await deliverFn(delivery);
+          ack = await deliverFn(delivery, { traceContext: rowTrace });
         } else {
           const signature = signModuleDispatchHeader({
             moduleKey: 'entry.books.ap',
@@ -909,7 +910,7 @@ export function createPayablesService(db) {
             'X-Entry-Module-Key': 'entry.books.ap',
             'X-Module-Guid': String(moduleGuid || ''),
             'X-Idempotency-Key': row.idempotency_key,
-            ...(dispatchTrace?.traceId ? { 'X-Trace-Id': dispatchTrace.traceId } : {}),
+            ...(rowTrace?.traceId ? { 'X-Trace-Id': rowTrace.traceId } : {}),
             'X-Entry-Module-Auth': signature,
           };
           const response = await fetchImpl(`${String(treasuryBaseUrl).replace(/\/+$/, '')}/treasury/api/v1/payables-handoffs`, {
@@ -1303,8 +1304,8 @@ export function createPayablesService(db) {
           INSERT INTO payables_capital_purchase_outbox (
             idempotency_key, event_type, invoice_id, invoice_line_ref, supplier_id,
             entity_id, ledger_id, effective_date, currency, net_amount_cents,
-            tax_cents, tax_treatment, asset_class, allocation_mode, payload_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            tax_cents, tax_treatment, asset_class, allocation_mode, payload_json, trace_context_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           idem,
@@ -1322,6 +1323,7 @@ export function createPayablesService(db) {
           payload.assetClass,
           mode,
           JSON.stringify(payload),
+          serializeCurrentTraceContext(),
         );
       const outboxId = Number(info.lastInsertRowid);
 
@@ -1403,10 +1405,10 @@ export function createPayablesService(db) {
           INSERT INTO payables_capital_purchase_outbox (
             idempotency_key, event_type, invoice_id, invoice_line_ref, supplier_id,
             entity_id, ledger_id, effective_date, currency, net_amount_cents,
-            tax_cents, tax_treatment, asset_class, allocation_mode, payload_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'NONE', 'REVERSAL', 'SINGLE_ASSET', ?)
+            tax_cents, tax_treatment, asset_class, allocation_mode, payload_json, trace_context_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'NONE', 'REVERSAL', 'SINGLE_ASSET', ?, ?)
         `)
-        .run(idem, payload.eventType, inv.id, lineRef, inv.supplierId, inv.bookId, inv.ledgerId, payload.effectiveDate, inv.currency, JSON.stringify(payload));
+        .run(idem, payload.eventType, inv.id, lineRef, inv.supplierId, inv.bookId, inv.ledgerId, payload.effectiveDate, inv.currency, JSON.stringify(payload), serializeCurrentTraceContext());
       const outboxId = Number(info.lastInsertRowid);
 
       return { deduplicated: false, outboxId, idempotencyKey: idem, status: 'pending', payload };
@@ -1459,6 +1461,7 @@ export function createPayablesService(db) {
 
     const results = [];
     for (const row of rows) {
+      const rowTrace = (() => { try { const p = row.trace_context_json ? JSON.parse(row.trace_context_json) : null; return p && /^[a-f0-9]{32}$/i.test(String(p.traceId || '')) ? p : null; } catch { return null; } })() || dispatchTrace;
       const payload = JSON.parse(row.payload_json);
       const sig = signModuleDispatchHeader({
         moduleKey: 'entry.books.ap',
@@ -1471,14 +1474,14 @@ export function createPayablesService(db) {
         'X-Entry-Module-Key': 'entry.books.ap',
         'X-Module-Guid': String(moduleGuid || ''),
         'X-Idempotency-Key': row.idempotency_key,
-        ...(dispatchTrace?.traceId ? { 'X-Trace-Id': dispatchTrace.traceId } : {}),
+        ...(rowTrace?.traceId ? { 'X-Trace-Id': rowTrace.traceId } : {}),
         'X-Entry-Module-Auth': sig,
       };
 
       try {
         let resp;
         if (typeof sendToAssets === 'function') {
-          resp = await sendToAssets({ payload, headers: signedHeaders });
+          resp = await sendToAssets({ payload, headers: signedHeaders, traceContext: rowTrace });
         } else {
           if (!assetsBaseUrl) {
             throw new PayablesError('assetsBaseUrl or sendToAssets adapter is required.', 500, 'ASSETS_ENDPOINT_UNCONFIGURED');
