@@ -174,6 +174,10 @@ Treat these as **absent from the current product map**, not automatically as app
 The detailed source paths, test references, event/receiver-only distinctions and current issue ownership are in [entry-capability-audit.md](entry-capability-audit.md). The test inventory was inspected but tests were not re-executed as part of this audit. Do not claim fresh test execution or production certification.
 
 
+### Current platform-security evidence update
+
+The current-main refresh adds module-owned action-authority policy files and route-level enforcement across all eleven extracted satellite modules, supported by the closed #1137 workstream and a route-authority contract test. This strengthens Entry's least-privilege/API governance position, but does not imply complete business-process parity or full end-to-end security assurance. A narrow reverse-direction assertion defect in that contract test is separately tracked by [#1404](https://github.com/chrissherlock/entry/issues/1404); until fixed and verified, do not claim the test proves complete bidirectional policy/route parity.
+
 ### Financial reporting standards and statutory compliance
 
 A critical qualification applies to the Books comparison. Entry's own [IFRS & AASB Conformance Specification](../specs/ifrs-and-aasb-conformance.md), under [#1337](https://github.com/chrissherlock/entry/issues/1337), explicitly states that Entry is **not currently conformant with IFRS or AASB** at its declared `631c85a4` baseline. It records 0 standards complete, 17 partial, 23 non-conformant and 14+ requiring scope decisions.
