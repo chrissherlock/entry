@@ -22,7 +22,10 @@ import {
   mountStandardModuleEndpoints,
   resolveTrustedErpBooksBaseUrl,
   UntrustedServiceUrlError,
+  verifyModuleDispatchHeader,
 } from '../../packages/shared-config/index.js';
+import { evaluateCrossModuleAuthority } from '../../src/models/shared/cross-module-security.js';
+import { dispatchStockProjectMaterialCosts } from './project-material-cost-bridge.js';
 import { dispatchStockInventoryOutbox } from './outbox-dispatcher.js';
 import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
 import { mapOutboxRecoveryRows } from '../../packages/shared-outbox/recovery.js';
@@ -686,6 +689,103 @@ export function createStockApp({
       return res.status(out.idempotentReplay ? 200 : 201).json(out);
     } catch (err) {
       return handleWhErr(res, err);
+    }
+  });
+
+  router.get('/api/v1/project-material-requests', requireAuth, requireStockMovementViewer, (req, res) => {
+    try {
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const ctx = getStockContext(req);
+      res.json({ requests: ctx.service.listProjectMaterialRequests({ ledgerId }) });
+    } catch (err) {
+      return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_PROJECT_MATERIAL_REQUEST_LIST_FAILED' });
+    }
+  });
+
+  router.post('/api/v1/internal/project-material-requests', (req, res) => {
+    try {
+      const idempotencyKey = String(req.headers['idempotency-key'] || req.body?.idempotencyKey || '').trim();
+      const moduleGuid = String(req.headers['x-module-guid'] || '').trim().toLowerCase();
+      const validHmac = verifyModuleDispatchHeader(req.headers['x-entry-module-auth'], {
+        moduleKey: 'entry.projects',
+        moduleGuid,
+        idempotencyKey,
+      });
+      if (!validHmac) {
+        return res.status(403).json({
+          error: 'Valid Entry.Projects X-Entry-Module-Auth HMAC proof is required.',
+          code: 'UNTRUSTED_PROJECTS_PRODUCER',
+        });
+      }
+      const decision = evaluateCrossModuleAuthority({
+        envelopeHeader: req.headers['x-entry-security-envelope'] || '',
+        legacyModuleAuthHeader: '',
+        expectedRecipientModule: 'entry.stock',
+        expectedCapability: 'stock:material_request:consume',
+        producerModule: 'entry.projects',
+        producerGuid: moduleGuid,
+        idempotencyKey,
+        tenantErpGuid: req.identityContext?.tenantErpGuid || req.system?.erpGuid || '',
+        ledgerId: req.body?.ledgerId === undefined || req.body?.ledgerId === null ? null : Number(req.body.ledgerId),
+        transport: 'async',
+        allowLegacyV1: false,
+      });
+      if (!decision.allowed) {
+        return res.status(403).json({
+          error: decision.reason,
+          code: 'UNTRUSTED_PROJECTS_PRODUCER',
+        });
+      }
+      req.crossModuleAuth = decision;
+      const ctx = getStockContext(req);
+      const result = ctx.service.ingestProjectMaterialRequest({ ...(req.body ?? {}), idempotencyKey });
+      return res.status(result.idempotentReplay ? 200 : 201).json(result);
+    } catch (err) {
+      return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_PROJECT_MATERIAL_REQUEST_FAILED' });
+    }
+  });
+
+  router.get('/api/v1/project-material-costs', requireAuth, requireStockMovementViewer, (req, res) => {
+    try {
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const ctx = getStockContext(req);
+      res.json({
+        attributions: ctx.service.listProjectMaterialAttributions({
+          ledgerId,
+          status: req.query.status || '',
+        }),
+      });
+    } catch (err) {
+      return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_PROJECT_MATERIAL_COST_LIST_FAILED' });
+    }
+  });
+
+  router.post('/api/v1/project-material-costs/dispatch', requireAuth, requireStockOutboxReleaser, async (req, res) => {
+    try {
+      const { stockDb } = getStockContext(req);
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const moduleGuid = assertTrustedStockModuleGuid(req);
+      const baseUrl = String(process.env.ENTRY_PROJECTS_BASE_URL || '').trim()
+        || `${resolveTrustedErpBooksBaseUrl(req)}/projects`;
+      const authHeaders = {};
+      if (req.headers.cookie) authHeaders.Cookie = req.headers.cookie;
+      if (req.headers.authorization) authHeaders.Authorization = req.headers.authorization;
+      const out = await dispatchStockProjectMaterialCosts(stockDb, {
+        projectsBaseUrl: baseUrl,
+        moduleGuid,
+        tenantErpGuid: req.identityContext?.tenantErpGuid || req.system?.erpGuid || null,
+        authHeaders,
+        ...(typeof fetchImpl === 'function' ? { fetchImpl } : {}),
+        ledgerId,
+        limit: req.body?.limit || 25,
+        maxAttempts: req.body?.maxAttempts || 5,
+      });
+      return res.json(out);
+    } catch (err) {
+      if (err instanceof UntrustedServiceUrlError) {
+        return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      }
+      return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_PROJECT_MATERIAL_COST_DISPATCH_FAILED' });
     }
   });
 

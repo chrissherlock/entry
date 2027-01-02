@@ -513,3 +513,121 @@ export function validateStockGoodsReceiptConfirmation(payload) {
   }
   return { valid: errors.length === 0, errors };
 }
+
+export const PROJECT_STOCK_MATERIAL_CONTRACT_VERSION = '1.0';
+export const PROJECT_STOCK_MATERIAL_EVENT_TYPES = Object.freeze([
+  'PROJECT_MATERIAL_REQUESTED',
+  'STOCK_PROJECT_MATERIAL_ISSUED',
+  'STOCK_PROJECT_MATERIAL_RETURNED',
+]);
+
+function isCalendarDate(value) {
+  const text = String(value || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const parsed = new Date(`${text}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === text;
+}
+
+/**
+ * Validate a Projects-to-Stock project material request payload (#1116).
+ */
+export function validateProjectMaterialRequestPayload(payload) {
+  const errors = [];
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { valid: false, errors: ['Project material request payload must be a plain object.'] };
+  }
+  for (const key of FORBIDDEN_CROSS_MODULE_KEYS) {
+    if (key in payload) errors.push(`Forbidden key "${key}" is not allowed in Projects-Stock payloads.`);
+  }
+  if (String(payload.contractVersion || '') !== PROJECT_STOCK_MATERIAL_CONTRACT_VERSION) {
+    errors.push(`Unsupported contractVersion "${payload.contractVersion}" (expected "${PROJECT_STOCK_MATERIAL_CONTRACT_VERSION}").`);
+  }
+  if (String(payload.eventType || '') !== 'PROJECT_MATERIAL_REQUESTED') {
+    errors.push(`Unsupported eventType "${payload.eventType}".`);
+  }
+  if (String(payload.sourceSystem || '') !== 'entry.projects') {
+    errors.push(`Invalid sourceSystem "${payload.sourceSystem}" (expected "entry.projects").`);
+  }
+  if (typeof payload.idempotencyKey !== 'string' || payload.idempotencyKey.trim().length < 6) {
+    errors.push('idempotencyKey must be a stable non-empty string (min 6 chars).');
+  }
+  if (typeof payload.entityId !== 'string' || !payload.entityId.trim()) errors.push('entityId is required.');
+  if (typeof payload.bookId !== 'string' || !payload.bookId.trim()) errors.push('bookId is required.');
+  if (!Number.isSafeInteger(Number(payload.ledgerId)) || Number(payload.ledgerId) <= 0) errors.push('ledgerId must be a positive safe integer.');
+  for (const field of ['projectRequestId', 'projectId', 'wbsElementId']) {
+    if (!Number.isSafeInteger(Number(payload[field])) || Number(payload[field]) <= 0) errors.push(`${field} must be a positive safe integer.`);
+  }
+  if (typeof payload.projectCode !== 'string' || !payload.projectCode.trim()) errors.push('projectCode is required.');
+  if (typeof payload.wbsCode !== 'string' || !payload.wbsCode.trim()) errors.push('wbsCode is required.');
+  if (!isCalendarDate(payload.requiredDate)) errors.push('requiredDate must be a valid YYYY-MM-DD date.');
+  if (!Array.isArray(payload.lines) || payload.lines.length === 0) {
+    errors.push('lines must be a non-empty array.');
+  } else {
+    const lineNos = new Set();
+    const skus = new Set();
+    for (const line of payload.lines) {
+      if (!line || typeof line !== 'object' || Array.isArray(line)) {
+        errors.push('Every material request line must be an object.');
+        continue;
+      }
+      const lineNo = Number(line.lineNo);
+      if (!Number.isSafeInteger(lineNo) || lineNo <= 0 || lineNos.has(lineNo)) errors.push('Each lineNo must be a unique positive integer.');
+      lineNos.add(lineNo);
+      const sku = String(line.sku || '').trim().toUpperCase();
+      if (!sku) errors.push('Each line requires a non-empty sku.');
+      if (sku && skus.has(sku)) errors.push('Each material request line must have a unique sku.');
+      skus.add(sku);
+      if (!Number.isFinite(Number(line.quantity)) || Number(line.quantity) <= 0) errors.push('Each line requires positive quantity.');
+      if (line.uom !== undefined && (typeof line.uom !== 'string' || !line.uom.trim())) errors.push('line.uom must be non-empty when supplied.');
+      if (line.warehouseCode !== undefined && (typeof line.warehouseCode !== 'string' || !line.warehouseCode.trim())) errors.push('line.warehouseCode must be non-empty when supplied.');
+    }
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Validate a Stock-to-Projects actual material consumption or return cost payload (#1116).
+ */
+export function validateStockProjectMaterialCostPayload(payload) {
+  const errors = [];
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { valid: false, errors: ['Stock project material cost payload must be a plain object.'] };
+  }
+  for (const key of FORBIDDEN_CROSS_MODULE_KEYS) {
+    if (key in payload) errors.push(`Forbidden key "${key}" is not allowed in Projects-Stock payloads.`);
+  }
+  if (String(payload.contractVersion || '') !== PROJECT_STOCK_MATERIAL_CONTRACT_VERSION) {
+    errors.push(`Unsupported contractVersion "${payload.contractVersion}" (expected "${PROJECT_STOCK_MATERIAL_CONTRACT_VERSION}").`);
+  }
+  const eventType = String(payload.eventType || '');
+  if (eventType !== 'STOCK_PROJECT_MATERIAL_ISSUED' && eventType !== 'STOCK_PROJECT_MATERIAL_RETURNED') {
+    errors.push(`Unsupported eventType "${eventType}".`);
+  }
+  if (String(payload.sourceSystem || '') !== 'entry.stock') {
+    errors.push(`Invalid sourceSystem "${payload.sourceSystem}" (expected "entry.stock").`);
+  }
+  if (typeof payload.idempotencyKey !== 'string' || payload.idempotencyKey.trim().length < 6) {
+    errors.push('idempotencyKey must be a stable non-empty string (min 6 chars).');
+  }
+  if (typeof payload.entityId !== 'string' || !payload.entityId.trim()) errors.push('entityId is required.');
+  if (typeof payload.bookId !== 'string' || !payload.bookId.trim()) errors.push('bookId is required.');
+  if (!Number.isSafeInteger(Number(payload.ledgerId)) || Number(payload.ledgerId) <= 0) errors.push('ledgerId must be a positive safe integer.');
+  for (const field of ['projectRequestId', 'stockRequestId', 'stockRequestLineId', 'projectId', 'wbsElementId', 'stockMovementId', 'stockItemId', 'sourceBooksEventId', 'journalEntryId']) {
+    if (!Number.isSafeInteger(Number(payload[field])) || Number(payload[field]) <= 0) errors.push(`${field} must be a positive safe integer.`);
+  }
+  if (eventType === 'STOCK_PROJECT_MATERIAL_RETURNED' && (!Number.isSafeInteger(Number(payload.originalMovementId)) || Number(payload.originalMovementId) <= 0)) {
+    errors.push('originalMovementId is required for a returned material cost event.');
+  }
+  if (typeof payload.sku !== 'string' || !payload.sku.trim()) errors.push('sku is required.');
+  if (!Number.isFinite(Number(payload.quantity)) || Number(payload.quantity) <= 0) errors.push('quantity must be positive.');
+  if (!Number.isSafeInteger(Number(payload.unitCostCents)) || Number(payload.unitCostCents) < 0) errors.push('unitCostCents must be a non-negative safe integer.');
+  if (!Number.isSafeInteger(Number(payload.amountCents)) || Number(payload.amountCents) <= 0) errors.push('amountCents must be a positive safe integer.');
+  if (!['fifo', 'weighted_average'].includes(String(payload.costingMethod || '').toLowerCase())) errors.push('costingMethod must be fifo or weighted_average.');
+  if (typeof payload.currency !== 'string' || !/^[A-Z]{3}$/.test(payload.currency)) errors.push('currency must be a three-letter uppercase code.');
+  if (!isCalendarDate(payload.effectiveDate)) errors.push('effectiveDate must be a valid YYYY-MM-DD date.');
+  if (typeof payload.warehouseCode !== 'string' || !payload.warehouseCode.trim()) errors.push('warehouseCode is required.');
+  if (eventType === 'STOCK_PROJECT_MATERIAL_RETURNED' && (typeof payload.reason !== 'string' || payload.reason.trim().length < 10)) {
+    errors.push('reason must contain at least 10 characters for a returned material cost event.');
+  }
+  return { valid: errors.length === 0, errors };
+}

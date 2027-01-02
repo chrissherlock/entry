@@ -26,6 +26,10 @@ export const MODULE_ROUTE_RULES = Object.freeze([
   Object.freeze({ method: 'POST', path: '/api/v1/projects/:id/billable-expenses', pattern: "^/api/v1/projects/[^/]+/billable-expenses$", node: 'projects:entry:create' }),
   Object.freeze({ method: 'POST', path: '/api/v1/projects/:id/bill-wip', pattern: "^/api/v1/projects/[^/]+/bill-wip$", node: 'projects:entry:create' }),
   Object.freeze({ method: 'GET', path: '/api/v1/projects/:id/profitability', pattern: "^/api/v1/projects/[^/]+/profitability$", node: 'projects:project:read' }),
+  Object.freeze({ method: 'GET', path: '/api/v1/material-requests', pattern: "^/api/v1/material-requests$", node: 'projects:project:read' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/projects/:id/material-requests', pattern: "^/api/v1/projects/[^/]+/material-requests$", node: 'projects:entry:create' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/material-requests/dispatch', pattern: "^/api/v1/material-requests/dispatch$", node: 'projects:outbox:release' }),
+  Object.freeze({ method: 'POST', path: '/api/v1/internal/stock-material-costs', pattern: "^/api/v1/internal/stock-material-costs$", exemption: 'machine-signed' }),
   Object.freeze({ method: 'GET', path: '/api/v1/config', pattern: "^/api/v1/config$", node: 'projects:project:read' }),
   Object.freeze({ method: 'PUT', path: '/api/v1/config', pattern: "^/api/v1/config$", node: 'projects:entry:create' }),
 ]);

@@ -515,6 +515,80 @@ export function ensureStockAppSchema(db) {
     BEGIN
       SELECT RAISE(ABORT, 'Stock-Payables receipt outbox is append-only.');
     END;
+
+    CREATE TABLE IF NOT EXISTS stock_project_material_requests (
+      id                INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key   TEXT NOT NULL UNIQUE,
+      project_request_id INTEGER NOT NULL UNIQUE,
+      project_id        INTEGER NOT NULL,
+      wbs_element_id    INTEGER NOT NULL,
+      project_code      TEXT NOT NULL,
+      wbs_code          TEXT NOT NULL,
+      entity_id         TEXT NOT NULL DEFAULT 'default',
+      book_id           TEXT NOT NULL DEFAULT 'default',
+      ledger_id         INTEGER NOT NULL DEFAULT 1,
+      required_date     TEXT NOT NULL,
+      description       TEXT NOT NULL DEFAULT '',
+      payload_sha256    TEXT NOT NULL,
+      status            TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'CANCELLED')),
+      received_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+      created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE TABLE IF NOT EXISTS stock_project_material_request_lines (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      request_id       INTEGER NOT NULL REFERENCES stock_project_material_requests(id) ON DELETE CASCADE,
+      line_no          INTEGER NOT NULL,
+      sku              TEXT NOT NULL,
+      quantity         REAL NOT NULL CHECK (quantity > 0),
+      issued_quantity  REAL NOT NULL DEFAULT 0,
+      returned_quantity REAL NOT NULL DEFAULT 0,
+      uom              TEXT NOT NULL DEFAULT 'EA',
+      warehouse_code   TEXT NOT NULL DEFAULT 'MAIN',
+      description      TEXT NOT NULL DEFAULT '',
+      UNIQUE (request_id, line_no),
+      UNIQUE (request_id, sku)
+    );
+    CREATE TABLE IF NOT EXISTS stock_project_material_attributions (
+      id                        INTEGER PRIMARY KEY AUTOINCREMENT,
+      idempotency_key           TEXT NOT NULL UNIQUE,
+      source_allocation_id      TEXT NOT NULL UNIQUE,
+      event_type                TEXT NOT NULL CHECK (event_type IN ('STOCK_PROJECT_MATERIAL_ISSUED', 'STOCK_PROJECT_MATERIAL_RETURNED')),
+      stock_request_id          INTEGER NOT NULL REFERENCES stock_project_material_requests(id) ON DELETE RESTRICT,
+      project_request_id        INTEGER NOT NULL,
+      stock_request_line_id     INTEGER NOT NULL REFERENCES stock_project_material_request_lines(id) ON DELETE RESTRICT,
+      project_id                INTEGER NOT NULL,
+      wbs_element_id            INTEGER NOT NULL,
+      project_code              TEXT NOT NULL,
+      wbs_code                  TEXT NOT NULL,
+      entity_id                 TEXT NOT NULL DEFAULT 'default',
+      book_id                   TEXT NOT NULL DEFAULT 'default',
+      ledger_id                 INTEGER NOT NULL DEFAULT 1,
+      stock_movement_id         INTEGER NOT NULL UNIQUE REFERENCES inventory_movements(id) ON DELETE RESTRICT,
+      original_movement_id      INTEGER,
+      original_attribution_id   INTEGER,
+      stock_item_id             INTEGER NOT NULL,
+      sku                       TEXT NOT NULL,
+      quantity                  REAL NOT NULL CHECK (quantity > 0),
+      unit_cost_cents           INTEGER NOT NULL CHECK (unit_cost_cents >= 0),
+      amount_cents              INTEGER NOT NULL CHECK (amount_cents > 0),
+      costing_method            TEXT NOT NULL,
+      currency                  TEXT NOT NULL DEFAULT 'AUD',
+      warehouse_code            TEXT NOT NULL,
+      effective_date            TEXT NOT NULL,
+      reason                    TEXT NOT NULL DEFAULT '',
+      status                    TEXT NOT NULL DEFAULT 'pending'
+                                  CHECK (status IN ('pending', 'failed', 'dead_letter', 'delivered')),
+      attempts                  INTEGER NOT NULL DEFAULT 0,
+      last_error                TEXT NOT NULL DEFAULT '',
+      source_books_event_id     INTEGER,
+      journal_entry_id          INTEGER,
+      project_cost_entry_id     INTEGER,
+      project_cost_outbox_event_id INTEGER,
+      delivered_at              TEXT,
+      created_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_stock_project_material_attributions_status
+      ON stock_project_material_attributions(status, id);
   `);
 }
 

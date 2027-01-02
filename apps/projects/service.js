@@ -13,6 +13,17 @@
 import crypto from 'node:crypto';
 import { dispatchSharedOutbox, attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
+import {
+  CROSS_MODULE_ENVELOPE_HEADER,
+  assertTrustedServiceUrl,
+  signCrossModuleEnvelope,
+  signModuleDispatchHeader,
+} from '../../packages/shared-config/index.js';
+import {
+  PROJECT_STOCK_MATERIAL_CONTRACT_VERSION,
+  validateProjectMaterialRequestPayload,
+  validateStockProjectMaterialCostPayload,
+} from '../../src/models/shared/cross-module-contracts.js';
 
 export class ProjectsError extends Error {
   constructor(message, status = 400, code = 'PROJECTS_ERROR', details = null) {
@@ -99,9 +110,11 @@ export function createProjectsService(db) {
       const amount = Math.round(Number(payload.amountCents || 0));
       if (row.eventType === 'PROJECT_COST_ALLOCATED') {
         if (['CAPITALIZE_TO_CIP', 'ACCUMULATE_CLIENT_WIP'].includes(payload.effectiveTreatment)) {
-          const isSupplierCostReversal = Boolean(payload.originalEventId) &&
-            payload.sourceModuleKey === 'entry.books.ap' &&
-            /(^|:)ap_rev_/.test(`${payload.allocationIdentity || ''} ${payload.sourceRecordRef || ''}`);
+          const refText = `${payload.allocationIdentity || ''} ${payload.sourceRecordRef || ''}`;
+          const isSupplierCostReversal = Boolean(payload.originalEventId) && (
+            (payload.sourceModuleKey === 'entry.books.ap' && /(^|:)ap_rev_/.test(refText)) ||
+            (payload.sourceModuleKey === 'entry.stock' && /stock_return_/.test(refText))
+          );
           add('PROJECT_WIP', isSupplierCostReversal ? -amount : amount, row.status, row.projectId);
         }
       } else if (row.eventType === 'PROJECT_BILLABLE_WIP_ACCUMULATED') {
@@ -1581,6 +1594,564 @@ export function createProjectsService(db) {
     });
   }
 
+  function mapMaterialRequest(row) {
+    if (!row) return null;
+    const lines = db.prepare(
+      'SELECT * FROM project_material_request_lines WHERE request_id = ? ORDER BY line_no ASC'
+    ).all(Number(row.id)).map((line) => ({
+      id: Number(line.id),
+      lineNo: Number(line.line_no),
+      sku: line.sku,
+      quantity: Number(line.quantity),
+      uom: line.uom,
+      warehouseCode: line.warehouse_code,
+      description: line.description || '',
+    }));
+    return {
+      id: Number(row.id),
+      idempotencyKey: row.idempotency_key,
+      projectId: Number(row.project_id),
+      wbsElementId: Number(row.wbs_element_id),
+      bookId: row.book_id,
+      ledgerId: Number(row.ledger_id),
+      entityId: row.entity_id,
+      projectCode: row.project_code,
+      wbsCode: row.wbs_code,
+      requiredDate: row.required_date,
+      description: row.description || '',
+      status: row.status,
+      stockRequestId: row.stock_request_id ? Number(row.stock_request_id) : null,
+      attempts: Number(row.attempts || 0),
+      lastError: row.last_error || '',
+      deliveredAt: row.delivered_at || null,
+      lines,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  function createMaterialRequest(input = {}) {
+    const {
+      projectId,
+      wbsElementId,
+      requiredDate,
+      description = '',
+      lines = [],
+      ledgerId = 1,
+      entityId = 'default',
+      idempotencyKey = '',
+      actor = null,
+    } = input || {};
+    const cleanProjectId = Number(projectId);
+    const cleanWbsId = Number(wbsElementId);
+    const cleanLedgerId = Number(ledgerId);
+    const cleanEntityId = String(entityId || 'default').trim() || 'default';
+    const cleanKey = String(idempotencyKey || '').trim();
+    if (cleanKey.length < 6) {
+      throw new ProjectsError('A stable Idempotency-Key of at least 6 characters is required for a material request.', 400, 'PROJECT_MATERIAL_REQUEST_IDEMPOTENCY_REQUIRED');
+    }
+    if (!Number.isSafeInteger(cleanProjectId) || cleanProjectId <= 0 || !Number.isSafeInteger(cleanWbsId) || cleanWbsId <= 0) {
+      throw new ProjectsError('projectId and wbsElementId must be positive integers.', 400, 'INVALID_PROJECT_WBS');
+    }
+    if (!Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0) {
+      throw new ProjectsError('ledgerId must be a positive integer.', 400, 'INVALID_LEDGER_ID');
+    }
+    const cleanDate = cleanDateOnly(requiredDate, 'INVALID_REQUIRED_DATE');
+    if (!Array.isArray(lines) || lines.length === 0) {
+      throw new ProjectsError('A material request requires at least one line.', 400, 'PROJECT_MATERIAL_REQUEST_LINES_REQUIRED');
+    }
+    const normalizedLines = [];
+    const lineNos = new Set();
+    const skus = new Set();
+    for (const rawLine of lines) {
+      if (!rawLine || typeof rawLine !== 'object' || Array.isArray(rawLine)) {
+        throw new ProjectsError('Each material request line must be an object.', 400, 'PROJECT_MATERIAL_REQUEST_LINE_INVALID');
+      }
+      const lineNo = rawLine.lineNo === undefined ? normalizedLines.length + 1 : Number(rawLine.lineNo);
+      const sku = String(rawLine.sku || '').trim().toUpperCase();
+      const qty = Number(rawLine.quantity);
+      if (!Number.isSafeInteger(lineNo) || lineNo <= 0 || lineNos.has(lineNo)) {
+        throw new ProjectsError('Each material request lineNo must be a unique positive integer.', 400, 'PROJECT_MATERIAL_REQUEST_LINE_NO_INVALID');
+      }
+      if (!sku || skus.has(sku)) {
+        throw new ProjectsError('Each material request line requires a unique non-empty SKU.', 400, 'PROJECT_MATERIAL_REQUEST_SKU_INVALID');
+      }
+      if (!Number.isFinite(qty) || qty <= 0) {
+        throw new ProjectsError('Each material request line requires a positive quantity.', 400, 'PROJECT_MATERIAL_REQUEST_QUANTITY_INVALID');
+      }
+      lineNos.add(lineNo);
+      skus.add(sku);
+      normalizedLines.push({
+        lineNo,
+        sku,
+        quantity: qty,
+        uom: String(rawLine.uom || 'EA').trim().toUpperCase() || 'EA',
+        warehouseCode: String(rawLine.warehouseCode || 'MAIN').trim().toUpperCase() || 'MAIN',
+        description: String(rawLine.description || '').trim(),
+      });
+    }
+    const normalized = {
+      projectId: cleanProjectId,
+      wbsElementId: cleanWbsId,
+      entityId: cleanEntityId,
+      ledgerId: cleanLedgerId,
+      requiredDate: cleanDate,
+      description: String(description || '').trim(),
+      lines: normalizedLines,
+    };
+    const requestHash = stableHash(normalized);
+    const existing = db.prepare('SELECT * FROM project_material_requests WHERE idempotency_key = ?').get(cleanKey);
+    if (existing) {
+      if (existing.request_hash !== requestHash) {
+        throw new ProjectsError('Idempotency-Key was already used for a different material request.', 409, 'PROJECT_MATERIAL_REQUEST_IDEMPOTENCY_CONFLICT');
+      }
+      return { request: mapMaterialRequest(existing), idempotentReplay: true };
+    }
+    const project = getProject(cleanProjectId);
+    if (!project) throw new ProjectsError(`Project #${cleanProjectId} not found.`, 404, 'PROJECT_NOT_FOUND');
+    assertProjectMutable(project);
+    if (Number(project.ledgerId) !== cleanLedgerId) {
+      throw new ProjectsError('Material request ledger does not match the project ledger.', 409, 'PROJECT_LEDGER_MISMATCH');
+    }
+    const wbs = getWbsElement(cleanWbsId);
+    if (!wbs) throw new ProjectsError(`WBS element #${cleanWbsId} not found.`, 404, 'WBS_NOT_FOUND');
+    if (Number(wbs.projectId) !== Number(project.id)) {
+      throw new ProjectsError('WBS element does not belong to the project.', 422, 'WBS_PROJECT_MISMATCH');
+    }
+    if (wbs.capitalizationGateStatus === 'COMMISSIONED') {
+      throw new ProjectsError('A commissioned WBS element cannot request material.', 409, 'WBS_COMMISSIONED_NOT_MUTABLE');
+    }
+    return withTransaction(db, () => {
+      const now = utcNowIso();
+      const info = db.prepare(`
+        INSERT INTO project_material_requests (
+          idempotency_key, request_hash, project_id, wbs_element_id, book_id, ledger_id,
+          entity_id, project_code, wbs_code, required_date, description, payload_json,
+          status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', 'PENDING', ?, ?)
+      `).run(
+        cleanKey, requestHash, project.id, wbs.id, project.bookId, cleanLedgerId,
+        cleanEntityId, project.projectCode, wbs.wbsCode, cleanDate, normalized.description, now, now
+      );
+      const requestId = Number(info.lastInsertRowid);
+      for (const line of normalizedLines) {
+        db.prepare(`
+          INSERT INTO project_material_request_lines (
+            request_id, line_no, sku, quantity, uom, warehouse_code, description
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `).run(requestId, line.lineNo, line.sku, line.quantity, line.uom, line.warehouseCode, line.description);
+      }
+      const payload = {
+        contractVersion: PROJECT_STOCK_MATERIAL_CONTRACT_VERSION,
+        eventType: 'PROJECT_MATERIAL_REQUESTED',
+        sourceSystem: 'entry.projects',
+        idempotencyKey: cleanKey,
+        entityId: cleanEntityId,
+        bookId: project.bookId,
+        ledgerId: cleanLedgerId,
+        projectRequestId: requestId,
+        projectId: Number(project.id),
+        wbsElementId: Number(wbs.id),
+        projectCode: project.projectCode,
+        wbsCode: wbs.wbsCode,
+        requiredDate: cleanDate,
+        description: normalized.description,
+        lines: normalizedLines,
+      };
+      const check = validateProjectMaterialRequestPayload(payload);
+      if (!check.valid) {
+        throw new ProjectsError(`Invalid project material request payload: ${check.errors.join(' ')}`, 422, 'PROJECT_MATERIAL_REQUEST_INVALID', { errors: check.errors });
+      }
+      db.prepare('UPDATE project_material_requests SET payload_json = ? WHERE id = ?').run(JSON.stringify(payload), requestId);
+      return {
+        request: mapMaterialRequest(db.prepare('SELECT * FROM project_material_requests WHERE id = ?').get(requestId)),
+        idempotentReplay: false,
+      };
+    });
+  }
+
+  function listMaterialRequests({ projectId = null, status = '' } = {}) {
+    const rows = db.prepare(`
+      SELECT * FROM project_material_requests
+      WHERE (? IS NULL OR project_id = ?)
+        AND (? = '' OR status = ?)
+      ORDER BY id DESC
+    `).all(
+      projectId === null || projectId === undefined ? null : Number(projectId),
+      projectId === null || projectId === undefined ? null : Number(projectId),
+      String(status || '').trim().toUpperCase(),
+      String(status || '').trim().toUpperCase()
+    );
+    return rows.map(mapMaterialRequest);
+  }
+
+  async function dispatchMaterialRequests({
+    stockBaseUrl,
+    moduleGuid = null,
+    tenantErpGuid = null,
+    authHeaders = {},
+    fetchImpl = globalThis.fetch,
+    limit = 25,
+    ledgerId = null,
+    maxAttempts = 5,
+  } = {}) {
+    const cleanOrigin = assertTrustedServiceUrl(stockBaseUrl, { allowLoopback: true });
+    const parsedPath = new URL(String(stockBaseUrl).trim()).pathname.replace(/\/+$/, '');
+    const endpoint = `${cleanOrigin}${parsedPath}/api/v1/internal/project-material-requests`;
+    const rows = db.prepare(`
+      SELECT * FROM project_material_requests
+      WHERE status IN ('PENDING', 'FAILED') AND attempts < ?
+        AND (? IS NULL OR ledger_id = ?)
+      ORDER BY id ASC LIMIT ?
+    `).all(
+      Number(maxAttempts),
+      ledgerId === null || ledgerId === undefined ? null : Number(ledgerId),
+      ledgerId === null || ledgerId === undefined ? null : Number(ledgerId),
+      Number(limit)
+    );
+    let delivered = 0;
+    let failed = 0;
+    let rejected = 0;
+    const results = [];
+    for (const row of rows) {
+      const cleanGuid = moduleGuid ? String(moduleGuid).trim().toLowerCase() : '';
+      const hmacHeader = signModuleDispatchHeader({
+        moduleKey: 'entry.projects',
+        moduleGuid: cleanGuid,
+        idempotencyKey: row.idempotency_key,
+      });
+      const securityEnvelope = signCrossModuleEnvelope({
+        producerModule: 'entry.projects',
+        producerGuid: cleanGuid,
+        recipientModule: 'entry.stock',
+        capability: 'stock:material_request:consume',
+        idempotencyKey: row.idempotency_key,
+        tenantErpGuid: String(tenantErpGuid || row.entity_id || 'default').trim().toLowerCase(),
+        ledgerId: Number(row.ledger_id),
+        transport: 'async',
+      });
+      try {
+        const resp = await fetchImpl(endpoint, {
+          method: 'POST',
+          headers: {
+            ...authHeaders,
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'fetch',
+            'Idempotency-Key': row.idempotency_key,
+            'X-Entry-Module-Auth': hmacHeader,
+            [CROSS_MODULE_ENVELOPE_HEADER]: securityEnvelope,
+            ...(cleanGuid ? { 'X-Module-Guid': cleanGuid } : {}),
+          },
+          body: row.payload_json,
+        });
+        let body = null;
+        try { body = await resp.json(); } catch { body = null; }
+        const stockRequestId = Number(body?.stockRequest?.id || body?.stockRequestId);
+        if (resp.ok && Number.isSafeInteger(stockRequestId) && stockRequestId > 0) {
+          const now = utcNowIso();
+          db.prepare(`
+            UPDATE project_material_requests
+            SET status = 'DELIVERED', stock_request_id = ?, attempts = attempts + 1,
+                last_error = '', delivered_at = ?, updated_at = ?
+            WHERE id = ?
+          `).run(stockRequestId, now, now, Number(row.id));
+          delivered += 1;
+          results.push({ requestId: Number(row.id), status: 'DELIVERED', stockRequestId, idempotentReplay: Boolean(body?.idempotentReplay) });
+        } else {
+          const errMsg = String(body?.error?.message || body?.error || `HTTP ${resp.status}`).slice(0, 1000);
+          const permanent = resp.status >= 400 && resp.status < 500 && resp.status !== 408 && resp.status !== 429;
+          const nextStatus = permanent ? 'REJECTED' : 'FAILED';
+          db.prepare(`
+            UPDATE project_material_requests
+            SET status = ?, attempts = attempts + 1, last_error = ?, updated_at = ?
+            WHERE id = ?
+          `).run(nextStatus, errMsg, utcNowIso(), Number(row.id));
+          if (permanent) rejected += 1; else failed += 1;
+          results.push({ requestId: Number(row.id), status: nextStatus, error: errMsg });
+        }
+      } catch (err) {
+        const errMsg = String(err?.message || err).slice(0, 1000);
+        db.prepare(`
+          UPDATE project_material_requests
+          SET status = 'FAILED', attempts = attempts + 1, last_error = ?, updated_at = ?
+          WHERE id = ?
+        `).run(errMsg, utcNowIso(), Number(row.id));
+        failed += 1;
+        results.push({ requestId: Number(row.id), status: 'FAILED', error: errMsg });
+      }
+    }
+    return { processed: rows.length, delivered, failed, rejected, results };
+  }
+
+  function mapStockCostLink(row) {
+    if (!row) return null;
+    return {
+      id: Number(row.id),
+      sourceSystem: row.source_system,
+      sourceAllocationId: row.source_allocation_id,
+      sourceVersion: Number(row.source_version),
+      eventType: row.event_type,
+      sourceStockMovementId: Number(row.source_stock_movement_id),
+      originalStockMovementId: row.original_stock_movement_id ? Number(row.original_stock_movement_id) : null,
+      sourceStockRequestId: Number(row.source_stock_request_id),
+      projectRequestId: Number(row.project_request_id),
+      stockRequestLineId: Number(row.stock_request_line_id),
+      projectId: Number(row.project_id),
+      wbsElementId: Number(row.wbs_element_id),
+      stockItemId: Number(row.stock_item_id),
+      sku: row.sku,
+      quantity: Number(row.quantity),
+      unitCostCents: Number(row.unit_cost_cents),
+      amountCents: Number(row.amount_cents),
+      costingMethod: row.costing_method,
+      warehouseCode: row.warehouse_code,
+      bookId: row.book_id,
+      ledgerId: Number(row.ledger_id),
+      sourceBooksEventId: row.source_books_event_id,
+      journalEntryId: Number(row.journal_entry_id),
+      payloadHash: row.payload_hash,
+      costEntryId: Number(row.cost_entry_id),
+      outboxEventId: Number(row.outbox_event_id),
+      status: row.status,
+      reversalSourceAllocationId: row.reversal_source_allocation_id || null,
+      reversalCostEntryId: row.reversal_cost_entry_id ? Number(row.reversal_cost_entry_id) : null,
+      reversalOutboxEventId: row.reversal_outbox_event_id ? Number(row.reversal_outbox_event_id) : null,
+      reversalReason: row.reversal_reason || '',
+      reversedAt: row.reversed_at || null,
+      createdAt: row.created_at,
+    };
+  }
+
+  function receiveStockMaterialCost(input = {}) {
+    const check = validateStockProjectMaterialCostPayload(input);
+    if (!check.valid) {
+      throw new ProjectsError(`Invalid Stock material cost payload: ${check.errors.join(' ')}`, 422, 'PROJECT_STOCK_COST_CONTRACT_INVALID', { errors: check.errors });
+    }
+    const eventType = String(input.eventType);
+    const movementId = Number(input.stockMovementId);
+    const cleanAllocationId = String(input.sourceAllocationId || (eventType === 'STOCK_PROJECT_MATERIAL_ISSUED' ? `stock_issue_${movementId}` : `stock_return_${movementId}`)).trim();
+    const cleanProjectId = Number(input.projectId);
+    const cleanWbsId = Number(input.wbsElementId);
+    const cleanLedgerId = Number(input.ledgerId);
+    const cleanBookId = String(input.bookId || '').trim();
+    const cleanSku = String(input.sku || '').trim().toUpperCase();
+    const cleanQuantity = Number(input.quantity);
+    const cleanUnitCostCents = Number(input.unitCostCents);
+    const cleanAmountCents = Number(input.amountCents);
+    const cleanCostingMethod = String(input.costingMethod || '').trim().toLowerCase();
+    const cleanCurrencyValue = cleanCurrency(input.currency || 'AUD');
+    const cleanEffectiveDate = cleanDateOnly(input.effectiveDate);
+    const cleanSourceAllocationId = cleanAllocationId;
+    const cleanOriginalMovementId = input.originalMovementId == null ? null : Number(input.originalMovementId);
+    const cleanReason = String(input.reason || '').trim();
+    const requestHash = stableHash({
+      eventType,
+      sourceSystem: 'entry.stock',
+      sourceAllocationId: cleanSourceAllocationId,
+      sourceVersion: 1,
+      projectRequestId: Number(input.projectRequestId),
+      stockRequestId: Number(input.stockRequestId),
+      projectId: cleanProjectId,
+      wbsElementId: cleanWbsId,
+      stockMovementId: movementId,
+      originalMovementId: cleanOriginalMovementId,
+      stockItemId: Number(input.stockItemId),
+      sku: cleanSku,
+      quantity: cleanQuantity,
+      unitCostCents: cleanUnitCostCents,
+      amountCents: cleanAmountCents,
+      costingMethod: cleanCostingMethod,
+      warehouseCode: String(input.warehouseCode || '').trim().toUpperCase(),
+      bookId: cleanBookId,
+      ledgerId: cleanLedgerId,
+      sourceBooksEventId: String(input.sourceBooksEventId),
+      journalEntryId: Number(input.journalEntryId),
+      currency: cleanCurrencyValue,
+      effectiveDate: cleanEffectiveDate,
+      reason: cleanReason,
+    });
+    const existing = db.prepare(
+      "SELECT * FROM project_stock_cost_links WHERE source_system = 'entry.stock' AND source_allocation_id = ?"
+    ).get(cleanSourceAllocationId);
+    if (existing) {
+      if (existing.payload_hash !== requestHash) {
+        throw new ProjectsError('Stock material cost was already received with a different payload.', 409, 'PROJECT_STOCK_COST_IDEMPOTENCY_CONFLICT');
+      }
+      return {
+        link: mapStockCostLink(existing),
+        costEntryId: Number(existing.cost_entry_id),
+        reversalCostEntryId: existing.event_type === 'STOCK_PROJECT_MATERIAL_RETURNED' ? Number(existing.cost_entry_id) : null,
+        outboxEvent: { outboxEventId: Number(existing.outbox_event_id), idempotencyKey: `entry.stock:${cleanSourceAllocationId}` },
+        idempotentReplay: true,
+      };
+    }
+    if (eventType === 'STOCK_PROJECT_MATERIAL_RETURNED') {
+      if (!Number.isSafeInteger(cleanOriginalMovementId) || cleanOriginalMovementId <= 0) {
+        throw new ProjectsError('A returned Stock material cost requires originalMovementId.', 400, 'PROJECT_STOCK_COST_ORIGINAL_REQUIRED');
+      }
+      const original = db.prepare(
+        "SELECT * FROM project_stock_cost_links WHERE source_system = 'entry.stock' AND source_allocation_id = ?"
+      ).get(`stock_issue_${cleanOriginalMovementId}`);
+      if (!original) {
+        throw new ProjectsError(`Original Stock material cost for movement #${cleanOriginalMovementId} not found.`, 404, 'PROJECT_STOCK_COST_LINK_NOT_FOUND');
+      }
+      if (original.status === 'REVERSED') {
+        return {
+          link: mapStockCostLink(original),
+          costEntryId: Number(original.cost_entry_id),
+          reversalCostEntryId: original.reversal_cost_entry_id ? Number(original.reversal_cost_entry_id) : null,
+          outboxEvent: original.reversal_outbox_event_id
+            ? { outboxEventId: Number(original.reversal_outbox_event_id), idempotencyKey: `entry.stock:${original.reversal_source_allocation_id}` }
+            : null,
+          idempotentReplay: true,
+        };
+      }
+      if (
+        Number(original.project_id) !== cleanProjectId ||
+        Number(original.wbs_element_id) !== cleanWbsId ||
+        Number(original.stock_item_id) !== Number(input.stockItemId) ||
+        original.sku !== cleanSku ||
+        Math.abs(Number(original.quantity) - cleanQuantity) > 1e-9 ||
+        Number(original.amount_cents) !== cleanAmountCents
+      ) {
+        throw new ProjectsError('Stock material return does not match the original cost allocation.', 422, 'PROJECT_STOCK_COST_REVERSAL_MISMATCH');
+      }
+      const originalOutbox = db.prepare('SELECT * FROM project_events_outbox WHERE id = ?').get(Number(original.outbox_event_id));
+      if (!originalOutbox) {
+        throw new ProjectsError('Original Stock material cost outbox event was not found.', 404, 'PROJECT_STOCK_COST_ORIGINAL_EVENT_NOT_FOUND');
+      }
+      return withTransaction(db, () => {
+        const reversalResult = recordCostEntry({
+          projectId: Number(original.project_id),
+          wbsElementId: Number(original.wbs_element_id),
+          costType: 'M',
+          effectiveDate: cleanEffectiveDate,
+          amountCents: Number(original.amount_cents),
+          isAbnormalRework: false,
+          description: `Stock material return: ${cleanReason}`,
+          ledgerId: Number(original.ledger_id),
+          actor: input.actor || null,
+          idempotencyKey: `entry.stock:${cleanSourceAllocationId}`,
+          currency: cleanCurrencyValue,
+          sourceModuleKey: 'entry.stock',
+          sourceRecordRef: `stock_inventory_movements:${movementId}`,
+          sourceBooksEventId: String(input.sourceBooksEventId),
+          allocationRevision: 2,
+          correctionOfEventId: originalOutbox.idempotency_key,
+          correctionSequence: 1,
+          isReversal: true,
+        });
+        const reversalOutboxId = Number(reversalResult?.outboxEvent?.outboxEventId);
+        if (!Number.isSafeInteger(reversalOutboxId) || reversalOutboxId <= 0) {
+          throw new ProjectsError('Projects did not create a Stock material reversal outbox event.', 500, 'PROJECT_STOCK_COST_OUTBOX_MISSING');
+        }
+        db.prepare(`
+          UPDATE project_cost_entries SET reversed_by_cost_entry_id = ? WHERE id = ? AND reversed_by_cost_entry_id IS NULL
+        `).run(Number(reversalResult.costEntryId), Number(original.cost_entry_id));
+        const now = utcNowIso();
+        const linkInfo = db.prepare(`
+          INSERT INTO project_stock_cost_links (
+            source_system, source_allocation_id, source_version, event_type,
+            source_stock_movement_id, original_stock_movement_id, source_stock_request_id,
+            project_request_id, stock_request_line_id, project_id, wbs_element_id,
+            stock_item_id, sku, quantity, unit_cost_cents, amount_cents, costing_method,
+            warehouse_code, book_id, ledger_id, source_books_event_id, journal_entry_id,
+            payload_hash, cost_entry_id, outbox_event_id, status
+          ) VALUES ('entry.stock', ?, 1, 'STOCK_PROJECT_MATERIAL_RETURNED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')
+        `).run(
+          cleanSourceAllocationId, movementId, cleanOriginalMovementId, Number(original.source_stock_request_id),
+          Number(original.project_request_id), Number(original.stock_request_line_id), Number(original.project_id),
+          Number(original.wbs_element_id), Number(original.stock_item_id), cleanSku, cleanQuantity,
+          cleanUnitCostCents, cleanAmountCents, cleanCostingMethod, String(input.warehouseCode || '').trim().toUpperCase(),
+          cleanBookId, cleanLedgerId, String(input.sourceBooksEventId), Number(input.journalEntryId),
+          requestHash, Number(reversalResult.costEntryId), reversalOutboxId
+        );
+        db.prepare(`
+          UPDATE project_stock_cost_links
+          SET status = 'REVERSED', reversal_source_allocation_id = ?, reversal_cost_entry_id = ?,
+              reversal_outbox_event_id = ?, reversal_reason = ?, reversed_at = ?
+          WHERE id = ? AND status = 'ACTIVE'
+        `).run(cleanSourceAllocationId, Number(reversalResult.costEntryId), reversalOutboxId, cleanReason, now, Number(original.id));
+        const returnLink = db.prepare('SELECT * FROM project_stock_cost_links WHERE id = ?').get(Number(linkInfo.lastInsertRowid));
+        return {
+          link: mapStockCostLink(returnLink),
+          costEntryId: Number(reversalResult.costEntryId),
+          reversalCostEntryId: Number(reversalResult.costEntryId),
+          outboxEvent: reversalResult.outboxEvent,
+          idempotentReplay: Boolean(reversalResult.idempotentReplay),
+        };
+      });
+    }
+    const project = getProject(cleanProjectId);
+    if (!project) throw new ProjectsError(`Project #${cleanProjectId} not found.`, 404, 'PROJECT_NOT_FOUND');
+    assertProjectMutable(project);
+    if (String(project.bookId) !== cleanBookId) {
+      throw new ProjectsError('Stock material book does not match the project book.', 409, 'PROJECT_BOOK_MISMATCH');
+    }
+    if (Number(project.ledgerId) !== cleanLedgerId) {
+      throw new ProjectsError('Stock material ledger does not match the project ledger.', 409, 'PROJECT_LEDGER_MISMATCH');
+    }
+    const wbs = getWbsElement(cleanWbsId);
+    if (!wbs) throw new ProjectsError(`WBS element #${cleanWbsId} not found.`, 404, 'WBS_NOT_FOUND');
+    if (Number(wbs.projectId) !== Number(project.id)) {
+      throw new ProjectsError('WBS element does not belong to the project.', 422, 'WBS_PROJECT_MISMATCH');
+    }
+    if (wbs.capitalizationGateStatus === 'COMMISSIONED') {
+      throw new ProjectsError('A commissioned WBS element cannot receive Stock material costs.', 409, 'WBS_COMMISSIONED_NOT_MUTABLE');
+    }
+    if (wbs.costTreatment === 'CAPITALIZE_TO_CIP' && wbs.capitalizationGateStatus !== 'GATE_APPROVED_CAPEX') {
+      throw new ProjectsError('CAPITALIZE_TO_CIP WBS requires an approved CapEx gate.', 422, 'WBS_CAPEX_GATE_NOT_APPROVED');
+    }
+    return withTransaction(db, () => {
+      const costResult = recordCostEntry({
+        projectId: Number(project.id),
+        wbsElementId: Number(wbs.id),
+        costType: 'M',
+        effectiveDate: cleanEffectiveDate,
+        amountCents: cleanAmountCents,
+        isAbnormalRework: false,
+        description: String(input.description || `Stock material ${cleanSku} qty ${cleanQuantity} (movement #${movementId})`),
+        ledgerId: cleanLedgerId,
+        actor: input.actor || null,
+        idempotencyKey: `entry.stock:${cleanSourceAllocationId}`,
+        currency: cleanCurrencyValue,
+        sourceModuleKey: 'entry.stock',
+        sourceRecordRef: `stock_inventory_movements:${movementId}`,
+        sourceBooksEventId: String(input.sourceBooksEventId),
+        allocationRevision: 1,
+      });
+      const outboxEventId = Number(costResult?.outboxEvent?.outboxEventId);
+      if (!Number.isSafeInteger(outboxEventId) || outboxEventId <= 0) {
+        throw new ProjectsError('Projects did not create a Stock material cost outbox event.', 500, 'PROJECT_STOCK_COST_OUTBOX_MISSING');
+      }
+      const info = db.prepare(`
+        INSERT INTO project_stock_cost_links (
+          source_system, source_allocation_id, source_version, event_type,
+          source_stock_movement_id, original_stock_movement_id, source_stock_request_id,
+          project_request_id, stock_request_line_id, project_id, wbs_element_id,
+          stock_item_id, sku, quantity, unit_cost_cents, amount_cents, costing_method,
+          warehouse_code, book_id, ledger_id, source_books_event_id, journal_entry_id,
+          payload_hash, cost_entry_id, outbox_event_id, status
+        ) VALUES ('entry.stock', ?, 1, 'STOCK_PROJECT_MATERIAL_ISSUED', ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')
+      `).run(
+        cleanSourceAllocationId, movementId, Number(input.stockRequestId), Number(input.projectRequestId),
+        Number(input.stockRequestLineId || 0), Number(project.id), Number(wbs.id), Number(input.stockItemId),
+        cleanSku, cleanQuantity, cleanUnitCostCents, cleanAmountCents, cleanCostingMethod,
+        String(input.warehouseCode || '').trim().toUpperCase(), cleanBookId, cleanLedgerId,
+        String(input.sourceBooksEventId), Number(input.journalEntryId), requestHash,
+        Number(costResult.costEntryId), outboxEventId
+      );
+      const linkRow = db.prepare('SELECT * FROM project_stock_cost_links WHERE id = ?').get(Number(info.lastInsertRowid));
+      return {
+        link: mapStockCostLink(linkRow),
+        costEntryId: Number(costResult.costEntryId),
+        effectiveTreatment: costResult.effectiveTreatment,
+        outboxEvent: costResult.outboxEvent,
+        idempotentReplay: Boolean(costResult.idempotentReplay),
+      };
+    });
+  }
+
   return {
     listProjects,
     listOutboxEvents,
@@ -1609,5 +2180,10 @@ export function createProjectsService(db) {
     receiveSupplierInvoiceCost,
     reverseSupplierInvoiceCost,
     mapSupplierCostLink,
+    createMaterialRequest,
+    listMaterialRequests,
+    dispatchMaterialRequests,
+    receiveStockMaterialCost,
+    mapStockCostLink,
   };
 }

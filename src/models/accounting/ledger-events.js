@@ -2332,9 +2332,11 @@ export function createLedgerEventsService(db, ledger) {
     };
 
     const originalEventId = payload.originalEventId ? String(payload.originalEventId).trim() : '';
-    const isSupplierCostReversal = Boolean(originalEventId) &&
-      payload.sourceModuleKey === 'entry.books.ap' &&
-      /(^|:)ap_rev_/.test(`${payload.allocationIdentity || ''} ${payload.sourceRecordRef || ''}`);
+    const reversalRefText = `${payload.allocationIdentity || ''} ${payload.sourceRecordRef || ''}`;
+    const isSupplierCostReversal = Boolean(originalEventId) && (
+      (payload.sourceModuleKey === 'entry.books.ap' && /(^|:)ap_rev_/.test(reversalRefText)) ||
+      (payload.sourceModuleKey === 'entry.stock' && /stock_return_/.test(reversalRefText))
+    );
     if (isSupplierCostReversal) {
       const originalKey = originalEventId;
       let originalEvent = db.prepare(
@@ -2422,13 +2424,20 @@ export function createLedgerEventsService(db, ledger) {
     const sourceTaxLines = debitLines.filter((line) => Number(line.accountId) !== Number(sourceExpenseLine.accountId) && isTaxLine(line));
     const sourceTaxCents = sourceTaxLines.reduce((sum, line) => sum + Number(line.debitCents), 0);
     const sourceExpenseCents = Number(sourceExpenseLine.debitCents);
-    const sourceGrossCents = sourceEvent.eventType === 'PAYABLES_INVOICE_POSTED'
+    const isPayablesProjectSource = sourceEvent.eventType === 'PAYABLES_INVOICE_POSTED';
+    const isStockProjectSource = sourceEvent.eventType === 'STOCK_INVENTORY_SOLD';
+    const sourceGrossCents = isPayablesProjectSource
       ? sourceExpenseCents + sourceTaxCents
       : sourceExpenseCents;
-    if (sourceEvent.eventType !== 'PAYABLES_INVOICE_POSTED' && amountCents !== sourceExpenseCents) {
+    if (!isPayablesProjectSource && !isStockProjectSource && amountCents !== sourceExpenseCents) {
       throw new LedgerError('Project allocation amount does not match the recognised source cost amount.', 422, 'PROJECT_SOURCE_AMOUNT_MISMATCH', { expectedAmountCents: sourceExpenseCents, actualAmountCents: amountCents, nonRetryable: true });
     }
-    const enforceCumulativeCap = sourceEvent.eventType === 'PAYABLES_INVOICE_POSTED' || payload.sourceModuleKey === 'entry.books.ap';
+    if (isStockProjectSource && amountCents !== sourceExpenseCents) {
+      throw new LedgerError('Stock material project allocation must equal the recognised Stock COGS source amount.', 422, 'PROJECT_SOURCE_AMOUNT_MISMATCH', { expectedAmountCents: sourceExpenseCents, actualAmountCents: amountCents, nonRetryable: true });
+    }
+    const enforceCumulativeCap = isPayablesProjectSource || isStockProjectSource
+      || payload.sourceModuleKey === 'entry.books.ap'
+      || payload.sourceModuleKey === 'entry.stock';
     const priorRow = db.prepare(
       `SELECT COALESCE(SUM(signed_amount_cents), 0) AS allocatedCents
        FROM project_cost_allocation_links
