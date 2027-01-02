@@ -49,12 +49,11 @@ The signer/verifier selects its key in this order:
 
 1. Explicit `secret` argument (used for controlled tests/injection).
 2. `ENTRY_INTERNAL_DISPATCH_SECRET`.
-3. `ENTRY_IDENTITY_SECRET`.
-4. A process-local random 32-byte secret generated when that process starts.
+3. In non-production/test only: an isolated process-local random 32-byte secret generated when that process starts.
 
-**Deployment requirement:** every independently running module dispatcher and Books verifier that must interoperate must be configured with the same high-entropy `ENTRY_INTERNAL_DISPATCH_SECRET` (preferred), or the same `ENTRY_IDENTITY_SECRET`. Do not rely on the process-local fallback across process boundaries: independently started processes generate different fallback secrets and their proofs will not verify. Configure secrets through the deployment secret manager/environment, never source control, URLs, client-writable module settings, logs, or trace attributes. Rotate a shared secret as a coordinated deployment because this implementation currently has one active key and no key-id/overlap protocol.
+**Deployment requirement (implemented #1132):** production requires a distinct high-entropy 32+ character `ENTRY_INTERNAL_DISPATCH_SECRET`; missing, short, source-known or identity-shared material fails startup via `assertProductionSecretProvisioning()` (ADR-0028). Every independently running dispatcher/verifier that must interoperate uses the same provisioned dispatch key. `ENTRY_IDENTITY_SECRET` is a separate key domain and never falls back as the dispatch key. Configure secrets only through the private runtime environment/deployment secret mechanism, never source control, URLs, client-writable module settings, logs or trace attributes. Rotation is a coordinated restart because this implementation has one active key and no key-id/overlap protocol (tracked under #1104). The single-host alpha installer generates a missing dispatch secret once and preserves existing values without printing them.
 
-The current implementation uses a shared internal secret across first-party dispatchers, not a unique HMAC key per module. The canonical module key and namespace checks constrain the asserted producer identity, but this is not cryptographic isolation between mutually untrusted first-party processes: code that can access the shared secret can calculate a proof for another module key. Treat first-party server processes and secret distribution as part of the trusted computing base.
+The implementation uses one shared internal dispatch secret across first-party dispatchers, not a unique HMAC key per module. The canonical module key and namespace checks constrain asserted producer identity, but code that can access the shared secret can calculate a proof for another module key. Treat first-party server processes and secret distribution as part of the trusted computing base.
 
 ### Request fields: distinct responsibilities
 

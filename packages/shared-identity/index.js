@@ -167,13 +167,26 @@ export function resolveIdentitySigningSecret({
   allowTestFallback = false,
 } = {}) {
   const configured = String(signingSecret || process.env.ENTRY_IDENTITY_SECRET || '').trim();
-  if (configured) return configured;
-  if (String(nodeEnv || '').trim().toLowerCase() === 'production' && !allowTestFallback) {
+  const isProd = String(nodeEnv || '').trim().toLowerCase() === 'production';
+  const deterministicFallback = crypto.createHash('sha256').update('entry-erp-local-identity-secret').digest('hex');
+  if (configured) {
+    if (isProd && (
+      configured.length < 32 ||
+      configured === deterministicFallback ||
+      configured === 'entry-erp-local-identity-secret'
+    )) {
+      throw new Error(
+        'ENTRY_IDENTITY_SECRET must use high-entropy provisioned material in production; weak or source-known fallback is forbidden (ADR-0028).'
+      );
+    }
+    return configured;
+  }
+  if (isProd && !allowTestFallback) {
     throw new Error(
       'ENTRY_IDENTITY_SECRET is required in production; deterministic fallback is forbidden (ADR-0028).'
     );
   }
-  return crypto.createHash('sha256').update('entry-erp-local-identity-secret').digest('hex');
+  return deterministicFallback;
 }
 
 /**

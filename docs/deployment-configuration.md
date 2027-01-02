@@ -30,7 +30,7 @@ The deployment configuration will own deployment policy such as:
 
 The persistent-data default for a new system-wide installation is /var/lib/entry. The release checkout remains a separate, protected, root-owned tree. The service account receives write access only to explicitly provisioned persistent state and other narrowly scoped writable paths.
 
-Secrets and application-specific runtime settings remain in the runtime environment file or a dedicated secret-management facility. They must not be copied into deployment JSON.
+Secrets and application-specific runtime settings remain in the runtime environment file or an approved secret-management facility. They must not be copied into deployment JSON, module `app_config` tables or generic config APIs. Production startup fails closed unless distinct high-entropy `ENTRY_IDENTITY_SECRET` and `ENTRY_INTERNAL_DISPATCH_SECRET` values are provisioned; the installer generates missing values once into the private environment file, preserves existing operator secrets and never prints them. Backups that contain the environment file or Catalog signing material must remain protected at the same or stricter access level as the originals. See [Configuration and Secret Management Architecture](specs/configuration-and-secret-management-architecture.md) and [ADR-0042](adr/0042-configuration-and-secret-management-architecture.md).
 
 ## Precedence and compatibility
 
