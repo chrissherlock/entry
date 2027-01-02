@@ -140,3 +140,8 @@ The CPA curriculum capability map and these issues remain their own workstreams.
 ## Current limitations
 
 The initial SAP and NetSuite assessments are portfolio-level baselines, not completed feature-by-feature certification. Their Entry status classifications must remain provisional until the source, tests and workflows for each mapped capability are inspected. In particular, older feature guides and module specifications may describe intended functionality that has since changed; the repository's current implementation and tests take precedence.
+
+
+## Latest Entry evidence refresh
+
+The shared Entry capability audit and CPA crosswalk are refreshed to current main `a6e8f4e40ce25bf3d95947e21772089ae403e3e3` (2 January 2027). The refresh incorporates the merged Business Action Lineage/report implementation (#1406) and preserves #1127's outstanding mounted end-to-end acceptance gate.

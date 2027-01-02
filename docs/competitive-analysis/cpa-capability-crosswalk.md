@@ -2,7 +2,7 @@
 
 **Prepared:** 2 January 2027  
 **Input:** `Entry_ERP_CPA_Curriculum_Capability_Map.docx` (Library copy; assessment commit `fb9cbeed311504fea31a1f05ca989a2e2e4b26be`)  
-**Reconciliation baseline:** Entry `main` at `2300ccb185e02f857a942f8afad82e026290a407`  
+**Reconciliation baseline:** Entry `main` at `a6e8f4e40ce25bf3d95947e21772089ae403e3e3`  
 **Coordination owner:** [#1330 — Reconcile every CPA capability-map gap against Entry module work](https://github.com/chrissherlock/entry/issues/1330)
 
 ## 1. Purpose and status
@@ -16,6 +16,8 @@ This is a **first-pass course/topic-to-issue crosswalk**, not completion of #133
 The supplied CPA map is pinned to `fb9cbeed`, while the current Entry baseline used here is eight commits newer. Its classifications therefore require revalidation against current source and tests before any row is promoted. In particular, the map's module table treats Loans as partial/unverified, whereas current main's canonical registry marks both Loans and Stock implemented/verified within their declared module scopes.
 
 **Coverage rule:** a module-level issue or a broad AC heading is a *candidate owner*, not proof that a specific topic is covered. The final #1330 register must cite the exact AC and its verification evidence. Where this crosswalk says “candidate”, AC-02 review is still required.
+
+**Source row inventory:** the detailed topic/variant/experience/capstone tables in the supplied map contain **149 rows**: 25 marked implemented, 86 partially implemented and 38 not implemented. Thus **124 rows are not fully implemented**. This is not a count of 124 ERP product gaps: the rows include academic, CPA experience and capstone requirements that need an explicit product-scope disposition. This first-pass crosswalk groups rows by course and candidate owner; stable per-row identifiers and exact AC-by-AC verification are still outstanding, so #1330 AC-01/AC-02 are not complete.
 
 ## 2. Existing module owners and granular AC vocabulary
 
@@ -107,3 +109,16 @@ The rows below include the CPA map's partial and not-implemented topics. “Cand
 5. Only after the above, create separate full-standard issues for confirmed, actionable, unowned Entry product gaps.
 6. Publish final row counts by status, domain, issue owner and disposition, then verify #1330 AC-05.
 
+
+
+## 7. Business Action Lineage update
+
+Current main `a6e8f4e40ce25bf3d95947e21772089ae403e3e3` includes PR #1406 and the durable Business Action ID/report architecture tracked by #1127. AC-01 through AC-04 are verified; AC-05.1 remains **NOT VERIFIED** because the current report test uses manually registered synthetic in-memory evidence rather than a mounted module HTTP → persisted outbox → Books receiver workflow.
+
+The crosswalk's governance/audit candidates should therefore include:
+- #1102, #1103 and #1128 — closed provenance and module audit coverage prerequisites.
+- #1127 — open business-action lineage/report implementation, 4/5 gates verified; real mounted end-to-end proof remains outstanding.
+- #1137 — closed action-level route-authority work.
+- #1404 — open reverse-direction route-policy test defect.
+
+Do not describe #1127 as complete or claim all module-to-Books action reports have been proven end-to-end until its final gate is verified.
