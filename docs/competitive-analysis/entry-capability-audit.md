@@ -465,7 +465,7 @@ The specification links concrete remediation ownership to issues #1338–#1365 a
 
 **Competitive implication:** Entry has credible accounting-engineering foundations and useful domain workflows, but statutory-reporting breadth is materially behind the mature ERP suites being compared. For Australian SMEs, AASB 1060 Tier 2 GPFS is a particularly important capability gap. Until the relevant issues are implemented and verified, Entry must not claim IFRS/AASB compliance or present its financial reports as compliant GPFS.
 
-**Evidence caution:** the conformance specification itself pins its detailed defect inventory to `b679a123`. Its status and remediation list must be refreshed against current main and current issue states before any later claim that a specific defect remains live or has been fixed. This audit adopts its overall non-conformance warning, not an independent accounting opinion or certification.
+**Evidence caution:** the conformance specification itself pins its detailed defect inventory to `631c85a4`. Its status and remediation list must be refreshed against current main and current issue states before any later claim that a specific defect remains live or has been fixed. This audit adopts its overall non-conformance warning, not an independent accounting opinion or certification.
 
 
 ## 12. Live issue-to-capability reconciliation — 2 January 2027
@@ -566,6 +566,7 @@ The earlier audit's 21 non-conformant count is stale. The overall non-conformanc
 - [#1137](https://github.com/chrissherlock/entry/issues/1137) is now closed, with route-level policy files and a route-authority coverage test present on main.
 - [#1109](https://github.com/chrissherlock/entry/issues/1109) is closed and its canonical interaction catalogue is now available. This should be used as an additional source for cross-module process boundaries; it does not replace the CPA row-level crosswalk in #1330.
 - Existing #1391–#1402 remain defect-level remediation owners, subject to their individual AC and current CI evidence. Do not infer fixed status from their existence.
+- [#1404 — Correct bidirectional route-authority inventory assertion](https://github.com/chrissherlock/entry/issues/1404) now owns the narrow test-harness defect identified above; its ACs are open and no fix or test execution is claimed.
 
 ### 13.5 Audit limitation
 
