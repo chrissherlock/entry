@@ -55,19 +55,18 @@ export function createProjectsService(db) {
     `).all(ledgerId, cleanStatus, cleanStatus, cleanLimit);
   }
 
-  function getControlBalanceReconciliation({ asOfDate, ledgerId = null, entityId = null, moduleGuid = null } = {}) {
+  function getControlBalanceReconciliation({ asOfDate, ledgerId = null, entityId = null, bookId = null, moduleGuid = null } = {}) {
     const cleanDate = String(asOfDate || new Date().toISOString().slice(0, 10)).slice(0, 10);
     const cleanLedgerId = Number(ledgerId);
-    const clauses = ['o.effective_date <= ?'];
-    const params = [cleanDate];
-    if (Number.isSafeInteger(cleanLedgerId) && cleanLedgerId > 0) {
-      clauses.push('o.ledger_id = ?');
-      params.push(cleanLedgerId);
+    const cleanBookId = String(bookId || entityId || '').trim();
+    if (!Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0) {
+      throw new ProjectsError('An explicit authorized ledgerId is required for Projects reconciliation.', 400, 'PROJECTS_SCOPE_REQUIRED');
     }
-    if (entityId) {
-      clauses.push('p.book_id = ?');
-      params.push(String(entityId).trim());
+    if (!cleanBookId) {
+      throw new ProjectsError('An explicit bookId or entityId scope is required for Projects reconciliation.', 400, 'PROJECTS_SCOPE_REQUIRED');
     }
+    const clauses = ['o.effective_date <= ?', 'o.ledger_id = ?', 'p.book_id = ?'];
+    const params = [cleanDate, cleanLedgerId, cleanBookId];
     const rows = db.prepare(`
       SELECT o.id, o.event_type AS eventType, o.status, o.payload_json AS payloadJson,
              o.project_id AS projectId, o.effective_date AS effectiveDate
@@ -114,8 +113,9 @@ export function createProjectsService(db) {
     }
     return {
       asOfDate: cleanDate,
-      ledgerId: Number.isSafeInteger(cleanLedgerId) && cleanLedgerId > 0 ? cleanLedgerId : null,
-      entityId: entityId ? String(entityId).trim() : null,
+      ledgerId: cleanLedgerId,
+      entityId: cleanBookId,
+      bookId: cleanBookId,
       moduleKey: 'entry.projects',
       moduleGuid,
       balances: ['PROJECT_WIP', 'PROJECT_CONTRACT_LIABILITY'].map((role) => {
@@ -145,6 +145,141 @@ export function createProjectsService(db) {
         `)
         .get(Number(id)) || null
     );
+  }
+
+  const PROJECT_STATUS_TRANSITIONS = Object.freeze({
+    INITIATED: ['PLANNING', 'ACTIVE', 'CANCELLED'],
+    PLANNING: ['BASELINED', 'ACTIVE', 'CANCELLED'],
+    BASELINED: ['ACTIVE', 'ON_HOLD', 'CANCELLED'],
+    ACTIVE: ['ON_HOLD', 'SUBSTANTIALLY_COMPLETE', 'CANCELLED'],
+    ON_HOLD: ['ACTIVE', 'CANCELLED'],
+    SUBSTANTIALLY_COMPLETE: ['ACTIVE', 'CLOSED', 'CAPITALIZED'],
+    CAPITALIZED: ['SUBSTANTIALLY_COMPLETE', 'CLOSED'],
+    CLOSED: [],
+    CANCELLED: [],
+  });
+
+  function assertProjectMutable(project) {
+    const status = String(project?.status || '').toUpperCase();
+    if (['CLOSED', 'CANCELLED'].includes(status)) {
+      throw new ProjectsError(`Project #${project.id} is ${status} and cannot accept new operational facts.`, 409, 'PROJECT_STATUS_NOT_MUTABLE');
+    }
+  }
+
+  function getProjectStatusHistory(projectId) {
+    return db.prepare(`
+      SELECT id, project_id AS projectId, from_status AS fromStatus, to_status AS toStatus,
+             reason, changed_by AS changedBy, created_at AS createdAt
+      FROM project_status_history WHERE project_id = ? ORDER BY id ASC
+    `).all(Number(projectId));
+  }
+
+  function amendProject({ projectId, name = null, contractValueCents = null, budgetTotalCents = null, actor = null } = {}) {
+    const project = getProject(projectId);
+    if (!project) throw new ProjectsError(`Project #${projectId} not found.`, 404, 'PROJECT_NOT_FOUND');
+    assertProjectMutable(project);
+    const updates = [];
+    const params = [];
+    if (name !== null && name !== undefined) {
+      const cleanName = String(name).trim();
+      if (!cleanName) throw new ProjectsError('Project name cannot be blank.', 400, 'PROJECT_NAME_REQUIRED');
+      updates.push('name = ?');
+      params.push(cleanName);
+    }
+    if (contractValueCents !== null && contractValueCents !== undefined) {
+      const cents = Math.round(Number(contractValueCents));
+      if (!Number.isSafeInteger(cents) || cents < 0) throw new ProjectsError('contractValueCents must be a non-negative integer.', 400, 'INVALID_PROJECT_AMOUNT');
+      updates.push('contract_value_cents = ?');
+      params.push(cents);
+    }
+    if (budgetTotalCents !== null && budgetTotalCents !== undefined) {
+      const cents = Math.round(Number(budgetTotalCents));
+      if (!Number.isSafeInteger(cents) || cents < 0) throw new ProjectsError('budgetTotalCents must be a non-negative integer.', 400, 'INVALID_PROJECT_AMOUNT');
+      updates.push('budget_total_cents = ?');
+      params.push(cents);
+    }
+    if (updates.length === 0) throw new ProjectsError('At least one amendment field is required.', 400, 'PROJECT_AMENDMENT_EMPTY');
+    params.push(project.id);
+    db.prepare(`UPDATE projects SET ${updates.join(', ')} WHERE id = ?`).run(...params);
+    return getProject(project.id);
+  }
+
+  function amendWbsElement({
+    wbsElementId,
+    name = null,
+    baselineBudgetCents = null,
+    percentCompleteBps = null,
+    actor = null,
+  } = {}) {
+    const wbs = getWbsElement(wbsElementId);
+    if (!wbs) throw new ProjectsError(`WBS element #${wbsElementId} not found.`, 404, 'WBS_NOT_FOUND');
+    const project = getProject(wbs.projectId);
+    assertProjectMutable(project);
+    if (wbs.capitalizationGateStatus === 'COMMISSIONED') {
+      throw new ProjectsError('A commissioned WBS element cannot be amended.', 409, 'WBS_COMMISSIONED_NOT_MUTABLE');
+    }
+    const updates = [];
+    const params = [];
+    if (name !== null && name !== undefined) {
+      const cleanName = String(name).trim();
+      if (!cleanName) throw new ProjectsError('WBS name cannot be blank.', 400, 'WBS_NAME_REQUIRED');
+      updates.push('name = ?');
+      params.push(cleanName);
+    }
+    if (baselineBudgetCents !== null && baselineBudgetCents !== undefined) {
+      const cents = Math.round(Number(baselineBudgetCents));
+      if (!Number.isSafeInteger(cents) || cents < 0) throw new ProjectsError('baselineBudgetCents must be a non-negative integer.', 400, 'INVALID_WBS_BUDGET');
+      updates.push('baseline_budget_cents = ?');
+      params.push(cents);
+    }
+    if (percentCompleteBps !== null && percentCompleteBps !== undefined) {
+      const bps = Math.round(Number(percentCompleteBps));
+      if (!Number.isSafeInteger(bps) || bps < 0 || bps > 10000) throw new ProjectsError('percentCompleteBps must be between 0 and 10000.', 400, 'INVALID_PERCENT_COMPLETE');
+      updates.push('percent_complete_bps = ?');
+      params.push(bps);
+    }
+    if (updates.length === 0) throw new ProjectsError('At least one WBS amendment field is required.', 400, 'WBS_AMENDMENT_EMPTY');
+    params.push(wbs.id);
+    db.prepare(`UPDATE wbs_elements SET ${updates.join(', ')} WHERE id = ?`).run(...params);
+    return getWbsElement(wbs.id);
+  }
+
+  function transitionProjectStatus({
+    projectId,
+    toStatus,
+    reason = '',
+    changedBy = null,
+  } = {}) {
+    const project = getProject(projectId);
+    if (!project) throw new ProjectsError(`Project #${projectId} not found.`, 404, 'PROJECT_NOT_FOUND');
+    const current = String(project.status || '').toUpperCase();
+    const target = String(toStatus || '').toUpperCase();
+    if (!Object.hasOwn(PROJECT_STATUS_TRANSITIONS, target)) {
+      throw new ProjectsError(`Unknown project status "${toStatus}".`, 400, 'PROJECT_STATUS_UNKNOWN');
+    }
+    if (current === target) {
+      return { project, historyId: null, idempotentReplay: true };
+    }
+    if (target === 'CAPITALIZED') {
+      throw new ProjectsError('CAPITALIZED status is set only through approved CIP commissioning.', 409, 'PROJECT_STATUS_MANUAL_TRANSITION_FORBIDDEN');
+    }
+    const allowed = PROJECT_STATUS_TRANSITIONS[current] || [];
+    if (!allowed.includes(target)) {
+      throw new ProjectsError(`Project status transition ${current} → ${target} is not allowed.`, 409, 'PROJECT_STATUS_TRANSITION_INVALID');
+    }
+    const cleanReason = String(reason || '').trim();
+    if (['CLOSED', 'CANCELLED'].includes(target) && !cleanReason) {
+      throw new ProjectsError('A reason is required to close or cancel a project.', 400, 'PROJECT_STATUS_REASON_REQUIRED');
+    }
+    const actorName = String(changedBy || 'system').trim();
+    return withTransaction(db, () => {
+      db.prepare('UPDATE projects SET status = ? WHERE id = ?').run(target, project.id);
+      const info = db.prepare(`
+        INSERT INTO project_status_history (project_id, from_status, to_status, reason, changed_by)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(project.id, current, target, cleanReason, actorName);
+      return { project: getProject(project.id), historyId: Number(info.lastInsertRowid), idempotentReplay: false };
+    });
   }
 
   function createProject({
@@ -192,6 +327,7 @@ export function createProjectsService(db) {
   } = {}) {
     const project = getProject(projectId);
     if (!project) throw new ProjectsError(`Project #${projectId} not found.`, 404, 'PROJECT_NOT_FOUND');
+    assertProjectMutable(project);
     const cleanTreatment = String(costTreatment).toUpperCase();
     const cleanGate = String(capitalizationGateStatus).toUpperCase();
     if (cleanTreatment === 'CAPITALIZE_TO_CIP' && cleanGate === 'RESEARCH_EXPENSE') {
@@ -373,6 +509,7 @@ export function createProjectsService(db) {
   } = {}) {
     const project = getProject(projectId);
     if (!project) throw new ProjectsError(`Project #${projectId} not found.`, 404, 'PROJECT_NOT_FOUND');
+    assertProjectMutable(project);
     const wbs = getWbsElement(wbsElementId);
     if (!wbs || wbs.projectId !== project.id) {
       throw new ProjectsError(`WBS element #${wbsElementId} not found on project #${projectId}.`, 404, 'WBS_NOT_FOUND');
@@ -476,6 +613,7 @@ export function createProjectsService(db) {
     if (!cleanIdem) throw new ProjectsError('Idempotency-Key header is required.', 400, 'IDEMPOTENCY_KEY_REQUIRED');
     const project = getProject(projectId);
     if (!project) throw new ProjectsError(`Project #${projectId} not found.`, 404, 'PROJECT_NOT_FOUND');
+    assertProjectMutable(project);
     const wbs = wbsElementId ? getWbsElement(wbsElementId) : null;
     if (wbs && wbs.projectId !== project.id) throw new ProjectsError('WBS element does not belong to project.', 422, 'WBS_PROJECT_MISMATCH');
     const amt = Math.round(Number(amountCents || 0));
@@ -1147,8 +1285,12 @@ export function createProjectsService(db) {
     getControlBalanceReconciliation,
     getProject,
     createProject,
+    amendProject,
     createWbsElement,
+    amendWbsElement,
     getWbsElement,
+    getProjectStatusHistory,
+    transitionProjectStatus,
     approveCapitalizationGate,
     recordCostEntry,
     accumulateBillableWip,

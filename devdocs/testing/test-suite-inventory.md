@@ -149,6 +149,9 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/payables/payables-control-balance-scope.test.js` — #1125 required book/ledger scope, outstanding-liability and pending delivery calculation, mounted route errors and Books bridge failure semantics.
 - `test/integration/modules/stock/stock-1036-completion.test.js` — #1036 sale idempotency, negative-stock guard, stocktake session and approval posting, fractional UoM conversion, ordered warehouse history, action-level route guards and expired-batch FEFO exclusion.
 - `test/integration/modules/projects/projects-outbox-dispatch-authority.test.js` — #1108 AC-03.3 mounted Projects dispatch authority.
+- `test/integration/modules/projects/projects-lifecycle-amendments.test.js` — #1039 AC-02.1/AC-02.2/AC-07.1 project/WBS amendments, valid/invalid lifecycle transitions, persisted status history, closure reason and post-close mutation guards.
+- `test/integration/modules/projects/projects-reconciliation-book-scope.test.js` — #1039 AC-08.2 explicit authorized ledger/book scope, two-book WIP and distinct-project isolation, as-of dates, empty book and missing/ambiguous/unauthorized scope rejection.
+- `test/integration/modules/projects/projects-route-authority-http.test.js` — #1039 AC-04.2 mounted Projects route-authority positive/negative HTTP tests for read/create/approve/outbox-release and unchanged state on denial.
 - `test/integration/modules/payables/payables-outbox-dispatch-authority.test.js` — #1108 AC-03.4 mounted Payables dispatch authority.
 - `test/integration/modules/receivables/receivables-outbox-dispatch-authority.test.js` — #1108 AC-03.5 mounted Receivables dispatch authority.
 

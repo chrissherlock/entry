@@ -156,18 +156,31 @@ flowchart TD
 
 ```mermaid
 stateDiagram-v2
-    [*] --> DRAFT
-    DRAFT --> ACTIVE : activate_project
+    [*] --> INITIATED
+    INITIATED --> PLANNING
+    INITIATED --> ACTIVE
+    INITIATED --> CANCELLED
+    PLANNING --> BASELINED
+    PLANNING --> ACTIVE
+    PLANNING --> CANCELLED
+    BASELINED --> ACTIVE
+    BASELINED --> ON_HOLD
+    BASELINED --> CANCELLED
     ACTIVE --> ON_HOLD : pause_project
     ON_HOLD --> ACTIVE : resume_project
-    ACTIVE --> PENDING_CLOSE : complete_deliverables_or_commission_cip
-    PENDING_CLOSE --> ACTIVE : reopen_for_final_costs
-    PENDING_CLOSE --> COMPLETED : approve_project_close
-    DRAFT --> CANCELLED : cancel_project
-    ACTIVE --> CANCELLED : cancel_with_approval
-    COMPLETED --> [*]
+    ACTIVE --> SUBSTANTIALLY_COMPLETE
+    SUBSTANTIALLY_COMPLETE --> ACTIVE : reopen_for_final_costs
+    SUBSTANTIALLY_COMPLETE --> CLOSED : approve_project_close
+    SUBSTANTIALLY_COMPLETE --> CAPITALIZED : approved_cip_commissioning
+    CAPITALIZED --> SUBSTANTIALLY_COMPLETE
+    CAPITALIZED --> CLOSED
+    ACTIVE --> CANCELLED : cancel_with_reason
+    ON_HOLD --> CANCELLED
+    CLOSED --> [*]
     CANCELLED --> [*]
 ```
+
+`POST /projects/:id/status` enforces this transition map and records every transition in `project_status_history` with from/to status, reason and authenticated actor. `CAPITALIZED` is set only by approved CIP commissioning. `CLOSED` and `CANCELLED` projects reject new cost, WBS, amendment, WIP and commissioning mutations. `PATCH /projects/:id` amends name/contract/budget, and `PATCH /wbs/:id` amends WBS name/budget/percent complete before commissioning.
 
 ---
 
@@ -344,11 +357,15 @@ Base path: `/projects/api/v1`.
 | :--- | :--- | :--- |
 | `GET /health` | Module health & schema status | Authenticated |
 | `GET /projects` · `POST /projects` | List or create projects | `projects:project:read` / `projects:entry:create` |
-| `POST /projects/:id/wbs` | Add WBS work-package elements | `projects:entry:create` |
+| `PATCH /projects/:id` | Amend project name, contract value or budget | `projects:entry:create` |
+| `GET /projects/:id/status-history` | Inspect persisted project status transitions | `projects:project:read` |
+| `POST /projects/:id/status` | Execute an approved lifecycle transition (hold/resume/complete/close/cancel) | `projects:entry:approve` |
+| `POST /projects/:id/wbs` · `PATCH /wbs/:id` | Add or amend WBS work-package elements/budgets before commissioning | `projects:entry:create` |
 | `POST /wbs/:id/approve-capex-gate` | Independently approve OpEx → CapEx CIP gate | `projects:entry:approve` |
 | `POST /projects/:id/costs` | Record time, material, or subcontractor cost entry | `projects:entry:create` |
 | `POST /projects/:id/evm-poc` | Compute and return EVM/PoC metrics; does not persist a WIP-recognition decision or dispatch a Books event | `projects:entry:approve` |
-| `GET /outbox` | Inspect outbox events (`#496`) | Authenticated |
+| `GET /reconciliation/control-balances` | Reconcile book/ledger-scoped PROJECT_WIP and PROJECT_CONTRACT_LIABILITY balances | `projects:project:read` |
+| `GET /outbox` | Inspect outbox events (`#496`) | `projects:outbox:read` |
 | `POST /outbox/dispatch` | Dispatch and recover eligible immutable Books outbox events (`#496`, `#1108`) | `projects:outbox:releaser` |
 
 ---
@@ -422,6 +439,23 @@ Base path: `/projects/api/v1`.
 | **Architecture & SoD** | `test/architecture/module-registry/*`, `permission-graph.js` | `SOD-MED-03`, `SOD-HIGH-03`, and `SOD-CRIT-02` enforcement. |
 
 ---
+
+### 14.1 Requirement-to-implementation traceability matrix (#1039 AC-01.1)
+
+| Requirement area | Implementation source | Primary tests / evidence | Disposition (2027-01-02) |
+| :--- | :--- | :--- | :--- |
+| Project setup, contract fields, WBS hierarchy and request validation | `apps/projects/service.js`, `apps/projects/request-schemas.js`, `apps/projects/db.js` | `projects-http-boundaries.test.js`; `projects-wbs-job-costing.test.js`; `projects-lifecycle-amendments.test.js` | VERIFIED — setup, WBS, contract/budget and WBS amendments |
+| Project lifecycle transitions, closure, cancellation and history | `apps/projects/service.js`, `projects`/`wbs_elements`/`project_status_history` schema | `projects-lifecycle-amendments.test.js` | VERIFIED — allowed/denied transitions, history and closed/cancelled guards |
+| Baseline budgets, cost capture, effective treatment and abnormal rework | `apps/projects/service.js::recordCostEntry`, `apps/projects/job-costing.js` | `projects-wbs-job-costing.test.js`; `job-costing-time-entry.test.js`; `projects-profitability-service.test.js` | VERIFIED |
+| Source-linked cost v2, idempotency, correction and Books delivery | `apps/projects/service.js`, `apps/projects/app.js`, immutable Books schema | `projects-books-ac03-production-boundary.test.js` | VERIFIED; Payables invoice-line attribution and Stock consumption remain deferred to #1115/#1116 |
+| CapEx/OpEx classification and independent gate approval | `approveCapitalizationGate`, WBS gate checks | `projects-wbs-job-costing.test.js`; `projects-route-authority-http.test.js` | VERIFIED |
+| Action-level route authorization | `apps/projects/route-authority.js`, `src/app.js` `requireCapabilityNode` | `module-route-authority-coverage.test.js`; `projects-outbox-dispatch-authority.test.js`; `projects-route-authority-http.test.js` | VERIFIED — read/create/approve/outbox-release nodes and positive/negative HTTP outcomes |
+| WIP/PoC movement, revenue recognition, period and corrections | `revaluePercentageOfCompletion`, WIP workpapers, Books PROJECT_* handlers | `projects-wbs-job-costing.test.js`; `projects-books-ac03-production-boundary.test.js` | VERIFIED; Projects→Receivables invoice handoff remains deferred to #1117 |
+| Earned Value and profitability | `apps/projects/job-costing.js`, profitability service/routes | `job-costing-time-entry.test.js`; `projects-wbs-job-costing.test.js`; `projects-profitability-service.test.js`; `projects-profitability-http.test.js` | VERIFIED |
+| Cancellation/abandonment, post-close guards and safe correction/reversal | `transitionProjectStatus`, status guards, correction linkage | `projects-lifecycle-amendments.test.js`; `projects-books-ac03-production-boundary.test.js` | VERIFIED — cancel/close guards and correction/reversal linkage |
+| Books posting, #232 reconciliation and control-account tie-out | `project_events_outbox`, Books fixed handlers, `getControlBalanceReconciliation` | `projects-books-ac03-production-boundary.test.js`; `projects-books-control-balance-reconciliation.test.js` | VERIFIED |
+| Projects→Assets CIP commissioning | Projects commissioning workflow + Assets `capitalizeProjectCipAsset` | `projects-assets-cip-commissioning.test.js` | VERIFIED under #1114 |
+| Book/ledger-scoped WIP control reconciliation | `GET /projects/api/v1/reconciliation/control-balances`, `parseReconciliationControlBalancesQuery`, subledger client | `projects-reconciliation-book-scope.test.js`; `projects-books-control-balance-reconciliation.test.js` | VERIFIED — two-book isolation, as-of date and missing/ambiguous/unauthorized scope rejection |
 
 ## 15. Non-Goals, Boundaries & Future Extension Points
 

@@ -28,7 +28,7 @@ export const EXPLICITLY_EXCLUDED_TIEOUT_MODULES = Object.freeze({
   'entry.tax': 'Entry.Tax does not own a reconcilable subledger control-account balance endpoint.',
 });
 
-const BOOK_SCOPED_CONTROL_BALANCE_MODULES = new Set(['entry.investments', 'entry.books.ap', 'entry.assets']);
+const BOOK_SCOPED_CONTROL_BALANCE_MODULES = new Set(['entry.investments', 'entry.books.ap', 'entry.assets', 'entry.projects']);
 
 export class SubledgerBalanceFetchError extends Error {
   constructor(message, code = 'SUBLEDGER_UNAVAILABLE', status = 502, details = null) {
