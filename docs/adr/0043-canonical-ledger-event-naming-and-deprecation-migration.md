@@ -12,9 +12,9 @@
 - **`UPPER_SNAKE_CASE` with module prefix** across Receivables (`AR_*`), Payables (`PAYABLES_*`), Treasury (`TREASURY_*`), Loans (`LOAN_*`), Stock (`STOCK_*`), Assets (`ASSET_*`), Projects (`PROJECT_*`), and enterprise Leasing (`LEASE_*`).
 - **`dot.lowercase`** across 16 legacy event types in Leasing (`lease.*`, 9 events), Investments (`investment.*`, 4 events), and generic Books operational events (`operational.*`, 3 events).
 
-Leasing even duplicated semantic concepts across both styles (`lease.commenced` alongside `LEASE_COMMENCED`, `lease.modified` alongside `LEASE_MODIFIED_OR_REMEASURED`). Dual conventions complicated Posting Rule configuration, outbox inspection, audit filtering, and developer onboarding.
+Leasing duplicated semantic concepts across both styles. Examples include `lease.commenced` alongside `LEASE_COMMENCED` and `lease.modified` alongside `LEASE_MODIFIED_OR_REMEASURED`. Dual conventions complicated Posting Rule configuration, event queue inspection, audit filtering, and developer onboarding.
 
-At the same time, [ADR-0038](0038-books-ledger-event-schema-registration-and-custom-event-policy.md) prohibits silent case-folding or dynamic aliasing at the Books schema validation boundary, and existing databases may contain immutable `ledger_events_inbox` rows, in-flight `outbox_events` / `investment_events_outbox` rows, or tenant-configured Posting Rules referencing the legacy `dot.lowercase` names.
+[ADR-0038](0038-books-ledger-event-schema-registration-and-custom-event-policy.md) prohibits silent case-folding or dynamic aliasing at the Books schema validation boundary. Existing databases may contain immutable inbox rows, in-flight queued rows, or tenant Posting Rules that reference legacy names.
 
 ## Decision
 
@@ -47,29 +47,29 @@ Every `dot.lowercase` event in `SUPPORTED_LEDGER_EVENT_TYPES` maps 1-to-1 to an 
 | `operational.revenue` | `BOOKS_OPERATIONAL_REVENUE` | `entry.books` | Handler-only (`DECLARED_ONLY`, `#1131`) |
 | `operational.transfer` | `BOOKS_OPERATIONAL_TRANSFER` | `entry.books` | Handler-only (`DECLARED_ONLY`, `#1131`) |
 
-*(Note: `lease.activated`, `lease.modified`, and `lease.terminated` inside the internal Leasing-to-Assets RoU sync table `lease_assets_sync_outbox` are an intra-asset-sync contract rather than Books `POST /api/v1/ledger-events` events and are excluded from this ADR.)*
+*(Note: The internal Leasing-to-Assets RoU sync contract uses `lease.activated`, `lease.modified`, and `lease.terminated`. These names are not Books `POST /api/v1/ledger-events` events. This ADR excludes that intra-asset-sync contract.)*
 
 ### 3. Bounded Dual-Acceptance Rules (ADR-0038 Preserved)
 
-1. **Exact Immutable Schema Registrations:** Both the canonical `UPPER_SNAKE_CASE` event and its deprecated `dot.lowercase` alias retain explicit, immutable `(eventType, eventVersion: 1)` registrations in `BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY`. Books NEVER performs silent case-folding or dynamic schema fallback.
-2. **Producer Canonicalisation:** Active Leasing (`apps/leasing/`) and Investments (`apps/investments/`) producers emit canonical `UPPER_SNAKE_CASE` event names on all newly persisted outbox rows. Leasing HTTP endpoints continue accepting deprecated `lease.*` request inputs during the transition window and canonicalise them before enqueuing.
-3. **Books Dual-Acceptance & Posting Rule Compatibility:**
-   - `src/models/accounting/ledger-events.js` maps deprecated aliases to the identical accounting journal-line builder as their canonical replacement so canonical and legacy-alias replays produce identical balanced journals.
-   - `src/models/accounting/posting-rules.js::resolvePostingRule()` checks the exact requested `eventType` first and, if no rule matches, checks its paired canonical/deprecated alias so existing tenant Posting Rules continue matching seamlessly without forced DB migration.
+1. **Exact Immutable Schema Registrations:** Canonical and deprecated event names each keep an immutable v1 registration in `BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY`. Books NEVER performs silent case-folding or dynamic schema fallback.
+2. **Producer Canonicalisation:** Active Leasing and Investments producers emit canonical names on new queued rows. Leasing HTTP endpoints accept deprecated `lease.*` inputs during the transition window. They canonicalise these inputs before enqueuing.
+3. **Books Dual-Acceptance and Posting Rule Compatibility:**
+   - `src/models/accounting/ledger-events.js` maps each deprecated alias to the same journal-line builder as its canonical replacement. Canonical and legacy replays therefore produce identical balanced journals.
+   - `src/models/accounting/posting-rules.js::resolvePostingRule()` checks the requested event name first. If no rule matches, it checks the paired name. Existing tenant Posting Rules keep matching without database migration.
    - `src/models/accounting/posting-rule-presets.js` seeds canonical `UPPER_SNAKE_CASE` event names for new ledgers.
-4. **Immutable Historical Rows:** Existing `ledger_events_inbox`, `outbox_events`, and `investment_events_outbox` rows are NEVER rewritten in place.
+4. **Immutable Historical Rows:** Existing historical inbox and queue rows are NEVER rewritten in place.
 5. **Registry Deprecation Metadata:** `src/models/shared/interaction-contract-registry.js` marks all 16 `dot.lowercase` aliases with `lifecycle.status = 'deprecated'`, explicit `replacedByEventType`, `replacedByContractId`, and `sunsetCriteria`.
 
 ### 4. Sunset & Retirement Gate
 
-A deprecated `dot.lowercase` alias may be transitioned from `deprecated` to `RETIRED` and removed from `SUPPORTED_LEDGER_EVENT_TYPES` only when ALL of the following hold:
+A deprecated `dot.lowercase` alias may become `RETIRED` and leave `SUPPORTED_LEDGER_EVENT_TYPES` only when all conditions hold:
 
 1. Zero active first-party producers emit the legacy name.
-2. Production outbox tables (`outbox_events`, `investment_events_outbox`) have zero `pending`, `failed`, or `dead_letter` rows carrying the legacy name across a full release cycle.
+2. Production queue tables have zero pending, failed, or dead-letter rows with the legacy name across one full release cycle.
 3. Tenant Posting Rules referencing the legacy name have been migrated or explicitly drained.
 4. A dedicated retirement PR updates the schema registry, interaction registry, and conformance specs with green CI.
 
 ## Consequences
 
-- **Positive:** Single consistent `UPPER_SNAKE_CASE` vocabulary for all newly emitted cross-module ledger events, Posting Rule presets, and future module integrations, with zero downtime or breakage for in-flight outbox rows or existing tenant Posting Rules.
-- **Trade-off:** During the bounded dual-acceptance window, `BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY` holds both canonical v1 registrations and deprecated alias v1 registrations (`92` total registrations across `89` event names) until the sunset gate is met.
+- **Positive:** One consistent `UPPER_SNAKE_CASE` vocabulary covers new ledger events, presets, and future integrations. In-flight queued rows and tenant Posting Rules keep working without downtime.
+- **Trade-off:** During dual acceptance, `BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY` holds canonical and deprecated alias v1 registrations. That totals `92` registrations across `89` event names until the sunset gate passes.

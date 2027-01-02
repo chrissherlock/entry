@@ -117,6 +117,7 @@ test('#1208 AC-02.1: Books posts identical balanced journals for canonical and d
     const leaseLiab = ledger.createAccount({ ledgerId: l.id, code: '2950', name: 'Lease Liability 1208', type: 'liability' });
     const inv = ledger.createAccount({ ledgerId: l.id, code: '1945', name: 'Investment Holdings 1208', type: 'asset' });
     const capGain = ledger.createAccount({ ledgerId: l.id, code: '4925', name: 'Realized Capital Gain 1208', type: 'income' });
+    const expense = ledger.createAccount({ ledgerId: l.id, code: '5900', name: 'Operating Expense 1208', type: 'expense' });
 
     const rulesSvc = createPostingRulesService(db, ledger);
     // Legacy-named Posting Rule configured before #1208
@@ -208,7 +209,50 @@ test('#1208 AC-02.1: Books posts identical balanced journals for canonical and d
     assert.deepEqual(canonicalSellLines, legacySellLines);
     assert.ok(canonicalSellLines.some((ln) => Number(ln.accountId) === capGain.id && Number(ln.creditCents) === 5000));
 
-    // 4. Idempotent replay of canonical event returns same journal without duplication
+    // 4. Canonical BOOKS_OPERATIONAL_EXPENSE and legacy operational.expense post identical lines
+    const operationalPayload = {
+      amountCents: 4200,
+      debitAccountId: expense.id,
+      creditAccountId: cash.id,
+    };
+    const canonicalOperational = leSvc.processLedgerEvent({
+      idempotencyKey: 'books:1208:canonical:expense:1',
+      eventType: 'BOOKS_OPERATIONAL_EXPENSE',
+      sourceSystem: 'entry.books',
+      verifiedModuleProducer: true,
+      ledgerId: l.id,
+      effectiveDate: '2026-08-02',
+      externalRef: 'EXP-1',
+      payload: operationalPayload,
+    });
+    const legacyOperational = leSvc.processLedgerEvent({
+      idempotencyKey: 'books:1208:legacy:expense:1',
+      eventType: 'operational.expense',
+      sourceSystem: 'entry.books',
+      verifiedModuleProducer: true,
+      ledgerId: l.id,
+      effectiveDate: '2026-08-02',
+      externalRef: 'EXP-1',
+      payload: operationalPayload,
+    });
+    assert.deepEqual(
+      getLines(canonicalOperational.journalEntryId),
+      getLines(legacyOperational.journalEntryId)
+    );
+
+    // 5. Unregistered case variants are rejected rather than silently folded to an alias
+    assert.throws(() => leSvc.processLedgerEvent({
+      idempotencyKey: 'lease:1208:negative:case-variant',
+      eventType: 'lease.Commenced',
+      sourceSystem: 'entry.lease',
+      verifiedModuleProducer: true,
+      ledgerId: l.id,
+      effectiveDate: '2026-08-03',
+      externalRef: 'L-BAD',
+      payload: { amountCents: 1000, role: 'LESSEE', contractId: 1 },
+    }), (error) => error.status === 400 && error.code === 'EVENT_SCHEMA_VALIDATION_FAILED');
+
+    // 6. Idempotent replay of canonical event returns same journal without duplication
     const replay = leSvc.processLedgerEvent({
       idempotencyKey: 'inv:1208:canonical:sell:1',
       eventType: 'INVESTMENT_TRADE_SELL',

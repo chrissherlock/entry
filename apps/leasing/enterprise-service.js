@@ -2494,7 +2494,7 @@ export function createLeasingEnterpriseService(db) {
               `SELECT event_type, payload_json
                FROM outbox_events
                WHERE contract_id = ? AND effective_date <= ?
-                 AND LOWER(event_type) IN ('lease.commenced', 'lease_commenced', 'lease.accepted')`
+                 AND LOWER(event_type) IN ('lease.commenced', 'lease_commenced', 'lease.accepted', 'lease_accepted')`
             )
             .all(c.id, cleanDate);
           for (const ev of commEvents) {
