@@ -505,3 +505,19 @@ The ADR index contains 43 decision entries and 41 distinct identifiers. Two iden
 | ADR-0041 | Durable Business Action Lineage Registry and Read-Only Report Engine | Accepted — implemented | `docs/adr/0041-business-action-lineage-registry-and-report.md` | `1904d7ca298474f2789060961d45e2c16ac986cf` | 2304 | Unique in index | Reviewed — no material approval-state contradiction observed; detailed implementation status may be more granular in the index. |
 
 **ADR index review:** 43 indexed entries, 43 ADR files, 41 distinct IDs. The file/index status comparison is complete at the metadata and decision-heading level; nine mismatches are recorded and remediation is tracked by #1445. Identifier collisions remain tracked by #1442.
+
+
+## 9. Candidate enumeration verification
+
+The baseline tree and inventory were reconciled programmatically after de-duplication:
+
+| Candidate family | Baseline paths | Inventory paths | Result |
+|---|---:|---:|---|
+| Markdown files | 286 | 286 | Exact match |
+| Non-Markdown documentation / visual / machine-readable files selected by the documented filter | 43 | 43 | Exact match |
+| Selected source-controlled registries, schemas and policy contracts | 27 | 27 | Exact match |
+| **Total** | **356** | **356** | **Exact match, no duplicate paths** |
+
+The inventory contains each selected baseline path exactly once. No selected path is missing and no extra file path was introduced. Directory-group summary rows are not candidate files. The source-code selection is intentionally limited to the named registry/schema/policy path patterns and does not claim to enumerate every JavaScript file with embedded domain behaviour.
+
+The ADR sub-inventory separately reconciles 43 ADR files to 43 index entries. The index contains 41 distinct ADR identifiers because ADR-0028 and ADR-0029 are each duplicated. Status/decision mismatches are recorded in F-1432-009 and assigned to #1445. Identifier uniqueness is assigned to #1442.
