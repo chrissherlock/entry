@@ -4,14 +4,16 @@
  * amortization schedules.
  */
 
-import { utcNowIso } from '../../../packages/shared-runtime/index.js';
+import { utcNowIso, withTransaction } from '../../../packages/shared-runtime/index.js';
 import { normalizeUtcTimestamp } from '../ledger/db.js';
 import { LedgerError, validateDate } from '../ledger/ledger.js';
 import {
   findActiveAccount,
   formatCentsToDecimal,
   parseNonNegativeCents,
+  parseNonNegativeDecimalToCents,
   parsePositiveCents,
+  parsePositiveDecimalToCents,
 } from '../ledger/accounting-helpers.js';
 import { actorHasPermission } from '../auth/permissions.js';
 
@@ -220,10 +222,9 @@ export function createAssets(db, ledger) {
 
     const cleanCode = String(assetCode || '').trim().slice(0, 40);
     const validPurchaseYmd = validateDate(purchaseDate).slice(0, 10);
-    const resolvedCostCents = parsePositiveCents(
-      costCents !== undefined ? costCents : cost,
-      'Asset cost'
-    );
+    const resolvedCostCents = costCents !== undefined
+      ? parsePositiveCents(costCents, 'Asset cost')
+      : parsePositiveDecimalToCents(cost, 'Asset cost');
 
     const cleanMethod = String(method || 'straight_line').trim().toLowerCase();
     if (!FIXED_ASSET_METHODS.includes(cleanMethod)) {
@@ -248,10 +249,9 @@ export function createAssets(db, ledger) {
       resolvedAccumId = null;
       resolvedDeprExpId = null;
     } else {
-      resolvedSalvageCents = parseNonNegativeCents(
-        salvageValueCents !== undefined ? salvageValueCents : salvageValue,
-        'Salvage value'
-      );
+      resolvedSalvageCents = salvageValueCents !== undefined
+        ? parseNonNegativeCents(salvageValueCents, 'Salvage value')
+        : parseNonNegativeDecimalToCents(salvageValue, 'Salvage value');
       if (resolvedSalvageCents > resolvedCostCents) {
         throw new LedgerError('Salvage value cannot exceed asset cost.', 400);
       }
@@ -267,9 +267,9 @@ export function createAssets(db, ledger) {
         accumDeprAccountId,
         'Accumulated Depreciation Account'
       );
-      if (accumAcc.type !== 'asset' || isCashAccount(accumAcc)) {
+      if (accumAcc.type !== 'asset' || isCashAccount(accumAcc) || !accumAcc.isContra) {
         throw new LedgerError(
-          'Accumulated Depreciation Account must be a non-cash Asset (contra-asset) account.',
+          'Accumulated Depreciation Account must be a non-cash Contra-Asset account.',
           400
         );
       }
@@ -375,6 +375,7 @@ export function createAssets(db, ledger) {
       WHERE id = ? AND ledger_id = ?
     `);
 
+    return withTransaction(db, () => {
     for (const asset of assets) {
       if (idFilter && !idFilter.has(asset.id)) continue;
 
@@ -473,6 +474,7 @@ export function createAssets(db, ledger) {
       posted,
       skipped,
     };
+    });
   }
 
   function disposeFixedAsset(
@@ -501,11 +503,20 @@ export function createAssets(db, ledger) {
     if (validDisposalYmd < asset.purchaseDate) {
       throw new LedgerError('Disposal date cannot be earlier than the asset purchase date.', 400);
     }
+    const latestDepreciation = db
+      .prepare('SELECT MAX(entry_date) AS latestEntryDate FROM fixed_asset_depreciation_runs WHERE asset_id = ? AND ledger_id = ?')
+      .get(asset.id, asset.ledgerId);
+    if (latestDepreciation?.latestEntryDate && validDisposalYmd < String(latestDepreciation.latestEntryDate).slice(0, 10)) {
+      throw new LedgerError(
+        'Disposal date cannot be earlier than the latest posted depreciation entry.',
+        409,
+        'ASSET_DISPOSAL_ORDER_INVALID'
+      );
+    }
 
-    const resolvedProceedsCents = parseNonNegativeCents(
-      proceedsCents !== undefined ? proceedsCents : proceeds,
-      'Disposal proceeds'
-    );
+    const resolvedProceedsCents = proceedsCents !== undefined
+      ? parseNonNegativeCents(proceedsCents, 'Disposal proceeds')
+      : parseNonNegativeDecimalToCents(proceeds, 'Disposal proceeds');
     const bookValueCents = asset.costCents - asset.accumulatedDepreciationCents;
     const gainLossCents = resolvedProceedsCents - bookValueCents; // > 0 gain, < 0 loss
 
@@ -513,8 +524,8 @@ export function createAssets(db, ledger) {
 
     if (resolvedProceedsCents > 0) {
       const procAcc = findActiveAccount(db, asset.ledgerId, proceedsAccountId, 'Proceeds (Cash/Bank) Account');
-      if (procAcc.type !== 'asset') {
-        throw new LedgerError('Proceeds Account must be an Asset account (e.g. Checking/Cash).', 400);
+      if (procAcc.type !== 'asset' || !isCashAccount(procAcc)) {
+        throw new LedgerError('Proceeds Account must be a Cash/Bank Asset account.', 400);
       }
       lines.push({
         accountId: Number(procAcc.id),
@@ -567,44 +578,46 @@ export function createAssets(db, ledger) {
       });
     }
 
-    const disposalEntry = ledger.createJournalEntry(
-      {
-        entryDate: validDisposalYmd,
-        description: `Asset Disposal: ${asset.name}`,
-        entryType: 'standard',
-        lines,
-      },
-      asset.ledgerId,
-      actor
-    );
+    return withTransaction(db, () => {
+      const disposalEntry = ledger.createJournalEntry(
+        {
+          entryDate: validDisposalYmd,
+          description: `Asset Disposal: ${asset.name}`,
+          entryType: 'standard',
+          lines,
+        },
+        asset.ledgerId,
+        actor
+      );
 
-    const nextNotes = notes ? `${asset.notes ? `${asset.notes}\n` : ''}${String(notes).trim()}`.slice(0, 500) : asset.notes;
-    db.prepare(`
-      UPDATE fixed_assets
-      SET status = 'disposed',
-          disposal_date = ?,
-          disposal_proceeds_cents = ?,
-          disposal_entry_id = ?,
-          disposal_gain_loss_cents = ?,
-          notes = ?
-      WHERE id = ? AND ledger_id = ?
-    `).run(
-      validDisposalYmd,
-      resolvedProceedsCents,
-      disposalEntry.id,
-      gainLossCents,
-      nextNotes,
-      asset.id,
-      asset.ledgerId
-    );
+      const nextNotes = notes ? `${asset.notes ? `${asset.notes}\n` : ''}${String(notes).trim()}`.slice(0, 500) : asset.notes;
+      db.prepare(`
+        UPDATE fixed_assets
+        SET status = 'disposed',
+            disposal_date = ?,
+            disposal_proceeds_cents = ?,
+            disposal_entry_id = ?,
+            disposal_gain_loss_cents = ?,
+            notes = ?
+        WHERE id = ? AND ledger_id = ?
+      `).run(
+        validDisposalYmd,
+        resolvedProceedsCents,
+        disposalEntry.id,
+        gainLossCents,
+        nextNotes,
+        asset.id,
+        asset.ledgerId
+      );
 
-    return {
-      asset: getFixedAsset(asset.id, asset.ledgerId),
-      disposalEntry,
-      bookValueCents,
-      proceedsCents: resolvedProceedsCents,
-      gainLossCents,
-    };
+      return {
+        asset: getFixedAsset(asset.id, asset.ledgerId),
+        disposalEntry,
+        bookValueCents,
+        proceedsCents: resolvedProceedsCents,
+        gainLossCents,
+      };
+    });
   }
 
   /* ---------------- Prepaid & Deferred Amortization Schedules ---------------- */
@@ -736,10 +749,9 @@ export function createAssets(db, ledger) {
     }
 
     const validStartYmd = validateDate(startDate).slice(0, 10);
-    const resolvedTotalCents = parsePositiveCents(
-      totalAmountCents !== undefined ? totalAmountCents : totalAmount,
-      'Total amount'
-    );
+    const resolvedTotalCents = totalAmountCents !== undefined
+      ? parsePositiveCents(totalAmountCents, 'Total amount')
+      : parsePositiveDecimalToCents(totalAmount, 'Total amount');
     const months = Number(totalMonths);
     if (!Number.isInteger(months) || months < 1 || months > 600) {
       throw new LedgerError('Total months must be an integer between 1 and 600.', 400);
@@ -857,6 +869,7 @@ export function createAssets(db, ledger) {
       WHERE id = ? AND ledger_id = ?
     `);
 
+    return withTransaction(db, () => {
     for (const sched of schedules) {
       if (idFilter && !idFilter.has(sched.id)) continue;
 
@@ -962,6 +975,7 @@ export function createAssets(db, ledger) {
       posted,
       skipped,
     };
+    });
   }
 
   return {

@@ -32,7 +32,7 @@ function invokeGuard(guard, { method = 'GET', path = '/inventory' } = {}) {
 }
 
 test('#159: Remaining legacy operational prefixes identify their canonical module without a sunset window', () => {
-  assert.equal(LEGACY_OPERATIONAL_ROUTES.length, 1);
+  assert.equal(LEGACY_OPERATIONAL_ROUTES.length, 10);
   const guard = createLegacyOperationalGuard({ blockWrites: false });
 
   for (const r of LEGACY_OPERATIONAL_ROUTES) {

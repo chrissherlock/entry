@@ -69,18 +69,16 @@ export function createApiV1Router(deps) {
   router.use(createReconciliationsRouter(sharedDeps));
   router.use(createBudgetsRouter(sharedDeps));
   router.use(createPeriodsRouter(sharedDeps));
-  router.use(createAssetsRouter(sharedDeps));
-  router.use(createPayablesRouter(sharedDeps));
-  router.use(createReceivablesRouter(sharedDeps));
-  router.use(createApprovalsRouter(sharedDeps));
   const disableLegacyRoutes = process.env.ENTRY_DISABLE_LEGACY_OPERATIONAL_ROUTES === '1';
   if (!disableLegacyRoutes) {
+    router.use(createAssetsRouter(sharedDeps));
+    router.use(createPayablesRouter(sharedDeps));
+    router.use(createReceivablesRouter(sharedDeps));
+    router.use(createApprovalsRouter(sharedDeps));
+    router.use(createNovatedLeaseRouter(sharedDeps));
   }
   router.use(createTaxRouter(sharedDeps));
   router.use(createFxRouter(sharedDeps));
-  if (!disableLegacyRoutes) {
-    router.use(createNovatedLeaseRouter(sharedDeps));
-  }
   router.use(createTutorialsRouter(sharedDeps));
   router.use(createAccountingCommandsRouter(sharedDeps));
   router.use(createIntegrationsRouter(sharedDeps));
@@ -95,7 +93,9 @@ export function createApiV1Router(deps) {
       try { coreService.db.close(); } catch { /* best-effort shared Core shutdown */ }
     }
   };
-  router.use(createCommercialRouter(sharedDeps));
+  if (!disableLegacyRoutes) {
+    router.use(createCommercialRouter(sharedDeps));
+  }
 
   return router;
 }

@@ -7,7 +7,7 @@
 import { utcNowIso, runInTransaction } from '../../../packages/shared-runtime/index.js';
 import { normalizeUtcTimestamp } from '../ledger/db.js';
 import { LedgerError } from '../ledger/ledger.js';
-import { parseNonNegativeCents } from '../ledger/accounting-helpers.js';
+import { parseNonNegativeCents, parseNonNegativeDecimalToCents } from '../ledger/accounting-helpers.js';
 import { actorHasPermission } from '../auth/permissions.js';
 
 export const APPROVAL_ENTITY_TYPES = [
@@ -93,7 +93,7 @@ export function createApprovals(db, ledger, payables = null, receivables = null)
       approvalThresholdCents !== undefined
         ? parseNonNegativeCents(approvalThresholdCents, 'Approval threshold')
         : approvalThreshold !== undefined
-        ? parseNonNegativeCents(approvalThreshold, 'Approval threshold')
+        ? parseNonNegativeDecimalToCents(approvalThreshold, 'Approval threshold')
         : current.approvalThresholdCents;
     const nextInv = enableInventory !== undefined ? Boolean(enableInventory) : current.enableInventory;
     const nextPay = enablePayroll !== undefined ? Boolean(enablePayroll) : current.enablePayroll;
@@ -196,6 +196,14 @@ export function createApprovals(db, ledger, payables = null, receivables = null)
     }
 
     const resolvedAmt = parseNonNegativeCents(amountCents, 'Amount');
+    const payloadAmountCents = computePayloadAmountCents(cleanType, payload);
+    if (payloadAmountCents !== resolvedAmt) {
+      throw new LedgerError(
+        `Approval amountCents (${resolvedAmt}) does not match the submitted payload total (${payloadAmountCents}).`,
+        422,
+        'APPROVAL_AMOUNT_MISMATCH'
+      );
+    }
 
     const info = db
       .prepare(`
@@ -218,6 +226,65 @@ export function createApprovals(db, ledger, payables = null, receivables = null)
     return listApprovalRequests(activeLedger.id).find((r) => r.id === Number(info.lastInsertRowid));
   }
 
+  function computePayloadAmountCents(entityType, payload) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new LedgerError('Approval payload must be an object.', 422, 'APPROVAL_PAYLOAD_INVALID');
+    }
+    if (entityType === 'journal_entry') {
+      if (!Array.isArray(payload.lines) || payload.lines.length === 0) {
+        throw new LedgerError('Approval journal payload requires lines.', 422, 'APPROVAL_PAYLOAD_INVALID');
+      }
+      let debitTotal = 0;
+      let creditTotal = 0;
+      for (const [index, line] of payload.lines.entries()) {
+        const debit = parseNonNegativeDecimalToCents(line?.debit ?? 0, `Approval line ${index + 1} debit`);
+        const credit = parseNonNegativeDecimalToCents(line?.credit ?? 0, `Approval line ${index + 1} credit`);
+        debitTotal += debit;
+        creditTotal += credit;
+      }
+      if (debitTotal !== creditTotal) {
+        throw new LedgerError('Approval journal payload lines are not balanced.', 422, 'APPROVAL_PAYLOAD_UNBALANCED');
+      }
+      return debitTotal;
+    }
+    if (entityType === 'purchase_order') {
+      if (!Array.isArray(payload.lines) || payload.lines.length === 0) {
+        throw new LedgerError('Approval purchase order payload requires lines.', 422, 'APPROVAL_PAYLOAD_INVALID');
+      }
+      let total = 0;
+      for (const [index, line] of payload.lines.entries()) {
+        const amount = line?.amountCents !== undefined
+          ? parseNonNegativeCents(line.amountCents, `Approval line ${index + 1} amount`)
+          : parseNonNegativeDecimalToCents(line?.amount ?? 0, `Approval line ${index + 1} amount`);
+        total += amount;
+      }
+      return total;
+    }
+    if (entityType === 'bill_payment') {
+      if (!Array.isArray(payload.allocations) || payload.allocations.length === 0) {
+        throw new LedgerError('Approval payment payload requires allocations.', 422, 'APPROVAL_PAYLOAD_INVALID');
+      }
+      let total = 0;
+      for (const [index, alloc] of payload.allocations.entries()) {
+        const amount = alloc?.amountCents !== undefined
+          ? parseNonNegativeCents(alloc.amountCents, `Approval allocation ${index + 1} amount`)
+          : parseNonNegativeDecimalToCents(alloc?.amount ?? 0, `Approval allocation ${index + 1} amount`);
+        total += amount;
+      }
+      return total;
+    }
+    if (entityType === 'credit_memo') {
+      if (payload.amountCents !== undefined) {
+        return parseNonNegativeCents(payload.amountCents, 'Approval credit memo amount');
+      }
+      if (payload.amount !== undefined) {
+        return parseNonNegativeDecimalToCents(payload.amount, 'Approval credit memo amount');
+      }
+      throw new LedgerError('Approval credit memo payload requires an amount.', 422, 'APPROVAL_PAYLOAD_INVALID');
+    }
+    throw new LedgerError(`Unsupported approval entity type "${entityType}".`, 422, 'APPROVAL_ENTITY_TYPE_INVALID');
+  }
+
   function assertCanApprove(req, actor) {
     const requiredPerm =
       req.entityType === 'purchase_order' || req.entityType === 'bill_payment'
@@ -231,16 +298,37 @@ export function createApprovals(db, ledger, payables = null, receivables = null)
       );
     }
 
-    // Strict 4-Eyes Segregation of Duties: creator CANNOT approve/reject their own request
-    if (
-      req.createdByUserId !== null &&
-      actor?.id !== null &&
-      actor?.id !== undefined &&
-      Number(req.createdByUserId) === Number(actor.id)
-    ) {
+    const creatorId = req.createdByUserId === null || req.createdByUserId === undefined ? null : Number(req.createdByUserId);
+    const actorId = actor?.id === null || actor?.id === undefined ? null : Number(actor.id);
+    const creatorName = String(req.createdByUsername || '').trim().toLowerCase();
+    const actorName = String(actor?.username || '').trim().toLowerCase();
+
+    if (actorId === null && !actorName) {
+      throw new LedgerError(
+        '4-Eyes Control violation: a named approver identity is required.',
+        403,
+        'APPROVER_IDENTITY_REQUIRED'
+      );
+    }
+    if (creatorId === null && !creatorName) {
+      throw new LedgerError(
+        '4-Eyes Control violation: the original creator identity is missing.',
+        403,
+        'CREATOR_IDENTITY_REQUIRED'
+      );
+    }
+    if (creatorId !== null && actorId !== null && creatorId === actorId) {
       throw new LedgerError(
         '4-Eyes Control violation: the user who submitted this item cannot approve it. A second authorized user must review and approve.',
-        403
+        403,
+        'SOD_SELF_APPROVAL_FORBIDDEN'
+      );
+    }
+    if (creatorName && actorName && creatorName === actorName) {
+      throw new LedgerError(
+        '4-Eyes Control violation: the principal that submitted this item cannot approve it. A second authorized user must review and approve.',
+        403,
+        'SOD_SELF_APPROVAL_FORBIDDEN'
       );
     }
   }
@@ -272,6 +360,23 @@ export function createApprovals(db, ledger, payables = null, receivables = null)
       }
 
       assertCanApprove(req, actor);
+      const payloadAmountCents = computePayloadAmountCents(req.entityType, req.payload);
+      if (payloadAmountCents !== req.amountCents) {
+        throw new LedgerError(
+          `Approval request amountCents (${req.amountCents}) does not match the stored payload total (${payloadAmountCents}).`,
+          422,
+          'APPROVAL_AMOUNT_MISMATCH'
+        );
+      }
+      if (req.entityType === 'purchase_order' && !payables) {
+        throw new LedgerError('Payables subledger is unavailable for purchase-order approval.', 503, 'APPROVAL_SUBLEDGER_UNAVAILABLE');
+      }
+      if (req.entityType === 'bill_payment' && !payables) {
+        throw new LedgerError('Payables subledger is unavailable for bill-payment approval.', 503, 'APPROVAL_SUBLEDGER_UNAVAILABLE');
+      }
+      if (req.entityType === 'credit_memo' && !receivables) {
+        throw new LedgerError('Receivables subledger is unavailable for credit-memo approval.', 503, 'APPROVAL_SUBLEDGER_UNAVAILABLE');
+      }
 
       const nowIso = utcNowIso();
       // Atomic conditional claim inside BEGIN IMMEDIATE prevents double-posting under concurrency

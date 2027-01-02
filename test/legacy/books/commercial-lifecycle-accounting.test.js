@@ -10,8 +10,8 @@ test('#92: Commercial Lifecycle invoices only delivered qty, blocks double-invoi
     const ledger = createLedger(db);
     const l = ledger.listLedgers()[0];
     const existing = ledger.listAccounts(l.id);
-    if (!existing.some((a) => a.code === '1200')) {
-      ledger.createAccount({ code: '1200', name: 'Accounts Receivable', type: 'asset', subtype: 'current_asset' }, l.id);
+    if (!existing.some((a) => a.type === 'asset' && /accounts receivable/i.test(a.name))) {
+      ledger.createAccount({ code: '1150', name: 'Accounts Receivable', type: 'asset', subtype: 'current_asset' }, l.id);
     }
     const gstAcc =
       existing.find((a) => a.type === 'liability' && /gst|tax/i.test(a.name)) ||

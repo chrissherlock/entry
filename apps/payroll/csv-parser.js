@@ -3,8 +3,8 @@
  */
 
 import {
-  parseNonNegativeCents,
-  parsePositiveCents,
+  parseNonNegativeDecimalToCents,
+  parsePositiveDecimalToCents,
 } from '../../src/models/ledger/accounting-helpers.js';
 
 function splitCsvRow(line) {
@@ -54,10 +54,10 @@ export function parsePayrollCsv(csvText) {
     }
     const employeeName = cols[0] || '';
     if (!employeeName) continue;
-    const grossCents = parsePositiveCents(cols[1] || '0', `CSV row ${i + 1} Gross`);
-    const employerTaxCents = parseNonNegativeCents(cols[2] || '0', `CSV row ${i + 1} Employer Tax`);
-    const taxWithheldCents = parseNonNegativeCents(cols[3] || '0', `CSV row ${i + 1} Tax Withheld`);
-    const superBenefitCents = parseNonNegativeCents(cols[4] || '0', `CSV row ${i + 1} Super/Benefits`);
+    const grossCents = parsePositiveDecimalToCents(cols[1] || '0', `CSV row ${i + 1} Gross`);
+    const employerTaxCents = parseNonNegativeDecimalToCents(cols[2] || '0', `CSV row ${i + 1} Employer Tax`);
+    const taxWithheldCents = parseNonNegativeDecimalToCents(cols[3] || '0', `CSV row ${i + 1} Tax Withheld`);
+    const superBenefitCents = parseNonNegativeDecimalToCents(cols[4] || '0', `CSV row ${i + 1} Super/Benefits`);
     rows.push({
       employeeName,
       grossCents,
