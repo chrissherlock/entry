@@ -1,4 +1,5 @@
 import test from 'node:test';
+import http from 'node:http';
 import assert from 'node:assert/strict';
 import { createDatabase } from '../../../src/models/ledger/db.js';
 import { buildSystemContext } from '../../../src/models/catalog/catalog.js';
@@ -170,3 +171,36 @@ function ctxEvent(outbox, ledgerId) {
     payload: { journalEntryId: 1, amount: '10.00' },
   });
 }
+
+test('#1122 AC-03: default production transport uses pinned address and does not follow redirects', async (t) => {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    requests.push({ headers: req.headers, url: req.url });
+    res.statusCode = 302;
+    res.setHeader('Location', 'http://127.0.0.1:9/redirected');
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const port = server.address().port;
+  const db = createDatabase(':memory:', { seedDefaultAdmin: true });
+  t.after(() => db.close());
+  const ctx = buildSystemContext(db);
+  const outbox = createOutbox(db, {
+    ledger: ctx.ledger,
+    webhookPolicy: { allowInsecureHttp: true, allowLocalDevelopment: true },
+  });
+  await outbox.createSubscription(
+    { name: 'Loopback redirect test', targetUrl: `http://127.0.0.1:${port}/hook`, eventTypes: ['journal.posted'] },
+    1
+  );
+  runInTransaction(db, () => {
+    ctxEvent(outbox, 1);
+  });
+  const results = await outbox.dispatchPendingDeliveries({ nowMs: Date.now() });
+  assert.equal(requests.length, 1, 'redirect must not be followed');
+  assert.equal(requests[0].url, '/hook');
+  assert.ok(requests[0].headers['x-entry-signature']);
+  assert.equal(results[0].status, 'dead_letter');
+  assert.match(results[0].error, /WEBHOOK_REDIRECT_FORBIDDEN/);
+});
