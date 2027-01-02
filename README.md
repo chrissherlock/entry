@@ -74,6 +74,7 @@ For manual installation, LAN configuration, custom data directories, service man
 * **[API Reference (`docs/api/`)](docs/api/books-v1.md)** — Human-readable REST guides for **Entry.Books (`books-api 1.2`, `books.db` v7)**, **Entry.Core (`core-api 1.0`, `/api/v1/core/*`)**, and **Entry.Lease (`leases-api 1.1` / `control-reconciliation 1.1`)**.
 * **[Entry.ERP Portal (`/erp`) & Satellite Apps](docs/adr/0004-entry-erp-shell-and-app-extraction.md)** — Unified single-origin navigation shell (`apps/shell`, `packages/shared-ui`) with isolated operational apps: **Entry.Lease** (`/leases`), **Entry.Loan** (`/loans`), **Entry.Stock** (`/stock`), and **Entry.Pay** (`/payroll`).
 * **[Technical Specifications (`docs/specs/`)](docs/specs/canonical-accounting-commands.md)** — Canonical Accounting Commands, Event Outbox & Webhooks, Shared Business Dimensions, Operations UX IA, Reporting Spec, Tax Presets, CSP Policy, and Accessibility Audit Record.
+* **[Competitive Analysis (`docs/competitive-analysis/`)](docs/competitive-analysis/README.md)** — Evidence-based comparisons of Entry against SAP, Oracle NetSuite and other ERP platforms, including capability coverage, source evidence and product disposition.
 - **[User Manual (`docs/manual/`)](docs/manual/index.html)** — Offline accountancy training guide & Tutorial DSL reference (also served live at `/manual`)
 - **[Architecture Docs (`dev-docs/`)](dev-docs/environment-lifecycle-and-promotion.md)** — DEV → TEST → PROD lifecycle & promotion design
 
