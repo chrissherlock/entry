@@ -57,6 +57,7 @@ const RAW_CROSS_MODULE_PRODUCER_GRANTS = {
   },
   'entry.loans': {
     'entry.books': ['books:ledger_events:post'],
+    'entry.treasury': ['loans:offset_balance:read'],
   },
   'entry.payroll': {
     'entry.books': ['books:ledger_events:post'],

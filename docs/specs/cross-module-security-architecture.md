@@ -75,7 +75,7 @@ A router or service object exposed from another module's app factory is not a pu
 
 A shared platform primitive may remain in-process only when it is genuinely neutral and does not exercise another module's business authority. Migration/provisioning/backup/restore/disaster-recovery database access is a separately authorised infrastructure operation with bounded scope and audit; it is not a routine module interaction and must not expose a general database handle to module runtime code.
 
-The current Loans→Treasury direct service call and Books→subledger direct accessor calls are confirmed examples of non-conformance. Satellite consumption of injected Books ledger/database/accounting-command/tax-model objects is also inventoried in catalogue §§11.24.18–11.24.21. Remediation owners are #1032, #1033, #1031, #1035, #1110, #1119 and #159, coordinated by #1104/#1109.
+Loans now calls Treasury's published daily-balances API with signed `loans:offset_balance:read` authority. Loans also reads Books ledger, account and journal details through published Books APIs. Satellite consumption of injected Books ledger, database, accounting-command and tax-model objects remains inventoried in catalogue §§11.24.18–11.24.21. Remediation owners include #1032, #1031, #1035, #1110, #1119 and #159, coordinated by #1104/#1109.
 
 ## 3.3 Module-owned authorization boundary
 

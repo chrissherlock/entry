@@ -23,6 +23,7 @@ import {
   UntrustedServiceUrlError,
   verifyModuleDispatchHeader,
 } from '../../packages/shared-config/index.js';
+import { evaluateCrossModuleAuthority } from '../../src/models/shared/cross-module-security.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
@@ -482,11 +483,44 @@ export function createTreasuryApp({
 
   router.get('/api/v1/accounts/:id/daily-balances', authMw, (req, res) => {
     try {
+      const rawEnvelope = req.headers['x-entry-security-envelope'];
+      if (rawEnvelope) {
+        const decision = evaluateCrossModuleAuthority({
+          envelopeHeader: rawEnvelope,
+          legacyModuleAuthHeader: '',
+          expectedRecipientModule: 'entry.treasury',
+          expectedCapability: 'loans:offset_balance:read',
+          producerModule: 'entry.loans',
+          producerGuid: req.headers['x-module-guid'] || '',
+          idempotencyKey: req.headers['idempotency-key'] || '',
+          tenantErpGuid: req.identityContext?.tenantErpGuid || req.system?.erpGuid || '',
+          ledgerId: req.headers['x-ledger-id'] ? Number(req.headers['x-ledger-id']) : null,
+          transport: 'sync',
+          allowLegacyV1: false,
+        });
+        if (!decision.allowed) {
+          return res.status(decision.status || 403).json({
+            error: decision.reason,
+            code: decision.code,
+          });
+        }
+        req.crossModuleAuth = decision;
+      }
       const ctx = getTreasuryContext(req);
       const feed = ctx.service.getDailyClearedBalanceFeed(req.params.id, {
         fromDate: req.query.fromDate,
         toDate: req.query.toDate,
       });
+      const requestedGlAccountId = req.query.glAccountId ? Number(req.query.glAccountId) : null;
+      if (
+        requestedGlAccountId !== null &&
+        (!Number.isSafeInteger(requestedGlAccountId) || Number(feed.glAccountId) !== requestedGlAccountId)
+      ) {
+        return res.status(403).json({
+          error: 'Treasury account ownership does not match the requested Loan offset account.',
+          code: 'TREASURY_ACCOUNT_OWNERSHIP_MISMATCH',
+        });
+      }
       res.json(feed);
     } catch (err) {
       handleError(res, req, err);

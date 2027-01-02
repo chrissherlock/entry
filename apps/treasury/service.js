@@ -888,6 +888,8 @@ export function createTreasuryService(db) {
 
     return {
       accountId: acct.id,
+      bookId: acct.bookId,
+      glAccountId: acct.glAccountId ?? null,
       accountName: acct.name,
       accountType: acct.accountType,
       currency: acct.currency,

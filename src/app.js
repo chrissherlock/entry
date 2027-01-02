@@ -2742,7 +2742,7 @@ export function createApp(dbOrCatalog, options = {}) {
   };
   const leaseApp = createLeaseApp(erpAppOpts);
   const treasuryApp = createTreasuryApp(producerIdentityOpts);
-  const loanApp = createLoanApp({ ...erpAppOpts, treasuryApp });
+  const loanApp = createLoanApp({ ...erpAppOpts, resolveModuleGuid: producerIdentityOpts.resolveModuleGuid });
   const stockAppOpts = { ...erpAppOpts };
   delete stockAppOpts.resolveEntryLedger;
   const stockApp = createStockApp(stockAppOpts);
