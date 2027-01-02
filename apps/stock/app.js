@@ -696,6 +696,7 @@ export function createStockApp({
       const out = await dispatchStockPayablesReceiptOutbox(stockDb, {
         payablesBaseUrl: baseUrl,
         moduleGuid,
+        tenantErpGuid: req.identityContext?.tenantErpGuid || req.system?.erpGuid || null,
         authHeaders,
         ...(typeof fetchImpl === 'function' ? { fetchImpl } : {}),
         limit: req.body?.limit || 25,

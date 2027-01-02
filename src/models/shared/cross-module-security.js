@@ -64,6 +64,7 @@ const RAW_CROSS_MODULE_PRODUCER_GRANTS = {
   },
   'entry.stock': {
     'entry.books': ['books:ledger_events:post'],
+    'entry.payables': ['payables:stock_receipt:confirm'],
   },
   'entry.assets': {
     'entry.books': ['books:ledger_events:post'],

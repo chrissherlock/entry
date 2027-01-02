@@ -139,6 +139,7 @@ export async function dispatchStockPayablesReceiptOutbox(
   {
     payablesBaseUrl,
     moduleGuid = null,
+    tenantErpGuid = null,
     authHeaders = {},
     fetchImpl = globalThis.fetch,
     limit = 25,
@@ -178,6 +179,7 @@ export async function dispatchStockPayablesReceiptOutbox(
       recipientModule: 'entry.books.ap',
       capability: 'payables:stock_receipt:confirm',
       idempotencyKey: row.idempotencyKey,
+      tenantErpGuid: String(tenantErpGuid || row.entityId || '').trim().toLowerCase(),
       ledgerId: Number(row.ledgerId),
       transport: 'async',
     });
