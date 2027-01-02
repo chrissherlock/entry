@@ -13,6 +13,7 @@ import {
   recordCurrentTraceEvent,
   runWithCurrentTraceSpan,
   runWithTraceContext,
+  getCurrentBusinessActionId,
 } from '../shared-runtime/index.js';
 import {
   CROSS_MODULE_ENVELOPE_HEADER,
@@ -289,6 +290,7 @@ export function createBooksOutboxAdapter({ erpBooksBaseUrl, permanentRejectionCo
           'Idempotency-Key': idempotencyKey,
           'X-Request-Id': requestId,
           ...(traceContext?.traceId ? { 'X-Trace-Id': traceContext.traceId } : {}),
+          ...(getCurrentBusinessActionId() ? { 'X-Business-Action-Id': getCurrentBusinessActionId() } : {}),
           'X-Entity-Id': entityId,
           'X-Ledger-Id': String(ledgerId),
           'X-Entry-Module-Auth': signModuleDispatchHeader({ moduleKey: sourceSystem, moduleGuid: moduleGuid || '', idempotencyKey }),

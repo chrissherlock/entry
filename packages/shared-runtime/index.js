@@ -66,3 +66,5 @@ export {
   multiplyCentsByScaledQuantity,
   divideCentsByScaledQuantity,
 } from './fixed-point-finance.js';
+
+export { runWithBusinessActionId, getCurrentBusinessActionId } from './business-action-context.js';
