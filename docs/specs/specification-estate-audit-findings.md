@@ -233,6 +233,61 @@ Approved jurisdiction scope, normative tax behaviour and current implementation/
 #1433 must establish the approved jurisdiction/entity/edition applicability catalogue and trace authoritative obligations. #1436 must move implementation support and verification status into a dated conformance record with exact evidence. The normative tax specification must retain complete target requirements only for approved scope and explicit deferrals.
 
 
+
+### F-1432-009 — Accepted cross-module security architecture cites ADR decisions still labelled as proposed
+
+| Attribute | Value |
+|---|---|
+| Severity | HIGH |
+| Disposition | Confirmed internal authority/status contradiction |
+| Affected area | Cross-module authentication, delegation, receiver enforcement and security-envelope architecture |
+| Existing owner | #1104 (security architecture), #1434 (shared-platform contract), #1436 (conformance reconciliation) |
+
+**Evidence**
+
+`docs/specs/cross-module-security-architecture.md` declares itself an "Accepted — normative runtime contract" and identifies ADR-0028 through ADR-0032 and ADR-0036 as the accepted decision set.
+
+Within that referenced ADR set:
+- `docs/adr/0029-cross-module-delegation-and-producer-grants.md` has metadata `Status: Accepted`, but its decision heading is `## Decision (proposed)`.
+- `docs/adr/0031-cross-module-security-envelope-and-transport-convergence.md` has metadata `Status: Accepted`, but its decision heading is `## Decision (proposed)`.
+- `docs/adr/0032-consolidate-cross-module-security-mechanisms.md` has metadata `Status: Accepted`, but its decision heading is `## Decision (proposed)`.
+
+**Why this is a defect**
+
+The accepted architecture claims to rely on decisions that the ADR bodies still label as proposed. Reviewers cannot tell whether the proposed text was accepted in full, partially accepted, superseded or left open. This weakens the authority of the cross-module security contract and can leave implementers relying on unapproved details.
+
+**Required disposition**
+
+Reconcile each ADR's status, decision heading, open questions and consequences with the recorded #1104 outcome. If a decision was accepted, remove stale proposal wording and record the accepted decision and any deferred questions accurately. If it was not accepted, narrow the companion security specification's authority and identify the unresolved decision. Preserve the decision history.
+
+### F-1432-010 — Resource-subrole specification declares executable source code as its canonical source of truth
+
+| Attribute | Value |
+|---|---|
+| Severity | HIGH |
+| Disposition | Confirmed authority-boundary conflict |
+| Affected area | Capability vocabulary, Permission DAG, SoD, role composition and module authorization |
+| Existing owner | #1434 (shared-platform contracts), #1435 (module specifications), #1439 (traceability), #1440 (specification governance) |
+
+**Evidence**
+
+`docs/specs/resource-subroles-catalog.md` declares itself a "Normative Reference" but also states:
+
+`Canonical Source of Truth: src/models/auth/permission-graph.js`
+
+It then describes the live capability and subrole counts as facts from the executable registry.
+
+The Specification Authority and Conformance Standard §2 says implementation is evidence, not the source of intended requirements. Its §3 separates normative specifications from implementation.
+
+**Why this is a defect**
+
+If the code registry is treated as the authority, a code change can silently alter the permitted capability model without a reviewed specification change. The normative catalogue and executable registry can drift, and a reviewer cannot determine which one controls when they disagree.
+
+**Required disposition**
+
+Define the normative capability/subrole requirements and stable identifiers in the approved specification. Treat the executable registry as the implementation representation that must conform to those requirements. Add a bidirectional conformance check and an explicit exception process for approved capability changes. Retain code as the runtime source for what is currently loaded, not the authority for what Entry requires.
+
+
 ## 3. Structural review of canonical module specifications
 
 The 12 canonical files listed by `docs/specs/modules/README.md` were checked for the Module Specification Standard's visible structural baseline.
