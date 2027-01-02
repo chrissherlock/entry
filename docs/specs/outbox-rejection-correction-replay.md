@@ -46,3 +46,7 @@ A lease is acquired just before delivery, expires if the worker disappears, and 
 - `permanentlyRejected` events with `httpStatus`, `rejectionCode`, and `lastError`
 - `correctedChains` linking rejected originals to superseding corrections
 - `reconciled` posted events exposing the source outbox row ID, Books `ledgerEventId` (`eventId`), Books `journalEntryId`, and `replayCount` as distinct values
+
+## Architecture authority
+
+Messaging transport, deployment profiles and broker adoption are governed by [ADR-0040](../adr/0040-broker-independent-messaging-architecture.md) and [Cross-Module Messaging Architecture](cross-module-messaging-architecture.md). Rejection, correction and replay lifecycle semantics in this guide remain unchanged.

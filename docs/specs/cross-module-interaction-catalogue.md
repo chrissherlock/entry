@@ -3123,3 +3123,7 @@ This decision does not absorb Payables→Projects (#1115), Stock→Projects (#11
 ## Webhook egress hardening resolution (#1122) — 2027-01-02
 
 Outbound webhook destinations now enforce the approved policy at subscription creation and every dispatch attempt. HTTPS is required except for an explicit local-development loopback exception. URLs are parsed and canonicalised. Every resolved IPv4 and IPv6 address must be public. Production transport pins the validated address with strict TLS verification and no forwarding proxy. Redirects are never followed and become permanent dead-letter failures. Optional `ENTRY_WEBHOOK_ALLOWED_HOSTS` restricts approved destinations. Evidence is in `test/integration/books/webhook-destination-policy.test.js` and `test/integration/books/outbox-webhooks.test.js`. Subscription audit attribution remains #1103.
+
+## Messaging architecture authority
+
+Asynchronous delivery guarantees and deployment-profile decisions are governed by [Cross-Module Messaging Architecture](cross-module-messaging-architecture.md) and [ADR-0040](../adr/0040-broker-independent-messaging-architecture.md). Interaction semantics and ownership in this catalogue remain authoritative.
