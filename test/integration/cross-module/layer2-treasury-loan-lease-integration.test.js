@@ -299,6 +299,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
 
     const reclassificationRes = await reqJson(base, 'POST', '/loans/api/v1/reclassifications/run', {
       cookie,
+      headers: { 'Idempotency-Key': 'layer2-reclass-2026-11-30' },
       body: { asOfDate: '2026-11-30', entityId: 'default', ledgerId: 1, emitOutbox: true },
     });
     assert.equal(reclassificationRes.status, 201);
@@ -307,6 +308,7 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
 
     const modificationRes = await reqJson(base, 'POST', '/loans/api/v1/tranches/' + modificationTrancheId + '/modifications', {
       cookie,
+      headers: { 'Idempotency-Key': 'layer2-mod-2026-12-01' },
       body: {
         modificationType: 'REFINANCING_MODIFICATION',
         effectiveDate: '2026-12-01',
@@ -334,8 +336,8 @@ test('Layer 2 Integration: Entry.Treasury daily offset feed -> Entry.Loan intere
       assert.ok(result, 'Books dispatch result exists for ' + eventType);
       assert.equal(result.status, 'dead_letter');
       assert.equal(result.httpStatus, 422);
-      assert.equal(result.code, 'UNMAPPED_EVENT_TYPE');
-      assert.equal(result.journalEntryId, undefined, 'unmapped Loan event must not claim a Books journal');
+      assert.equal(result.code, 'CONTROL_ACCOUNT_ROLE_UNASSIGNED');
+      assert.equal(result.journalEntryId, undefined, 'unassigned Loan role must not claim a Books journal');
     }
 
 

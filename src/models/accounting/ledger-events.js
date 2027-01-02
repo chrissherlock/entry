@@ -39,7 +39,8 @@ import {
   normalizeOwnerModuleKey,
   verifySubledgerAccountOwnership,
 } from '../ledger/control-accounts.js';
-import { resolveCanonicalTieOutRole } from '../ledger/control-account-role-resolver.js';
+import { resolveCanonicalTieOutRole, resolvePostingControlAccount } from '../ledger/control-account-role-resolver.js';
+import { ControlAccountRoleError } from '../ledger/control-account-role-registry.js';
 
 export const TRUSTED_EVENT_PRODUCER_NAMESPACES = Object.freeze({
   'entry.lease': ['lease.', 'LEASE_'],
@@ -2136,7 +2137,147 @@ export function createLedgerEventsService(db, ledger) {
     };
   }
 
-  function buildPostingLinesForEvent(ledgerId, eventType, payload = {}) {
+  function loanPostingError(message, code, details = {}) {
+    return new LedgerError(message, 422, code, { ...details, nonRetryable: true });
+  }
+
+  function readLoanCents(value, label, { allowZero = true, allowNegative = false } = {}) {
+    const amount = Number(value);
+    if (!Number.isSafeInteger(amount)) {
+      throw loanPostingError(`${label} must be an integer number of cents.`, 'LOAN_POSTING_PAYLOAD_INVALID', { field: label });
+    }
+    if (!allowNegative && amount < 0) {
+      throw loanPostingError(`${label} must not be negative.`, 'LOAN_POSTING_PAYLOAD_INVALID', { field: label });
+    }
+    if (!allowZero && amount === 0) {
+      throw loanPostingError(`${label} must be non-zero.`, 'LOAN_POSTING_PAYLOAD_INVALID', { field: label });
+    }
+    return amount;
+  }
+
+  function resolveLoanRoleAccount(ledgerId, roleId, context = {}) {
+    const scopeKey = String(context.entityId || 'default').trim() || 'default';
+    const asOfDate = String(context.effectiveDate || utcNowIso()).slice(0, 10);
+    try {
+      return resolvePostingControlAccount(db, {
+        ledgerId,
+        roleId,
+        scopeKey,
+        asOfDate,
+        callerModuleKey: 'entry.loan',
+      });
+    } catch (err) {
+      if (err instanceof ControlAccountRoleError) {
+        throw new LedgerError(err.message, 422, err.code, { ...(err.details || {}), nonRetryable: true });
+      }
+      throw err;
+    }
+  }
+
+  function buildLoanReclassificationLines(ledgerId, payload = {}, context = {}) {
+    const carrying = readLoanCents(payload.totalCarryingCents, 'totalCarryingCents');
+    const current = readLoanCents(payload.totalCurrentCents, 'totalCurrentCents', { allowZero: false });
+    const nonCurrent = readLoanCents(payload.totalNonCurrentCents, 'totalNonCurrentCents');
+    const amount = readLoanCents(payload.amountCents, 'amountCents', { allowZero: false });
+    if (carrying !== current + nonCurrent) {
+      throw loanPostingError('totalCarryingCents must equal totalCurrentCents plus totalNonCurrentCents.', 'LOAN_RECLASSIFICATION_TOTAL_MISMATCH', { carrying, current, nonCurrent });
+    }
+    if (amount !== current) {
+      throw loanPostingError('amountCents must equal totalCurrentCents for a liability reclassification.', 'LOAN_RECLASSIFICATION_AMOUNT_MISMATCH', { amount, current });
+    }
+    const asOfDate = String(payload.asOfDate || '').slice(0, 10);
+    const autoReverseDate = String(payload.autoReverseDate || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(asOfDate) || !/^\d{4}-\d{2}-\d{2}$/.test(autoReverseDate)) {
+      throw loanPostingError('asOfDate and autoReverseDate must be YYYY-MM-DD dates.', 'LOAN_RECLASSIFICATION_DATE_INVALID');
+    }
+    if (Date.parse(autoReverseDate) <= Date.parse(asOfDate)) {
+      throw loanPostingError('autoReverseDate must be after asOfDate.', 'LOAN_RECLASSIFICATION_REVERSAL_DATE_INVALID');
+    }
+    if (context.effectiveDate && asOfDate !== String(context.effectiveDate).slice(0, 10)) {
+      throw loanPostingError('asOfDate must equal the ledger event effectiveDate.', 'LOAN_RECLASSIFICATION_EFFECTIVE_DATE_MISMATCH');
+    }
+    const nonCurrentAccount = resolveLoanRoleAccount(ledgerId, 'loan.borrowings_non_current', context);
+    const currentAccount = resolveLoanRoleAccount(ledgerId, 'loan.borrowings_current', context);
+    if (nonCurrentAccount.accountId === currentAccount.accountId) {
+      throw loanPostingError('Current and non-current Loan borrowing roles must resolve to different accounts.', 'LOAN_RECLASSIFICATION_IDENTICAL_ACCOUNTS');
+    }
+    const amountDec = formatCentsToDecimal(current);
+    return [
+      { accountId: nonCurrentAccount.accountId, debit: amountDec, credit: '0' },
+      { accountId: currentAccount.accountId, debit: '0', credit: amountDec },
+    ];
+  }
+
+  function resolveLoanPostingAccount(ledgerId, preferredTypes, specificPattern, fallbackPattern, label) {
+    const accounts = ledger.listAccounts(ledgerId).filter((a) => !a.isArchived && preferredTypes.includes(a.type));
+    const specific = specificPattern
+      ? accounts.find((a) => specificPattern.test(`${a.code} ${a.name}`))
+      : null;
+    if (specific) return specific;
+    const fallback = fallbackPattern
+      ? accounts.find((a) => fallbackPattern.test(`${a.code} ${a.name}`))
+      : null;
+    if (fallback) return fallback;
+    if (accounts.length > 0) return accounts[0];
+    throw loanPostingError(`No active account is available for ${label}.`, 'LOAN_POSTING_ACCOUNT_MISSING');
+  }
+
+  function buildLoanModificationLines(ledgerId, payload = {}, context = {}) {
+    if (Number(context.eventVersion || 1) !== 2) {
+      throw loanPostingError('LOAN_MODIFIED_OR_EXTINGUISHED requires the explicit version 2 business-facts contract.', 'LOAN_MODIFICATION_V2_REQUIRED');
+    }
+    const derecognised = readLoanCents(payload.liabilityDerecognisedCents, 'liabilityDerecognisedCents');
+    const recognised = readLoanCents(payload.liabilityRecognisedCents, 'liabilityRecognisedCents');
+    const settlement = readLoanCents(payload.settlementConsiderationCents, 'settlementConsiderationCents');
+    const pnl = readLoanCents(payload.pnlGainLossCents, 'pnlGainLossCents', { allowNegative: true });
+    const expectedPnl = derecognised - recognised - settlement;
+    if (pnl !== expectedPnl) {
+      throw loanPostingError('Modification facts do not reconcile to pnlGainLossCents.', 'LOAN_MODIFICATION_ACCOUNTING_MISMATCH', { expectedPnl, pnl });
+    }
+    if (derecognised + recognised + settlement === 0) {
+      throw loanPostingError('Modification event has no accounting effect.', 'LOAN_MODIFICATION_NO_JOURNAL_IMPACT');
+    }
+    const liability = resolveLoanRoleAccount(ledgerId, 'loan.borrowings_current', context);
+    const lines = [];
+    if (derecognised > 0) {
+      lines.push({ accountId: liability.accountId, debit: formatCentsToDecimal(derecognised), credit: '0' });
+    }
+    if (recognised > 0) {
+      lines.push({ accountId: liability.accountId, debit: '0', credit: formatCentsToDecimal(recognised) });
+    }
+    if (settlement > 0) {
+      const cashAcc = resolveLoanPostingAccount(ledgerId, ['asset'], /operating cash|settlement cash|loan.*cash/i, /cash|bank|checking/i, 'Loan Settlement Cash');
+      lines.push({ accountId: cashAcc.id, debit: '0', credit: formatCentsToDecimal(settlement) });
+    }
+    if (pnl < 0) {
+      const lossAcc = resolveLoanPostingAccount(ledgerId, ['expense'], /loan.*(loss|fee)|extinguish|break/i, null, 'Loan Modification Loss');
+      lines.push({ accountId: lossAcc.id, debit: formatCentsToDecimal(-pnl), credit: '0' });
+    } else if (pnl > 0) {
+      const gainAcc = resolveLoanPostingAccount(ledgerId, ['income'], /loan.*gain|extinguish.*gain/i, null, 'Loan Modification Gain');
+      lines.push({ accountId: gainAcc.id, debit: '0', credit: formatCentsToDecimal(pnl) });
+    }
+    if (lines.length < 2) {
+      throw loanPostingError('Modification event does not produce a balanced journal.', 'LOAN_MODIFICATION_UNBALANCED');
+    }
+    let debits = 0;
+    let credits = 0;
+    for (const line of lines) {
+      debits += Math.round(Number(line.debit || 0) * 100);
+      credits += Math.round(Number(line.credit || 0) * 100);
+    }
+    if (debits !== credits) {
+      throw loanPostingError('Modification journal lines are not balanced.', 'LOAN_MODIFICATION_UNBALANCED', { debits, credits });
+    }
+    return lines;
+  }
+
+  function buildPostingLinesForEvent(ledgerId, eventType, payload = {}, context = {}) {
+    if (eventType === 'LOAN_LIABILITY_RECLASSIFIED') {
+      return buildLoanReclassificationLines(ledgerId, payload, context);
+    }
+    if (eventType === 'LOAN_MODIFIED_OR_EXTINGUISHED') {
+      return buildLoanModificationLines(ledgerId, payload, context);
+    }
     const amountCents = parsePositiveCents(
       payload.amountCents !== undefined ? payload.amountCents : payload.amount,
       'Event amount'
@@ -3838,7 +3979,7 @@ export function createLedgerEventsService(db, ledger) {
             role: String(payload?.role || '*').toUpperCase(),
           });
         } else {
-          lines = buildPostingLinesForEvent(resolvedLedger.id, cleanType, payload);
+          lines = buildPostingLinesForEvent(resolvedLedger.id, cleanType, payload, { entityId: cleanEntity, effectiveDate: validDate, eventVersion });
         }
 
         const cleanDesc =
@@ -3876,6 +4017,8 @@ export function createLedgerEventsService(db, ledger) {
               entryDate: effectiveEntryDate,
               description: cleanDesc,
               entryType: 'standard',
+              autoReverse: cleanType === 'LOAN_LIABILITY_RECLASSIFIED',
+              reverseDate: cleanType === 'LOAN_LIABILITY_RECLASSIFIED' ? payload.autoReverseDate : null,
               lines,
             },
             resolvedLedger.id,

@@ -528,9 +528,9 @@ Every cross-module journal maintains **three distinct IDs** (never conflated):
 ### Loan-to-Books control-role contract (#1298)
 
 - **Admitted roles:** Books resolves `loan.borrowings_current` and `loan.borrowings_non_current`, both owned by `entry.loan`, liability class, non-contra, scope `ledger, entity`, cardinality `1` per scope with effective-dated assignments (#1298, accepted by #598).
-- **Producer authority boundary:** `LOAN_LIABILITY_RECLASSIFIED` and `LOAN_MODIFIED_OR_EXTINGUISHED` facts drive Books-owned journal derivation. Books ignores producer `journalLinesSpec` role instructions and never infers a control role from account code or name.
+- **Producer authority boundary:** `LOAN_LIABILITY_RECLASSIFIED` and `LOAN_MODIFIED_OR_EXTINGUISHED` facts drive Books-owned journal derivation. Books resolves role assignments and ignores producer `journalLinesSpec` instructions. The modification contract uses immutable version 2 business facts. Version 1 modification events are rejected with `LOAN_MODIFICATION_V2_REQUIRED`.
 - **Reconciliation:** Books tie-out compares the two role balances with Loan `GET /api/v1/reconciliation/control-balances`; `loan.borrowings_current + loan.borrowings_non_current` must equal total carrying borrowing liability with pending outbox timing adjustment. Missing, ambiguous or identical current/non-current assignments fail closed.
-- **Status:** Role admission is complete under #1298. The fixed Books handler branches and seeded Loan posting-rule presets remain tracked separately under #1112.
+- **Status:** Role admission is complete under #1298. Books handler branches for both Loan events are implemented under #1112. Reclassification uses the two admitted roles and Books auto-reversal. Modification v2 journals derecognise and recognise liability carrying amounts, settlement consideration and gain or loss. Producer idempotency uses operation keys and canonical payload fingerprints.
 
 ---
 

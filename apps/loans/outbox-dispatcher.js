@@ -34,12 +34,19 @@ const NON_RETRYABLE_CODES = new Set([
   'UNTRUSTED_EVENT_PRODUCER',
   'UNMAPPED_EVENT_TYPE',
   'ARBITRARY_POSTING_LINES_FORBIDDEN',
+  'IDEMPOTENCY_KEY_CONFLICT',
+  'CONTROL_ACCOUNT_ROLE_UNASSIGNED',
+  'AMBIGUOUS_ROLE_ASSIGNMENT',
+  'ROLE_CARDINALITY_CONFLICT',
+  'ROLE_ACCOUNT_TYPE_MISMATCH',
+  'LOAN_MODIFICATION_V2_REQUIRED',
 ]);
 
 export function enqueueLoanOutboxEvent(
   db,
   {
     eventType,
+    eventVersion = 1,
     facilityId = 0,
     entityId = 'default',
     ledgerId = 1,
@@ -75,10 +82,51 @@ export function enqueueLoanOutboxEvent(
     explicitKey ||
     `ln_${String(cleanEventType || 'event').toLowerCase()}_${facilityId}_${crypto.randomBytes(4).toString('hex')}`;
 
-  const existing = db
-    .prepare('SELECT id, idempotency_key AS idempotencyKey, event_type AS eventType, status FROM loan_events_outbox WHERE idempotency_key = ?')
-    .get(idem);
-  if (existing) {
+  function canonicalJson(value) {
+    if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+    if (value && typeof value === 'object') {
+      return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`).join(',')}}`;
+    }
+    return JSON.stringify(value);
+  }
+  const cleanEventVersion = Number.isSafeInteger(Number(eventVersion)) && Number(eventVersion) > 0
+    ? Number(eventVersion)
+    : 1;
+  const payloadJson = JSON.stringify(payload ?? {});
+  const fingerprint = crypto.createHash('sha256').update(canonicalJson({
+    eventType: cleanEventType,
+    eventVersion: cleanEventVersion,
+    facilityId: Number(facilityId || 0),
+    aggregateId: Number(facilityId || 0),
+    entityId: String(entityId || 'default'),
+    ledgerId: Number(ledgerId || 1),
+    effectiveDate: String(effectiveDate).slice(0, 10),
+    externalRef: String(externalRef || ''),
+    payload: payload ?? {},
+  })).digest('hex');
+
+  function findExisting() {
+    return db
+      .prepare(`SELECT id, idempotency_key AS idempotencyKey, event_type AS eventType, status,
+        facility_id AS facilityId, entity_id AS entityId, ledger_id AS ledgerId,
+        effective_date AS effectiveDate, external_ref AS externalRef, payload_sha256 AS payloadSha256
+        FROM loan_events_outbox WHERE idempotency_key = ?`)
+      .get(idem);
+  }
+  function resultForExisting(existing) {
+    if (String(existing.eventType) !== cleanEventType
+      || Number(existing.facilityId) !== Number(facilityId || 0)
+      || String(existing.entityId) !== String(entityId || 'default')
+      || Number(existing.ledgerId) !== Number(ledgerId || 1)
+      || String(existing.effectiveDate).slice(0, 10) !== String(effectiveDate).slice(0, 10)
+      || String(existing.externalRef) !== String(externalRef || '')
+      || (existing.payloadSha256 && existing.payloadSha256 !== fingerprint)) {
+      throw new LoanOutboxSecurityError(
+        `Idempotency key "${idem}" was already used with different Loan event facts.`,
+        409,
+        'IDEMPOTENCY_KEY_CONFLICT'
+      );
+    }
     return {
       outboxEventId: Number(existing.id),
       idempotencyKey: existing.idempotencyKey,
@@ -87,26 +135,39 @@ export function enqueueLoanOutboxEvent(
       idempotentReplay: true,
     };
   }
+  const existing = findExisting();
+  if (existing) return resultForExisting(existing);
 
-  const info = db
-    .prepare(`
-      INSERT INTO loan_events_outbox (
-        idempotency_key, event_type, facility_id, aggregate_id, entity_id, ledger_id,
-        effective_date, external_ref, description, payload_json, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-    `)
-    .run(
-      idem,
-      cleanEventType,
-      Number(facilityId || 0),
-      Number(facilityId || 0),
-      String(entityId || 'default'),
-      Number(ledgerId || 1),
-      String(effectiveDate).slice(0, 10),
-      String(externalRef || ''),
-      String(description || ''),
-      JSON.stringify(payload ?? {})
-    );
+  let info;
+  try {
+    info = db
+      .prepare(`
+        INSERT INTO loan_events_outbox (
+          idempotency_key, event_type, event_version, payload_sha256, facility_id, aggregate_id, entity_id, ledger_id,
+          effective_date, external_ref, description, payload_json, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+      `)
+      .run(
+        idem,
+        cleanEventType,
+        cleanEventVersion,
+        fingerprint,
+        Number(facilityId || 0),
+        Number(facilityId || 0),
+        String(entityId || 'default'),
+        Number(ledgerId || 1),
+        String(effectiveDate).slice(0, 10),
+        String(externalRef || ''),
+        String(description || ''),
+        payloadJson
+      );
+  } catch (err) {
+    if (String(err?.message || '').includes('UNIQUE')) {
+      const raced = findExisting();
+      if (raced) return resultForExisting(raced);
+    }
+    throw err;
+  }
   const outboxEventId = Number(info.lastInsertRowid);
   attachOutboxProvenance(db, 'loan_events_outbox', outboxEventId, actor, {
     sourceActionRef: sourceActionRef || `loans.${cleanEventType.toLowerCase()}`,
@@ -196,7 +257,16 @@ export function getLoanControlBalances(
     ? db.prepare('SELECT id FROM loan_facilities WHERE ledger_id = ? AND entity_id = ?').all(resolvedLedgerId, cleanEntityId)
     : db.prepare('SELECT id FROM loan_facilities WHERE ledger_id = ?').all(resolvedLedgerId);
 
+  function addTwelveMonths(dateStr) {
+    const [y, m, d] = String(dateStr).slice(0, 10).split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1 + 12, d));
+    return dt.toISOString().slice(0, 10);
+  }
+  const horizonDate = addTwelveMonths(cleanDate);
+
   let principalCents = 0;
+  let currentPrincipalCents = 0;
+  let nonCurrentPrincipalCents = 0;
   for (const f of facilityRows) {
     const latest = db
       .prepare(`
@@ -208,16 +278,22 @@ export function getLoanControlBalances(
       `)
       .get(f.id, cleanDate);
     if (latest) {
-      principalCents += Math.round(Number(latest.bal || 0) * 100);
+      const legacyCents = Math.round(Number(latest.bal || 0) * 100);
+      principalCents += legacyCents;
+      nonCurrentPrincipalCents += legacyCents;
     }
   }
 
   const masterFacilities = cleanEntityId
     ? db.prepare(`
-        SELECT id FROM loan_master_facilities
+        SELECT id, covenant_breach_active AS covenantBreachActive, covenant_waiver_date AS covenantWaiverDate
+        FROM loan_master_facilities
         WHERE ledger_id = ? AND entity_id = ? AND status != 'CLOSED'
       `).all(resolvedLedgerId, cleanEntityId)
-    : db.prepare('SELECT id FROM loan_master_facilities WHERE ledger_id = ? AND status != ?').all(resolvedLedgerId, 'CLOSED');
+    : db.prepare(`
+        SELECT id, covenant_breach_active AS covenantBreachActive, covenant_waiver_date AS covenantWaiverDate
+        FROM loan_master_facilities WHERE ledger_id = ? AND status != ?
+      `).all(resolvedLedgerId, 'CLOSED');
   for (const mf of masterFacilities) {
     const tranches = db
       .prepare(`
@@ -235,10 +311,33 @@ export function getLoanControlBalances(
       .all(cleanDate, mf.id);
     for (const t of tranches) {
       if (t.closingPrincipalCents !== null && t.closingPrincipalCents !== undefined) {
-        principalCents += Math.max(
+        const carrying = Math.max(
           0,
           Number(t.closingPrincipalCents) - Number(t.unamortizedFeeCents || 0)
         );
+        principalCents += carrying;
+        const hasWaiver = mf.covenantWaiverDate && String(mf.covenantWaiverDate).slice(0, 10) <= cleanDate;
+        const forcedCurrent = Boolean(mf.covenantBreachActive) && !hasWaiver;
+        let current = 0;
+        if (forcedCurrent) {
+          current = carrying;
+        } else {
+          const futureRows = db.prepare(`
+            SELECT period_date AS periodDate, principal_repayment_cents AS principalCents,
+                   fee_amortization_cents AS feeAmortCents
+            FROM loan_tranche_schedules
+            WHERE tranche_id = ? AND is_active = 1 AND period_date > ? AND period_date <= ?
+          `).all(t.id, cleanDate, horizonDate);
+          let next12Prin = 0;
+          let next12Fee = 0;
+          for (const row of futureRows) {
+            next12Prin += Number(row.principalCents || 0);
+            next12Fee += Number(row.feeAmortCents || 0);
+          }
+          current = Math.min(carrying, Math.max(0, next12Prin - next12Fee));
+        }
+        currentPrincipalCents += current;
+        nonCurrentPrincipalCents += carrying - current;
       }
     }
   }
@@ -276,6 +375,22 @@ export function getLoanControlBalances(
         activeFacilityCount: facilityRows.length + masterFacilities.length,
         pendingOutboxCount: pendingRows.length,
         pendingOutboxNetCents: pendingNetCents,
+      },
+      {
+        controlAccountRole: 'LOAN_PRINCIPAL_CURRENT',
+        subledgerBalanceCents: currentPrincipalCents,
+        subledgerBalance: Number((currentPrincipalCents / 100).toFixed(2)),
+        activeFacilityCount: facilityRows.length + masterFacilities.length,
+        pendingOutboxCount: pendingRows.length,
+        pendingOutboxNetCents: 0,
+      },
+      {
+        controlAccountRole: 'LOAN_PRINCIPAL_NON_CURRENT',
+        subledgerBalanceCents: nonCurrentPrincipalCents,
+        subledgerBalance: Number((nonCurrentPrincipalCents / 100).toFixed(2)),
+        activeFacilityCount: facilityRows.length + masterFacilities.length,
+        pendingOutboxCount: pendingRows.length,
+        pendingOutboxNetCents: 0,
       },
     ],
   };

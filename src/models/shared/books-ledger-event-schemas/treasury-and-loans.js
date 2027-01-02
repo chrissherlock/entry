@@ -6,8 +6,8 @@
  */
 const ARTIFACT_PATH = 'src/models/shared/books-ledger-event-schemas/treasury-and-loans.js';
 function deepFreeze(value) { if (value && typeof value === 'object' && !Object.isFrozen(value)) { Object.freeze(value); for (const child of Object.values(value)) deepFreeze(child); } return value; }
-function registration({ contractId, eventType, schemaId, schemaSha256, businessOwner, implementationStatus, producers, evidence, schema }) {
- return deepFreeze({ contractId, eventType, eventVersion: 1, schemaId, schemaArtifact: { path: ARTIFACT_PATH, exportName: `TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS.${eventType}.schema` }, schemaSha256, businessOwner, producers, receiver: { module: 'entry.books', boundary: 'POST /api/v1/ledger-events', source: 'src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()' }, lifecycleStatus: 'ACTIVE', implementationStatus, evidence, replacement: null, schema });
+function registration({ contractId, eventType, eventVersion = 1, exportKey = eventType, schemaId, schemaSha256, businessOwner, implementationStatus, producers, evidence, schema }) {
+ return deepFreeze({ contractId, eventType, eventVersion, schemaId, schemaArtifact: { path: ARTIFACT_PATH, exportName: `TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS.${exportKey}.schema` }, schemaSha256, businessOwner, producers, receiver: { module: 'entry.books', boundary: 'POST /api/v1/ledger-events', source: 'src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()' }, lifecycleStatus: 'ACTIVE', implementationStatus, evidence, replacement: null, schema });
 }
 export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
  TREASURY_OPENING_RECORDED: registration({
@@ -1045,7 +1045,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
  LOAN_LIABILITY_RECLASSIFIED: registration({
   contractId: 'books.event.loan.liability.reclassified.v1', eventType: 'LOAN_LIABILITY_RECLASSIFIED',
   schemaId: 'entry://schemas/books/ledger-event/loan.liability.reclassified/v1', schemaSha256: '6123aa9a1c88e1587bc22082708908dff3eca9c4f95c8bc4e2709e53e1bf3289',
-  businessOwner: 'entry.loan', implementationStatus: 'PARTIAL', producers: [{"module":"entry.loan","sourcePath":"apps/loans/corporate-debt-service.js","sourceActionRef":"reclassifyLoanLiabilities()","outboxTable":"loan_events_outbox"}],
+  businessOwner: 'entry.loan', implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.loan","sourcePath":"apps/loans/corporate-debt-service.js","sourceActionRef":"reclassifyLoanLiabilities()","outboxTable":"loan_events_outbox"}],
   evidence: ["apps/loans/corporate-debt-service.js::reclassifyLoanLiabilities()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js"], schema: {
     "$id": "entry://schemas/books/ledger-event/loan.liability.reclassified/v1",
     "type": "object",
@@ -1149,7 +1149,7 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
  LOAN_MODIFIED_OR_EXTINGUISHED: registration({
   contractId: 'books.event.loan.modified.or.extinguished.v1', eventType: 'LOAN_MODIFIED_OR_EXTINGUISHED',
   schemaId: 'entry://schemas/books/ledger-event/loan.modified.or.extinguished/v1', schemaSha256: 'bd8345d98fba61374e8da0f9d933bc71ae02fb6cf84c06bb9a068ab33c96a51d',
-  businessOwner: 'entry.loan', implementationStatus: 'PARTIAL', producers: [{"module":"entry.loan","sourcePath":"apps/loans/corporate-debt-service.js","sourceActionRef":"applyLoanModification()","outboxTable":"loan_events_outbox"}],
+  businessOwner: 'entry.loan', implementationStatus: 'IMPLEMENTED', producers: [{"module":"entry.loan","sourcePath":"apps/loans/corporate-debt-service.js","sourceActionRef":"applyLoanModification()","outboxTable":"loan_events_outbox"}],
   evidence: ["apps/loans/corporate-debt-service.js::applyLoanModification()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()","test/integration/cross-module/layer2-treasury-loan-lease-integration.test.js"], schema: {
     "$id": "entry://schemas/books/ledger-event/loan.modified.or.extinguished/v1",
     "type": "object",
@@ -1210,5 +1210,106 @@ export const TREASURY_AND_LOAN_LEDGER_EVENT_SCHEMA_REGISTRATIONS = deepFreeze({
       "bypassAuth"
     ]
   },
+ }),
+ LOAN_MODIFIED_OR_EXTINGUISHED_V2: registration({
+  contractId: 'books.event.loan.modified.or.extinguished.v2', eventType: 'LOAN_MODIFIED_OR_EXTINGUISHED', eventVersion: 2, exportKey: 'LOAN_MODIFIED_OR_EXTINGUISHED_V2',
+  schemaId: 'entry://schemas/books/ledger-event/loan.modified.or.extinguished/v2', schemaSha256: '3c487b1965954866565a283748478e4d6af1c825d96bfff4be16ac98a02d000e',
+  businessOwner: 'entry.loan', implementationStatus: 'IMPLEMENTED',
+  producers: [{"module":"entry.loan","sourcePath":"apps/loans/corporate-debt-service.js","sourceActionRef":"applyLoanModification()","outboxTable":"loan_events_outbox"}],
+  evidence: ["apps/loans/corporate-debt-service.js::applyLoanModification()","src/models/accounting/ledger-events.js::createLedgerEventsService().processLedgerEvent()"], schema: {
+  "$id": "entry://schemas/books/ledger-event/loan.modified.or.extinguished/v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "trancheId",
+    "modificationType",
+    "isSubstantialModification",
+    "pvDeltaPct",
+    "scheduleVersion",
+    "oldCarryingValueCents",
+    "carryingPrincipalCents",
+    "newPvAtOrigEirCents",
+    "liabilityDerecognisedCents",
+    "liabilityRecognisedCents",
+    "settlementConsiderationCents",
+    "pnlGainLossCents",
+    "breakCostCents",
+    "feeWriteoffCents",
+    "modificationFeeCents"
+  ],
+  "properties": {
+    "trancheId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "modificationType": {
+      "type": "string",
+      "enum": [
+        "EARLY_REPAYMENT_PARTIAL",
+        "EARLY_REPAYMENT_FULL",
+        "REFINANCING_MODIFICATION"
+      ]
+    },
+    "isSubstantialModification": {
+      "type": "boolean"
+    },
+    "pvDeltaPct": {
+      "type": "number"
+    },
+    "scheduleVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "oldCarryingValueCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "carryingPrincipalCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "newPvAtOrigEirCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "liabilityDerecognisedCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "liabilityRecognisedCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "settlementConsiderationCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "pnlGainLossCents": {
+      "type": "integer"
+    },
+    "breakCostCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "feeWriteoffCents": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "modificationFeeCents": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "forbiddenProperties": [
+    "journalLines",
+    "postingLines",
+    "glLines",
+    "debits",
+    "credits",
+    "trustedProducer",
+    "verifiedSignature",
+    "bypassAuth"
+  ]
+},
  }),
 });
