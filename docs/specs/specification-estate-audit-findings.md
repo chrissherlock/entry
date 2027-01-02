@@ -8,7 +8,7 @@
 | Candidate inventory | [Specification Estate Inventory](specification-estate-inventory.md) |
 | Baseline | `b2aea848b3662793c02395f1c115ec2dc0a8059e` |
 | Review date | 2027-01-03 |
-| Review status | Initial cross-document findings. Full 329-candidate substantive audit remains in progress. |
+| Review status | Initial cross-document findings. Full 390-candidate substantive audit remains in progress. |
 
 ## 1. Executive summary
 
@@ -326,7 +326,7 @@ This is a structural check only. It does not assign COMPLIANT status to any modu
 
 | Finding | Existing issue / workstream | Required handling |
 |---|---|---|
-| F-1432-001 | No matching open issue found in targeted search | Create dedicated ADR identifier remediation issue |
+| F-1432-001 | #1442 | Renumber duplicate ADR identifiers and repair references |
 | F-1432-002 | #1437, #1438, #1440 | Resolve standard sequencing and authority in the governance/UX work |
 | F-1432-003 | #1433 | Establish approved capability and jurisdiction scope |
 | F-1432-004 | #1434, #1436, #1109 | Separate normative event contracts from implementation/conformance records |
@@ -339,8 +339,8 @@ This is a structural check only. It does not assign COMPLIANT status to any modu
 |---|---|
 | Audit method | Drafted and reviewed against representative document types |
 | Markdown candidate enumeration | Complete for the baseline Git tree: 286 files |
-| Non-Markdown candidate enumeration | Initial path-based set: 43 files |
-| Total candidate records | 356 |
+| Non-Markdown candidate enumeration | 43 documentation/visual/schema files, 27 source contract files and 34 UX DSL/PDF/screenshot artefacts |
+| Total candidate records | 390 |
 | Exact content-derived titles / declared authority / ownership | Incomplete |
 | Machine-readable registry and contract content review | Incomplete |
 | Full ADR review and decision-reference validation | Incomplete |
