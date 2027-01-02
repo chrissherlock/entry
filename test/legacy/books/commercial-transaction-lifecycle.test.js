@@ -12,6 +12,15 @@ describe('Issue #27: Complete Industry-Neutral Commercial Transaction Lifecycle 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-issue27-'));
     const db = createDatabase(path.join(tmpDir, 'books.db'));
     const ledger = createLedger(db);
+    const ledgerId = ledger.listLedgers()[0].id;
+    ledger.createAccount(
+      { code: '1150', name: 'Accounts Receivable', type: 'asset', subtype: 'current_asset' },
+      ledgerId
+    );
+    ledger.createAccount(
+      { code: '2199', name: 'GST Collected', type: 'liability', subtype: 'current_liability' },
+      ledgerId
+    );
     const svc = createCommercialLifecycleService(db, ledger);
 
     try {

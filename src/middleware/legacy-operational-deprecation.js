@@ -19,6 +19,67 @@ export const LEGACY_OPERATIONAL_ROUTES = Object.freeze([
       'lease_ledger_events',
     ]),
   }),
+  Object.freeze({
+    legacyPrefix: '/fixed-assets',
+    canonicalModuleId: 'entry.assets',
+    canonicalApiBase: '/assets/api/v1',
+    legacyTables: Object.freeze(['fixed_assets', 'fixed_asset_depreciation_runs']),
+  }),
+  Object.freeze({
+    legacyPrefix: '/amortization-schedules',
+    canonicalModuleId: 'entry.assets',
+    canonicalApiBase: '/assets/api/v1',
+    legacyTables: Object.freeze(['amortization_schedules', 'amortization_runs']),
+  }),
+  Object.freeze({
+    legacyPrefix: '/bills',
+    canonicalModuleId: 'entry.books.ap',
+    canonicalApiBase: '/payables/api/v1',
+    legacyTables: Object.freeze(['bills', 'bill_lines', 'bill_payments', 'bill_payment_allocations']),
+  }),
+  Object.freeze({
+    legacyPrefix: '/bill-payments',
+    canonicalModuleId: 'entry.books.ap',
+    canonicalApiBase: '/payables/api/v1',
+    legacyTables: Object.freeze(['bill_payments', 'bill_payment_allocations']),
+  }),
+  Object.freeze({
+    legacyPrefix: '/invoices',
+    canonicalModuleId: 'entry.books.ar',
+    canonicalApiBase: '/receivables/api/v1',
+    legacyTables: Object.freeze(['invoices', 'invoice_lines', 'invoice_payments', 'invoice_payment_allocations']),
+  }),
+  Object.freeze({
+    legacyPrefix: '/invoice-payments',
+    canonicalModuleId: 'entry.books.ar',
+    canonicalApiBase: '/receivables/api/v1',
+    legacyTables: Object.freeze(['invoice_payments', 'invoice_payment_allocations']),
+  }),
+  Object.freeze({
+    legacyPrefix: '/credit-memos',
+    canonicalModuleId: 'entry.books.ar',
+    canonicalApiBase: '/receivables/api/v1',
+    legacyTables: Object.freeze(['credit_memos']),
+  }),
+  Object.freeze({
+    legacyPrefix: '/approvals',
+    canonicalModuleId: 'entry.books',
+    canonicalApiBase: '/api/v1',
+    legacyTables: Object.freeze(['approval_requests']),
+  }),
+  Object.freeze({
+    legacyPrefix: '/commercial',
+    canonicalModuleId: 'entry.books',
+    canonicalApiBase: '/api/v1',
+    legacyTables: Object.freeze([
+      'commercial_quotes',
+      'commercial_sales_orders',
+      'commercial_deliveries',
+      'commercial_purchase_requests',
+      'commercial_purchase_orders',
+      'commercial_goods_receipts',
+    ]),
+  }),
 ]);
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);

@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { HttpError, validateDate, utcNowIso, runInTransaction } from '../../packages/shared-runtime/index.js';
 import { attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { normalizeUtcTimestamp } from '../../src/models/ledger/db.js';
-import { parsePositiveCents } from '../../src/models/ledger/accounting-helpers.js';
+import { parsePositiveCents, parsePositiveDecimalToCents } from '../../src/models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 import { replayInventoryCosting } from './inventory-replay.js';
 import { assertStockCostRevaluationConservationProof, createStockCostRevaluationFactsFingerprint, createStockCostRevaluationRequestFingerprint, deriveStockCostRevaluationFacts } from './inventory-revaluation-facts.js';
@@ -867,10 +867,9 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     if (!Number.isFinite(qty) || qty <= 0) {
       throw new HttpError('Purchase quantity must be greater than zero.', 400);
     }
-    const resolvedUnitCents = parsePositiveCents(
-      unitCostCents !== undefined ? unitCostCents : unitCost,
-      'Unit cost'
-    );
+    const resolvedUnitCents = unitCostCents !== undefined
+      ? parsePositiveCents(unitCostCents, 'Unit cost')
+      : parsePositiveDecimalToCents(unitCost, 'Unit cost');
     const totalCostCents = Math.round(qty * resolvedUnitCents);
     if (!Number.isSafeInteger(totalCostCents) || totalCostCents <= 0) throw new HttpError('Purchase total must be at least one cent.', 400);
     const operationKey = requireIdempotencyKey(idempotencyKey);
@@ -1411,10 +1410,9 @@ export function createInventory(db, { entityId = 'default' } = {}) {
           (unitCostCents !== undefined && unitCostCents !== null && unitCostCents !== '') ||
           (unitCost !== undefined && unitCost !== null && unitCost !== '');
         if (hasExplicitCost) {
-          overageUnitCostCents = parsePositiveCents(
-            unitCostCents !== undefined ? unitCostCents : unitCost,
-            'Overage unit cost'
-          );
+          overageUnitCostCents = unitCostCents !== undefined
+            ? parsePositiveCents(unitCostCents, 'Overage unit cost')
+            : parsePositiveDecimalToCents(unitCost, 'Overage unit cost');
         } else if (item.unitCostCents > 0) {
           overageUnitCostCents = item.unitCostCents;
         } else {
@@ -1723,10 +1721,9 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       (unitCost !== undefined && unitCost !== null && unitCost !== '');
     let overageUnitCostCents;
     if (hasExplicitCost) {
-      overageUnitCostCents = parsePositiveCents(
-        unitCostCents !== undefined ? unitCostCents : unitCost,
-        'Overage unit cost'
-      );
+      overageUnitCostCents = unitCostCents !== undefined
+        ? parsePositiveCents(unitCostCents, 'Overage unit cost')
+        : parsePositiveDecimalToCents(unitCost, 'Overage unit cost');
     } else if (item.unitCostCents > 0) {
       overageUnitCostCents = item.unitCostCents;
     } else {

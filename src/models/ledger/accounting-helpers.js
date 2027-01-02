@@ -34,31 +34,82 @@ export {
   allocateMoney,
 } from './money.js';
 
-export function parsePositiveCents(value, label) {
-  const cents =
-    typeof value === 'number' && Number.isInteger(value)
-      ? value
-      : parseAmountToCents(value);
-  if (!Number.isInteger(cents) || cents <= 0) {
-    throw new LedgerError(`${label} must be greater than zero.`, 400);
+function parseExplicitCents(value, label, { allowZero = false } = {}) {
+  let cents;
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value)) {
+      throw new LedgerError(
+        `${label} must be a safe integer number of minor units. Use a decimal amount key for dollars or an integer *Cents key for cents.`,
+        400,
+        'INVALID_CENTS_AMOUNT'
+      );
+    }
+    cents = value;
+  } else if (typeof value === 'string') {
+    const raw = value.trim();
+    if (!/^\d+$/.test(raw)) {
+      throw new LedgerError(
+        `${label} must be an integer number of minor units. Use a decimal amount key for dollars or an integer *Cents key for cents.`,
+        400,
+        'INVALID_CENTS_AMOUNT'
+      );
+    }
+    cents = Number(raw);
+    if (!Number.isSafeInteger(cents)) {
+      throw new LedgerError(`${label} is outside the supported safe-integer range.`, 400, 'INVALID_CENTS_AMOUNT');
+    }
+  } else {
+    throw new LedgerError(`${label} must be an integer number of minor units.`, 400, 'INVALID_CENTS_AMOUNT');
+  }
+  if (allowZero ? cents < 0 : cents <= 0) {
+    throw new LedgerError(
+      allowZero ? `${label} cannot be negative.` : `${label} must be greater than zero.`,
+      400
+    );
   }
   return cents;
+}
+
+function parseDecimalCents(value, label, { allowZero = false } = {}) {
+  if (value === undefined || value === null || value === '') {
+    if (allowZero) return 0;
+    throw new LedgerError(`${label} must be greater than zero.`, 400);
+  }
+  const cents = parseAmountToCents(value);
+  if (!Number.isSafeInteger(cents)) {
+    throw new LedgerError(`${label} is outside the supported safe-integer range.`, 400, 'INVALID_CENTS_AMOUNT');
+  }
+  if (allowZero ? cents < 0 : cents <= 0) {
+    throw new LedgerError(
+      allowZero ? `${label} cannot be negative.` : `${label} must be greater than zero.`,
+      400
+    );
+  }
+  return cents;
+}
+
+export function parsePositiveCents(value, label) {
+  return parseExplicitCents(value, label, { allowZero: false });
 }
 
 export function parseNonNegativeCents(value, label) {
   if (value === undefined || value === null || value === '') return 0;
-  const cents =
-    typeof value === 'number' && Number.isInteger(value)
-      ? value
-      : parseAmountToCents(value);
-  if (!Number.isInteger(cents) || cents < 0) {
-    throw new LedgerError(`${label} cannot be negative.`, 400);
-  }
-  return cents;
+  return parseExplicitCents(value, label, { allowZero: true });
 }
 
-export function formatCentsToDecimal(cents) {
-  return formatMinorUnits(cents, 2);
+export function parsePositiveDecimalToCents(value, label) {
+  return parseDecimalCents(value, label, { allowZero: false });
+}
+
+export function parseNonNegativeDecimalToCents(value, label) {
+  return parseDecimalCents(value, label, { allowZero: true });
+}
+
+export function formatCentsToDecimal(cents, currency = 'AUD') {
+  if (!Number.isSafeInteger(cents)) {
+    throw new LedgerError('Cents amount must be a safe integer.', 400, 'INVALID_CENTS_AMOUNT');
+  }
+  return formatMinorUnits(cents, currency);
 }
 
 export function findActiveAccount(db, ledgerId, accountId, label) {

@@ -15,7 +15,9 @@ import {
   findActiveAccount,
   formatCentsToDecimal,
   parseNonNegativeCents,
+  parseNonNegativeDecimalToCents,
   parsePositiveCents,
+  parsePositiveDecimalToCents,
 } from '../../src/models/ledger/accounting-helpers.js';
 import { actorHasPermission } from '../../src/models/auth/permissions.js';
 import { classifyLegacyPayrollCurrency, normalizePayrollCurrency } from './payroll-currency.js';
@@ -150,22 +152,18 @@ export function createPayrollRunLifecycleService({
         ? parsePayrollCsv(csvText)
         : (Array.isArray(lines) ? lines : []).map((l, idx) => ({
             employeeName: String(l?.employeeName || '').trim().slice(0, 120),
-            grossCents: parsePositiveCents(
-              l?.grossCents !== undefined ? l.grossCents : l?.gross,
-              `Employee ${idx + 1} Gross`
-            ),
-            employerTaxCents: parseNonNegativeCents(
-              l?.employerTaxCents !== undefined ? l.employerTaxCents : l?.employerTax,
-              `Employee ${idx + 1} Employer Tax`
-            ),
-            taxWithheldCents: parseNonNegativeCents(
-              l?.taxWithheldCents !== undefined ? l.taxWithheldCents : l?.taxWithheld,
-              `Employee ${idx + 1} Tax Withheld`
-            ),
-            superBenefitCents: parseNonNegativeCents(
-              l?.superBenefitCents !== undefined ? l.superBenefitCents : l?.superBenefit,
-              `Employee ${idx + 1} Super/Benefits`
-            ),
+            grossCents: l?.grossCents !== undefined
+              ? parsePositiveCents(l.grossCents, `Employee ${idx + 1} Gross`)
+              : parsePositiveDecimalToCents(l?.gross, `Employee ${idx + 1} Gross`),
+            employerTaxCents: l?.employerTaxCents !== undefined
+              ? parseNonNegativeCents(l.employerTaxCents, `Employee ${idx + 1} Employer Tax`)
+              : parseNonNegativeDecimalToCents(l?.employerTax, `Employee ${idx + 1} Employer Tax`),
+            taxWithheldCents: l?.taxWithheldCents !== undefined
+              ? parseNonNegativeCents(l.taxWithheldCents, `Employee ${idx + 1} Tax Withheld`)
+              : parseNonNegativeDecimalToCents(l?.taxWithheld, `Employee ${idx + 1} Tax Withheld`),
+            superBenefitCents: l?.superBenefitCents !== undefined
+              ? parseNonNegativeCents(l.superBenefitCents, `Employee ${idx + 1} Super/Benefits`)
+              : parseNonNegativeDecimalToCents(l?.superBenefit, `Employee ${idx + 1} Super/Benefits`),
           }));
 
     if (!parsedLines.length) {

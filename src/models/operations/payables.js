@@ -4,13 +4,14 @@
  * reporting.
  */
 
-import { utcNowIso } from '../../../packages/shared-runtime/index.js';
+import { utcNowIso, withTransaction } from '../../../packages/shared-runtime/index.js';
 import { normalizeUtcTimestamp } from '../ledger/db.js';
 import { LedgerError, validateDate } from '../ledger/ledger.js';
 import {
   findActiveAccount,
   formatCentsToDecimal,
   parsePositiveCents,
+  parsePositiveDecimalToCents,
 } from '../ledger/accounting-helpers.js';
 import { actorHasPermission } from '../auth/permissions.js';
 
@@ -29,6 +30,15 @@ function diffDaysYmd(laterYmd, earlierYmd) {
   const t1 = Date.UTC(y1, m1 - 1, d1);
   const t2 = Date.UTC(y2, m2 - 1, d2);
   return Math.floor((t1 - t2) / 86400000);
+}
+
+function isCashBankAccount(acc) {
+  return acc.type === 'asset' && (acc.cashFlowBucket === 'cash' || acc.subtype === 'cash_bank');
+}
+
+function isCashOrCreditCardAccount(acc) {
+  if (isCashBankAccount(acc)) return true;
+  return acc.type === 'liability' && (acc.subtype === 'credit_card' || /credit\s*card/i.test(`${acc.code} ${acc.name}`));
 }
 
 export function createPayables(db, ledger) {
@@ -303,10 +313,9 @@ export function createPayables(db, ledger) {
       if (acc.type !== 'expense' && acc.type !== 'asset') {
         throw new LedgerError(`Line ${i + 1}: Bill/PO account must be an Expense or Asset account.`, 400);
       }
-      const amountCents = parsePositiveCents(
-        l.amountCents !== undefined ? l.amountCents : l.amount,
-        `Line ${i + 1} amount`
-      );
+      const amountCents = l.amountCents !== undefined
+        ? parsePositiveCents(l.amountCents, `Line ${i + 1} amount`)
+        : parsePositiveDecimalToCents(l.amount, `Line ${i + 1} amount`);
       const deptId =
         l.departmentId !== undefined && l.departmentId !== null && l.departmentId !== ''
           ? Number(l.departmentId)
@@ -566,6 +575,7 @@ export function createPayables(db, ledger) {
       },
     ];
 
+    return withTransaction(db, () => {
     const journalEntry = ledger.createJournalEntry(
       {
         entryDate: validBillDate,
@@ -620,6 +630,7 @@ export function createPayables(db, ledger) {
 
     const bill = listBills(activeLedger.id).find((b) => b.id === billId);
     return { bill, journalEntry };
+    });
   }
 
   function convertPurchaseOrderToBill(
@@ -635,30 +646,32 @@ export function createPayables(db, ledger) {
       throw new LedgerError(`Cannot convert a purchase order with status "${po.status}".`, 409);
     }
 
-    const { bill, journalEntry } = createBill(
-      {
-        vendorId: po.vendorId,
-        apAccountId,
-        billNumber: billNumber || po.poNumber,
-        billDate: billDate || po.poDate,
-        dueDate,
-        description: po.description || `Bill from ${po.poNumber} — ${po.vendorName}`,
-        lines: po.lines,
-        poId: po.id,
-      },
-      activeLedger.id,
-      actor
-    );
+    return withTransaction(db, () => {
+      const { bill, journalEntry } = createBill(
+        {
+          vendorId: po.vendorId,
+          apAccountId,
+          billNumber: billNumber || po.poNumber,
+          billDate: billDate || po.poDate,
+          dueDate,
+          description: po.description || `Bill from ${po.poNumber} — ${po.vendorName}`,
+          lines: po.lines,
+          poId: po.id,
+        },
+        activeLedger.id,
+        actor
+      );
 
-    db.prepare(
-      "UPDATE purchase_orders SET status = 'billed', converted_bill_id = ? WHERE id = ? AND ledger_id = ?"
-    ).run(bill.id, po.id, activeLedger.id);
+      db.prepare(
+        "UPDATE purchase_orders SET status = 'billed', converted_bill_id = ? WHERE id = ? AND ledger_id = ?"
+      ).run(bill.id, po.id, activeLedger.id);
 
-    return {
-      bill,
-      journalEntry,
-      purchaseOrder: listPurchaseOrders(activeLedger.id).find((p) => p.id === po.id),
-    };
+      return {
+        bill,
+        journalEntry,
+        purchaseOrder: listPurchaseOrders(activeLedger.id).find((p) => p.id === po.id),
+      };
+    });
   }
 
   function voidBill(billId, { reason = '' } = {}, ledgerId = null, actor = null) {
@@ -675,25 +688,27 @@ export function createPayables(db, ledger) {
       throw new LedgerError('Cannot void a bill that already has payments applied.', 409);
     }
 
-    let voidResult = null;
-    if (bill.journalEntryId) {
-      voidResult = ledger.voidJournalEntry(
-        bill.journalEntryId,
-        { reason: reason || `Void Bill ${bill.billNumber || `#${bill.id}`}` },
-        activeLedger.id,
-        actor
+    return withTransaction(db, () => {
+      let voidResult = null;
+      if (bill.journalEntryId) {
+        voidResult = ledger.voidJournalEntry(
+          bill.journalEntryId,
+          { reason: reason || `Void Bill ${bill.billNumber || `#${bill.id}`}` },
+          activeLedger.id,
+          actor
+        );
+      }
+
+      db.prepare("UPDATE bills SET status = 'void' WHERE id = ? AND ledger_id = ?").run(
+        bill.id,
+        activeLedger.id
       );
-    }
 
-    db.prepare("UPDATE bills SET status = 'void' WHERE id = ? AND ledger_id = ?").run(
-      bill.id,
-      activeLedger.id
-    );
-
-    return {
-      bill: listBills(activeLedger.id).find((b) => b.id === bill.id),
-      voidResult,
-    };
+      return {
+        bill: listBills(activeLedger.id).find((b) => b.id === bill.id),
+        voidResult,
+      };
+    });
   }
 
   /* ---------------- Bill Payments / Check Register ---------------- */
@@ -770,7 +785,7 @@ export function createPayables(db, ledger) {
     const activeLedger = resolveActiveLedger(ledgerId);
     const validPayDate = validateDate(paymentDate).slice(0, 10);
     const payAcc = findActiveAccount(db, activeLedger.id, paymentAccountId, 'Payment (Cash/Bank) Account');
-    if (payAcc.type !== 'asset' && payAcc.type !== 'liability') {
+    if (!isCashOrCreditCardAccount(payAcc)) {
       throw new LedgerError('Payment Account must be a Cash/Bank Asset or Credit Card Liability account.', 400);
     }
 
@@ -785,12 +800,17 @@ export function createPayables(db, ledger) {
 
     const allBills = listBills(activeLedger.id);
     const resolvedAllocs = [];
+    const seenBillIds = new Set();
     const apTotalsByAccount = new Map();
     let totalCents = 0;
     let resolvedVendorId = vendorId ? Number(vendorId) : null;
 
     for (const rawAlloc of allocations) {
       const billId = Number(rawAlloc?.billId);
+      if (seenBillIds.has(billId)) {
+        throw new LedgerError(`Duplicate allocation for bill #${billId} is not allowed.`, 422, 'DUPLICATE_ALLOCATION');
+      }
+      seenBillIds.add(billId);
       const bill = allBills.find((b) => b.id === billId);
       if (!bill) {
         throw new LedgerError(`Bill #${billId} not found.`, 404);
@@ -804,10 +824,9 @@ export function createPayables(db, ledger) {
         throw new LedgerError('All bills in a single payment run must belong to the same vendor.', 400);
       }
 
-      const amountCents = parsePositiveCents(
-        rawAlloc.amountCents !== undefined ? rawAlloc.amountCents : rawAlloc.amount,
-        `Payment amount for bill ${bill.billNumber || `#${bill.id}`}`
-      );
+      const amountCents = rawAlloc.amountCents !== undefined
+        ? parsePositiveCents(rawAlloc.amountCents, `Payment amount for bill ${bill.billNumber || `#${bill.id}`}`)
+        : parsePositiveDecimalToCents(rawAlloc.amount, `Payment amount for bill ${bill.billNumber || `#${bill.id}`}`);
       if (amountCents > bill.balanceDueCents) {
         throw new LedgerError(
           `Payment for bill ${bill.billNumber || `#${bill.id}`} exceeds balance due (${formatCentsToDecimal(bill.balanceDueCents)}).`,
@@ -843,6 +862,7 @@ export function createPayables(db, ledger) {
       memo: desc,
     });
 
+    return withTransaction(db, () => {
     const journalEntry = ledger.createJournalEntry(
       {
         entryDate: validPayDate,
@@ -901,6 +921,7 @@ export function createPayables(db, ledger) {
 
     const payment = listBillPayments(activeLedger.id).find((p) => p.id === paymentId);
     return { payment, journalEntry };
+    });
   }
 
   /* ---------------- AP Aging Report ---------------- */

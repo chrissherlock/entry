@@ -17,7 +17,7 @@ import crypto from 'node:crypto';
 import { withTransaction, utcNowIso } from '../../../packages/shared-runtime/index.js';
 import { normalizeProvenanceEnvelope, computeProvenanceDigest } from '../../../packages/shared-config/index.js';
 import { LedgerError, validateDate } from '../ledger/ledger.js';
-import { formatCentsToDecimal, parsePositiveCents } from '../ledger/accounting-helpers.js';
+import { formatCentsToDecimal, parsePositiveCents, parsePositiveDecimalToCents } from '../ledger/accounting-helpers.js';
 import {
   buildLinesFromPostingRule,
   createPostingRulesService,
@@ -2321,10 +2321,9 @@ export function createLedgerEventsService(db, ledger) {
   }
 
   function resolveProjectCostAllocationPosting(ledgerId, payload = {}) {
-    const amountCents = parsePositiveCents(
-      payload.amountCents !== undefined ? payload.amountCents : payload.amount,
-      'Event amount'
-    );
+    const amountCents = payload.amountCents !== undefined
+      ? parsePositiveCents(payload.amountCents, 'Event amount')
+      : parsePositiveDecimalToCents(payload.amount, 'Event amount');
     const amountDec = formatCentsToDecimal(amountCents);
     const resolveOwnedProjectAccount = (preferredTypes, namePattern, label) => {
       const accounts = ledger.listAccounts(ledgerId).filter((account) => !account.isArchived);
@@ -2518,10 +2517,9 @@ export function createLedgerEventsService(db, ledger) {
     if (eventType === 'LOAN_MODIFIED_OR_EXTINGUISHED') {
       return buildLoanModificationLines(ledgerId, payload, context);
     }
-    const amountCents = parsePositiveCents(
-      payload.amountCents !== undefined ? payload.amountCents : payload.amount,
-      'Event amount'
-    );
+    const amountCents = payload.amountCents !== undefined
+      ? parsePositiveCents(payload.amountCents, 'Event amount')
+      : parsePositiveDecimalToCents(payload.amount, 'Event amount');
     const amountDec = formatCentsToDecimal(amountCents);
     const role = String(payload.role || 'LESSEE').toUpperCase();
 
@@ -3874,10 +3872,9 @@ export function createLedgerEventsService(db, ledger) {
             };
           }
         } else if (matchedRule) {
-          const amountCents = parsePositiveCents(
-            payload.amountCents !== undefined ? payload.amountCents : payload.amount,
-            'Event amount'
-          );
+          const amountCents = payload.amountCents !== undefined
+            ? parsePositiveCents(payload.amountCents, 'Event amount')
+            : parsePositiveDecimalToCents(payload.amount, 'Event amount');
           const costBasisCents = Number(payload?.costBasisCents);
           const realizedGainCents = Number(payload?.realizedGainCents || 0);
           if (['AR_INVOICE_POSTED', 'AR_CREDIT_MEMO_POSTED', 'AR_DEBIT_MEMO_POSTED', 'AR_LATE_FEE_POSTED'].includes(cleanType)) {

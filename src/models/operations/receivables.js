@@ -4,17 +4,22 @@
  * adjustments, and customer statements.
  */
 
-import { utcNowIso } from '../../../packages/shared-runtime/index.js';
+import { utcNowIso, withTransaction } from '../../../packages/shared-runtime/index.js';
 import { normalizeUtcTimestamp } from '../ledger/db.js';
 import { LedgerError, validateDate } from '../ledger/ledger.js';
 import {
   findActiveAccount,
   formatCentsToDecimal,
   parsePositiveCents,
+  parsePositiveDecimalToCents,
 } from '../ledger/accounting-helpers.js';
 import { actorHasPermission } from '../auth/permissions.js';
 
 const PAYMENT_METHODS = ['bank_transfer', 'check', 'card', 'cash', 'other'];
+
+function isCashBankAccount(acc) {
+  return acc.type === 'asset' && (acc.cashFlowBucket === 'cash' || acc.subtype === 'cash_bank');
+}
 
 export const DEFAULT_BAD_DEBT_RATES = {
   current: 0.01,
@@ -212,10 +217,9 @@ export function createReceivables(db, ledger, payables) {
           400
         );
       }
-      const amountCents = parsePositiveCents(
-        l.amountCents !== undefined ? l.amountCents : l.amount,
-        `Line ${i + 1} amount`
-      );
+      const amountCents = l.amountCents !== undefined
+        ? parsePositiveCents(l.amountCents, `Line ${i + 1} amount`)
+        : parsePositiveDecimalToCents(l.amount, `Line ${i + 1} amount`);
       const deptId =
         l.departmentId !== undefined && l.departmentId !== null && l.departmentId !== ''
           ? Number(l.departmentId)
@@ -258,6 +262,7 @@ export function createReceivables(db, ledger, payables) {
       })),
     ];
 
+    return withTransaction(db, () => {
     const journalEntry = ledger.createJournalEntry(
       {
         entryDate: validInvDate,
@@ -310,6 +315,7 @@ export function createReceivables(db, ledger, payables) {
 
     const invoice = listInvoices(activeLedger.id).find((inv) => inv.id === invoiceId);
     return { invoice, journalEntry };
+    });
   }
 
   function voidInvoice(invoiceId, { reason = '' } = {}, ledgerId = null, actor = null) {
@@ -329,25 +335,27 @@ export function createReceivables(db, ledger, payables) {
       );
     }
 
-    let voidResult = null;
-    if (inv.journalEntryId) {
-      voidResult = ledger.voidJournalEntry(
-        inv.journalEntryId,
-        { reason: reason || `Void Invoice ${inv.invoiceNumber || `#${inv.id}`}` },
-        activeLedger.id,
-        actor
+    return withTransaction(db, () => {
+      let voidResult = null;
+      if (inv.journalEntryId) {
+        voidResult = ledger.voidJournalEntry(
+          inv.journalEntryId,
+          { reason: reason || `Void Invoice ${inv.invoiceNumber || `#${inv.id}`}` },
+          activeLedger.id,
+          actor
+        );
+      }
+
+      db.prepare("UPDATE invoices SET status = 'void' WHERE id = ? AND ledger_id = ?").run(
+        inv.id,
+        activeLedger.id
       );
-    }
 
-    db.prepare("UPDATE invoices SET status = 'void' WHERE id = ? AND ledger_id = ?").run(
-      inv.id,
-      activeLedger.id
-    );
-
-    return {
-      invoice: listInvoices(activeLedger.id).find((i) => i.id === inv.id),
-      voidResult,
-    };
+      return {
+        invoice: listInvoices(activeLedger.id).find((i) => i.id === inv.id),
+        voidResult,
+      };
+    });
   }
 
   /* ---------------- Customer Payments ---------------- */
@@ -423,7 +431,7 @@ export function createReceivables(db, ledger, payables) {
     const activeLedger = resolveActiveLedger(ledgerId);
     const validPayDate = validateDate(paymentDate).slice(0, 10);
     const depAcc = findActiveAccount(db, activeLedger.id, depositAccountId, 'Deposit (Cash/Bank) Account');
-    if (depAcc.type !== 'asset') {
+    if (!isCashBankAccount(depAcc)) {
       throw new LedgerError('Deposit Account must be a Cash/Bank Asset account.', 400);
     }
 
@@ -438,12 +446,17 @@ export function createReceivables(db, ledger, payables) {
 
     const allInvoices = listInvoices(activeLedger.id);
     const resolvedAllocs = [];
+    const seenInvoiceIds = new Set();
     const arTotalsByAccount = new Map();
     let totalCents = 0;
     let resolvedCustomerId = customerId ? Number(customerId) : null;
 
     for (const rawAlloc of allocations) {
       const invoiceId = Number(rawAlloc?.invoiceId);
+      if (seenInvoiceIds.has(invoiceId)) {
+        throw new LedgerError(`Duplicate allocation for invoice #${invoiceId} is not allowed.`, 422, 'DUPLICATE_ALLOCATION');
+      }
+      seenInvoiceIds.add(invoiceId);
       const inv = allInvoices.find((i) => i.id === invoiceId);
       if (!inv) {
         throw new LedgerError(`Invoice #${invoiceId} not found.`, 404);
@@ -460,10 +473,9 @@ export function createReceivables(db, ledger, payables) {
         throw new LedgerError('All invoices in a single payment must belong to the same customer.', 400);
       }
 
-      const amountCents = parsePositiveCents(
-        rawAlloc.amountCents !== undefined ? rawAlloc.amountCents : rawAlloc.amount,
-        `Payment amount for invoice ${inv.invoiceNumber || `#${inv.id}`}`
-      );
+      const amountCents = rawAlloc.amountCents !== undefined
+        ? parsePositiveCents(rawAlloc.amountCents, `Payment amount for invoice ${inv.invoiceNumber || `#${inv.id}`}`)
+        : parsePositiveDecimalToCents(rawAlloc.amount, `Payment amount for invoice ${inv.invoiceNumber || `#${inv.id}`}`);
       if (amountCents > inv.balanceDueCents) {
         throw new LedgerError(
           `Payment for invoice ${inv.invoiceNumber || `#${inv.id}`} exceeds balance due (${formatCentsToDecimal(inv.balanceDueCents)}).`,
@@ -499,6 +511,7 @@ export function createReceivables(db, ledger, payables) {
       });
     }
 
+    return withTransaction(db, () => {
     const journalEntry = ledger.createJournalEntry(
       {
         entryDate: validPayDate,
@@ -557,6 +570,7 @@ export function createReceivables(db, ledger, payables) {
 
     const payment = listInvoicePayments(activeLedger.id).find((p) => p.id === paymentId);
     return { payment, journalEntry };
+    });
   }
 
   /* ---------------- Credit Memos ---------------- */
@@ -629,10 +643,9 @@ export function createReceivables(db, ledger, payables) {
     }
 
     const validDate = validateDate(memoDate).slice(0, 10);
-    const resolvedAmountCents = parsePositiveCents(
-      amountCents !== undefined ? amountCents : amount,
-      'Credit memo amount'
-    );
+    const resolvedAmountCents = amountCents !== undefined
+      ? parsePositiveCents(amountCents, 'Credit memo amount')
+      : parsePositiveDecimalToCents(amount, 'Credit memo amount');
     const returnsAcc = findActiveAccount(
       db,
       activeLedger.id,
@@ -682,6 +695,7 @@ export function createReceivables(db, ledger, payables) {
       200
     );
 
+    return withTransaction(db, () => {
     const journalEntry = ledger.createJournalEntry(
       {
         entryDate: validDate,
@@ -750,6 +764,7 @@ export function createReceivables(db, ledger, payables) {
       (cm) => cm.id === Number(cmInfo.lastInsertRowid)
     );
     return { creditMemo, journalEntry };
+    });
   }
 
   /* ---------------- AR Aging & Bad Debt Allowance ---------------- */
@@ -969,7 +984,7 @@ export function createReceivables(db, ledger, payables) {
       allowanceAccountId,
       'Allowance for Doubtful Accounts'
     );
-    if (allowAcc.type !== 'asset') {
+    if (allowAcc.type !== 'asset' || !allowAcc.isContra) {
       throw new LedgerError('Allowance for Doubtful Accounts must be a Contra-Asset account.', 400);
     }
 
