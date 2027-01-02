@@ -158,10 +158,10 @@ const EVENT_PRODUCER_TRACE = Object.freeze({
   TREASURY_DEPOSIT_MATURED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1133' },
 
   // Loans (5 active producers, 1 handler-only vocabulary entry)
-  LOAN_OPENING_RECORDED: { sourcePath: 'apps/loans/corporate-debt-service.js', outboxTable: 'loan_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1112' },
-  LOAN_INTEREST_ACCRUED: { sourcePath: 'apps/loans/corporate-debt-service.js', outboxTable: 'loan_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1112' },
-  LOAN_REPAYMENT_POSTED: { sourcePath: 'apps/loans/corporate-debt-service.js', outboxTable: 'loan_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1112' },
-  LOAN_INTEREST_ADJUSTED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1112' },
+  LOAN_OPENING_RECORDED: { sourcePath: 'apps/loans/corporate-debt-service.js', outboxTable: 'loan_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1033' },
+  LOAN_INTEREST_ACCRUED: { sourcePath: 'apps/loans/corporate-debt-service.js', outboxTable: 'loan_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1033' },
+  LOAN_REPAYMENT_POSTED: { sourcePath: 'apps/loans/corporate-debt-service.js', outboxTable: 'loan_events_outbox', disposition: 'PARTIAL', followUpIssue: '#1033' },
+  LOAN_INTEREST_ADJUSTED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1033' },
   LOAN_LIABILITY_RECLASSIFIED: { sourcePath: 'apps/loans/corporate-debt-service.js', outboxTable: 'loan_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
   LOAN_MODIFIED_OR_EXTINGUISHED: { sourcePath: 'apps/loans/corporate-debt-service.js', outboxTable: 'loan_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
 
