@@ -1,7 +1,7 @@
 # Entry Source-Backed Capability Audit
 
 **Audit date:** 2 January 2027  
-**Entry baseline:** `main` at [`f3b3719772f9bbb85b0c4cf477232ca6c6b4715e`](https://github.com/chrissherlock/entry/commit/f3b3719772f9bbb85b0c4cf477232ca6c6b4715e) — `docs(audit): reconcile registry counts and webhook transport evidence (#1383)`  
+**Entry baseline:** `main` at [`7c7b1c81d92380c02cb105b12298793f773588f9`](https://github.com/chrissherlock/entry/commit/7c7b1c81d92380c02cb105b12298793f773588f9) — `docs(specs): add IFRS and AASB conformance specification (#1337)`; source implementation files and module registry were checked against this main baseline.  
 **Audit type:** Repository evidence review; not a production certification  
 **Competitor assessments supported:** [SAP Business Suite](sap.md), [Oracle NetSuite](oracle-netsuite.md)
 
@@ -422,6 +422,7 @@ No new implementation issue is created by this audit. It identifies where the cu
 - [Cross-module contract conformance](../specs/cross-module-contract-conformance.md)
 - [Cross-module financial integrity and assurance matrix](../../devdocs/security/cross-module-financial-integrity-matrix.md)
 - [Test invariant matrix](../../devdocs/testing/test-invariant-matrix.md)
+- [IFRS & AASB conformance specification](../specs/ifrs-and-aasb-conformance.md)
 - [#1330 — capability-map reconciliation](https://github.com/chrissherlock/entry/issues/1330)
 - [#1329 — Entry.Core reconciliation](https://github.com/chrissherlock/entry/issues/1329)
 
@@ -429,4 +430,39 @@ No new implementation issue is created by this audit. It identifies where the cu
 
 | Date | Change |
 |---|---|
-| 2027-01-02 | Initial source-backed audit against main commit `f3b3719772f9bbb85b0c4cf477232ca6c6b4715e`; mapped registry status, domain source paths, posting contracts, representative test inventory and existing issue ownership. No test suites were executed in this audit. |
+| 2027-01-02 | Initial source-backed audit against main commit `7c7b1c81d92380c02cb105b12298793f773588f9`; mapped registry status, domain source paths, posting contracts, representative test inventory, IFRS/AASB conformance baseline and existing issue ownership. No test suites were executed in this audit. |
+
+
+## 11. IFRS and AASB statutory conformance — critical competitive qualification
+
+The repository now contains an explicit [IFRS & AASB Conformance Specification](../specs/ifrs-and-aasb-conformance.md), linked to umbrella issue [#1337](https://github.com/chrissherlock/entry/issues/1337). That document's declared conformance baseline is `b679a123` (2 January 2027) and its verdict is unambiguous:
+
+**Entry.ERP is not currently conformant with IFRS or Australian Accounting Standards (AASB).** It must not be represented as producing compliant IFRS General Purpose Financial Statements, AASB Tier 1 GPFS or AASB 1060 Tier 2 Simplified Disclosure GPFS at that baseline.
+
+The conformance specification records:
+
+| Classification | Count | Meaning |
+|---|---:|---|
+| Conformant / complete | 0 | No standard is certified complete under the specification's hard promotion gate |
+| Partial | 17 | Useful foundations exist, but mandatory recognition, measurement, presentation or disclosure elements remain |
+| Non-conformant / incomplete | 21 | Material requirements are not implemented |
+| Scope decision / out of scope | 14+ | Applicability or product boundary requires explicit disposition |
+
+The Australian SME-specific issue is especially important: the conformance specification classifies AASB 1053/1057 reporting tiers and AASB 1060 Tier 2 Simplified Disclosures as non-conformant. It describes the missing Tier 2 disclosure generator as the single biggest gap for Entry's Australian SME market. AASB 1054 additional disclosures and AASB Interpretation 1031 GST presentation also have material gaps.
+
+The specification also identifies material standard-specific issues across:
+- IFRS 18 / AASB 18 financial-statement presentation.
+- IAS 12 / AASB 112 current and deferred tax.
+- IAS 21 / AASB 121 foreign-currency remeasurement and translation.
+- IFRS 15 / AASB 15 contract-based revenue recognition.
+- IAS 2 / AASB 102 net realisable value and inventory costing.
+- IAS 16 / AASB 116 asset componentisation, impairment and depreciation.
+- IFRS 16 / AASB 16 lessor, sublease and disclosure requirements.
+- IFRS 9 / AASB 9 financial-instrument classification, EIR, expected credit loss and hedge accounting.
+- IAS 7 / AASB 107 cash-flow presentation and reconciliation.
+
+The specification links concrete remediation ownership to issues #1338–#1365 and #1378–#1382, including specific P0/P1 defects at its stated baseline. Those are existing work items; this competitive audit does not duplicate them.
+
+**Competitive implication:** Entry has credible accounting-engineering foundations and useful domain workflows, but statutory-reporting breadth is materially behind the mature ERP suites being compared. For Australian SMEs, AASB 1060 Tier 2 GPFS is a particularly important capability gap. Until the relevant issues are implemented and verified, Entry must not claim IFRS/AASB compliance or present its financial reports as compliant GPFS.
+
+**Evidence caution:** the conformance specification itself pins its detailed defect inventory to `b679a123`. Its status and remediation list must be refreshed against current main and current issue states before any later claim that a specific defect remains live or has been fixed. This audit adopts its overall non-conformance warning, not an independent accounting opinion or certification.
