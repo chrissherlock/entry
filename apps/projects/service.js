@@ -99,7 +99,10 @@ export function createProjectsService(db) {
       const amount = Math.round(Number(payload.amountCents || 0));
       if (row.eventType === 'PROJECT_COST_ALLOCATED') {
         if (['CAPITALIZE_TO_CIP', 'ACCUMULATE_CLIENT_WIP'].includes(payload.effectiveTreatment)) {
-          add('PROJECT_WIP', payload.originalEventId ? -amount : amount, row.status, row.projectId);
+          const isSupplierCostReversal = Boolean(payload.originalEventId) &&
+            payload.sourceModuleKey === 'entry.books.ap' &&
+            /(^|:)ap_rev_/.test(`${payload.allocationIdentity || ''} ${payload.sourceRecordRef || ''}`);
+          add('PROJECT_WIP', isSupplierCostReversal ? -amount : amount, row.status, row.projectId);
         }
       } else if (row.eventType === 'PROJECT_BILLABLE_WIP_ACCUMULATED') {
         add('PROJECT_WIP', amount, row.status, row.projectId);

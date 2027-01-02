@@ -2331,8 +2331,12 @@ export function createLedgerEventsService(db, ledger) {
       return resolveAccountByIdOrFallback(ledgerId, null, preferredTypes, namePattern, label);
     };
 
-    if (payload.originalEventId) {
-      const originalKey = String(payload.originalEventId).trim();
+    const originalEventId = payload.originalEventId ? String(payload.originalEventId).trim() : '';
+    const isSupplierCostReversal = Boolean(originalEventId) &&
+      payload.sourceModuleKey === 'entry.books.ap' &&
+      /(^|:)ap_rev_/.test(`${payload.allocationIdentity || ''} ${payload.sourceRecordRef || ''}`);
+    if (isSupplierCostReversal) {
+      const originalKey = originalEventId;
       let originalEvent = db.prepare(
         `SELECT id, ledger_id AS ledgerId, journal_entry_id AS journalEntryId,
                 event_type AS eventType, idempotency_key AS idempotencyKey
@@ -2424,13 +2428,14 @@ export function createLedgerEventsService(db, ledger) {
     if (sourceEvent.eventType !== 'PAYABLES_INVOICE_POSTED' && amountCents !== sourceExpenseCents) {
       throw new LedgerError('Project allocation amount does not match the recognised source cost amount.', 422, 'PROJECT_SOURCE_AMOUNT_MISMATCH', { expectedAmountCents: sourceExpenseCents, actualAmountCents: amountCents, nonRetryable: true });
     }
+    const enforceCumulativeCap = sourceEvent.eventType === 'PAYABLES_INVOICE_POSTED' || payload.sourceModuleKey === 'entry.books.ap';
     const priorRow = db.prepare(
       `SELECT COALESCE(SUM(signed_amount_cents), 0) AS allocatedCents
        FROM project_cost_allocation_links
        WHERE ledger_id = ? AND source_books_event_id = ?`
     ).get(Number(ledgerId), sourceId);
     const priorAllocated = Number(priorRow?.allocatedCents || 0);
-    if (priorAllocated + amountCents > sourceGrossCents) {
+    if (enforceCumulativeCap && priorAllocated + amountCents > sourceGrossCents) {
       throw new LedgerError(
         'Project cost allocations exceed the recognised source supplier cost.',
         422,
@@ -2455,7 +2460,7 @@ export function createLedgerEventsService(db, ledger) {
     } else {
       projectAccount = resolveAccountByIdOrFallback(ledgerId, null, ['expense'], /project\s+cost|job\s*cost|cost\s+of\s+sales/i, 'Project Cost Expense Account');
     }
-    const start = Math.max(0, priorAllocated);
+    const start = enforceCumulativeCap ? Math.max(0, priorAllocated) : 0;
     const expenseCoveredBefore = Math.min(start, sourceExpenseCents);
     const expenseCoveredAfter = Math.min(start + amountCents, sourceExpenseCents);
     const creditExpenseCents = Math.max(0, expenseCoveredAfter - expenseCoveredBefore);
