@@ -189,7 +189,7 @@ Do not create new issues until duplicate checks, product-scope decisions and the
 
 ## 10. Entry source-backed capability assessment
 
-The shared [Entry source-backed capability audit](entry-capability-audit.md) is the authoritative Entry evidence baseline for this comparison. It is pinned to main commit `f3b3719772f9bbb85b0c4cf477232ca6c6b4715e` (2 January 2027).
+The shared [Entry source-backed capability audit](entry-capability-audit.md) is the authoritative Entry evidence baseline for this comparison. It is pinned to main commit `7c7b1c81d92380c02cb105b12298793f773588f9` (2 January 2027).
 
 Entry's 12 domain specifications (Books plus eleven operational domains) are complemented by Entry.Core as a shared platform domain. The registry currently marks Stock and Loans implemented/verified at module level; Books and the other ten operational domains, plus Core, remain partial/unverified. This is a conservative module-level summary, not a statement that the other domains have no working features.
 
@@ -225,3 +225,12 @@ The absence of a canonical domain for manufacturing, ecommerce, full CRM, HCM, t
 ### Evidence and limits
 
 The [Entry source-backed capability audit](entry-capability-audit.md) records source paths, representative tests, module-level registry status, specific event/settlement caveats and current issue owners. The test inventory was inspected but tests were not re-executed as part of this audit. These findings are repository evidence, not production certification or a fresh test run.
+
+
+### Financial reporting standards and statutory compliance
+
+Entry's own [IFRS & AASB Conformance Specification](../specs/ifrs-and-aasb-conformance.md), tracked by [#1337](https://github.com/chrissherlock/entry/issues/1337), explicitly states that Entry is **not currently conformant with IFRS or AASB** at its declared `b679a123` baseline. It records 0 standards complete, 17 partial, 21 non-conformant and 14+ requiring scope decisions.
+
+This is a material competitive gap against a mature financial ERP proposition. Entry's Australian SME positioning is particularly affected because AASB 1053/1057 reporting tiers and AASB 1060 Tier 2 Simplified Disclosures are classified as non-conformant in the current specification. Other major gaps include financial-statement presentation, deferred tax, revenue recognition, consolidation, financial instruments, foreign currency and inventory NRV.
+
+Existing standards remediation is already owned by #1337 and its child issues (#1338–#1365 and #1378–#1382). This comparison does not create duplicates. NetSuite's actual reporting coverage also depends on licensed modules, localisation, configuration and implementation; this document does not infer that every NetSuite deployment automatically produces compliant statutory statements.
