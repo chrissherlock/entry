@@ -27,6 +27,8 @@ export const CANONICAL_ROLE_TO_TIEOUT_KEY = Object.freeze({
   'payroll.posttax_packaging_clearing_liability': 'PAYROLL_CLEARING',
   'books.ap.accounts_payable_control': 'ACCOUNTS_PAYABLE',
   'books.ar.accounts_receivable_control': 'ACCOUNTS_RECEIVABLE',
+  'loan.borrowings_current': 'LOAN_PRINCIPAL_CURRENT',
+  'loan.borrowings_non_current': 'LOAN_PRINCIPAL_NON_CURRENT',
 });
 
 export function resolveCanonicalTieOutRole(db, ledgerId, accountId) {

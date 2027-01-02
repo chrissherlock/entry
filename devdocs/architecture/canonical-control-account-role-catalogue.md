@@ -31,6 +31,8 @@ Every canonical control-account role is governed by `entry.books` and identified
 | `leasing.novated_residual_asset` | `entry.lease` | `asset` | No | No | `ledger, deed` | `1..N` |
 | `leasing.right_of_use_asset` | `entry.lease` | `asset` | No | No | `ledger` | `1..N` |
 | `leasing.lease_liability` | `entry.lease` | `liability` | No | No | `ledger` | `1..N` |
+| `leasing.lease_liability_current` | `entry.lease` | `liability` | No | No | `ledger` | `1..N` |
+| `leasing.lease_liability_non_current` | `entry.lease` | `liability` | No | No | `ledger` | `1..N` |
 | `loan.borrowings_current` | `entry.loan` | `liability` | No | No | `ledger, entity` | `1` |
 | `loan.borrowings_non_current` | `entry.loan` | `liability` | No | No | `ledger, entity` | `1` |
 

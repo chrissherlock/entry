@@ -21,13 +21,22 @@ function createBooksFixture(t) {
 
 test('#610 AC-01: canonical role catalogue is immutable, uses canonical module IDs, and excludes legacy aliases', () => {
   const defs = Object.values(CANONICAL_CONTROL_ACCOUNT_ROLES);
-  assert.equal(defs.length, 15);
+  assert.equal(defs.length, 17);
   assert.equal(Object.isFrozen(CANONICAL_CONTROL_ACCOUNT_ROLES), true);
   for (const def of defs) {
     assert.equal(Object.isFrozen(def), true);
     assert.ok(CANONICAL_MODULE_REGISTRY[def.canonicalOwner], `Owner ${def.canonicalOwner} must be canonical`);
     assert.ok(['asset', 'liability'].includes(def.accountType));
     assert.ok(['1', '1..N'].includes(def.cardinality));
+  }
+  for (const roleId of ['loan.borrowings_current', 'loan.borrowings_non_current']) {
+    const role = CANONICAL_CONTROL_ACCOUNT_ROLES[roleId];
+    assert.equal(role.canonicalOwner, 'entry.loan');
+    assert.equal(role.accountType, 'liability');
+    assert.equal(role.isContra, false);
+    assert.equal(role.moduleInstanceGuidRequired, false);
+    assert.deepEqual([...role.scopeDimensions], ['ledger', 'entity']);
+    assert.equal(role.cardinality, '1');
   }
   assert.equal(CANONICAL_CONTROL_ACCOUNT_ROLES['PAYROLL_CLEARING'], undefined);
   assert.equal(CANONICAL_CONTROL_ACCOUNT_ROLES['lease.novated_payroll_clearing'], undefined);
