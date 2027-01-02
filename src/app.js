@@ -25,6 +25,12 @@ import {
 } from './models/diagnostics/external-support-redactor.js';
 
 import { createApiV1Router } from './controllers/index.js';
+import { createAuthRouter } from './controllers/auth.js';
+import {
+  PLATFORM_ADMIN_COOKIE_NAME,
+  classifyPlatformAdminRequestHost,
+  resolvePlatformAdminEndpointConfig,
+} from './models/auth/platform-admin-endpoint.js';
 import { fetchSubledgerControlBalances } from './models/ledger/subledger-balance-client.js';
 import {
   MODULE_ROLE_CATALOG,
@@ -377,6 +383,11 @@ export function createApp(dbOrCatalog, options = {}) {
   app.set('trust proxy', options.trustProxy ?? false);
   app.use(createSecurityHeadersMiddleware(options.securityHeaders));
   const isMultiDb = Boolean(dbOrCatalog?.isCatalog);
+  const platformAdminEndpointConfig = resolvePlatformAdminEndpointConfig({
+    catalogAdminHost: options.catalogAdminHost,
+    tenantHost: options.tenantHost,
+    nodeEnv: options.nodeEnv,
+  });
   const catalog = isMultiDb ? dbOrCatalog : null;
   if (!isMultiDb) ensureLocalErpIdentitySchema(dbOrCatalog);
   const fallbackCtx = isMultiDb ? null : buildSystemContext(dbOrCatalog);
@@ -461,10 +472,135 @@ export function createApp(dbOrCatalog, options = {}) {
     }
     defaultJsonParser(req, res, next);
   });
+  app.use((req, res, next) => {
+    if (!isMultiDb) {
+      req.platformAdminContext = { isPlatform: false, isTenant: true, sharedDevelopmentLoopback: false, configured: false };
+      next();
+      return;
+    }
+    const context = classifyPlatformAdminRequestHost(req, platformAdminEndpointConfig);
+    req.platformAdminContext = context;
+    const requestPath = String(req.path || '/');
+    if (context.invalidHost || context.unknownHost) {
+      res.status(421).json({
+        error: 'Misdirected request: unrecognized Host header.',
+        code: 'MISDIRECTED_REQUEST',
+      });
+      return;
+    }
+    if (context.sharedDevelopmentLoopback) {
+      next();
+      return;
+    }
+    const platformSurface = requestPath === '/platform-admin' ||
+      requestPath === '/platform-admin/' ||
+      requestPath === '/platform-admin.html' ||
+      requestPath === '/platform-admin.js' ||
+      requestPath === '/systems' ||
+      requestPath === '/systems.html' ||
+      requestPath === '/systems.js' ||
+      requestPath.startsWith('/systems/') ||
+      requestPath.startsWith('/api/v1/platform-admin/') ||
+      requestPath.startsWith('/api/v1/catalog/');
+    if (platformSurface) {
+      if (!platformAdminEndpointConfig.configured && platformAdminEndpointConfig.production) {
+        res.status(503).json({
+          error: 'Catalog Administrator endpoint is not configured.',
+          code: 'CATALOG_ADMIN_ENDPOINT_NOT_CONFIGURED',
+        });
+        return;
+      }
+      if (!context.isPlatform) {
+        res.status(404).json({
+          error: 'Catalog Administrator endpoint is not available on the tenant endpoint.',
+          code: 'PLATFORM_ADMIN_ENDPOINT_REQUIRED',
+        });
+        return;
+      }
+    }
+    if (context.isPlatform) {
+      if (requestPath === '/') {
+        res.redirect(302, '/platform-admin');
+        return;
+      }
+      const allowedPlatformSurface =
+        requestPath === '/platform-admin' ||
+        requestPath === '/platform-admin/' ||
+        requestPath === '/platform-admin.html' ||
+        requestPath === '/platform-admin.js' ||
+        requestPath === '/systems' ||
+        requestPath === '/systems.html' ||
+        requestPath === '/systems.js' ||
+        requestPath.startsWith('/systems/') ||
+        requestPath === '/styles.css' ||
+        requestPath === '/theme.js' ||
+        requestPath === '/time.js' ||
+        requestPath === '/tokens-ui.js' ||
+        requestPath === '/api-client.js' ||
+        requestPath === '/livez' ||
+        requestPath === '/readyz' ||
+        requestPath.startsWith('/erp-shared/') ||
+        requestPath.startsWith('/manual/') ||
+        requestPath === '/api/v1/auth/login' ||
+        requestPath === '/api/v1/auth/setup' ||
+        requestPath === '/api/v1/auth/logout' ||
+        requestPath === '/api/v1/auth/setup-status' ||
+        requestPath.startsWith('/api/v1/platform-admin/') ||
+        requestPath.startsWith('/api/v1/catalog/');
+      if (!allowedPlatformSurface) {
+        res.status(404).json({
+          error: 'Tenant application routes are not available on the Catalog Administrator endpoint.',
+          code: 'PLATFORM_ADMIN_SURFACE_ONLY',
+        });
+        return;
+      }
+      if (platformAdminEndpointConfig.configured &&
+          (requestPath === '/api/v1/auth/login' || requestPath === '/api/v1/auth/setup' ||
+           requestPath === '/api/v1/auth/logout' || requestPath === '/api/v1/auth/setup-status')) {
+        res.status(403).json({
+          error: 'Use the dedicated Catalog Administrator authentication endpoint.',
+          code: 'PLATFORM_ADMIN_ENDPOINT_REQUIRED',
+        });
+        return;
+      }
+      if (requestPath === '/api/v1/auth/login' && req.body?.mode !== 'catalog') {
+        res.status(403).json({
+          error: 'Tenant ERP sign-in is not available on the Catalog Administrator endpoint.',
+          code: 'PLATFORM_ADMIN_ENDPOINT_ONLY',
+        });
+        return;
+      }
+      next();
+      return;
+    }
+    if (requestPath === '/api/v1/auth/login' && req.body?.mode === 'catalog') {
+      res.status(403).json({
+        error: 'Catalog Administrator sign-in is not available on the tenant endpoint.',
+        code: 'PLATFORM_ADMIN_ENDPOINT_REQUIRED',
+      });
+      return;
+    }
+    if (requestPath === '/api/v1/auth/setup') {
+      res.status(403).json({
+        error: 'Catalog Administrator setup is not available on the tenant endpoint.',
+        code: 'PLATFORM_ADMIN_ENDPOINT_REQUIRED',
+      });
+      return;
+    }
+    next();
+  });
   app.use(express.static(PUBLIC_DIR));
 
   app.get('/users', (_req, res) => {
     res.redirect('/settings#users');
+  });
+
+  app.get('/platform-admin', (_req, res) => {
+    if (!isMultiDb) {
+      res.status(404).json({ error: 'Catalog administration is only available in multi-database mode.' });
+      return;
+    }
+    res.sendFile(path.join(PUBLIC_DIR, 'platform-admin.html'));
   });
 
   app.get('/systems/new', (_req, res) => {
@@ -514,11 +650,16 @@ export function createApp(dbOrCatalog, options = {}) {
     return cookies[SESSION_COOKIE_NAME] || '';
   }
 
+  function getPlatformAdminCookieToken(req) {
+    const cookies = parseCookies(req.headers.cookie);
+    return cookies[PLATFORM_ADMIN_COOKIE_NAME] || '';
+  }
+
   function getSessionToken(req) {
     if (req.rawSessionToken !== undefined) {
       return req.rawSessionToken;
     }
-    return getRawCookieToken(req);
+    return getRawCookieToken(req) || getPlatformAdminCookieToken(req);
   }
 
   function parseScopedCookie(raw) {
@@ -723,10 +864,22 @@ export function createApp(dbOrCatalog, options = {}) {
       next();
       return;
     }
+    const platformRaw = getPlatformAdminCookieToken(req);
     const parsed = parseScopedCookie(raw);
-    if (parsed.mode === 'catalog' && parsed.token) {
+    const platformParsed = parseScopedCookie(platformRaw);
+    const platformContext = req.platformAdminContext || {};
+    const platformAllowed = platformContext.isPlatform === true;
+    const tenantAllowed = platformContext.isTenant === true;
+    const legacyCatalogAllowed = platformContext.sharedDevelopmentLoopback === true ||
+      (!platformAdminEndpointConfig.configured && platformAllowed);
+    const catalogSessionToken = platformAllowed && platformParsed.mode === 'catalog' && platformParsed.token
+      ? platformParsed.token
+      : (tenantAllowed && legacyCatalogAllowed && parsed.mode === 'catalog' && parsed.token
+        ? parsed.token
+        : '');
+    if (catalogSessionToken) {
       const authStarted = req.catalogRevokeTiming ? performance.now() : 0;
-      const catUser = catalog.getCatalogSessionUser(parsed.token);
+      const catUser = catalog.getCatalogSessionUser(catalogSessionToken);
       if (req.catalogRevokeTiming) {
         req.catalogRevokeTiming.phases.catalogSessionLookupMs =
           Number((performance.now() - authStarted).toFixed(3));
@@ -735,24 +888,25 @@ export function createApp(dbOrCatalog, options = {}) {
       if (catUser) {
         req.catalogUser = catUser;
         req.sessionMode = 'catalog';
-        req.rawSessionToken = parsed.token;
+        req.rawSessionToken = catalogSessionToken;
       }
       next();
       return;
     }
-    if (parsed.mode === 'system' && parsed.slug && parsed.token) {
-      const sys = catalog.getSystemBySlug(parsed.slug);
+    const tenantParsed = parsed.mode === 'system' ? parsed : { mode: null, slug: '', token: '' };
+    if (tenantAllowed && tenantParsed.mode === 'system' && tenantParsed.slug && tenantParsed.token) {
+      const sys = catalog.getSystemBySlug(tenantParsed.slug);
       if (sys && !sys.isArchived) {
         try {
           const ctx = catalog.getSystemContext(sys.slug);
-          const user = ctx.auth.getSessionUser(parsed.token);
+          const user = ctx.auth.getSessionUser(tenantParsed.token);
           if (user) {
             bindCatalogTenantIdentity(req, sys, ctx, user);
             req.ctx = ctx;
             req.system = sys;
             req.user = user;
             req.sessionMode = 'system';
-            req.rawSessionToken = parsed.token;
+            req.rawSessionToken = tenantParsed.token;
             ctxStore.run(ctx, () => next());
             return;
           }
@@ -806,10 +960,15 @@ export function createApp(dbOrCatalog, options = {}) {
 
   function setSessionCookie(req, res, token) {
     const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
+    const isCatalogSession = String(token || '').startsWith('catalog.');
+    const requestPath = String(req.originalUrl || req.path || '').split('?')[0];
+    const usePlatformCookie = isCatalogSession && requestPath.startsWith('/api/v1/platform-admin/');
+    const cookieName = usePlatformCookie ? PLATFORM_ADMIN_COOKIE_NAME : SESSION_COOKIE_NAME;
+    const sameSite = usePlatformCookie ? 'Strict' : 'Lax';
     const parts = [
-      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+      `${cookieName}=${encodeURIComponent(token)}`,
       'HttpOnly',
-      'SameSite=Lax',
+      `SameSite=${sameSite}`,
       'Path=/',
       `Max-Age=${maxAgeSec}`,
     ];
@@ -820,17 +979,23 @@ export function createApp(dbOrCatalog, options = {}) {
   }
 
   function clearSessionCookie(req, res) {
-    const parts = [
-      `${SESSION_COOKIE_NAME}=`,
-      'HttpOnly',
-      'SameSite=Lax',
-      'Path=/',
-      'Max-Age=0',
-    ];
-    if (isHttpsRequest(req)) {
-      parts.push('Secure');
-    }
-    res.setHeader('Set-Cookie', parts.join('; '));
+    const buildCookie = (name, sameSite) => {
+      const parts = [
+        `${name}=`,
+        'HttpOnly',
+        `SameSite=${sameSite}`,
+        'Path=/',
+        'Max-Age=0',
+      ];
+      if (isHttpsRequest(req)) {
+        parts.push('Secure');
+      }
+      return parts.join('; ');
+    };
+    res.setHeader('Set-Cookie', [
+      buildCookie(SESSION_COOKIE_NAME, 'Lax'),
+      buildCookie(PLATFORM_ADMIN_COOKIE_NAME, 'Strict'),
+    ]);
   }
 
   function requireCatalogAuth(req, res, next) {
@@ -1461,8 +1626,32 @@ export function createApp(dbOrCatalog, options = {}) {
   app.use('/api/v1/auth/setup', authRateLimiter);
   app.use('/api/v1/auth/me/password', authRateLimiter);
   app.use('/api/v1/catalog/me/password', authRateLimiter);
+  app.use('/api/v1/platform-admin/auth', enforceNoStoreAuthHeaders);
+  app.use('/api/v1/platform-admin/auth/login', authRateLimiter, authLockout);
+  app.use('/api/v1/platform-admin/auth/setup', authRateLimiter);
   const requireSubrole = createRequireSubroleMiddleware((req) => resolveRequestCapabilities(req));
   apiV1Deps.requireSubrole = requireSubrole;
+  const platformAdminAuthRouter = createAuthRouter(apiV1Deps);
+  app.use(
+    '/api/v1/platform-admin',
+    apiReadRateLimiter,
+    apiWriteRateLimiter,
+    (req, res, next) => {
+      if (!isMultiDb) {
+        res.status(404).json({ error: 'Catalog administration is only available in multi-database mode.' });
+        return;
+      }
+      if (req.path === '/auth/login' && req.body?.mode !== 'catalog') {
+        res.status(403).json({
+          error: 'The Catalog Administrator endpoint accepts Catalog Administrator sign-in only.',
+          code: 'CATALOG_ADMIN_LOGIN_REQUIRED',
+        });
+        return;
+      }
+      next();
+    },
+    platformAdminAuthRouter
+  );
   const apiV1Router = createApiV1Router(apiV1Deps);
   app.locals.coreDataDir = apiV1Deps.dataDir;
   app.use(

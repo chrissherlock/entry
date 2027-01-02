@@ -90,6 +90,17 @@ See [#761](https://github.com/chrissherlock/entry/issues/761) for the full migra
 
 The validated runtime configuration is authoritative for the listener. `PORT` defaults to `3000` when omitted and accepts decimal integers from `0` through `65535`. Port `0` is supported in every runtime mode and asks the operating system to assign an available ephemeral port; startup output reports the actual bound port. An explicitly empty, signed, fractional, non-numeric or out-of-range value is rejected. `HOST` is optional; when omitted, Node.js uses its default unspecified address. When supplied, it must be an IP address or DNS hostname without a scheme or port. The validated host and port are passed directly to the listener.
 
+## Platform-administration endpoint separation
+
+For multi-database Catalog mode, configure a separately addressable platform-administration hostname:
+
+- `ENTRY_CATALOG_ADMIN_HOST` — platform-administration hostname (no scheme, port or path, e.g. `admin.entry.example`). When configured, Catalog Administrator sign-in/setup and `/api/v1/catalog/*` routes are served only on this host through `/platform-admin` and `/api/v1/platform-admin/auth/*`. The tenant endpoint rejects these routes, and the platform host rejects tenant application routes and assets.
+- `ENTRY_TENANT_HOST` — optional tenant hostname. When both hostnames are configured, requests carrying any other Host value fail closed with HTTP 421 (`MISDIRECTED_REQUEST`). `ENTRY_TENANT_HOST` requires `ENTRY_CATALOG_ADMIN_HOST`.
+
+Both values are validated at startup as bare hostnames; schemes, ports, paths and invalid characters are rejected, and the two hostnames must differ. In production multi-database mode, platform-admin paths fail closed with HTTP 503 (`CATALOG_ADMIN_ENDPOINT_NOT_CONFIGURED`) when `ENTRY_CATALOG_ADMIN_HOST` is absent. In loopback development/test mode only, a shared loopback host may exercise the legacy combined routes for compatibility; this fallback is not available in production.
+
+Terminate TLS at a trusted reverse proxy/edge for both hostnames, preserve the original Host header, and route each hostname to the intended listener/boundary. `ENTRY_CATALOG_ADMIN_HOST` separation is a routing and session-authority boundary, not network privacy: assess private ingress, VPN or IP allowlisting explicitly. Document break-glass access and backup/restore procedures for the platform endpoint. See `docs/adr/0039-platform-admin-authentication-endpoint-separation.md`.
+
 ## Runtime mode and security opt-outs
 `ENTRY_TRUST_PROXY` defaults to `false`. Supported values are `true` or `false`, an integer hop count from 0 to 255, or a comma-separated list of IP addresses, CIDR subnets, and Express proxy-addr aliases `loopback`, `linklocal`, and `uniquelocal`. IP/CIDR entries are validated before the server starts. Empty entries, hostnames, wildcard `*`, malformed addresses, and out-of-range prefixes are rejected. Use the narrowest trusted proxy addresses or hop count that matches the actual network topology. Setting `true` trusts forwarded headers from any source and emits a startup warning; broad network ranges also emit a warning. The validated value is passed directly to Express rather than being reparsed by the application.
 

@@ -96,6 +96,8 @@ const app = createApp(catalog, {
   nodeEnv: runtimeCheck.config.nodeEnv,
   disableRateLimit: runtimeCheck.config.disableRateLimit,
   disableAuthLockout: runtimeCheck.config.disableAuthLockout,
+  catalogAdminHost: runtimeCheck.config.catalogAdminHost,
+  tenantHost: runtimeCheck.config.tenantHost,
   trustProxy: runtimeCheck.config.trustProxy,
   traceConfig: runtimeCheck.config.tracing,
 });

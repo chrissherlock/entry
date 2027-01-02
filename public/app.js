@@ -444,23 +444,16 @@ function setAuthDuty(duty) {
 
 
 function applyEmptyCatalogState(hasSystems) {
-  const systemModeBtn = document.querySelector('[data-auth-mode="system"]');
-  const catalogModeBtn = document.querySelector('[data-auth-mode="catalog"]');
   const noticeEl = document.getElementById('no-systems-catalog-notice');
   const systemsEmpty = !hasSystems;
 
-  if (systemModeBtn) {
-    systemModeBtn.disabled = systemsEmpty;
-    systemModeBtn.setAttribute('aria-disabled', systemsEmpty ? 'true' : 'false');
-    systemModeBtn.classList.toggle('disabled', systemsEmpty);
-  }
   if (noticeEl) {
     noticeEl.classList.toggle('hidden', !systemsEmpty);
   }
-  if (systemsEmpty && authLoginMode !== 'catalog') {
-    setAuthLoginMode('catalog');
-    if (catalogModeBtn) {
-      catalogModeBtn.classList.add('active');
+  if (systemsEmpty) {
+    els.authForm?.classList.add('hidden');
+    if (els.authHint) {
+      els.authHint.textContent = 'No ERP systems are available. Catalog Administrators must use the dedicated platform administration endpoint.';
     }
   }
 }
@@ -534,6 +527,17 @@ async function loadLoginSystems() {
     const modeTabs = document.getElementById('auth-mode-tabs') || document.querySelector('.auth-mode-switch');
     const tutorialBox = document.getElementById('auth-tutorial-box');
     const authHeading = document.getElementById('auth-heading');
+    if (data.setupRequired && data.multiDb) {
+      els.authForm?.classList.add('hidden');
+      setupForm?.classList.add('hidden');
+      modeTabs?.classList.add('hidden');
+      tutorialBox?.classList.add('hidden');
+      if (authHeading) authHeading.textContent = 'Platform Administrator Setup Required';
+      if (els.authHint) {
+        els.authHint.textContent = 'Catalog Administrator setup is served by the dedicated platform administration endpoint.';
+      }
+      return;
+    }
     if (data.setupRequired && setupForm) {
       const tokenRequired = data.setupTokenRequired !== false;
       const tokenInput = document.getElementById('setup-token');
@@ -4655,32 +4659,24 @@ els.authForm.addEventListener('submit', async (e) => {
   const username = els.authUsername.value.trim();
   const password = els.authPassword.value;
   const rawSystemVal = els.authSystem?.value || '';
-  const isCatalogLogin = authLoginMode === 'catalog';
 
-  if (!isCatalogLogin && !rawSystemVal) {
+  if (!rawSystemVal) {
     els.authError.textContent =
-      'No bookkeeping system is selected. Switch to the Catalog Admin tab to create one first.';
+      'No bookkeeping system is selected. Catalog Administrators must use the dedicated platform administration endpoint.';
     els.authError.classList.remove('hidden');
     return;
   }
 
   try {
-    const payload = isCatalogLogin
-      ? { mode: 'catalog', username, password }
-      : { systemSlug: rawSystemVal, ledgerId: rawSystemVal, username, password, duty: authDuty };
+    const payload = { systemSlug: rawSystemVal, ledgerId: rawSystemVal, username, password, duty: authDuty };
     const res = await api('/api/v1/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
 
-    if (isCatalogLogin || res.mode === 'catalog') {
-      if (isEmbeddedInTutorial) {
-        window.parent.postMessage(
-          { type: 'ENTRY_AUTH_CHANGED', authenticated: true, mode: 'catalog' },
-          window.location.origin
-        );
-      }
-      window.location.assign('/systems');
+    if (res.mode === 'catalog') {
+      els.authError.textContent = 'Catalog Administrator sign-in is not available on the tenant endpoint.';
+      els.authError.classList.remove('hidden');
       return;
     }
 
