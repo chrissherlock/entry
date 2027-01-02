@@ -227,6 +227,10 @@ The absence of a canonical domain for manufacturing, ecommerce, full CRM, HCM, t
 The [Entry source-backed capability audit](entry-capability-audit.md) records source paths, representative tests, module-level registry status, specific event/settlement caveats and current issue owners. The test inventory was inspected but tests were not re-executed as part of this audit. These findings are repository evidence, not production certification or a fresh test run.
 
 
+### Current platform-security evidence update
+
+The current-main refresh adds module-owned action-authority policy files and route-level enforcement across all eleven extracted satellite modules, supported by the closed #1137 workstream and a route-authority contract test. This strengthens Entry's least-privilege/API governance position, but does not imply complete business-process parity or full end-to-end security assurance. A narrow reverse-direction assertion defect in that contract test is separately tracked by [#1404](https://github.com/chrissherlock/entry/issues/1404); until fixed and verified, do not claim the test proves complete bidirectional policy/route parity.
+
 ### Financial reporting standards and statutory compliance
 
 Entry's own [IFRS & AASB Conformance Specification](../specs/ifrs-and-aasb-conformance.md), tracked by [#1337](https://github.com/chrissherlock/entry/issues/1337), explicitly states that Entry is **not currently conformant with IFRS or AASB** at its declared `631c85a4` baseline. It records 0 standards complete, 17 partial, 23 non-conformant and 14+ requiring scope decisions.
