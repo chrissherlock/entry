@@ -13,7 +13,8 @@ It is not a commitment to reproduce every feature offered by another vendor. Com
 
 ## Entry implementation baseline
 
-- [Entry source-backed capability audit](entry-capability-audit.md) — canonical module inventory, source-backed workflows, representative tests, known limitations, cross-module evidence and existing issue ownership. This is the shared Entry evidence baseline for every competitor assessment.
+- [Entry source-backed capability audit](entry-capability-audit.md) — canonical module inventory, source-backed workflows, representative tests, known limitations, cross-module evidence and existing issue ownership.
+- [CPA curriculum capability crosswalk](cpa-capability-crosswalk.md) — preliminary course/topic-to-Entry issue mapping, candidate granular AC owners and explicit product-scope decisions. #1330 remains the authoritative completion gate.
 
 ## Assessments
 
