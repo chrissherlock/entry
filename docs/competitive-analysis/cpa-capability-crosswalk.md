@@ -2,7 +2,7 @@
 
 **Prepared:** 2 January 2027  
 **Input:** `Entry_ERP_CPA_Curriculum_Capability_Map.docx` (Library copy; assessment commit `fb9cbeed311504fea31a1f05ca989a2e2e4b26be`)  
-**Reconciliation baseline:** Entry `main` at `2300ccb185e02f857a942f8afad82e026290a407`  
+**Reconciliation baseline:** Entry `main` at `a6e8f4e40ce25bf3d95947e21772089ae403e3e3`  
 **Coordination owner:** [#1330 — Reconcile every CPA capability-map gap against Entry module work](https://github.com/chrissherlock/entry/issues/1330)
 
 ## 1. Purpose and status
@@ -107,3 +107,16 @@ The rows below include the CPA map's partial and not-implemented topics. “Cand
 5. Only after the above, create separate full-standard issues for confirmed, actionable, unowned Entry product gaps.
 6. Publish final row counts by status, domain, issue owner and disposition, then verify #1330 AC-05.
 
+
+
+## 7. Business Action Lineage update
+
+Current main `a6e8f4e40ce25bf3d95947e21772089ae403e3e3` includes PR #1406 and the durable Business Action ID/report architecture tracked by #1127. AC-01 through AC-04 are verified; AC-05.1 remains **NOT VERIFIED** because the current report test uses manually registered synthetic in-memory evidence rather than a mounted module HTTP → persisted outbox → Books receiver workflow.
+
+The crosswalk's governance/audit candidates should therefore include:
+- #1102, #1103 and #1128 — closed provenance and module audit coverage prerequisites.
+- #1127 — open business-action lineage/report implementation, 4/5 gates verified; real mounted end-to-end proof remains outstanding.
+- #1137 — closed action-level route-authority work.
+- #1404 — open reverse-direction route-policy test defect.
+
+Do not describe #1127 as complete or claim all module-to-Books action reports have been proven end-to-end until its final gate is verified.
