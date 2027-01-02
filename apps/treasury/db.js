@@ -430,6 +430,7 @@ export function ensureTreasurySchema(db) {
   if (!remittanceOutboxColumns.has('source_event_id')) db.exec('ALTER TABLE treasury_remittance_outbox ADD COLUMN source_event_id TEXT;');
   if (!remittanceOutboxColumns.has('leasing_event_id')) db.exec('ALTER TABLE treasury_remittance_outbox ADD COLUMN leasing_event_id TEXT;');
   if (!remittanceOutboxColumns.has('replay_count')) db.exec('ALTER TABLE treasury_remittance_outbox ADD COLUMN replay_count INTEGER NOT NULL DEFAULT 0;');
+  if (!remittanceOutboxColumns.has('trace_context_json')) db.exec('ALTER TABLE treasury_remittance_outbox ADD COLUMN trace_context_json TEXT;');
   for (const row of db.prepare('SELECT id, payload_json FROM treasury_remittance_outbox WHERE source_event_id IS NULL').all()) {
     try {
       const sourceEventId = String(JSON.parse(row.payload_json || '{}').eventId || '');

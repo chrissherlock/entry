@@ -14,7 +14,7 @@ import {
   signCrossModuleEnvelope,
   signModuleDispatchHeader,
 } from '../../packages/shared-config/index.js';
-import { getCurrentTraceContext } from '../../packages/shared-runtime/index.js';
+import { getCurrentTraceContext, serializeCurrentTraceContext } from '../../packages/shared-runtime/index.js';
 import {
   PAYABLES_STOCK_RECEIPT_CONTRACT_VERSION,
   validateStockGoodsReceiptConfirmation,
@@ -96,8 +96,8 @@ export function enqueueStockGoodsReceiptConfirmation(stockDb, rawPayload = {}) {
         supplier_id, purchase_order_id, po_number, receipt_number, stock_movement_id,
         sku, accepted_quantity, rejected_quantity, uom, warehouse_code,
         unit_cost_cents, landed_cost_cents, confirmed_value_cents,
-        inspection_status, effective_date, payload_json, payload_sha256
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        inspection_status, effective_date, payload_json, payload_sha256, trace_context_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `)
     .run(
       payload.idempotencyKey,
@@ -121,7 +121,8 @@ export function enqueueStockGoodsReceiptConfirmation(stockDb, rawPayload = {}) {
       payload.inspectionStatus,
       payload.effectiveDate,
       payloadJson,
-      payloadHash
+      payloadHash,
+      serializeCurrentTraceContext()
     );
 
   return {
@@ -156,7 +157,7 @@ export async function dispatchStockPayablesReceiptOutbox(
   const rows = stockDb
     .prepare(`
       SELECT id, idempotency_key AS idempotencyKey, ledger_id AS ledgerId,
-             entity_id AS entityId, payload_json AS payloadJson, attempts
+             entity_id AS entityId, payload_json AS payloadJson, trace_context_json AS traceContextJson, attempts
       FROM stock_payables_receipt_outbox
       WHERE status IN ('pending', 'failed') AND attempts < ?
       ORDER BY id ASC
@@ -170,6 +171,11 @@ export async function dispatchStockPayablesReceiptOutbox(
   const results = [];
 
   for (const row of rows) {
+    let rowTrace = dispatchTrace;
+    try {
+      const parsed = row.traceContextJson ? JSON.parse(row.traceContextJson) : null;
+      if (parsed && /^[a-f0-9]{32}$/i.test(String(parsed.traceId || ''))) rowTrace = parsed;
+    } catch { /* fall back to dispatch trace */ }
     const cleanGuid = moduleGuid ? String(moduleGuid).trim().toLowerCase() : '';
     const hmacHeader = signModuleDispatchHeader({
       moduleKey: 'entry.stock',
@@ -195,7 +201,7 @@ export async function dispatchStockPayablesReceiptOutbox(
           'Content-Type': 'application/json',
           'X-Requested-With': 'fetch',
           'Idempotency-Key': row.idempotencyKey,
-          ...(dispatchTrace?.traceId ? { 'X-Trace-Id': dispatchTrace.traceId } : {}),
+          ...(rowTrace?.traceId ? { 'X-Trace-Id': rowTrace.traceId } : {}),
           'X-Entry-Module-Auth': hmacHeader,
           [CROSS_MODULE_ENVELOPE_HEADER]: securityEnvelope,
           ...(cleanGuid ? { 'X-Module-Guid': cleanGuid } : {}),

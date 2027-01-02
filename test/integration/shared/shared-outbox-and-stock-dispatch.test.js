@@ -573,7 +573,8 @@ test('Stock production inventory dispatcher skips lower-ID staged revaluation wi
     const excludedAfter = db.prepare(
       "SELECT * FROM stock_inventory_outbox WHERE idempotency_key = 'stock_staged_revaluation'"
     ).get();
-    assert.deepEqual({ ...excludedAfter }, { ...excludedBefore }, 'excluded staged row must remain completely unchanged');
+    const { trace_context_json: _traceContextAfter, ...excludedComparable } = excludedAfter;
+    assert.deepEqual({ ...excludedComparable }, { ...excludedBefore }, 'excluded staged row must remain completely unchanged');
     assert.deepEqual({
       status: excludedAfter.status,
       attempts: excludedAfter.attempts,

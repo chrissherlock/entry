@@ -141,6 +141,7 @@ export function ensurePayablesSchema(db) {
       currency             TEXT NOT NULL,
       payload_json         TEXT NOT NULL,
       payload_sha256       TEXT NOT NULL,
+      trace_context_json   TEXT,
       status               TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'handed_off', 'failed', 'dead_letter')),
       attempts             INTEGER NOT NULL DEFAULT 0,
       next_retry_at        TEXT,
@@ -414,6 +415,7 @@ export function ensurePayablesSchema(db) {
       asset_class           TEXT NOT NULL DEFAULT 'EQUIPMENT',
       allocation_mode       TEXT NOT NULL DEFAULT 'SINGLE_ASSET',
       payload_json          TEXT NOT NULL,
+      trace_context_json    TEXT,
       status                TEXT NOT NULL DEFAULT 'pending'
                               CHECK (status IN ('pending', 'acknowledged', 'rejected', 'failed', 'reversed')),
       attempts              INTEGER NOT NULL DEFAULT 0,
@@ -459,6 +461,10 @@ export function ensurePayablesSchema(db) {
       SELECT RAISE(ABORT, 'Payables-Stock receipt links are append-only.');
     END;
   `);
+  for (const tableName of ['payables_treasury_handoffs', 'payables_capital_purchase_outbox']) {
+    const cols = new Set(db.prepare(`PRAGMA table_info(${tableName})`).all().map((column) => column.name));
+    if (!cols.has('trace_context_json')) db.exec(`ALTER TABLE ${tableName} ADD COLUMN trace_context_json TEXT`);
+  }
 }
 
 export function openPayablesDatabase(dbPath = ':memory:') {

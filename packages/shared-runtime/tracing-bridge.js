@@ -44,6 +44,19 @@ export function registerTracingBridge(bridge = {}) {
   };
 }
 
+export function serializeCurrentTraceContext() {
+  const current = getCurrentTraceContext();
+  if (!current?.traceId) return null;
+  return JSON.stringify({
+    traceId: current.traceId,
+    upstreamTraceId: current.upstreamTraceId || null,
+    requestId: current.requestId || null,
+    spanId: current.spanId || null,
+    parentSpanId: current.parentSpanId || null,
+    context: current.context || {},
+  });
+}
+
 export function getCurrentTraceContext() {
   return activeBridge.getCurrentTraceContext();
 }

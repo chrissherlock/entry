@@ -11,6 +11,7 @@ export { hashPassword, verifyPassword } from './password.js';
 export {
   registerTracingBridge,
   getCurrentTraceContext,
+  serializeCurrentTraceContext,
   recordCurrentTraceEvent,
   runWithCurrentTraceSpan,
   runWithTraceContext,

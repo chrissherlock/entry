@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { runInTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 import { assertTrustedServiceUrl, signModuleDispatchHeader } from '../../packages/shared-config/index.js';
 import { employeeVehicleEventSignatureKey } from '../../packages/shared-config/employee-vehicle-event-signature.js';
-import { dispatchSharedOutbox } from '../../packages/shared-outbox/index.js';
+import { dispatchSharedOutbox, ensureOutboxTraceContextColumn } from '../../packages/shared-outbox/index.js';
 
 const DELIVERY_PATH = '/leasing/api/v1/employee-vehicle/payroll-deduction-events';
 
@@ -24,6 +24,7 @@ export function createPayrollAcknowledgementPersistenceAdapter(db) {
   return {
     name: 'payroll-acknowledgement-sqlite',
     initialize() {
+      ensureOutboxTraceContextColumn(db, 'payroll_acknowledgement_outbox');
       return new Set(db.prepare('PRAGMA table_info(payroll_acknowledgement_outbox)').all().map((column) => column.name));
     },
     recoverExhausted({ now, maxAttempts }) {
