@@ -71,3 +71,48 @@ External accountants, bookkeepers, payroll providers, banks and other service pr
 - Engagement alone never counts as completed review; completion requires verified reviewer contact, completion timestamp, reviewed scope within the engagement scope and an evidence reference (`REVIEW_NOT_COMPLETED` / `REVIEW_EVIDENCE_INCOMPLETE` / `REVIEW_OUTSIDE_ENGAGEMENT_SCOPE`).
 
 The **ERP administration API** (`/api/v1/erp/natural-person-bindings`, `/api/v1/erp/natural-person-independence/evaluate`, `/api/v1/erp/external-party-contracts/:id/{independence,authorize,review-completion}`) enforces these checks at the HTTP boundary for ERP Administrators in Admin Duty. The canonical domain implementation is `src/models/erp/natural-person-independence.js`; operating-arrangement authority integration is in `src/models/erp/operating-arrangements.js`.
+
+## 6. Identity-Aware SoD Conflict Dispositions, Non-Waivable Catalogue & Risk Acknowledgement (`#1070`)
+
+Canonical domain implementation: `src/models/erp/sod-conflict-disposition.js`.
+
+### 6.1 Conflict Detection vs. Four-State Disposition
+
+Conflict detection runs unconditionally per **natural person** (after collapsing multiple accounts, logins, sessions, API tokens, and service principals via `src/models/erp/natural-person-independence.js`) across **all** governance modes (`SINGLE_OWNER`, `TWO_PARTY_FOUR_EYES`, `DUAL_DUTY_MAKER_CHECKER`, `SOD_DISABLED`) with **zero `SINGLE_OWNER` conflict-detection bypass**. Organisation-wide grant aggregates where genuinely distinct natural persons hold each endpoint of a `G_sod` edge evaluate as `PREVENTED`.
+
+Every evaluated conflict resolves to exactly one disposition (`CONFLICT_DISPOSITIONS`):
+
+- `PREVENTED` — incompatible capabilities are held by genuinely distinct natural persons; enforcement blocks conflicting assignment/action.
+- `MITIGATED` — the combination remains possible for one person, but active, independent, in-scope, evidenced, and non-overdue compensating control(s) cover the exposure. The underlying conflict remains visible and is never reported as segregated.
+- `ACCEPTED` — an authorised decision-maker explicitly records a bounded risk acceptance (or, for a sole operator with no independent principal, an **accountable-owner acknowledgement**). Acceptance is never mitigation, never independent review, and never SoD compliance.
+- `UNCONTROLLED` — fail-closed default when no active evidenced control or valid bounded acceptance applies, or when an acceptance expires, is revoked, or is superseded.
+
+### 6.2 Versioned Non-Waivable Critical Conflict Catalogue (`v1.0.0`)
+
+Non-waivability is determined exclusively by matching the explicit, versioned `NON_WAIVABLE_CONFLICT_CATALOGUE` (`NON_WAIVABLE_CONFLICT_CATALOGUE_VERSION = '1.0.0'`); it is **never** inferred from UI labels or display strings. Non-waivable conflicts remain hard-blocked (`NON_WAIVABLE_CONFLICT_BLOCKED`) regardless of governance mode, organisation size, partnership agreement, compensating controls, or risk acceptance:
+
+| Catalogue ID | Rule Code | Title | Scope / Match Rule | Waivable / Owner-Acknowledgeable |
+| :--- | :--- | :--- | :--- | :--- |
+| `NW-001` | `SOD-CRIT-01` | Privileged Administrator Self-Escalation | Admin self-granting ERP Admin, Module Admin, or Approver/Owner privileges | No / No |
+| `NW-002` | `SOD-CRIT-02` | Same-Module Administrator & Operational Approver/Owner | Combining `isModuleAdmin` with `approver`/`owner` on the same module, or `privileged_administration` + `business_authorisation` | No / No |
+| `NW-003` | `SOD-CRIT-03` | Shared Credential or Unattributed Identity Bypass | Shared credentials or unbound actor identities destroying natural-person attribution | No / No |
+| `NW-004` | `SOD-CRIT-04` | IAM Privilege Administration + Operational Approval/Release or Security Oversight | `settings:iam:manage` combined with `books:journal:approve`, `payables:batch:release`, `payroll:run:approve`, or `treasury:transfer:release`; or `privileged_administration` + `security_oversight` | No / No |
+
+### 6.3 Documented 4-Level Residual-Risk Scale (`v1.0.0`)
+
+All risk acceptance and accountable-owner acknowledgement records MUST use the documented 4-level `RESIDUAL_RISK_SCALE` (`RESIDUAL_RISK_SCALE_VERSION = '1.0.0'`). Numeric-only risk scores without defined likelihood and impact criteria are rejected (`NUMERIC_ONLY_RISK_SCORE_REJECTED`):
+
+| Level | Likelihood Criteria | Impact Criteria | Escalation Threshold & Max Review Window |
+| :--- | :--- | :--- | :--- |
+| `low` | Rare or unlikely under routine operations; low-value exposure | Immaterial impact; readily detected and reversible within routine close | Accountable owner or authorised principal; max 365 days |
+| `moderate` | Possible during normal operations where duties overlap across bounded workflows | Noticeable error or policy breach recoverable via detective controls | Unconflicted principal approval or sole-operator acknowledgement with detective review; max 180 days |
+| `high` | Likely or readily exploitable without independent oversight (cash, supplier bank, payroll, GL control overlap) | Material financial loss, fraud exposure, or statutory reporting error | Unconflicted principal approval (or sole-operator acknowledgement where no independent principal exists) plus compensating control / external review; max 90 days |
+| `critical` | Direct bypass of core identity, privilege, audit-integrity, or non-waivable security boundaries | Severe systemic compromise, self-escalation, or unattributed control bypass | Hard-blocked (`CRITICAL_RESIDUAL_RISK_FORBIDDEN`); cannot be accepted or owner-acknowledged |
+
+### 6.4 Bounded Risk Acceptance vs. Sole-Operator Accountable-Owner Acknowledgement
+
+Every acceptance record must specify: `conflictId`, `affectedNaturalPersonIds`, `activities`/`capabilities`, `scope` (`entityId` and limits), `rationale` (>= 15 chars), `alternativesConsidered`, 4-level `residualRisk`, `accountableRiskOwnerId`, `acceptanceBasis`, `evidence`, bounded `startDate`/`endDate`/`reviewDate`, and `revocationConditions`.
+
+- **Multi-principal entities (`TWO_PERSON`, `PARTNERSHIP`, `STRUCTURED_TEAM`):** Conflicted beneficiaries (affected persons and related parties) are blocked from approving their own exception (`CONFLICTED_BENEFICIARY_SELF_APPROVAL_FORBIDDEN`). When all principals are conflicted or a principal deadlock is active, Entry exposes `UNRESOLVED_GOVERNANCE_ESCALATION` (`ALL_PRINCIPALS_CONFLICTED` or `PRINCIPAL_DEADLOCK`) with disposition `UNCONTROLLED` rather than inventing an approver.
+- **Sole-operator accountable-owner acknowledgement (`SINGLE_OPERATOR`):** Distinctly labelled `ACCOUNTABLE_OWNER_ACKNOWLEDGEMENT` with `noIndependentApproverAvailable: true`, `isIndependentApproval: false`, `isIndependentReview: false`, and `claimsSodCompliance: false`. Attempting to represent it as independent approval, independent review, or SoD compliance is rejected (`OWNER_ACKNOWLEDGEMENT_CANNOT_CLAIM_INDEPENDENCE`).
+- **Fail-closed expiry reversion:** Passing `endDate`, recording `revokedAt`, or setting `supersededBy` automatically reverts the conflict disposition to `UNCONTROLLED`.
