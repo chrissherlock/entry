@@ -136,7 +136,7 @@ Do not create new remediation issues from this assessment until each proposed ga
 
 ## 9. Entry source-backed capability assessment
 
-The shared [Entry source-backed capability audit](entry-capability-audit.md) is the authoritative Entry evidence baseline for this comparison. It is pinned to main commit `f3b3719772f9bbb85b0c4cf477232ca6c6b4715e` (2 January 2027).
+The shared [Entry source-backed capability audit](entry-capability-audit.md) is the authoritative Entry evidence baseline for this comparison. It is pinned to main commit `7c7b1c81d92380c02cb105b12298793f773588f9` (2 January 2027).
 
 The current registry records 13 canonical identity/governance entries: Entry.Core, Books and eleven operational domains. Only Stock and Loans are currently classified as implemented/verified at module level; the other eleven entries are partial/unverified. This does not mean only two domains have working features: Books, AR, AP, Treasury, Assets, Projects, Payroll, Leases, Investments and Tax all have concrete source-backed workflows and test inventories, but their full module scope is not verified.
 
@@ -172,3 +172,12 @@ Treat these as **absent from the current product map**, not automatically as app
 ### Evidence and limits
 
 The detailed source paths, test references, event/receiver-only distinctions and current issue ownership are in [entry-capability-audit.md](entry-capability-audit.md). The test inventory was inspected but tests were not re-executed as part of this audit. Do not claim fresh test execution or production certification.
+
+
+### Financial reporting standards and statutory compliance
+
+A critical qualification applies to the Books comparison. Entry's own [IFRS & AASB Conformance Specification](../specs/ifrs-and-aasb-conformance.md), under [#1337](https://github.com/chrissherlock/entry/issues/1337), explicitly states that Entry is **not currently conformant with IFRS or AASB** at its declared `b679a123` baseline. It records 0 standards complete, 17 partial, 21 non-conformant and 14+ requiring scope decisions.
+
+This materially limits any claim of parity with SAP Finance for statutory reporting, consolidation, financial statement presentation and disclosure. In particular, Entry's Australian AASB 1060 Tier 2 Simplified Disclosure capability is classified as non-conformant; this is a major gap for an Australian SME proposition. Relevant remediation is already owned by #1337 and its children, including #1338–#1365 and #1378–#1382. Do not create duplicate standards issues from this competitor assessment.
+
+The comparison is about product capability, not a claim that every SAP deployment is automatically compliant. SAP configuration, jurisdictional content, licensed products and customer implementation determine the actual reporting outcome.
