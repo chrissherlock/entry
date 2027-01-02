@@ -517,9 +517,10 @@ The baseline tree and inventory were reconciled programmatically after de-duplic
 | Non-Markdown documentation / visual / machine-readable files selected by the documented filter | 43 | 43 | Exact match |
 | Selected source-controlled registries, schemas and policy contracts | 27 | 27 | Exact match |
 | Additional UX DSL, PDF and screenshot artefacts | 34 | 34 | Exact match |
-| **Total** | **390** | **390** | **Exact match, no duplicate paths** |
+| Additional shared-platform, identity and security implementation candidates | 20 | 20 | Exact match |
+| **Total** | **410** | **410** | **Exact match, no duplicate paths** |
 
-The inventory contains each selected baseline path exactly once. No selected path is missing and no extra file path was introduced. Directory-group summary rows are not candidate files. The source-code selection is intentionally limited to the named registry/schema/policy path patterns and does not claim to enumerate every JavaScript file with embedded domain behaviour. The additional UX DSL, PDF and screenshot selection is similarly path-filtered; screenshots are supporting evidence, not presumed normative requirements.
+The inventory contains each selected baseline path exactly once. No selected path is missing and no extra file path was introduced. Directory-group summary rows are not candidate files. The source-code selection includes named registries/schemas and all files in the selected shared/auth/ERP identity-policy directories; it does not claim to enumerate every JavaScript file with embedded domain behaviour elsewhere in the repository. The additional UX DSL, PDF and screenshot selection is similarly path-filtered; screenshots are supporting evidence, not presumed normative requirements.
 
 The ADR sub-inventory separately reconciles 43 ADR files to 43 index entries. The index contains 41 distinct ADR identifiers because ADR-0028 and ADR-0029 are each duplicated. Status/decision mismatches are recorded in F-1432-009 and assigned to #1445. Identifier uniqueness is assigned to #1442.
 
@@ -565,7 +566,7 @@ A second path sweep found additional contract and supporting assets that do not 
 | `docs/screenshots/08-pipeline-setup-modal.jpg` | 08 Pipeline Setup Modal *(filename-derived)* | Screenshot / visual evidence | UX/UI / product education | Not yet verified | Candidate — supporting or machine-readable artefact linked to a product, architecture or UX/UI contract; content/authority review required. | `0356c2b2fc3502343f353f7a7a1b872c0ca6b8a3` | 115196 | Visual evidence | Unassigned | Not yet extracted | Not yet extracted | Not yet extracted | Not yet assessed | Unassigned |
 | `docs/specs/entry-ux-dag-projection-dsl-guide.pdf` | Entry Ux Dag Projection Dsl Guide *(filename-derived)* | PDF architecture / UX reference | UX/UI architecture | Not yet verified | Candidate — supporting or machine-readable artefact linked to a product, architecture or UX/UI contract; content/authority review required. | `e6ed5b455db20cd63dd0b33a5b749992496978bc` | 1902857 | Published companion document | Unassigned | Not yet extracted | Not yet extracted | Not yet extracted | Not yet assessed | Unassigned |
 
-**Additional candidate count:** 34 (24 UX DSL/policy artefacts, 2 PDFs, 8 visual evidence files). **Total discovery candidates:** 390. These assets must be linked to their governing specifications or explicitly excluded from normative scope.
+**Additional candidate count:** 34 (24 UX DSL/policy artefacts, 2 PDFs, 8 visual evidence files). **Total discovery candidates:** 410. These assets must be linked to their governing specifications or explicitly excluded from normative scope.
 
 
 ## 11. Additional shared-platform and security implementation candidates
