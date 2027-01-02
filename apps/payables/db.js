@@ -460,7 +460,61 @@ export function ensurePayablesSchema(db) {
     BEGIN
       SELECT RAISE(ABORT, 'Payables-Stock receipt links are append-only.');
     END;
+    CREATE TABLE IF NOT EXISTS payables_supplier_bank_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      supplier_id INTEGER NOT NULL REFERENCES payables_suppliers(id) ON DELETE RESTRICT,
+      action TEXT NOT NULL CHECK (action IN ('CREATED', 'UPDATED', 'VERIFIED', 'REJECTED')),
+      bank_bsb TEXT NOT NULL DEFAULT '',
+      bank_account_last4 TEXT NOT NULL DEFAULT '',
+      bank_account_hash TEXT NOT NULL DEFAULT '',
+      bank_detail_status TEXT NOT NULL,
+      actor_id TEXT NOT NULL,
+      reason TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE TABLE IF NOT EXISTS payables_purchase_order_amendments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      purchase_order_id INTEGER NOT NULL REFERENCES payables_purchase_orders(id) ON DELETE RESTRICT,
+      event_type TEXT NOT NULL CHECK (event_type IN ('AMENDED', 'CANCELLED', 'CLOSED')),
+      old_total_cents INTEGER NOT NULL,
+      new_total_cents INTEGER NOT NULL,
+      reason TEXT NOT NULL DEFAULT '',
+      changed_by TEXT NOT NULL DEFAULT 'system',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE TABLE IF NOT EXISTS payables_invoice_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      invoice_id INTEGER NOT NULL REFERENCES payables_invoices(id) ON DELETE RESTRICT,
+      event_type TEXT NOT NULL CHECK (event_type IN ('CAPTURED', 'EXCEPTION_WAIVED')),
+      actor_id TEXT NOT NULL DEFAULT 'system',
+      reason TEXT NOT NULL DEFAULT '',
+      payload_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
   `);
+  const supplierCols = new Set(db.prepare('PRAGMA table_info(payables_suppliers)').all().map((column) => column.name));
+  const supplierMigrations = [
+    ['bank_bsb', "TEXT NOT NULL DEFAULT ''"],
+    ['bank_account_number', "TEXT NOT NULL DEFAULT ''"],
+    ['bank_account_name', "TEXT NOT NULL DEFAULT ''"],
+    ['bank_detail_status', "TEXT NOT NULL DEFAULT 'UNVERIFIED'"],
+    ['bank_details_updated_by', "TEXT NOT NULL DEFAULT ''"],
+    ['bank_verified_by', 'TEXT'],
+    ['bank_verified_at', 'TEXT'],
+  ];
+  for (const [column, definition] of supplierMigrations) {
+    if (!supplierCols.has(column)) db.exec(`ALTER TABLE payables_suppliers ADD COLUMN ${column} ${definition}`);
+  }
+  const invoiceCols = new Set(db.prepare('PRAGMA table_info(payables_invoices)').all().map((column) => column.name));
+  const invoiceMigrations = [
+    ['captured_by', "TEXT NOT NULL DEFAULT ''"],
+    ['waived_by', 'TEXT'],
+    ['waived_at', 'TEXT'],
+    ['waiver_reason', "TEXT NOT NULL DEFAULT ''"],
+  ];
+  for (const [column, definition] of invoiceMigrations) {
+    if (!invoiceCols.has(column)) db.exec(`ALTER TABLE payables_invoices ADD COLUMN ${column} ${definition}`);
+  }
   for (const tableName of ['payables_treasury_handoffs', 'payables_capital_purchase_outbox']) {
     const cols = new Set(db.prepare(`PRAGMA table_info(${tableName})`).all().map((column) => column.name));
     if (!cols.has('trace_context_json')) db.exec(`ALTER TABLE ${tableName} ADD COLUMN trace_context_json TEXT`);

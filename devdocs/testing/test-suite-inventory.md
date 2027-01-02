@@ -153,6 +153,9 @@ Together with PRs #258 and #371, this completes the current Books Core pure-test
 - `test/integration/modules/projects/projects-reconciliation-book-scope.test.js` — #1039 AC-08.2 explicit authorized ledger/book scope, two-book WIP and distinct-project isolation, as-of dates, empty book and missing/ambiguous/unauthorized scope rejection.
 - `test/integration/modules/projects/projects-route-authority-http.test.js` — #1039 AC-04.2 mounted Projects route-authority positive/negative HTTP tests for read/create/approve/outbox-release and unchanged state on denial.
 - `test/integration/modules/payables/payables-outbox-dispatch-authority.test.js` — #1108 AC-03.4 mounted Payables dispatch authority.
+- `test/integration/modules/payables/payables-controls-and-reports.test.js` — #1030 supplier bank-detail masking/change/dual verification history, PO amend/cancel/close and partial/service receipt lifecycle, invoice exception waiver and scoped ageing/supplier statement reports.
+- `test/integration/modules/payables/payables-route-authority-http.test.js` — #1030 mounted AP Clerk/AP Approver/owner Payables batch authority HTTP tests including self-approval and wrong-ledger failures.
+- `test/unit/auth/payables-domain-role-capabilities.test.js` — #1030 least-privilege capability mapping for AP Clerk and AP Approver domain roles.
 - `test/integration/modules/receivables/receivables-outbox-dispatch-authority.test.js` — #1108 AC-03.5 mounted Receivables dispatch authority.
 
 ### Request tracing and diagnostics (7)

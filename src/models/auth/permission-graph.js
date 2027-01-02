@@ -653,11 +653,11 @@ function mapModuleGrantToDirectCapabilities(moduleKey, grant = {}) {
 
   // Domain-role specific least-privilege mappings
   if (moduleKey === 'payables' && domainRole === 'ap_clerk') {
-    ['payables:bill:create', 'payables:bill:edit', 'payables:batch:draft', 'payables:supplier:read'].forEach((k) => keys.add(k));
+    ['payables:supplier:manage', 'payables:supplier:read', 'payables:bill:read', 'payables:bill:create', 'payables:bill:edit', 'payables:batch:read', 'payables:batch:draft'].forEach((k) => keys.add(k));
     return [...keys];
   }
   if (moduleKey === 'payables' && domainRole === 'ap_approver') {
-    ['payables:bill:approve', 'payables:batch:read'].forEach((k) => keys.add(k));
+    ['payables:bill:approve', 'payables:batch:read', 'payables:batch:release'].forEach((k) => keys.add(k));
     return [...keys];
   }
   if (moduleKey === 'treasury' && domainRole === 'cash_handler') {

@@ -68,6 +68,74 @@ export function computeEarlyPayDiscountAprBps({ discountBps = 0, discountDays = 
 }
 
 export function createPayablesService(db) {
+  function normalizeBankDigits(value) {
+    return String(value ?? '').replace(/\D/g, '');
+  }
+
+  function maskBankAccount(value) {
+    const digits = normalizeBankDigits(value);
+    if (!digits) return '';
+    return digits.length <= 4 ? `****${digits}` : `****${digits.slice(-4)}`;
+  }
+
+  function hashBankAccount(value) {
+    const digits = normalizeBankDigits(value);
+    return digits ? crypto.createHash('sha256').update(digits).digest('hex') : '';
+  }
+
+  function cleanBankDetails({ bankBsb = '', bankAccountNumber = '', bankAccountName = '' } = {}) {
+    const bsb = normalizeBankDigits(bankBsb);
+    const account = normalizeBankDigits(bankAccountNumber);
+    if ((bsb || account) && (!bsb || !account)) {
+      throw new PayablesError('Both bankBsb and bankAccountNumber are required when supplying bank details.', 400, 'INVALID_BANK_DETAILS');
+    }
+    if (bsb && bsb.length !== 6) {
+      throw new PayablesError('bankBsb must contain exactly 6 digits.', 400, 'INVALID_BANK_BSB');
+    }
+    if (account && (account.length < 4 || account.length > 20)) {
+      throw new PayablesError('bankAccountNumber must contain 4 to 20 digits.', 400, 'INVALID_BANK_ACCOUNT');
+    }
+    return { bsb, account, accountName: String(bankAccountName || '').trim() };
+  }
+
+  function supplierBankSnapshot(supplierId) {
+    const row = db.prepare(`
+      SELECT id, bank_bsb AS bankBsb, bank_account_number AS bankAccountNumber,
+             bank_account_name AS bankAccountName, bank_detail_status AS bankDetailStatus,
+             bank_details_updated_by AS bankDetailsUpdatedBy, bank_verified_by AS bankVerifiedBy,
+             bank_verified_at AS bankVerifiedAt
+      FROM payables_suppliers WHERE id = ?
+    `).get(Number(supplierId));
+    if (!row) throw new PayablesError(`Supplier #${supplierId} not found.`, 404, 'SUPPLIER_NOT_FOUND');
+    return {
+      supplierId: Number(row.id),
+      bankBsb: row.bankBsb || '',
+      bankAccountLast4: maskBankAccount(row.bankAccountNumber),
+      bankAccountHash: hashBankAccount(row.bankAccountNumber),
+      bankAccountName: row.bankAccountName || '',
+      bankDetailStatus: row.bankDetailStatus || 'UNVERIFIED',
+      bankDetailsUpdatedBy: row.bankDetailsUpdatedBy || '',
+      bankVerifiedBy: row.bankVerifiedBy || null,
+      bankVerifiedAt: row.bankVerifiedAt || null,
+    };
+  }
+
+  function getSupplierBankDetails(supplierId) {
+    return supplierBankSnapshot(supplierId);
+  }
+
+  function listSupplierBankHistory(supplierId) {
+    if (!db.prepare('SELECT id FROM payables_suppliers WHERE id = ?').get(Number(supplierId))) {
+      throw new PayablesError(`Supplier #${supplierId} not found.`, 404, 'SUPPLIER_NOT_FOUND');
+    }
+    return db.prepare(`
+      SELECT id, supplier_id AS supplierId, action, bank_bsb AS bankBsb,
+             bank_account_last4 AS bankAccountLast4, bank_detail_status AS bankDetailStatus,
+             actor_id AS actorId, reason, created_at AS createdAt
+      FROM payables_supplier_bank_history WHERE supplier_id = ? ORDER BY id ASC
+    `).all(Number(supplierId));
+  }
+
   function createSupplier({
     bookId = 'default',
     supplierCode,
@@ -78,6 +146,10 @@ export function createPayablesService(db) {
     discountBps = 0,
     discountDays = 0,
     netDays = 30,
+    bankBsb = '',
+    bankAccountNumber = '',
+    bankAccountName = '',
+    actor = null,
   } = {}) {
     if (!String(legalName || '').trim()) {
       throw new PayablesError('Supplier legalName is required.', 400, 'SUPPLIER_NAME_REQUIRED');
@@ -94,33 +166,125 @@ export function createPayablesService(db) {
       );
     }
     const code = String(supplierCode || `SUP-${crypto.randomBytes(3).toString('hex').toUpperCase()}`).trim();
-    const info = db
-      .prepare(`
-        INSERT INTO payables_suppliers (
-          book_id, supplier_code, legal_name, normalized_name, tax_id_ref,
-          tax_form_status, default_currency, discount_bps, discount_days, net_days
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `)
-      .run(
-        String(bookId),
-        code,
-        String(legalName).trim(),
-        norm,
-        String(taxIdRef || ''),
-        String(taxFormStatus || 'VERIFIED').toUpperCase(),
-        String(defaultCurrency || 'AUD').toUpperCase(),
-        Math.max(0, Math.round(Number(discountBps || 0))),
-        Math.max(0, Math.round(Number(discountDays || 0))),
-        Math.max(0, Math.round(Number(netDays || 30)))
+    const bank = cleanBankDetails({ bankBsb, bankAccountNumber, bankAccountName });
+    const actorId = String(actor?.username || actor?.id || 'system').trim();
+    return withTransaction(db, () => {
+      const info = db
+        .prepare(`
+          INSERT INTO payables_suppliers (
+            book_id, supplier_code, legal_name, normalized_name, tax_id_ref,
+            tax_form_status, default_currency, discount_bps, discount_days, net_days,
+            bank_bsb, bank_account_number, bank_account_name, bank_detail_status,
+            bank_details_updated_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UNVERIFIED', ?)
+        `)
+        .run(
+          String(bookId),
+          code,
+          String(legalName).trim(),
+          norm,
+          String(taxIdRef || ''),
+          String(taxFormStatus || 'VERIFIED').toUpperCase(),
+          String(defaultCurrency || 'AUD').toUpperCase(),
+          Math.max(0, Math.round(Number(discountBps || 0))),
+          Math.max(0, Math.round(Number(discountDays || 0))),
+          Math.max(0, Math.round(Number(netDays || 30))),
+          bank.bsb,
+          bank.account,
+          bank.accountName,
+          actorId
+        );
+      const supplierId = Number(info.lastInsertRowid);
+      db.prepare(`
+        INSERT INTO payables_supplier_bank_history (
+          supplier_id, action, bank_bsb, bank_account_last4, bank_account_hash,
+          bank_detail_status, actor_id, reason
+        ) VALUES (?, 'CREATED', ?, ?, ?, 'UNVERIFIED', ?, 'Supplier created')
+      `).run(supplierId, bank.bsb, maskBankAccount(bank.account).replace(/^\*+/, ''), hashBankAccount(bank.account), actorId);
+      const supplier = db
+        .prepare(`
+          SELECT id, book_id AS bookId, supplier_code AS supplierCode, legal_name AS legalName,
+                 normalized_name AS normalizedName, tax_form_status AS taxFormStatus,
+                 discount_bps AS discountBps, discount_days AS discountDays, net_days AS netDays, status,
+                 bank_detail_status AS bankDetailStatus, bank_verified_by AS bankVerifiedBy,
+                 bank_verified_at AS bankVerifiedAt
+          FROM payables_suppliers WHERE id = ?
+        `)
+        .get(supplierId);
+      return { ...supplier, bankBsb: bank.bsb, bankAccountLast4: maskBankAccount(bank.account), bankAccountName: bank.accountName };
+    });
+  }
+
+  function updateSupplierBankDetails({ supplierId, bankBsb, bankAccountNumber, bankAccountName = '', actorId = 'system', reason = '' } = {}) {
+    const supplier = db.prepare('SELECT id, book_id AS bookId FROM payables_suppliers WHERE id = ?').get(Number(supplierId));
+    if (!supplier) throw new PayablesError(`Supplier #${supplierId} not found.`, 404, 'SUPPLIER_NOT_FOUND');
+    const cleanReason = String(reason || '').trim();
+    if (!cleanReason) throw new PayablesError('A reason is required for supplier bank-detail changes.', 400, 'BANK_CHANGE_REASON_REQUIRED');
+    const bank = cleanBankDetails({ bankBsb, bankAccountNumber, bankAccountName });
+    if (!bank.bsb || !bank.account) throw new PayablesError('Both bankBsb and bankAccountNumber are required.', 400, 'INVALID_BANK_DETAILS');
+    const existing = supplierBankSnapshot(supplier.id);
+    if (existing.bankBsb === bank.bsb && existing.bankAccountHash === hashBankAccount(bank.account) && existing.bankAccountName === bank.accountName && existing.bankDetailStatus === 'UNVERIFIED') {
+      return { supplier: existing, history: listSupplierBankHistory(supplier.id), idempotentReplay: true };
+    }
+    return withTransaction(db, () => {
+      db.prepare(`
+        UPDATE payables_suppliers
+        SET bank_bsb = ?, bank_account_number = ?, bank_account_name = ?,
+            bank_detail_status = 'UNVERIFIED', bank_details_updated_by = ?,
+            bank_verified_by = NULL, bank_verified_at = NULL
+        WHERE id = ?
+      `).run(bank.bsb, bank.account, bank.accountName, String(actorId), supplier.id);
+      db.prepare(`
+        INSERT INTO payables_supplier_bank_history (
+          supplier_id, action, bank_bsb, bank_account_last4, bank_account_hash,
+          bank_detail_status, actor_id, reason
+        ) VALUES (?, 'UPDATED', ?, ?, ?, 'UNVERIFIED', ?, ?)
+      `).run(supplier.id, bank.bsb, maskBankAccount(bank.account).replace(/^\*+/, ''), hashBankAccount(bank.account), String(actorId), cleanReason);
+      return { supplier: supplierBankSnapshot(supplier.id), history: listSupplierBankHistory(supplier.id), idempotentReplay: false };
+    });
+  }
+
+  function verifySupplierBankDetails({ supplierId, verifiedBy, decision = 'VERIFIED', reason = '' } = {}) {
+    const supplier = db.prepare('SELECT id FROM payables_suppliers WHERE id = ?').get(Number(supplierId));
+    if (!supplier) throw new PayablesError(`Supplier #${supplierId} not found.`, 404, 'SUPPLIER_NOT_FOUND');
+    const snapshot = supplierBankSnapshot(supplier.id);
+    if (!snapshot.bankBsb || !snapshot.bankAccountHash) {
+      throw new PayablesError('Supplier has no bank details to verify.', 409, 'SUPPLIER_BANK_DETAILS_MISSING');
+    }
+    const actor = String(verifiedBy || '').trim();
+    if (!actor) throw new PayablesError('verifiedBy is required.', 400, 'VERIFIER_REQUIRED');
+    if (snapshot.bankDetailsUpdatedBy && String(snapshot.bankDetailsUpdatedBy).toLowerCase() === actor.toLowerCase()) {
+      throw new PayablesError('The actor who last changed bank details cannot verify the same details.', 409, 'SUPPLIER_BANK_SELF_VERIFICATION_FORBIDDEN');
+    }
+    const cleanDecision = String(decision || 'VERIFIED').trim().toUpperCase();
+    if (!['VERIFIED', 'REJECTED'].includes(cleanDecision)) {
+      throw new PayablesError('decision must be VERIFIED or REJECTED.', 400, 'INVALID_BANK_DECISION');
+    }
+    if (snapshot.bankDetailStatus === cleanDecision) {
+      return { supplier: snapshot, history: listSupplierBankHistory(supplier.id), idempotentReplay: true };
+    }
+    return withTransaction(db, () => {
+      const now = utcNowIso();
+      db.prepare(`
+        UPDATE payables_suppliers SET bank_detail_status = ?, bank_verified_by = ?, bank_verified_at = ? WHERE id = ?
+      `).run(cleanDecision, actor, now, supplier.id);
+      db.prepare(`
+        INSERT INTO payables_supplier_bank_history (
+          supplier_id, action, bank_bsb, bank_account_last4, bank_account_hash,
+          bank_detail_status, actor_id, reason
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        supplier.id,
+        cleanDecision === 'VERIFIED' ? 'VERIFIED' : 'REJECTED',
+        snapshot.bankBsb,
+        snapshot.bankAccountLast4.replace(/^\*+/, ''),
+        snapshot.bankAccountHash,
+        cleanDecision,
+        actor,
+        String(reason || '')
       );
-    return db
-      .prepare(`
-        SELECT id, book_id AS bookId, supplier_code AS supplierCode, legal_name AS legalName,
-               normalized_name AS normalizedName, tax_form_status AS taxFormStatus,
-               discount_bps AS discountBps, discount_days AS discountDays, net_days AS netDays, status
-        FROM payables_suppliers WHERE id = ?
-      `)
-      .get(Number(info.lastInsertRowid));
+      return { supplier: supplierBankSnapshot(supplier.id), history: listSupplierBankHistory(supplier.id), idempotentReplay: false };
+    });
   }
 
   function createPurchaseOrder({
@@ -165,7 +329,7 @@ export function createPayablesService(db) {
     inspectionStatus = 'PASSED',
   } = {}) {
     const po = db
-      .prepare('SELECT id, book_id AS bookId, supplier_id AS supplierId FROM payables_purchase_orders WHERE id = ?')
+      .prepare('SELECT id, book_id AS bookId, supplier_id AS supplierId, total_cents AS totalCents, status FROM payables_purchase_orders WHERE id = ?')
       .get(Number(purchaseOrderId));
     if (!po) throw new PayablesError(`PO #${purchaseOrderId} not found.`, 404, 'PO_NOT_FOUND');
     if (String(po.bookId) !== String(bookId) || Number(po.supplierId) !== Number(supplierId)) {
@@ -175,32 +339,144 @@ export function createPayablesService(db) {
         'SUPPLIER_PO_MISMATCH'
       );
     }
+    if (['CANCELLED', 'CLOSED'].includes(String(po.status || '').toUpperCase())) {
+      throw new PayablesError(`PO #${purchaseOrderId} is ${po.status} and cannot accept receipts.`, 409, 'PO_NOT_RECEIVABLE');
+    }
+    const amount = Math.round(Number(receivedCents || 0));
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      throw new PayablesError('receivedCents must be a positive integer.', 400, 'INVALID_RECEIPT_AMOUNT');
+    }
+    const receiptTypeValue = String(receiptType || 'GOODS_RECEIPT').trim().toUpperCase();
+    if (!['GOODS_RECEIPT', 'SERVICE_SIGN_OFF'].includes(receiptTypeValue)) {
+      throw new PayablesError('receiptType must be GOODS_RECEIPT or SERVICE_SIGN_OFF.', 400, 'INVALID_RECEIPT_TYPE');
+    }
+    const existingReceived = Number(db.prepare(
+      'SELECT COALESCE(SUM(received_cents), 0) AS total FROM payables_receipts WHERE purchase_order_id = ?'
+    ).get(Number(purchaseOrderId)).total);
+    if (existingReceived + amount > Number(po.totalCents)) {
+      throw new PayablesError('Receipt amount exceeds the remaining purchase-order value.', 409, 'RECEIPT_EXCEEDS_PO');
+    }
     const rNo = String(receiptNumber || `GRN-${crypto.randomBytes(3).toString('hex').toUpperCase()}`).trim();
-    const info = db
-      .prepare(`
-        INSERT INTO payables_receipts (
-          book_id, purchase_order_id, supplier_id, receipt_number,
-          receipt_type, received_cents, received_by, inspection_status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `)
-      .run(
-        String(bookId),
-        Number(purchaseOrderId),
-        Number(supplierId),
-        rNo,
-        String(receiptType).toUpperCase(),
-        Math.max(0, Math.round(Number(receivedCents || 0))),
-        String(receivedBy),
-        String(inspectionStatus).toUpperCase()
-      );
-    return db
-      .prepare(`
-        SELECT id, purchase_order_id AS purchaseOrderId, supplier_id AS supplierId,
-               receipt_number AS receiptNumber, received_cents AS receivedCents,
-               inspection_status AS inspectionStatus
-        FROM payables_receipts WHERE id = ?
-      `)
-      .get(Number(info.lastInsertRowid));
+    return withTransaction(db, () => {
+      const info = db
+        .prepare(`
+          INSERT INTO payables_receipts (
+            book_id, purchase_order_id, supplier_id, receipt_number,
+            receipt_type, received_cents, received_by, inspection_status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          String(bookId),
+          Number(purchaseOrderId),
+          Number(supplierId),
+          rNo,
+          receiptTypeValue,
+          amount,
+          String(receivedBy),
+          String(inspectionStatus).toUpperCase()
+        );
+      const nextStatus = existingReceived + amount >= Number(po.totalCents) ? 'CLOSED' : 'PARTIALLY_RECEIVED';
+      db.prepare('UPDATE payables_purchase_orders SET status = ? WHERE id = ?').run(nextStatus, Number(purchaseOrderId));
+      return db
+        .prepare(`
+          SELECT id, purchase_order_id AS purchaseOrderId, supplier_id AS supplierId,
+                 receipt_number AS receiptNumber, receipt_type AS receiptType,
+                 received_cents AS receivedCents, received_by AS receivedBy,
+                 inspection_status AS inspectionStatus
+          FROM payables_receipts WHERE id = ?
+        `)
+        .get(Number(info.lastInsertRowid));
+    });
+  }
+
+  function listPurchaseOrderAmendments(purchaseOrderId) {
+    if (!db.prepare('SELECT id FROM payables_purchase_orders WHERE id = ?').get(Number(purchaseOrderId))) {
+      throw new PayablesError(`PO #${purchaseOrderId} not found.`, 404, 'PO_NOT_FOUND');
+    }
+    return db.prepare(`
+      SELECT id, purchase_order_id AS purchaseOrderId, event_type AS eventType,
+             old_total_cents AS oldTotalCents, new_total_cents AS newTotalCents,
+             reason, changed_by AS changedBy, created_at AS createdAt
+      FROM payables_purchase_order_amendments WHERE purchase_order_id = ? ORDER BY id ASC
+    `).all(Number(purchaseOrderId));
+  }
+
+  function amendPurchaseOrder({ purchaseOrderId, subtotalCents = null, taxCents = null, orderDate = null, reason = '', actorId = 'system' } = {}) {
+    const po = db.prepare('SELECT * FROM payables_purchase_orders WHERE id = ?').get(Number(purchaseOrderId));
+    if (!po) throw new PayablesError(`PO #${purchaseOrderId} not found.`, 404, 'PO_NOT_FOUND');
+    if (['CANCELLED', 'CLOSED'].includes(String(po.status))) {
+      throw new PayablesError('Cancelled or closed purchase orders cannot be amended.', 409, 'PO_NOT_AMENDABLE');
+    }
+    const cleanReason = String(reason || '').trim();
+    if (!cleanReason) throw new PayablesError('A reason is required for purchase-order amendments.', 400, 'PO_AMEND_REASON_REQUIRED');
+    const newSub = subtotalCents === null || subtotalCents === undefined ? Number(po.subtotal_cents) : Math.round(Number(subtotalCents));
+    const newTax = taxCents === null || taxCents === undefined ? Number(po.tax_cents) : Math.round(Number(taxCents));
+    if (!Number.isSafeInteger(newSub) || newSub < 0 || !Number.isSafeInteger(newTax) || newTax < 0) {
+      throw new PayablesError('Purchase-order subtotal and tax must be non-negative integer-cent amounts.', 400, 'INVALID_PO_AMOUNT');
+    }
+    const newTotal = newSub + newTax;
+    if (!Number.isSafeInteger(newTotal) || newTotal <= 0) {
+      throw new PayablesError('Purchase-order total must be positive.', 400, 'INVALID_PO_AMOUNT');
+    }
+    const received = Number(db.prepare('SELECT COALESCE(SUM(received_cents), 0) AS total FROM payables_receipts WHERE purchase_order_id = ?').get(po.id).total);
+    if (newTotal < received) {
+      throw new PayablesError('Amended PO total cannot be less than already received value.', 409, 'PO_AMEND_BELOW_RECEIPTS');
+    }
+    const cleanDate = orderDate ? String(orderDate).slice(0, 10) : po.order_date;
+    return withTransaction(db, () => {
+      db.prepare(`
+        UPDATE payables_purchase_orders SET subtotal_cents = ?, tax_cents = ?, total_cents = ?, order_date = ? WHERE id = ?
+      `).run(newSub, newTax, newTotal, cleanDate, po.id);
+      db.prepare(`
+        INSERT INTO payables_purchase_order_amendments (purchase_order_id, event_type, old_total_cents, new_total_cents, reason, changed_by)
+        VALUES (?, 'AMENDED', ?, ?, ?, ?)
+      `).run(po.id, Number(po.total_cents), newTotal, cleanReason, String(actorId));
+      return db.prepare(`
+        SELECT id, book_id AS bookId, supplier_id AS supplierId, po_number AS poNumber,
+               order_type AS orderType, order_date AS orderDate,
+               subtotal_cents AS subtotalCents, tax_cents AS taxCents, total_cents AS totalCents, status
+        FROM payables_purchase_orders WHERE id = ?
+      `).get(po.id);
+    });
+  }
+
+  function cancelPurchaseOrder({ purchaseOrderId, reason = '', actorId = 'system' } = {}) {
+    const po = db.prepare('SELECT * FROM payables_purchase_orders WHERE id = ?').get(Number(purchaseOrderId));
+    if (!po) throw new PayablesError(`PO #${purchaseOrderId} not found.`, 404, 'PO_NOT_FOUND');
+    if (['CLOSED', 'CANCELLED'].includes(String(po.status))) {
+      throw new PayablesError('Purchase order is already closed or cancelled.', 409, 'PO_NOT_CANCELLABLE');
+    }
+    const cleanReason = String(reason || '').trim();
+    if (!cleanReason) throw new PayablesError('A reason is required to cancel a purchase order.', 400, 'PO_CANCEL_REASON_REQUIRED');
+    const received = Number(db.prepare('SELECT COALESCE(SUM(received_cents), 0) AS total FROM payables_receipts WHERE purchase_order_id = ?').get(po.id).total);
+    const invoices = Number(db.prepare('SELECT COUNT(*) AS count FROM payables_invoices WHERE purchase_order_id = ?').get(po.id).count);
+    if (received > 0 || invoices > 0) {
+      throw new PayablesError('Purchase orders with receipts or invoices cannot be cancelled.', 409, 'PO_HAS_ACTIVITY');
+    }
+    return withTransaction(db, () => {
+      db.prepare("UPDATE payables_purchase_orders SET status = 'CANCELLED' WHERE id = ?").run(po.id);
+      db.prepare(`
+        INSERT INTO payables_purchase_order_amendments (purchase_order_id, event_type, old_total_cents, new_total_cents, reason, changed_by)
+        VALUES (?, 'CANCELLED', ?, ?, ?, ?)
+      `).run(po.id, Number(po.total_cents), Number(po.total_cents), cleanReason, String(actorId));
+      return db.prepare('SELECT id, status FROM payables_purchase_orders WHERE id = ?').get(po.id);
+    });
+  }
+
+  function closePurchaseOrder({ purchaseOrderId, reason = '', actorId = 'system' } = {}) {
+    const po = db.prepare('SELECT * FROM payables_purchase_orders WHERE id = ?').get(Number(purchaseOrderId));
+    if (!po) throw new PayablesError(`PO #${purchaseOrderId} not found.`, 404, 'PO_NOT_FOUND');
+    if (['CLOSED', 'CANCELLED'].includes(String(po.status))) {
+      throw new PayablesError('Purchase order is already closed or cancelled.', 409, 'PO_NOT_CLOSABLE');
+    }
+    return withTransaction(db, () => {
+      db.prepare("UPDATE payables_purchase_orders SET status = 'CLOSED' WHERE id = ?").run(po.id);
+      db.prepare(`
+        INSERT INTO payables_purchase_order_amendments (purchase_order_id, event_type, old_total_cents, new_total_cents, reason, changed_by)
+        VALUES (?, 'CLOSED', ?, ?, ?, ?)
+      `).run(po.id, Number(po.total_cents), Number(po.total_cents), String(reason || ''), String(actorId));
+      return db.prepare('SELECT id, status FROM payables_purchase_orders WHERE id = ?').get(po.id);
+    });
   }
 
   /**
@@ -318,13 +594,15 @@ export function createPayablesService(db) {
 
       const approvalStatus = matchStatus === 'MATCHED' ? 'APPROVED' : 'PENDING_APPROVAL';
 
+      const capturedBy = String(actor?.username || actor?.id || 'system').trim();
       const info = db
         .prepare(`
           INSERT INTO payables_invoices (
             book_id, supplier_id, purchase_order_id, invoice_number_raw,
             invoice_number_normalized, invoice_date, due_date,
-            subtotal_cents, tax_cents, tax_treatment, total_cents, ledger_id, match_status, approval_status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            subtotal_cents, tax_cents, tax_treatment, total_cents, ledger_id,
+            match_status, approval_status, captured_by
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           String(bookId),
@@ -340,9 +618,14 @@ export function createPayablesService(db) {
           total,
           Number(ledgerId),
           matchStatus,
-          approvalStatus
+          approvalStatus,
+          capturedBy
         );
       const invId = Number(info.lastInsertRowid);
+      db.prepare(`
+        INSERT INTO payables_invoice_events (invoice_id, event_type, actor_id, payload_json)
+        VALUES (?, 'CAPTURED', ?, ?)
+      `).run(invId, capturedBy, JSON.stringify({ matchStatus, varianceCents: matchVarianceCents }));
 
       for (const alloc of plannedReceiptAllocations) {
         db.prepare(`
@@ -393,6 +676,97 @@ export function createPayablesService(db) {
           .get(invId),
         matchVarianceCents,
         outboxEvent,
+      };
+    });
+  }
+
+  function waiveInvoiceMatchException({ invoiceId, waivedBy, reason, ledgerId = 1 } = {}) {
+    const invoice = db.prepare('SELECT * FROM payables_invoices WHERE id = ?').get(Number(invoiceId));
+    if (!invoice) throw new PayablesError(`Supplier invoice #${invoiceId} not found.`, 404, 'INVOICE_NOT_FOUND');
+    if (Number(invoice.ledger_id) !== Number(ledgerId)) {
+      throw new PayablesError('Invoice is outside the authorized ledger context.', 403, 'INVOICE_LEDGER_SCOPE_MISMATCH');
+    }
+    const actor = String(waivedBy || '').trim();
+    if (!actor) throw new PayablesError('waivedBy is required.', 400, 'WAIVER_ACTOR_REQUIRED');
+    const cleanReason = String(reason || '').trim();
+    if (!cleanReason) throw new PayablesError('A reason is required to waive an invoice match exception.', 400, 'WAIVER_REASON_REQUIRED');
+    if (invoice.match_status === 'WAIVED' && invoice.approval_status === 'APPROVED') {
+      return {
+        invoice: db.prepare(`
+          SELECT id, book_id AS bookId, ledger_id AS ledgerId, supplier_id AS supplierId,
+                 invoice_number_raw AS invoiceNumberRaw, total_cents AS totalCents,
+                 match_status AS matchStatus, approval_status AS approvalStatus,
+                 posting_status AS postingStatus, waived_by AS waivedBy, waived_at AS waivedAt,
+                 waiver_reason AS waiverReason
+          FROM payables_invoices WHERE id = ?
+        `).get(invoice.id),
+        outboxEvent: db.prepare("SELECT id AS outboxEventId, status FROM payables_events_outbox WHERE idempotency_key = ?").get(`ap_inv_${invoice.id}_${invoice.invoice_number_normalized}_waived`) || null,
+        idempotentReplay: true,
+      };
+    }
+    if (invoice.match_status !== 'EXCEPTION_HOLD' || invoice.approval_status !== 'PENDING_APPROVAL') {
+      throw new PayablesError('Only an EXCEPTION_HOLD invoice awaiting approval can be waived.', 409, 'INVOICE_NOT_WAIVABLE');
+    }
+    if (invoice.captured_by && String(invoice.captured_by).toLowerCase() === actor.toLowerCase()) {
+      throw new PayablesError('The invoice capturer cannot waive their own match exception.', 403, 'INVOICE_WAIVER_SELF_APPROVAL_FORBIDDEN');
+    }
+    return withTransaction(db, () => {
+      const now = utcNowIso();
+      db.prepare(`
+        UPDATE payables_invoices
+        SET match_status = 'WAIVED', approval_status = 'APPROVED', waived_by = ?, waived_at = ?, waiver_reason = ?
+        WHERE id = ?
+      `).run(actor, now, cleanReason, invoice.id);
+      db.prepare(`
+        INSERT INTO payables_invoice_events (invoice_id, event_type, actor_id, reason, payload_json)
+        VALUES (?, 'EXCEPTION_WAIVED', ?, ?, ?)
+      `).run(invoice.id, actor, cleanReason, JSON.stringify({ previousMatchStatus: invoice.match_status }));
+      const idem = `ap_inv_${invoice.id}_${invoice.invoice_number_normalized}_waived`;
+      let outbox = db.prepare('SELECT id AS outboxEventId, status, idempotency_key AS idempotencyKey FROM payables_events_outbox WHERE idempotency_key = ?').get(idem);
+      if (!outbox) {
+        const payload = {
+          invoiceId: Number(invoice.id),
+          supplierId: Number(invoice.supplier_id),
+          subtotalCents: Number(invoice.subtotal_cents),
+          taxCents: Number(invoice.tax_cents),
+          taxTreatment: invoice.tax_treatment,
+          amountCents: Number(invoice.total_cents),
+        };
+        const outboxResult = db.prepare(`
+          INSERT INTO payables_events_outbox (
+            idempotency_key, event_type, aggregate_id, entity_id, ledger_id,
+            effective_date, external_ref, description, payload_json, status
+          ) VALUES (?, 'PAYABLES_INVOICE_POSTED', ?, ?, ?, ?, ?, ?, ?, 'pending')
+        `).run(
+          idem,
+          invoice.id,
+          String(invoice.book_id),
+          Number(invoice.ledger_id),
+          String(invoice.invoice_date).slice(0, 10),
+          String(invoice.invoice_number_raw),
+          `Waived Supplier Invoice ${invoice.invoice_number_raw} (${cleanReason})`,
+          JSON.stringify(payload)
+        );
+        const outboxEventId = Number(outboxResult.lastInsertRowid);
+        attachOutboxProvenance(db, 'payables_events_outbox', outboxEventId, { username: actor }, {
+          sourceActionRef: 'payables.invoice.waive_match_exception',
+          sourceRecordRef: `payables_invoices:${invoice.id}`,
+          sourceEventRef: `payables_events_outbox:${outboxEventId}`,
+          fallbackSystemActorId: 'system:payables.internal',
+        });
+        outbox = { outboxEventId, status: 'pending', idempotencyKey: idem };
+      }
+      return {
+        invoice: db.prepare(`
+          SELECT id, book_id AS bookId, ledger_id AS ledgerId, supplier_id AS supplierId,
+                 invoice_number_raw AS invoiceNumberRaw, total_cents AS totalCents,
+                 match_status AS matchStatus, approval_status AS approvalStatus,
+                 posting_status AS postingStatus, waived_by AS waivedBy, waived_at AS waivedAt,
+                 waiver_reason AS waiverReason
+          FROM payables_invoices WHERE id = ?
+        `).get(invoice.id),
+        outboxEvent: outbox,
+        idempotentReplay: false,
       };
     });
   }
@@ -1716,6 +2090,179 @@ export function createPayablesService(db) {
     });
   }
 
+  function loadApOutstandingData({ asOfDate, bookId, ledgerId, supplierId = null }) {
+    const cleanDate = String(asOfDate || '').trim().slice(0, 10);
+    const parsedDate = new Date(`${cleanDate}T00:00:00.000Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate) || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== cleanDate) {
+      throw new PayablesError('asOfDate must be a valid YYYY-MM-DD date.', 400, 'PAYABLES_INVALID_AS_OF_DATE');
+    }
+    const cleanBookId = String(bookId || '').trim();
+    const cleanLedgerId = Number(ledgerId);
+    if (!cleanBookId || !Number.isSafeInteger(cleanLedgerId) || cleanLedgerId <= 0) {
+      throw new PayablesError('An authorized bookId and positive integer ledgerId are required for Payables reporting.', 400, 'PAYABLES_SCOPE_REQUIRED');
+    }
+    const invoices = db.prepare(`
+      SELECT i.id, i.supplier_id AS supplierId, s.legal_name AS supplierName,
+             i.invoice_date AS invoiceDate, i.due_date AS dueDate, i.total_cents AS totalCents,
+             i.currency, i.posting_status AS postingStatus, i.approval_status AS approvalStatus
+      FROM payables_invoices i
+      LEFT JOIN payables_suppliers s ON s.id = i.supplier_id
+      WHERE i.book_id = ? AND i.ledger_id = ? AND i.invoice_date <= ?
+        AND i.approval_status = 'APPROVED' AND i.posting_status IN ('UNPOSTED', 'POSTED')
+        ${supplierId ? 'AND i.supplier_id = ?' : ''}
+      ORDER BY i.id ASC
+    `).all(...(supplierId ? [cleanBookId, cleanLedgerId, cleanDate, Number(supplierId)] : [cleanBookId, cleanLedgerId, cleanDate]));
+    const currencies = new Set(invoices.map((row) => String(row.currency || '').trim().toUpperCase()).filter(Boolean));
+    if (currencies.size > 1) {
+      throw new PayablesError('Payables reporting supports one currency for a book and ledger scope.', 409, 'PAYABLES_CONTROL_BALANCE_CURRENCY_UNSUPPORTED');
+    }
+    const paymentRows = db.prepare(`
+      SELECT pi.invoice_id AS invoiceId, pi.amount_cents AS amountCents, pi.status,
+             COALESCE((SELECT MIN(substr(e.created_at, 1, 10)) FROM payables_payment_batch_events e
+                       WHERE e.batch_id = pi.batch_id AND e.event_type = 'SETTLED'), substr(pi.created_at, 1, 10)) AS settledDate,
+             COALESCE((SELECT r.posting_date FROM payables_payment_returns r WHERE r.payment_item_id = pi.id),
+                      (SELECT MIN(substr(e.created_at, 1, 10)) FROM payables_payment_batch_events e
+                       WHERE e.batch_id = pi.batch_id AND e.event_type = 'RETURNED')) AS returnDate
+      FROM payables_payment_items pi
+      JOIN payables_invoices i ON i.id = pi.invoice_id
+      WHERE i.book_id = ? AND i.ledger_id = ? AND i.invoice_date <= ?
+        AND i.approval_status = 'APPROVED' AND i.posting_status IN ('UNPOSTED', 'POSTED')
+        AND pi.status IN ('SETTLED', 'RETURNED')
+        ${supplierId ? 'AND i.supplier_id = ?' : ''}
+    `).all(...(supplierId ? [cleanBookId, cleanLedgerId, cleanDate, Number(supplierId)] : [cleanBookId, cleanLedgerId, cleanDate]));
+    const reductions = new Map();
+    for (const row of paymentRows) {
+      const amount = Number(row.amountCents);
+      const settledDate = String(row.settledDate || '').slice(0, 10);
+      const returnDate = row.returnDate ? String(row.returnDate).slice(0, 10) : null;
+      const reduces = row.status === 'SETTLED'
+        ? settledDate <= cleanDate
+        : (Boolean(returnDate) && settledDate <= cleanDate && cleanDate < returnDate);
+      if (reduces) reductions.set(Number(row.invoiceId), (reductions.get(Number(row.invoiceId)) || 0) + amount);
+    }
+    const rows = invoices.map((invoice) => ({
+      ...invoice,
+      totalCents: Number(invoice.totalCents),
+      outstandingCents: Number(invoice.totalCents) - (reductions.get(Number(invoice.id)) || 0),
+    }));
+    return { asOfDate: cleanDate, bookId: cleanBookId, ledgerId: cleanLedgerId, currency: [...currencies][0] || 'AUD', invoices: rows };
+  }
+
+  function getApAgeing({ asOfDate, bookId, ledgerId, entityId = null, moduleGuid = null } = {}) {
+    const data = loadApOutstandingData({ asOfDate, bookId, ledgerId });
+    const cleanEntityId = entityId ? String(entityId).trim() : data.bookId;
+    if (cleanEntityId !== data.bookId) {
+      throw new PayablesError('Payables entityId must match the selected bookId.', 422, 'PAYABLES_SCOPE_MISMATCH');
+    }
+    const bucketKeys = ['current', '1-30', '31-60', '61-90', '90+'];
+    const asOfMs = Date.parse(`${data.asOfDate}T00:00:00.000Z`);
+    const bySupplier = new Map();
+    const totals = Object.fromEntries(bucketKeys.map((key) => [key, 0]));
+    let openInvoiceCount = 0;
+    for (const invoice of data.invoices) {
+      if (invoice.outstandingCents === 0) continue;
+      openInvoiceCount += 1;
+      const dueMs = Date.parse(`${String(invoice.dueDate).slice(0, 10)}T00:00:00.000Z`);
+      const overdueDays = Math.floor((asOfMs - dueMs) / 86400000);
+      const bucket = overdueDays <= 0 ? 'current' : overdueDays <= 30 ? '1-30' : overdueDays <= 60 ? '31-60' : overdueDays <= 90 ? '61-90' : '90+';
+      if (!bySupplier.has(invoice.supplierId)) {
+        bySupplier.set(invoice.supplierId, {
+          supplierId: Number(invoice.supplierId),
+          supplierName: invoice.supplierName || '',
+          buckets: Object.fromEntries(bucketKeys.map((key) => [key, 0])),
+          totalOutstandingCents: 0,
+        });
+      }
+      const supplier = bySupplier.get(invoice.supplierId);
+      supplier.buckets[bucket] += invoice.outstandingCents;
+      supplier.totalOutstandingCents += invoice.outstandingCents;
+      totals[bucket] += invoice.outstandingCents;
+    }
+    return {
+      asOfDate: data.asOfDate,
+      bookId: data.bookId,
+      entityId: cleanEntityId,
+      ledgerId: data.ledgerId,
+      moduleKey: 'entry.books.ap',
+      moduleGuid: moduleGuid || null,
+      currency: data.currency,
+      bucketKeys,
+      suppliers: [...bySupplier.values()],
+      totals,
+      totalOutstandingCents: Object.values(totals).reduce((sum, value) => sum + value, 0),
+      openInvoiceCount,
+    };
+  }
+
+  function getSupplierStatement({ supplierId, fromDate, toDate, bookId, ledgerId, entityId = null } = {}) {
+    const supplier = db.prepare('SELECT id, legal_name AS legalName FROM payables_suppliers WHERE id = ?').get(Number(supplierId));
+    if (!supplier) throw new PayablesError(`Supplier #${supplierId} not found.`, 404, 'SUPPLIER_NOT_FOUND');
+    const cleanFrom = String(fromDate || '').trim().slice(0, 10);
+    const cleanTo = String(toDate || '').trim().slice(0, 10);
+    const parsedFrom = new Date(`${cleanFrom}T00:00:00.000Z`);
+    const parsedTo = new Date(`${cleanTo}T00:00:00.000Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanFrom) || Number.isNaN(parsedFrom.getTime()) || parsedFrom.toISOString().slice(0, 10) !== cleanFrom ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(cleanTo) || Number.isNaN(parsedTo.getTime()) || parsedTo.toISOString().slice(0, 10) !== cleanTo || cleanFrom > cleanTo) {
+      throw new PayablesError('fromDate and toDate must be valid ordered YYYY-MM-DD dates.', 400, 'PAYABLES_INVALID_STATEMENT_DATES');
+    }
+    const dayBefore = new Date(parsedFrom.getTime() - 86400000).toISOString().slice(0, 10);
+    const cleanBookId = String(bookId || '').trim();
+    const cleanLedgerId = Number(ledgerId);
+    const cleanEntityId = entityId ? String(entityId).trim() : cleanBookId;
+    if (cleanEntityId !== cleanBookId) throw new PayablesError('Payables entityId must match the selected bookId.', 422, 'PAYABLES_SCOPE_MISMATCH');
+    const opening = loadApOutstandingData({ asOfDate: dayBefore, bookId: cleanBookId, ledgerId: cleanLedgerId, supplierId: supplier.id });
+    const closing = loadApOutstandingData({ asOfDate: cleanTo, bookId: cleanBookId, ledgerId: cleanLedgerId, supplierId: supplier.id });
+    const invoiceRows = db.prepare(`
+      SELECT i.id, i.invoice_date AS effectiveDate, i.invoice_number_raw AS reference,
+             i.total_cents AS amountCents
+      FROM payables_invoices i
+      WHERE i.supplier_id = ? AND i.book_id = ? AND i.ledger_id = ?
+        AND i.invoice_date >= ? AND i.invoice_date <= ?
+        AND i.approval_status = 'APPROVED' AND i.posting_status IN ('UNPOSTED', 'POSTED')
+    `).all(supplier.id, cleanBookId, cleanLedgerId, cleanFrom, cleanTo);
+    const paymentRows = db.prepare(`
+      SELECT pi.id, MIN(substr(e.created_at, 1, 10)) AS effectiveDate, pi.amount_cents AS amountCents,
+             b.batch_number AS reference
+      FROM payables_payment_items pi
+      JOIN payables_payment_batches b ON b.id = pi.batch_id
+      JOIN payables_invoices i ON i.id = pi.invoice_id
+      JOIN payables_payment_batch_events e ON e.batch_id = pi.batch_id AND e.event_type = 'SETTLED'
+      WHERE i.supplier_id = ? AND i.book_id = ? AND i.ledger_id = ? AND pi.status = 'SETTLED'
+        AND substr(e.created_at, 1, 10) >= ? AND substr(e.created_at, 1, 10) <= ?
+      GROUP BY pi.id
+    `).all(supplier.id, cleanBookId, cleanLedgerId, cleanFrom, cleanTo);
+    const returnRows = db.prepare(`
+      SELECT r.id, r.posting_date AS effectiveDate, r.amount_cents AS amountCents,
+             ('RET-' || r.id) AS reference
+      FROM payables_payment_returns r
+      JOIN payables_invoices i ON i.id = r.invoice_id
+      WHERE r.supplier_id = ? AND r.entity_id = ? AND r.ledger_id = ?
+        AND r.posting_date >= ? AND r.posting_date <= ?
+    `).all(supplier.id, cleanBookId, cleanLedgerId, cleanFrom, cleanTo);
+    const lines = [
+      ...invoiceRows.map((row) => ({ effectiveDate: row.effectiveDate, type: 'INVOICE', reference: row.reference, amountCents: Number(row.amountCents), sortKey: 1 })),
+      ...paymentRows.map((row) => ({ effectiveDate: row.effectiveDate, type: 'PAYMENT_SETTLED', reference: row.reference, amountCents: -Number(row.amountCents), sortKey: 2 })),
+      ...returnRows.map((row) => ({ effectiveDate: row.effectiveDate, type: 'PAYMENT_RETURNED', reference: row.reference, amountCents: Number(row.amountCents), sortKey: 3 })),
+    ].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate) || a.sortKey - b.sortKey);
+    let running = opening.invoices.reduce((sum, invoice) => sum + invoice.outstandingCents, 0);
+    const statementLines = lines.map((line) => {
+      running += line.amountCents;
+      return { effectiveDate: line.effectiveDate, type: line.type, reference: line.reference, amountCents: line.amountCents, runningBalanceCents: running };
+    });
+    return {
+      supplier: { id: Number(supplier.id), legalName: supplier.legalName },
+      fromDate: cleanFrom,
+      toDate: cleanTo,
+      bookId: cleanBookId,
+      entityId: cleanEntityId,
+      ledgerId: cleanLedgerId,
+      openingBalanceCents: statementLines.length > 0 ? statementLines[0].runningBalanceCents - statementLines[0].amountCents : running,
+      lines: statementLines,
+      closingBalanceCents: running,
+      controlClosingBalanceCents: closing.invoices.reduce((sum, invoice) => sum + invoice.outstandingCents, 0),
+    };
+  }
+
   function getControlBalances({
     asOfDate = utcNowIso().slice(0, 10),
     moduleGuid = null,
@@ -1959,10 +2506,19 @@ export function createPayablesService(db) {
 
   return {
     createSupplier,
+    getSupplierBankDetails,
+    updateSupplierBankDetails,
+    verifySupplierBankDetails,
+    listSupplierBankHistory,
     createPurchaseOrder,
+    amendPurchaseOrder,
+    cancelPurchaseOrder,
+    closePurchaseOrder,
+    listPurchaseOrderAmendments,
     recordReceipt,
     ingestStockGoodsReceiptConfirmation,
     captureAndMatchInvoice,
+    waiveInvoiceMatchException,
     requestCapitalPurchaseForAsset,
     reverseCapitalPurchaseRequest,
     listCapitalPurchaseOutbox,
@@ -1980,5 +2536,7 @@ export function createPayablesService(db) {
     recordSupplierPaymentReturn,
     dispatchPayablesOutbox,
     getControlBalances,
+    getApAgeing,
+    getSupplierStatement,
   };
 }

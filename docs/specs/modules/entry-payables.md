@@ -110,6 +110,8 @@ stateDiagram-v2
     PendingApproval --> ExceptionHold : 3-Way Match failed
     ExceptionHold --> Matched : Receipt added or variance waived
     PendingApproval --> Matched : 3-Way Match passed
+    ExceptionHold --> WAIVED : Independent waiver approved
+    WAIVED --> Posted : Books acknowledges event
     Matched --> Posted : Books acknowledges event
     Posted --> Paid : Treasury settles payment batch
     PendingApproval --> Rejected : Approver rejects
@@ -241,11 +243,18 @@ flowchart LR
 
 | Method & Path | Purpose | Auth / Role | Request / Response | Key Errors |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET /suppliers` | List suppliers | Authenticated | `200 { suppliers }` | `401`, `403` |
-| `POST /suppliers` | Create supplier | `ap_clerk` / Operator | `{ legalName, supplierCode?, taxIdRef?, netDays }` → `201 { supplier }` | `400`, `409 DUPLICATE_SUPPLIER` |
-| `GET /purchase-orders` / `POST /purchase-orders` | List / issue POs | Operator | `{ supplierId, poNumber?, orderType, orderDate, subtotalCents, taxCents }` → `201` | `400`, `409` |
-| `GET /receipts` / `POST /receipts` | List / record GRN | Operator | `{ purchaseOrderId, supplierId, receiptType, receivedCents, inspectionStatus }` → `201` | `400`, `404` |
-| `GET /invoices` / `POST /invoices` | List / capture & 3-way match bill | `ap_clerk` / Operator | `{ supplierId, purchaseOrderId?, invoiceNumber, invoiceDate, dueDate, subtotalCents, taxCents, requireThreeWayMatch, toleranceCents }` → `201` | `400`, `409 DUPLICATE_INVOICE` |
+| `GET /suppliers` | List suppliers with masked bank status | `payables:supplier:read` | `200 { suppliers }` | `401`, `403` |
+| `POST /suppliers` | Create supplier | `payables:supplier:manage` | `{ legalName, supplierCode?, taxIdRef?, netDays, bankBsb?, bankAccountNumber?, bankAccountName? }` → `201 { supplier }` | `400`, `409 DUPLICATE_SUPPLIER` |
+| `GET/POST /suppliers/:id/bank-details` | Inspect masked bank history or update authoritative bank details | `payables:supplier:read` / `payables:supplier:manage` | Update requires `{ bankBsb, bankAccountNumber, bankAccountName, reason }`; resets status to `UNVERIFIED` | `400 BANK_CHANGE_REASON_REQUIRED`, `409` |
+| `POST /suppliers/:id/bank-details/verify` | Independent bank-detail verification/rejection | `payables:supplier:manage` | `{ decision: 'VERIFIED'\|'REJECTED', reason? }` | `409 SUPPLIER_BANK_SELF_VERIFICATION_FORBIDDEN` |
+| `GET /purchase-orders` / `POST /purchase-orders` | List / issue POs | `payables:bill:read` / `payables:bill:create` | `{ supplierId, poNumber?, orderType, orderDate, subtotalCents, taxCents }` → `201` | `400`, `409` |
+| `POST /purchase-orders/:id/amend` · `/cancel` · `/close` | Amend, cancel or close PO with history | `payables:bill:create` | `{ subtotalCents?, taxCents?, orderDate?, reason? }`; calls are state guarded | `409 PO_AMEND_BELOW_RECEIPTS`, `409 PO_HAS_ACTIVITY`, `409 PO_NOT_CANCELLABLE` |
+| `GET /purchase-orders/:id/amendments` | Inspect PO amendment history | `payables:bill:read` | `200 { amendments }` | `404` |
+| `GET /receipts` / `POST /receipts` | List / record goods or service receipt | `payables:bill:read` / `payables:bill:create` | `{ purchaseOrderId, supplierId, receiptType, receivedCents, inspectionStatus }`; updates PO status and rejects over-receipt | `400`, `409 RECEIPT_EXCEEDS_PO`, `409 PO_NOT_RECEIVABLE` |
+| `GET /invoices` / `POST /invoices` | List / capture & 3-way match bill | `payables:bill:read` / `payables:bill:create` | `{ supplierId, purchaseOrderId?, invoiceNumber, invoiceDate, dueDate, subtotalCents, taxCents, requireThreeWayMatch, toleranceCents }` → `201` | `400`, `409 DUPLICATE_INVOICE` |
+| `POST /invoices/:id/waive-match` | Independently waive an `EXCEPTION_HOLD` match and enqueue one Books posting | `payables:bill:approve` | `{ reason }` | `403 INVOICE_WAIVER_SELF_APPROVAL_FORBIDDEN`, `409 INVOICE_NOT_WAIVABLE` |
+| `GET /reports/ap-ageing` | Book/ledger-scoped AP ageing buckets | `payables:bill:read` | `?asOf=&ledgerId=&bookId=` returns supplier and bucket totals | `400 PAYABLES_SCOPE_REQUIRED`, `403 PAYABLES_BOOK_SCOPE_FORBIDDEN` |
+| `GET /suppliers/:id/statement` | Supplier invoice/payment/return statement | `payables:bill:read` | `?fromDate=&toDate=&ledgerId=&bookId=` returns opening, lines, closing and control closing balance | `400 PAYABLES_INVALID_STATEMENT_DATES`, `403` |
 | `GET /payment-batches` / `POST /payment-batches` | List / draft payment batch | Operator | `{ batchNumber?, paymentDate, paymentRail, totalCents, invoiceIds?, isOffCycleRush?, rushReason? }` → `201` | `400 RUSH_REASON_REQUIRED` |
 | `POST /payment-batches/:id/approve` | 4-eyes approve batch | `ap_approver` / Checker | `{}` → `200 { batch }` | `403 SOD_VIOLATION`, `404` |
 | `POST /payment-batches/:id/treasury-handoffs` | Create durable Treasury hand-off (`#1111`) | `payables:batch:releaser` | `{}` → `201 { handoffId, status: 'pending', payloadSha256 }` or `200` replay | `403 SOD_SELF_RELEASE_FORBIDDEN`, `409 BATCH_NOT_APPROVED` |
@@ -327,7 +336,9 @@ All multi-field creation workflows render as **full-page inline views** with `�
 ---
 
 ## 14. Test & Verification Matrix
-- `test/integration/modules/payables/payables-p2p.test.js` (3-way PO+Receipt matching, duplicate invoice blocking, SoD payment batch approvals)
+- `test/integration/modules/payables/p2p-matching.test.js` (3-way PO+Receipt matching, duplicate invoice blocking, SoD payment batch approvals)
+- `test/integration/modules/payables/payables-controls-and-reports.test.js` (`#1030`: supplier bank change/dual verification history, PO amend/cancel/close and partial/service receipt lifecycle, exception waiver, ageing and supplier statement reports)
+- `test/integration/modules/payables/payables-route-authority-http.test.js` and `test/unit/auth/payables-domain-role-capabilities.test.js` (`#1030`: AP Clerk/AP Approver least-privilege mapping and positive/negative batch action HTTP authority)
 - `test/integration/cross-module/payables-stock-receipt-contract.test.js` (`#1120`: signed `Entry.Stock` → `Entry.Payables` `POST /payables/api/v1/internal/stock-receipt-confirmations` HMAC receiver, `payables_stock_receipt_links`, partial/landed-cost/return handling, idempotency, and authoritative 3-way match integration)
 - `test/integration/cross-module/payables-treasury-production-handoff.test.js` (`#1111`: mounted hand-off creation, dispatch authority, trusted URL, signed Treasury receiver validation, timeout-after-commit retry, dead-letter and identity reconciliation)
 - `test/integration/cross-module/payables-treasury-books-settlement-return.test.js` (`#588`, `#597`: service-level hand-off, execution, bank settlement and return lifecycle)
@@ -337,6 +348,25 @@ All multi-field creation workflows render as **full-page inline views** with `�
 - Run: `node --test test/integration/modules/payables/*.test.js`
 
 ---
+
+### 14.1 Requirement-to-implementation traceability matrix (#1030 AC-01.1)
+
+| Requirement area | Implementation source | Primary tests / evidence | Disposition (2027-01-02) |
+| :--- | :--- | :--- | :--- |
+| Supplier onboarding, normalization, duplicate detection and terms | `apps/payables/service.js::createSupplier`, supplier schema | `test/unit/modules/payables/supplier-normalization.test.js`; `p2p-matching.test.js` | VERIFIED |
+| Supplier bank-detail verification, controlled changes and history | Supplier bank columns/history/service/routes | `payables-controls-and-reports.test.js` | VERIFIED — masked details, reasoned changes, self-verification denial, independent dual verification and append-only history |
+| PO creation, amendment, cancellation and closure | PO schema/service/routes and history | `payables-controls-and-reports.test.js`; `p2p-matching.test.js` | VERIFIED — amendment history, cancel/close guards and lifecycle states |
+| Partial goods/service receipts, Stock provenance and receipt status | `recordReceipt`, `ingestStockGoodsReceiptConfirmation`, Stock contract | `payables-stock-receipt-contract.test.js`; `p2p-matching.test.js`; `payables-controls-and-reports.test.js` | VERIFIED — partial/service receipts, over-receipt guard, Stock provenance and PO status updates |
+| Invoice validation, duplicate protection, 2/3-way matching, tolerances and holds | `captureAndMatchInvoice`, receipt allocations | `p2p-matching.test.js`; `payables-stock-receipt-contract.test.js` | VERIFIED |
+| Invoice exception waiver/correction and credit-note boundary | Invoice waiver service/route | `payables-controls-and-reports.test.js`; credit notes explicitly unsupported in control completeness | VERIFIED for waiver/correction; supplier credit-note ledger model DEFERRED/unsupported |
+| Payment batch construction, immutability, SoD approval and void | Payment batch service/schema triggers | `p2p-matching.test.js`; `payables-treasury-production-handoff.test.js` | VERIFIED |
+| AP role capability mapping and route-level authority | `permission-graph.js` domain roles, `route-authority.js`, app routes | `payables-domain-role-capabilities.test.js`; `permission-graph.test.js`; `payables-route-authority-http.test.js`; `payables-outbox-dispatch-authority.test.js` | VERIFIED — AP Clerk draft/submit vs AP Approver approve/release/void, self-approval and wrong-ledger denials |
+| Production Treasury handoff, signed receiver, retry and authority | `handoffPaymentBatchToTreasury`, `dispatchPayablesTreasuryHandoffs`, Treasury receiver | `payables-treasury-production-handoff.test.js` | VERIFIED under #1111 |
+| Settlement/return lifecycle and deferred production callback | `recordPaymentSettled`, `recordSupplierPaymentReturn` | `payables-treasury-books-settlement-return.test.js` | Service VERIFIED; production Treasury→Payables callback DEFERRED to #1042 |
+| AP control balance, outstanding liability and Books tie-out | `getControlBalances`, route scope and Books bridge | `payables-control-balance-scope.test.js` | VERIFIED under #1125 |
+| AP ageing and supplier statement reports | `getApAgeing`, `getSupplierStatement`, report routes | `payables-controls-and-reports.test.js` | VERIFIED — scoped ageing buckets and supplier running/control balance |
+| Stock receipt and Assets capital-purchase cross-module contracts | Stock receiver, capital purchase outbox | `payables-stock-receipt-contract.test.js`; `payables-assets-capital-purchase.test.js` | VERIFIED; Payables→Projects WBS cost attribution DEFERRED to #1115 |
+| Operational UI/workbench and end-to-end scenarios | Existing Payables UI/API/workflows | Stage 1/3/4 UI suites, v2 shell primitives and mounted E2E | VERIFIED for existing surface; full v2 DSL workbench DEFERRED to #1054 |
 
 ## 15. Non-Goals, Boundaries & Future Extension Points
 - **Non-Goals:** Bank statement reconciliation (`Entry.Treasury`), customer billing (`Entry.Receivables`), perpetual inventory valuation (`Entry.Stock`).

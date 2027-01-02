@@ -102,6 +102,24 @@ export function createPayablesApp({
     return ledgerId;
   }
 
+  function resolveReportScope(req) {
+    const ledgerId = requireAuthorizedLedgerId(req);
+    const trustedBookId = String(resolveSystemSlug?.(req) || req?.system?.slug || 'default').trim();
+    const scopes = [
+      req.query.bookId,
+      req.query.entityId,
+      req.headers['x-book-id'],
+      req.headers['x-entity-id'],
+    ].map((value) => (value !== null && value !== undefined ? String(value).trim() : '')).filter(Boolean);
+    if (scopes.length === 0) throw new PayablesError('An explicit bookId or entityId scope is required.', 400, 'PAYABLES_SCOPE_REQUIRED');
+    if (new Set(scopes.map((scope) => scope.toLowerCase())).size > 1) throw new PayablesError('Supplied book and entity scopes do not match.', 422, 'PAYABLES_SCOPE_MISMATCH');
+    const requestedBookId = scopes[0];
+    if (requestedBookId.toLowerCase() !== trustedBookId.toLowerCase()) {
+      throw new PayablesError('The requested Payables book scope is not authorized.', 403, 'PAYABLES_BOOK_SCOPE_FORBIDDEN');
+    }
+    return { ledgerId, bookId: requestedBookId, entityId: requestedBookId };
+  }
+
   router.use(express.static(PUBLIC_DIR));
   router.get('/', (_req, res) => {
     res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
@@ -125,12 +143,83 @@ export function createPayablesApp({
         .prepare(`
           SELECT id, supplier_code AS supplierCode, legal_name AS legalName,
                  tax_id_ref AS taxIdRef, default_currency AS defaultCurrency,
-                 net_days AS netDays, status, created_at AS createdAt
+                 net_days AS netDays, status, created_at AS createdAt,
+                 bank_bsb AS bankBsb, bank_detail_status AS bankDetailStatus,
+                 substr(bank_account_number, -4) AS bankAccountLast4,
+                 bank_account_name AS bankAccountName, bank_verified_by AS bankVerifiedBy,
+                 bank_verified_at AS bankVerifiedAt
           FROM payables_suppliers
           ORDER BY id DESC
         `)
         .all();
       res.json({ suppliers });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/suppliers/:id/bank-details', authMw, (req, res) => {
+    try {
+      const service = getContext(req).service;
+      res.json({
+        bankDetails: service.getSupplierBankDetails(req.params.id),
+        history: service.listSupplierBankHistory(req.params.id),
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/suppliers/:id/bank-details', authMw, (req, res) => {
+    try {
+      res.json(getContext(req).service.updateSupplierBankDetails({
+        supplierId: req.params.id,
+        bankBsb: req.body?.bankBsb,
+        bankAccountNumber: req.body?.bankAccountNumber,
+        bankAccountName: req.body?.bankAccountName || '',
+        actorId: req.user?.username || req.user?.id || 'system',
+        reason: req.body?.reason || '',
+      }));
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/suppliers/:id/bank-details/verify', authMw, (req, res) => {
+    try {
+      res.json(getContext(req).service.verifySupplierBankDetails({
+        supplierId: req.params.id,
+        verifiedBy: req.user?.username || req.user?.id || '',
+        decision: req.body?.decision || 'VERIFIED',
+        reason: req.body?.reason || '',
+      }));
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/suppliers/:id/statement', authMw, (req, res) => {
+    try {
+      const scope = resolveReportScope(req);
+      res.json(getContext(req).service.getSupplierStatement({
+        supplierId: req.params.id,
+        fromDate: req.query.fromDate,
+        toDate: req.query.toDate,
+        ...scope,
+      }));
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/reports/ap-ageing', authMw, (req, res) => {
+    try {
+      const scope = resolveReportScope(req);
+      res.json(getContext(req).service.getApAgeing({
+        asOfDate: req.query.asOf,
+        ...scope,
+        moduleGuid: req.query.moduleGuid || req.headers['x-module-guid'] || null,
+      }));
     } catch (err) {
       handleError(res, req, err);
     }
@@ -200,6 +289,60 @@ export function createPayablesApp({
       if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) return res.status(403).json({ error: 'An authorized ledger context is required.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
       const items = getContext(req).service.listPaymentBatchItems(req.params.id, ledgerId);
       res.json({ items });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.get('/api/v1/purchase-orders/:id/amendments', authMw, (req, res) => {
+    try {
+      res.json({ amendments: getContext(req).service.listPurchaseOrderAmendments(req.params.id) });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/purchase-orders/:id/amend', authMw, (req, res) => {
+    try {
+      const body = req.body ?? {};
+      res.json({
+        purchaseOrder: getContext(req).service.amendPurchaseOrder({
+          purchaseOrderId: req.params.id,
+          subtotalCents: body.subtotalCents !== undefined ? body.subtotalCents : null,
+          taxCents: body.taxCents !== undefined ? body.taxCents : null,
+          orderDate: body.orderDate !== undefined ? body.orderDate : null,
+          reason: body.reason || '',
+          actorId: req.user?.username || req.user?.id || 'system',
+        }),
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/purchase-orders/:id/cancel', authMw, (req, res) => {
+    try {
+      res.json({
+        purchaseOrder: getContext(req).service.cancelPurchaseOrder({
+          purchaseOrderId: req.params.id,
+          reason: req.body?.reason || '',
+          actorId: req.user?.username || req.user?.id || 'system',
+        }),
+      });
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/purchase-orders/:id/close', authMw, (req, res) => {
+    try {
+      res.json({
+        purchaseOrder: getContext(req).service.closePurchaseOrder({
+          purchaseOrderId: req.params.id,
+          reason: req.body?.reason || '',
+          actorId: req.user?.username || req.user?.id || 'system',
+        }),
+      });
     } catch (err) {
       handleError(res, req, err);
     }
@@ -345,7 +488,7 @@ export function createPayablesApp({
 
   router.post('/api/v1/suppliers', authMw, (req, res) => {
     try {
-      const supplier = getContext(req).service.createSupplier(req.body ?? {});
+      const supplier = getContext(req).service.createSupplier({ ...(req.body ?? {}), actor: req.user });
       res.status(201).json({ supplier });
     } catch (err) {
       handleError(res, req, err);
@@ -378,6 +521,23 @@ export function createPayablesApp({
       }
       const result = getContext(req).service.captureAndMatchInvoice({ ...(req.body ?? {}), ledgerId, actor: req.user });
       res.status(201).json(result);
+    } catch (err) {
+      handleError(res, req, err);
+    }
+  });
+
+  router.post('/api/v1/invoices/:id/waive-match', authMw, (req, res) => {
+    try {
+      const ledgerId = typeof getLedgerId === 'function' ? Number(getLedgerId(req)) : NaN;
+      if (!Number.isSafeInteger(ledgerId) || ledgerId <= 0) {
+        return res.status(403).json({ error: 'An authorized ledger context is required for Payables invoices.', code: 'PAYABLES_LEDGER_CONTEXT_REQUIRED' });
+      }
+      res.json(getContext(req).service.waiveInvoiceMatchException({
+        invoiceId: req.params.id,
+        waivedBy: req.user?.username || req.user?.id || '',
+        reason: req.body?.reason || '',
+        ledgerId,
+      }));
     } catch (err) {
       handleError(res, req, err);
     }
@@ -660,6 +820,8 @@ export function createPayablesApp({
       return handleError(res, req, err);
     }
   });
+
+  router.getServiceForRequest = (req) => getContext(req).service;
 
   router.closeAll = () => {
     for (const { payablesDb } of dbCache.values()) {
