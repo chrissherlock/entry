@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900" role="img" aria-labelledby="title desc">
+<title id="title">Entry parallel-ledger architecture</title><desc id="desc">Catalog and Core own Bookkeeping System identity. Entry Books contains a Ledger Group with a leading ledger and parallel ledgers. Operational modules submit events to Books. Consolidation operates across separate Bookkeeping Systems.</desc>
+<defs><style>
+text{font-family:Arial,Helvetica,sans-serif;fill:#172033}.h{font-size:25px;font-weight:700}.s{font-size:18px}.xs{font-size:15px}.muted{fill:#475569}.box{fill:#f8fafc;stroke:#334155;stroke-width:2}.blue{fill:#e0f2fe;stroke:#0369a1;stroke-width:2}.green{fill:#dcfce7;stroke:#15803d;stroke-width:2}.amber{fill:#fef3c7;stroke:#b45309;stroke-width:2}.purple{fill:#ede9fe;stroke:#6d28d9;stroke-width:2}.line{stroke:#475569;stroke-width:3;fill:none}.dash{stroke:#64748b;stroke-width:2.5;stroke-dasharray:9 7;fill:none}
+</style><marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0 0L9 3L0 6Z" fill="#475569"/></marker></defs>
+<rect x="260" y="30" width="680" height="100" rx="16" class="blue"/><text x="600" y="70" text-anchor="middle" class="h">Catalog / Core</text><text x="600" y="102" text-anchor="middle" class="s">Tenant identity · lifecycle · entity boundary</text>
+<path d="M600 130V175" class="line" marker-end="url(#arr)"/>
+<rect x="220" y="185" width="760" height="115" rx="16" class="box"/><text x="600" y="225" text-anchor="middle" class="h">Bookkeeping System — one legal/accounting entity</text><text x="600" y="260" text-anchor="middle" class="s">One authoritative functional currency · one Books database</text>
+<path d="M600 300V345" class="line" marker-end="url(#arr)"/>
+<rect x="90" y="355" width="1020" height="365" rx="20" class="green"/><text x="600" y="395" text-anchor="middle" class="h">Entry.Books — accounting system of record</text>
+<rect x="145" y="425" width="910" height="245" rx="16" class="amber"/><text x="600" y="462" text-anchor="middle" class="h">Ledger Group</text><text x="600" y="490" text-anchor="middle" class="xs muted">Same entity · same functional currency · governed posting relationship</text>
+<rect x="185" y="525" width="245" height="105" rx="12" class="blue"/><text x="307" y="565" text-anchor="middle" class="h">Leading ledger</text><text x="307" y="598" text-anchor="middle" class="xs">Default posting basis</text>
+<rect x="477" y="525" width="245" height="105" rx="12" class="purple"/><text x="599" y="565" text-anchor="middle" class="h">Parallel ledger A</text><text x="599" y="598" text-anchor="middle" class="xs">e.g. tax basis</text>
+<rect x="769" y="525" width="245" height="105" rx="12" class="purple"/><text x="891" y="565" text-anchor="middle" class="h">Parallel ledger B</text><text x="891" y="598" text-anchor="middle" class="xs">e.g. management</text>
+<path d="M430 577H477M722 577H769" class="line" marker-end="url(#arr)"/>
+<text x="600" y="650" text-anchor="middle" class="xs muted">Each ledger keeps its own journals, accounts, periods, balances and audit trail</text>
+<rect x="55" y="765" width="490" height="100" rx="14" class="box"/><text x="300" y="805" text-anchor="middle" class="h">Operational modules</text><text x="300" y="837" text-anchor="middle" class="s">AR · AP · Payroll · Assets · Stock · Lease · Loan</text>
+<path d="M300 765V720" class="line" marker-end="url(#arr)"/><text x="315" y="746" class="xs muted">trusted events / commands</text>
+<rect x="655" y="765" width="490" height="100" rx="14" class="box"/><text x="900" y="805" text-anchor="middle" class="h">Consolidation (separate capability)</text><text x="900" y="837" text-anchor="middle" class="s">Combines separate entity Books Systems</text>
+<path d="M980 240H1120V745H900V765" class="dash" marker-end="url(#arr)"/><text x="1060" y="490" transform="rotate(90 1060 490)" class="xs muted">separate entity outputs</text>
+</svg>
