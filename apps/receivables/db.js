@@ -236,8 +236,121 @@ export function ensureReceivablesSchema(db) {
         payment_plan_id INTEGER NOT NULL REFERENCES ar_payment_plans(id) ON DELETE RESTRICT,
         due_date TEXT NOT NULL,
         amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
-        status TEXT NOT NULL DEFAULT 'DUE' CHECK (status IN ('DUE', 'PAID', 'MISSED'))
+        status TEXT NOT NULL DEFAULT 'DUE' CHECK (status IN ('DUE', 'PAID', 'MISSED')),
+        paid_at TEXT,
+        receipt_id INTEGER REFERENCES ar_receipts(id) ON DELETE RESTRICT,
+        paid_cents INTEGER,
+        adjustment_reason TEXT NOT NULL DEFAULT '',
+        adjusted_at TEXT
       );
+
+      CREATE TABLE IF NOT EXISTS ar_payment_plan_adjustments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL DEFAULT 1,
+        payment_plan_id INTEGER NOT NULL REFERENCES ar_payment_plans(id) ON DELETE RESTRICT,
+        reason TEXT NOT NULL,
+        prepared_by TEXT NOT NULL,
+        approved_by TEXT NOT NULL,
+        prior_installments_json TEXT NOT NULL,
+        new_installments_json TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS ar_receipt_application_reversals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL DEFAULT 1,
+        application_id INTEGER NOT NULL UNIQUE REFERENCES ar_receipt_applications(id) ON DELETE RESTRICT,
+        receipt_id INTEGER NOT NULL REFERENCES ar_receipts(id) ON DELETE RESTRICT,
+        invoice_id INTEGER NOT NULL REFERENCES ar_invoices(id) ON DELETE RESTRICT,
+        amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+        reason TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'POSTED', 'REJECTED')),
+        outbox_id INTEGER,
+        created_by TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        posted_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS ar_receipt_reversals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL DEFAULT 1,
+        receipt_id INTEGER NOT NULL UNIQUE REFERENCES ar_receipts(id) ON DELETE RESTRICT,
+        amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+        reason TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'POSTED', 'REJECTED')),
+        outbox_id INTEGER,
+        created_by TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        posted_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS ar_customer_statements (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL DEFAULT 1,
+        customer_id INTEGER NOT NULL REFERENCES ar_customers(id) ON DELETE RESTRICT,
+        statement_number TEXT NOT NULL,
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        opening_balance_cents INTEGER NOT NULL DEFAULT 0,
+        invoiced_cents INTEGER NOT NULL DEFAULT 0,
+        adjustments_cents INTEGER NOT NULL DEFAULT 0,
+        receipts_cents INTEGER NOT NULL DEFAULT 0,
+        closing_balance_cents INTEGER NOT NULL DEFAULT 0,
+        aging_json TEXT NOT NULL DEFAULT '{}',
+        line_items_json TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'GENERATED' CHECK (status IN ('GENERATED', 'DELIVERED', 'FAILED')),
+        delivery_method TEXT NOT NULL DEFAULT '',
+        delivery_reference TEXT NOT NULL DEFAULT '',
+        delivered_at TEXT,
+        delivery_error TEXT NOT NULL DEFAULT '',
+        generated_by TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        UNIQUE (ledger_id, statement_number)
+      );
+      CREATE INDEX IF NOT EXISTS idx_ar_customer_statements_customer
+        ON ar_customer_statements(ledger_id, customer_id, period_end DESC);
+
+      CREATE TABLE IF NOT EXISTS ar_dunning_schedules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL DEFAULT 1,
+        schedule_code TEXT NOT NULL,
+        escalation_level INTEGER NOT NULL CHECK (escalation_level BETWEEN 1 AND 10),
+        days_overdue INTEGER NOT NULL CHECK (days_overdue >= 0),
+        channel TEXT NOT NULL CHECK (channel IN ('EMAIL', 'LETTER', 'PHONE', 'OTHER')),
+        template_ref TEXT NOT NULL DEFAULT '',
+        active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+        created_by TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+        UNIQUE (ledger_id, schedule_code)
+      );
+
+      CREATE TABLE IF NOT EXISTS ar_customer_communications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ledger_id INTEGER NOT NULL DEFAULT 1,
+        customer_id INTEGER NOT NULL REFERENCES ar_customers(id) ON DELETE RESTRICT,
+        invoice_id INTEGER REFERENCES ar_invoices(id) ON DELETE RESTRICT,
+        dispute_id INTEGER REFERENCES ar_disputes(id) ON DELETE RESTRICT,
+        statement_id INTEGER REFERENCES ar_customer_statements(id) ON DELETE RESTRICT,
+        payment_plan_id INTEGER REFERENCES ar_payment_plans(id) ON DELETE RESTRICT,
+        dunning_schedule_id INTEGER REFERENCES ar_dunning_schedules(id) ON DELETE RESTRICT,
+        communication_type TEXT NOT NULL CHECK (communication_type IN ('STATEMENT', 'DUNNING', 'REMINDER', 'DISPUTE', 'PAYMENT_PLAN')),
+        channel TEXT NOT NULL CHECK (channel IN ('EMAIL', 'LETTER', 'PHONE', 'OTHER')),
+        escalation_level INTEGER NOT NULL DEFAULT 0,
+        period_key TEXT NOT NULL DEFAULT '',
+        subject TEXT NOT NULL DEFAULT '',
+        body_summary TEXT NOT NULL DEFAULT '',
+        idempotency_key TEXT NOT NULL UNIQUE,
+        status TEXT NOT NULL DEFAULT 'QUEUED' CHECK (status IN ('QUEUED', 'SENT', 'DELIVERED', 'FAILED')),
+        provider_reference TEXT NOT NULL DEFAULT '',
+        failure_reason TEXT NOT NULL DEFAULT '',
+        attempted_at TEXT,
+        delivered_at TEXT,
+        actor_id TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_ar_communications_customer
+        ON ar_customer_communications(ledger_id, customer_id, created_at DESC);
 
       CREATE TABLE IF NOT EXISTS ar_bad_debt_provisions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -727,6 +840,19 @@ export function ensureReceivablesSchema(db) {
     }
     const paymentPlanColumns = new Set(db.prepare('PRAGMA table_info(ar_payment_plans)').all().map((column) => column.name));
     if (!paymentPlanColumns.has('prepared_by')) db.exec("ALTER TABLE ar_payment_plans ADD COLUMN prepared_by TEXT NOT NULL DEFAULT '';");
+    for (const [column, declaration] of [['defaulted_at', 'TEXT'], ['updated_at', 'TEXT']]) {
+      if (!paymentPlanColumns.has(column)) db.exec(`ALTER TABLE ar_payment_plans ADD COLUMN ${column} ${declaration};`);
+    }
+    const installmentColumns = new Set(db.prepare('PRAGMA table_info(ar_payment_plan_installments)').all().map((column) => column.name));
+    for (const [column, declaration] of [
+      ['paid_at', 'TEXT'],
+      ['receipt_id', 'INTEGER'],
+      ['paid_cents', 'INTEGER'],
+      ['adjustment_reason', "TEXT NOT NULL DEFAULT ''"],
+      ['adjusted_at', 'TEXT'],
+    ]) {
+      if (!installmentColumns.has(column)) db.exec(`ALTER TABLE ar_payment_plan_installments ADD COLUMN ${column} ${declaration};`);
+    }
     const provisionColumns = new Set(db.prepare('PRAGMA table_info(ar_bad_debt_provisions)').all().map((column) => column.name));
     for (const [column, declaration] of [['journal_entry_id', 'INTEGER'], ['posted_at', 'TEXT']]) {
       if (!provisionColumns.has(column)) db.exec(`ALTER TABLE ar_bad_debt_provisions ADD COLUMN ${column} ${declaration};`);

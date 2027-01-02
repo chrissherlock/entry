@@ -95,12 +95,14 @@ export const SATELLITE_WORKBENCH_SPECS = Object.freeze({
   receivables: {
     ctaLabel: '+ Raise Invoice',
     secondaryCtaLabel: '+ New Customer',
-    primaryEndpoints: ['/receivables/api/v1/invoices', '/receivables/api/v1/customers'],
+    primaryEndpoints: ['/receivables/api/v1/invoices', '/receivables/api/v1/customers', '/receivables/api/v1/communications'],
     listKeys: ['invoices', 'items'],
     secondaryKeys: ['customers'],
+    tertiaryKeys: ['communications', 'statements', 'items'],
     tabs: [
       { id: 'primary', label: 'Customer Invoices & Credit Notes' },
       { id: 'secondary', label: 'Customers & Credit Exposure' },
+      { id: 'tertiary', label: 'Collections & Communications' },
     ],
     controlNote: 'Credit-limit & cash-application SoD enforced; GL postings flow exclusively through Entry.Books.',
     previewJournal: [
@@ -249,7 +251,7 @@ export async function renderSatelliteWorkbench(root, capPayload, moduleKey) {
 
   const primaryList = extractList(responses[0], spec.listKeys);
   const secondaryList = responses[1] ? extractList(responses[1], spec.secondaryKeys || ['items', 'alerts']) : [];
-  const tertiaryList = responses[2] ? extractList(responses[2], ['batches', 'paymentBatches', 'items']) : [];
+  const tertiaryList = responses[2] ? extractList(responses[2], spec.tertiaryKeys || ['batches', 'paymentBatches', 'items']) : [];
 
   const totalAmountCents = primaryList.reduce(
     (sum, item) =>

@@ -2912,6 +2912,43 @@ export function createLedgerEventsService(db, ledger) {
       ];
     }
 
+    if (eventType === 'AR_CASH_APPLICATION_REVERSED') {
+      const unappliedAcc = payload.unappliedCashAccountId
+        ? resolveAccountByIdOrFallback(ledgerId, payload.unappliedCashAccountId, ['liability'], null, 'Unapplied Customer Cash Account')
+        : ledger.listAccounts(ledgerId).find((account) =>
+            !account.isArchived && account.type === 'liability' &&
+            /unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(`${account.code} ${account.name}`)
+          );
+      if (!unappliedAcc || !/unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(`${unappliedAcc.code} ${unappliedAcc.name}`)) {
+        throw new LedgerError('Configure an Unapplied Customer Cash liability account before reversing receipt applications.', 422, 'AR_UNAPPLIED_CASH_ACCOUNT_REQUIRED', { nonRetryable: true });
+      }
+      const arAcc = resolveAccountByIdOrFallback(ledgerId, payload.arAccountId, ['asset'], /accounts?\s+receivable|trade\s+debtors/i, 'Accounts Receivable Control Account');
+      return [
+        { accountId: arAcc.id, debit: amountDec, credit: '0' },
+        { accountId: unappliedAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
+    if (eventType === 'AR_CASH_RECEIPT_REVERSED') {
+      const accounts = ledger.listAccounts(ledgerId).filter((account) => !account.isArchived);
+      const cashAcc = payload.cashClearingAccountId
+        ? resolveAccountByIdOrFallback(ledgerId, payload.cashClearingAccountId, ['asset'], null, 'AR Cash Clearing Account')
+        : accounts.find((account) => account.type === 'asset' &&
+            /ar cash clearing|unapplied cash clearing|undeposited funds/i.test(`${account.code} ${account.name}`));
+      const unappliedAcc = payload.unappliedCashAccountId
+        ? resolveAccountByIdOrFallback(ledgerId, payload.unappliedCashAccountId, ['liability'], null, 'Unapplied Customer Cash Account')
+        : accounts.find((account) => account.type === 'liability' &&
+            /unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(`${account.code} ${account.name}`));
+      if (!cashAcc || !/ar cash clearing|unapplied cash clearing|undeposited funds/i.test(`${cashAcc.code} ${cashAcc.name}`) ||
+          !unappliedAcc || !/unapplied customer cash|unapplied customer receipts|customer receipts unapplied|unapplied receipts/i.test(`${unappliedAcc.code} ${unappliedAcc.name}`)) {
+        throw new LedgerError('Configure AR-owned cash-clearing and unapplied-customer-cash control accounts before reversing receipts.', 422, 'AR_CASH_CLEARING_ACCOUNT_REQUIRED', { nonRetryable: true });
+      }
+      return [
+        { accountId: unappliedAcc.id, debit: amountDec, credit: '0' },
+        { accountId: cashAcc.id, debit: '0', credit: amountDec },
+      ];
+    }
+
     if (eventType === 'AR_BAD_DEBT_PROVISION') {
       const expenseAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense'], /bad\s+debt|doubtful\s+debt|impairment/i, 'Bad Debt Expense Account');
       const allowanceAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /allowance\s+for\s+doubtful|bad\s+debt\s+allowance/i, 'Allowance for Doubtful Accounts');

@@ -32,6 +32,7 @@ export function resolveRequestLedger(db, requestContext, createLedgerFactory = c
 export function createLedgerEventsRouter({
   resolveDb,
   ledger,
+  tax = null,
   audit,
   requireAuth,
   requirePermission,
@@ -39,6 +40,107 @@ export function createLedgerEventsRouter({
   resolveAuthorizedLedgerId,
 }) {
   const router = Router();
+
+  router.post('/module-metadata/resolve', requireAuth, (req, res) => {
+    const body = req.body ?? {};
+    const idempotencyKey = String(req.headers['idempotency-key'] || body.idempotencyKey || '').trim();
+    const sourceModuleGuid = String(req.headers['x-module-guid'] || body.sourceModuleGuid || '').trim();
+    const producerModule = 'entry.books.ar';
+    const rawSecurityEnvelope = req.headers[CROSS_MODULE_ENVELOPE_HEADER];
+    const hmacValid = verifyModuleDispatchHeader(req.headers['x-entry-module-auth'], {
+      moduleKey: producerModule,
+      moduleGuid: sourceModuleGuid,
+      idempotencyKey,
+    });
+    if (!hmacValid) {
+      return res.status(403).json({
+        error: 'Valid Entry.Receivables X-Entry-Module-Auth HMAC proof is required for Books metadata.',
+        code: 'UNTRUSTED_RECEIVABLES_PRODUCER',
+      });
+    }
+    const candidateLedgerId = Number(body.ledgerId);
+    if (!Number.isSafeInteger(candidateLedgerId) || candidateLedgerId <= 0) {
+      return res.status(400).json({ error: 'ledgerId must be a positive integer.', code: 'INVALID_LEDGER_ID' });
+    }
+    const targetLedgerId = resolveAuthorizedLedgerId
+      ? resolveAuthorizedLedgerId(req.user, candidateLedgerId)
+      : getLedgerId(req);
+    if (Number(targetLedgerId) !== candidateLedgerId) {
+      return res.status(403).json({
+        error: 'The requested Receivables metadata ledger scope is not authorized.',
+        code: 'BOOKS_METADATA_SCOPE_FORBIDDEN',
+      });
+    }
+    const entityId = String(body.entityId || '').trim();
+    if (!entityId) {
+      return res.status(400).json({ error: 'entityId is required.', code: 'BOOKS_METADATA_ENTITY_REQUIRED' });
+    }
+    if (req.headers['x-entity-id'] && String(req.headers['x-entity-id']).trim() !== entityId) {
+      return res.status(403).json({
+        error: 'Requested metadata entity does not match the request entity scope.',
+        code: 'BOOKS_METADATA_SCOPE_FORBIDDEN',
+      });
+    }
+    if (req.context?.activeEntityId && String(req.context.activeEntityId).trim() !== entityId) {
+      return res.status(403).json({
+        error: 'Requested metadata entity does not match the active entity context.',
+        code: 'BOOKS_METADATA_SCOPE_FORBIDDEN',
+      });
+    }
+    const pepDecision = evaluateCrossModuleAuthority({
+      envelopeHeader: rawSecurityEnvelope || '',
+      expectedRecipientModule: 'entry.books',
+      expectedCapability: 'books:metadata:read',
+      producerModule,
+      producerGuid: sourceModuleGuid,
+      idempotencyKey,
+      tenantErpGuid: req.identityContext?.tenantErpGuid || req.system?.erpGuid || body.tenantErpGuid || '',
+      ledgerId: candidateLedgerId,
+      transport: 'async',
+      allowLegacyV1: false,
+    });
+    if (!pepDecision.allowed) {
+      return res.status(403).json({ error: pepDecision.reason, code: pepDecision.code || 'UNTRUSTED_RECEIVABLES_PRODUCER' });
+    }
+    const taxCodes = body.taxCodes === undefined ? [] : body.taxCodes;
+    if (!Array.isArray(taxCodes) || taxCodes.length > 100 || taxCodes.some((code) => typeof code !== 'string' || !code.trim())) {
+      return res.status(400).json({ error: 'taxCodes must be an array of at most 100 non-empty strings.', code: 'INVALID_TAX_CODES' });
+    }
+    const effectiveDate = body.effectiveDate
+      ? String(body.effectiveDate)
+      : new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate) || Number.isNaN(new Date(`${effectiveDate}T00:00:00.000Z`).getTime())) {
+      return res.status(400).json({ error: 'effectiveDate must be a valid YYYY-MM-DD date.', code: 'INVALID_TAX_EFFECTIVE_DATE' });
+    }
+    try {
+      const db = resolveDb(req);
+      const requestLedger = resolveRequestLedger(db, req.ctx);
+      const activeLedger = requestLedger.resolveLedger(candidateLedgerId);
+      if (!activeLedger || Number(activeLedger.id) !== candidateLedgerId) {
+        return res.status(404).json({ error: 'Books ledger was not found.', code: 'LEDGER_NOT_FOUND' });
+      }
+      if (!tax || typeof tax.getTaxCodeVersion !== 'function') {
+        return res.status(503).json({ error: 'Books tax metadata service is unavailable.', code: 'BOOKS_TAX_METADATA_UNAVAILABLE' });
+      }
+      const taxVersions = {};
+      for (const code of [...new Set(taxCodes.map((value) => value.trim()))]) {
+        const snapshot = tax.getTaxCodeVersion(candidateLedgerId, code, effectiveDate);
+        taxVersions[code.toUpperCase()] = snapshot || null;
+      }
+      return res.json({
+        ledgerId: candidateLedgerId,
+        entityId,
+        effectiveDate,
+        functionalCurrency: String(activeLedger.currency || '').toUpperCase(),
+        taxVersions,
+      });
+    } catch (error) {
+      if (Number.isInteger(error?.status) && error?.code) {
+        return res.status(error.status).json({ error: error.message, code: error.code });
+      }
+      return res.status(503).json({ error: 'Books metadata could not be resolved.', code: 'BOOKS_METADATA_UNAVAILABLE' });
+    }
+  });
 
   router.get('/ledger-events/types', requireAuth, (_req, res) => {
     res.json({ eventTypes: SUPPORTED_LEDGER_EVENT_TYPES });

@@ -353,11 +353,21 @@ const MODULE_GOVERNANCE = Object.freeze({
     runtimeFactory: 'createReceivablesApp',
     runtimeVariable: 'receivablesApp',
     capabilityCompleteness: Object.freeze({
-      status: 'partial',
+      status: 'implemented',
       source: 'docs/specs/accounting-posting-rules-register.md',
-      scope: 'Invoice, adjustment, cash application and remaining collections workflows.',
+      scope: 'Customer credit and hierarchies, invoices and tax-provenance adjustments, receipts and reversal/reapplication, dunning and communications, disputes, statements, payment plans, write-offs/provisions, aging and DSO/CEI/BQI/collection metrics, action-level route authority, and published authenticated Books metadata APIs. Projects billing hand-off remains #1117; FX remains #126; external email provider transport remains extension work.',
     }),
-    verification: Object.freeze({ status: 'unverified', evidence: Object.freeze([]) }),
+    verification: Object.freeze({
+      status: 'verified',
+      evidence: Object.freeze([
+        'docs/specs/modules/entry-receivables.md',
+        'test/integration/modules/receivables/receivables-module.test.js',
+        'test/integration/modules/receivables/receivables-http.test.js',
+        'test/integration/modules/receivables/receivables-lifecycle-completion.test.js',
+        'test/integration/cross-module/receivables-books-metadata-api.test.js',
+        'test/integration/cross-module/receivables-books-reconciliation-tenant.test.js',
+      ]),
+    }),
   },
   'entry.books.ap': {
     apiVersion: 'v1',

@@ -1476,6 +1476,7 @@ export function createApp(dbOrCatalog, options = {}) {
       resolveDb: (req) =>
         req.ctx?.db || ctxStore.getStore()?.db || fallbackCtx?.db || (isMultiDb ? null : dbOrCatalog),
       ledger,
+      tax,
       audit,
       requireAuth,
       requirePermission,
@@ -2941,7 +2942,10 @@ export function createApp(dbOrCatalog, options = {}) {
     ...producerIdentityOpts,
     resolveProjectsService: (req) => projectsApp.getServiceForRequest(req),
   });
-  const receivablesApp = createReceivablesApp(producerIdentityOpts);
+  const receivablesAppOpts = { ...producerIdentityOpts };
+  delete receivablesAppOpts.resolveEntryLedger;
+  delete receivablesAppOpts.resolveEntryTax;
+  const receivablesApp = createReceivablesApp(receivablesAppOpts);
   const taxApp = createTaxApp(erpAppOpts);
   const investmentsApp = createInvestmentsApp(producerIdentityOpts);
   const leasingApp = createLeasingRouter({
