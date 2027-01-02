@@ -517,3 +517,7 @@ The outbound webhook path crosses Entry's trust boundary. Current source review 
 ### Route-level authorisation adoption (#1137, 2027-01-02)
 
 All 11 satellite module routers now invoke module-owned route-authority policies before route handlers. Every `/api/v1` route maps to a canonical Permission DAG capability node or an explicit documented exception. The Books core route families retain mapped action permissions and machine-producer boundaries. The complete matrix and drift test are in `docs/security/route-authorisation-matrix.md` and `test/contracts/security/module-route-authority-coverage.test.js`.
+
+### Messaging transport security boundary (ADR-0040)
+
+Broker-independent messaging contracts and conditional broker decisions are recorded in [Cross-Module Messaging Architecture](cross-module-messaging-architecture.md) and [ADR-0040](../adr/0040-broker-independent-messaging-architecture.md). Transport never grants authority. Closed security and provenance contracts continue to apply for every transport.

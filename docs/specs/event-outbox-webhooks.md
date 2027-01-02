@@ -35,3 +35,7 @@ The approved policy is implemented in `src/models/integrations/webhook-destinati
 - **Evidence:** `test/integration/books/webhook-destination-policy.test.js` covers IPv4/IPv6 ranges, malformed URLs, credentials, DNS resolution, mixed public and private results, host allowlists, local development exceptions, creation-time rejection, dispatch-time DNS rebinding, redirect refusal and dead-letter preservation. `test/integration/books/outbox-webhooks.test.js` retains transactional outbox, signature, retry, replay and rotation coverage.
 
 Subscription create, rotate and revoke audit attribution remains owned by #1103.
+
+## Messaging architecture boundary
+
+External webhook delivery is a distinct external notification channel. Module-to-module durable delivery follows the transactional outbox architecture in [Cross-Module Messaging Architecture](cross-module-messaging-architecture.md) and [ADR-0040](../adr/0040-broker-independent-messaging-architecture.md).
