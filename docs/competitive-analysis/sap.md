@@ -136,7 +136,7 @@ Do not create new remediation issues from this assessment until each proposed ga
 
 ## 9. Entry source-backed capability assessment
 
-The shared [Entry source-backed capability audit](entry-capability-audit.md) is the authoritative Entry evidence baseline for this comparison. It is pinned to main commit `2300ccb185e02f857a942f8afad82e026290a407` (2 January 2027).
+The shared [Entry source-backed capability audit](entry-capability-audit.md) is the authoritative Entry evidence baseline for this comparison. It is pinned to main commit `a6e8f4e40ce25bf3d95947e21772089ae403e3e3` (2 January 2027).
 
 The current registry records 13 canonical identity/governance entries: Entry.Core, Books and eleven operational domains. Only Stock and Loans are currently classified as implemented/verified at module level; the other eleven entries are partial/unverified. This does not mean only two domains have working features: Books, AR, AP, Treasury, Assets, Projects, Payroll, Leases, Investments and Tax all have concrete source-backed workflows and test inventories, but their full module scope is not verified.
 
@@ -185,3 +185,10 @@ A critical qualification applies to the Books comparison. Entry's own [IFRS & AA
 This materially limits any claim of parity with SAP Finance for statutory reporting, consolidation, financial statement presentation and disclosure. In particular, Entry's Australian AASB 1060 Tier 2 Simplified Disclosure capability is classified as non-conformant; this is a major gap for an Australian SME proposition. Relevant remediation is already owned by #1337 and its children, including #1338–#1365 and #1378–#1382. Do not create duplicate standards issues from this competitor assessment.
 
 The comparison is about product capability, not a claim that every SAP deployment is automatically compliant. SAP configuration, jurisdictional content, licensed products and customer implementation determine the actual reporting outcome.
+
+
+### Business-action lineage and audit-report update
+
+Current main `a6e8f4e40ce25bf3d95947e21772089ae403e3e3` now includes [ADR-0041](../adr/0041-business-action-lineage-registry-and-report.md) and the durable [Business Action Lineage and Reporting](../specs/business-action-lineage-and-reporting.md) contract. Entry has a root Business Action ID, append-only evidence pointers, shared Books outbox propagation, a read-only report engine, report-generation audit, per-evidence permission/access-tier filtering and an audit-trail **View action report** entry point.
+
+This improves Entry's audit traceability and access-aware reporting position. However, #1127 remains open at 4/5 verified gates: the final mounted module-to-Books end-to-end proof is not yet established. The existing report test manually inserts synthetic in-memory evidence and is not a mounted business workflow. Treat this as implemented report infrastructure with end-to-end coverage still pending, not universal workflow parity.
