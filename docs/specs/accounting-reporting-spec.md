@@ -15,9 +15,9 @@ Entry implements **double-entry bookkeeping** supporting **accrual** (default) a
 - **Period Controls & Immutability:** Locked periods block backdated mutations (`423 Locked`), corrections require explicit reversing entries (`voidJournalEntry`), and Year-End Close rolls net income/loss into Retained Earnings (`3200`) while locking the closed fiscal year.
 
 ### Explicit Exclusions / Non-Claims
-Entry does **not** claim full statutory compliance with all disclosure rules of US GAAP (ASC), IFRS, or AASB. Specifically out of scope today:
+Entry does **not** claim full statutory compliance with all disclosure rules of US GAAP (ASC), IFRS, or AASB. For the authoritative standard-by-standard compliance baseline, live defects, and remediation issue ownership, see the [IFRS & AASB Conformance Specification](ifrs-and-aasb-conformance.md). Specifically out of scope today:
 - Multi-entity intercompany eliminations and consolidated group statements (planned Phase 5; see [ADR-0002](../adr/0002-accounting-entity-and-ledger-boundaries.md)).
-- Complex statutory note disclosures (e.g., ASC 842 / IFRS 16 lease right-of-use amortisation beyond novated leases, deferred tax asset/liability provisioning under IAS 12 / ASC 740, stock-based compensation, earnings per share).
+- Complex statutory note disclosures (e.g., full IFRS 16 / AASB 16 lessor, sale-and-leaseback, and asset-class disclosures beyond core commercial/novated lessee schedules; deferred tax asset/liability provisioning under IAS 12 / ASC 740; AASB 1060 Tier 2 Simplified Disclosures; AASB 1054 Australian Additional Disclosures; stock-based compensation; earnings per share).
 - Automated statutory filing submission to regulators.
 
 ---
