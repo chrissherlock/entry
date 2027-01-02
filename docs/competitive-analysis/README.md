@@ -20,6 +20,7 @@ It is not a commitment to reproduce every feature offered by another vendor. Com
 
 - [SAP Business Suite](sap.md) — broad enterprise application portfolio, including Cloud ERP, finance, spend management, supply chain, HCM, customer experience, data, platform, AI and industry solutions.
 - [Oracle NetSuite](oracle-netsuite.md) — unified cloud business-management suite spanning ERP/financials, global business management, CRM, commerce, professional services automation, inventory, procurement, supply chain and analytics.
+- [ERP market landscape](market-landscape.md) — cross-market screening of major global and Australian ERP product families, including Microsoft, MYOB Acumatica, Pronto Xi, Sage, Odoo, TechnologyOne, Epicor, Infor, IFS, Workday and Oracle Fusion.
 
 Each assessment is a dated snapshot. All competitor assessments must use the shared [Entry source-backed capability audit](entry-capability-audit.md) rather than repeating or inventing Entry implementation claims. Vendor portfolios, packaging, editions, regional availability and product names change; every review must identify its assessment date and source set.
 
