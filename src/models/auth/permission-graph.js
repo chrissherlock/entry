@@ -239,7 +239,7 @@ export const CAPABILITY_REGISTRY = Object.freeze({
   'payables:batch:lookup': node('payables:batch:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
   'payables:batch:read': node('payables:batch:read', { kind: 'read', controlRole: 'observer', uiSlots: ['payables.tab.batches'] }),
   'payables:batch:draft': node('payables:batch:draft', { kind: 'write', controlRole: 'maker', uiSlots: ['payables.action.draft_batch'] }),
-  'payables:batch:release': node('payables:batch:release', { kind: 'approve', controlRole: 'releaser', uiSlots: ['payables.action.release_batch'] }),
+  'payables:batch:release': node('payables:batch:release', { kind: 'approve', controlRole: 'checker', uiSlots: ['payables.action.release_batch'] }),
   // Books outbox delivery release is separate from payment-batch release authority.
   'payables:outbox:lookup': node('payables:outbox:lookup', { kind: 'lookup', controlRole: 'observer', backendOnly: true }),
   'payables:outbox:read': node('payables:outbox:read', { kind: 'read', controlRole: 'observer', backendOnly: true }),
@@ -653,11 +653,11 @@ function mapModuleGrantToDirectCapabilities(moduleKey, grant = {}) {
 
   // Domain-role specific least-privilege mappings
   if (moduleKey === 'payables' && domainRole === 'ap_clerk') {
-    ['payables:bill:create', 'payables:bill:edit', 'payables:batch:draft', 'payables:supplier:read'].forEach((k) => keys.add(k));
+    ['payables:supplier:manage', 'payables:supplier:read', 'payables:bill:read', 'payables:bill:create', 'payables:bill:edit', 'payables:batch:read', 'payables:batch:draft'].forEach((k) => keys.add(k));
     return [...keys];
   }
   if (moduleKey === 'payables' && domainRole === 'ap_approver') {
-    ['payables:bill:approve', 'payables:batch:read'].forEach((k) => keys.add(k));
+    ['payables:bill:approve', 'payables:batch:read', 'payables:batch:release'].forEach((k) => keys.add(k));
     return [...keys];
   }
   if (moduleKey === 'treasury' && domainRole === 'cash_handler') {
