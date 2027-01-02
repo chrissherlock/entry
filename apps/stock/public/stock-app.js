@@ -176,11 +176,12 @@ async function loadCapabilities() {
   if (!res.ok) return false;
   const data = await res.json();
   capabilitySet = new Set(Array.isArray(data.capabilities) ? data.capabilities : []);
-  const canPostBooksJournal = capabilitySet.has('books:journal:create');
-  if (itemToggleButton) itemToggleButton.hidden = !canPostBooksJournal;
-  if (movementToggleButton) movementToggleButton.hidden = !canPostBooksJournal;
-  if (legacyPostingHelp) legacyPostingHelp.hidden = canPostBooksJournal;
-  return canPostBooksJournal;
+  const canManageItems = capabilitySet.has('stock:item:manage');
+  const canRecordMovement = capabilitySet.has('stock:movement:create');
+  if (itemToggleButton) itemToggleButton.hidden = !canManageItems;
+  if (movementToggleButton) movementToggleButton.hidden = !canRecordMovement;
+  if (legacyPostingHelp) legacyPostingHelp.hidden = canManageItems && canRecordMovement;
+  return canManageItems || canRecordMovement;
 }
 
 async function reverseMovement(movementId, { reversalDate, reason } = {}) {
@@ -220,7 +221,7 @@ async function init() {
   els.moveDate.value = new Date().toISOString().slice(0, 10);
   syncMovementFields();
   try {
-    const canPostBooksJournal = await loadCapabilities();
+    const canManageStock = await loadCapabilities();
     const statusRes = await fetch('/stock/api/v1/status', { credentials: 'same-origin' });
     if (statusRes.status === 401) {
       window.location.replace('/');
@@ -232,7 +233,7 @@ async function init() {
       return;
     }
 
-    if (canPostBooksJournal) {
+    if (canManageStock) {
       const accRes = await fetch('/api/v1/accounts', { credentials: 'same-origin' });
       const accData = await accRes.json().catch(() => ({}));
       const accounts = (accData.accounts || []).filter((a) => !a.isArchived);

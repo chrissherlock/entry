@@ -57,6 +57,34 @@ export function ensureStockAppSchema(db) {
       ON inventory_items(ledger_id, is_active, sku);
     CREATE INDEX IF NOT EXISTS idx_inventory_movements_item
       ON inventory_movements(item_id, movement_date, id);
+
+    CREATE TABLE IF NOT EXISTS stock_stocktake_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ledger_id INTEGER NOT NULL,
+      item_id INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE RESTRICT,
+      status TEXT NOT NULL DEFAULT 'OPEN_COUNT'
+        CHECK (status IN ('OPEN_COUNT', 'PENDING_APPROVAL', 'POSTED', 'CANCELLED')),
+      counted_quantity REAL,
+      variance_quantity REAL,
+      variance_cents INTEGER,
+      unit_cost_cents INTEGER,
+      movement_date TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      submitted_by TEXT,
+      submitted_at TEXT,
+      approved_by TEXT,
+      approved_at TEXT,
+      rejected_by TEXT,
+      rejected_at TEXT,
+      rejection_reason TEXT NOT NULL DEFAULT '',
+      posted_movement_id INTEGER,
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_stock_stocktake_sessions_ledger
+      ON stock_stocktake_sessions(ledger_id, item_id, status, id);
+
     CREATE TABLE IF NOT EXISTS stock_inventory_outbox (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       idempotency_key TEXT NOT NULL UNIQUE,

@@ -10,7 +10,7 @@
  */
 
 import crypto from 'node:crypto';
-import { withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
+import { HttpError, withTransaction, utcNowIso } from '../../packages/shared-runtime/index.js';
 import { attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 
 export function convertPackToUnits({ packs = 1, packSizeUnits = 1, totalCostCents = 0 } = {}) {
@@ -176,15 +176,16 @@ export function createConsumablesService(db) {
     const cleanDate = String(movementDate).slice(0, 10);
 
     return withTransaction(db, () => {
-      // FIFO / FEFO depletion: earliest expiry first, then earliest received
+      // FEFO depletion: earliest non-expired expiry first, then earliest received.
       const batches = db
         .prepare(`
           SELECT id, units_remaining AS unitsRemaining, unit_cost_microcents AS unitCostMicrocents
           FROM stock_batches
           WHERE consumable_item_id = ? AND units_remaining > 0
+            AND (expiry_date IS NULL OR expiry_date >= ?)
           ORDER BY CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END, expiry_date ASC, received_date ASC, id ASC
         `)
-        .all(item.id);
+        .all(item.id, cleanDate);
 
       let remainingToConsume = qty;
       let totalMicrocents = 0n;
@@ -194,6 +195,13 @@ export function createConsumablesService(db) {
         db.prepare('UPDATE stock_batches SET units_remaining = units_remaining - ? WHERE id = ?').run(take, b.id);
         totalMicrocents += BigInt(take) * BigInt(b.unitCostMicrocents);
         remainingToConsume -= take;
+      }
+      if (remainingToConsume > 0) {
+        throw new HttpError(
+          `Cannot consume ${qty} units of ${item.name} on ${cleanDate}: expired batches are excluded and unexpired stock is ${qty - remainingToConsume}.`,
+          409,
+          'STOCK_CONSUMABLE_EXPIRED_EXCLUSION'
+        );
       }
 
       const valueCents = Number((totalMicrocents + 5000n) / 10000n);

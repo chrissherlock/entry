@@ -54,6 +54,15 @@ export function createStockApp({
   const requireStockItemViewer = typeof requireSubrole === 'function'
     ? requireSubrole('stock:item:viewer')
     : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
+  const requireStockItemAdmin = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:item:administrator')
+    : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
+  const requireStockMovementRecorder = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:movement:recorder')
+    : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
+  const requireStockMovementApprover = typeof requireSubrole === 'function'
+    ? requireSubrole('stock:movement:approver')
+    : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
   const requireStockMovementViewer = typeof requireSubrole === 'function'
     ? requireSubrole('stock:movement:viewer')
     : (_req, res) => res.status(503).json({ error: 'Stock subrole authorisation is unavailable.', code: 'STOCK_SUBROLE_GUARD_UNAVAILABLE' });
@@ -248,7 +257,7 @@ export function createStockApp({
     });
   });
 
-  router.post('/api/v1/items', requireAuth, requirePermission('journal.create'), (req, res) => {
+  router.post('/api/v1/items', requireAuth, requireStockItemAdmin, (req, res) => {
     const ctx = getStockContext(req);
     const ledgerId = requireAuthorizedLedgerId(req);
     const item = ctx.service.createInventoryItem(req.body ?? {}, ledgerId, req.user);
@@ -264,7 +273,7 @@ export function createStockApp({
     res.status(201).json({ item });
   });
 
-  router.post('/api/v1/items/:id/purchase', requireAuth, requirePermission('journal.create'), async (req, res) => {
+  router.post('/api/v1/items/:id/purchase', requireAuth, requireStockMovementRecorder, async (req, res) => {
     const ctx = getStockContext(req);
     try {
       const ledgerId = requireAuthorizedLedgerId(req);
@@ -275,7 +284,7 @@ export function createStockApp({
     }
   });
 
-  router.post('/api/v1/items/:id/sale', requireAuth, requirePermission('journal.create'), async (req, res) => {
+  router.post('/api/v1/items/:id/sale', requireAuth, requireStockMovementRecorder, async (req, res) => {
     const ctx = getStockContext(req);
     try {
       const ledgerId = requireAuthorizedLedgerId(req);
@@ -286,7 +295,7 @@ export function createStockApp({
     }
   });
 
-  router.post('/api/v1/items/:id/count', requireAuth, requirePermission('journal.create'), async (req, res) => {
+  router.post('/api/v1/items/:id/count', requireAuth, requireStockMovementRecorder, async (req, res) => {
     const ctx = getStockContext(req);
     try {
       const ledgerId = requireAuthorizedLedgerId(req);
@@ -335,29 +344,110 @@ export function createStockApp({
     res.json({ movements: ctx.service.listInventoryMovements(req.params.id, ledgerId) });
   });
 
+  // Stocktake session state machine: OPEN_COUNT -> PENDING_APPROVAL -> POSTED / recount.
+  router.post('/api/v1/stocktakes', requireAuth, requireStockMovementRecorder, (req, res) => {
+    try {
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const ctx = getStockContext(req);
+      const stocktake = ctx.service.createStocktakeSession(req.body?.itemId, {
+        movementDate: req.body?.movementDate,
+        notes: req.body?.notes,
+      }, ledgerId, req.user);
+      res.status(201).json({ stocktake });
+    } catch (err) {
+      res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_STOCKTAKE_FAILED' });
+    }
+  });
+
+  router.get('/api/v1/stocktakes', requireAuth, requireStockMovementViewer, (req, res) => {
+    const ledgerId = requireAuthorizedLedgerId(req);
+    const ctx = getStockContext(req);
+    res.json({ stocktakes: ctx.service.listStocktakeSessions({ itemId: req.query.itemId, status: req.query.status }, ledgerId) });
+  });
+
+  router.get('/api/v1/stocktakes/:id', requireAuth, requireStockMovementViewer, (req, res) => {
+    try {
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const ctx = getStockContext(req);
+      res.json({ stocktake: ctx.service.getStocktakeSession(req.params.id, ledgerId) });
+    } catch (err) {
+      res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_STOCKTAKE_FAILED' });
+    }
+  });
+
+  router.post('/api/v1/stocktakes/:id/count', requireAuth, requireStockMovementRecorder, (req, res) => {
+    try {
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const ctx = getStockContext(req);
+      const stocktake = ctx.service.submitStocktakeCount(req.params.id, req.body ?? {}, ledgerId, req.user);
+      res.json({ stocktake });
+    } catch (err) {
+      res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_STOCKTAKE_FAILED' });
+    }
+  });
+
+  router.post('/api/v1/stocktakes/:id/reject', requireAuth, requireStockMovementApprover, (req, res) => {
+    try {
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const ctx = getStockContext(req);
+      const stocktake = ctx.service.rejectStocktakeCount(req.params.id, { reason: req.body?.reason }, ledgerId, req.user);
+      res.json({ stocktake });
+    } catch (err) {
+      res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_STOCKTAKE_FAILED' });
+    }
+  });
+
+  router.post('/api/v1/stocktakes/:id/cancel', requireAuth, requireStockMovementRecorder, (req, res) => {
+    try {
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const ctx = getStockContext(req);
+      const stocktake = ctx.service.cancelStocktakeSession(req.params.id, { reason: req.body?.reason }, ledgerId, req.user);
+      res.json({ stocktake });
+    } catch (err) {
+      res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_STOCKTAKE_FAILED' });
+    }
+  });
+
+  router.post('/api/v1/stocktakes/:id/approve', requireAuth, requireStockMovementApprover, async (req, res) => {
+    try {
+      const ledgerId = requireAuthorizedLedgerId(req);
+      const ctx = getStockContext(req);
+      const result = ctx.service.approveStocktakeVariance(
+        req.params.id,
+        { idempotencyKey: req.headers['idempotency-key'] },
+        ledgerId,
+        req.user
+      );
+      if (!result.posting) return res.status(200).json(result);
+      return await finishInventoryOperation(req, ctx, ledgerId, result, res);
+    } catch (err) {
+      return res.status(Number(err?.status) || 500).json({ error: err.message, code: err.code || 'STOCK_STOCKTAKE_FAILED' });
+    }
+  });
+
   // Layer 3: Consumables & Supplies (BUSINESS & PERSONAL)
-  router.post('/api/v1/consumables', requireAuth, (req, res) => {
+  router.post('/api/v1/consumables', requireAuth, requireStockItemAdmin, (req, res) => {
     const ctx = getStockContext(req);
     const svc = createConsumablesService(ctx.stockDb);
     const item = svc.createConsumableItem(req.body ?? {});
     res.status(201).json({ item });
   });
 
-  router.post('/api/v1/consumables/:id/purchase', requireAuth, (req, res) => {
+  router.post('/api/v1/consumables/:id/purchase', requireAuth, requireStockMovementRecorder, (req, res) => {
     const ctx = getStockContext(req);
     const svc = createConsumablesService(ctx.stockDb);
     const result = svc.recordPackPurchase({ ...(req.body ?? {}), itemId: req.params.id, actor: req.user });
     res.status(201).json(result);
   });
 
-  router.post('/api/v1/consumables/:id/consume', requireAuth, (req, res) => {
+  router.post('/api/v1/consumables/:id/consume', requireAuth, requireStockMovementRecorder, (req, res) => {
     const ctx = getStockContext(req);
     const svc = createConsumablesService(ctx.stockDb);
     const result = svc.recordConsumptionOrWaste({ ...(req.body ?? {}), itemId: req.params.id, actor: req.user });
     res.status(201).json(result);
   });
 
-  router.get('/api/v1/consumables/alerts', requireAuth, (req, res) => {
+  router.get('/api/v1/consumables/alerts', requireAuth, requireStockItemViewer, (req, res) => {
     const ctx = getStockContext(req);
     const svc = createConsumablesService(ctx.stockDb);
     res.json({
@@ -375,59 +465,71 @@ export function createStockApp({
     res.status(err instanceof WarehouseError || err instanceof HttpError ? err.status : 500)
       .json({ error: err.message, code: err.code || 'WAREHOUSE_ERROR' });
 
-  router.post('/api/v1/locations', requireAuth, (req, res) => {
+  router.post('/api/v1/locations', requireAuth, requireStockItemAdmin, (req, res) => {
     try {
       const location = createWarehouseEngine(getStockContext(req).stockDb).createLocation(req.body ?? {});
       res.status(201).json({ location });
     } catch (err) { handleWhErr(res, err); }
   });
 
-  router.post('/api/v1/uoms', requireAuth, (req, res) => {
+  router.post('/api/v1/uoms', requireAuth, requireStockItemAdmin, (req, res) => {
     try {
       const uom = createWarehouseEngine(getStockContext(req).stockDb).registerUom(req.body ?? {});
       res.status(201).json({ uom });
     } catch (err) { handleWhErr(res, err); }
   });
 
-  router.post('/api/v1/locations/receive', requireAuth, (req, res) => {
+  router.post('/api/v1/locations/receive', requireAuth, requireStockMovementRecorder, (req, res) => {
     try {
       const balance = createWarehouseEngine(getStockContext(req).stockDb).receiveAtLocation(req.body ?? {});
       res.status(201).json({ balance });
     } catch (err) { handleWhErr(res, err); }
   });
 
-  router.post('/api/v1/transfers', requireAuth, (req, res) => {
+  router.post('/api/v1/transfers', requireAuth, requireStockMovementRecorder, (req, res) => {
     try {
       const transfer = createWarehouseEngine(getStockContext(req).stockDb).dispatchTransfer(req.body ?? {});
       res.status(201).json({ transfer });
     } catch (err) { handleWhErr(res, err); }
   });
 
-  router.post('/api/v1/transfers/:id/receive', requireAuth, (req, res) => {
+  router.post('/api/v1/transfers/:id/receive', requireAuth, requireStockMovementRecorder, (req, res) => {
     try {
       const transfer = createWarehouseEngine(getStockContext(req).stockDb).receiveTransfer(req.params.id);
       res.json({ transfer });
     } catch (err) { handleWhErr(res, err); }
   });
 
-  router.post('/api/v1/adjustments', requireAuth, (req, res) => {
+  router.post('/api/v1/adjustments', requireAuth, requireStockMovementRecorder, (req, res) => {
     try {
       const adjustment = createWarehouseEngine(getStockContext(req).stockDb).recordReasonAdjustment(req.body ?? {});
       res.status(201).json({ adjustment });
     } catch (err) { handleWhErr(res, err); }
   });
 
-  router.post('/api/v1/landed-costs', requireAuth, (req, res) => {
+  router.post('/api/v1/landed-costs', requireAuth, requireStockMovementRecorder, (req, res) => {
     try {
       const allocation = createWarehouseEngine(getStockContext(req).stockDb).allocateLandedCost(req.body ?? {});
       res.status(201).json({ allocation });
     } catch (err) { handleWhErr(res, err); }
   });
 
-  router.get('/api/v1/reorder-alerts', requireAuth, (req, res) => {
+  router.get('/api/v1/reorder-alerts', requireAuth, requireStockItemViewer, (req, res) => {
     try {
       const eng = createWarehouseEngine(getStockContext(req).stockDb);
       res.json({ alerts: eng.getReorderAlerts(), valuation: eng.getTotalValuationSummary() });
+    } catch (err) { handleWhErr(res, err); }
+  });
+
+  router.get('/api/v1/warehouse-movements', requireAuth, requireStockMovementViewer, (req, res) => {
+    try {
+      const eng = createWarehouseEngine(getStockContext(req).stockDb);
+      res.json({
+        movements: eng.listWarehouseMovements({
+          sku: req.query.sku || null,
+          locationId: req.query.locationId || null,
+        }),
+      });
     } catch (err) { handleWhErr(res, err); }
   });
 
@@ -563,7 +665,7 @@ export function createStockApp({
     }
   });
 
-  router.post('/api/v1/payables-receipts/confirm', requireAuth, (req, res) => {
+  router.post('/api/v1/payables-receipts/confirm', requireAuth, requireStockMovementRecorder, (req, res) => {
     try {
       const { stockDb } = getStockContext(req);
       const ledgerId = requireAuthorizedLedgerId(req);
@@ -607,7 +709,7 @@ export function createStockApp({
     }
   });
 
-  router.get('/api/v1/reconciliation/control-balances', requireAuth, (req, res) => {
+  router.get('/api/v1/reconciliation/control-balances', requireAuth, requireStockItemViewer, (req, res) => {
     try {
       const asOfDate = String(req.query.asOf || new Date().toISOString().slice(0, 10)).trim();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(asOfDate) ||

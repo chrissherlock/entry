@@ -246,7 +246,7 @@ test('#1106 AC-02.1: Authorized releaser dispatches with server-owned Stock modu
   const harness = await createStockHarness({
     authenticated: true,
     permissions: ['journal.create'],
-    capabilities: ['stock:outbox:release'],
+    capabilities: ['stock:outbox:release', 'stock:item:manage', 'stock:movement:create'],
     ledgerId: 1,
     serverStockGuid: AUTHORITATIVE_STOCK_GUID,
     useResolveModuleGuid: true,

@@ -55,7 +55,7 @@ test('#1036 AC-07.1 / #1205 AC-04.7: Stock control balance is ledger-scoped, rep
   const stockModuleGuid = '7f8a2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d';
   let activeLedgerId = 1;
   let failBooksDelivery = false;
-  const actor = { id: 2, username: 'stock.initiator', permissions: ['journal.create'], capabilities: [] };
+  const actor = { id: 2, username: 'stock.initiator', permissions: ['journal.create'], capabilities: ['stock:item:manage', 'stock:item:read', 'stock:movement:create'] };
   const stockApp = express();
   stockApp.use(express.json());
   const stockRouter = createStockApp({

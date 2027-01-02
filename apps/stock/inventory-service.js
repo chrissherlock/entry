@@ -26,6 +26,15 @@ export const COSTING_METHODS = ['weighted_average', 'fifo'];
 export function createInventory(db, { entityId = 'default' } = {}) {
   const cleanEntityId = String(entityId || 'default').trim().slice(0, 120) || 'default';
 
+  function actorHasStockAuthority(actor, requiredCapability) {
+    if (!actor) return false;
+    const caps = Array.isArray(actor.capabilities) ? actor.capabilities : [];
+    if (caps.includes(requiredCapability)) return true;
+    if (actor.role === 'admin') return true;
+    // Compatibility for legacy service callers that still carry Books posting permission.
+    return actorHasPermission(actor, 'journal.create');
+  }
+
   function resolveActiveLedger(ledgerId) {
     const id = Number(ledgerId);
     if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError('An authorized positive ledger ID is required.', 403);
@@ -792,8 +801,8 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     ledgerId = null,
     actor = null
   ) {
-    if (actor && !actorHasPermission(actor, 'journal.create')) {
-      throw new HttpError('Permission "journal.create" is required to create inventory items.', 403);
+    if (actor && !actorHasStockAuthority(actor, 'stock:item:manage')) {
+      throw new HttpError('Stock capability "stock:item:manage" is required to create inventory items.', 403, 'MISSING_STOCK_CAPABILITY');
     }
     const activeLedger = resolveActiveLedger(ledgerId);
     const cleanSku = String(sku || '').trim().slice(0, 60);
@@ -849,8 +858,8 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     actor = null,
     idempotencyKey = ''
   ) {
-    if (actor && !actorHasPermission(actor, 'journal.create')) {
-      throw new HttpError('Permission "journal.create" is required to record inventory purchases.', 403);
+    if (actor && !actorHasStockAuthority(actor, 'stock:movement:create')) {
+      throw new HttpError('Stock capability "stock:movement:create" is required to record inventory purchases.', 403, 'MISSING_STOCK_CAPABILITY');
     }
     const validDate = validateDate(movementDate).slice(0, 10);
     const qty = Number(quantity);
@@ -936,7 +945,8 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     if (qtyToConsume > item.quantityOnHand + 1e-9) {
       throw new HttpError(
         `Insufficient stock for ${item.sku}: requested ${qtyToConsume}, on hand ${item.quantityOnHand}.`,
-        400
+        409,
+        'STOCK_INSUFFICIENT_QUANTITY'
       );
     }
 
@@ -1008,8 +1018,8 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     actor = null,
     idempotencyKey = ''
   ) {
-    if (actor && !actorHasPermission(actor, 'journal.create')) {
-      throw new HttpError('Permission "journal.create" is required to record inventory sales/COGS.', 403);
+    if (actor && !actorHasStockAuthority(actor, 'stock:movement:create')) {
+      throw new HttpError('Stock capability "stock:movement:create" is required to record inventory sales/COGS.', 403, 'MISSING_STOCK_CAPABILITY');
     }
     const validDate = validateDate(movementDate).slice(0, 10);
     const qty = Number(quantity);
@@ -1085,8 +1095,8 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     actor = null,
     idempotencyKey = ''
   ) {
-    if (actor && !actorHasPermission(actor, 'journal.create')) {
-      throw new HttpError('Permission "journal.create" is required to record physical counts.', 403);
+    if (actor && !actorHasStockAuthority(actor, 'stock:movement:create') && !actorHasStockAuthority(actor, 'stock:movement:approve')) {
+      throw new HttpError('Stock capability "stock:movement:create" or "stock:movement:approve" is required to record physical counts.', 403, 'MISSING_STOCK_CAPABILITY');
     }
     const validDate = validateDate(movementDate).slice(0, 10);
     const counted = Number(countedQuantity);
@@ -1110,7 +1120,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
       const delta = counted - item.quantityOnHand;
       if (Math.abs(delta) >= 1e-9) assertFifoLayerProjectionHasEvidence(item);
       if (Math.abs(delta) < 1e-9) {
-        const response = { item, journalEntry: null, posting: null, adjustmentCents: 0, quantityDelta: 0 };
+        const response = { item, journalEntry: null, posting: null, adjustmentCents: 0, quantityDelta: 0, movementId: null };
         persistOperationResponse({ ledgerId: item.ledgerId, idempotencyKey: operationKey, payloadHash, response });
         return response;
       }
@@ -1220,6 +1230,7 @@ export function createInventory(db, { entityId = 'default' } = {}) {
         posting,
         adjustmentCents,
         quantityDelta: delta,
+        movementId,
       };
       persistOperationResponse({ outboxEventId: posting.outboxEventId, ledgerId: item.ledgerId, idempotencyKey: operationKey, payloadHash, response });
       return response;
@@ -1344,6 +1355,220 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     });
   }
 
+  function mapStocktakeSession(row) {
+    if (!row) return null;
+    return {
+      id: Number(row.id),
+      ledgerId: Number(row.ledger_id),
+      itemId: Number(row.item_id),
+      status: row.status,
+      countedQuantity: row.counted_quantity === null || row.counted_quantity === undefined ? null : Number(row.counted_quantity),
+      varianceQuantity: row.variance_quantity === null || row.variance_quantity === undefined ? null : Number(row.variance_quantity),
+      varianceCents: row.variance_cents === null || row.variance_cents === undefined ? null : Number(row.variance_cents),
+      unitCostCents: row.unit_cost_cents === null || row.unit_cost_cents === undefined ? null : Number(row.unit_cost_cents),
+      movementDate: row.movement_date,
+      notes: row.notes || '',
+      submittedBy: row.submitted_by || null,
+      submittedAt: row.submitted_at || null,
+      approvedBy: row.approved_by || null,
+      approvedAt: row.approved_at || null,
+      rejectedBy: row.rejected_by || null,
+      rejectedAt: row.rejected_at || null,
+      rejectionReason: row.rejection_reason || '',
+      postedMovementId: row.posted_movement_id === null || row.posted_movement_id === undefined ? null : Number(row.posted_movement_id),
+      createdBy: row.created_by || null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  function loadStocktakeSession(sessionId, ledgerId) {
+    const activeLedger = resolveActiveLedger(ledgerId);
+    const id = Number(sessionId);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw new HttpError('A valid stocktake session ID is required.', 400, 'STOCK_STOCKTAKE_ID_INVALID');
+    }
+    const row = db.prepare('SELECT * FROM stock_stocktake_sessions WHERE id = ? AND ledger_id = ?').get(id, activeLedger.id);
+    if (!row) throw new HttpError(`Stocktake session #${id} was not found for the active ledger.`, 404, 'STOCK_STOCKTAKE_NOT_FOUND');
+    return row;
+  }
+
+  function createStocktakeSession(itemId, { movementDate, notes = '' } = {}, ledgerId = null, actor = null) {
+    const activeLedger = resolveActiveLedger(ledgerId);
+    const validDate = validateDate(movementDate).slice(0, 10);
+    return runInTransaction(db, () => {
+      const item = getInventoryItem(itemId, activeLedger.id);
+      assertNoUnresolvedMovementCorrection(item.id, item.ledgerId);
+      const now = utcNowIso();
+      const info = db.prepare(`
+        INSERT INTO stock_stocktake_sessions (
+          ledger_id, item_id, status, movement_date, notes, created_by, created_at, updated_at
+        ) VALUES (?, ?, 'OPEN_COUNT', ?, ?, ?, ?, ?)
+      `).run(activeLedger.id, item.id, validDate, String(notes || '').trim().slice(0, 300), actor?.username || 'system', now, now);
+      return mapStocktakeSession(loadStocktakeSession(Number(info.lastInsertRowid), activeLedger.id));
+    });
+  }
+
+  function previewStocktakeVariance(item, countedQuantity, { unitCostCents, unitCost } = {}) {
+    const delta = countedQuantity - item.quantityOnHand;
+    if (Math.abs(delta) < 1e-9) return { varianceQuantity: 0, varianceCents: 0, unitCostCents: null };
+    if (delta < 0) {
+      const consumed = consumeInventoryCost(item, -delta);
+      return { varianceQuantity: delta, varianceCents: consumed.cogsCents, unitCostCents: null };
+    }
+    const hasExplicitCost =
+      (unitCostCents !== undefined && unitCostCents !== null && unitCostCents !== '') ||
+      (unitCost !== undefined && unitCost !== null && unitCost !== '');
+    let overageUnitCostCents;
+    if (hasExplicitCost) {
+      overageUnitCostCents = parsePositiveCents(
+        unitCostCents !== undefined ? unitCostCents : unitCost,
+        'Overage unit cost'
+      );
+    } else if (item.unitCostCents > 0) {
+      overageUnitCostCents = item.unitCostCents;
+    } else {
+      throw new HttpError(
+        'Unit cost is required when recording an inventory count overage for an item with zero current unit cost.',
+        400
+      );
+    }
+    return {
+      varianceQuantity: delta,
+      varianceCents: Math.round(delta * overageUnitCostCents),
+      unitCostCents: overageUnitCostCents,
+    };
+  }
+
+  function submitStocktakeCount(sessionId, { countedQuantity, unitCostCents, unitCost, notes = '' } = {}, ledgerId = null, actor = null) {
+    const activeLedger = resolveActiveLedger(ledgerId);
+    const counted = Number(countedQuantity);
+    if (!Number.isFinite(counted) || counted < 0) {
+      throw new HttpError('Counted quantity must be zero or greater.', 400);
+    }
+    return runInTransaction(db, () => {
+      const session = loadStocktakeSession(sessionId, activeLedger.id);
+      if (session.status !== 'OPEN_COUNT') {
+        throw new HttpError(`Stocktake session #${session.id} is ${session.status} and cannot accept a count.`, 409, 'STOCK_STOCKTAKE_STATE_INVALID');
+      }
+      const item = getInventoryItem(session.item_id, activeLedger.id);
+      assertNoUnresolvedMovementCorrection(item.id, item.ledgerId);
+      const preview = previewStocktakeVariance(item, counted, { unitCostCents, unitCost });
+      const now = utcNowIso();
+      db.prepare(`
+        UPDATE stock_stocktake_sessions
+        SET status = 'PENDING_APPROVAL', counted_quantity = ?, variance_quantity = ?, variance_cents = ?,
+            unit_cost_cents = ?, notes = ?, submitted_by = ?, submitted_at = ?, updated_at = ?
+        WHERE id = ? AND ledger_id = ?
+      `).run(
+        counted,
+        preview.varianceQuantity,
+        preview.varianceCents,
+        preview.unitCostCents,
+        String(notes || session.notes || '').trim().slice(0, 300),
+        actor?.username || 'system',
+        now,
+        now,
+        session.id,
+        activeLedger.id
+      );
+      return mapStocktakeSession(loadStocktakeSession(session.id, activeLedger.id));
+    });
+  }
+
+  function rejectStocktakeCount(sessionId, { reason = '' } = {}, ledgerId = null, actor = null) {
+    const activeLedger = resolveActiveLedger(ledgerId);
+    return runInTransaction(db, () => {
+      const session = loadStocktakeSession(sessionId, activeLedger.id);
+      if (session.status !== 'PENDING_APPROVAL') {
+        throw new HttpError(`Stocktake session #${session.id} is ${session.status} and cannot be rejected.`, 409, 'STOCK_STOCKTAKE_STATE_INVALID');
+      }
+      const now = utcNowIso();
+      db.prepare(`
+        UPDATE stock_stocktake_sessions
+        SET status = 'OPEN_COUNT', counted_quantity = NULL, variance_quantity = NULL, variance_cents = NULL,
+            unit_cost_cents = NULL, submitted_by = NULL, submitted_at = NULL,
+            rejected_by = ?, rejected_at = ?, rejection_reason = ?, updated_at = ?
+        WHERE id = ? AND ledger_id = ?
+      `).run(actor?.username || 'system', now, String(reason || '').trim().slice(0, 300), now, session.id, activeLedger.id);
+      return mapStocktakeSession(loadStocktakeSession(session.id, activeLedger.id));
+    });
+  }
+
+  function cancelStocktakeSession(sessionId, { reason = '' } = {}, ledgerId = null, actor = null) {
+    const activeLedger = resolveActiveLedger(ledgerId);
+    return runInTransaction(db, () => {
+      const session = loadStocktakeSession(sessionId, activeLedger.id);
+      if (session.status !== 'OPEN_COUNT') {
+        throw new HttpError(`Stocktake session #${session.id} is ${session.status} and cannot be cancelled.`, 409, 'STOCK_STOCKTAKE_STATE_INVALID');
+      }
+      const now = utcNowIso();
+      db.prepare(`
+        UPDATE stock_stocktake_sessions
+        SET status = 'CANCELLED', rejected_by = ?, rejected_at = ?, rejection_reason = ?, updated_at = ?
+        WHERE id = ? AND ledger_id = ?
+      `).run(actor?.username || 'system', now, String(reason || '').trim().slice(0, 300), now, session.id, activeLedger.id);
+      return mapStocktakeSession(loadStocktakeSession(session.id, activeLedger.id));
+    });
+  }
+
+  function approveStocktakeVariance(sessionId, { idempotencyKey = '' } = {}, ledgerId = null, actor = null) {
+    const activeLedger = resolveActiveLedger(ledgerId);
+    return runInTransaction(db, () => {
+      const session = loadStocktakeSession(sessionId, activeLedger.id);
+      if (session.status !== 'PENDING_APPROVAL') {
+        throw new HttpError(`Stocktake session #${session.id} is ${session.status} and cannot be approved.`, 409, 'STOCK_STOCKTAKE_STATE_INVALID');
+      }
+      if (actor && session.submitted_by && String(actor.username || '') === String(session.submitted_by)) {
+        throw new HttpError('The stocktake submitter cannot approve the same variance.', 403, 'STOCK_VARIANCE_APPROVAL_REQUIRED');
+      }
+      const key = String(idempotencyKey || `stocktake:${session.id}:approve`).trim();
+      const unitCostCents = Number(session.variance_quantity) > 0 && session.unit_cost_cents !== null && session.unit_cost_cents !== undefined
+        ? Number(session.unit_cost_cents)
+        : undefined;
+      const result = recordPhysicalCount(
+        session.item_id,
+        {
+          movementDate: session.movement_date,
+          countedQuantity: Number(session.counted_quantity),
+          unitCostCents,
+          notes: session.notes,
+        },
+        activeLedger.id,
+        actor,
+        key
+      );
+      const now = utcNowIso();
+      db.prepare(`
+        UPDATE stock_stocktake_sessions
+        SET status = 'POSTED', approved_by = ?, approved_at = ?, posted_movement_id = ?, updated_at = ?
+        WHERE id = ? AND ledger_id = ?
+      `).run(actor?.username || 'system', now, result.movementId ?? null, now, session.id, activeLedger.id);
+      return { ...result, stocktake: mapStocktakeSession(loadStocktakeSession(session.id, activeLedger.id)) };
+    });
+  }
+
+  function listStocktakeSessions({ itemId = null, status = null } = {}, ledgerId = null) {
+    const activeLedger = resolveActiveLedger(ledgerId);
+    const clauses = ['ledger_id = ?'];
+    const params = [activeLedger.id];
+    if (itemId !== null && itemId !== undefined && itemId !== '') {
+      clauses.push('item_id = ?');
+      params.push(Number(itemId));
+    }
+    if (status) {
+      clauses.push('status = ?');
+      params.push(String(status).trim().toUpperCase());
+    }
+    return db.prepare(`SELECT * FROM stock_stocktake_sessions WHERE ${clauses.join(' AND ')} ORDER BY id ASC`)
+      .all(...params)
+      .map(mapStocktakeSession);
+  }
+
+  function getStocktakeSession(sessionId, ledgerId = null) {
+    return mapStocktakeSession(loadStocktakeSession(sessionId, ledgerId));
+  }
+
   return {
     listInventoryItems,
     listInventoryMovements,
@@ -1358,5 +1583,12 @@ export function createInventory(db, { entityId = 'default' } = {}) {
     previewInventoryMovementCostCorrection,
     resolveInventoryCostRevaluationPostingLineage,
     deriveInventoryCostRevaluationFacts,
+    createStocktakeSession,
+    submitStocktakeCount,
+    rejectStocktakeCount,
+    cancelStocktakeSession,
+    approveStocktakeVariance,
+    listStocktakeSessions,
+    getStocktakeSession,
   };
 }

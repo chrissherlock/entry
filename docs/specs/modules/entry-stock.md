@@ -420,20 +420,34 @@ The table below records the **current route gate**, not the intended future role
 | :--- | :--- | :--- |
 | `GET /status` | Module health and schema metadata | Public health metadata |
 | `GET /items` | List perpetual inventory SKUs | `stock:item:viewer` |
-| `POST /items` | Create perpetual inventory SKUs | Legacy `journal.create` (not migrated by #1211) |
-| `POST /items/:id/purchase` · `POST /items/:id/sale` | Record stock receipt or COGS dispatch; require `Idempotency-Key` | Legacy `journal.create` (not migrated by #1211) |
-| `POST /items/:id/count` | Submit physical stocktake variance; require `Idempotency-Key` | Legacy `journal.create` (not migrated by #1211) |
+| `POST /items` | Create perpetual inventory SKUs | `stock:item:administrator` (`stock:item:manage`) |
+| `POST /items/:id/purchase` · `POST /items/:id/sale` | Record stock receipt or COGS dispatch; require `Idempotency-Key` | `stock:movement:recorder` (`stock:movement:create`) |
+| `POST /items/:id/count` | Submit physical stocktake variance; require `Idempotency-Key` | `stock:movement:recorder` (`stock:movement:create`) |
+| `POST /stocktakes` · `GET /stocktakes` · `GET /stocktakes/:id` · `POST /stocktakes/:id/count` · `POST /stocktakes/:id/cancel` | Create and work a stocktake session through `OPEN_COUNT` → `PENDING_APPROVAL` | `stock:movement:recorder` for create, count and cancel; `stock:movement:viewer` for reads |
+| `POST /stocktakes/:id/approve` · `POST /stocktakes/:id/reject` | Approve or reject a submitted variance; approval posts the count adjustment | `stock:movement:approver` (`stock:movement:approve`); submitter cannot approve |
 | `GET /items/:id/movements` | Inspect immutable movement and cost-layer ledger | `stock:movement:viewer` |
 | `POST /inventory-movements/:id/reverse` | Request linked Stock-owned compensation for the latest fully acknowledged posted movement | `stock:movement:reverser`; no Books journal permission |
 | `GET /outbox` · `GET /inventory-outbox/:id/replays` | Inspect Stock outbox events and append-only replay history | `stock:outbox:viewer` |
 | `POST /outbox/dispatch` · `POST /inventory-outbox/dispatch` · `POST /inventory-outbox/:id/replay` | Dispatch or replay eligible immutable Stock events using their original payload and idempotency identity | `stock:outbox:releaser` |
-| `POST /consumables` · `POST /consumables/:id/purchase` · `POST /consumables/:id/consume` | Manage and record expiry-tracked consumables (FEFO) | Authenticated only; no resource subrole guard currently |
-| `GET /consumables/alerts` · `GET /reorder-alerts` | Low-stock and approaching-expiry alert feeds | Authenticated only; no resource subrole guard currently |
-| `POST /locations` · `POST /uoms` · `POST /locations/receive` | Manage locations, units and receipts | Authenticated only; no resource subrole guard currently |
-| `POST /transfers` · `POST /transfers/:id/receive` · `POST /adjustments` · `POST /landed-costs` | Record warehouse transfers, adjustments and landed-cost allocation | Authenticated only; no resource subrole guard currently |
-| `GET /reconciliation/control-balances` | Read Stock valuation control balances | Authenticated only; no resource subrole guard currently |
+| `POST /consumables` | Manage consumable item definitions | `stock:item:administrator` |
+| `POST /consumables/:id/purchase` · `POST /consumables/:id/consume` | Record expiry-tracked consumables purchase, consumption and waste (FEFO) | `stock:movement:recorder` |
+| `GET /consumables/alerts` · `GET /reorder-alerts` | Low-stock and approaching-expiry alert feeds | `stock:item:viewer` |
+| `POST /locations` · `POST /uoms` | Manage locations and units | `stock:item:administrator` |
+| `POST /locations/receive` · `POST /transfers` · `POST /transfers/:id/receive` · `POST /adjustments` · `POST /landed-costs` | Record warehouse receipts, value-neutral transfers, reason adjustments and landed-cost allocation | `stock:movement:recorder` |
+| `GET /warehouse-movements` | Inspect ordered immutable location receipts, transfers and adjustments | `stock:movement:viewer` |
+| `GET /reconciliation/control-balances` | Read Stock valuation control balances | `stock:item:viewer` |
 
-**Explicit scope boundary:** #1211 does not migrate item creation, purchase/sale/count posting, consumables, warehouse, adjustment, landed-cost or reconciliation routes to Stock subroles. Core item creation and purchase/sale/count still use the legacy Books `journal.create` permission; the other listed routes currently require authentication without a resource-subrole guard. The Stock Movement Reverser does not grant any of these authorities. These remaining route migrations are deferred and must not be represented as implemented by the Resource Subrole catalogue alone.
+**Action-level authority:**
+- Every Stock mutation and privileged read uses one Stock action authority.
+- Item definition and catalog setup routes require `stock:item:administrator`.
+- Movement, consumable posting, warehouse, stocktake submission and receipt-confirmation routes require `stock:movement:recorder`.
+- Stocktake approval and rejection require `stock:movement:approver`. The submitter cannot approve the same variance (`403 STOCK_VARIANCE_APPROVAL_REQUIRED`).
+- Reversal requires `stock:movement:reverser`. Delivery reads and dispatch use `stock:outbox:viewer` and `stock:outbox:releaser`.
+- The legacy Books `journal.create` permission is not Stock action authority.
+
+**Stocktake lifecycle:** A stocktake session starts in `OPEN_COUNT`. Submitting a count calculates `varianceQuantity` and exact `varianceCents` against current on-hand state without posting and sets the session to `PENDING_APPROVAL`. Rejection returns it to `OPEN_COUNT` and clears the submission. Cancellation is allowed only from `OPEN_COUNT`. Approval creates the count-adjustment movement and `STOCK_INVENTORY_COUNT_ADJUSTED` delivery intent, then marks the session `POSTED`. Invalid state transitions fail with `409 STOCK_STOCKTAKE_STATE_INVALID`.
+
+**Units and history:** UoM conversion accepts fractional package quantities when the converted base quantity is an exact positive integer. The warehouse movement log records location receipts, transfer dispatch, transfer receipt and reason adjustments in immutable insertion order. It records source references, exact quantity and value deltas and counterparty locations. Reason adjustments include shrinkage and write-down reductions with exact value deltas. Ledger-backed count shrinkage posts the accounting event.
 ---
 
 ## 11. Common Platform Functionality & Shared Infrastructure
@@ -497,6 +511,10 @@ The table below records the **current route gate**, not the intended future role
 | `STOCK_NEGATIVE_COST_REJECTED` | `422` | Negative unit cost or landed cost submitted | Enter a non-negative integer-cent cost; use credit/return workflows for supplier rebates. |
 | `STOCK_VARIANCE_APPROVAL_REQUIRED` | `403` | Maker tried to self-approve a physical stocktake shrinkage adjustment | Have an independent Checker with `stock:movement:approve` sign off the count. |
 | `STOCK_OUTBOX_DEAD_LETTERED` | `502` | `Entry.Books` rejected an inventory event after max retries | Inspect error details in Outbox Recovery, resolve period/account mapping, and replay. |
+| `STOCK_STOCKTAKE_STATE_INVALID` | `409` | Stocktake action attempted in a status that does not allow it | Inspect the session status and use the permitted count, reject, cancel or approve transition. |
+| `STOCK_STOCKTAKE_NOT_FOUND` | `404` | Stocktake session ID is missing for the active ledger | Confirm the session ID and authorized ledger. |
+| `STOCK_CONSUMABLE_EXPIRED_EXCLUSION` | `409` | Consumption would require expired batches | Receive or select non-expired batches; expired units stay reported as expired. |
+| `INVALID_UOM_QUANTITY` | `400` | Converted quantity is not an exact positive integer base quantity | Supply a quantity and conversion factor that resolve to whole base units. |
 
 ---
 
@@ -507,6 +525,32 @@ The table below records the **current route gate**, not the intended future role
 | **Unit — Costing & Warehouse** | `inventory-service.js`, `warehouse-engine.js`, `consumables.js` | Exact FIFO layers, WAC symmetric rounding, value-neutral transfers, FEFO expiry drawdown. |
 | **Integration — Outbox & Tie-Out** | `apps/stock/app.js` | Atomic movement + outbox enqueue, idempotent replay, Books `1300` control balance tie-out. |
 | **Architecture & SoD** | `test/architecture/module-registry/*`, `permission-graph.js` | `entry.stock` control account ownership and `SOD-MED-01` / `SOD-HIGH-03` enforcement. |
+| **Module completion** | `test/integration/modules/stock/stock-1036-completion.test.js` | Sale idempotency, insufficient-stock guard, stocktake state machine and approval posting, fractional UoM conversion, ordered warehouse history, action-level route guards and FEFO expired-batch exclusion. |
+| **Valuation and replay** | `test/unit/modules/stock/inventory-replay.test.js`, `inventory-revaluation-facts.test.js`, `stock-valuation-vectors.test.js` | FIFO layers, moving-average precision, historical replay, revaluation facts and conservation proof. |
+| **Outbox and tie-out** | `test/integration/modules/stock/perpetual-inventory-outbox.test.js`, `perpetual-inventory-reversal-http.test.js`, `control-balance-endpoint.test.js` | Purchase, sale, count and reversal producer facts, idempotency, dead-letter recovery, ledger-scoped control balance and Books tie-out. |
+| **Consumables** | `test/integration/modules/stock/stock-consumables-engine.test.js` | FEFO ordering, expired exclusion, cost conservation, waste adjustment, alerts and outbox events. |
+
+### 14.1 Requirement traceability disposition
+
+| Requirement ID | Requirement | Disposition | Source / test evidence |
+| :--- | :--- | :--- | :--- |
+| `STK-R01` | Specification requirement disposition and registry consistency | VERIFIED | This specification; `test/architecture/module-registry/module-lifecycle-governance.test.js`; `AC-01.1`, `AC-01.2` |
+| `STK-R02` | Purchase receipt, supplier return correction and idempotency | VERIFIED | `apps/stock/inventory-service.js`, `perpetual-inventory-outbox.test.js`; `AC-02.1` |
+| `STK-R03` | Sale, customer return correction, COGS and insufficient-stock rejection | VERIFIED | `inventory-service.js`, `stock-1036-completion.test.js`, `perpetual-inventory-outbox.test.js`; `AC-02.2`, `AC-03.3` |
+| `STK-R04` | Count adjustment and posted-movement reversal lineage | VERIFIED | `inventory-service.js`, `perpetual-inventory-reversal-http.test.js`, `perpetual-inventory-outbox.test.js`; `AC-02.3` |
+| `STK-R05` | FIFO and moving weighted-average costing with exact cents | VERIFIED | `inventory-service.js`, `inventory-replay.test.js`, `stock-valuation-vectors.test.js`; `AC-03.1`, `AC-03.2` |
+| `STK-R06` | Historical replay, revaluation facts and correction delivery boundary | VERIFIED | `inventory-replay.js`, `inventory-revaluation-facts.js`, `stock-cost-revaluation-compensation.test.js`; `AC-03.4` |
+| `STK-R07` | Multi-location balances, transfers, fractional UoM and movement history | VERIFIED | `warehouse-engine.js`, `multi-location-warehouse-workflow.test.js`, `stock-1036-completion.test.js`; `AC-04.1`–`AC-04.3` |
+| `STK-R08` | Landed-cost allocation and exact inventory value | VERIFIED | `warehouse-engine.js`, `warehouse-landed-cost.test.js`, `stock-valuation-vectors.test.js`; `AC-05.1` |
+| `STK-R09` | Stocktake session lifecycle, variance approval and accounting posting | VERIFIED | `inventory-service.js`, `stock-1036-completion.test.js`; `AC-05.2`, `AC-05.3` |
+| `STK-R10` | Shrinkage, write-down and reason-coded adjustment accounting | VERIFIED | `inventory-service.js`, `warehouse-engine.js`, `stock-1036-completion.test.js`, `multi-location-warehouse-workflow.test.js`; `AC-06.1` |
+| `STK-R11` | Expiry tracking, FEFO selection and expired-batch exclusion | VERIFIED | `consumables.js`, `stock-consumables-engine.test.js`, `stock-1036-completion.test.js`; `AC-06.2` |
+| `STK-R12` | Consumables purchase, consumption, adjustment, alerts and outbox | VERIFIED | `consumables.js`, `stock-consumables-engine.test.js`; `AC-06.3` |
+| `STK-R13` | Core Stock-to-Books purchase, sale, count, reversal and tie-out | VERIFIED | `inventory-service.js`, `app.js`, `perpetual-inventory-outbox.test.js`, `perpetual-inventory-reversal-http.test.js`, `control-balance-endpoint.test.js`; `AC-07.1`–`AC-07.6` |
+| `STK-R14` | Workbench, reporting, end-to-end scenarios and action-level authority | VERIFIED | `public/stock-app.js`, `stock-workbench-capability.test.js`, `stock-1036-completion.test.js`; `AC-08.1`–`AC-08.3` |
+| `STK-R15` | Cost-revaluation default production delivery | DEFERRED | Explicit opt-in boundary retained under `#1234`; specification does not claim default delivery |
+
+No open gap issue remains against the verified requirements. The only deferred requirement is explicit default cost-revaluation delivery.
 
 ---
 
@@ -527,6 +571,7 @@ The table below records the **current route gate**, not the intended future role
 | `1.1` | `2026-12-22` | Embedded Daintree v2 SVG wireframe in Section 12 and enriched Section 2.4 with design decisions from completed/active `devdocs/plans/` blueprints. | `main` |
 | `1.2` | `2026-12-31` | Added immutable posted-movement compensation, Stock-only reversal and outbox subroles, API-only recovery boundary, explicit Books authority separation, and first-release UI/operational constraints. | `#1202`, `#1211`, ADR-0029, ADR-0035 |
 | `1.3` | `2027-01-01` | Documented the correction-specific FIFO/moving-average source-to-issue conservation and final Stock-to-Books Inventory Asset tie-out, including fail-closed reconciliation states. | `#1205 AC-04.7`, `#1036 AC-07.1`, `#1119` |
+| `1.4` | `2027-01-02` | Completed action-level route authority, stocktake lifecycle and approval, fractional UoM conversion, immutable warehouse movement history, expired-batch FEFO exclusion, error catalogue and requirement traceability disposition. | `#1036` |
 
 
 ### Stock correction permission boundary
