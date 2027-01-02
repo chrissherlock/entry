@@ -185,3 +185,43 @@ Do not create new issues until duplicate checks, product-scope decisions and the
 | Date | Change |
 |---|---|
 | 2027-01-02 | Initial Oracle NetSuite portfolio-level comparison created. Feature-level Entry verification remains outstanding. |
+
+
+## 10. Entry source-backed capability assessment
+
+The shared [Entry source-backed capability audit](entry-capability-audit.md) is the authoritative Entry evidence baseline for this comparison. It is pinned to main commit `f3b3719772f9bbb85b0c4cf477232ca6c6b4715e` (2 January 2027).
+
+Entry's 12 domain specifications (Books plus eleven operational domains) are complemented by Entry.Core as a shared platform domain. The registry currently marks Stock and Loans implemented/verified at module level; Books and the other ten operational domains, plus Core, remain partial/unverified. This is a conservative module-level summary, not a statement that the other domains have no working features.
+
+### Revised interpretation of the major NetSuite comparisons
+
+| NetSuite capability family | Entry evidence | Correct competitive interpretation |
+|---|---|---|
+| Financial management | Books journal, ledger, period, tax, FX and reporting foundations; #1029 open | Direct product overlap, but full financial close, intercompany and consolidated OneWorld parity is not established |
+| AP / P2P | Payables matching, invoice posting, approval and Treasury handoff; settlement incomplete; #1030 | Meaningful P2P foundation; do not claim payment-to-bank settlement is complete |
+| AR / O2C | Receivables invoice, adjustment, cash receipt/application and collections foundations; #1031 | Meaningful O2C foundation; not a full CRM or customer engagement suite |
+| Cash management | Treasury statements, reconciliation, balances, forecasts and selected settlement paths; #1032 | Basic-to-intermediate treasury foundation; global banking/liquidity breadth not established |
+| OneWorld / subsidiaries | Core identity and multi-currency/ledger foundations; Books consolidation model #929 is separately tracked | Do not equate multiple ERP systems/databases with subsidiary accounting, intercompany eliminations and consolidated financial statements |
+| Inventory / order management | Stock implemented/verified in its stated scope; commercial O2C lifecycle foundations | Strong inventory accounting and operational foundation; order orchestration, fulfilment and NetSuite WMS parity require further comparison |
+| Procurement | Payables POs, receipts, matching, approvals and payment batches | Partial procurement; sourcing, supplier risk, contracts and supplier network are not established |
+| Fixed assets | Assets acquisition, depreciation and disposal workflows | Fixed-asset accounting, not EAM or complete asset lifecycle management |
+| Project accounting / PSA | Projects WBS, costing, time/expense, WIP and PoC foundations | Project accounting foundations; not full PSA resource management and services delivery |
+| Payroll / HR | Payroll gross-to-net, account mappings and Books posting | Payroll is not a full HR/employee lifecycle platform |
+| CRM / commerce | Quotes, sales orders, deliveries, invoices and Receivables | Commercial O2C is not opportunity CRM, marketing automation, ecommerce, POS or customer service |
+| Analytics / EPM | Books statements, budgets and operational reports | Financial reporting foundation; full planning, scenario modelling, enterprise analytics and data warehouse not established |
+| Integration / extensibility | OpenAPI, module identity, event/outbox contracts and receiver validation | Composable technical foundation; SuiteCloud and NetSuite's partner/application ecosystem are much broader |
+
+### NetSuite-specific gaps that matter most
+
+The strongest areas for a deeper NetSuite parity assessment are:
+1. **OneWorld and consolidated accounting:** subsidiary ownership, intercompany transactions, eliminations, currency translation, local statutory reporting and consolidation close. #929 and #1029 are existing ownership points; do not assume the model is delivered because it is designed.
+2. **P2P completion:** Payables invoice posting and Treasury handoff exist, but bank-evidenced settlement has incomplete paths. #1030 and Treasury issue #1032 already own lifecycle completion.
+3. **Order and inventory orchestration:** Stock is implemented/verified within its declared scope, while broader fulfilment, replenishment and WMS depth need process-level verification.
+4. **PSA depth:** Projects has meaningful costing/WIP/PoC foundations, but resource scheduling, staffing, utilisation and contract-to-cash breadth are not established.
+5. **CRM and commerce boundary:** Entry has commercial transaction workflows, not the full CRM/commerce/marketing product family.
+
+The absence of a canonical domain for manufacturing, ecommerce, full CRM, HCM, travel/expense or advanced planning should be treated as a product-boundary decision, not an automatic implementation requirement.
+
+### Evidence and limits
+
+The [Entry source-backed capability audit](entry-capability-audit.md) records source paths, representative tests, module-level registry status, specific event/settlement caveats and current issue owners. The test inventory was inspected but tests were not re-executed as part of this audit. These findings are repository evidence, not production certification or a fresh test run.
