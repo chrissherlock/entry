@@ -19,6 +19,7 @@ import {
   SUPPORTED_LEDGER_EVENT_TYPES,
   resolveEventNamespaceOwner,
 } from '../accounting/ledger-events.js';
+import { LEDGER_EVENT_DEPRECATED_ALIASES } from './books-ledger-event-types.js';
 import {
   ACCOUNTING_COMMAND_PAYLOAD_SCHEMAS,
   ACCOUNTING_COMMAND_RESPONSE_SCHEMA,
@@ -114,17 +115,25 @@ const COMMAND_CALLER_TRACE = Object.freeze({
  * production paths from PARTIAL service-level/unmounted paths. sourcePath: null is receiver-only.
  */
 const EVENT_PRODUCER_TRACE = Object.freeze({
-  // Leasing (14 active producers, 6 handler-only vocabulary entries)
-  'lease.accepted': { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
-  'lease.commenced': { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
-  'lease.schedule_posted': { sourcePath: 'apps/leasing/public/leasing-app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
-  'lease.modified': { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
-  'lease.rate_adjusted': { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
-  'lease.casualty_settled': { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
-  'lease.terminated_early': { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
-  'lease.expired': { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
-  'lease.asset_disposed': { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
-  LEASE_COMMENCED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
+  // Leasing (9 deprecated dot.lowercase aliases retained for Books dual-acceptance replay + 14 active canonical producers + 5 handler-only)
+  'lease.accepted': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
+  'lease.commenced': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
+  'lease.schedule_posted': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
+  'lease.modified': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
+  'lease.rate_adjusted': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
+  'lease.casualty_settled': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
+  'lease.terminated_early': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
+  'lease.expired': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
+  'lease.asset_disposed': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
+  LEASE_ACCEPTED: { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
+  LEASE_COMMENCED: { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
+  LEASE_SCHEDULE_POSTED: { sourcePath: 'apps/leasing/public/leasing-app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
+  LEASE_MODIFIED: { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
+  LEASE_RATE_ADJUSTED: { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
+  LEASE_CASUALTY_SETTLED: { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
+  LEASE_TERMINATED_EARLY: { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
+  LEASE_EXPIRED: { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
+  LEASE_ASSET_DISPOSED: { sourcePath: 'apps/leasing/app.js', outboxTable: 'outbox_events', disposition: 'IMPLEMENTED', followUpIssue: null },
   LEASE_RENT_BILLED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
   LEASE_PERIOD_ACCRUAL: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
   LEASE_PAYMENT_SETTLED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
@@ -194,10 +203,14 @@ const EVENT_PRODUCER_TRACE = Object.freeze({
   PROJECT_WIP_RECOGNIZED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1181' },
   PROJECT_ASSET_CAPITALIZED: { sourcePath: 'apps/projects/service.js', outboxTable: 'project_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
 
-  // Investments (2 active producers, 3 handler-only vocabulary entries)
+  // Investments (canonical UPPER_SNAKE_CASE + deprecated dot.lowercase aliases)
   INVESTMENT_TRADE_SETTLED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1040' },
-  'investment.trade_buy': { sourcePath: 'apps/investments/service.js', outboxTable: 'investment_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
-  'investment.trade_sell': { sourcePath: 'apps/investments/service.js', outboxTable: 'investment_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  INVESTMENT_TRADE_BUY: { sourcePath: 'apps/investments/service.js', outboxTable: 'investment_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  INVESTMENT_TRADE_SELL: { sourcePath: 'apps/investments/service.js', outboxTable: 'investment_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
+  INVESTMENT_DIVIDEND_RECEIVED: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1040' },
+  INVESTMENT_REALIZED_GAIN: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1040' },
+  'investment.trade_buy': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
+  'investment.trade_sell': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
   'investment.dividend_received': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1040' },
   'investment.realized_gain': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1040' },
 
@@ -208,9 +221,12 @@ const EVENT_PRODUCER_TRACE = Object.freeze({
   ASSET_IMPAIRED: { sourcePath: 'apps/assets/service.js', outboxTable: 'asset_events_outbox', disposition: 'IMPLEMENTED', followUpIssue: null },
 
   // Generic Books operational events (no first-party satellite producer; require journal.create)
-  'operational.expense': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1131' },
-  'operational.revenue': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1131' },
-  'operational.transfer': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1131' },
+  BOOKS_OPERATIONAL_EXPENSE: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1131' },
+  BOOKS_OPERATIONAL_REVENUE: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1131' },
+  BOOKS_OPERATIONAL_TRANSFER: { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1131' },
+  'operational.expense': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
+  'operational.revenue': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
+  'operational.transfer': { sourcePath: null, outboxTable: null, disposition: 'DECLARED_ONLY', followUpIssue: '#1208' },
 });
 
 const commandRecords = Object.values(ACCOUNTING_COMMAND_CONTRACTS).map((contract) => {
@@ -310,7 +326,22 @@ const eventRecords = SUPPORTED_LEDGER_EVENT_TYPES.map((eventType) => {
       durableRejectionTable: 'ledger_events_rejections',
       retryableOn4xx: false,
     }),
-    lifecycle: freeze({ status: hasProducer ? 'active' : 'receiver-vocabulary-only', deprecationNotice: null }),
+    lifecycle: (() => {
+      const replacedByEventType = LEDGER_EVENT_DEPRECATED_ALIASES[eventType] || null;
+      if (!replacedByEventType) {
+        return freeze({ status: hasProducer ? 'active' : 'receiver-vocabulary-only', deprecationNotice: null });
+      }
+      const replacementReg = BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY[
+        booksLedgerEventSchemaPairKey(replacedByEventType, 1)
+      ];
+      return freeze({
+        status: 'deprecated',
+        deprecationNotice: `Deprecated alias per ADR-0043 (#1208); emit canonical "${replacedByEventType}" instead.`,
+        replacedByEventType,
+        replacedByContractId: replacementReg ? replacementReg.contractId : null,
+        sunsetCriteria: 'Zero active producers, zero pending/failed/dead_letter outbox rows across one release cycle, and migrated tenant Posting Rules.',
+      });
+    })(),
   });
 });
 

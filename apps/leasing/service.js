@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { HttpError, withTransaction, utcNowIso  } from '../../packages/shared-runtime/index.js';
 import { attachOutboxProvenance } from '../../packages/shared-outbox/index.js';
 import { assertNoLegacyCallerProtectedFields, assertValidLeasingProducerEvent } from './event-contract.js';
+import { resolveCanonicalLedgerEventType } from '../../src/models/shared/books-ledger-event-types.js';
 /**
  * Create the standalone `erp.leasing` domain service bound to a leasing SQLite database.
  *
@@ -484,15 +485,16 @@ export function createLeasingService(db) {
       throw new HttpError('Positive amountCents is required to emit a financial event.', 400);
     }
     assertNoLegacyCallerProtectedFields(extraPayload, contract);
-    if (eventType === 'lease.accepted' && contract.status !== 'draft') {
+    const canonicalEventType = resolveCanonicalLedgerEventType(eventType);
+    if (canonicalEventType === 'LEASE_ACCEPTED' && contract.status !== 'draft') {
       throw new HttpError(`Lease acceptance requires draft status (current status "${contract.status}").`, 409, 'LEASING_EVENT_STATUS_TRANSITION_INVALID');
     }
-    if (eventType === 'lease.commenced' && !['draft', 'accepted'].includes(contract.status)) {
+    if (canonicalEventType === 'LEASE_COMMENCED' && !['draft', 'accepted'].includes(contract.status)) {
       throw new HttpError(`Lease commencement is not valid from status "${contract.status}".`, 409, 'LEASING_EVENT_STATUS_TRANSITION_INVALID');
     }
     const effDate = effectiveDate || utcNowIso().slice(0, 10);
     assertValidLeasingProducerEvent({
-      eventType,
+      eventType: canonicalEventType,
       effectiveDate: effDate,
       payload: {
         ...extraPayload,
@@ -514,7 +516,7 @@ export function createLeasingService(db) {
         );
       }
       const outboxEventId = enqueueOutboxEvent(contract, {
-        eventType,
+        eventType: canonicalEventType,
         effectiveDate,
         description,
         idempotencyKey,

@@ -241,7 +241,7 @@ export function createInvestmentsService(db) {
             INSERT INTO investment_events_outbox (
               idempotency_key, event_type, trade_id, entity_id, ledger_id,
               effective_date, external_ref, description, payload_json
-            ) VALUES (?, 'investment.trade_buy', ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, 'INVESTMENT_TRADE_BUY', ?, ?, ?, ?, ?, ?, ?)
           `)
           .run(
             idem,
@@ -434,7 +434,7 @@ export function createInvestmentsService(db) {
             INSERT INTO investment_events_outbox (
               idempotency_key, event_type, trade_id, entity_id, ledger_id,
               effective_date, external_ref, description, payload_json
-            ) VALUES (?, 'investment.trade_sell', ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, 'INVESTMENT_TRADE_SELL', ?, ?, ?, ?, ?, ?, ?)
           `)
           .run(
             idem,
@@ -565,7 +565,8 @@ export function createInvestmentsService(db) {
     for (const r of pendingRows) {
       try {
         const p = JSON.parse(r.payloadJson || '{}');
-        const isSell = String(p.side || '').toUpperCase() === 'SELL' || String(r.eventType || '').toLowerCase() === 'investment.trade_sell';
+        const isSell = String(p.side || '').toUpperCase() === 'SELL'
+          || ['investment.trade_sell', 'INVESTMENT_TRADE_SELL'].includes(String(r.eventType || ''));
         if (isSell) {
           pendingNetCents -= Number(p.costBasisCents ?? p.amountCents ?? 0);
         } else {

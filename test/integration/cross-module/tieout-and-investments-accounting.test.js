@@ -98,10 +98,10 @@ test('#78 & #79: Investments reconstructs historical asOfDate cost basis and pos
     const afterSell = invSvc.getControlBalances({ asOfDate: '2026-08-15', bookId: 'default', ledgerId: 1 });
     assert.equal(afterSell.balances[0].subledgerBalanceCents, 60000);
 
-    // #79: Outbox emits investment.trade_buy and investment.trade_sell and posts balanced multi-line GL entries
+    // #79 / #1208: Outbox emits canonical INVESTMENT_TRADE_BUY and INVESTMENT_TRADE_SELL and posts balanced multi-line GL entries
     const outboxRows = invDb.prepare('SELECT * FROM investment_events_outbox ORDER BY id ASC').all();
-    assert.equal(outboxRows[0].event_type, 'investment.trade_buy');
-    assert.equal(outboxRows[1].event_type, 'investment.trade_sell');
+    assert.equal(outboxRows[0].event_type, 'INVESTMENT_TRADE_BUY');
+    assert.equal(outboxRows[1].event_type, 'INVESTMENT_TRADE_SELL');
 
     const leSvc = createLedgerEventsService(booksDb, ledger);
     const buyPost = leSvc.processLedgerEvent({

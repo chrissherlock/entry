@@ -33,8 +33,19 @@ const legacyEvents = [
   'lease.asset_disposed',
 ];
 
-const declaredOnlyEvents = [
+const canonicalMigratedEvents = [
+  'LEASE_ACCEPTED',
   'LEASE_COMMENCED',
+  'LEASE_SCHEDULE_POSTED',
+  'LEASE_MODIFIED',
+  'LEASE_RATE_ADJUSTED',
+  'LEASE_CASUALTY_SETTLED',
+  'LEASE_TERMINATED_EARLY',
+  'LEASE_EXPIRED',
+  'LEASE_ASSET_DISPOSED',
+];
+
+const declaredOnlyEvents = [
   'LEASE_RENT_BILLED',
   'LEASE_PERIOD_ACCRUAL',
   'LEASE_PAYMENT_SETTLED',
@@ -113,13 +124,14 @@ const sourceBackedPayloads = {
   },
 };
 
-test('#1274 AC-01: Leasing publishes one immutable v1 schema registration for each of its twenty Books event names', () => {
+test('#1274 AC-01: Leasing publishes one immutable v1 schema registration for each of its twenty-eight Books event names', () => {
   const registrations = Object.values(LEASE_LEDGER_EVENT_SCHEMA_REGISTRATIONS);
-  assert.equal(registrations.length, 20);
+  assert.equal(registrations.length, 28);
   assert.deepEqual(
     registrations.map((entry) => entry.eventType).sort(),
     [
       ...legacyEvents,
+      ...canonicalMigratedEvents,
       ...declaredOnlyEvents,
       'LEASE_MODIFIED_OR_REMEASURED',
       'LEASE_LIABILITY_RECLASSIFIED',

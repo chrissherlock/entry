@@ -51,7 +51,7 @@ export const MODULE_POSTING_RULE_PRESETS = Object.freeze({
   leases: [
     {
       moduleKey: 'entry.lease',
-      eventType: 'lease.commenced',
+      eventType: 'LEASE_COMMENCED',
       roleScope: 'LESSEE',
       taxTreatment: 'NONE',
       debitCode: '1650',
@@ -281,7 +281,7 @@ export const MODULE_POSTING_RULE_PRESETS = Object.freeze({
   investments: [
     {
       moduleKey: 'entry.investments',
-      eventType: 'investment.trade_buy',
+      eventType: 'INVESTMENT_TRADE_BUY',
       roleScope: '*',
       taxTreatment: 'NONE',
       debitCode: '1450',
@@ -290,7 +290,7 @@ export const MODULE_POSTING_RULE_PRESETS = Object.freeze({
     },
     {
       moduleKey: 'entry.investments',
-      eventType: 'investment.trade_sell',
+      eventType: 'INVESTMENT_TRADE_SELL',
       roleScope: '*',
       taxTreatment: 'NONE',
       debitCode: '1000',
@@ -299,7 +299,7 @@ export const MODULE_POSTING_RULE_PRESETS = Object.freeze({
     },
     {
       moduleKey: 'entry.investments',
-      eventType: 'investment.dividend_received',
+      eventType: 'INVESTMENT_DIVIDEND_RECEIVED',
       roleScope: '*',
       taxTreatment: 'NONE',
       debitCode: '1000',
@@ -308,7 +308,7 @@ export const MODULE_POSTING_RULE_PRESETS = Object.freeze({
     },
     {
       moduleKey: 'entry.investments',
-      eventType: 'investment.realized_gain',
+      eventType: 'INVESTMENT_REALIZED_GAIN',
       roleScope: '*',
       taxTreatment: 'NONE',
       debitCode: '1450',

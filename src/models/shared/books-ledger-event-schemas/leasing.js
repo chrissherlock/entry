@@ -1470,6 +1470,550 @@ const schemaDefinitions = {
         "minLength": 5
       }
     }
+  },
+  "LEASE_ACCEPTED": {
+    "$id": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_ACCEPTED/v1",
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+      "amountCents"
+    ],
+    "forbiddenProperties": [
+      "journalLines",
+      "postingLines",
+      "glLines",
+      "debits",
+      "credits",
+      "trustedProducer",
+      "verifiedSignature",
+      "bypassAuth"
+    ],
+    "properties": {
+      "amountCents": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "debitAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "creditAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "role": {
+        "type": "string",
+        "minLength": 1
+      },
+      "leaseType": {
+        "type": "string",
+        "minLength": 1
+      },
+      "contractId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "contractNumber": {
+        "type": "string",
+        "minLength": 1
+      },
+      "taxTreatment": {
+        "type": "string",
+        "minLength": 1
+      },
+      "reversesOutboxId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesLedgerEventId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesJournalEntryId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "LEASE_SCHEDULE_POSTED": {
+    "$id": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_SCHEDULE_POSTED/v1",
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+      "amountCents"
+    ],
+    "forbiddenProperties": [
+      "journalLines",
+      "postingLines",
+      "glLines",
+      "debits",
+      "credits",
+      "trustedProducer",
+      "verifiedSignature",
+      "bypassAuth"
+    ],
+    "properties": {
+      "amountCents": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "debitAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "creditAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "role": {
+        "type": "string",
+        "minLength": 1
+      },
+      "leaseType": {
+        "type": "string",
+        "minLength": 1
+      },
+      "contractId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "contractNumber": {
+        "type": "string",
+        "minLength": 1
+      },
+      "taxTreatment": {
+        "type": "string",
+        "minLength": 1
+      },
+      "reversesOutboxId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesLedgerEventId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesJournalEntryId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "LEASE_MODIFIED": {
+    "$id": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_MODIFIED/v1",
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+      "amountCents"
+    ],
+    "forbiddenProperties": [
+      "journalLines",
+      "postingLines",
+      "glLines",
+      "debits",
+      "credits",
+      "trustedProducer",
+      "verifiedSignature",
+      "bypassAuth"
+    ],
+    "properties": {
+      "amountCents": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "debitAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "creditAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "role": {
+        "type": "string",
+        "minLength": 1
+      },
+      "leaseType": {
+        "type": "string",
+        "minLength": 1
+      },
+      "contractId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "contractNumber": {
+        "type": "string",
+        "minLength": 1
+      },
+      "taxTreatment": {
+        "type": "string",
+        "minLength": 1
+      },
+      "reversesOutboxId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesLedgerEventId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesJournalEntryId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "LEASE_RATE_ADJUSTED": {
+    "$id": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_RATE_ADJUSTED/v1",
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+      "amountCents"
+    ],
+    "forbiddenProperties": [
+      "journalLines",
+      "postingLines",
+      "glLines",
+      "debits",
+      "credits",
+      "trustedProducer",
+      "verifiedSignature",
+      "bypassAuth"
+    ],
+    "properties": {
+      "amountCents": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "debitAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "creditAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "role": {
+        "type": "string",
+        "minLength": 1
+      },
+      "leaseType": {
+        "type": "string",
+        "minLength": 1
+      },
+      "contractId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "contractNumber": {
+        "type": "string",
+        "minLength": 1
+      },
+      "taxTreatment": {
+        "type": "string",
+        "minLength": 1
+      },
+      "reversesOutboxId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesLedgerEventId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesJournalEntryId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "LEASE_CASUALTY_SETTLED": {
+    "$id": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_CASUALTY_SETTLED/v1",
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+      "amountCents"
+    ],
+    "forbiddenProperties": [
+      "journalLines",
+      "postingLines",
+      "glLines",
+      "debits",
+      "credits",
+      "trustedProducer",
+      "verifiedSignature",
+      "bypassAuth"
+    ],
+    "properties": {
+      "amountCents": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "debitAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "creditAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "role": {
+        "type": "string",
+        "minLength": 1
+      },
+      "leaseType": {
+        "type": "string",
+        "minLength": 1
+      },
+      "contractId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "contractNumber": {
+        "type": "string",
+        "minLength": 1
+      },
+      "taxTreatment": {
+        "type": "string",
+        "minLength": 1
+      },
+      "reversesOutboxId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesLedgerEventId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesJournalEntryId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "LEASE_TERMINATED_EARLY": {
+    "$id": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_TERMINATED_EARLY/v1",
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+      "amountCents"
+    ],
+    "forbiddenProperties": [
+      "journalLines",
+      "postingLines",
+      "glLines",
+      "debits",
+      "credits",
+      "trustedProducer",
+      "verifiedSignature",
+      "bypassAuth"
+    ],
+    "properties": {
+      "amountCents": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "debitAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "creditAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "role": {
+        "type": "string",
+        "minLength": 1
+      },
+      "leaseType": {
+        "type": "string",
+        "minLength": 1
+      },
+      "contractId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "contractNumber": {
+        "type": "string",
+        "minLength": 1
+      },
+      "taxTreatment": {
+        "type": "string",
+        "minLength": 1
+      },
+      "reversesOutboxId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesLedgerEventId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesJournalEntryId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "LEASE_EXPIRED": {
+    "$id": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_EXPIRED/v1",
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+      "amountCents"
+    ],
+    "forbiddenProperties": [
+      "journalLines",
+      "postingLines",
+      "glLines",
+      "debits",
+      "credits",
+      "trustedProducer",
+      "verifiedSignature",
+      "bypassAuth"
+    ],
+    "properties": {
+      "amountCents": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "debitAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "creditAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "role": {
+        "type": "string",
+        "minLength": 1
+      },
+      "leaseType": {
+        "type": "string",
+        "minLength": 1
+      },
+      "contractId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "contractNumber": {
+        "type": "string",
+        "minLength": 1
+      },
+      "taxTreatment": {
+        "type": "string",
+        "minLength": 1
+      },
+      "reversesOutboxId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesLedgerEventId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesJournalEntryId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "LEASE_ASSET_DISPOSED": {
+    "$id": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_ASSET_DISPOSED/v1",
+    "type": "object",
+    "additionalProperties": true,
+    "required": [
+      "amountCents"
+    ],
+    "forbiddenProperties": [
+      "journalLines",
+      "postingLines",
+      "glLines",
+      "debits",
+      "credits",
+      "trustedProducer",
+      "verifiedSignature",
+      "bypassAuth"
+    ],
+    "properties": {
+      "amountCents": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "debitAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "creditAccountId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "role": {
+        "type": "string",
+        "minLength": 1
+      },
+      "leaseType": {
+        "type": "string",
+        "minLength": 1
+      },
+      "contractId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "contractNumber": {
+        "type": "string",
+        "minLength": 1
+      },
+      "taxTreatment": {
+        "type": "string",
+        "minLength": 1
+      },
+      "reversesOutboxId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesLedgerEventId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reversesJournalEntryId": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "reason": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
   }
 };
 const registrationMetadata = [
@@ -1650,11 +2194,18 @@ const registrationMetadata = [
     "eventType": "LEASE_COMMENCED",
     "schemaId": "entry://schemas/books/ledger-event/leasing/declared/LEASE_COMMENCED/v1",
     "schemaSha256": "b51fdacb81798f7b1c93a5b857d8aea6858a67d836f8462280fc8337ab517551",
-    "implementationStatus": "DECLARED_ONLY",
-    "producers": [],
+    "implementationStatus": "IMPLEMENTED",
+    "producers": [
+      {
+        "module": "entry.lease",
+        "sourcePath": "apps/leasing/app.js",
+        "outboxTable": "outbox_events"
+      }
+    ],
     "evidence": [
-      "src/models/accounting/ledger-events.js::SUPPORTED_LEDGER_EVENT_TYPES",
-      "src/models/shared/interaction-contract-registry.js::EVENT_PRODUCER_TRACE (sourcePath: null)"
+      "apps/leasing/app.js::POST /api/v1/contracts/:id/events",
+      "apps/leasing/service.js::transitionAndEmitEvent()",
+      "Replaces deprecated alias lease.commenced (ADR-0043 / #1208)"
     ]
   },
   {
@@ -1807,6 +2358,166 @@ const registrationMetadata = [
       "apps/leasing/novated-opening.js::reverseOpeningBalance()",
       "src/models/accounting/ledger-events.js::buildNovatedOpeningBalanceReversal()",
       "test/integration/books/novated-opening-balance-events.test.js"
+    ]
+  },
+  {
+    "contractId": "books.event.leasing.canonical.lease_accepted.v1",
+    "eventType": "LEASE_ACCEPTED",
+    "schemaId": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_ACCEPTED/v1",
+    "schemaSha256": "f17d3d7e2865ab2cef27b4922afbd3d12d41706bdbbdafe04004910ffed727e0",
+    "implementationStatus": "IMPLEMENTED",
+    "producers": [
+      {
+        "module": "entry.lease",
+        "sourcePath": "apps/leasing/app.js",
+        "outboxTable": "outbox_events"
+      }
+    ],
+    "evidence": [
+      "apps/leasing/app.js::POST /api/v1/contracts/:id/events",
+      "apps/leasing/service.js::transitionAndEmitEvent()",
+      "apps/leasing/service.js::enqueueOutboxEvent()",
+      "Replaces deprecated alias lease.accepted (ADR-0043 / #1208)"
+    ]
+  },
+  {
+    "contractId": "books.event.leasing.canonical.lease_schedule_posted.v1",
+    "eventType": "LEASE_SCHEDULE_POSTED",
+    "schemaId": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_SCHEDULE_POSTED/v1",
+    "schemaSha256": "9e0980ba08464c990bde6191e2d40733058ab7aea5d15cf6a82d008308b9d3bf",
+    "implementationStatus": "IMPLEMENTED",
+    "producers": [
+      {
+        "module": "entry.lease",
+        "sourcePath": "apps/leasing/public/leasing-app.js",
+        "outboxTable": "outbox_events"
+      }
+    ],
+    "evidence": [
+      "apps/leasing/public/leasing-app.js::paymentForm",
+      "apps/leasing/service.js::transitionAndEmitEvent()",
+      "apps/leasing/service.js::enqueueOutboxEvent()",
+      "Replaces deprecated alias lease.schedule_posted (ADR-0043 / #1208)"
+    ]
+  },
+  {
+    "contractId": "books.event.leasing.canonical.lease_modified.v1",
+    "eventType": "LEASE_MODIFIED",
+    "schemaId": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_MODIFIED/v1",
+    "schemaSha256": "c946dcd7443ac577d09720ae518e1d4bf8695ee0b24d00498dc41c9f338db997",
+    "implementationStatus": "IMPLEMENTED",
+    "producers": [
+      {
+        "module": "entry.lease",
+        "sourcePath": "apps/leasing/app.js",
+        "outboxTable": "outbox_events"
+      }
+    ],
+    "evidence": [
+      "apps/leasing/app.js::POST /api/v1/contracts/:id/events",
+      "apps/leasing/service.js::transitionAndEmitEvent()",
+      "apps/leasing/service.js::enqueueOutboxEvent()",
+      "Replaces deprecated alias lease.modified (ADR-0043 / #1208)"
+    ]
+  },
+  {
+    "contractId": "books.event.leasing.canonical.lease_rate_adjusted.v1",
+    "eventType": "LEASE_RATE_ADJUSTED",
+    "schemaId": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_RATE_ADJUSTED/v1",
+    "schemaSha256": "7db5ed7285f56d846a3e23b72a1461c062932817eee0192a5e15bd302ca39508",
+    "implementationStatus": "IMPLEMENTED",
+    "producers": [
+      {
+        "module": "entry.lease",
+        "sourcePath": "apps/leasing/app.js",
+        "outboxTable": "outbox_events"
+      }
+    ],
+    "evidence": [
+      "apps/leasing/app.js::POST /api/v1/contracts/:id/events",
+      "apps/leasing/service.js::transitionAndEmitEvent()",
+      "apps/leasing/service.js::enqueueOutboxEvent()",
+      "Replaces deprecated alias lease.rate_adjusted (ADR-0043 / #1208)"
+    ]
+  },
+  {
+    "contractId": "books.event.leasing.canonical.lease_casualty_settled.v1",
+    "eventType": "LEASE_CASUALTY_SETTLED",
+    "schemaId": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_CASUALTY_SETTLED/v1",
+    "schemaSha256": "49d23a82b8676b75740f4d0b6fe53bfa35812712ccddb74bbfdc8274a32e5c93",
+    "implementationStatus": "IMPLEMENTED",
+    "producers": [
+      {
+        "module": "entry.lease",
+        "sourcePath": "apps/leasing/app.js",
+        "outboxTable": "outbox_events"
+      }
+    ],
+    "evidence": [
+      "apps/leasing/app.js::POST /api/v1/contracts/:id/events",
+      "apps/leasing/service.js::transitionAndEmitEvent()",
+      "apps/leasing/service.js::enqueueOutboxEvent()",
+      "Replaces deprecated alias lease.casualty_settled (ADR-0043 / #1208)"
+    ]
+  },
+  {
+    "contractId": "books.event.leasing.canonical.lease_terminated_early.v1",
+    "eventType": "LEASE_TERMINATED_EARLY",
+    "schemaId": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_TERMINATED_EARLY/v1",
+    "schemaSha256": "61933e18b5282f4121624d6d7782006e3b4c10264c0a0b510e1d848a70773573",
+    "implementationStatus": "IMPLEMENTED",
+    "producers": [
+      {
+        "module": "entry.lease",
+        "sourcePath": "apps/leasing/app.js",
+        "outboxTable": "outbox_events"
+      }
+    ],
+    "evidence": [
+      "apps/leasing/app.js::POST /api/v1/contracts/:id/events",
+      "apps/leasing/service.js::transitionAndEmitEvent()",
+      "apps/leasing/service.js::enqueueOutboxEvent()",
+      "Replaces deprecated alias lease.terminated_early (ADR-0043 / #1208)"
+    ]
+  },
+  {
+    "contractId": "books.event.leasing.canonical.lease_expired.v1",
+    "eventType": "LEASE_EXPIRED",
+    "schemaId": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_EXPIRED/v1",
+    "schemaSha256": "acb950e04daeebf1b32d915e310348d1940006cbdaf63ffe22f50825554705bf",
+    "implementationStatus": "IMPLEMENTED",
+    "producers": [
+      {
+        "module": "entry.lease",
+        "sourcePath": "apps/leasing/app.js",
+        "outboxTable": "outbox_events"
+      }
+    ],
+    "evidence": [
+      "apps/leasing/app.js::POST /api/v1/contracts/:id/events",
+      "apps/leasing/service.js::transitionAndEmitEvent()",
+      "apps/leasing/service.js::enqueueOutboxEvent()",
+      "Replaces deprecated alias lease.expired (ADR-0043 / #1208)"
+    ]
+  },
+  {
+    "contractId": "books.event.leasing.canonical.lease_asset_disposed.v1",
+    "eventType": "LEASE_ASSET_DISPOSED",
+    "schemaId": "entry://schemas/books/ledger-event/leasing/canonical/LEASE_ASSET_DISPOSED/v1",
+    "schemaSha256": "3b9f1135bed36a3d2e02cab0b0bc7536c321436e84a6846e7aed26f38b28be99",
+    "implementationStatus": "IMPLEMENTED",
+    "producers": [
+      {
+        "module": "entry.lease",
+        "sourcePath": "apps/leasing/app.js",
+        "outboxTable": "outbox_events"
+      }
+    ],
+    "evidence": [
+      "apps/leasing/app.js::POST /api/v1/contracts/:id/events",
+      "apps/leasing/service.js::transitionAndEmitEvent()",
+      "apps/leasing/service.js::enqueueOutboxEvent()",
+      "Replaces deprecated alias lease.asset_disposed (ADR-0043 / #1208)"
     ]
   }
 ];

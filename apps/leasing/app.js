@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import expressPkg from 'express';
 import { createTrustedIdentityContext, isTrustedIdentityContext } from '../../packages/shared-identity/index.js';
 import { resolveTrustedProducerModuleGuid } from '../../src/models/shared/producer-module-identity.js';
+import { resolveCanonicalLedgerEventType } from '../../src/models/shared/books-ledger-event-types.js';
 import { HttpError, normalizeHttpError, withTransaction } from '../../packages/shared-runtime/index.js';
 import {
   getLocalConfig,
@@ -487,21 +488,22 @@ export function createLeasingRouter({
       const ctx = getLeasingContext(req);
       const body = req.body ?? {};
       const statusMap = {
-        'lease.accepted': 'accepted',
-        'lease.commenced': 'active',
-        'lease.modified': 'modified',
-        'lease.rate_adjusted': 'modified',
-        'lease.casualty_settled': 'casualty_settled',
-        'lease.terminated_early': 'terminated_early',
-        'lease.expired': 'expired',
-        'lease.asset_disposed': 'expired',
+        LEASE_ACCEPTED: 'accepted',
+        LEASE_COMMENCED: 'active',
+        LEASE_MODIFIED: 'modified',
+        LEASE_RATE_ADJUSTED: 'modified',
+        LEASE_CASUALTY_SETTLED: 'casualty_settled',
+        LEASE_TERMINATED_EARLY: 'terminated_early',
+        LEASE_EXPIRED: 'expired',
+        LEASE_ASSET_DISPOSED: 'expired',
       };
+      const canonicalEventType = resolveCanonicalLedgerEventType(body.eventType);
       const existingContract = ctx.service.getContract(req.params.id);
       const debitAccountId = body.debitAccountId ?? existingContract.debitAccountId ?? null;
       const creditAccountId = body.creditAccountId ?? existingContract.creditAccountId ?? null;
       const result = ctx.service.transitionAndEmitEvent(req.params.id, {
-        nextStatus: statusMap[body.eventType] || null,
-        eventType: body.eventType,
+        nextStatus: statusMap[canonicalEventType] || null,
+        eventType: canonicalEventType,
         effectiveDate: body.effectiveDate,
         amountCents: body.amountCents,
         debitAccountId,
@@ -568,7 +570,7 @@ export function createLeasingRouter({
       const reason = String(req.body?.reason || 'Reversed from Entry.Lease').trim();
 
       const revResult = ctx.service.transitionAndEmitEvent(req.params.id, {
-        eventType: 'lease.modified',
+        eventType: 'LEASE_MODIFIED',
         effectiveDate: req.body?.reversalDate || new Date().toISOString().slice(0, 10),
         amountCents: orig.amountCents,
         debitAccountId: origCredit,

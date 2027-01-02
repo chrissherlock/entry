@@ -408,7 +408,7 @@ paymentForm?.addEventListener('submit', async (e) => {
     const data = await apiJson(`/leasing/api/v1/contracts/${contractId}/events`, {
       method: 'POST',
       body: JSON.stringify({
-        eventType: 'lease.schedule_posted',
+        eventType: 'LEASE_SCHEDULE_POSTED',
         effectiveDate: document.getElementById('lp-date').value || TODAY,
         amountCents,
         description: document.getElementById('lp-desc').value.trim(),

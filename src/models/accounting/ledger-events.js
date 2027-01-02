@@ -27,12 +27,19 @@ import {
 } from './posting-rules.js';
 import { resolveCanonicalModuleId } from '../shared/module-registry.js';
 import { validateLiveLedgerEventContract } from '../shared/contract-schema-validator.js';
-import { SUPPORTED_LEDGER_EVENT_TYPES } from '../shared/books-ledger-event-types.js';
+import {
+  SUPPORTED_LEDGER_EVENT_TYPES,
+  resolveCanonicalLedgerEventType,
+} from '../shared/books-ledger-event-types.js';
 import {
   BOOKS_LEDGER_EVENT_SCHEMA_REGISTRY,
   booksLedgerEventSchemaPairKey,
 } from '../shared/books-ledger-event-schema-registry.js';
-export { SUPPORTED_LEDGER_EVENT_TYPES } from '../shared/books-ledger-event-types.js';
+export {
+  SUPPORTED_LEDGER_EVENT_TYPES,
+  LEDGER_EVENT_DEPRECATED_ALIASES,
+  resolveCanonicalLedgerEventType,
+} from '../shared/books-ledger-event-types.js';
 import { recordCurrentTraceEvent } from '../../middleware/request-tracing.js';
 import {
   inferControlAccountRole,
@@ -2518,7 +2525,9 @@ export function createLedgerEventsService(db, ledger) {
     const amountDec = formatCentsToDecimal(amountCents);
     const role = String(payload.role || 'LESSEE').toUpperCase();
 
-    if (eventType === 'lease.accepted' || eventType === 'lease.commenced') {
+    const canonicalEventType = resolveCanonicalLedgerEventType(eventType);
+
+    if (canonicalEventType === 'LEASE_ACCEPTED' || canonicalEventType === 'LEASE_COMMENCED') {
       if (role === 'LESSOR') {
         const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /receivable|lease/i, 'Lease Receivable Account');
         const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'income'], /equipment|asset|cash|revenue/i, 'Leased Asset / Clearing Account');
@@ -2535,7 +2544,7 @@ export function createLedgerEventsService(db, ledger) {
       ];
     }
 
-    if (eventType === 'lease.schedule_posted') {
+    if (canonicalEventType === 'LEASE_SCHEDULE_POSTED') {
       if (role === 'LESSOR') {
         const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /cash|bank|receivable/i, 'Cash / Receivable Account');
         const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['income'], /lease|rent|revenue|income/i, 'Lease Revenue Account');
@@ -2553,12 +2562,12 @@ export function createLedgerEventsService(db, ledger) {
     }
 
     if (
-      eventType === 'lease.modified' ||
-      eventType === 'lease.rate_adjusted' ||
-      eventType === 'lease.casualty_settled' ||
-      eventType === 'lease.terminated_early' ||
-      eventType === 'lease.expired' ||
-      eventType === 'lease.asset_disposed'
+      canonicalEventType === 'LEASE_MODIFIED' ||
+      canonicalEventType === 'LEASE_RATE_ADJUSTED' ||
+      canonicalEventType === 'LEASE_CASUALTY_SETTLED' ||
+      canonicalEventType === 'LEASE_TERMINATED_EARLY' ||
+      canonicalEventType === 'LEASE_EXPIRED' ||
+      canonicalEventType === 'LEASE_ASSET_DISPOSED'
     ) {
       const debitAcc = resolveAccountByIdOrFallback(
         ledgerId,
@@ -2580,7 +2589,7 @@ export function createLedgerEventsService(db, ledger) {
       ];
     }
 
-    if (eventType === 'operational.revenue') {
+    if (canonicalEventType === 'BOOKS_OPERATIONAL_REVENUE') {
       const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /cash|bank|receivable/i, 'Cash / AR Account');
       const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['income'], /sales|revenue|income/i, 'Revenue Account');
       return [
@@ -2625,7 +2634,7 @@ export function createLedgerEventsService(db, ledger) {
       ];
     }
 
-    if (eventType === 'investment.trade_buy') {
+    if (canonicalEventType === 'INVESTMENT_TRADE_BUY') {
       const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /investment|portfolio|securities|equities/i, 'Investment Holdings Account');
       const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /cash|bank|checking/i, 'Cash / Bank Account');
       return [
@@ -2634,7 +2643,7 @@ export function createLedgerEventsService(db, ledger) {
       ];
     }
 
-    if (eventType === 'investment.trade_sell') {
+    if (canonicalEventType === 'INVESTMENT_TRADE_SELL') {
       const cashAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /cash|bank|checking/i, 'Cash / Bank Account');
       const invAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset'], /investment|portfolio|securities|equities/i, 'Investment Holdings Account');
       const costBasisCents = Number(payload.costBasisCents);
@@ -3166,7 +3175,7 @@ export function createLedgerEventsService(db, ledger) {
       eventType === 'TREASURY_TRANSFER_SETTLED' ||
       eventType === 'TREASURY_DEPOSIT_PLACED' ||
       eventType === 'TREASURY_DEPOSIT_MATURED' ||
-      eventType === 'operational.transfer'
+      canonicalEventType === 'BOOKS_OPERATIONAL_TRANSFER'
     ) {
       const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /cash|bank|deposit|savings|checking/i, 'Destination Cash / Deposit Account');
       const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'equity'], /cash|bank|checking|opening|equity/i, 'Source Cash / Equity Account');
@@ -3185,7 +3194,7 @@ export function createLedgerEventsService(db, ledger) {
       ];
     }
 
-    if (eventType === 'investment.dividend_received' || eventType === 'investment.realized_gain') {
+    if (canonicalEventType === 'INVESTMENT_DIVIDEND_RECEIVED' || canonicalEventType === 'INVESTMENT_REALIZED_GAIN') {
       const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['asset'], /cash|bank|checking/i, 'Cash / Bank Account');
       const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['income'], /dividend|capital\s+gain|investment|income/i, 'Investment Income Account');
       return [
@@ -3204,8 +3213,8 @@ export function createLedgerEventsService(db, ledger) {
     }
 
     if (
-      eventType.startsWith('LEASE_') ||
-      eventType === 'operational.expense'
+      canonicalEventType.startsWith('LEASE_') ||
+      canonicalEventType === 'BOOKS_OPERATIONAL_EXPENSE'
     ) {
       const debitAcc = resolveAccountByIdOrFallback(ledgerId, payload.debitAccountId, ['expense', 'asset', 'liability'], /lease|novated|expense|asset/i, 'Debit Account');
       const creditAcc = resolveAccountByIdOrFallback(ledgerId, payload.creditAccountId, ['asset', 'liability'], /cash|bank|lease|payable/i, 'Credit Account');
@@ -4210,7 +4219,7 @@ export function createLedgerEventsService(db, ledger) {
               });
             }
           } else if (
-            cleanType === 'investment.trade_sell' &&
+            resolveCanonicalLedgerEventType(cleanType) === 'INVESTMENT_TRADE_SELL' &&
             Number.isSafeInteger(costBasisCents) &&
             costBasisCents > 0 &&
             realizedGainCents !== 0 &&
