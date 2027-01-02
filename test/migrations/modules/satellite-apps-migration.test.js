@@ -53,7 +53,10 @@ test('Entry.ERP Satellite Apps (Entry.Loan, Entry.Stock, Entry.Pay): isolated SQ
   const taxPayableAcc = ctx.ledger.createAccount({ code: '2210', name: 'PAYG Tax Payable', type: 'liability' }, ledger.id);
 
   // 1. Seed legacy operational rows inside Entry's SQLite DB BEFORE first open of satellite apps
-  const legacyLoanAuditService = createLoanAudit(ctx.db, ctx.ledger);
+  const legacyLoanAuditService = createLoanAudit(ctx.db, ctx.ledger, {
+    accounts: ctx.ledger.listAccounts(ledger.id),
+    journalEntries: ctx.ledger.listJournalEntries(ledger.id),
+  });
   const legacyFacility = legacyLoanAuditService.createFacility(ledger.id, {
     name: 'Legacy Home Loan',
     loanAccountId: liabAcc.id,

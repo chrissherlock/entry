@@ -28,6 +28,10 @@ export function createLoanAudit(
   const accountById = new Map(
     (Array.isArray(accounts) ? accounts : []).map((a) => [Number(a.id), a])
   );
+  const hasEntityColumn = db
+    .prepare('PRAGMA table_info(loan_facilities)')
+    .all()
+    .some((column) => column.name === 'entity_id');
 
   function lookupAccountMeta(accountId) {
     if (!accountId) return { code: '', name: '' };
@@ -129,7 +133,7 @@ export function createLoanAudit(
     SELECT
       f.id,
       f.ledger_id AS ledgerId,
-      f.entity_id AS entityId,
+      ${hasEntityColumn ? 'f.entity_id' : "'default'"} AS entityId,
       f.name,
       f.loan_account_id AS loanAccountId,
       f.interest_expense_account_id AS interestExpenseAccountId,
@@ -314,31 +318,56 @@ export function createLoanAudit(
     const data = validateFacilityFields(resolved.id, body);
     const now = utcNowIso();
 
-    const info = db
-      .prepare(`
-        INSERT INTO loan_facilities (
-          ledger_id, entity_id, name, loan_account_id, interest_expense_account_id, accrual_liability_account_id,
-          interest_method, capitalization_mode, day_count_basis, offset_cap_mode,
-          cutoff_mode, rounding_mode, variance_tolerance_cents, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `)
-      .run(
-        resolved.id,
-        String(body.entityId || 'default').trim() || 'default',
-        data.name,
-        data.loanAccountId,
-        data.interestExpenseAccountId,
-        data.accrualLiabilityAccountId,
-        data.interestMethod,
-        data.capitalizationMode,
-        data.dayCountBasis,
-        data.offsetCapMode,
-        data.cutoffMode,
-        data.roundingMode,
-        data.varianceToleranceCents,
-        now,
-        now
-      );
+    const info = hasEntityColumn
+      ? db
+          .prepare(`
+            INSERT INTO loan_facilities (
+              ledger_id, entity_id, name, loan_account_id, interest_expense_account_id, accrual_liability_account_id,
+              interest_method, capitalization_mode, day_count_basis, offset_cap_mode,
+              cutoff_mode, rounding_mode, variance_tolerance_cents, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `)
+          .run(
+            resolved.id,
+            String(body.entityId || 'default').trim() || 'default',
+            data.name,
+            data.loanAccountId,
+            data.interestExpenseAccountId,
+            data.accrualLiabilityAccountId,
+            data.interestMethod,
+            data.capitalizationMode,
+            data.dayCountBasis,
+            data.offsetCapMode,
+            data.cutoffMode,
+            data.roundingMode,
+            data.varianceToleranceCents,
+            now,
+            now
+          )
+      : db
+          .prepare(`
+            INSERT INTO loan_facilities (
+              ledger_id, name, loan_account_id, interest_expense_account_id, accrual_liability_account_id,
+              interest_method, capitalization_mode, day_count_basis, offset_cap_mode,
+              cutoff_mode, rounding_mode, variance_tolerance_cents, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `)
+          .run(
+            resolved.id,
+            data.name,
+            data.loanAccountId,
+            data.interestExpenseAccountId,
+            data.accrualLiabilityAccountId,
+            data.interestMethod,
+            data.capitalizationMode,
+            data.dayCountBasis,
+            data.offsetCapMode,
+            data.cutoffMode,
+            data.roundingMode,
+            data.varianceToleranceCents,
+            now,
+            now
+          );
 
     const facilityId = Number(info.lastInsertRowid);
 

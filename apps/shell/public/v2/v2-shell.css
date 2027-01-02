@@ -68,7 +68,7 @@ a {
   grid-template-areas: "brand context duty user";
   align-items: center;
   column-gap: var(--space-16);
-  padding: var(--space-8) var(--space-20);
+  padding: var(--space-8) var(--space-24);
   background: var(--ux-surface);
   border-bottom: 1px solid var(--ux-border);
   max-width: 100%;
@@ -1196,7 +1196,7 @@ select.v2-input {
     flex-basis: 220px;
   }
   .v2-main {
-    padding: var(--space-20);
+    padding: var(--space-24);
   }
   .v2-kpi-grid,
   .v2-metric-strip {
